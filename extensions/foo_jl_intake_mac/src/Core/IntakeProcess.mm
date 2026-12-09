@@ -624,17 +624,20 @@ void Impl::budgetElapsed(ProcPtr p) {
     }
 }
 
+// Every kill (doc 03 v1.3, 004.14): SIGTERM to the group, SIGKILL
+// termGraceSeconds later, Abandoned killGraceSeconds after the SIGKILL.
 void Impl::beginKill(ProcPtr p) {
     if (p->killStarted || p->exited) return;
     p->killStarted = true;
     sendSignal(p->pid, SIGTERM);
     auto self = shared_from_this();
-    double grace = p->spec.limits.killGraceSeconds;
-    p->killTimer = makeTimer(queue, grace, ^{
+    const double termGrace = p->spec.limits.termGraceSeconds;
+    const double killGrace = p->spec.limits.killGraceSeconds;
+    p->killTimer = makeTimer(queue, termGrace, ^{
         cancelTimer(p->killTimer);
         if (p->exited) return;
         self->sendSignal(p->pid, SIGKILL);
-        p->abandonTimer = makeTimer(self->queue, grace, ^{
+        p->abandonTimer = makeTimer(self->queue, killGrace, ^{
             cancelTimer(p->abandonTimer);
             if (!p->exited) self->abandon(p);
         });
@@ -787,6 +790,9 @@ uint64_t ProcessRunner::start(ProcessSpec spec, dispatch_queue_t callbackQueue, 
 
 namespace {
 
+// Stop, Close and quit (004.14): the same kill as the budget path, SIGTERM
+// first. A process whose budget kill already started keeps its timers, so
+// it is never signalled twice and its SIGKILL keeps its due time.
 size_t cancelReads(std::shared_ptr<Impl> impl, bool close) {  // by value: the blocks copy it
     __block size_t count = 0;
     dispatch_sync(impl->queue, ^{
@@ -796,16 +802,7 @@ size_t cancelReads(std::shared_ptr<Impl> impl, bool close) {  // by value: the b
             if (p->spec.policy != BudgetPolicy::KillAtBudget || p->exited || p->delivered) continue;
             p->result.cancelled = true;
             cancelTimer(p->budgetTimer);
-            cancelTimer(p->killTimer);
-            impl->sendSignal(p->pid, SIGKILL);
-            p->killStarted = true;
-            if (!p->abandonTimer) {
-                ProcPtr proc = p;
-                p->abandonTimer = makeTimer(impl->queue, p->spec.limits.killGraceSeconds, ^{
-                    cancelTimer(proc->abandonTimer);
-                    if (!proc->exited) impl->abandon(proc);
-                });
-            }
+            impl->beginKill(p);
             count++;
         }
     });

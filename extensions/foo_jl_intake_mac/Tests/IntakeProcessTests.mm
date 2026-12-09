@@ -56,6 +56,7 @@ struct Run {
 intake::ProcessLimits testLimits() {
     intake::ProcessLimits l;
     l.budgetSeconds = 10;
+    l.termGraceSeconds = 0.5;
     l.killGraceSeconds = 0.5;
     l.hardCapSeconds = 60;
     l.drainGraceSeconds = 0.3;
@@ -246,6 +247,7 @@ void testHangKilledAtBudget(ProcessRunner &runner) {
     mock::setMode(state, "status", "hang");
     ProcessSpec spec = mockSpec(state, {"status", "--json"});
     spec.limits.budgetSeconds = 0.5; // the mock writes hang.pid well before this
+    spec.limits.termGraceSeconds = 1.0;
     spec.limits.killGraceSeconds = 1.0;
     auto run = startRun(runner, spec);
     bool hanging = mock::waitUntil([&] { return mock::fileExists(state + "/hang.pid"); }, 5.0);
@@ -283,13 +285,14 @@ void testSigtermIgnoredEscalates(ProcessRunner &runner, const std::string &scrip
     std::string script = writeScript(scripts, "ignore-term", "trap '' TERM\nsleep 30 &\nwait\n");
     ProcessSpec spec = scriptSpec(script);
     spec.limits.budgetSeconds = 1.0; // bash must have run the trap before SIGTERM
-    spec.limits.killGraceSeconds = 0.5;
+    spec.limits.termGraceSeconds = 0.7;
+    spec.limits.killGraceSeconds = 0.3;
     auto run = runToEnd(runner, spec);
     const ProcessResult &r = run->result;
     CHECK(r.end == ProcessEnd::Signaled && r.termSignal == SIGKILL, "SIGKILL after the grace");
     CHECK(r.killedForTimeout, "killed for its budget");
-    CHECK(r.elapsedSeconds >= 1.0 + 0.5 - 0.05, "SIGKILL waited for the grace");
-    CHECK(r.elapsedSeconds < 1.0 + 0.5 + 0.3 + 1.5, "and not much longer");
+    CHECK(r.elapsedSeconds >= 1.0 + 0.7 - 0.05, "SIGKILL waited for the SIGTERM grace, not the abandon grace");
+    CHECK(r.elapsedSeconds < 1.0 + 0.7 + 0.3 + 1.5, "and not much longer");
     CHECK(mock::waitUntil([&] { return mock::groupGone(r.pid); }, 3.0), "the group is gone");
     CHECK(mock::notOurChild(r.pid), "no zombie");
     mock::killLeftovers();
@@ -513,8 +516,9 @@ void testCancelReadLane(ProcessRunner &runner) {
 
     CHECK(wait(readRun, 5), "the read call completes promptly");
     CHECK(readRun->result.cancelled, "marked cancelled");
-    CHECK(readRun->result.end == ProcessEnd::Signaled && readRun->result.termSignal == SIGKILL,
-          "killed with SIGKILL");
+    // 004.14: SIGTERM first; the mock's shell and its sleeping child die of it.
+    CHECK(readRun->result.end == ProcessEnd::Signaled && readRun->result.termSignal == SIGTERM,
+          "ended by SIGTERM, not SIGKILL");
     CHECK(readRun->result.elapsedSeconds < 3, "well before its 30 s budget");
     intake::EnvelopeResult readEnv = parsed(*readRun);
     CHECK(readEnv.outcome == CliOutcome::Cancelled && readEnv.errors.empty(),
@@ -567,13 +571,36 @@ void testClosedReadLane() {
     mock::killLeftovers();
 }
 
+struct SentSignal {
+    pid_t pgid;
+    int signal;
+    Clock::time_point at;
+};
+
 std::mutex g_signalsMutex;
-std::vector<std::pair<pid_t, int>> g_signals;
+std::vector<SentSignal> g_signals;
 
 int recordOnlySender(pid_t pgid, int signal) {
     std::lock_guard<std::mutex> lock(g_signalsMutex);
-    g_signals.push_back({pgid, signal});
+    g_signals.push_back({pgid, signal, Clock::now()});
     return 0; // pretend it was sent; the process never sees it
+}
+
+// The signals the stub recorded for `pgid`, in order.
+std::vector<SentSignal> signalsFor(pid_t pgid) {
+    std::lock_guard<std::mutex> lock(g_signalsMutex);
+    std::vector<SentSignal> out;
+    for (const SentSignal &s : g_signals) {
+        if (s.pgid == pgid) out.push_back(s);
+    }
+    return out;
+}
+
+// The pid in a hanging mock's hang.pid (the group leader), or 0.
+pid_t hangLeader(const std::string &state) {
+    int shell = 0, child = 0;
+    if (sscanf(mock::readFile(state + "/hang.pid").c_str(), "%d %d", &shell, &child) != 2) return 0;
+    return shell;
 }
 
 void testAbandonUnkillable() {
@@ -586,27 +613,113 @@ void testAbandonUnkillable() {
     std::replace(spec.environment.begin(), spec.environment.end(),
                  std::string("INTAKE_MOCK_HANG_SECONDS=30"), std::string("INTAKE_MOCK_HANG_SECONDS=1.5"));
     spec.limits.budgetSeconds = 0.15;
+    spec.limits.termGraceSeconds = 0.3;
     spec.limits.killGraceSeconds = 0.15;
     auto run = runToEnd(deaf, spec);
     mock::trackHangPids(state);
     const ProcessResult &r = run->result;
     CHECK(r.end == ProcessEnd::Abandoned, "reported as abandoned");
     CHECK(r.killedForTimeout, "after the timeout kill");
-    CHECK(r.elapsedSeconds >= 0.4 && r.elapsedSeconds < 1.3, "at budget + 2 x grace");
+    CHECK(r.elapsedSeconds >= 0.55 && r.elapsedSeconds < 1.45, "at budget + SIGTERM grace + abandon grace");
     CHECK(parsed(*run).outcome == CliOutcome::Timeout, "E_CLI_TIMEOUT");
     {
-        std::lock_guard<std::mutex> lock(g_signalsMutex);
-        bool term = false, kill = false;
-        for (auto &s : g_signals) {
-            if (s.first == r.pid && s.second == SIGTERM) term = true;
-            if (s.first == r.pid && s.second == SIGKILL && term) kill = true;
+        std::vector<SentSignal> sent = signalsFor(r.pid);
+        CHECK(sent.size() == 2 && sent[0].signal == SIGTERM && sent[1].signal == SIGKILL,
+              "SIGTERM, then SIGKILL, were sent to the group");
+        if (sent.size() == 2) {
+            const double gap = std::chrono::duration<double>(sent[1].at - sent[0].at).count();
+            CHECK(gap >= 0.3 - 0.02 && gap < 0.3 + 0.5, "the SIGKILL came the SIGTERM grace after the SIGTERM");
         }
-        CHECK(term && kill, "SIGTERM then SIGKILL were sent to the group");
     }
     CHECK_EQ(deaf.runningCount(), 1, "still watched after the completion");
     CHECK(mock::waitUntil([&] { return deaf.runningCount() == 0; }, 10.0),
           "reaped once it exits on its own");
     CHECK(mock::notOurChild(r.pid), "no zombie after the late exit");
+    mock::killLeftovers();
+}
+
+// The defaults are doc 03 v1.3's: SIGKILL no sooner than 10 s after the
+// SIGTERM, then 2 s more before a process is abandoned.
+void testKillDefaults() {
+    g_context = "kill-defaults";
+    intake::ProcessLimits limits;
+    CHECK_FLOAT_EQ(limits.termGraceSeconds, 10.0, "SIGTERM -> SIGKILL: 10 s");
+    CHECK_FLOAT_EQ(limits.killGraceSeconds, 2.0, "SIGKILL -> Abandoned: 2 s");
+}
+
+// Stop, Close and quit (cancelReadLane, closeReadLane; 004.14): SIGTERM at
+// once, SIGKILL only after the SIGTERM grace, Abandoned the abandon grace
+// after that. The stub swallows every signal, so the process lives on until
+// its own sleep ends.
+void testCancelSigtermFirst(bool close) {
+    g_context = close ? "close-sigterm-first" : "cancel-sigterm-first";
+    ProcessRunner deaf(recordOnlySender);
+    std::string state = mock::setupState();
+    mock::setMode(state, "status", "hang");
+    ProcessSpec spec = mockSpec(state, {"status", "--json"});
+    std::replace(spec.environment.begin(), spec.environment.end(),
+                 std::string("INTAKE_MOCK_HANG_SECONDS=30"), std::string("INTAKE_MOCK_HANG_SECONDS=2"));
+    spec.limits.budgetSeconds = 30;
+    spec.limits.termGraceSeconds = 0.5;
+    spec.limits.killGraceSeconds = 0.2;
+    auto run = startRun(deaf, spec);
+    CHECK(mock::waitUntil([&] { return mock::fileExists(state + "/hang.pid"); }, 5.0), "the mock is hanging");
+    mock::trackHangPids(state);
+    const pid_t leader = hangLeader(state);
+    const Clock::time_point cancelledAt = Clock::now();
+    CHECK_EQ(close ? deaf.closeReadLane() : deaf.cancelReadLane(), 1, "the read call is marked");
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    std::vector<SentSignal> early = signalsFor(leader);
+    CHECK(early.size() == 1 && early[0].signal == SIGTERM, "SIGTERM at once, no SIGKILL yet");
+    CHECK(!run->completed, "not completed before the SIGKILL is due");
+
+    CHECK(wait(run, 5), "the completion arrives");
+    std::vector<SentSignal> sent = signalsFor(leader);
+    CHECK(sent.size() == 2 && sent[0].signal == SIGTERM && sent[1].signal == SIGKILL, "then SIGKILL");
+    if (sent.size() == 2) {
+        const double killAfter = std::chrono::duration<double>(sent[1].at - cancelledAt).count();
+        CHECK(killAfter >= 0.5 - 0.02 && killAfter < 0.5 + 0.5, "SIGKILL the SIGTERM grace after the cancel");
+    }
+    const ProcessResult &r = run->result;
+    CHECK(r.cancelled && !r.killedForTimeout, "cancelled, not a timeout");
+    CHECK(r.end == ProcessEnd::Abandoned, "abandoned: it ignored both signals");
+    const double total = mock::secondsSince(cancelledAt);
+    CHECK(total >= 0.5 + 0.2 - 0.05 && total < 0.5 + 0.2 + 1.0, "abandoned the abandon grace after the SIGKILL");
+    CHECK(parsed(*run).outcome == CliOutcome::Cancelled, "cancelled is its own outcome");
+    CHECK(mock::waitUntil([&] { return deaf.runningCount() == 0; }, 10.0), "reaped once it exits on its own");
+    mock::killLeftovers();
+}
+
+// A cancel while the budget kill is already under way sends no second
+// SIGTERM, and the SIGKILL keeps its due time.
+void testCancelDuringBudgetKill() {
+    g_context = "cancel-during-budget-kill";
+    ProcessRunner deaf(recordOnlySender);
+    std::string state = mock::setupState();
+    mock::setMode(state, "status", "hang");
+    ProcessSpec spec = mockSpec(state, {"status", "--json"});
+    std::replace(spec.environment.begin(), spec.environment.end(),
+                 std::string("INTAKE_MOCK_HANG_SECONDS=30"), std::string("INTAKE_MOCK_HANG_SECONDS=2"));
+    spec.limits.budgetSeconds = 0.3;
+    spec.limits.termGraceSeconds = 0.6;
+    spec.limits.killGraceSeconds = 0.2;
+    auto run = startRun(deaf, spec);
+    CHECK(mock::waitUntil([&] { return run->budgetCalls.load() == 1; }, 5.0), "the budget elapsed");
+    mock::trackHangPids(state);
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    CHECK_EQ(deaf.cancelReadLane(), 1, "the call is still counted");
+    CHECK(wait(run, 5), "the completion arrives");
+    const ProcessResult &r = run->result;
+    std::vector<SentSignal> sent = signalsFor(r.pid);
+    CHECK(sent.size() == 2 && sent[0].signal == SIGTERM && sent[1].signal == SIGKILL,
+          "one SIGTERM, one SIGKILL: the cancel sent nothing more");
+    if (sent.size() == 2) {
+        const double gap = std::chrono::duration<double>(sent[1].at - sent[0].at).count();
+        CHECK(gap >= 0.6 - 0.02 && gap < 0.6 + 0.5, "the SIGKILL kept its due time");
+    }
+    CHECK(r.cancelled && r.killedForTimeout && r.end == ProcessEnd::Abandoned, "cancelled after the timeout kill");
+    CHECK(mock::waitUntil([&] { return deaf.runningCount() == 0; }, 10.0), "reaped once it exits on its own");
     mock::killLeftovers();
 }
 
@@ -926,6 +1039,10 @@ int main(void) {
         testCancelReadLane(runner);
         testClosedReadLane();
         testAbandonUnkillable();
+        testKillDefaults();
+        testCancelSigtermFirst(false);
+        testCancelSigtermFirst(true);
+        testCancelDuringBudgetKill();
         testTimerRacingExit(scripts);
         testTwoRunnersOneDirectory();
         testStaleOutputSwept(runner);
