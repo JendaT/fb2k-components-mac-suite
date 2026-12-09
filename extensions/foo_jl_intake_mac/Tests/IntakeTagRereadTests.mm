@@ -1,0 +1,135 @@
+//
+//  IntakeTagRereadTests.mm
+//  foo_jl_intake_mac
+//
+//  Which playlist entries a tag write changed (Core/IntakeTagReread.h, tag
+//  plan Part 1 step 6): the release folder through the prefix pair, the
+//  applied files each once, bad relative paths dropped, every file of the
+//  release by folder; keys built like the view's (NFC, then the mount
+//  alias table), so an entry matches in NFD, under a second mount of the
+//  share and through a share link, and nothing outside the release does.
+//
+// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeMountAliases.mm
+// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeLog.mm src/Core/IntakeErrorMap.mm src/Core/IntakeWatchSet.mm
+//
+
+#import <Foundation/Foundation.h>
+
+#include "../src/Core/IntakeMountAliases.h"
+#include "../src/Core/IntakePath.h"
+#include "../src/Core/IntakeTagReread.h"
+#include "../src/Core/IntakeWatchSet.h"
+#include "TestHarness.h"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace intake;
+
+namespace {
+
+// "Été" in NFC and NFD.
+const std::string kNfc = "\xC3\x89t\xC3\xA9";
+const std::string kNfd = "E\xCC\x81te\xCC\x81";
+
+TagKeyFunction keyWith(std::shared_ptr<const MountAliases> aliases) {
+    return [aliases](std::string_view path, std::string &key) {
+        std::string normal;
+        if (normalizePath(path, normal) != PathStatus::Ok) return false;
+        key = aliases->rewritten(normal);
+        return true;
+    };
+}
+
+std::vector<MountEntry> mounts() {
+    return {MountEntry{"/", "/dev/disk3s1", "apfs"}, MountEntry{"/Volumes/music", "//nas.local/music", "smbfs", false},
+            MountEntry{"/Volumes/music-1", "//nas.local/music", "smbfs", false}};
+}
+
+} // namespace
+
+static void testRelativePaths() {
+    g_context = "relative paths";
+    CHECK(tagRelativePathUsable("01 One.wav") && tagRelativePathUsable("CD1/01 One.wav"), "plain paths");
+    CHECK(!tagRelativePathUsable("") && !tagRelativePathUsable("/abs.wav") && !tagRelativePathUsable("../x.wav") &&
+              !tagRelativePathUsable("CD1/../x.wav") && !tagRelativePathUsable("./x.wav") &&
+              !tagRelativePathUsable("a//b.wav") && !tagRelativePathUsable("dir/"),
+          "absolute, dot segments, empty segments refused");
+}
+
+static void testTarget() {
+    g_context = "target";
+    const LibraryPrefix pair = makeLibraryPrefix("/volume1/music", "/Volumes/music");
+    auto aliases = MountAliases::build(mounts());
+    const TagKeyFunction key = keyWith(aliases);
+    const std::string dir = "/volume1/music/music.hq/Fixture Artist/" + kNfc + " Album";
+    TagRereadTarget t =
+        tagRereadTarget(dir, {"01 One.wav", "02 Two.wav", "01 One.wav", "../escape.wav"}, false, pair, key);
+    CHECK(t.usable() && t.macDir == "/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album",
+          "the folder through the prefix pair");
+    CHECK(t.macFiles.size() == 2 && t.macFiles[0] == t.macDir + "/01 One.wav" && t.dropped == 1,
+          "each file once, the escaping path dropped");
+    CHECK_EQ(t.fileKeys.size(), 2, "two keys");
+
+    auto matches = [&](const std::string &path) {
+        std::string k;
+        return key(path, k) && tagRereadMatches(t, k);
+    };
+    CHECK(matches("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album/01 One.wav"), "the file itself");
+    CHECK(matches("file:///Volumes/music/music.hq/Fixture Artist/" + kNfd + " Album/01 One.wav"), "file:// in NFD");
+    CHECK(matches("/Volumes/music-1/music.hq/Fixture Artist/" + kNfc + " Album/02 Two.wav"),
+          "under the share's second mount");
+    CHECK(!matches("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album/03 Three.wav"),
+          "a file the write didn't name");
+    CHECK(!matches("/Volumes/music/music.hq/Other/01 One.wav"), "another album");
+    CHECK(!matches("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album"), "the folder itself is no file");
+
+    TagRereadTarget all = tagRereadTarget(dir, {"01 One.wav"}, true, pair, key);
+    auto matchesAll = [&](const std::string &path) {
+        std::string k;
+        return key(path, k) && tagRereadMatches(all, k);
+    };
+    CHECK(all.usable() && all.macFiles.size() == 1, "every file: the known files kept for the canonical forms");
+    CHECK(matchesAll("/Volumes/music-1/music.hq/Fixture Artist/" + kNfd + " Album/CD2/09 Nine.flac"),
+          "every file of the release, any mount, either form");
+    CHECK(!matchesAll("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album 2/01 One.wav"),
+          "a sibling folder sharing the prefix is not under it");
+    CHECK(!matchesAll("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album"), "nor the folder itself");
+
+    // A share link (B11): the link's path leads into the share.
+    ShareLinkRead link;
+    link.linkPath = "/Users/x/Music/nas";
+    link.rawTarget = "/Volumes/music";
+    link.status = ShareLinkStatus::Link;
+    auto linked = MountAliases::build(mounts(), {link});
+    const TagKeyFunction linkKey = keyWith(linked);
+    TagRereadTarget viaLink = tagRereadTarget(dir, {"01 One.wav"}, false, pair, linkKey);
+    std::string k;
+    CHECK(linkKey("/Users/x/Music/nas/music.hq/Fixture Artist/" + kNfc + " Album/01 One.wav", k) &&
+              tagRereadMatches(viaLink, k),
+          "an entry spelled through the share link");
+
+    // No prefix pair: the CLI's folder as given (it may report Mac paths).
+    TagRereadTarget plain = tagRereadTarget("/Volumes/music/A", {"x.wav"}, false, LibraryPrefix(), key);
+    CHECK(plain.usable() && plain.macFiles == std::vector<std::string>({"/Volumes/music/A/x.wav"}), "no pair");
+    TagRereadTarget outside = tagRereadTarget("/srv/other/A", {"x.wav"}, false, pair, key);
+    CHECK(outside.macDir == "/srv/other/A", "outside the pair: as given");
+
+    TagRereadTarget none = tagRereadTarget("", {"x.wav"}, false, pair, key);
+    CHECK(!none.usable() && none.why == "intake named no release folder", "no release folder");
+    TagRereadTarget relative = tagRereadTarget("music/A", {"x.wav"}, true, pair, key);
+    CHECK(!relative.usable() && !relative.why.empty(), "a relative folder");
+    TagRereadTarget empty = tagRereadTarget(dir, {}, false, pair, key);
+    CHECK(!empty.usable(), "no applied file: nothing to re-read");
+    CHECK(!tagRereadMatches(t, ""), "an empty key never matches");
+}
+
+int main() {
+    @autoreleasepool {
+        testRelativePaths();
+        testTarget();
+    }
+    TEST_MAIN_END();
+}
