@@ -35,9 +35,16 @@
 //   3. an error matching no root (no path and no id in its msg, a path
 //      outside them) is the command's own: it goes to every failed root
 //      left without one.
-//  E_BAD_STATUS on one root therefore never touches the others.
+//  E_BAD_STATUS or E_LOCKED (the CLI's album lock, path the root dir) on
+//  one root therefore never touches the others.
 //  Host-synthesized results (E_NO_CLI, E_CLI_TIMEOUT at the hard cap) fail
 //  every named root with that text. Cancelled has no errors.
+//
+//  hardCap: the envelope's outcome is Timeout. A mutating call is killed
+//  only at the 15-minute hard cap (IntakeProcess ReportAtBudget), so the
+//  status bar's result says so briefly (activityResultFor: "hit the 15-min
+//  limit"); the tooltips and the console line keep the full text. Decided
+//  by the outcome, never by the text.
 //
 //  Text: "<command>: <renderError>" (IntakeErrorMap: known codes get their
 //  phrase, unknown codes are rendered from msg, or the code). The path is
@@ -79,6 +86,7 @@ struct MutationOutcome {
     std::vector<std::string> failedWithoutError;                // failed, but no error named them
     std::string consoleLine;
     bool isError = false;  // log the line at Error level
+    bool hardCap = false;  // killed at the 15-minute hard cap (outcome Timeout; see the top of this file)
 };
 
 // `displayName` replaces cliCommandName(command) in the texts and the

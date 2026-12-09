@@ -1,0 +1,152 @@
+//
+//  PlayRouterService.h
+//  foo_simplaylist_mac
+//
+//  SimPlaylist's play router (p7-design 3.7, D210, D230): the component's one jl_router::Instance
+//  (shared/JLPlayRouter.h), started a main-queue hop after on_init and stopped first in on_quit. Its config goes through
+//  simplaylist_config's shared keys (ConfigHelper.h), so the probe's overlay and pin reach it. In mode 0 the router
+//  registers one configStore notify and reads the mode, and does nothing else (3.12). W15's Play and Q in the role
+//  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
+//
+//  D250 (p9-design P9-1): Browsing is built but hidden. The router reads its switch through browsingModeRead, which
+//  answers a probe's value or 0 while Browsing isn't offered (Core/BrowsingOffered.h), so in a normal build the mode is
+//  always 0 and every verb below does nothing. Preferences has no Browsing box any more.
+//
+//  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
+//  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and
+//  router_prop, and the fork's hop the router_fork span (K11, OpenPathTimers.h).
+//
+
+#pragma once
+
+#include "../../../../shared/JLPlayRouterCore.h"
+#include "../Core/PlaylistEditHost.h"
+#include "../Core/RolePanelPlan.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#if SIMPLAYLIST_PROBE
+#include "../../../../shared/JLPlayRouter.h"
+#endif
+
+namespace simplaylist {
+
+// From SimPlaylistCallbackManager::initCallbacks, main: the router's work is one hop later (D230).
+void startPlayRouter();
+
+// First in SimPlaylistCallbackManager::shutdownCallbacks, main: the lock comes off, nothing more runs (K8).
+void stopPlayRouter();
+
+// The mode as the router last applied it: false until its start hop, and in mode 0. Any thread; set on main.
+bool browsingOn();
+
+// Whether the router has applied the mode at least once: its start hop has run (D230). Until then a role panel doesn't
+// know the mode and waits (Core/RolePanelPlan.h). Any thread; set on main.
+bool routerApplied();
+
+// The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; in a probe
+// build, so does a trial that pins the mode. Nothing in this component writes the switch (P9-2 took the welcome sheet's
+// write out, D250).
+void browsingChanged();
+
+// The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
+// (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then Core/BrowsingPrefs.h's
+// effectiveBrowsingMode, with offered kBrowsingOffered, or in a probe build also the plan's browsing_offered
+// (spl_probe::browsingOfferedByPlan), and the stored value read through simplaylist_config's shared read only while
+// offered. So a normal build reads 0 and never reads the store. The router's readInt hook answers this for kModeKey, and
+// the probe's lines log it. Any thread.
+int64_t browsingModeRead();
+
+// The role playlist p is (K15: the role's resolved owner, never the bare tag), None in mode 0 with nothing read. Main.
+jl_router::Role roleOfIndex(size_t playlist);
+
+// p's origin when it has one that reads back; none in mode 0, with nothing read. Main.
+std::optional<jl_router::Origin> originOfIndex(size_t playlist);
+
+// roleOfIndex as the Core's PlaylistRole (Core/PlaylistEditHost.h), for SdkPlaylistHost and the queue column. Main.
+PlaylistRole playlistRoleOfIndex(size_t playlist);
+
+// W15's verbs, for SdkPlaylistHost (p7-design 3.8). Each does nothing in mode 0, and nothing after on_quit (K8: the mode
+// reads off from stopPlayRouter on).
+
+// SimPlaylist's own Play from the Browser (D213, D214): the router's fork, made directly and synchronously, not through the
+// Browser's lock, so its start in Now Playing comes before the double click's queue replay, as the default action's did.
+// The Browser's tracks and origin as they are now, played from item. False in mode 0, when the playlist isn't the Browser
+// (K15: the resolved owner), for a place past its end, or when the router refuses (no Now Playing, or one locked against
+// adds or removes). The router_fork span times it on main, as it does the lock's hop (OpenPathTimers.h). Main.
+bool playFromBrowserAt(size_t browser, size_t item);
+
+// The tracks at these places in the playlist queued by handle, in the order given (D223, the router's addToQueue). Places
+// past the end are left out. False in mode 0 or with none left. Main.
+bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
+
+// W16's Show in Browser (K12, K18): the tracks at these places in the playlist, in the order given, into the router's
+// Browser, which the router makes at the end if there is none, after one undo point there; the origin names SimPlaylist,
+// kind "playlist", and the playlist's name as its label. The Browser is never made active. Places past the end are left
+// out. False in mode 0, for the Browser itself (K15: the resolved owner), with no place left, or when the router refuses
+// (a Browser locked against adds or removes). Main.
+bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
+
+// W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
+// router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
+
+// The role's playlist now, the router's find (W14's role panels, through Integration/PanelTargets.h's RoleTarget): none in
+// mode 0, with nothing read; in mode 1 it reads every playlist's role property, and may write the owner record (a K3
+// re-link, a copy met), as the router's own refresh would. Main.
+std::optional<size_t> findRole(PanelRole role);
+
+// The router's ensure: the role's playlist, made at the end if none is found and the reason allows it (D211,
+// jl_router::mayCreate: PanelOpen only while no owner was ever recorded; UserAsked always). None in mode 0, with nothing
+// read or made. Main, never from inside a playlist_manager call or a session's open (K17).
+std::optional<size_t> ensureRole(PanelRole role, RoleEnsure why);
+
+// Whether the role's owner key holds a GUID: a role playlist was made once and is recorded (D211). False in mode 0, with
+// nothing read. Main.
+bool roleOwnerRecorded(PanelRole role);
+
+// The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
+// was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
+// empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
+// is Core/RoleReads.h's heldLabel, from W17, with tests.
+std::string heldOriginLabel(size_t playlist);
+
+// W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):
+// Now Playing's playing item, while Now Playing came from the Browser's current Show and holds the same track there. None
+// in mode 0 with nothing read but the mode, and with nothing playing nothing more read than where. Main.
+std::optional<size_t> browserEchoAt(size_t playlist);
+
+// The band's [Save] (W17, D224): the role playlist's tracks into a new playlist at the end named name, untagged and not
+// activated (the router's save). Its number; none in mode 0 with nothing read, for a playlist that isn't a role's resolved
+// owner (K15), for an empty name, or when the host makes none. Main, never from inside a playlist_manager call.
+std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name);
+
+#if SIMPLAYLIST_PROBE
+// What the probe's router trial reads of the router (docs/OPEN_PATH_PROBE.md, "Router"). Main thread.
+struct RouterProbeCounts {
+    unsigned starts = 0;                // the start hook's calls: the recorder's lines
+    size_t lastStartPlaylist = SIZE_MAX;
+    size_t lastStartItem = SIZE_MAX;
+    unsigned lockReached = 0;           // the lock's execute_default_action
+    unsigned lockForked = 0;            // of those, how many fork
+    unsigned forks = 0;                 // the forks that ran: the lock's hops and SimPlaylist's own Plays (W15)
+    unsigned directPlays = 0;           // of those, SimPlaylist's own Plays from the Browser (playFromBrowserAt)
+    int lastForkResult = -1;            // jl_router::Result
+    uint64_t lastForkNs = 0;            // that fork's forkFromBrowser, on main
+    unsigned events = 0;                // Hooks::changed: the start hop and every browsingChanged (K4)
+    bool lastEventOn = false;
+    unsigned lockInstalls = 0;          // router_lock with a = 1 (installed), whether or not the manager took it
+    unsigned propertyWrites = 0;        // router_prop
+    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt)
+    int lastShowResult = -1;            // that Show's jl_router::Result
+};
+RouterProbeCounts routerProbeCounts();
+
+// The one Instance, for the trial's calls into the router and its lock.
+jl_router::Instance &routerProbeInstance();
+#endif
+
+}  // namespace simplaylist

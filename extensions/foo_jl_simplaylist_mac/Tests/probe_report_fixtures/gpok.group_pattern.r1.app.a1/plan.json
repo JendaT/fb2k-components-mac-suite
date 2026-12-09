@@ -1,0 +1,1 @@
+{"matrix": "group_pattern", "label": "gpok", "row": "group_pattern", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "group_pattern", "fixture": "/Users/SENTINEL/Projects/Foobar2000-probe/fixtures/group", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

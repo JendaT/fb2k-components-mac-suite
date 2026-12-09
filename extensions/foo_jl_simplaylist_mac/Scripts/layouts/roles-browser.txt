@@ -1,0 +1,2 @@
+splitter horizontal style=thin
+ simplaylist jl_bind=role:browser

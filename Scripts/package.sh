@@ -49,6 +49,10 @@ typeset -A DIR_MAP=(
     ["jl_spectrogram"]="jl_spectrogram"
     ["levelmeter"]="jl_levelmeter"
     ["jl_levelmeter"]="jl_levelmeter"
+    ["shell"]="jl_shell"
+    ["jl_shell"]="jl_shell"
+    ["playback-controls"]="jl_playback_controls"
+    ["playback_controls"]="jl_playback_controls"
 )
 
 if [ -z "$1" ]; then
@@ -67,6 +71,8 @@ if [ -z "$1" ]; then
     echo "  vectorscope    - Vectorscope"
     echo "  spectrogram    - Spectrogram"
     echo "  levelmeter     - Level Meter"
+    echo "  shell          - JL Shell"
+    echo "  playback-controls - Playback Controls"
     exit 1
 fi
 
@@ -75,11 +81,15 @@ DIR_NAME="${DIR_MAP[$INPUT_NAME]}"
 
 if [ -z "$DIR_NAME" ]; then
     echo "Error: Unknown extension '$INPUT_NAME'"
-    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter"
+    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter, shell, playback-controls"
     exit 1
 fi
 
 EXT_DIR="$PROJECT_ROOT/extensions/foo_${DIR_NAME}_mac"
+# Playback Controls' folder ends in _ext, not _mac
+if [ "$DIR_NAME" = "jl_playback_controls" ]; then
+    EXT_DIR="$PROJECT_ROOT/extensions/foo_jl_playback_controls_ext"
+fi
 BUILD_DIR="$EXT_DIR/build/Release"
 COMPONENT_NAME="foo_${DIR_NAME}.component"
 OUTPUT_FILE="foo_${DIR_NAME}.fb2k-component"

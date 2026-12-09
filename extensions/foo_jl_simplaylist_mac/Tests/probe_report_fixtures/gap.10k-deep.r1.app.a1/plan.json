@@ -1,0 +1,9 @@
+{
+ "row": "10k-deep",
+ "rep": 1,
+ "phase": "app",
+ "trials": [],
+ "matrix": "hit",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/gap.10k-deep.r1.app.a1"
+}

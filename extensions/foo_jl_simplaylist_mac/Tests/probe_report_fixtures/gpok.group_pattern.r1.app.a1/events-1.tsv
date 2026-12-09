@@ -1,0 +1,29 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=group_pattern	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=group_pattern fixture=given
+# group_fixture	3000000000	index=0 items=15 split_artists=3 split_album_artists=0 tagged_album_artist=1 fixture=ok reason=-
+# group_pattern	4000000000	index=0 on=0 style=list settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=1 spec_hash=1234567890abcdef gate=1
+# group_pattern	5000000000	index=0 on=0 style=rows settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=1 spec_hash=1234567890abcdef gate=1
+# group_pattern	6000000000	index=0 on=0 style=grid settle=ok shown=1 starts=0,2,4,6,9 groups=5 header0_ok=1 spec_hash=1234567890abcdef gate=1
+# group_pattern	7000000000	index=0 on=1 style=list settle=ok shown=1 starts=0,6,9 groups=3 header0_ok=1 spec_hash=fedcba0987654321 gate=1
+# group_pattern	8000000000	index=0 on=1 style=rows settle=ok shown=1 starts=0,6,9 groups=3 header0_ok=1 spec_hash=fedcba0987654321 gate=1
+# group_pattern	9000000000	index=0 on=1 style=grid settle=ok shown=1 starts=0,6,9 groups=3 header0_ok=1 spec_hash=fedcba0987654321 gate=1
+# group_invariant	10000000000	index=0 target=10k status=ok items=10000 window_a=14 window_b=14 window_same=1 full_a=812 full_b=812 full_same=1 sampled=200 headers_ok=200 off_groups=9874 off_ge=1 spec_a=aaaaaaaaaaaaaaa1 spec_b=bbbbbbbbbbbbbbb1
+# group_invariant	11000000000	index=0 target=50k status=ok items=50000 window_a=15 window_b=15 window_same=1 full_a=4021 full_b=4021 full_same=1 sampled=200 headers_ok=200 off_groups=49210 off_ge=1 spec_a=aaaaaaaaaaaaaaa1 spec_b=bbbbbbbbbbbbbbb1
+# group_b_open	12000000000	index=0 target=10k settle=ok shown=1 groups=812 spec_hash=bbbbbbbbbbbbbbb2
+# group_b_open	13000000000	index=0 target=50k settle=ok shown=1 groups=4021 spec_hash=bbbbbbbbbbbbbbb2
+# trial_end	14000000000	index=0 kind=group_pattern status=ok fixture=ok elapsed_ms=40000 guard_stops=0
+# plan_done	15000000000	trials=1 then=quit
+# census_pl	90000000004	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000005	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000006	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	90000000007	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	90000000008	jl_browsing=1 playlists=4 us=180

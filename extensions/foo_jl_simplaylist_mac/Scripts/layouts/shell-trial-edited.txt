@@ -1,0 +1,1 @@
+jl_shell mode=tabs pages=simplaylist

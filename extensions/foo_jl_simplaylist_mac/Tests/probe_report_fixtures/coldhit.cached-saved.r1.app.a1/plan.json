@@ -1,0 +1,10 @@
+{
+ "row": "cached-saved",
+ "rep": 1,
+ "phase": "app",
+ "trials": [],
+ "matrix": "cold-hit",
+ "reuse_run": false,
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/coldhit.cached-saved.r1.app.a1"
+}

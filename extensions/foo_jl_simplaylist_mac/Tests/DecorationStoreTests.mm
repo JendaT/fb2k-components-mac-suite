@@ -10,19 +10,9 @@
 #import <Foundation/Foundation.h>
 #import "../src/Core/DecorationStore.h"
 
+#import "TestHarness.h"
+
 #include <string>
-
-static int g_failures = 0;
-static int g_checks = 0;
-
-#define CHECK(cond, what)                                                     \
-    do {                                                                      \
-        g_checks++;                                                          \
-        if (!(cond)) {                                                       \
-            g_failures++;                                                    \
-            printf("FAIL %s (line %d)\n", what, __LINE__);                   \
-        }                                                                     \
-    } while (0)
 
 static RowDecoration *makeTint(uint32_t rgba) {
     RowDecoration *d = [[RowDecoration alloc] init];
@@ -139,8 +129,6 @@ int main(void) {
         [store2 clearIndexBindings];
         CHECK(![store2 isGroupResolved:3], "binding clear drops group cache too");
 
-        printf("%s: %d checks, %d failures\n",
-               g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
-        return g_failures == 0 ? 0 : 1;
+        TEST_MAIN_END();
     }
 }

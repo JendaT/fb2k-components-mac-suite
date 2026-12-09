@@ -37,23 +37,27 @@ to library paths edits playlist entries, not files.
 Open **Tools > Intake** in foobar2000's preferences. Every change applies
 at once; nothing needs a restart.
 
-| Field | What it does |
-|---|---|
-| CLI path | The intake CLI: an executable, or its `cli.ts` (run through bun). Empty: nothing runs and no row is tinted. |
-| bun | The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
-| Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
-| Watched folders | Extra folders to watch for sidecar changes, one absolute path per line. The income folders and the folders of known releases are always watched. |
-| Share links | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |
-| Library mapping | One prefix pair, NAS path prefix to Mac path prefix, for Swap to library paths when the CLI reports library paths as the NAS sees them. |
-| Row colours | One colour per status, with opacity, a "No tint" switch for each, and Reset colours. |
-| Confirmations | Ask before Delete local copy, Ask before Reject (both on by default). Execute placement always asks. |
-| Log level | Error, Info or Debug. Lines appear in View > Console with an `[intake]` prefix. |
-| Scan income folders automatically | Above the income folder list. Runs `intake scan` on an income folder by itself when new files arrive there. On by default. See [Automatic scan](#automatic-scan). |
+The page groups its settings in cards, in as many columns (one to three)
+as the preferences pane's width allows: a wider window adds a column, and
+the cards never stretch. The wide Income folders card sits under the
+columns. Each setting's name is above its field, with Browse… at the
+right of the name where there is one; hints and check results are under
+the field.
 
-The Status block shows the state, the CLI version, the number of releases
-and the last error. **Test CLI** runs `intake version`, and **Reload now**
-reloads everything. The Income folders table lists the folders the CLI
-reports, or the folders that hold the loaded releases.
+| Card | Setting | What it does |
+|---|---|---|
+| Command-line tool | CLI path | The intake CLI: an executable, or its `cli.ts` (run through bun). Empty: nothing runs and no row is tinted. |
+| | bun | The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
+| Rules | Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
+| Status | | The state, the CLI version, the number of releases and the last error. **Test CLI** runs `intake version`, and **Reload now** reloads everything. |
+| Watched folders | | Extra folders to watch for sidecar changes, one absolute path per line. The income folders and the folders of known releases are always watched. |
+| Share and library | Share links | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |
+| | Library mapping | One prefix pair, NAS path prefix to Mac path prefix, for Swap to library paths when the CLI reports library paths as the NAS sees them. |
+| Row colours | | One colour per status, with opacity, a "No tint" switch for each, and Reset colours. |
+| Behaviour | Confirmations | Ask before Delete local copy, Ask before Reject (both on by default). Execute placement always asks. |
+| | Logging | The log level: Error, Info or Debug. Lines appear in View > Console with an `[intake]` prefix. |
+| Income folders | Scan income folders automatically | Runs `intake scan` on an income folder by itself when new files arrive there. On by default. See [Automatic scan](#automatic-scan). |
+| | Income folder list | The folders the CLI reports, or the folders that hold the loaded releases, with a note under the list. |
 
 ## What the rows show
 

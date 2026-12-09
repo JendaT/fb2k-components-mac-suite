@@ -12,12 +12,22 @@
 //  The separation has to be at file scope — see the note in GroupPresetStore.h
 //  for why a link-time stub or a fake SDK header on -I cannot substitute.
 //
-//  Two config keys are involved and they are not the same thing:
+//  These config keys are involved and they are not the same thing:
 //    kCustomColumns — the user's *catalogue* of custom column definitions.
 //    kColumns       — the *visible layout*: which columns a panel shows, in
 //                     what order, at what width.
-//  A name appearing in the layout but in no catalogue (and matching no built-in
-//  template or SDK provider) is an orphan, and the loader below drops it.
+//    kColumnsPreIds — the layout as it was before it got ids. Written once.
+//    kColumnsCorrupt, kCustomColumnsCorrupt — a malformed document, kept before
+//                     anything replaces it.
+//  What each stored column is, and what's done with a document that can't be relied
+//  on, is decided in ColumnMigration.h, with no SDK, under table tests. This file is
+//  the config keys, the provider enumeration and the console.
+//
+//  The first read of any of this in a launch also moves what's stored to stable ids
+//  (ColumnMigration.h), before anything can act on the answer. So that happens before a
+//  panel reads its columns, with every provider loaded (docs/DEVLOG.md, startup order).
+//  It runs once per launch: if it stops it says why in the console, changes nothing further,
+//  and the next launch carries on.
 //
 
 #pragma once
@@ -26,25 +36,18 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class ColumnCatalogueEdit;
+@class ColumnLayoutLoad;
+
 @interface ColumnDefinition (Store)
 
-// Visible column layout, from persisted config with a fallback chain: stored
-// JSON, then the compiled-in default JSON, then a hardcoded five-column set.
-//
-// Also applies two silent repairs to the stored layout — orphan removal and the
-// legacy Playing-pattern migration — but does NOT write them back. On return
-// *outNeedsPersist says whether a repair changed anything, leaving the decision
-// to save with the owner of the live layout.
-//
-// This used to be a getter that wrote config as a side effect, which is how
-// kColumns ended up with four writers and no owner. The concrete failure was a
-// rename that a live panel never saw, overwritten by the next column resize,
-// then deleted at the following launch by the orphan cleanup inside this very
-// method. Pass NULL for outNeedsPersist if the caller genuinely cannot persist.
-+ (NSArray<ColumnDefinition *> *)loadVisibleColumnsNeedingPersist:(nullable BOOL *)outNeedsPersist;
+// The visible column layout from config, resolved by id, or the defaults: see
+// +[ColumnMigration loadLayoutWithIO:builtins:sdk:defaults:] for which, and whether it may
+// be saved. Writes nothing to either document. A repair it reports is for the owner of the
+// live layout to save.
++ (ColumnLayoutLoad *)loadVisibleColumns;
 
-// The single entry point for writing kColumns. Refuses to store a failed
-// serialisation, since an empty string is the config store's DELETE idiom.
+// The single entry point for writing kColumns. Says in the console if it didn't.
 + (void)persistVisibleColumns:(NSArray<ColumnDefinition *> *)columns
                        reason:(const char *)reason;
 
@@ -52,30 +55,32 @@ NS_ASSUME_NONNULL_BEGIN
 // (playback statistics: Play Count, First/Last Played, Date Added, Rating).
 //
 // *outComplete reports whether the enumeration finished without an exception.
-// It matters because a partial list makes columns belonging to a provider that
-// had not loaded yet look like orphans — and orphans get deleted permanently.
-// Pass NULL if the answer is not needed.
+// It matters because a partial list makes columns belonging to a provider past
+// the throw look like they've gone. Pass NULL if the answer is not needed.
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProvidersComplete:(nullable BOOL *)outComplete;
 + (NSArray<ColumnDefinition *> *)columnsFromSDKProviders;
 
-// User-defined custom columns (the catalogue, stored under kCustomColumns).
+// What a provider column sorts by, for a column header's sort at click time (p9-design P9-7, P9-D13): the provider column
+// whose id, as +columnsFromSDKProviders writes it (sdk. and its columnID), is identifier, over every
+// playlistColumnProvider. *outScript is its columnSortScript (playlistColumnProvider.h:16), nil when the provider returns
+// null; *outPositionDependent whether its columnFlags have flag_positionDependant (playlistColumnProvider.h:26). NO, with
+// neither written, when no provider has it, for an id that isn't an sdk. one, and when the enumeration throws. Nothing in
+// either column document changes.
++ (BOOL)providerSortInfoForColumnID:(NSString *)identifier
+                         sortScript:(NSString *_Nullable *_Nonnull)outScript
+                  positionDependent:(BOOL *)outPositionDependent;
+
+// User-defined custom columns (the catalogue, stored under kCustomColumns), for an editor:
+// see +[ColumnMigration catalogueForEditingWithIO:]. Empty if there are none, or none can be
+// read, and then it can't be saved either.
++ (ColumnCatalogueEdit *)customColumnEdit;
+
+// The same list, to show and not to save.
 + (NSArray<ColumnDefinition *> *)customColumns;
-+ (void)saveCustomColumns:(NSArray<ColumnDefinition *> *)columns;
-+ (void)addCustomColumn:(ColumnDefinition *)column;
-+ (void)removeCustomColumnAtIndex:(NSUInteger)index;
 
-// Drop visible columns whose name matches no built-in template, SDK provider
-// or custom definition. Gathers the known-name set from config and the SDK,
-// then defers to +[ColumnDefinition columns:filteredToKnownNames:].
-//
-// Returns the input unchanged when the SDK provider enumeration is incomplete:
-// filtering against a partial known-name set would classify live columns as
-// orphans, and an orphan is deleted for good.
-+ (NSArray<ColumnDefinition *> *)removeOrphanedColumns:(NSArray<ColumnDefinition *> *)columns;
-
-// Update the visible layout when a custom column is renamed in the catalogue,
-// so the layout does not immediately contain an orphan.
-+ (void)syncCustomColumnRenameFrom:(NSString *)oldName to:(NSString *)newName;
+// The catalogue's one writer: see +[ColumnMigration saveCatalogueEdit:withIO:priorState:]. YES
+// if it's saved, and the edit then has any ids that were given. Says in the console if not.
++ (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit;
 
 @end
 

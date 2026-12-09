@@ -71,6 +71,7 @@ static const char* const kKeyCursorEffect = "cursor_effect";        // CursorEff
 static const char* const kKeyBpmSync = "bpm_sync";                  // animated effects follow the BPM tag
 static const char* const kKeyCursorTime = "cursor_time";            // elapsed time chip on the cursor
 static const char* const kKeyGlassBackground = "glass_background";  // Translucent blur background
+static const char* const kKeyColorMode = "color_mode";              // ColorMode: which colour pair is drawn
 static const char* const kKeyZoomEnabled = "zoom_enabled";          // pinch and scroll zoom
 static const char* const kKeyZoomDetail = "zoom_detail";            // fine detail for deep zoom
 static const char* const kKeyPhraseMarkers = "phrase_markers";      // beat grid phrase markers (BPM Analyzer)

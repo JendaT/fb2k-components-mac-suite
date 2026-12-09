@@ -121,6 +121,14 @@ enum ControlsMode {
     ControlsAnalytics = 2
 };
 
+// Which colour pair the seekbar draws with: the one for foobar2000's
+// appearance, or always the light or the dark one
+enum ColorMode {
+    ColorModeSystem = 0,
+    ColorModeLight = 1,
+    ColorModeDark = 2
+};
+
 // Zoomed in, how the view follows the playback cursor: not at all; keeping
 // it where it is once it is in view (panning moves that spot); or keeping it
 // in the centre, the only mode that shows space beyond the track's ends
@@ -199,6 +207,7 @@ constexpr int kDefaultCursorEffect = CursorEffectNone;
 constexpr bool kDefaultBpmSync = false;         // sync animated cursor effects to the track's BPM
 constexpr bool kDefaultCursorTime = false;       // elapsed time chip beside the cursor
 constexpr bool kDefaultGlassBackground = false; // Opaque background by default
+constexpr int kDefaultColorMode = ColorModeSystem;
 constexpr bool kDefaultZoomEnabled = true;
 constexpr bool kDefaultZoomDetail = false;      // fine detail: more disk per track, see TrackAnalyzer.h
 constexpr bool kDefaultPhraseMarkers = false;   // off until validated against a library

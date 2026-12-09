@@ -96,6 +96,14 @@ enum StereoMode {
     StereoMidSide = 1   // Mid, plus the side (L-R)/2 as a second line
 };
 
+// Which colour pair the panel draws with: the one for foobar2000's
+// appearance, or always the light or the dark one
+enum ColorMode {
+    ColorModeSystem = 0,
+    ColorModeLight = 1,
+    ColorModeDark = 2
+};
+
 // --- Defaults ---
 constexpr int      kBarCountAuto      = 0;       // Bar count follows the view size
 constexpr int      kDefaultBarCount   = 96;      // Number of frequency bars in Bars mode
@@ -137,6 +145,7 @@ constexpr bool     kDefaultShadowFill = true;    // Slow-decaying dim fill behin
 constexpr int      kDefaultGridOpacity = 60;     // Grid line opacity 0-100
 constexpr int      kDefaultTheme = 12;           // Color preset index (0 = Custom, 12 = P3 amber)
 constexpr bool     kDefaultGlassBackground = false;
+constexpr int      kDefaultColorMode  = ColorModeSystem;
 constexpr int      kDefaultStereoMode = StereoMono;
 constexpr int      kDefaultWindow     = WindowBlackmanHarris;
 constexpr int      kFftSizes[]        = { 1024, 2048, 4096, 8192, 16384, 32768 };
@@ -192,6 +201,7 @@ static const char* const kKeyGridColorLight = "grid_color_light";
 static const char* const kKeyGridColorDark  = "grid_color_dark";
 static const char* const kKeyTheme          = "color_theme";
 static const char* const kKeyGlassBackground = "glass_background";
+static const char* const kKeyColorMode      = "color_mode";   // ColorMode: which colour pair is drawn
 static const char* const kKeyBarColorLight  = "bar_color_light";
 static const char* const kKeyBgColorLight   = "bg_color_light";
 static const char* const kKeyBarColorDark   = "bar_color_dark";
@@ -282,6 +292,12 @@ inline int getRangeDb() {
 // FFT window type, limited to the known windows.
 inline int getWindowType() {
     return getConfigInt(kKeyWindow, kDefaultWindow) == WindowBlackmanHarris ? WindowBlackmanHarris : WindowHann;
+}
+
+// Colour mode, limited to the known modes.
+inline int getColorMode() {
+    const int64_t mode = getConfigInt(kKeyColorMode, kDefaultColorMode);
+    return mode >= ColorModeSystem && mode <= ColorModeDark ? (int)mode : kDefaultColorMode;
 }
 
 // Curve detail as an octave fraction (0 = full detail), limited to the choices.

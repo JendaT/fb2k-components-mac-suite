@@ -2,6 +2,80 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [2.0.0] - 2026-12-08
+
+Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.
+
+### Added
+- **Display styles**: List (Classic SimPlaylist, the default), Rows (Experimental: the cover in every row, title over artist) and Grid (Prototype: album tiles that open in place), from a Display Style submenu in the track and column header menus, on empty space in Rows and Grid, or in Preferences; resting on an option previews it in the panel.
+- **Welcome sheet**: The first 2.0 launch with a panel showing offers the display style and row size, previewed live; Skip puts them back, it never changes a playlist, and Preferences can show it again.
+- **Group pattern**: An optional second pattern decides which tracks form a group while the header pattern still names it, for releases whose tracks carry different album artists; off by default (after PR #26 by Scannou).
+- **Column header sort**: Clicking a header sorts the whole playlist by that column, clicking again reverses; ⌘Z undoes it; also in the header's right-click menu.
+- **Preset "Album artist - album / cover"**: Shows the album artist, or the track's artist without one, and groups by album and album artist tag, or by album and folder without the tag, so an album crediting different artists stays one group; added once to existing preset lists.
+- **Album colors (experimental)**: Optional tint per album group, taken from its cover, even across the album with the cover's own colours glowing around it in List and Rows; in Preferences and the Display Style menu; off by default.
+- **Album art store**: Covers seen before come from `simplaylist_layout/art`, up to 1 GiB, so a slow or absent volume doesn't hold them up; Preferences shows its size, with a Clear button.
+- **Try JL Shell (experimental)**: Preferences installs JL Shell with Album Art and Playback Controls (one confirmation listing their versions and sizes, one restart that can also switch, untested in the app), switches the window to it and back, and restores your layout file exactly; a drawing shows JL Shell's default layout.
+- **JL Shell hosting**: Hosted by JL Shell, or with `jl_host=shell` on its layout line, the list draws no background of its own and Glass background adds no blur, so the shell shows through, and the columns fill the panel's width without changing saved widths.
+- **Bound panels**: `jl_bind=guid:{…}` on a layout line shows that playlist whichever is active, with a band naming it; selection, edits, drags and ⌘Z act on it; Preferences' Layout Lines card copies the line; untested in the app.
+- **Layout parameters `jl_style` and `jl_chrome`**: `jl_style` (list, rows or grid) fixes one panel's display style; `jl_chrome=none` hides the column header, `minimal` keeps it without the accent tint; untested in the app.
+- **Stretch to Fill**: Right-click a column header and choose Stretch “<column>” to Fill to have that column follow the panel's width, sharing the spare width with other stretch columns in proportion; saved with the layout; untested in the app.
+- **Status line**: Components that report progress (Intake) show it in a small pill at a playlist's bottom right; a click lists their operations.
+
+### Changed
+- **Preferences**: Redesigned as cards in two columns, three or four in a wide window; the Display Style card also holds List's group and column header settings and dims what the chosen style doesn't use; (?) buttons explain patterns, with a link to the Title Formatting Reference, the group pattern and layout lines; the title sits as on foobar2000's own pages.
+- **Pattern notes**: The pattern preview always shows; %albumartist%, %albumartists% and %year% get a note on which tag each reads instead of an "Unknown field" warning; a typo warning offers Replace with the right field; untested in the app.
+- **Album art memory and loading**: Covers are held at the size they're drawn, about 16x less memory at the default size, under a 128 MB cap instead of 256 MB; up to 8 load at once instead of 4, so a cold scroll in a 10k playlist fills in about a third sooner.
+- **Layout cache in files**: Playlists over 500 groups now use the layout cache too, kept as one file per playlist in `simplaylist_layout/` and read only when opening a playlist; 1.6.x's group cache rows are removed from the config database.
+- **Drags to other JL components**: Keep their order and exact subsongs; TIDAL drags work as before; untested in the app.
+- **Panel resize after a column drag**: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.
+- **Going back to 1.6.x**: 1.6.x shows the same columns and presets and ignores 2.0's styles, group pattern and layout parameters; it groups each playlist again on first open and leaves `simplaylist_layout/` at its size with no Clear button, so delete that folder by hand.
+- **TIDAL browser drops**: Tracks keep the order they were dragged in (albums in browser order, a TIDAL playlist in playlist order) instead of being re-sorted by album artist and album; Finder drops sort as before.*
+
+### Fixed
+
+**Opening and scrolling**
+- **First open of a long playlist**: Opens at once at its saved position, or on the focused track if it has none, with its albums in place around you, where it used to stall for seconds, start flat or draw at the old playlist's offset; until the rest is read, albums further away have blank headers and the scrollbar is an estimate.
+- **Playlists not opened yet**: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album at once; untested in the app by hand.
+- **Switching back to a playlist**: One unchanged since it was last shown opens without reading its tracks again, and one changed while another was briefly active is read again when it's back; untested in the app by hand.
+- **Scroll positions**: Kept per playlist by identity, so a rename keeps it and a new playlist with an old name doesn't inherit one; removing, creating or moving tabs no longer loses or swaps positions, and an ungrouped playlist filled while open keeps its position (untested in the app).
+- **Focus Playing Now**: Centers the playing track in a large or not yet opened playlist instead of jumping back or drifting once albums load; scrolling during a first load keeps your place.
+- **Hide subgroups if only one in album**: Albums keep their disc headers once a large playlist finishes loading, and switching to a playlist no longer redoes its layout every time.
+- **While a long list finishes opening**: A click, double-click or drop acts on the track under the mouse, a press no longer starts a drag as rows move, and a scrollbar drag no longer jumps under the mouse; untested in the app by hand.
+
+**Album art**
+- **Album art loading**: Covers in view load first, ones scrolled past don't start and the next screen loads ahead; covers show during a knob drag and in every panel, decode to the exact pixels they're drawn at, and one that lands redraws only the art column, or shows when a hidden panel comes back.
+- **Album art on a volume that isn't ready**: A failed cover tries again after a minute, and a volume mounting retries every missing one, instead of staying blank until a restart.
+- **Album art after a tag edit**: A changed cover updates in the session, a volume mounting included, and one taken out of the tags stays until the second launch after.
+- **Album art files**: A cover file cut short, unreadable or over 128 MiB gives way to the next name and then the embedded cover instead of marking the track as having no art; covers named after a tag with dots (`...And Justice for All`) or in a folder with `%` in its name are found.
+
+**Columns and settings**
+- **Custom columns**: A column named "Track no" survives a restart; visible columns follow rename, pattern and alignment edits at once and after a restart; two columns with the same name toggle separately.
+- **Stored columns and presets**: A column from a disabled component returns at its old position and width; fields from a newer version survive a save; a column or preset list that can't be read is copied aside (`.corrupt`) and can't overwrite the saved layout or swap in the defaults.
+- **Column fit and horizontal scrollbar**: Adding, removing or reordering a column, or changing the group column width, fits stretch columns at once; stretch columns no longer leave a permanent horizontal scrollbar, and a list shorter than the panel takes back the room a hiding scrollbar leaves (untested in the app).
+- **Column header**: The last column a panel shows can't be removed; scrolled sideways, headers stay labelled and clickable to the panel's edge, the group column's divider moves with the content, and the resize cursor shows only on dividers.
+- **Multiple panels**: Column edits and group column width changes, by header drag or Ctrl+scroll, reach the other panels when the gesture ends instead of being overwritten by their next save.
+- **Layout settings**: Album Art Size previews live during a drag; it, Display Size, Header Style, spacing and Hide subgroups if only one in album apply without detecting groups again, the first four keeping the first visible track in place.
+- **Queue column**: Switching playlists no longer shows the previous playlist's queue positions on the new one.
+
+**Editing, keys and drag and drop**
+- **Edits and tag updates**: Edits that arrive together, a track replaced in place and a tag edit each refresh the list once; on a long playlist only the albums around a change are read again and the track at the top stays put; one track added or retagged at 50,000 tracks costs about 2-4 ms on the main thread instead of 8.5-15 ms; untested in the app by hand.
+- **Mouse and keys**: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once; Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus; clicks and arrow keys set foobar2000's focused track, so Enter plays the track you clicked.
+- **Ctrl+scroll partway through a trackpad scroll**: No longer turns the rest of it, momentum included, into a group column resize; untested in the app.
+- **Moving tracks by drag**: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.
+- **Drops**: Several dropped folders stay together, in name order, each sorted on its own; files land in the playlist they were dropped on even if tabs move, and nothing goes in if it was removed or locked meanwhile; they go where the list is when the import finishes, with focus on the first added track (untested in the app).
+- **Dragging to Finder**: Starting a drag no longer checks each file over the network, so a share that isn't answering can't stall it; a gone or unreadable track stays in the drag for Finder to report; one on a volume that moved goes by its old path only if the file there has its size and date; untested in Finder.
+- **Finder-open override**: Runs at most once per replacement whatever the number of panels, does nothing if the playlist changed since, leaves a locked playlist's replacement alone instead of adding the tracks twice, and isn't set off by undo or redo; untested with a real Finder open.
+
+**Quit and stability**
+- **Quit**: Album art, group detection and row decoration stop at quit, with a wait of up to 1 s that ends once they have, instead of calling into foobar2000 while it shuts down, which could crash it; group detection also stops when a panel closes.
+
+\* Prepared as 1.6.2, which was never published.
+
+## [1.6.2] - prepared 2026-11-05, never published (ships in 2.0.0)
+
+### Changed
+- **TIDAL browser drops**: Tracks keep the order they were dragged in (albums in browser order, a TIDAL playlist in playlist order) instead of being re-sorted by album artist and album; Finder drops sort as before.
+
 ## [1.6.1] - 2026-11-04
 
 Keeps each artist's albums in date order while browsing ReFacets and fixes the Inline header spacing.

@@ -21,16 +21,17 @@
 #include <vector>
 
 // Selection must equal exactly this set of playlist indices.
-static void checkSelection(PlaylistSelectionModel *sel, NSIndexSet *expected, const char *what) {
+static void checkSelectionImpl(PlaylistSelectionModel *sel, NSIndexSet *expected, const char *what,
+                               const char *file, int line) {
     g_checks++;
     if (![sel.selectedIndices isEqualToIndexSet:expected]) {
-        g_failures++;
-        printf("FAIL [%s] %s: selection mismatch (got %s, expected %s)\n",
-               g_context.c_str(), what,
-               sel.selectedIndices.description.UTF8String,
-               expected.description.UTF8String);
+        FAIL_AT(file, line, "%s: selection mismatch (got %s, expected %s)", what,
+                sel.selectedIndices.description.UTF8String,
+                expected.description.UTF8String);
     }
 }
+// Variadic: array and set literals as arguments contain bare commas.
+#define checkSelection(...) checkSelectionImpl(__VA_ARGS__, __FILE__, __LINE__)
 
 static NSIndexSet *rangeSet(NSInteger start, NSInteger end) {  // inclusive
     return [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(start, end - start + 1)];
@@ -168,11 +169,7 @@ int main(void) {
         [sel selectPlaylistIndex:1 extendFromAnchor:NO];
         [sel deselectAll];
         [sel selectAll];
-        g_checks++;
-        if (set != sel.selectedIndices) {
-            g_failures++;
-            printf("FAIL [set-identity] selectedIndices instance was replaced\n");
-        }
+        CHECK(set == sel.selectedIndices, "selectedIndices instance was replaced");
     }
 
     // --- Group clicks (G1 = tracks 4..9) ---
@@ -329,6 +326,102 @@ int main(void) {
         checkSelection(sel, rangeSet(4, 8), "shift + multi-row up extends to the landing track");
         CHECK_EQ(sel.anchorIndex, 8, "anchor preserved across a multi-row move");
         CHECK_EQ(sel.focusIndex, 4, "focus at the landing track");
+    }
+
+    // --- A press held for the mouse coming up: by the track, whatever its row is by then ---
+    {
+        g_context = "held-click";
+        PlaylistLayoutModel *moving = makeGroupedLayout();
+        PlaylistSelectionModel *sel = makeSelection(moving);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        const NSInteger rowAtPress = [moving rowForPlaylistIndex:4];
+
+        [sel pressPlaylistIndex:4 track:@"track 4"];
+        [sel holdClickOnPress];
+        checkSelection(sel, rangeSet(0, 5), "the selection waits for the mouse");
+        CHECK_EQ(sel.pressedPlaylistIndex, 4, "the press is held");
+
+        moving.groupStarts = @[@0, @2, @4, @10];
+        [moving rebuildPaddingCache];
+        [moving rebuildSubgroupRowCache];
+        CHECK([moving playlistIndexForRow:rowAtPress] != 4, "its old row is something else now");
+
+        CHECK([sel commitHeldClick], "the mouse comes up");
+        checkSelection(sel, singleSet(4), "the track that was under it");
+        CHECK_EQ(sel.focusIndex, 4, "focus follows, as for a single click");
+        CHECK_EQ(sel.anchorIndex, 4, "and the anchor");
+        CHECK(![sel commitHeldClick], "and it's held no longer");
+        CHECK_EQ(sel.pressedPlaylistIndex, 4, "the press is still there for a double-click");
+        [sel dropPress];
+        CHECK_EQ(sel.pressedPlaylistIndex, -1, "until the mouse is done with it");
+    }
+    {
+        g_context = "held-click-dropped";
+        PlaylistSelectionModel *sel = makeSelection(layout);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        CHECK(![sel commitHeldClick], "nothing held");
+        [sel pressPlaylistIndex:4 track:@"track 4"];
+        [sel holdClickOnPress];
+        [sel dropHeldClick];
+        CHECK(![sel commitHeldClick], "a drag began");
+        checkSelection(sel, rangeSet(0, 5), "and the selection stays");
+        [sel holdClickOnPress];
+        [sel dropPress];
+        CHECK(![sel commitHeldClick], "a new press drops what the last one held");
+        [sel holdClickOnPress];
+        CHECK(![sel commitHeldClick], "and with nothing pressed there's nothing to hold");
+    }
+    {
+        g_context = "held-click-gone";
+        PlaylistLayoutModel *shrinking = makeGroupedLayout();
+        PlaylistSelectionModel *sel = makeSelection(shrinking);
+        [sel addIndexesInRange:NSMakeRange(0, 12)];
+        [sel pressPlaylistIndex:11 track:@"track 11"];
+        [sel holdClickOnPress];
+        shrinking.itemCount = 11;
+        CHECK(![sel commitHeldClick], "nothing at that index any more");
+        checkSelection(sel, rangeSet(0, 11), "so nothing changes");
+    }
+    {
+        // A rebuild: the playlist changed, or another came up. The press stays only if its index still has its track.
+        g_context = "held-click across a change that kept the track there";
+        PlaylistSelectionModel *sel = makeSelection(layout);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        [sel pressPlaylistIndex:4 track:@"track 4"];
+        [sel holdClickOnPress];
+        __block NSInteger asked = -1;
+        [sel keepPressIfTrackIsAt:^id(NSInteger index) {
+            asked = index;
+            return [@"track " stringByAppendingString:@"4"];  // equal, not the same object
+        }];
+        CHECK_EQ(asked, 4, "it asks what's at the pressed index");
+        CHECK_EQ(sel.pressedPlaylistIndex, 4, "the same track: kept");
+        CHECK([sel commitHeldClick], "and the click acts when the mouse comes up");
+        checkSelection(sel, singleSet(4), "on that track");
+    }
+    {
+        g_context = "held-click across a change that put another track there";
+        PlaylistSelectionModel *sel = makeSelection(layout);
+        [sel addIndexesInRange:NSMakeRange(0, 6)];
+        [sel pressPlaylistIndex:4 track:@"track 4"];
+        [sel holdClickOnPress];
+        [sel keepPressIfTrackIsAt:^id(NSInteger index) { return @"track 3"; }];
+        CHECK_EQ(sel.pressedPlaylistIndex, -1, "another track: the press goes");
+        CHECK(![sel commitHeldClick], "and the click with it");
+        checkSelection(sel, rangeSet(0, 5), "so nothing changes");
+
+        [sel pressPlaylistIndex:4 track:@"track 4"];
+        [sel keepPressIfTrackIsAt:^id(NSInteger index) { return nil; }];
+        CHECK_EQ(sel.pressedPlaylistIndex, -1, "nothing there, or not the list on screen: it goes too");
+
+        [sel pressPlaylistIndex:4 track:nil];
+        [sel keepPressIfTrackIsAt:^id(NSInteger index) { return @"track 4"; }];
+        CHECK_EQ(sel.pressedPlaylistIndex, -1, "a press with no track to know it by doesn't outlast a change");
+
+        [sel keepPressIfTrackIsAt:^id(NSInteger index) {
+            CHECK(false, "nothing pressed: nothing asked");
+            return nil;
+        }];
     }
 
     TEST_MAIN_END();

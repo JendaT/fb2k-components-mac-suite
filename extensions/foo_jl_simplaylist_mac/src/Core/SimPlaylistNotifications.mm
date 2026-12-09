@@ -10,3 +10,9 @@
 NSString *const SimPlaylistSettingsChangedNotification = @"SimPlaylistSettingsChanged";
 NSString *const SimPlaylistRedrawNeededNotification = @"SimPlaylistRedrawNeeded";
 NSString *const SimPlaylistColumnsChangedNotification = @"SimPlaylistCustomColumnsChanged";
+NSString *const SimPlaylistArtChangedNotification = @"SimPlaylistArtChanged";
+NSString *const SimPlaylistArtChangedKey = @"key";
+NSString *const SimPlaylistBrowsingChangedNotification = @"SimPlaylistBrowsingChanged";
+NSString *const SimPlaylistViewRevealedNotification = @"SimPlaylistViewRevealed";
+NSString *const SimPlaylistShellSwitchedNotification = @"SimPlaylistShellSwitched";
+NSString *const SimPlaylistShellSwitchRestartFailedKey = @"restartFailed";

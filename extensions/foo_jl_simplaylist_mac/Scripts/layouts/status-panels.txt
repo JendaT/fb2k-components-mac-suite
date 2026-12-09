@@ -1,0 +1,4 @@
+splitter vertical style=thin
+ simplaylist jl_chrome=none
+ simplaylist jl_bind=guid:{@F10K@}
+ simplaylist jl_bind=guid:{@F50K@}

@@ -1,0 +1,10 @@
+{
+ "row": "10k-deep",
+ "rep": 2,
+ "phase": "os",
+ "trials": [],
+ "matrix": "cold-hit",
+ "reuse_run": false,
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/coldhit.10k-deep.r2.os.a1"
+}

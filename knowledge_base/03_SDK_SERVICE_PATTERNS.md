@@ -748,6 +748,39 @@ class my_abort_callback : public abort_callback_impl {
 abort_callback_dummy aborter;
 ```
 
+## 12. ui_selection_holder on the macOS core
+
+What Selection Properties shows comes from `ui_selection_manager`. The core 2.26 (read from its code, 2026-11-17, SimPlaylist
+W6f) doesn't do everything `ui.h` says:
+
+- Each holder has its own tracking flag, clear when `acquire()` makes it. `set_playlist_selection_tracking()` on a holder
+  whose flag is clear sets it and stores the active playlist's selection at once. On a holder whose flag is already set it
+  returns at once and stores nothing.
+- `set_selection()` stores what it gets but clears no holder's flag: tracking doesn't end when another holder sets.
+- So calling `set_playlist_selection_tracking()` again on the same holder to "take tracking back" does nothing. To take it
+  back, acquire a new holder, call it on that one, then let the old one go (in that order, so some holder is always held
+  and the core never clears the selection).
+- While any holder tracks, the core's own callback on the active playlist (items added, reordered, removed or replaced, a
+  selection change, a switch) posts a refresh, and the refresh stores the active playlist's selection again, over
+  whatever a `set_selection()` put there. Changes in other playlists don't trigger it. Only a holder's last release
+  clears its flag, so to keep a set in place, every tracking holder has to go. Swap each one for a newly acquired holder
+  that doesn't track, so some holder is still held. A refresh already posted re-checks when it runs and then does nothing.
+- The core keeps refreshing a tracking holder's stored selection: as long as a holder's flag is set, every change in the
+  active playlist and every switch stores the active playlist's selection again. Tracking isn't a one-time copy.
+
+**How this was established.** Read from the core 2.26's code first (otool, SimPlaylist W6f), then measured in the sandbox
+at the BC gates (SimPlaylist D246, its bound-mixed run, an Active panel beside one bound by `jl_bind`, with the let-go
+above in place): at `focus_active` the Active panel took tracking back on a new holder and Properties showed the active
+playlist's 3 selected tracks; at `select_active` 3 rows were selected in the active playlist through the host while the
+bound panel's view was first responder and no holder tracked, and Properties kept the bound panel's 1, so the core's
+posted refresh did not override its `set_selection`. Before the fix (SimPlaylist's A2 run, D245) the same steps read the
+other way: at `focus_active` Properties stayed at the bound panel's 5, as a second tracking call on a holder that tracks
+stores nothing, and at `select_active` it read 3, the active playlist's selection stored over the bound panel's set by the
+refresh while the Active panel's holder tracked. Not measured: other core versions, and Windows, where `ui.h`'s
+description may hold.
+
+SimPlaylist's `Core/SelectionHolderPolicy.h` and `docs/DEVLOG.md` (2026-11-17) have the details.
+
 ## Best Practices
 
 1. **Always use anonymous namespaces** for service implementations

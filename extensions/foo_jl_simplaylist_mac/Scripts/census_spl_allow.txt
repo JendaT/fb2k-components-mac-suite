@@ -1,0 +1,32 @@
+# What SimPlaylist writes in its own config keys by itself, from a control run (docs/OPEN_PATH_PROBE.md, "Census", Z1).
+# probe_report.py's census verdict lets these through and names each one it did, apart from the host's deltas
+# (census_host_deltas.txt); anything else that differs is "changed". Empty, it lets nothing through.
+#
+# One per line, the host deltas file's form: <trial kind, or * for any> <delta> [why, in a few words]. A trial kind applies
+# to a launch whose plan has a trial of that kind, and the scopes census_host_deltas.txt names (panels_bound) work here too.
+# One more scope, migrating: a launch whose census before has no foo_simplaylist_mac.schema key, SimPlaylist 2.0's first
+# launch on that profile, which runs the one-time migrations (as the first launch on any fresh copy of base does), and no
+# later launch on the same copy.
+#
+# The deltas this file may allow, and nothing else:
+#   spl:<name>         a fixed name's key (probe_sandbox.sh's SPL_CENSUS_KEYS, without foo_simplaylist_mac.) added,
+#                      removed or changed: spl:schema, spl:display_style, ...
+#   spl:<family>       a per-playlist family's names or values: spl:anchors (scroll_anchor.g.<GUID>), spl:v1anchors
+#                      (scroll_anchor.<name>), spl:v1cache (group_cache.<name>), spl:other (a key nothing names)
+#
+# Never a jl:<suffix>, a jl.browsing key: with Browsing off nothing writes one, so a line naming one, or a line of another
+# form, keeps every verdict short of untouched.
+#
+# The * lines come from the second launch on a copy (p8-design L3), so the first-launch migrations (schema, column ids,
+# pre_ids, anchors by GUID) aren't among them; those go in migrating lines, from a first launch on a fresh copy. One comes
+# from the design instead (p8-design Z8): spl:v1cache, the sweep's removal of 1.6.x's group cache rows, in the first launch on
+# a copy that runs past the sweep's 30 s, first or later, and in no launch after it unless 1.6.x writes them again.
+
+* spl:v1cache  the sweep 30 s after the first open removes 1.6.x's group cache rows (Z8), in a launch that runs that long
+migrating spl:schema  the first 2.0 launch on a profile writes the schema version (Z1 controls, 566f7659)
+migrating spl:columns  the one-time column id migration rewrites the column document, now with schema and sorted keys (Z2)
+migrating spl:custom_columns  the same migration rewrites the custom columns document
+migrating spl:columns.pre_ids  the migration keeps the document as it was before ids, once
+* spl:anchors  scroll positions by playlist GUID, saved at quit; a first launch also copies 1.6.x's anchors to GUID keys
+migrating spl:preset_album_artist_added  the first launch with P11-2's build flags the preset added once (D356)
+migrating spl:group_presets  and appends "Album artist - album / cover" to a stored preset list that lacks it, once

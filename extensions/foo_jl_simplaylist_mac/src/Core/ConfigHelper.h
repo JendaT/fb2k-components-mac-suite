@@ -7,8 +7,27 @@
 
 #pragma once
 #include "../fb2k_sdk.h"
+#include "ConfigDefaults.h"
+#include "ConfigRead.h"
+#include <cstring>
 #include <exception>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
+
+#if SIMPLAYLIST_PROBE
+// The reference shots' config overlay, compiled out of normal builds. While it's on,
+// reads look in memory first and writes stay there. Each answers false when it has
+// nothing to say, and the real store goes on as usual. Keys are without kPrefix.
+// Integration/OpenPathProbe.mm has these, and docs/OPEN_PATH_PROBE.md says why.
+namespace spl_probe {
+bool configOverlayReadInt(const char* key, int64_t* out);
+bool configOverlayReadString(const char* key, std::string* out);
+bool configOverlayWriteInt(const char* key, int64_t value);
+bool configOverlayWriteString(const char* key, const char* value);
+}  // namespace spl_probe
+#endif
 
 namespace simplaylist_config {
 
@@ -24,13 +43,26 @@ static const char* const kPrefix = "foo_simplaylist_mac.";
 // nothing visible. The key is retired — stale values may still sit in existing
 // config stores, where they are simply ignored.
 static const char* const kGroupPresets = "group_presets";
+// A kGroupPresets that couldn't be decoded in full, copied here before anything replaces it, and
+// never read by the code except to see if the copy is already there.
+static const char* const kGroupPresetsCorrupt = "group_presets.corrupt";
+// Set (1) once the preset "Album artist - album / cover" has been added to the stored list, found there, or found in no
+// stored list (the defaults hold it), so it is added once and a user who removes it never gets it back (D356, P11-2;
+// Core/GroupPreset.h, addGroupPresetOnce).
+static const char* const kAlbumArtistPresetAdded = "preset_album_artist_added";
 
 // Column configuration keys
 static const char* const kColumns = "columns";
 static const char* const kCustomColumns = "custom_columns";  // User-defined column templates
+// kColumns as it was before stable ids, written once and never read by the code. The way
+// back if a migration goes wrong in a way it can't see (ColumnMigration.h).
+static const char* const kColumnsPreIds = "columns.pre_ids";
+// A malformed kColumns or kCustomColumns, copied here before anything may replace it, and
+// never read by the code except to see if the copy is already there.
+static const char* const kColumnsCorrupt = "columns.corrupt";
+static const char* const kCustomColumnsCorrupt = "custom_columns.corrupt";
 
 // Appearance keys
-static const char* const kSubgroupHeight = "subgroup_height";
 static const char* const kGroupColumnWidth = "group_column_width";
 static const char* const kAlbumArtSize = "album_art_size";
 
@@ -62,6 +94,9 @@ static const char* const kHeaderAccentColor = "header_accent_color";
 // Glass (transparent) background - allows content behind to show through
 static const char* const kGlassBackground = "glass_background";
 
+// Album colors (experimental, P13 S1): a tint per album group from its cover (Core/ArtWash.h). 0 = off, 1 = on.
+static const char* const kAlbumColors = "album_colors";
+
 // Group header spacing: 0 = compact, 1 = normal, 2 = larger
 // (matches kDefaultGroupHeaderSpacing below and the preferences popup)
 static const char* const kGroupHeaderSpacing = "group_header_spacing";
@@ -69,6 +104,13 @@ static const char* const kGroupHeaderSpacing = "group_header_spacing";
 // Inline header style only: empty rows between albums, 0 = close, 1, 2.
 // Replaces Group Header Spacing there (the Inline header row is a plain row).
 static const char* const kInlineAlbumSpacing = "inline_album_spacing";
+
+// Display style (Core/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.
+static const char* const kDisplayStyle = "display_style";
+// Rows' group headers: 1 = light, 0 = none
+static const char* const kRowsGroupHeaders = "rows_group_headers";
+// Grid's tile size: 0 = small, 1 = medium, 2 = large
+static const char* const kGridTileSize = "grid_tile_size";
 
 // Debug rendering: show diagnostic text on rendering anomalies
 static const char* const kDebugRendering = "debug_rendering";
@@ -103,33 +145,9 @@ static const char* const kFinderOpenTargetPlaylist = "finder_open_target_playlis
 // Last pattern entered in the context menu's "Sort by..." prompt.
 static const char* const kLastSortPattern = "last_sort_pattern";
 
-// Default values - row heights sized for 13pt font
-static const int64_t kDefaultRowHeight = 22;
-static const int64_t kDefaultSubgroupHeight = 24;
-static const int64_t kDefaultGroupColumnWidth = 80;  // Album art column width
-static const int64_t kDefaultAlbumArtSize = 64;      // Album art size in pixels
-static const bool kDefaultNowPlayingShading = true;
-static const int64_t kDefaultHeaderDisplayStyle = 0;  // 0 = above tracks
-static const bool kDefaultShowFirstSubgroupHeader = true;  // Show "Disc 1" etc.
-static const bool kDefaultDimParentheses = true;  // Dim text in () and []
-static const bool kDefaultHideSingleSubgroup = false;  // Don't hide single subgroups by default
-static const int64_t kDefaultDisplaySize = 1;  // 0=compact, 1=normal, 2=large
-static const int64_t kDefaultColumnHeaderSize = 1;  // 0=compact, 1=normal, 2=large
-static const int64_t kDefaultHeaderAccentColor = 0;  // 0=none, 1=tinted
-static const bool kDefaultGlassBackground = false;   // Opaque background by default
-static const int64_t kDefaultGroupHeaderSpacing = 1; // 0=compact, 1=normal, 2=larger
-static const int64_t kDefaultInlineAlbumSpacing = 1; // empty rows between albums (Inline style)
-static const bool kDefaultDebugRendering = false;     // Hide debug diagnostics by default
-static const bool kDefaultDragToFinderMove = false;   // Copy files by default when dragging to Finder
-static const int64_t kDefaultQueueDisplayStyle = 0;   // 0=brackets [1], 1=accent color
-static const bool kDefaultDoubleClickPreservesQueue = true;   // Default: preserve queue on double-click
-static const bool kDefaultKeepPlayingPlaylist = true;         // Default: guard playing playlist while browsing library
-static const bool kDefaultSortLibrarySelection = true;        // Default: each artist's albums oldest first
-static const char* const kDefaultLibrarySelectionSortPattern =
-    "%album artist% - %date% - %album% - %discnumber% - %tracknumber%";
-static const bool kDefaultShowGroupDuration = false;  // Default: don't show duration in group header
-static const int64_t kDefaultFinderOpenBehavior = 0;  // 0=replace (default fb2k), 1=append, 2=named
-static const char* const kDefaultFinderOpenTargetPlaylist = "Inbox";
+// The welcome sheet answered (p8-design P8-3, Z5): the sheet version answered, kWelcomeSheetVersion (1 for 2.0), absent
+// until Skip or Done writes it (Core/WelcomeSheetPolicy.h, Integration/WelcomeCoordinator.mm).
+static const char* const kWelcomeSeen = "welcome_seen";
 
 // Helper functions
 inline std::string getFullKey(const char* key) {
@@ -137,6 +155,10 @@ inline std::string getFullKey(const char* key) {
 }
 
 inline int64_t getConfigInt(const char* key, int64_t defaultValue) {
+#if SIMPLAYLIST_PROBE
+    int64_t overlaid;
+    if (spl_probe::configOverlayReadInt(key, &overlaid)) return overlaid;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
@@ -151,6 +173,9 @@ inline int64_t getConfigInt(const char* key, int64_t defaultValue) {
 }
 
 inline void setConfigInt(const char* key, int64_t value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteInt(key, value)) return;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
@@ -163,6 +188,14 @@ inline void setConfigInt(const char* key, int64_t value) {
     }
 }
 
+// setConfigInt, then the same read back, pin and overlay included in a probe build: true only if the key now reads as
+// value. A read that misses gives a default other than value, so a missing key never reads as written. For the writes
+// that stop at the first one that doesn't take (the welcome sheet's, p8-design L8).
+inline bool setConfigIntConfirmed(const char* key, int64_t value) {
+    setConfigInt(key, value);
+    return getConfigInt(key, value ^ 1) == value;
+}
+
 inline bool getConfigBool(const char* key, bool defaultValue) {
     return getConfigInt(key, defaultValue ? 1 : 0) != 0;
 }
@@ -172,9 +205,14 @@ inline void setConfigBool(const char* key, bool value) {
 }
 
 // NOTE: A stored empty string is indistinguishable from a missing key — both
-// return defaultValue. Callers rely on this: writing "" is the deliberate
-// idiom for deleting a persisted entry (e.g. per-playlist group caches).
+// return defaultValue. To take a row away, use deleteConfigString.
 inline std::string getConfigString(const char* key, const char* defaultValue) {
+#if SIMPLAYLIST_PROBE
+    std::string overlaid;
+    if (spl_probe::configOverlayReadString(key, &overlaid)) {
+        return overlaid.empty() ? (defaultValue ? defaultValue : "") : overlaid;
+    }
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (!store.is_valid()) {
@@ -203,6 +241,9 @@ inline std::string getConfigString(const char* key, const char* defaultValue) {
 }
 
 inline void setConfigString(const char* key, const char* value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return;
+#endif
     try {
         auto store = fb2k::configStore::get();
         if (store.is_valid()) {
@@ -215,7 +256,185 @@ inline void setConfigString(const char* key, const char* value) {
     }
 }
 
-// Default group presets JSON
+// What getConfigString can't say: whether the key is really empty, or the store failed to
+// answer. Fills out on Value only. As there, a stored empty string is Missing.
+inline ConfigRead readConfigString(const char* key, std::string& out) {
+    out.clear();
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayReadString(key, &out)) {
+        return out.empty() ? ConfigRead::Missing : ConfigRead::Value;
+    }
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return ConfigRead::Unreadable;
+
+        // Pass nullptr as default to detect if key exists
+        fb2k::stringRef result = store->getConfigString(getFullKey(key).c_str(), nullptr);
+        if (!result.is_valid() || result.get_ptr() == nullptr) return ConfigRead::Missing;
+
+        const char* cstr = result->c_str();
+        if (cstr == nullptr || cstr[0] == '\0') return ConfigRead::Missing;
+        out = cstr;
+        return ConfigRead::Value;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    out.clear();
+    return ConfigRead::Unreadable;
+}
+
+// setConfigString, saying whether the store took it. True means the store's cache did: read
+// it back, and even then a later flush can still fail unseen (SDK/configStore.h). Refuses
+// an empty value, since storing one is the delete idiom.
+inline bool setConfigStringChecked(const char* key, const char* value) {
+    if (value == nullptr || value[0] == '\0') return false;
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return true;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return false;
+        store->setConfigString(getFullKey(key).c_str(), value);
+        return true;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+    return false;
+}
+
+// Takes the row away, rather than writing the empty string that used to stand in for that.
+inline bool deleteConfigString(const char* key) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, "")) return true;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return false;
+        store->deleteConfigString(getFullKey(key).c_str());
+        return true;
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config delete error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config delete error for key: " << key;
+    }
+    return false;
+}
+
+// The keys under a domain, without kPrefix, as the accessors above take them. nullopt if the store
+// can't answer: no store, or a throw. A list the host doesn't give is taken as empty, as the SDK
+// doesn't say it means a failure. The SDK says the list holds the full names, and anything else is
+// left out.
+inline std::optional<std::vector<std::string>> listConfigKeysChecked(const char* domain) {
+    std::vector<std::string> keys;
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return std::nullopt;
+        fb2k::arrayRef listed = store->listDomainValues(getFullKey(domain).c_str(), true);
+        if (!listed.is_valid()) return keys;
+        const size_t prefixLength = std::strlen(kPrefix);
+        for (size_t i = 0; i < listed->count(); i++) {
+            fb2k::stringRef name;
+            if (!(name &= listed->itemAt(i))) continue;
+            const char* text = name->c_str();
+            if (text == nullptr || std::strncmp(text, kPrefix, prefixLength) != 0) continue;
+            keys.emplace_back(text + prefixLength);
+        }
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain << ": " << e.what();
+        return std::nullopt;
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config list error for domain: " << domain;
+        return std::nullopt;
+    }
+    return keys;
+}
+
+// listConfigKeysChecked, empty if the store can't answer.
+inline std::vector<std::string> listConfigKeys(const char* domain) {
+    std::optional<std::vector<std::string>> keys = listConfigKeysChecked(domain);
+    return keys ? std::move(*keys) : std::vector<std::string>();
+}
+
+// Suite keys every JL component shares (p7-design D210, 3.7: jl.browsing.enabled and the play router's owner record), under
+// their full configStore name, with no kPrefix. In probe builds they go through the config overlay and its pin as
+// SimPlaylist's own keys do, by that full name: the overlay holds SimPlaylist's keys without kPrefix, and none of those
+// begins with "jl.", so the two can't meet. As getConfigString, a stored empty string reads as missing.
+inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
+#if SIMPLAYLIST_PROBE
+    int64_t overlaid;
+    if (spl_probe::configOverlayReadInt(key, &overlaid)) return overlaid;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) return store->getConfigInt(key, defaultValue);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    return defaultValue;
+}
+
+// No shared int writer: the switch, jl.browsing.enabled, was the only suite int this component wrote, and nothing writes it
+// since P9-1 took Preferences' Browsing box out and P9-2 the welcome sheet's Browsing choice (D250).
+
+inline std::string getSharedConfigString(const char* key, const char* defaultValue) {
+    const std::string fallback = defaultValue ? defaultValue : "";
+#if SIMPLAYLIST_PROBE
+    std::string overlaid;
+    if (spl_probe::configOverlayReadString(key, &overlaid)) return overlaid.empty() ? fallback : overlaid;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (!store.is_valid()) return fallback;
+        fb2k::stringRef result = store->getConfigString(key, nullptr);
+        if (!result.is_valid() || result.get_ptr() == nullptr) return fallback;
+        const char* cstr = result->c_str();
+        if (cstr != nullptr && cstr[0] != '\0') return std::string(cstr);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config read error for key: " << key;
+    }
+    return fallback;
+}
+
+inline void setSharedConfigString(const char* key, const char* value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteString(key, value)) return;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) store->setConfigString(key, value ? value : "");
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+}
+
+// A GUID as configStore's getConfigGUID and setConfigGUID keep one, as text: 8-4-4-4-12 hex digits, no braces. Missing,
+// or text that isn't one GUID, reads as none; so does the null GUID, which is what getConfigGUID answers for either.
+inline std::optional<GUID> getSharedConfigGuid(const char* key) {
+    const std::string text = getSharedConfigString(key, "");
+    if (text.size() != 36) return std::nullopt;
+    const GUID guid = pfc::GUID_from_text(text.c_str());
+    if (guid == pfc::guid_null) return std::nullopt;
+    return guid;
+}
+
+inline void setSharedConfigGuid(const char* key, const GUID& value) {
+    setSharedConfigString(key, pfc::print_guid(value).c_str());
+}
+
+// Default group presets JSON. The first two are P8's, unchanged (P9-D9); the third shows the album artist and groups by
+// album and its album artist tag, or its folder without one (D356, P11-2, D359, D368; Core/GroupPreset.h's
+// GroupPresetAlbumArtistName), and goes into stored lists once.
 inline const char* getDefaultGroupPresetsJSON() {
     return R"JSON({
   "presets": [
@@ -254,6 +473,26 @@ inline const char* getDefaultGroupPresetsJSON() {
           "display": "text"
         }
       ]
+    },
+    {
+      "name": "Album artist - album / cover",
+      "sorting_pattern": "%path_sort%",
+      "header": {
+        "pattern": "[%album artist% - ][%album%]",
+        "display": "text"
+      },
+      "grouping_pattern": "[%album%]|$if2($meta(album artist),$directory_path(%path%))",
+      "grouping_pattern_enabled": true,
+      "group_column": {
+        "pattern": "[%album%]",
+        "display": "front"
+      },
+      "subgroups": [
+        {
+          "pattern": "[Disc %discnumber%]",
+          "display": "text"
+        }
+      ]
     }
   ],
   "active_index": 0
@@ -264,44 +503,13 @@ inline const char* getDefaultGroupPresetsJSON() {
 inline const char* getDefaultColumnsJSON() {
     return R"JSON({
   "columns": [
-    {"name": "Playing", "pattern": "", "width": 24, "alignment": "center"},
-    {"name": "#", "pattern": "%tracknumber%", "width": 32, "alignment": "right"},
-    {"name": "Title", "pattern": "%title%", "width": 250, "alignment": "left", "auto_resize": true},
-    {"name": "Artist", "pattern": "%artist%", "width": 150, "alignment": "left", "auto_resize": true},
-    {"name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
+    {"id": "builtin.playing", "name": "Playing", "pattern": "", "width": 24, "alignment": "center"},
+    {"id": "builtin.tracknumber", "name": "#", "pattern": "%tracknumber%", "width": 32, "alignment": "right"},
+    {"id": "builtin.title", "name": "Title", "pattern": "%title%", "width": 250, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.artist", "name": "Artist", "pattern": "%artist%", "width": 150, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.duration", "name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
   ]
 })JSON";
-}
-
-// Default custom columns JSON (empty array)
-inline const char* getDefaultCustomColumnsJSON() {
-    return R"JSON({
-  "columns": []
-})JSON";
-}
-
-// Sanitize playlist name for use as a config key component.
-// Replaces non-alphanumeric/underscore/dash chars with '_', truncates to 64 chars.
-inline std::string sanitizePlaylistName(const char* name) {
-    if (!name) return "";
-    std::string result;
-    result.reserve(64);
-    for (const char* p = name; *p && result.size() < 64; ++p) {
-        char c = *p;
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-            (c >= '0' && c <= '9') || c == '_' || c == '-') {
-            result += c;
-        } else {
-            result += '_';
-        }
-    }
-    return result;
-}
-
-// Build a config key for storing group cache for a playlist.
-// Returns "group_cache.<sanitized_name>"
-inline std::string groupCacheKey(const char* playlistName) {
-    return std::string("group_cache.") + sanitizePlaylistName(playlistName);
 }
 
 } // namespace simplaylist_config

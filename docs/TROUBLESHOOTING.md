@@ -127,6 +127,33 @@ foo_jl_plorg/
 - Main thread blocked by I/O
 - Uncaught exceptions in callbacks
 
+### Stale Pixels Beside a Layer-Backed View After It Shrinks
+
+**Symptoms:** A small layer-backed view that draws in `drawRect:` (an overlay, a pill, a badge) shows a piece of its earlier,
+wider drawing just past its edge after it gets narrower, often after a hide and show. A redraw of the view doesn't remove it.
+
+**Cause:** From macOS 14, `NSView.clipsToBounds` defaults to NO. AppKit then backs a drawing view with a content layer wider
+than the view, for what it might draw past its edges, and the view's layer doesn't mask it. When the view shrinks and its
+origin moves (anchored at its right, say), that layer keeps the old drawing past the new edge: only the bounds are drawn
+again. `renderInContext:` doesn't show it (it has each view draw again); the window's capture and `CARenderer` do.
+
+**Solution:** `self.clipsToBounds = YES` on the view (available back to 10.9; earlier systems clip by default). Found on
+SimPlaylist's status pill (P9S-G); `extensions/foo_jl_simplaylist_mac/Tests/SimPlaylistStatusPillTests.mm` composites a
+window's layers with `CARenderer` to check it.
+
+### Inline Code Backgrounds Touch Between Lines in a Text View
+
+**Symptoms:** Text with `NSBackgroundColorAttributeName` on short runs (inline code) shows square tints that touch the ones
+on the next line, and adding `lineSpacing` makes them touch more.
+
+**Cause:** TextKit 1 fills a background run over its whole line fragment, `lineSpacing` included.
+
+**Solution:** An `NSLayoutManager` subclass overriding `fillBackgroundRectArray:count:forCharacterRange:color:` that insets
+each rect and rounds it, only for runs whose background attribute is that colour (the selection goes to `super`). Put it
+in with `[textView.textContainer replaceLayoutManager:]` on a view from `+[NSTextView textViewUsingTextLayoutManager:NO]`:
+the view keeps owning the text storage, which a hand-built storage, layout manager and container under ARC would need
+kept alive by hand. SimPlaylist's (?) popovers do this (`src/UI/SimPlaylistPrefsCards.mm`, P11-1).
+
 ---
 
 ## Directory Reference

@@ -19,6 +19,11 @@ struct WaveformData;
 
 @property (nonatomic, readonly) WaveformSeekbarView *waveformView;
 
+// The layout parameters foobar2000 passes (JL Shell's jl_host and jl_slot,
+// Core/ShellHostParams.h), parsed once; nil or anything else is classic.
+// -init is classic.
+- (instancetype)initWithParameters:(nullable NSDictionary *)parameters;
+
 // Playback event handlers (called from PlaybackCallback)
 - (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm;
 - (void)handlePlaybackStop;

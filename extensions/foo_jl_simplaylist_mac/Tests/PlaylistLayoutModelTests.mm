@@ -13,11 +13,19 @@
 //  Compiled standalone (Foundation only, no SDK, no Xcode target) and run as a
 //  gating phase of Scripts/build.sh. See Scripts/run_tests.sh.
 //
+//  The Rows style's metrics (p6-design D171, Y6): a header shorter than the row
+//  (28 against 48 at display size 1, 25/40 and 32/56 at the others), with no
+//  padding and no subgroups as the styled derive gives, light (header style 0)
+//  and none (3). Every row's offset is the sum of the rows above it, offsets
+//  only grow, and rowAtPoint takes each row's top, middle and last half point
+//  back to that row. Tests only: PlaylistLayoutModel is unchanged.
+//
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "TestHarness.h"
 
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -136,6 +144,28 @@ static PlaylistLayoutModel *buildModel(const Fixture &f) {
     return m;
 }
 
+// The view's search radius.
+static const NSInteger kDropRadius = 32;
+
+// Full scan: the closest position to y, the first of equals, where position N is
+// valid if row N or row N-1 is a track. An empty list is position 0.
+static NSInteger referenceDropPosition(const std::vector<RefRow> &ref,
+                                       const std::vector<CGFloat> &refY, CGFloat y) {
+    NSInteger best = 0;
+    CGFloat bestDistance = CGFLOAT_MAX;
+    for (size_t pos = 0; pos <= ref.size(); pos++) {
+        bool beforeTrack = pos < ref.size() && ref[pos].kind == RefRowTrack;
+        bool afterTrack = pos > 0 && ref[pos - 1].kind == RefRowTrack;
+        if (!beforeTrack && !afterTrack) continue;
+        CGFloat distance = fabs(y - refY[pos]);
+        if (distance < bestDistance) {
+            bestDistance = distance;
+            best = (NSInteger)pos;
+        }
+    }
+    return best;
+}
+
 // ---------------------------------------------------------------------------
 // Per-fixture verification
 // ---------------------------------------------------------------------------
@@ -182,10 +212,8 @@ static void verifyFixture(const Fixture &f, const char *name) {
             NSString *want = [NSString stringWithFormat:@"SG%ld", (long)row.subgroupIndex];
             g_checks++;
             if (![hdr isEqualToString:want]) {
-                g_failures++;
-                printf("FAIL [%s] subgroupHeaderForRow(%ld): got %s, expected %s\n",
-                       g_context.c_str(), (long)r,
-                       hdr.UTF8String ?: "nil", want.UTF8String);
+                FAIL_AT(__FILE__, __LINE__, "subgroupHeaderForRow(%ld): got %s, expected %s",
+                        (long)r, hdr.UTF8String ?: "nil", want.UTF8String);
             }
         }
 
@@ -203,9 +231,7 @@ static void verifyFixture(const Fixture &f, const char *name) {
         NSInteger r = [m rowForPlaylistIndex:p];
         g_checks++;
         if (r < 0 || r >= refCount) {
-            g_failures++;
-            printf("FAIL [%s] rowForPlaylistIndex(%ld) out of range: %ld\n",
-                   g_context.c_str(), (long)p, (long)r);
+            FAIL_AT(__FILE__, __LINE__, "rowForPlaylistIndex(%ld) out of range: %ld", (long)p, (long)r);
         } else {
             CHECK_EQ([m playlistIndexForRow:r], p, "roundtrip p->r->p");
         }
@@ -251,6 +277,29 @@ static void verifyFixture(const Fixture &f, const char *name) {
         CHECK_EQ([m hasSubgroupAtPlaylistIndex:p], hasAt, "hasSubgroupAtPlaylistIndex");
     }
 
+    // Drop mapping: every row inserts before the walk's next track.
+    NSInteger nextTrack = -1;
+    for (NSInteger r = refCount - 1; r >= 0; r--) {
+        if (ref[(size_t)r].kind == RefRowTrack) nextTrack = ref[(size_t)r].playlistIndex;
+        CHECK_EQ([m insertionPlaylistIndexForDropRow:r], nextTrack, "insertionPlaylistIndexForDropRow");
+    }
+    CHECK_EQ([m insertionPlaylistIndexForDropRow:-1], -1, "insertionPlaylistIndexForDropRow(-1)");
+    CHECK_EQ([m insertionPlaylistIndexForDropRow:refCount], -1, "insertionPlaylistIndexForDropRow(count)");
+
+    // Drop position: full scan of the walk's positions. On these short header runs
+    // the model's radius must not change the answer.
+    std::vector<CGFloat> sampleYs = {-5, refY[ref.size()], refY[ref.size()] + 5};
+    for (size_t r = 0; r < ref.size(); r++) {
+        CGFloat h = refY[r + 1] - refY[r];
+        sampleYs.push_back(refY[r]);
+        sampleYs.push_back(refY[r] + h / 2);
+        sampleYs.push_back(refY[r] + h - 0.5);
+    }
+    for (CGFloat y : sampleYs) {
+        CHECK_EQ([m dropPositionNearY:y radius:kDropRadius], referenceDropPosition(ref, refY, y),
+                 "dropPositionNearY");
+    }
+
     // Out-of-range behavior
     CHECK_EQ([m playlistIndexForRow:-1], -1, "playlistIndexForRow(-1)");
     CHECK_EQ([m playlistIndexForRow:refCount], -1, "playlistIndexForRow(count)");
@@ -265,6 +314,43 @@ static void verifyFixture(const Fixture &f, const char *name) {
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
+
+// Rows' rows: the offsets run through every row's height in order, and each row's
+// top, middle and last half point hit that row, both ways round.
+static void verifyRowsRoundTrip(const Fixture &f, const char *name) {
+    verifyFixture(f, name);
+    g_context = std::string(name) + " rows round trip, style=" + std::to_string(f.style);
+    @autoreleasepool {
+    PlaylistLayoutModel *m = buildModel(f);
+    const NSInteger rows = [m rowCount];
+    CGFloat y = 0;
+    bool offsets = true;
+    bool grows = true;
+    bool hits = true;
+    for (NSInteger r = 0; r < rows; r++) {
+        const CGFloat top = [m yOffsetForRow:r];
+        const CGFloat height = [m heightForRow:r];
+        if (top != y) offsets = false;
+        if (!(height > 0)) grows = false;
+        if ([m rowAtPoint:NSMakePoint(0, top)] != r || [m rowAtPoint:NSMakePoint(0, top + height / 2)] != r ||
+            [m rowAtPoint:NSMakePoint(0, top + height - 0.5)] != r) {
+            hits = false;
+        }
+        y = top + height;
+    }
+    CHECK(offsets, "each row's offset is the sum of the rows above it");
+    CHECK(grows, "every row has a height, so the offsets only grow");
+    CHECK(hits, "rowAtPoint takes a row's top, middle and last half point back to it");
+    CHECK_FLOAT_EQ([m totalContentHeightCached], y, "the content height is the last row's end");
+    // Each track's row and its offset come back through rowAtPoint, as an anchor's restore reads them.
+    bool anchors = true;
+    for (NSInteger p = 0; p < f.itemCount; p++) {
+        const NSInteger r = [m rowForPlaylistIndex:p];
+        if ([m playlistIndexForRow:[m rowAtPoint:NSMakePoint(0, [m yOffsetForRow:r])]] != p) anchors = false;
+    }
+    CHECK(anchors, "each track's offset hits its own row");
+    }
+}
 
 static Fixture randomFixture(NSInteger style) {
     Fixture f;
@@ -313,6 +399,62 @@ int main(void) {
         verifyFixture({6, {0, 1, 2, 3, 4, 5}, {}, {0, 0, 0, 0, 0, 0}, style, 22, 34}, "6x1");
         // Compact header (headerHeight == rowHeight)
         verifyFixture({5, {0, 2}, {1}, {1, 0}, style, 22, 22}, "compact-header");
+    }
+
+    // --- Rows' metrics: a header shorter than the row, no padding, no subgroups ---
+    {
+        const CGFloat metrics[][2] = {{48, 28}, {40, 25}, {56, 32}};  // display size 1, 0, 2: track, header
+        for (const auto &metric : metrics) {
+            for (NSInteger style : {(NSInteger)0, (NSInteger)3}) {  // light, none
+                verifyRowsRoundTrip({30, {0, 3, 7, 12, 20, 29}, {}, {0, 0, 0, 0, 0, 0}, style, metric[0], metric[1]},
+                                    "rows");
+                verifyRowsRoundTrip({7, {}, {}, {}, style, metric[0], metric[1]}, "rows-flat");
+                verifyRowsRoundTrip({1, {0}, {}, {0}, style, metric[0], metric[1]}, "rows-1g1t");
+            }
+        }
+        seedRng(0x0F05D0E5);
+        for (int i = 0; i < 100; i++) {
+            Fixture f;
+            f.style = (nextRand() % 2) ? 0 : 3;
+            f.rowHeight = 48;
+            f.headerHeight = 28;
+            f.itemCount = 0;
+            const NSInteger groups = randRange(1, 30);
+            for (NSInteger g = 0; g < groups; g++) {
+                f.groupStarts.push_back(f.itemCount);
+                f.itemCount += randRange(1, 12);
+                f.paddingRows.push_back(0);
+            }
+            char name[32];
+            snprintf(name, sizeof(name), "rows-rand#%d", i);
+            verifyRowsRoundTrip(f, name);
+        }
+    }
+
+    // --- Drop position by hand, where the radius and the geometry matter ---
+    {
+        g_context = "drop-by-hand";
+        // Rows: H T T P H T. Heights 28 and 22: tops 0 28 50 72 94 122, end 144.
+        PlaylistLayoutModel *m = buildModel({3, {0, 2}, {}, {1, 0}, 0, 22, 28});
+        CHECK_EQ([m dropPositionNearY:-100 radius:kDropRadius], 1, "above the list: before the first track");
+        CHECK_EQ([m dropPositionNearY:30 radius:kDropRadius], 1, "at the first track's top");
+        CHECK_EQ([m dropPositionNearY:60 radius:kDropRadius], 2, "nearest top of the second track");
+        // Position 3 (top 72) follows a track. Position 4 (the next header, top 94)
+        // follows padding, so it is not valid and position 5 (top 122) is next.
+        CHECK_EQ([m dropPositionNearY:95 radius:kDropRadius], 3, "padding closer to the album end");
+        CHECK_EQ([m dropPositionNearY:100 radius:kDropRadius], 5, "header closer to the next track");
+        CHECK_EQ([m dropPositionNearY:200 radius:kDropRadius], 6, "below the list: the end");
+
+        // Pinned from the view: with no valid position inside the radius the search
+        // falls back to the end of the list. Rows: H T, 100 padding, H T.
+        PlaylistLayoutModel *longRun = buildModel({2, {0, 1}, {}, {100, 0}, 0, 22, 28});
+        CGFloat midPadding = [longRun yOffsetForRow:52];
+        CHECK_EQ([longRun rowCount], 104, "long-run fixture");
+        CHECK_EQ([longRun dropPositionNearY:midPadding radius:kDropRadius], 104, "nothing valid in radius: the end");
+        CHECK_EQ([longRun dropPositionNearY:midPadding radius:100], 2, "a wider radius finds the album end");
+
+        PlaylistLayoutModel *emptyModel = buildModel({0, {}, {}, {}, 0, 22, 28});
+        CHECK_EQ([emptyModel dropPositionNearY:50 radius:kDropRadius], 0, "no rows: position 0");
     }
 
     // --- Randomized sweep (deterministic seed) ---

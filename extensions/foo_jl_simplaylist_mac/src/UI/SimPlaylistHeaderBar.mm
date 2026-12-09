@@ -12,6 +12,13 @@
 static const NSInteger kNoColumn = -1;
 static const NSInteger kGroupColumn = -2;
 
+// A press is a click only while the pointer stays closer than this to where it went down (P9-7).
+static const CGFloat kClickSlop = 4;
+// The sort chevron (P9-7): its point size, its room from the cell's trailing edge, and how much it takes off the title.
+static const CGFloat kChevronPointSize = 8;
+static const CGFloat kChevronTrailingInset = 4;
+static const CGFloat kChevronTitleCut = 12;
+
 @interface SimPlaylistHeaderBar ()
 @property (nonatomic, assign) CGFloat scrollOffset;
 @property (nonatomic, assign) NSInteger resizingColumn;      // kNoColumn if not resizing
@@ -25,6 +32,12 @@ static const NSInteger kGroupColumn = -2;
 @property (nonatomic, strong, nullable) NSDictionary *headerTextAttrs;
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerTextAttrsSize;
 @property (nonatomic, assign) BOOL resizeCursorShown;
+// The press of a possible click on a column (P9-7): where it went down, and the farthest the pointer has been from there.
+@property (nonatomic, assign) NSPoint pressPoint;
+@property (nonatomic, assign) CGFloat pressTravel;
+// The chevron as last made, by direction: rebuilt only when that changes.
+@property (nonatomic, strong, nullable) NSImage *chevronImage;
+@property (nonatomic, assign) BOOL chevronImageDescending;
 @end
 
 @implementation SimPlaylistHeaderBar
@@ -53,6 +66,7 @@ static const NSInteger kGroupColumn = -2;
     _draggingColumn = kNoColumn;
     _dropTargetIndex = kNoColumn;
     _hoveredColumn = kNoColumn;
+    _lockedColumnIndex = kNoColumn;
 }
 
 // Single place where a live gesture is invalidated. The column array is
@@ -101,6 +115,7 @@ static const NSInteger kGroupColumn = -2;
                      initWithRect:self.bounds
                           options:(NSTrackingMouseMoved |
                                    NSTrackingMouseEnteredAndExited |
+                                   NSTrackingCursorUpdate |
                                    NSTrackingActiveInKeyWindow |
                                    NSTrackingInVisibleRect)
                             owner:self
@@ -110,6 +125,12 @@ static const NSInteger kGroupColumn = -2;
 
 #pragma mark - Layout
 
+// The right edge of the group column on screen. The content draws that column at document
+// x = 0, so it scrolls away sideways, and the header's part of it goes with it.
+- (CGFloat)groupColumnEdge {
+    return _groupColumnWidth - _scrollOffset;
+}
+
 - (CGFloat)xOffsetForColumn:(NSInteger)columnIndex {
     CGFloat x = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
     for (NSInteger i = 0; i < columnIndex && i < (NSInteger)_columns.count; i++) {
@@ -118,14 +139,13 @@ static const NSInteger kGroupColumn = -2;
     return x;
 }
 
-- (NSInteger)columnAtX:(CGFloat)x {
-    // drawRect: clips cells to x >= _groupColumnWidth. Without the same bound
-    // here, a column scrolled behind the album-art strip stays hit-testable and
-    // clicking the visually empty group-column header starts its drag/reorder.
-    if (x < _groupColumnWidth) {
-        return kNoColumn;
-    }
+- (NSRect)rectOfColumn:(NSInteger)columnIndex {
+    if (columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return NSZeroRect;
+    return NSMakeRect([self xOffsetForColumn:columnIndex], 0, _columns[(NSUInteger)columnIndex].width,
+                      fb2k_ui::headerHeight(_headerSize));
+}
 
+- (NSInteger)columnAtX:(CGFloat)x {
     CGFloat currentX = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
 
     for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
@@ -138,11 +158,12 @@ static const NSInteger kGroupColumn = -2;
     return kNoColumn;
 }
 
-// Returns kGroupColumn for the group column resize handle, kNoColumn for none, >=0 for a regular column
+// Returns kGroupColumn for the group column resize handle, kNoColumn for none, >=0 for a regular column. The locked
+// column has none, so the cursor and mouseDown: pass it by.
 - (NSInteger)resizeHandleAtX:(CGFloat)x {
     // Check group column resize handle first (right edge of group column)
     if (_groupColumnWidth > 0) {
-        CGFloat groupHandleX = _groupColumnWidth - fb2k_ui::kResizeHandleWidth / 2;
+        CGFloat groupHandleX = [self groupColumnEdge] - fb2k_ui::kResizeHandleWidth / 2;
         if (x >= groupHandleX && x <= groupHandleX + fb2k_ui::kResizeHandleWidth) {
             return kGroupColumn;  // Special value for group column
         }
@@ -154,10 +175,7 @@ static const NSInteger kGroupColumn = -2;
         CGFloat colWidth = _columns[i].width;
         CGFloat handleX = currentX + colWidth - fb2k_ui::kResizeHandleWidth / 2;
 
-        // Handles scrolled entirely behind the album-art strip are not drawn,
-        // so they must not be grabbable either.
-        if (handleX + fb2k_ui::kResizeHandleWidth >= _groupColumnWidth &&
-            x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
+        if (i != _lockedColumnIndex && x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
             return i;
         }
         currentX += colWidth;
@@ -195,7 +213,7 @@ static const NSInteger kGroupColumn = -2;
     // Just draw a subtle separator at the right edge
     if (_groupColumnWidth > 0) {
         [fb2k_ui::headerDividerColor() setFill];
-        NSRectFill(NSMakeRect(_groupColumnWidth - 1, 5, 1, height - 10));
+        NSRectFill(NSMakeRect([self groupColumnEdge] - 1, 5, 1, height - 10));
     }
 
     // Draw column headers - start right after group column
@@ -206,19 +224,12 @@ static const NSInteger kGroupColumn = -2;
         NSRect colRect = NSMakeRect(x, 0, col.width, height);
 
         // Only draw if visible
-        if (NSMaxX(colRect) > _groupColumnWidth && NSMinX(colRect) < self.bounds.size.width) {
-            // Clip to after group column
-            if (NSMinX(colRect) < _groupColumnWidth) {
-                CGFloat clipAmount = _groupColumnWidth - NSMinX(colRect);
-                colRect.origin.x = _groupColumnWidth;
-                colRect.size.width -= clipAmount;
-            }
-
+        if (NSMaxX(colRect) > 0 && NSMinX(colRect) < self.bounds.size.width) {
             BOOL isHighlighted = (i == _hoveredColumn);
             BOOL isDragging = (i == _draggingColumn);
 
             if (!isDragging) {
-                [self drawHeaderCell:col.name inRect:colRect highlighted:isHighlighted];
+                [self drawHeaderCell:col.name inRect:colRect highlighted:isHighlighted sorted:[self showsSortIndicatorFor:col]];
             }
 
             // Draw column divider
@@ -246,7 +257,7 @@ static const NSInteger kGroupColumn = -2;
         [[fb2k_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:0.9] setFill];
         NSRectFill(dragRect);
 
-        [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES];
+        [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES sorted:[self showsSortIndicatorFor:dragCol]];
 
         // Border
         [fb2k_ui::focusRingColor() setStroke];
@@ -259,9 +270,65 @@ static const NSInteger kGroupColumn = -2;
     NSRectFill(NSMakeRect(0, height - 1, width, 1));
 }
 
-- (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted {
+- (void)setSortIndicatorIdentifier:(NSString *)identifier {
+    if (identifier == _sortIndicatorIdentifier || [identifier isEqualToString:_sortIndicatorIdentifier]) return;
+    _sortIndicatorIdentifier = [identifier copy];
+    [self setNeedsDisplay:YES];
+}
+
+- (void)setSortIndicatorDescending:(BOOL)descending {
+    if (descending == _sortIndicatorDescending) return;
+    _sortIndicatorDescending = descending;
+    if (_sortIndicatorIdentifier) [self setNeedsDisplay:YES];
+}
+
++ (NSString *)sortKeyForColumn:(ColumnDefinition *)column {
+    if (column.identifier.length > 0) return column.identifier;
+    return [@"name:" stringByAppendingString:column.name ?: @""];
+}
+
+- (BOOL)showsSortIndicatorFor:(ColumnDefinition *)column {
+    return _sortIndicatorIdentifier.length > 0 &&
+           [[SimPlaylistHeaderBar sortKeyForColumn:column] isEqualToString:_sortIndicatorIdentifier];
+}
+
+// chevron.up or chevron.down at kChevronPointSize, tinted secondaryLabelColor: a template image drawn in the colour,
+// resolved at draw time, so an appearance change needs no rebuild. Nil if the system has no such symbol.
+- (NSImage *)chevronForDescending:(BOOL)descending {
+    if (!_chevronImage || _chevronImageDescending != descending) {
+        NSImage *symbol = [NSImage imageWithSystemSymbolName:(descending ? @"chevron.down" : @"chevron.up")
+                                    accessibilityDescription:(descending ? @"Sorted descending" : @"Sorted ascending")];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:kChevronPointSize
+                                                                                             weight:NSFontWeightSemibold];
+        _chevronImage = [symbol imageWithSymbolConfiguration:config];
+        _chevronImageDescending = descending;
+    }
+    return _chevronImage;
+}
+
+// The chevron in its cell, kChevronTrailingInset from the trailing edge and centred in the bar's height.
+- (void)drawSortChevronInRect:(NSRect)rect {
+    NSImage *chevron = [self chevronForDescending:_sortIndicatorDescending];
+    if (!chevron) return;
+    const NSSize size = chevron.size;
+    const NSRect target = NSMakeRect(NSMaxX(rect) - kChevronTrailingInset - size.width,
+                                     NSMinY(rect) + floor((NSHeight(rect) - size.height) / 2), size.width, size.height);
+    // The symbol's own pixels as a mask for the colour: what a template image draws as.
+    NSImage *tinted = [NSImage imageWithSize:size
+                                     flipped:NO
+                              drawingHandler:^BOOL(NSRect bounds) {
+                                  [chevron drawInRect:bounds];
+                                  [[NSColor secondaryLabelColor] set];
+                                  NSRectFillUsingOperation(bounds, NSCompositingOperationSourceAtop);
+                                  return YES;
+                              }];
+    [tinted drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+        respectFlipped:YES hints:nil];
+}
+
+- (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted sorted:(BOOL)sorted {
     if (highlighted) {
-        [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
+        [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
         NSRectFill(rect);
     }
 
@@ -269,6 +336,11 @@ static const NSInteger kGroupColumn = -2;
     NSRect textRect = rect;
     textRect.origin.x += 4;
     textRect.size.width -= 8;  // 4px each side
+    if (sorted) {
+        // The chevron's room comes off the title, which truncates sooner (P9-7).
+        textRect.size.width -= kChevronTitleCut;
+        [self drawSortChevronInRect:rect];
+    }
 
     // Rebuilt only when the header size changes: drawRect: reaches this method
     // once per column per frame, on a live resize/drag path. The stored colour
@@ -298,6 +370,13 @@ static const NSInteger kGroupColumn = -2;
 #pragma mark - Mouse Events
 
 - (void)mouseDown:(NSEvent *)event {
+    // Ctrl+click is the Mac's secondary click: the column menu, not a resize
+    // or a column drag.
+    if (event.modifierFlags & NSEventModifierFlagControl) {
+        [self rightMouseDown:event];
+        return;
+    }
+
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Check for resize handle first
@@ -323,7 +402,15 @@ static const NSInteger kGroupColumn = -2;
         _draggingColumn = column;
         _dragStartX = [self xOffsetForColumn:column] + _scrollOffset;
         _dropTargetIndex = kNoColumn;
+        _pressPoint = location;
+        _pressTravel = 0;
     }
+}
+
+// How far the pointer is from where the press went down, kept as the farthest it has been.
+- (void)notePressAt:(NSPoint)location {
+    const CGFloat travel = hypot(location.x - _pressPoint.x, location.y - _pressPoint.y);
+    if (travel > _pressTravel) _pressTravel = travel;
 }
 
 - (void)mouseDragged:(NSEvent *)event {
@@ -333,8 +420,6 @@ static const NSInteger kGroupColumn = -2;
         // Resizing group column
         CGFloat delta = location.x - _resizeStartX;
         CGFloat newWidth = MAX(40, MIN(300, _resizeStartWidth + delta));  // Clamp 40-300
-
-        _groupColumnWidth = newWidth;
 
         if ([_delegate respondsToSelector:@selector(headerBar:didResizeGroupColumnToWidth:)]) {
             [_delegate headerBar:self didResizeGroupColumnToWidth:newWidth];
@@ -355,9 +440,6 @@ static const NSInteger kGroupColumn = -2;
         CGFloat delta = location.x - _resizeStartX;
         CGFloat newWidth = MAX(40, _resizeStartWidth + delta);  // Min width 40
 
-        ColumnDefinition *col = _columns[_resizingColumn];
-        col.width = newWidth;
-
         if ([_delegate respondsToSelector:@selector(headerBar:didResizeColumn:toWidth:)]) {
             [_delegate headerBar:self didResizeColumn:_resizingColumn toWidth:newWidth];
         }
@@ -371,6 +453,7 @@ static const NSInteger kGroupColumn = -2;
             _dropTargetIndex = kNoColumn;
             return;
         }
+        [self notePressAt:location];
 
         // Dragging column for reorder
         CGFloat dragDelta = location.x - ([self xOffsetForColumn:_draggingColumn]);
@@ -423,9 +506,12 @@ static const NSInteger kGroupColumn = -2;
                 [_delegate headerBar:self didReorderColumnFrom:_draggingColumn to:_dropTargetIndex];
             }
         } else {
-            // Just a click, not a drag
+            // A click, not a drag: a single one, released on its column, with the pointer never far from the press. A
+            // double click's second release is clickCount 2, so it sorts once; a drag that came back doesn't sort.
+            [self notePressAt:location];
             NSInteger clickedColumn = [self columnAtX:location.x];
-            if (clickedColumn >= 0 && clickedColumn == _draggingColumn) {
+            if (clickedColumn >= 0 && clickedColumn == _draggingColumn && event.clickCount == 1 &&
+                _pressTravel < kClickSlop) {
                 if ([_delegate respondsToSelector:@selector(headerBar:didClickColumn:)]) {
                     [_delegate headerBar:self didClickColumn:clickedColumn];
                 }
@@ -441,27 +527,37 @@ static const NSInteger kGroupColumn = -2;
 - (void)rightMouseDown:(NSEvent *)event {
     NSPoint windowPoint = event.locationInWindow;
     NSPoint screenPoint = [[self window] convertPointToScreen:windowPoint];
+    NSPoint location = [self convertPoint:windowPoint fromView:nil];
 
-    if ([_delegate respondsToSelector:@selector(headerBar:showColumnMenuAtPoint:)]) {
-        [_delegate headerBar:self showColumnMenuAtPoint:screenPoint];
+    if ([_delegate respondsToSelector:@selector(headerBar:showColumnMenuForColumn:atScreenPoint:)]) {
+        [_delegate headerBar:self showColumnMenuForColumn:[self columnAtX:location.x] atScreenPoint:screenPoint];
     }
+}
+
+#pragma mark - Cursor
+
+- (BOOL)hasResizeHandleAtX:(CGFloat)x {
+    NSInteger resizeHandle = [self resizeHandleAtX:x];
+    return resizeHandle == kGroupColumn || resizeHandle >= 0;
+}
+
+// From the geometry as it is now, so a scroll or a resize can't leave it stale. A resize
+// gesture has pushed its own cursor, and keeps it wherever the pointer goes.
+- (void)cursorUpdate:(NSEvent *)event {
+    if (_resizingColumn != kNoColumn) return;
+
+    NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
+    _resizeCursorShown = [self hasResizeHandleAtX:location.x];
+    [(_resizeCursorShown ? [NSCursor resizeLeftRightCursor] : [NSCursor arrowCursor]) set];
 }
 
 - (void)mouseMoved:(NSEvent *)event {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
-    // Update cursor for resize handles. mouseMoved: fires at 60-120 Hz, so only
-    // touch the cursor on a transition; resetCursorRects already registers the
-    // steady-state shapes.
-    NSInteger resizeHandle = [self resizeHandleAtX:location.x];
-    BOOL wantsResizeCursor = (resizeHandle == kGroupColumn || resizeHandle >= 0);
-    if (wantsResizeCursor != _resizeCursorShown) {
-        _resizeCursorShown = wantsResizeCursor;
-        if (wantsResizeCursor) {
-            [[NSCursor resizeLeftRightCursor] set];
-        } else {
-            [[NSCursor arrowCursor] set];
-        }
+    // cursorUpdate: only comes on entering the tracking area, which is the whole bar, so
+    // moving along it onto a divider has to ask too. This fires at 60-120 Hz: only on a change.
+    if ([self hasResizeHandleAtX:location.x] != _resizeCursorShown) {
+        [self cursorUpdate:event];
     }
 
     // Update hovered column
@@ -478,31 +574,6 @@ static const NSInteger kGroupColumn = -2;
     if (_hoveredColumn >= 0) {
         _hoveredColumn = kNoColumn;
         [self setNeedsDisplay:YES];
-    }
-}
-
-- (void)resetCursorRects {
-    [super resetCursorRects];
-
-    // Group column resize handle
-    if (_groupColumnWidth > 0) {
-        NSRect groupHandleRect = NSMakeRect(_groupColumnWidth - fb2k_ui::kResizeHandleWidth / 2, 0,
-                                            fb2k_ui::kResizeHandleWidth, fb2k_ui::headerHeight(_headerSize));
-        [self addCursorRect:groupHandleRect cursor:[NSCursor resizeLeftRightCursor]];
-    }
-
-    CGFloat x = _groupColumnWidth + _decorationGutterWidth - _scrollOffset;
-
-    for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
-        CGFloat colWidth = _columns[i].width;
-        NSRect handleRect = NSMakeRect(x + colWidth - fb2k_ui::kResizeHandleWidth / 2, 0,
-                                       fb2k_ui::kResizeHandleWidth, fb2k_ui::headerHeight(_headerSize));
-        // Mirrors the bound in resizeHandleAtX:: handles hidden behind the
-        // album-art strip must not offer a resize cursor.
-        if (NSMaxX(handleRect) >= _groupColumnWidth) {
-            [self addCursorRect:handleRect cursor:[NSCursor resizeLeftRightCursor]];
-        }
-        x += colWidth;
     }
 }
 

@@ -1,0 +1,20 @@
+{
+ "matrix": "builder-inflight",
+ "label": "inflightbld",
+ "row": "inflight",
+ "rep": 1,
+ "phase": "app",
+ "reuse_run": false,
+ "background_builder": true,
+ "trials": [
+  {
+   "kind": "quiet"
+  },
+  {
+   "kind": "inflight"
+  }
+ ],
+ "then": "quit",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/inflightbld.inflight.r1.app.a1"
+}

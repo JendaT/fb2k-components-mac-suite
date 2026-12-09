@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view;
 // Sent when the view enters or leaves a window (view.window is already updated).
 - (void)spectrumViewDidMoveToWindow:(SpectrumView *)view;
+// Sent when the view or an ancestor is unhidden.
+- (void)spectrumViewDidUnhide:(SpectrumView *)view;
 @end
 
 @interface SpectrumView : NSView
@@ -32,8 +34,20 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether audio is currently being displayed (affects the idle placeholder).
 @property (nonatomic) BOOL playing;
 
+// Set by the controller for a JL Shell slot before the first draw; a settings
+// reload never changes them. hostTransparent: no background fill whatever
+// Glass background says, so the shell's panel shows through.
+// ignoresColourMode: the colour pair follows foobar2000's appearance whatever
+// Use says.
+@property (nonatomic) BOOL hostTransparent;
+@property (nonatomic) BOOL ignoresColourMode;
+
 // Re-read display settings (colors, style, gap, peak hold) from config.
 - (void)reloadSettings;
+
+// Zero every bar, shadow, peak and side value, keeping the count, so the next
+// time the view is shown it starts from silence instead of an old frame.
+- (void)clearBars;
 
 // Bar count that follows the view size: in Curve mode one curve point per
 // kCurvePointPitch points along the frequency axis, otherwise ("Auto" bars)

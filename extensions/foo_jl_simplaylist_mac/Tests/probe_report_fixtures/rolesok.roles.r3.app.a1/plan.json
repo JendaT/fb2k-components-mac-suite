@@ -1,0 +1,1 @@
+{"matrix": "panels", "label": "rolesok", "row": "panels", "rep": 3, "phase": "app", "reuse_run": false, "launch": 3, "trials": [{"kind": "panels", "hold_s": 0, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}, "role_panels": 1}], "then": "quit"}

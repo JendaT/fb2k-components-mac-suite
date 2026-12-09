@@ -1,0 +1,1 @@
+{"matrix": "status", "label": "statusok", "row": "status", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "status", "provider": true, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

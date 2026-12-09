@@ -42,6 +42,14 @@ enum CorrelationMode {
     CorrelationBands = 1    // Low / mid / high bars
 };
 
+// Which colour pair the panel draws with: the one for foobar2000's
+// appearance, or always the light or the dark one
+enum ColorMode {
+    ColorModeSystem = 0,
+    ColorModeLight = 1,
+    ColorModeDark = 2
+};
+
 // --- Defaults ---
 constexpr int      kDefaultScopeStyle     = ScopeStyleGoniometer;
 constexpr int      kDefaultDrawMode       = DrawModeLines;
@@ -77,6 +85,7 @@ constexpr bool     kDefaultShowGrid       = true;    // Diamond, M/S axes, L/R d
 constexpr bool     kDefaultShowLabels     = true;    // L / R / M / S and correlation scale
 constexpr int      kDefaultGridOpacity    = 32;      // Grid line opacity 0-100
 constexpr bool     kDefaultGlassBackground = false;
+constexpr int      kDefaultColorMode      = ColorModeSystem;
 
 // Default colors (ARGB): the P4 white theme
 constexpr uint32_t kDefaultTraceColorLight = 0xFF3C434B;  // Slate
@@ -114,6 +123,7 @@ static const char* const kKeyShowGrid         = "show_grid";
 static const char* const kKeyShowLabels       = "show_labels";
 static const char* const kKeyGridOpacity      = "grid_opacity";
 static const char* const kKeyGlassBackground  = "glass_background";
+static const char* const kKeyColorMode        = "color_mode";    // ColorMode: which colour pair is drawn
 static const char* const kKeyTraceColorLight  = "trace_color_light";
 static const char* const kKeyBgColorLight     = "bg_color_light";
 static const char* const kKeyGridColorLight   = "grid_color_light";

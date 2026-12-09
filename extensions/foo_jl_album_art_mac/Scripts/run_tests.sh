@@ -5,6 +5,11 @@
 # The code under test is Foundation-only (no foobar2000 SDK), so it compiles
 # standalone with clang in a few seconds - no Xcode target or SDK needed.
 # Invoked as a gating phase by build.sh; exits non-zero on any failure.
+#
+# --renders builds and runs only the Hero view's offscreen renders
+# (Tests/Render/HeroRenderTests.mm), for review: PNGs in build/tests/renders,
+# or in $ALBUMART_RENDER_DIR. They never gate the build, and the Tests/*.mm
+# glob below doesn't reach that folder.
 
 set -e
 
@@ -16,7 +21,21 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 mkdir -p "$TEST_BUILD_DIR"
 
 CXXFLAGS="-x objective-c++ -std=gnu++17 -fobjc-arc -O1 -Wall"
-FRAMEWORKS="-framework Foundation -framework CoreGraphics -framework Network"
+FRAMEWORKS="-framework Foundation -framework CoreGraphics -framework ImageIO -framework Network"
+
+if [ "$1" = "--renders" ]; then
+    RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"
+    echo "==> Compiling Hero renders..."
+    clang++ $CXXFLAGS \
+        "$PROJECT_DIR/Tests/Render/HeroRenderTests.mm" \
+        "$PROJECT_DIR/src/UI/AlbumArtHeroView.mm" \
+        -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics \
+        -framework ImageIO -framework Metal \
+        -o "$RENDER_BINARY"
+    echo "==> Rendering..."
+    "$RENDER_BINARY" "$TEST_BUILD_DIR/renders"
+    exit $?
+fi
 
 # Core sources are globbed so a new file is covered without editing this
 # script, matching generate_xcode_project.rb. Files that pull in the

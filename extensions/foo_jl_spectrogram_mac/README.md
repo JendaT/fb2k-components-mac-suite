@@ -74,7 +74,8 @@ foo_jl_spectrogram_mac/
 │   │   ├── SpectrogramColormaps.h      # Color ramps and lookup tables (pure C++)
 │   │   ├── SpectrogramClock.h          # Columns due per frame from the stream time (pure C++)
 │   │   ├── SpectrogramConfig.h         # Config keys, enums, defaults, configStore accessors
-│   │   └── SpectrogramThemes.h         # Applies a colormap preset to the stored colors
+│   │   ├── SpectrogramThemes.h         # Applies a colormap preset to the stored colors
+│   │   └── ShellHostParams.h           # JL Shell's jl_host / jl_slot parameters (SDK-free)
 │   ├── UI/
 │   │   ├── SpectrogramView.h/mm        # Tile layers, frequency axis, dB scale, probe
 │   │   ├── SpectrogramController.h/mm  # View controller, display link, column rendering, quit handling
@@ -97,7 +98,7 @@ foo_jl_spectrogram_mac/
 - Samples come from `visualisation_stream_v2::get_chunk_absolute`; each column reads a window centred on its own time, so column spacing does not depend on frame timing.
 - `SpectrogramEngine`, `SpectrogramColormaps`, and `SpectrogramClock` have no SDK or Cocoa dependency and are unit-tested standalone; the tests gate the build.
 - The picture is a strip of 32-column tile layers; only the newest is re-uploaded each frame.
-- A `CADisplayLink` (macOS 14+, else a 60 fps `NSTimer`) drives the view. It is not stopped while the view is hidden or its window fully covered; each tick then returns early. The stream is released only in `viewDidDisappear` (which also stops the timer) and at quit, and is recreated on the next tick that draws.
+- A `CADisplayLink` (macOS 14+, else a 60 fps `NSTimer`) drives the view. It is not stopped while the window is fully covered; each tick then returns early. `viewDidDisappear` (a page or tab switch, a folded pane, the window ordered out) stops it and keeps the picture. The stream is kept while the view is in a window, because a new stream has no audio for the first seconds, and released when it leaves the window and at quit.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.
 - Settings persist through `fb2k::configStore` under the `foo_jl_spectrogram.` prefix.
 

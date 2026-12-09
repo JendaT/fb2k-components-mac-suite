@@ -1,0 +1,1 @@
+{"matrix": "sort", "label": "sortok", "row": "sort", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "sort", "variant": "main", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

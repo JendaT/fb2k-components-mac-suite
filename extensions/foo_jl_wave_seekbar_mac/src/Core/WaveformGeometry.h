@@ -134,4 +134,59 @@ inline double positionRedrawThreshold(double viewWidth) {
     return (viewWidth > 1.0) ? (0.25 / viewWidth) : 0.001;
 }
 
+// Live resize. Rebuilding the masks at every step of a window resize cost
+// the JL Shell's window resizes about 20 fps (shell design note, run 2), so
+// while one lasts the cached composite is drawn stretched into place, and
+// the masks are rebuilt once when it ends. Ranges are fractions of the track.
+struct StretchQuery {
+    bool liveResize = false;
+    bool haveMasks = false;
+    bool sameShape = false;          // style family and channel mode as the masks were built
+    double maskViewZoom = 1.0;       // the view's zoom the masks were built at
+    double viewZoom = 1.0;           // the view's zoom now
+    double maskStart = 0.0, maskSpan = 1.0;   // the part of the track the masks show
+    size_t maskWidth = 0;            // their width in pixels
+    double viewFrom = 0.0, viewTo = 1.0;      // the part of the track in view (within 0..1)
+};
+
+// Never without masks, so a first load during a resize still builds them;
+// only while the masks cover what is in view (within half a mask column)
+inline bool canStretch(const StretchQuery& q) {
+    if (!q.liveResize || !q.haveMasks || !q.sameShape || q.maskWidth == 0) return false;
+    if (q.maskViewZoom != q.viewZoom || !(q.maskSpan > 0.0)) return false;
+    const double tolerance = q.maskSpan / static_cast<double>(q.maskWidth) / 2.0;
+    return q.viewFrom >= q.maskStart - tolerance && q.viewTo <= q.maskStart + q.maskSpan + tolerance;
+}
+
+// Where the masks go in a waveform rect at `rectX`, `rectWidth` points wide,
+// that shows `viewSpan` of the track from `viewStart`: full height, this x
+// and width
+struct StretchDest {
+    double x = 0.0;
+    double width = 0.0;
+};
+
+inline StretchDest stretchDest(double rectX, double rectWidth, double maskStart, double maskSpan,
+                               double viewStart, double viewSpan) {
+    if (!(viewSpan > 0.0)) return {rectX, rectWidth};
+    return {rectX + (maskStart - viewStart) / viewSpan * rectWidth, maskSpan / viewSpan * rectWidth};
+}
+
+// Where the masks were last drawn, from the waveform's left edge: 1:1 at a
+// whole-pixel offset, or stretched during a live resize
+struct MaskPlacement {
+    double x = 0.0;          // points
+    double width = 0.0;      // points
+    long offsetPx = 0;       // 1:1: device pixels
+    bool stretched = false;
+};
+
+// The masks' column under `x` (points from the waveform's left edge); outside
+// 0 .. maskWidth - 1 where they don't reach
+inline long maskColumnAt(const MaskPlacement& p, double x, double scale, size_t maskWidth) {
+    if (!p.stretched) return static_cast<long>(std::floor(x * scale)) - p.offsetPx;
+    if (!(p.width > 0.0)) return -1;
+    return static_cast<long>(std::floor((x - p.x) / p.width * static_cast<double>(maskWidth)));
+}
+
 } // namespace waveseek

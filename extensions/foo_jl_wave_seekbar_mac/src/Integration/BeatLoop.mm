@@ -45,10 +45,11 @@ struct Bridge {
     uint64_t syncSerial = 0;
     uint64_t syncEpoch = 0;
     double syncT0 = 0.0;
-    // The reserve and the cap as the view last sent them, and when
+    // The reserve and the cap as a view last sent them, when, and which view
     double reserve = 0.0;
     double aheadCap = INFINITY;
     Clock::time_point reserveAt;
+    const void *reserveOwner = nullptr;
     // The seekbars whose low latency is on, each with when it last said so
     std::vector<std::pair<const void *, Clock::time_point>> lowLatency;
     beatloop::Status status;
@@ -387,12 +388,23 @@ void setLowLatency(const void *owner, bool on) {
     holdLiveEdit(want);
 }
 
-void setReserve(double seconds, double aheadCap) {
+void setReserve(const void *owner, double seconds, double aheadCap) {
     Bridge &b = Bridge::get();
     std::lock_guard<std::mutex> guard(b.lock);
     b.reserve = seconds;    // the engine bounds both
     b.aheadCap = aheadCap;
     b.reserveAt = Clock::now();
+    b.reserveOwner = owner;
+}
+
+void clearReserve(const void *owner) {
+    Bridge &b = Bridge::get();
+    std::lock_guard<std::mutex> guard(b.lock);
+    if (b.reserveOwner != owner) return;
+    b.reserve = 0.0;
+    b.aheadCap = INFINITY;
+    b.reserveAt = Clock::now();
+    b.reserveOwner = nullptr;
 }
 
 void applyMixerBuffer(bool mixerOn, int mixerMs) {

@@ -116,9 +116,12 @@
 //  activityResultFor turns a finished call's MutationOutcome
 //  (IntakeMutationResult, IntakeExecuteTracker summarizeRun) into a result:
 //  succeeded when no root failed and the outcome is not an error; else a
-//  reason: the first root's error text without its "<command>: " prefix
-//  when no root succeeded, "<k> of <n> albums" when some did; the console
-//  line is the detail.
+//  reason: "hit the 15-min limit" (kActivityHardCapReason) when the call
+//  was killed at the hard cap (MutationOutcome::hardCap: "Assign failed:
+//  hit the 15-min limit", short for the narrow pill; the roots' tooltips
+//  keep the full E_CLI_TIMEOUT text), else the first root's error text
+//  without its "<command>: " prefix when no root succeeded, "<k> of <n>
+//  albums" when some did; the console line is the detail.
 //
 //  activityAfterAssign ends the one entry of an assign and the propose after
 //  it: an assign that failed for some roots or all ends it failed as the
@@ -191,6 +194,11 @@ inline constexpr int64_t kActivityResultMs = 10000;
 // The longest album label and failure reason in a text, in UTF-8 bytes.
 inline constexpr size_t kActivityLabelMaxBytes = 60;
 inline constexpr size_t kActivityReasonMaxBytes = 120;
+// The reason of a result killed at the 15-minute hard cap, short for the
+// narrow pill ("Propose failed: hit the 15-min limit"; the chunked propose
+// adds its chunk, the scan uses it too). Consoles and details keep the
+// full text.
+inline constexpr const char *kActivityHardCapReason = "hit the 15-min limit";
 
 struct ActivityLine {
     std::string text;

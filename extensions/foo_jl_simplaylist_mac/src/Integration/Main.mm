@@ -9,10 +9,13 @@
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
+#include "../Core/OpenPathTimers.h"
 
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
+#import "ShellDependency.h"
+#import "../Core/GroupPresetStore.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -23,7 +26,9 @@ JL_COMPONENT_ABOUT(
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
     "- Album grouping with cover art, configurable patterns\n"
+    "- Three display styles: List, Rows and Grid, with a live preview\n"
     "- Four header display styles, disc subgroups\n"
+    "- Panels bound to one playlist through their layout line\n"
     "- Built-in, component-provided and custom columns\n"
     "- Queue column; Q queues the selected tracks\n"
     "- Drag & drop reordering, drops from Finder and album list\n"
@@ -47,8 +52,18 @@ namespace {
     class simplaylist_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
+            SPL_MARK(instantiate);
             @autoreleasepool {
-                SimPlaylistController* controller = [[SimPlaylistController alloc] init];
+                // The layout parameters, as album art unwraps them. The controller parses them (PanelHostParams.h).
+                NSDictionary* params = nil;
+                if (arg.is_valid()) {
+                    id obj = fb2k::unwrapNSObject(arg);
+                    if ([obj isKindOfClass:[NSDictionary class]]) {
+                        params = (NSDictionary*)obj;
+                    }
+                }
+
+                SimPlaylistController* controller = [[SimPlaylistController alloc] initWithParameters:params];
                 return fb2k::wrapNSObject(controller);
             }
         }
@@ -71,13 +86,24 @@ namespace {
     FB2K_SERVICE_FACTORY(simplaylist_ui_element);
 }
 
+std::string simplaylist::componentGuidText() {
+    return std::string(pfc::print_guid(g_guid_simplaylist).c_str());
+}
+
 // Initialization handler
 namespace {
 
 class simplaylist_init : public initquit {
 public:
     void on_init() override {
+        SPL_MARK(on_init);
+        // The preset "Album artist - album / cover" goes into a stored preset list once (D356, P11-2), before a panel
+        // reads the list; the active preset stays.
+        [GroupPreset addAlbumArtistPresetOnce];
         SimPlaylistCallbackManager::instance().initCallbacks();
+        // Try JL Shell's install (p9-design P9-10): jl_dependency's resume note, read once; acted on only after an
+        // install from SimPlaylist's page. Nothing of the shell trial runs at launch (P9-D17).
+        simplaylistResumeShellDependency();
         console::info("[SimPlaylist] Component initialized");
     }
 

@@ -2,6 +2,15 @@
 
 All notable changes to Spectrum Analyzer will be documented in this file.
 
+## [1.1.2] - 2026-12-04
+
+### Added
+- **Light or dark colours**: "Use" under Appearance draws the panel with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
+
+### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s; the visualisation stream is kept while the panel is in a window.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ## [1.1.1] - 2026-11-09
 
 ### Fixed

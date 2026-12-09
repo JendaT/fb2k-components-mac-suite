@@ -2,6 +2,22 @@
 
 All notable changes to Waveform Seekbar will be documented in this file.
 
+## [2.1.1] - 2026-12-04
+
+### Added
+- **Light or dark colours**: "Use" under Colours draws the seekbar with the light or the dark colours whatever foobar2000's appearance, or follows it (System, the default).
+- **JL Shell**: A compact waveform fills the shell's player bar (no ruler, level scale or margins, no wheel zoom); its top band gets a large one with the time ruler; in every shell slot no background, blur or corners of its own, and the window's light or dark appearance.
+
+### Changed
+- **Simple styles in light mode**: Two-tone, Glow and Heat use the light mode colours and the theme's background like the other styles, instead of the dark mode wave colour on black; in dark mode they draw on the theme's dark background.
+
+### Fixed
+- **Window resize**: Resizing the window no longer rebuilds the waveform at every step; it is drawn stretched until the resize ends, then rebuilt once.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
+### Technical
+- **Decode-ahead reserve**: Kept per seekbar, so one going away (a layout change, a shell preset switch) clears only its own, whatever order a host builds and tears them down in.
+
 ## [2.1.0] - 2026-11-10
 
 Phrase markers and the mixer's beat jumps and loops need BPM Analyzer 0.1.0 or later; the phrase marker settings can install it.

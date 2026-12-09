@@ -1,0 +1,49 @@
+# What the host changes in the run copy's profile by itself, from a control run on a build that writes nothing there
+# (docs/OPEN_PATH_PROBE.md, "Census"). probe_report.py's census verdict lets these through and names each one it did;
+# anything else that differs is "changed". Empty, it lets nothing through.
+#
+# One per line: <trial kind, or * for any> <delta> [why, in a few words]. A trial kind applies to a launch whose plan has a
+# trial of that kind: listops, panels, styles, smoke, cold, switch and the rest. panels_bound applies to one whose plan has
+# a panels trial with the bound steps (bound_steps 1), and no other (probe_report.py's CENSUS_SCOPES).
+#
+# The deltas a control may allow:
+#   order              index.txt names the same playlists in another order
+#   orphans            the playlist files index.txt doesn't name changed (the recycler)
+#   values:fixture     a fixture's property values changed, with the same property GUIDs
+#   values:user        the same on a user playlist
+#   markers:fixture    a fixture's markers table changed (the host keeps the focus there)
+#   markers:user       the same on a user playlist
+#   markers:active     the same on the playlist active at launch (W2d), fixture or user; it allows nothing on another
+#   rest:fixture       the rest of a fixture's props file changed: its schema, another table, or the file came or went
+#   rest:user          the same on a user playlist
+#   content:fixture    a fixture's playlist file changed, its bytes (K11), where the launch's plan doesn't name it
+#   content:user       the same on a user playlist
+#   content:active     the same on the playlist active at launch (W2d), fixture or user; it allows nothing on another
+#   lock:<16 hex>:0x<mask>
+#                      a lock at the plan's end with that name hash and filter mask, as the verdict prints them
+#
+# Never: a playlist added or removed, a property GUID added or removed, index.txt's other lines, a jl.browsing row in
+# config.sqlite or key in the store. A line that names one of those, or isn't a line of this form, keeps every verdict short
+# of untouched.
+#
+# From K1's controls (p7-design.md, "K1 outcomes"), on 7e6fc44's and 7fc54db's archives across smoke, listops, panels in
+# three layouts, styles and the bound runs: the same three in every run kind, and no lock or jl.browsing key in process.
+# content:user stays unallowed, as it would hide a write to any other user playlist (K11).
+* markers:active  the host saves the focus marker of the playlist active at launch at quit, every run kind (K1)
+* content:active  and that playlist's file, every run kind (K1)
+* orphans  the first launch on a fresh copy removes the two files base has that index.txt doesn't name, 2 -> 0 (K1)
+#
+# From A2's gates at e85d877 (D245, W6f): markers:fixture on one probe fixture in the estimated run's first launch and in
+# bound-pair. Each trial clicks in a fixture, which moves its focus, and the host saves the focus marker at quit (the
+# bound steps' put_back sets a fixture's focus back only when it had one at bound_start). Only on those trials, and only
+# on a fixture: markers:user stays a failure there, as on every other trial.
+estimated  markers:fixture  the trial's clicks move a probe fixture's focus, which the host saves at quit (W6f)
+panels_bound  markers:fixture  the bound steps' clicks and selections move a probe fixture's focus, saved at quit (W6f)
+#
+# From P9-7's design (p9-design.md, the sort trial: "census: fixture content only"), not from a control: no sort launch has
+# needed it yet. The main, bound and A/B launches of P9's batches B and C read untouched with only the three * lines above
+# (docs/OPEN_PATH_PROBE.md, "Header sort"). It stays for a run whose clicks do move a fixture's focus: the trial sorts the
+# 10k and 50k fixtures and undoes each, and the host would save a focus or selection they moved at quit. A fixture's
+# playlist file isn't held, as the plan names the fixtures (K11). Only on a sort trial, and only on a fixture:
+# markers:user stays a failure there.
+sort  markers:fixture  the trial's sorts and undos may move a probe fixture's focus, saved at quit (P9-7, not yet needed)

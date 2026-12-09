@@ -6,24 +6,24 @@
 //
 
 // Simple Playlist
-#define SIMPLAYLIST_VERSION "1.6.1"
-#define SIMPLAYLIST_VERSION_INT 161
+#define SIMPLAYLIST_VERSION "2.0.0"
+#define SIMPLAYLIST_VERSION_INT 200
 
 // Playlist Organizer
 #define PLORG_VERSION "1.5.2"
 #define PLORG_VERSION_INT 152
 
 // Waveform Seekbar
-#define WAVEFORM_VERSION "2.1.0"
-#define WAVEFORM_VERSION_INT 210
+#define WAVEFORM_VERSION "2.1.1"
+#define WAVEFORM_VERSION_INT 211
 
 // Last.fm Scrobbler
 #define SCROBBLE_VERSION "1.4.1"
 #define SCROBBLE_VERSION_INT 141
 
 // Album Art (Extended)
-#define ALBUMART_VERSION "1.1.0"
-#define ALBUMART_VERSION_INT 110
+#define ALBUMART_VERSION "1.2.0"
+#define ALBUMART_VERSION_INT 120
 
 // Artist Biography
 #define BIOGRAPHY_VERSION "1.1.0"
@@ -38,8 +38,8 @@
 #define CLOUD_STREAMER_VERSION_INT 020
 
 // Playback Controls
-#define PLAYBACK_CONTROLS_VERSION "0.1.0"
-#define PLAYBACK_CONTROLS_VERSION_INT 010
+#define PLAYBACK_CONTROLS_VERSION "0.2.0"
+#define PLAYBACK_CONTROLS_VERSION_INT 020
 
 // Effects DSP
 #define EFFECTS_DSP_VERSION "1.0.0"
@@ -50,21 +50,25 @@
 #define TIDAL_VERSION_INT 041
 
 // Spectrum Analyzer
-#define SPECTRUM_VERSION "1.1.1"
-#define SPECTRUM_VERSION_INT 111
+#define SPECTRUM_VERSION "1.1.2"
+#define SPECTRUM_VERSION_INT 112
 
 // Vectorscope
-#define VECTORSCOPE_VERSION "1.1.1"
-#define VECTORSCOPE_VERSION_INT 111
+#define VECTORSCOPE_VERSION "1.1.2"
+#define VECTORSCOPE_VERSION_INT 112
 
 // Spectrogram
-#define SPECTROGRAM_VERSION "0.1.0"
-#define SPECTROGRAM_VERSION_INT 010
+#define SPECTROGRAM_VERSION "0.1.1"
+#define SPECTROGRAM_VERSION_INT 011
 
 // Level Meter
-#define LEVELMETER_VERSION "0.1.0"
-#define LEVELMETER_VERSION_INT 010
+#define LEVELMETER_VERSION "0.1.1"
+#define LEVELMETER_VERSION_INT 011
 
 // Intake (music intake pipeline — SimPlaylist decorator provider)
 #define INTAKE_VERSION "0.1.0"
 #define INTAKE_VERSION_INT 010
+
+// JL Shell
+#define SHELL_VERSION "0.2.1"
+#define SHELL_VERSION_INT 021

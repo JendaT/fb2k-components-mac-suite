@@ -5,268 +5,110 @@
 //  View controller for SimPlaylist UI element
 //
 
+// The view's delegate: every method of SimPlaylistViewDelegate but its first draw's is @required, and one missing fails the
+// build. The first draw's, @optional, is the status category's (SimPlaylistController+Status.mm).
+#pragma clang diagnostic error "-Wprotocol"
+
 #import "SimPlaylistController.h"
+#import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+HeaderSort.h"
+#import "SimPlaylistController+Styles.h"
+#include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
-#import "../Core/ColumnDefinition.h"
-#import "../Core/ColumnDefinitionStore.h"
-#import "../Core/GroupPreset.h"
-#import "../Core/GroupPresetStore.h"
-#import "../Core/TitleFormatHelper.h"
+#import "SimPlaylistColumnsController.h"
+#import "SimPlaylistContextMenu.h"
+#import "SimPlaylistMenuSearch.h"
+#import "SimPlaylistPanelSide.h"
+#import "SimPlaylistRoleBand.h"
+#import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
-#import "../Core/AlbumArtCache.h"
-#import "../Core/ReorderPlanner.h"
-#import "../Core/ImportSorter.h"
-#include "../Core/GroupPadding.h"
-#import "../Core/SubgroupDetector.h"
-#import "../Core/GroupBuilder.h"
-#import "../Core/DecorationStore.h"
+#include "../Core/DisplayStyle.h"
+#include "../Core/DisplayStyleOptions.h"
+#include "../Core/FocusEcho.h"
+#import "../Core/GroupLayout.h"
+#include "../Core/OpenPathTimers.h"
+#include "../Core/PanelHostParams.h"
+#import "../Core/PlaylistCommands.h"
+#include "../Core/PlaylistChangeFlush.h"
+#include "../Core/PlaylistRef.h"
+#include "../Core/PlaylistViewportSession.h"
+#include "../Core/SimPlaylistSettings.h"
+#include "../Core/StylePreview.h"
+#include "../Integration/BackgroundLayoutBuilder.h"
+#include "../Integration/ConfigAnchorStore.h"
+#import "../Integration/DragSourceBuilder.h"
+#include "../Integration/GroupDetectionService.h"
+#include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
+#include "../Integration/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/PlayRouterService.h"
+#include "../Integration/SDKGuard.h"
+#include "../Integration/SdkPlaylistHost.h"
+#include "../Integration/SimPlaylistSettingsLoader.h"
+#import "../Integration/StatusHost.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 #import "../../../../shared/UIStyles.h"
 
-#include <SDK/menu_helpers.h>
-#include <atomic>
-#include <numeric>
-#include <set>
-#include <unordered_set>
-#include <tuple>
+#include <algorithm>
+#include <memory>
+#include <optional>
 #include <vector>
 
-// Subgroup detection state machine lives in Core/SubgroupDetector.h
-// (SDK-free, unit-tested) so all detection code paths share IDENTICAL logic.
-
-// Global debug flag - set to true to enable debug logging.
-// Output goes to simplaylist_subgroup_debug.txt in NSTemporaryDirectory()
-// (see SubgroupDetector.h - a fixed /tmp path would be symlink-attackable).
-static std::atomic<bool> g_subgroupDebugEnabled{false};
-
-// Scroll-anchor dictionary keys. Also the persisted JSON field names of the
-// per-playlist anchors - do not rename.
-static NSString * const kAnchorIndexKey = @"index";
-static NSString * const kAnchorOffsetKey = @"offset";
-
-// =============================================================================
-// ASYNC FILE IMPORT (copied from Plorg's working implementation)
-// =============================================================================
-
-class SimPlaylistImportNotify : public process_locations_notify {
-public:
-    t_size m_playlistIndex;
-    t_size m_insertAt;
-    pfc::string_list_impl m_paths;  // Keeps paths alive during async operation
-
-    SimPlaylistImportNotify(t_size playlistIndex, t_size insertAt)
-        : m_playlistIndex(playlistIndex), m_insertAt(insertAt) {}
-
-    void on_completion(metadb_handle_list_cref items) override {
-        if (items.get_count() > 0) {
-            auto pm = playlist_manager::get();
-            if (m_playlistIndex < pm->get_playlist_count()) {
-                // Ordering lives in the pure simplaylist::planImportOrder so the
-                // compilation rule (see ImportSorter.h) is unit-tested; here we
-                // only format the titleformat fields it needs.
-                metadb_handle_list itemsCopy(items);
-                t_size count = itemsCopy.get_count();
-
-                auto albumArtistScript = simplaylist::TitleFormatHelper::compileWithCache("%album artist%");
-                auto albumScript       = simplaylist::TitleFormatHelper::compileWithCache("%album%");
-                auto discNumScript     = simplaylist::TitleFormatHelper::compileWithCache("%discnumber%");
-                auto trackNumScript    = simplaylist::TitleFormatHelper::compileWithCache("%tracknumber%");
-                auto pathScript        = simplaylist::TitleFormatHelper::compileWithCache("%path_sort%");
-
-                std::vector<simplaylist::ImportSortKey> keys;
-                keys.reserve(count);
-                for (t_size i = 0; i < count; i++) {
-                    auto h = itemsCopy.get_item(i);
-                    simplaylist::ImportSortKey k;
-                    k.albumArtist = simplaylist::TitleFormatHelper::format(h, albumArtistScript);
-                    k.album       = simplaylist::TitleFormatHelper::format(h, albumScript);
-                    k.path        = simplaylist::TitleFormatHelper::format(h, pathScript);
-                    std::string discStr  = simplaylist::TitleFormatHelper::format(h, discNumScript);
-                    std::string trackStr = simplaylist::TitleFormatHelper::format(h, trackNumScript);
-                    // atoi yields 0 for the "?" titleformat emits when a field is absent
-                    k.disc  = discStr.empty()  ? 0 : std::atoi(discStr.c_str());
-                    k.track = trackStr.empty() ? 0 : std::atoi(trackStr.c_str());
-                    keys.push_back(std::move(k));
-                }
-
-                std::vector<size_t> order = simplaylist::planImportOrder(keys);
-
-                metadb_handle_list sortedItems;
-                sortedItems.prealloc(count);
-                for (t_size i : order) {
-                    sortedItems.add_item(itemsCopy.get_item(i));
-                }
-
-                pm->playlist_undo_backup(m_playlistIndex);
-                // Clear existing selection before inserting new items
-                pm->playlist_set_selection(m_playlistIndex, pfc::bit_array_true(), pfc::bit_array_false());
-                // Insert and select only the new items
-                pm->playlist_insert_items(m_playlistIndex, m_insertAt, sortedItems, pfc::bit_array_val(true));
-                // Set focus to first inserted item
-                pm->playlist_set_focus_item(m_playlistIndex, m_insertAt);
-            }
-        }
-    }
-
-    void on_aborted() override {}
-
-    void startImport() {
-        if (m_paths.get_count() == 0) return;
-
-        pfc::list_t<const char*> pathPtrs;
-        for (t_size i = 0; i < m_paths.get_count(); i++) {
-            pathPtrs.add_item(m_paths[i]);
-        }
-
-        playlist_incoming_item_filter_v2::get()->process_locations_async(
-            pathPtrs,
-            playlist_incoming_item_filter_v2::op_flag_no_filter |
-            playlist_incoming_item_filter_v2::op_flag_delay_ui |
-            playlist_incoming_item_filter_v2::op_flag_background,
-            nullptr, nullptr, nullptr,
-            this
-        );
-    }
-};
-
-static void importFilesToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSURL*>* urls) {
-    if (urls.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
-
-    // Sort URLs by filename (last path component) for proper track ordering
-    // Files are typically named with track numbers (e.g., "01 - Song.mp3")
-    NSArray<NSURL*>* sortedURLs = [urls sortedArrayUsingComparator:^NSComparisonResult(NSURL* a, NSURL* b) {
-        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
-    }];
-
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt);
-
-    for (NSURL* url in sortedURLs) {
-        // Scheme-less absolute path: a file, and absoluteString would stay percent-encoded.
-        BOOL schemelessPath = (url.scheme.length == 0 && [url.path hasPrefix:@"/"]);
-        if (url.isFileURL || schemelessPath) {
-            // File URL - use path
-            NSString* path = url.path;
-            if (path && path.length > 0) {
-                notify->m_paths.add_item([path UTF8String]);
-            }
-        } else {
-            // Web URL (e.g., soundcloud://, mixcloud://) - use full URL string
-            NSString* urlString = url.absoluteString;
-            if (urlString && urlString.length > 0) {
-                // Log scheme only — full URLs may carry signed query parameters
-                FB2K_console_formatter() << "[SimPlaylist] importing web URL, scheme: "
-                                         << (url.scheme.UTF8String ?: "unknown");
-                notify->m_paths.add_item([urlString UTF8String]);
-            }
-        }
-    }
-
-    notify->startImport();
-}
-
-// Import files using foobar2000 native paths (supports file://, mac-volume://, etc.)
-static void importFb2kPathsToPlaylistAsync(t_size playlistIndex, t_size insertAt, NSArray<NSString*>* fb2kPaths) {
-    if (fb2kPaths.count == 0) return;
-
-    auto pm = playlist_manager::get();
-    if (playlistIndex >= pm->get_playlist_count()) return;
-
-    // Sort paths by filename for proper track ordering
-    NSArray<NSString*>* sortedPaths = [fb2kPaths sortedArrayUsingComparator:^NSComparisonResult(NSString* a, NSString* b) {
-        return [a.lastPathComponent localizedStandardCompare:b.lastPathComponent];
-    }];
-
-    auto notify = fb2k::service_new<SimPlaylistImportNotify>(playlistIndex, insertAt);
-
-    for (NSString* path in sortedPaths) {
-        if (path && path.length > 0) {
-            // Pass foobar2000 native paths directly (file://, mac-volume://, etc.)
-            notify->m_paths.add_item([path UTF8String]);
-        }
-    }
-
-    notify->startImport();
-}
-
-// Track reload operations for progress display. Identified by a monotonic ID,
-// not by position: completed entries are compacted out whenever the context
-// menu is built, which shifts every index after them.
-struct ReloadOperation {
-    uint64_t opID;
-    t_size totalCount;
-    t_size processedCount;
-    bool completed;
-};
-
-@interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistHeaderBarDelegate> {
-    // Context menu manager - must be stored for execute_by_id to work
-    contextmenu_manager_v2::ptr _contextMenuManager;
-    contextmenu_manager::ptr _contextMenuManagerV1;
-    // Store handles for custom menu actions (Reload Info)
-    metadb_handle_list _contextMenuHandles;
-    // Blur layer behind the header and scroll view while glass mode is on.
-    // A subview of the controller's permanent root view — see
+// The state the probe category reads too is in SimPlaylistController+Private.h, imported above so that its ivars are laid
+// out after these (see there).
+@interface SimPlaylistController () <SimPlaylistViewDelegate, SimPlaylistContextMenuHost, SimPlaylistColumnsHost> {
+    // Held for the panel's lifetime: menu items target it, and execute_by_id needs its
+    // stored manager after the menu has closed. Made in -initWithParameters:, after the commands its Sort goes through.
+    SimPlaylistContextMenu *_contextMenu;
+    // The Display Style menu's items (SimPlaylistController+Styles.h is its host), for the track menu, the column menu
+    // and empty space in Rows and Grid. Held for the panel's lifetime, as its items target it. Made in -initWithParameters:.
+    SimPlaylistStyleMenu *_styleMenu;
+    // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
+    // gets what it needs from it by value, so no worker reads config. glass is the stored
+    // preference, read only by -applyBackground: the view gets settingsForView's copy. With
+    // jl_style, displayStyle is that style, not the stored one (withLayoutStyle, D221).
+    simplaylist::SimPlaylistSettings _settings;
+    // Blur layer behind the header and scroll view while glass mode is on and the shell
+    // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
-    // Active reload operations for progress tracking
-    std::vector<ReloadOperation> _reloadOperations;
-    // Pre-compiled title format scripts for columns (rebuilt when columns change)
-    std::vector<titleformat_object::ptr> _compiledColumnScripts;
-    // Selection holder — drives Selection Properties (sections=metadata) panel
+    // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
+    // panel's own tracks, by the panel side's followSelection (Core/SelectionHolderPolicy.h).
     ui_selection_holder::ptr _selectionHolder;
-    // Row decorator providers (intake doc 04 Part A). nil when zero providers
-    // are registered — the guard for the whole decoration path.
-    DecorationCoordinator *_decorationCoordinator;
-    // Last row range handed to the coordinator; only newly entered rows are
-    // index-mapped each draw. Reset on invalidation/mapping changes.
-    NSRange _decorPreparedRange;
-    // Cancels stale group detection. Per-instance: the component supports several
-    // panels at once, and a process-wide counter let one panel's rebuild cancel
-    // another's in-flight detection. Heap-allocated so background blocks can
-    // observe it by value without keeping the controller alive.
-    std::shared_ptr<std::atomic<NSInteger>> _groupDetectionGeneration;
+    // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
+    // detection. What it's running doesn't keep this controller alive.
+    simplaylist::GroupDetectionService _detector;
+    // Stateless. Where a position outlasts the session.
+    simplaylist::ConfigAnchorStore _anchorStore;
+    // Stateless. The process's layout cache and its metadb epoch.
+    simplaylist::CacheLayoutStore _layoutStore;
+    // What the session reaches the clip view, the rows and the panel's own work through (SimPlaylistPanelSide.h): the
+    // layout pushes, the host's selection, focus and playing row on the view, and selection tracking. Bound in
+    // -initWithParameters:, given the view and the rows in -loadView.
+    SimPlaylistPanelSide _panel;
+    // What the user's actions do to the host's playlist: the selection push, the focus echo, the press's track, the
+    // host's selection and focus read for the view, undo and redo, the double click's play, the queue and the remove,
+    // the context menu's sort, reverse and randomize, and a drag's capture and its drop in this process. Made in
+    // -initWithParameters:, after the session it asks for the playlist.
+    PlaylistCommands *_commands;
+    // The playlist a jl_bind=guid panel shows whichever is active (D205), or a role panel the router's playlist for its role
+    // (W14), Integration/PanelTargets.h; set on the session in -initWithParameters: and never changed; null for every other
+    // panel, which shows the active playlist as before. The session holds it by pointer and goes first
+    // (SimPlaylistController+Private.h's ivars, _roleTarget among them, are destroyed before these).
+    std::unique_ptr<simplaylist::PlaylistTarget> _target;
 }
 @property (nonatomic, strong) SimPlaylistView *playlistView;
 @property (nonatomic, strong) SimPlaylistHeaderBar *headerBar;
 @property (nonatomic, strong) NSScrollView *scrollView;
-@property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
-@property (nonatomic, strong) NSArray<ColumnDefinition *> *availableColumnTemplates;  // Combined hardcoded + SDK columns
-@property (nonatomic, strong) NSArray<GroupPreset *> *groupPresets;
-@property (nonatomic, assign) NSInteger activePresetIndex;
-@property (nonatomic, assign) NSInteger currentPlaylistIndex;
-@property (nonatomic, assign) BOOL artRedrawScheduled;  // Album-art redraw batching flag (50 ms window)
-// Per-playlist scroll anchors: playlist index -> @{kAnchorIndexKey: first visible
-// track's playlist index, kAnchorOffsetKey: pixel delta between the viewport top and
-// that row's top (negative when a header/padding block is scrolled above it)}.
-// Pixel-exact so switching away and back lands on the identical position.
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSDictionary *> *scrollAnchorIndices;
-@property (nonatomic, assign) NSInteger scrollRestorePlaylistIndex;  // Playlist index for pending scroll restore (-1 = none)
-@property (nonatomic, assign) BOOL currentPlaylistInitialized;  // True after groups fully loaded (gates group-cache persistence)
-// True once the viewport reflects the user's position for the current playlist
-// (after restore ran, or when there was nothing to restore). Gates anchor
-// saving so a pre-restore viewport never overwrites a good anchor.
-@property (nonatomic, assign) BOOL scrollPositionEstablished;
-// "Focus playing now" across a playlist switch: center this track once the
-// target playlist has rebuilt (consumed by performScrollRestore).
-@property (nonatomic, assign) NSInteger pendingCenterIndex;
-@property (nonatomic, assign) NSInteger pendingCenterPlaylist;
-@property (nonatomic, strong) NSDictionary<NSNumber *, NSNumber *> *queuePositionMap;  // item_index → 1-based queue position
-@property (nonatomic, assign) BOOL hasQueueColumn;  // True if any visible column uses __queue_position__
-@property (nonatomic, assign) BOOL activePlaylistJustCleared;  // Finder-open detection: full clear of active playlist
-@property (nonatomic, assign) BOOL internalModification;  // True while we are mutating playlist programmatically
-
-- (void)recomputeGroupDurations;
-- (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles;
-- (void)clearGroupData;
-- (void)persistColumns;
-- (void)maybeApplyFinderOpenOverride:(std::shared_ptr<metadb_handle_list>)addedHandles;
-- (void)refreshSelectionTracking;
+// The rows' art, decorations and column values, and the decorator coordinator: the view's data source. Made in
+// -loadView, with the view.
+@property (nonatomic, readonly) SimPlaylistRowProvider *rows;
 @end
 
 @implementation SimPlaylistController
@@ -274,35 +116,91 @@ struct ReloadOperation {
 #pragma mark - Lifecycle
 
 - (instancetype)init {
+    return [self initWithParameters:nil];
+}
+
+- (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        [self reloadColumnsFromConfig];
-        [self reloadPresetsFromConfig];
-        _currentPlaylistIndex = -1;
-        _scrollAnchorIndices = [NSMutableDictionary dictionary];
-        _scrollRestorePlaylistIndex = -1;
-        _currentPlaylistInitialized = NO;
-        _scrollPositionEstablished = NO;
-        _pendingCenterIndex = -1;
-        _pendingCenterPlaylist = -1;
-        _groupDetectionGeneration = std::make_shared<std::atomic<NSInteger>>(0);
+        _hostParams = simplaylist::parsePanelHostParams(params);
+        // Parsed first, so the columns' first load and fit already fill the width in the shell (forceFill).
+        _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self forceFill:_hostParams.shell];
+        _host = std::make_shared<simplaylist::SdkPlaylistHost>();
+        _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
+                                                                          _panel, _panel, _panel);
+        [self bindTarget];
+        _knobWatcher = [[SimPlaylistKnobWatcher alloc] initWithSession:_session.get()];
+        __weak SimPlaylistController *weakSelf = self;
+        // A bound panel's commands act on its target (D206); every other panel's on the active playlist, as before.
+        std::optional<simplaylist::PlaylistRef> (^target)(void) = nil;
+        if (_target) {
+            target = ^std::optional<simplaylist::PlaylistRef> {
+                SimPlaylistController *strongSelf = weakSelf;
+                if (!strongSelf) return std::nullopt;
+                return strongSelf->_session->target();
+            };
+        }
+        _commands = [[PlaylistCommands alloc] initWithHost:_host
+            playlist:^std::optional<simplaylist::PlaylistRef> {
+                SimPlaylistController *strongSelf = weakSelf;
+                if (!strongSelf) return std::nullopt;
+                return strongSelf->_session->current();
+            }
+            target:target
+            hop:nil
+            log:^(NSString *line) {
+                console::info(line.UTF8String);
+            }];
+        // Nothing calls the panel side before this: the session's constructor only keeps it.
+        _panel.bind(self, _session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
+        _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
+        _styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:self];
     }
     return self;
 }
 
+// jl_bind's playlist (D205): a guid bind gets a GuidTarget, so the panel shows that playlist whichever is active, and an
+// empty list once it's gone. A role bind gets a RoleTarget (W14): the play router's playlist for the role with Browsing
+// on, none with it off, so the panel shows an empty list under "Browsing is off" (D226) and nothing is read. Either way
+// the panel is bound: it registers as one with the callbacks (SimPlaylistPanelSide::showing). One that doesn't parse
+// (Unknown) shows the active playlist, as before, and says so once, here. Before the first open.
+- (void)bindTarget {
+    if (_hostParams.bind == simplaylist::PanelBindKind::Guid && _hostParams.bindRef) {
+        _target = std::make_unique<simplaylist::GuidTarget>(*_host, *_hostParams.bindRef);
+        _session->setTarget(_target.get());
+    } else if (_hostParams.bind == simplaylist::PanelBindKind::Browser ||
+               _hostParams.bind == simplaylist::PanelBindKind::NowPlaying) {
+        _panelRole = _hostParams.bind == simplaylist::PanelBindKind::Browser ? simplaylist::PanelRole::Browser
+                                                                              : simplaylist::PanelRole::NowPlaying;
+        const simplaylist::PanelRole role = _panelRole;
+        // The host is stateless and the controller's for its lifetime; the target goes with the controller.
+        const std::shared_ptr<simplaylist::SdkPlaylistHost> host = _host;
+        auto target = std::make_unique<simplaylist::RoleTarget>([host, role]() -> std::optional<simplaylist::PlaylistRef> {
+            const std::optional<size_t> index = simplaylist::findRole(role);
+            if (!index) return std::nullopt;
+            return host->refAt(*index);
+        });
+        _roleTarget = target.get();
+        _target = std::move(target);
+        _session->setTarget(_target.get());
+    } else if (_hostParams.bind == simplaylist::PanelBindKind::Unknown) {
+        // What was typed, cut short at a character's start: a layout line is the user's own text.
+        const std::string &typed = _hostParams.bindText;
+        size_t cut = std::min<size_t>(typed.size(), 64);
+        while (cut > 0 && cut < typed.size() && ((unsigned char)typed[cut] & 0xC0) == 0x80) cut--;
+        FB2K_console_formatter() << "[SimPlaylist] jl_bind=" << typed.substr(0, cut).c_str()
+                                 << " isn't guid:{8-4-4-4-12 hex}; the panel shows the active playlist";
+    }
+}
+
 - (void)loadView {
-    // Load style settings from config
-    BOOL glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kColumnHeaderSize,
-            simplaylist_config::kDefaultColumnHeaderSize));
-    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kHeaderAccentColor,
-            simplaylist_config::kDefaultHeaderAccentColor));
+    SPL_BEGIN(load_view);
+    // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
+    // column, the derive and the view all go by it.
+    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+    fb2k_ui::AccentMode accentMode =
+        static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
 
     // The root view is created once and kept for the controller's lifetime;
     // glass mode is a blur layer added beneath the content, not a different
@@ -311,25 +209,24 @@ struct ReloadOperation {
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     self.view = container;
 
-    // Header height from shared UIStyles
-    CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
-    CGFloat containerHeight = 300;
-
-    // Create header bar at TOP (in non-flipped view, y increases upward)
-    _headerBar = [[SimPlaylistHeaderBar alloc] initWithFrame:NSMakeRect(0, containerHeight - headerHeight, 400, headerHeight)];
+    // Header bar at the top, scroll view below it: -layoutHeaderAndScrollView sets both frames once both exist.
+    _headerBar = [[SimPlaylistHeaderBar alloc] initWithFrame:NSZeroRect];
     _headerBar.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    _headerBar.delegate = self;
-    _headerBar.columns = _columns;
-    _headerBar.groupColumnWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
     _headerBar.headerSize = headerSize;
     _headerBar.accentMode = accentMode;
-    _headerBar.glassBackground = glassBackground;
     [container addSubview:_headerBar];
 
-    // Create scroll view BELOW header (from y=0 to y=containerHeight-headerHeight)
-    _scrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, containerHeight - headerHeight)];
+    // A panel that shows a playlist by jl_bind=guid has a band above the header (D224), at its size and accent, which says
+    // which playlist from the first open on (-refreshBand). Every other panel has none, and its frames are as before.
+    if (simplaylist::showsBand(_hostParams)) {
+        _band = [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect];
+        _band.headerSize = headerSize;
+        _band.accentMode = accentMode;
+        [container addSubview:_band];
+    }
+
+    _scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
+    [self layoutHeaderAndScrollView];
     _scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     _scrollView.hasVerticalScroller = YES;
     _scrollView.hasHorizontalScroller = YES;
@@ -340,26 +237,24 @@ struct ReloadOperation {
     // Create playlist view
     _playlistView = [[SimPlaylistView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     _playlistView.delegate = self;
-    _playlistView.columns = _columns;
-    _playlistView.groupColumnWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
-    _playlistView.albumArtSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kAlbumArtSize,
-        simplaylist_config::kDefaultAlbumArtSize);
-    _playlistView.glassBackground = glassBackground;
+    // A panel that opens in Rows or Grid has no group column from its first values (DisplayStyle.h). Its header was laid
+    // out hidden above, from the same settings.
+    [_columnsController setGroupColumnHidden:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
+    [_columnsController attachHeaderBar:_headerBar
+                                   view:_playlistView
+                             scrollView:_scrollView];
     _playlistView.wantsLayer = YES;  // Layer backing for smooth drawing
-    // Row height, subgroup height, header style and spacing come from config
-    // here, the same as after a settings change. Until this call existed they
-    // only did the latter: commonInit hard-codes the 22 pt default row height,
-    // so Compact and Large users got 22 pt rows after every launch.
-    [_playlistView reloadSettings];
+    // Row height, header style and spacing come from the settings here, the same
+    // as after a settings change. commonInit has only plain defaults, so without
+    // this Compact and Large users would get 22 pt rows after every launch.
+    // The style's metrics are the view's alone (DisplayStyle.h): List's are its settings as they are.
+    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
 
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
     [container addSubview:_scrollView];
-    [self updateGlassEffectView:glassBackground];
+    // With both subviews in: the blur layer, when there is one, goes beneath them.
+    [self applyBackground];
 
     // Observe scroll changes to sync header
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -368,48 +263,45 @@ struct ReloadOperation {
                                                object:_scrollView.contentView];
     _scrollView.contentView.postsBoundsChangedNotifications = YES;
 
-    // Observe frame changes for auto-resize columns
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(scrollViewFrameDidChange:)
-                                                 name:NSViewFrameDidChangeNotification
-                                               object:_scrollView];
-    _scrollView.postsFrameChangedNotifications = YES;
+    // A drag of the scroller's knob, for what detection sends back meanwhile (S23): the knob watcher's live scroll.
+    [_knobWatcher observeLiveScrollOf:_scrollView];
 
     // Observe settings changes from preferences. The controller is the sole
-    // observer for the whole panel: it drives [_playlistView reloadSettings]
+    // observer for the whole panel: it drives [_playlistView applySettings:]
     // explicitly rather than letting the view register alongside it and relying
-    // on notification delivery order (see the note in SimPlaylistView.mm).
+    // on notification delivery order (see the note in SimPlaylistView.mm). Both
+    // names land in one handler, which goes by what differs.
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistSettingsChangedNotification
                                                object:nil];
-
-    // Observe lightweight redraw requests (for settings that don't affect grouping)
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleRedrawNeeded:)
+                                             selector:@selector(handleSettingsChanged:)
                                                  name:SimPlaylistRedrawNeededNotification
                                                object:nil];
-
-    // Observe custom-column catalogue changes (add / remove / rename). Until
-    // this existed the editor posted to nobody, so a new or renamed column was
-    // invisible until foobar2000 restarted.
+    // The router's "browsing changed" (K4), for every panel: the echo goes with Browsing (W17, BC-F), in a panel showing
+    // the Browser whether or not it's a role panel. A role panel also hears it for its playlist (-roleBindWillLoad).
     [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleColumnsChanged:)
-                                                 name:SimPlaylistColumnsChangedNotification
+                                             selector:@selector(handleBrowsingChangedEcho:)
+                                                 name:SimPlaylistBrowsingChangedNotification
                                                object:nil];
 
-    // Row decorator providers (intake doc 04 Part A): enumerate once at panel
-    // init. With zero providers the coordinator is nil, decorationsEnabled
-    // stays NO and the draw path is untouched.
+    // The rows' art, decorations and column values (SimPlaylistRowProvider), and the view's data source: it hears
+    // the art cache's answers from here, and makes the decorator coordinator, nil with zero providers.
     __weak typeof(self) weakSelf = self;
-    _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    _decorationCoordinator = [DecorationCoordinator coordinatorWithInvalidationHandler:^{
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        strongSelf->_decorPreparedRange = NSMakeRange(NSNotFound, 0);
-        [strongSelf.playlistView setNeedsDisplayInRect:strongSelf.playlistView.visibleRect];
-    }];
-    if (_decorationCoordinator) {
+    _rows = [[SimPlaylistRowProvider alloc] initWithView:_playlistView
+                                                 columns:_columnsController
+                                                    host:_host
+                                                 session:_session.get()
+                                          activePlaylist:^BOOL(t_size *outPlaylist) {
+                                              typeof(self) strongSelf = weakSelf;
+                                              return strongSelf ? [strongSelf resolvePanelPlaylist:outPlaylist] : NO;
+                                          }
+                                            textPlaylist:[self textPlaylistBlock]];
+    // Nothing calls the panel side between the view's making and this: the first is the open below.
+    _panel.attach(_playlistView, _rows);
+    _playlistView.dataSource = _rows;
+    if (_rows.decorationCoordinator) {
         // View and header bar must agree or columns misalign against headers
         const CGFloat gutterWidth = 16;
         _playlistView.decorationGutterWidth = gutterWidth;
@@ -420,24 +312,60 @@ struct ReloadOperation {
     // Register for callbacks
     SimPlaylistCallbackManager_registerController(self);
 
+    // A role panel hears the router's "browsing changed" (K4) from before its first open, and asks for its playlist one
+    // hop after it (K17). Nothing for any other panel.
+    [self roleBindWillLoad];
+
     // Initial data load
     [self rebuildFromPlaylist];
 
-    // Start selection tracking so Selection Properties (sections=metadata) reflects this view
-    [self refreshSelectionTracking];
+    [self roleBindDidLoad];
+
+    // Start selection tracking so Selection Properties (sections=metadata) reflects this view; a bound panel's holder
+    // waits for its view to become first responder (D209, K10).
+    _panel.followSelection(simplaylist::SelectionMoment::Loaded);
 
     // Auto-resize columns to fit view
-    [self autoResizeColumns];
+    [_columnsController refit];
+    SPL_END(load_view);
 }
 
 - (void)scrollViewDidScroll:(NSNotification *)notification {
     // Sync header bar horizontal scroll with content
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
+    [_playlistView markArtColumnOutsideView];
+    // The background builder waits a few seconds after the last of these (N1).
+    simplaylist::backgroundBuilderNoteActivity();
+    SPL_ON_SCROLL(_playlistView);
 }
 
-- (void)scrollViewFrameDidChange:(NSNotification *)notification {
-    [self autoResizeColumns];
+// The column header at the root's top, at its size's height, and the scroll view below it, through
+// SimPlaylistLayoutPanelStack (SimPlaylistRoleBand.h). With jl_chrome=none (Core/PanelHostParams.h, showsHeader), or in a
+// display style with no column header (Rows and Grid, DisplayStyle.h), the header is hidden and the scroll view takes the
+// root's full height. The hidden header keeps its frame, its columns and its place as the columns controller's header: it
+// only takes no clicks, so that panel has no column menu, resize or reorder. A bound panel's band (D224) sits above the
+// header at the same height, in every style, and the header and the scroll view are stacked under it. The root isn't
+// flipped: y grows upward.
+- (void)layoutHeaderAndScrollView {
+    SimPlaylistLayoutPanelStack(self.view, _band, _headerBar, _scrollView, [self showsColumnHeaderFor:_settings],
+                                fb2k_ui::headerHeight(_headerBar.headerSize));
+}
+
+// Whether the column header shows under these settings: the host's chrome has one and the display style does.
+- (BOOL)showsColumnHeaderFor:(const simplaylist::SimPlaylistSettings &)settings {
+    return simplaylist::showsHeader(_hostParams) && simplaylist::styleShowsColumnHeader(settings.displayStyle);
+}
+
+// The background, from the stored Glass background preference and the host (Core/PanelHostParams.h). Classic fills
+// it, or with glass on adds its own blur beneath a header and list with no fill; hosted by the shell it does neither,
+// so the shell shows through. The view's own fill comes with its settings: settingsForView.
+- (void)applyBackground {
+    const simplaylist::PanelBackground background = simplaylist::panelBackground(_settings.glass, _hostParams);
+    [self updateGlassEffectView:background.ownBlur];
+    _headerBar.glassBackground = !background.fill;
+    _band.glassBackground = !background.fill;
+    fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -464,1661 +392,310 @@ struct ReloadOperation {
     }
 }
 
+// A change costs what differs, whichever notification brought it: a redraw, a derive from
+// the raw layout, or detection. No difference, no work.
 - (void)handleSettingsChanged:(NSNotification *)notification {
-    // First, so the rest of this method sees current geometry. rowHeight and
-    // headerDisplayStyle live on the view and feed the group padding computed
-    // below; reading them before the view has re-read config yields padding for
-    // the OLD Display Size / Header Style, which is what made those two
-    // preferences depend on notification delivery order.
-    [_playlistView reloadSettings];
+    simplaylist::runGuarded("Settings change", ^{
+        // Not one of the settings: the art size can pull it wider, and a gesture here may be
+        // ahead of what's stored.
+        [_columnsController applyStoredGroupColumnWidth];
 
-    // Save current scroll position before rebuilding
-    NSDictionary *savedAnchor = [self captureScrollAnchor];
+        // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another
+        // panel's change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). Otherwise
+        // the settings as stored. With jl_style its style over either (D221), so a stored style change finds nothing here.
+        const simplaylist::SimPlaylistSettings next =
+            simplaylist::withLayoutStyle(_stylePreview.overlay(simplaylist::loadSettings()), _hostParams.style);
+        const unsigned classes = simplaylist::diffSettings(_settings, next);
+        if (classes != 0) [self applySettings:next classes:classes];
+        // When this is marked everything but detection is done. The probe's shots go by it,
+        // since a change that needs no detection begins no rebuild.
+        SPL_MARK(settings_applied, (int32_t)classes);
+    });
+}
 
-    // Reload group presets from config
-    [self reloadPresetsFromConfig];
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)next classes:(unsigned)classes {
+    // Before anything changes: the session takes the anchor, then a new style's group column and header go or come,
+    // then the view takes the settings, then the session does what the classes need with it.
+    std::optional<simplaylist::ScrollAnchor> anchor = _session->beginSettingsChange();
+    // A switch from or to Rows or Grid, or between their options (StylePreview.h, isStyleSwitch). Into another style the
+    // track keeps its screen y where it can (D177): from the first track at or below the viewport's top, read through the
+    // old rows before they change (DisplayStyle.h), re-based for the column header that went or came. Within one, the
+    // anchor as captured. D190: the pin a switch takes is kept while the viewport stays where the switch left it, so the
+    // next switch re-bases from it again rather than from a capture of the style in between; a fresh pin gives what the
+    // capture alone gave. A change that detects again opens the list, which no pin outlives.
+    const BOOL switched = anchor && simplaylist::isStyleSwitch(_settings, next);
+    const BOOL keepsPin = switched && !(classes & simplaylist::kGrouping);
+    if (switched) {
+        const simplaylist::StylePin fresh = [self stylePinOfCapture:*anchor];
+        const simplaylist::StylePin pin = keepsPin ? _styleSwitchPin.pinFor([self viewportMark], fresh) : fresh;
+        anchor = simplaylist::pinnedAnchor(pin, next.displayStyle, [self columnHeaderTopFor:next]);
+    }
+    [self applySettings:next classes:classes anchor:anchor];
+    if (keepsPin) {
+        _styleSwitchPin.landed([self viewportMark]);
+    } else {
+        _styleSwitchPin.drop();
+    }
+}
 
-    // Reload header size and accent mode from config
-    fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kColumnHeaderSize,
-            simplaylist_config::kDefaultColumnHeaderSize));
-    fb2k_ui::AccentMode accentMode = static_cast<fb2k_ui::AccentMode>(
-        simplaylist_config::getConfigInt(
-            simplaylist_config::kHeaderAccentColor,
-            simplaylist_config::kDefaultHeaderAccentColor));
-    CGFloat headerHeight = fb2k_ui::headerHeight(headerSize);
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)next
+              classes:(unsigned)classes
+               anchor:(const std::optional<simplaylist::ScrollAnchor> &)anchor {
+    const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
+    const simplaylist::SimPlaylistSettings previous = _settings;
+    _settings = next;
+    const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
+    const BOOL headerShown = [self showsColumnHeaderFor:_settings];
+    if (styleChanged) {
+        // While the view still has its old rows, so what the width and the clip's height set off on the way reads one
+        // geometry: the group column (DisplayStyle.h, styleShowsGroupColumn) and the header, which gives or takes the
+        // scroll view's height. The header's size is still the old one; a new size lays it out again below.
+        [_columnsController setGroupColumnHidden:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
+        [self layoutHeaderAndScrollView];
+    }
+    // As in -loadView. The push derives from _settings, whose displayStyle picks the styled derive.
+    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
 
-    // Update header bar properties and frames
-    _headerBar.headerSize = headerSize;
-    _headerBar.accentMode = accentMode;
-    CGFloat containerHeight = self.view.bounds.size.height;
-    _headerBar.frame = NSMakeRect(0, containerHeight - headerHeight, self.view.bounds.size.width, headerHeight);
-    _scrollView.frame = NSMakeRect(0, 0, self.view.bounds.size.width, containerHeight - headerHeight);
+    if (classes & simplaylist::kAppearance) {
+        [self applyAppearanceChangedFrom:previous];
+    }
+
+    // A hidden header's size moves nothing on screen, unless there's a band, which takes the size whatever the style; a
+    // header that came or went moved the viewport's top.
+    _session->endSettingsChange(anchor, classes,
+                                (previous.headerBarSize != _settings.headerBarSize && (headerShown || _band)) ||
+                                    headerWasShown != headerShown);
+}
+
+// The offset the track after the anchor's reads as if it were the first in view, for anchorAtOrBelowTop; none for the
+// last track.
+- (std::optional<double>)offsetOfTrackAfter:(const simplaylist::ScrollAnchor &)anchor {
+    double offset = 0;
+    if (![_playlistView offsetOfPlaylistIndex:(NSInteger)anchor.index + 1 offset:&offset]) return std::nullopt;
+    return offset;
+}
+
+- (const simplaylist::SimPlaylistSettings &)appliedSettings {
+    return _settings;
+}
+
+- (SimPlaylistStyleMenu *)displayStyleMenu {
+    return _styleMenu;
+}
+
+// The header's own height, from its size in these settings, where it shows (D177's re-base), under a bound panel's band
+// at the same height. The band shows in every style, so across a style switch it's on both sides and cancels out (D224).
+- (double)columnHeaderTopFor:(const simplaylist::SimPlaylistSettings &)settings {
+    const double height = fb2k_ui::headerHeight(static_cast<fb2k_ui::SizeVariant>(settings.headerBarSize));
+    const double band = _band ? height : 0;
+    if (![self showsColumnHeaderFor:settings]) return band;
+    return band + height;
+}
+
+- (simplaylist::ViewportMark)viewportMark {
+    const NSRect clip = _scrollView.contentView.bounds;
+    return simplaylist::ViewportMark{NSMinY(clip), NSWidth(clip), NSHeight(clip), NSHeight(_playlistView.frame),
+                                     _playlistView.reloadGeneration};
+}
+
+- (simplaylist::StylePin)stylePinOfCapture:(const simplaylist::ScrollAnchor &)captured {
+    return simplaylist::pinOfCapture(captured, [self offsetOfTrackAfter:captured], _settings.displayStyle,
+                                     [self columnHeaderTopFor:_settings]);
+}
+
+- (void)applyAppearanceChangedFrom:(const simplaylist::SimPlaylistSettings &)previous {
+    _headerBar.accentMode = static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
+    _band.accentMode = _headerBar.accentMode;
+
+    if (previous.headerBarSize != _settings.headerBarSize) {
+        _headerBar.headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
+        _band.headerSize = _headerBar.headerSize;
+        const CGFloat scrollHeight = NSHeight(_scrollView.frame);
+        [self layoutHeaderAndScrollView];
+        // The clip view's height moved with the scroll view's, and a short list's document is as tall as that. Under
+        // a hidden header it stays put, unless a band above it took the new size.
+        if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
+    }
 
     // Handle glass background toggle without requiring restart
-    BOOL glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    [self updateGlassEffectView:glassBackground];
-    _headerBar.glassBackground = glassBackground;
-    _playlistView.glassBackground = glassBackground;
-    fb2k_ui::configureScrollViewForGlass(_scrollView, glassBackground);
+    [self applyBackground];
 
-    // Reload group column width
-    CGFloat newWidth = simplaylist_config::getConfigInt(
-        simplaylist_config::kGroupColumnWidth,
-        simplaylist_config::kDefaultGroupColumnWidth);
-    _playlistView.groupColumnWidth = newWidth;
-    _headerBar.groupColumnWidth = newWidth;
+    // Album colors (experimental): the view has taken the flag and asked for its redraw. The art cache follows the
+    // stored option itself, from the same SettingsChanged, panel or none (AlbumArtCache.h).
 
-    // Reload album art size
-    CGFloat newArtSize = simplaylist_config::getConfigInt(
-        simplaylist_config::kAlbumArtSize,
-        simplaylist_config::kDefaultAlbumArtSize);
-    _playlistView.albumArtSize = newArtSize;
-
-    // Store scroll anchor for current playlist so it gets restored after rebuild
-    if (savedAnchor && _currentPlaylistIndex >= 0) {
-        _scrollAnchorIndices[@(_currentPlaylistIndex)] = savedAnchor;
-        _scrollRestorePlaylistIndex = _currentPlaylistIndex;
+    if (previous.showGroupDuration != _settings.showGroupDuration) {
+        _panel.pushDurations(_session->raw());
     }
 
-    // Rebuild with new settings (recalculates group padding based on new album art size)
-    [self rebuildFromPlaylist];
+    // The queue style is in the strings. The view has already asked for its redraw.
+    [_playlistView clearFormattedValuesCache];
     [_headerBar setNeedsDisplay:YES];
 }
 
-// The custom-column catalogue changed: a column was added, removed or renamed
-// in the Custom Columns preferences page.
-//
-// Re-reading the visible layout from config is what makes the change take
-// effect, and it must happen before anything else writes kColumns back. The
-// editor's rename path rewrites kColumns via syncCustomColumnRenameFrom:to:,
-// but live panels went on holding the pre-rename ColumnDefinition objects; the
-// next column resize then persisted that stale array straight over the rename,
-// and on the following launch orphan cleanup found a visible column matching no
-// definition and silently deleted it. Refreshing here breaks that chain at the
-// first link.
-//
-// -reloadColumnsFromConfig is the same path init takes: it reads kColumns,
-// drops columns whose custom definition no longer exists, and applies the
-// Playing migration — so a deleted custom column also disappears from the
-// header here rather than at the next restart.
-- (void)handleColumnsChanged:(NSNotification *)notification {
-    [self reloadColumnsFromConfig];
-
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    // Cached strings are keyed by column position; the set just changed.
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
+// A running job looks at this between chunks, and one still queued as it starts. A completion on
+// its way to main looks once more. At quit the shutdown gate's flag, which they all read too, stops
+// what this can't reach.
+- (void)cancelGroupDetection {
+    _session->cancelDetection();
 }
 
-- (void)handleRedrawNeeded:(NSNotification *)notification {
-    // Keep the view's own config-derived state current first, for the same
-    // reason as in -handleSettingsChanged:.
-    [_playlistView reloadSettings];
-
-    // Lightweight redraw for settings that don't affect grouping (e.g., dim parentheses, now playing shading)
-    // Re-read group duration setting in case it just toggled, then refresh the durations array.
-    _playlistView.showGroupDuration = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowGroupDuration,
-        simplaylist_config::kDefaultShowGroupDuration);
-    [self recomputeGroupDurations];
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
+// At quit, after the saves: the list, the lookups and a held press hold the host's handles, which mustn't be
+// let go of past on_quit. An answer still to come finds nothing to go by.
+- (void)releaseTracksForQuit {
+    _session->releaseForQuit();
+    [_knobWatcher stopKnobWatch];
+    [_playlistView dropPress];
 }
 
-- (void)autoResizeColumns {
-    CGFloat availableWidth = _scrollView.bounds.size.width - _playlistView.groupColumnWidth;
+- (simplaylist::GroupSpec)backgroundBuildSpec {
+    return simplaylist::groupSpec(_settings);
+}
 
-    // Calculate fixed width (non-auto-resize columns)
-    CGFloat fixedWidth = 0;
-    NSMutableArray<ColumnDefinition *> *autoResizeCols = [NSMutableArray array];
-
-    for (ColumnDefinition *col in _columns) {
-        if (col.autoResize) {
-            [autoResizeCols addObject:col];
-        } else {
-            fixedWidth += col.width;
-        }
-    }
-
-    if (autoResizeCols.count == 0) return;
-
-    // Distribute remaining space proportionally to preserve user-adjusted column ratios
-    CGFloat remainingWidth = availableWidth - fixedWidth;
-    if (remainingWidth <= 0) return;
-
-    CGFloat totalAutoWidth = 0;
-    for (ColumnDefinition *col in autoResizeCols) {
-        totalAutoWidth += col.width;
-    }
-
-    BOOL changed = NO;
-    for (ColumnDefinition *col in autoResizeCols) {
-        CGFloat proportion = (totalAutoWidth > 0) ? col.width / totalAutoWidth : 1.0 / (CGFloat)autoResizeCols.count;
-        CGFloat newWidth = remainingWidth * proportion;
-        if (fabs(col.width - newWidth) > 1.0) {
-            col.width = newWidth;
-            changed = YES;
-        }
-    }
-
-    if (changed) {
-        [_playlistView reloadData];
-        [_headerBar setNeedsDisplay:YES];
-    }
+- (BOOL)isIdleForBackgroundBuild {
+    return _session->idleForBackgroundBuild();
 }
 
 - (void)dealloc {
-    // Remove notification observers
+    // First: what the panel side queued for a later turn finds it gone, as it found this controller gone from its last
+    // release when it held it weakly (SimPlaylistPanelSide::detach).
+    _panel.detach();
+    // Then: the rows' delayed redraws are cancelled and their pointers to this panel go, the art cache forgets its
+    // plan and the decorator providers' callbacks go (-[SimPlaylistRowProvider detach]).
+    [_rows detach];
+    [_knobWatcher stopKnobWatch];
+    [self cancelGroupDetection];
+    // Remove notification observers, the knob watcher's live scroll ones with this controller's
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_knobWatcher stopObserving];
     // Unregister from callbacks
     SimPlaylistCallbackManager_unregisterController(self);
-    // Unregister decorator provider callbacks
-    [_decorationCoordinator shutdown];
+    // The status pill may have been this panel's: the host applies its rule again a hop later. Nothing is queued with no
+    // status provider (p9s-design S5, C7). Safe off main.
+    simplaylistStatusQueuePanelsChanged();
 }
 
 #pragma mark - Playlist Data Loading (SPARSE MODEL)
 
-// Helper to compute subgroup count per group (for O(1) lookup in totalRowsInGroup)
-- (void)updateSubgroupCountPerGroup {
-    NSArray<NSNumber *> *groupStarts = _playlistView.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = _playlistView.subgroupStarts;
-
-    // Accumulate in a plain vector; box to NSNumber once at the end
-    std::vector<NSInteger> rawCounts(groupStarts.count, 0);
-
-    // For each subgroup, find which group it belongs to and increment that group's count
-    NSUInteger groupIndex = 0;
-    for (NSNumber *subgroupStart in subgroupStarts) {
-        NSInteger sgIndex = [subgroupStart integerValue];
-        // Find the group this subgroup belongs to
-        while (groupIndex + 1 < groupStarts.count &&
-               [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
-            groupIndex++;
-        }
-        if (groupIndex < rawCounts.size()) {
-            rawCounts[groupIndex]++;
-        }
-    }
-
-    NSMutableArray<NSNumber *> *counts = [NSMutableArray arrayWithCapacity:rawCounts.size()];
-    for (NSInteger c : rawCounts) {
-        [counts addObject:@(c)];
-    }
-    _playlistView.subgroupCountPerGroup = counts;
-}
-
-// Filter out subgroups in groups that only have one subgroup (when hideSingleSubgroup is enabled)
-- (void)filterSingleSubgroupsIfNeeded {
-    bool hideSingleSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kHideSingleSubgroup,
-        simplaylist_config::kDefaultHideSingleSubgroup);
-
-    if (!hideSingleSubgroup) return;
-
-    NSArray<NSNumber *> *groupStarts = _playlistView.groupStarts;
-    NSArray<NSNumber *> *subgroupStarts = _playlistView.subgroupStarts;
-    NSArray<NSString *> *subgroupHeaders = _playlistView.subgroupHeaders;
-    NSArray<NSNumber *> *subgroupCountPerGroup = _playlistView.subgroupCountPerGroup;
-
-    if (subgroupStarts.count == 0 || groupStarts.count == 0) return;
-
-    // starts and headers are 1:1. If a caller ever desyncs them, filtering would
-    // drop the pairs unevenly and leave subgroup rows with no header text (blank
-    // rows that still occupy space) - leave the arrays untouched instead.
-    if (subgroupHeaders.count != subgroupStarts.count) return;
-
-    // Build filtered arrays - keep only subgroups in groups with count > 1
-    NSMutableArray<NSNumber *> *filteredStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *filteredHeaders = [NSMutableArray array];
-
-    NSUInteger groupIndex = 0;
-    for (NSUInteger i = 0; i < subgroupStarts.count; i++) {
-        NSInteger sgIndex = [subgroupStarts[i] integerValue];
-
-        // Find which group this subgroup belongs to
-        while (groupIndex + 1 < groupStarts.count &&
-               [groupStarts[groupIndex + 1] integerValue] <= sgIndex) {
-            groupIndex++;
-        }
-
-        // Keep subgroup only if its group has more than one subgroup
-        if (groupIndex < subgroupCountPerGroup.count) {
-            NSInteger count = [subgroupCountPerGroup[groupIndex] integerValue];
-            if (count > 1) {
-                [filteredStarts addObject:subgroupStarts[i]];
-                [filteredHeaders addObject:subgroupHeaders[i]];
-            }
-        }
-    }
-
-    // Only update if we filtered something out
-    if (filteredStarts.count != subgroupStarts.count) {
-        _playlistView.subgroupStarts = filteredStarts;
-        _playlistView.subgroupHeaders = filteredHeaders;
-        // Recalculate counts with filtered data
-        [self updateSubgroupCountPerGroup];
-    }
-}
-
-- (void)recomputeGroupDurations {
-    if (!_playlistView.showGroupDuration) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (_currentPlaylistIndex < 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (_playlistView.groupStarts.count == 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    pm->playlist_get_all_items((t_size)_currentPlaylistIndex, handles);
-    [self recomputeGroupDurationsWithHandles:handles];
-}
-
-// Overload for callers that already hold the playlist's handle list: the fetch
-// above copies the whole list (one refcount per item) on the main thread, and
-// the sync detection path had just fetched the identical list.
-- (void)recomputeGroupDurationsWithHandles:(const metadb_handle_list &)handles {
-    if (!_playlistView.showGroupDuration) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    if (_currentPlaylistIndex < 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-    NSArray<NSNumber *> *starts = _playlistView.groupStarts;
-    if (starts.count == 0) {
-        _playlistView.groupDurations = nil;
-        return;
-    }
-
-    t_size itemCount = handles.get_count();
-
-    NSMutableArray<NSNumber *> *durations = [NSMutableArray arrayWithCapacity:starts.count];
-    for (NSUInteger g = 0; g < starts.count; g++) {
-        t_size gs = (t_size)[starts[g] integerValue];
-        t_size ge = (g + 1 < starts.count)
-            ? (t_size)[starts[g + 1] integerValue]
-            : itemCount;
-        if (ge > itemCount) ge = itemCount;
-        double total = 0;
-        for (t_size i = gs; i < ge; i++) {
-            double len = handles[i]->get_length();
-            if (len > 0) total += len;
-        }
-        [durations addObject:@(total)];
-    }
-    _playlistView.groupDurations = durations;
-}
-
-// Apply user's "Finder open" override behavior when an external replacement of the
-// active playlist is detected (full clear immediately followed by mass add at base 0).
-//
-// Behavior modes:
-//   0 = default — do nothing, leave the replacement as-is.
-//   1 = append to current — undo the replacement (restoring previous content) and
-//       append the imported items to the end of the active playlist.
-//   2 = send to named playlist — undo the replacement and add the imported items
-//       to a configured target playlist (created on demand).
-- (void)maybeApplyFinderOpenOverride:(std::shared_ptr<metadb_handle_list>)addedHandles {
-    int64_t behavior = simplaylist_config::getConfigInt(
-        simplaylist_config::kFinderOpenBehavior,
-        simplaylist_config::kDefaultFinderOpenBehavior);
-    if (behavior == 0 || !addedHandles || addedHandles->get_count() == 0) return;
-
-    auto pm = playlist_manager::get();
-    t_size active = pm->get_active_playlist();
-    if (active == SIZE_MAX) return;
-
-    metadb_handle_list captured = *addedHandles;
-    BOOL undoAvailable = pm->playlist_is_undo_available(active);
-
-    _internalModification = YES;
-
-    if (behavior == 1) {
-        // Append to current: requires undo to restore previous content
-        if (!undoAvailable) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): no undo available, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-        // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(active) &&
-            (pm->playlist_lock_get_filter_mask(active) & playlist_lock::filter_add)) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (append): playlist is locked for add, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-        pm->playlist_undo_restore(active);
-        // After undo, append captured items at the end
-        t_size endPos = pm->playlist_get_item_count(active);
-        pfc::bit_array_false selectNone;
-        pm->playlist_insert_items(active, endPos, captured, selectNone);
-    } else if (behavior == 2) {
-        // Send to named playlist
-        std::string targetName = simplaylist_config::getConfigString(
-            simplaylist_config::kFinderOpenTargetPlaylist,
-            simplaylist_config::kDefaultFinderOpenTargetPlaylist);
-        if (targetName.empty()) {
-            targetName = simplaylist_config::kDefaultFinderOpenTargetPlaylist;
-        }
-
-        // Find or create target playlist BEFORE touching the active playlist,
-        // so a missing or add-locked target does not cost the restore.
-        t_size target = pm->find_or_create_playlist(targetName.c_str(), pfc_infinite);
-        if (target == SIZE_MAX) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: could not find or create target playlist \"" << targetName.c_str() << "\"";
-            _internalModification = NO;
-            return;
-        }
-        // Respect the add lock (as every drop handler does) before mutating
-        if (pm->playlist_lock_is_present(target) &&
-            (pm->playlist_lock_get_filter_mask(target) & playlist_lock::filter_add)) {
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override: target playlist \"" << targetName.c_str() << "\" is locked for add, leaving replacement as-is";
-            _internalModification = NO;
-            return;
-        }
-
-        // Restore active playlist's previous content if possible
-        if (undoAvailable) {
-            pm->playlist_undo_restore(active);
-        } else {
-            // No undo — clear the active playlist (user's previous content is lost).
-            FB2K_console_formatter() << "[SimPlaylist] Finder-open override (send to playlist): no undo available, clearing active playlist";
-            pm->playlist_clear(active);
-        }
-        t_size endPos = pm->playlist_get_item_count(target);
-        pfc::bit_array_false selectNone;
-        pm->playlist_insert_items(target, endPos, captured, selectNone);
-    }
-
-    _internalModification = NO;
-}
-
+// The active playlist, opened by the session (PlaylistViewportSession.h).
 - (void)rebuildFromPlaylist {
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-
-    // Detect if we're switching to a different playlist (vs. refreshing the same one)
-    BOOL isFirstLoad = (_currentPlaylistIndex < 0);
-    BOOL isSwitchingPlaylist = (activePlaylist != SIZE_MAX &&
-                                 (isFirstLoad || (NSInteger)activePlaylist != _currentPlaylistIndex));
-
-    // Save scroll anchor for BOTH playlist switches AND same-playlist refreshes
-    // This prevents visual jumping when items are added/removed.
-    //
-    // During a drag, skip it only when SWITCHING: hovering over another
-    // playlist mid-drag makes it active, and the outgoing playlist's viewport
-    // may hold a mid-drag (autoscrolled) position that must not be saved.
-    // A same-playlist refresh during a drag is the drop itself landing —
-    // isDragging is still YES then, because AppKit clears it in
-    // draggingSession:endedAtPoint:, after performDragOperation, while the
-    // reorder callbacks are already queued on the main queue. Skipping the
-    // capture there left the anchor from the last rebuild BEFORE the user
-    // scrolled away, and the synchronous detection path's inline restore then
-    // jumped the view back to it (the playlist over 500 groups has no group
-    // cache, so every drop took that path). The viewport at the drop is
-    // exactly the position to keep.
-    const BOOL dragSwitch = isSwitchingPlaylist && _playlistView.isDragging;
-    if (!isFirstLoad && !dragSwitch) {
-        // Only save when the viewport reflects the user's position (a restore
-        // has run, or there was nothing to restore) - never overwrite a good
-        // anchor with a pre-restore viewport.
-        if (_scrollPositionEstablished) {
-            NSDictionary *anchor = [self captureScrollAnchor];
-            if (anchor) {
-                _scrollAnchorIndices[@(_currentPlaylistIndex)] = anchor;
-            }
-        }
-        // Persist group cache for the outgoing playlist (async) - gated
-        // internally on complete group data, independent of the anchor gate.
-        if (isSwitchingPlaylist && _currentPlaylistIndex >= 0) {
-            [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:NO];
-        }
-    }
-
-    // Reset flags for the new playlist. The established flag survives
-    // same-playlist refreshes: the viewport is untouched, so it still reflects
-    // the user's position and anchors must keep being saved.
-    if (isSwitchingPlaylist) {
-        _scrollPositionEstablished = NO;
-    }
-    _currentPlaylistInitialized = NO;
-
-    // Invalidate any in-progress async group detection from the previous playlist.
-    // Without this, switching to an ungrouped/empty playlist (which doesn't start
-    // its own detection) leaves the generation counter unchanged, allowing stale
-    // callbacks to apply old group data to the new playlist's view.
-    ++(*_groupDetectionGeneration);
-
-    // Clear cached data on any playlist change (incremental invalidation is
-    // tracked in BACKLOG.md)
-    [_playlistView clearFormattedValuesCache];
-
-    // Decoration index bindings and group badges are keyed by playlist
-    // position/grouping and are stale after any rebuild.
-    if (_decorationCoordinator) {
-        [_decorationCoordinator noteIndexMappingChanged];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
-
-    if (activePlaylist == SIZE_MAX) {
-        _playlistView.itemCount = 0;
-        [self clearGroupData];
-        _currentPlaylistIndex = -1;
-        _playlistView.sourcePlaylistIndex = -1;  // For drag validation
-        [_playlistView reloadData];
-        return;
-    }
-
-    _currentPlaylistIndex = activePlaylist;
-    _playlistView.sourcePlaylistIndex = activePlaylist;  // For drag validation
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-
-    // Cold start / first visit this session: seed the anchor from its own
-    // persisted entry (independent of the group cache, so it exists for
-    // ungrouped and over-limit playlists too). In-memory always wins.
-    if (!_scrollAnchorIndices[@(activePlaylist)]) {
-        NSDictionary *persistedAnchor = [self loadPersistedScrollAnchorForPlaylist:activePlaylist];
-        if (persistedAnchor) {
-            _scrollAnchorIndices[@(activePlaylist)] = persistedAnchor;
-        }
-    }
-
-    if (itemCount == 0) {
-        _playlistView.itemCount = 0;
-        [self clearGroupData];
-        [_playlistView reloadData];
-        return;
-    }
-
-    // Check if grouping is enabled
-    GroupPreset *activePreset = nil;
-    if (_activePresetIndex >= 0 && _activePresetIndex < (NSInteger)_groupPresets.count) {
-        activePreset = _groupPresets[_activePresetIndex];
-    }
-
-    BOOL useGrouping = (activePreset && activePreset.headerPattern.length > 0);
-
-    if (useGrouping) {
-        // Try loading cached group data first for instant rendering
-        BOOL cacheHit = [self loadGroupCacheForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
-
-        if (cacheHit) {
-            // Cache loaded valid data - view is immediately usable
-            _currentPlaylistInitialized = YES;
-            [self recomputeGroupDurations];
-            // Validate in background (won't clear current display)
-            _scrollRestorePlaylistIndex = activePlaylist;
-            [self detectGroupsForPlaylistBackground:activePlaylist itemCount:itemCount preset:activePreset];
-        } else {
-            // Cache miss - fall back to existing detection paths
-            BOOL hasSavedPosition = (_scrollAnchorIndices[@(activePlaylist)] != nil);
-
-            if (hasSavedPosition) {
-                // SYNCHRONOUS: Detect groups immediately for instant scroll restore
-                _scrollRestorePlaylistIndex = activePlaylist;
-                [self detectGroupsForPlaylistSync:activePlaylist itemCount:itemCount preset:activePreset];
-            } else {
-                // ASYNC: First visit or no saved position - async is fine
-                [self detectGroupsForPlaylist:activePlaylist itemCount:itemCount preset:activePreset];
-            }
-        }
-    } else {
-        // No grouping - just set item count
-        _playlistView.itemCount = itemCount;
-        [self clearGroupData];
-    }
-
-    // Set frame size
-    CGFloat totalHeight = [_playlistView totalContentHeightCached];
-    [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
-
-    // Sync selection
-    [self syncSelectionFromPlaylist];
-
-    // Set focus
-    t_size focusItem = pm->playlist_get_focus_item(activePlaylist);
-    _playlistView.focusIndex = (focusItem != SIZE_MAX) ? (NSInteger)focusItem : -1;
-
-    // Update playing indicator
-    [self updatePlayingIndicator];
-
-    // Display
-    [_playlistView reloadData];
-
-    // Scroll restoration
-    BOOL wantsPendingCenter = (_pendingCenterIndex >= 0 &&
-                               _pendingCenterPlaylist == (NSInteger)activePlaylist);
-    if (isSwitchingPlaylist) {
-        if (useGrouping && (_scrollAnchorIndices[@(activePlaylist)] != nil || wantsPendingCenter)) {
-            // Sync or cache-hit path set _scrollRestorePlaylistIndex above;
-            // ensure it is set for the pending-center and async cases too.
-            _scrollRestorePlaylistIndex = activePlaylist;
-            [self scheduleDeferredScrollRestore];
-        } else if (!useGrouping) {
-            _scrollRestorePlaylistIndex = activePlaylist;
-            [self scheduleDeferredScrollRestore];
-        } else if (_currentPlaylistInitialized) {
-            // Grouped, data already complete (cache hit), but no saved anchor:
-            // nothing to restore - run the restore path anyway so the focus
-            // fallback applies and the position is marked established.
-            _scrollRestorePlaylistIndex = activePlaylist;
-            [self scheduleDeferredScrollRestore];
-        }
-        // Async detection path with no anchor: position is marked established
-        // when detection completes (detectGroupsForPlaylist:).
-    }
-    // When NOT switching (just refreshing same playlist), keep current scroll position
+    _session->open();
 }
 
-- (void)scheduleDeferredScrollRestore {
-    // Use weak self to avoid retain cycles and crashes if controller is deallocated
-    __weak SimPlaylistController *weakSelf = self;
-    NSInteger targetPlaylist = _scrollRestorePlaylistIndex;
-
-    // Defer to next run loop iteration to let layout settle
-    dispatch_async(dispatch_get_main_queue(), ^{
-        SimPlaylistController *strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        // Only restore if we're still on the same playlist and still need to restore
-        if (strongSelf.scrollRestorePlaylistIndex != targetPlaylist) return;
-        if (strongSelf.currentPlaylistIndex != targetPlaylist) return;
-
-        [strongSelf performScrollRestore];
-    });
+- (void)storeColumnGestureForQuit {
+    [_columnsController storeGroupColumnGestureForQuit];
 }
 
-- (void)performScrollRestore {
-    if (_scrollRestorePlaylistIndex < 0) return;
-    if (!_playlistView || !_scrollView || !_scrollAnchorIndices) {
-        _scrollRestorePlaylistIndex = -1;
-        return;
-    }
-
-    // "Focus playing now" navigation takes priority over anchor restore.
-    if (_pendingCenterIndex >= 0) {
-        NSInteger centerIndex = _pendingCenterIndex;
-        BOOL forThisPlaylist = (_pendingCenterPlaylist == _currentPlaylistIndex);
-        _pendingCenterIndex = -1;
-        _pendingCenterPlaylist = -1;
-        if (forThisPlaylist) {
-            [self scrollPlaylistIndexToCenter:centerIndex];
-            _scrollRestorePlaylistIndex = -1;
-            _scrollPositionEstablished = YES;
-            return;
-        }
-        // Stale pending center (user switched elsewhere first): discard and
-        // fall through to the normal anchor restore.
-    }
-
-    NSDictionary *anchor = _scrollAnchorIndices[@(_scrollRestorePlaylistIndex)];
-    if (anchor) {
-        NSInteger playlistIndex = [anchor[kAnchorIndexKey] integerValue];
-        CGFloat offset = [anchor[kAnchorOffsetKey] doubleValue];
-        // Clamp to valid range (items may have been deleted after the anchor)
-        if (playlistIndex >= _playlistView.itemCount) {
-            playlistIndex = MAX(0, _playlistView.itemCount - 1);
-            offset = 0;
-        }
-        [self scrollToPlaylistIndex:playlistIndex pixelOffset:offset];
-    } else if (_playlistView.focusIndex >= 0) {
-        // No saved position - center the focus item (first time viewing this playlist)
-        [self scrollPlaylistIndexToCenter:_playlistView.focusIndex];
-    }
-
-    // Clear the restore marker; the viewport now reflects the user's position,
-    // so it is safe to start saving anchors from it.
-    _scrollRestorePlaylistIndex = -1;
-    _scrollPositionEstablished = YES;
-}
-
-// Capture the current viewport position as a pixel-exact anchor: the first
-// visible track's playlist index plus the pixel delta between the viewport top
-// and that row's top. Returns nil when there is nothing to anchor to.
-- (NSDictionary *)captureScrollAnchor {
-    if (!_scrollView || !_playlistView) return nil;
-    if (_playlistView.itemCount == 0) return nil;
-
-    NSRect visibleRect = _scrollView.contentView.bounds;
-    if (visibleRect.size.height <= 0) return nil;
-
-    NSInteger firstRow = [_playlistView rowAtPoint:NSMakePoint(0, NSMinY(visibleRect))];
-    if (firstRow < 0) firstRow = 0;
-
-    NSInteger totalRows = [_playlistView rowCount];
-    if (totalRows == 0) return nil;
-
-    // Find the first row that corresponds to an actual playlist item. The
-    // offset is negative when header/padding rows sit between the viewport top
-    // and that track, so the restore reveals the same header block above it.
-    // Bounded scan: header + subgroup + padding blocks between the viewport top
-    // and the first real track never approach this many consecutive rows.
-    static const NSInteger kAnchorScanRowLimit = 50;
-    for (NSInteger row = firstRow; row < totalRows && row < firstRow + kAnchorScanRowLimit; row++) {
-        NSInteger playlistIndex = [_playlistView playlistIndexForRow:row];
-        if (playlistIndex >= 0) {
-            CGFloat offset = NSMinY(visibleRect) - [_playlistView yOffsetForRow:row];
-            return @{kAnchorIndexKey: @(playlistIndex), kAnchorOffsetKey: @(offset)};
-        }
-    }
-
-    return nil;
-}
-
-#pragma mark - Scroll primitives
-
-// Scroll so the given track's row top sits `offset` pixels below the viewport
-// top (offset may be negative to reveal its group header above it).
-- (void)scrollToPlaylistIndex:(NSInteger)playlistIndex pixelOffset:(CGFloat)offset {
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row < 0) return;
-    [self scrollViewportToY:[_playlistView yOffsetForRow:row] + offset];
-}
-
-// Scroll so the given track's row is vertically centered in the viewport.
-- (void)scrollPlaylistIndexToCenter:(NSInteger)playlistIndex {
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row < 0) return;
-    NSRect rowRect = [_playlistView rectForRow:row];
-    CGFloat viewportHeight = _scrollView.contentView.bounds.size.height;
-    [self scrollViewportToY:NSMidY(rowRect) - viewportHeight / 2.0];
-}
-
-// Absolute, clamped vertical scroll. Unlike scrollRectToVisible (minimal
-// scrolling, which lets a restored anchor land at the bottom edge), this
-// positions the viewport top exactly.
-- (void)scrollViewportToY:(CGFloat)y {
-    NSClipView *clipView = _scrollView.contentView;
-    CGFloat maxY = MAX(0.0, _playlistView.frame.size.height - clipView.bounds.size.height);
-    CGFloat clampedY = MAX(0.0, MIN(y, maxY));
-    [clipView scrollToPoint:NSMakePoint(clipView.bounds.origin.x, clampedY)];
-    [_scrollView reflectScrolledClipView:clipView];
-}
-
-// Drops the view back to an ungrouped flat list. The derived caches are rebuilt
-// from the now-empty arrays rather than hand-cleared, which is what the rebuild
-// methods do for empty input anyway. Callers own itemCount.
-- (void)clearGroupData {
-    _playlistView.groupStarts = @[];
-    _playlistView.groupHeaders = @[];
-    _playlistView.groupArtKeys = @[];
-    _playlistView.groupPaddingRows = @[];
-    _playlistView.subgroupStarts = @[];
-    _playlistView.subgroupHeaders = @[];
-    _playlistView.subgroupCountPerGroup = @[];
-    [_playlistView rebuildPaddingCache];
-    [_playlistView rebuildSubgroupRowCache];
-}
-
-// Single entry point for handing a complete set of group arrays to the view.
-// The order here is load-bearing and was previously duplicated at five call
-// sites: subgroup counts must exist before the padding math reads them, the
-// padding cache must exist before the subgroup row cache, and the frame height
-// depends on both.
-//
-// lastGroupEnd is the end index of the final group — the sync path passes its
-// partial detection limit, every other path passes the playlist item count.
-// updateFrameSize is NO for the cache-apply path, whose caller sizes the view
-// itself once the rest of the restore completes.
-- (void)applyGroupData:(NSArray<NSNumber *> *)groupStarts
-               headers:(NSArray<NSString *> *)groupHeaders
-               artKeys:(NSArray<NSString *> *)groupArtKeys
-        subgroupStarts:(NSArray<NSNumber *> *)subgroupStarts
-       subgroupHeaders:(NSArray<NSString *> *)subgroupHeaders
-          lastGroupEnd:(NSInteger)lastGroupEnd
-       updateFrameSize:(BOOL)updateFrameSize {
-    _playlistView.groupStarts = groupStarts;
-    _playlistView.groupHeaders = groupHeaders;
-    _playlistView.groupArtKeys = groupArtKeys;
-    _playlistView.subgroupStarts = subgroupStarts ?: @[];
-    _playlistView.subgroupHeaders = subgroupHeaders ?: @[];
-    [self updateSubgroupCountPerGroup];
-    [self filterSingleSubgroupsIfNeeded];
-
-    CGFloat rowHeight = _playlistView.rowHeight;
-    CGFloat albumArtSize = _playlistView.albumArtSize;
-    NSInteger headerStyle = _playlistView.headerDisplayStyle;
-    NSInteger inlineSpacing = _playlistView.inlineAlbumSpacing;
-
-    NSMutableArray<NSNumber *> *paddingRows = [NSMutableArray arrayWithCapacity:groupStarts.count];
-    for (NSUInteger g = 0; g < groupStarts.count; g++) {
-        NSInteger groupStart = [groupStarts[g] integerValue];
-        NSInteger groupEnd = (g + 1 < groupStarts.count) ? [groupStarts[g + 1] integerValue] : lastGroupEnd;
-        NSInteger trackCount = groupEnd - groupStart;
-        NSInteger subgroupsInGroup = (g < _playlistView.subgroupCountPerGroup.count)
-            ? [_playlistView.subgroupCountPerGroup[g] integerValue] : 0;
-        [paddingRows addObject:@(simplaylist::paddingRowsForGroup(trackCount, subgroupsInGroup, albumArtSize,
-                                                                  rowHeight, headerStyle, inlineSpacing))];
-    }
-    _playlistView.groupPaddingRows = paddingRows;
-    [_playlistView rebuildPaddingCache];
-    [_playlistView rebuildSubgroupRowCache];
-
-    if (updateFrameSize) {
-        CGFloat newHeight = [_playlistView totalContentHeightCached];
-        [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, newHeight)];
-    }
-}
-
-// FAST PARTIAL GROUP DETECTION: Only detect groups up to scroll anchor for instant restore
-- (void)detectGroupsForPlaylistSync:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
-    // Get the anchor position we need to scroll to
-    NSDictionary *anchor = _scrollAnchorIndices[@(playlist)];
-    NSInteger anchorIndex = anchor ? [anchor[kAnchorIndexKey] integerValue] : 0;
-
-    // Only detect groups up to anchor + buffer (for visible area)
-    // Cap at 5000 to prevent main thread blocking for deep scroll positions
-    static const t_size kMaxSyncDetect = 5000;
-    // Buffer past the anchor so the visible area below it is fully grouped
-    static const t_size kSyncDetectAnchorBuffer = 200;
-    t_size detectUpTo = MIN(itemCount, MIN((t_size)anchorIndex + kSyncDetectAnchorBuffer, kMaxSyncDetect));
-
-    // Increment generation to cancel any in-progress async detection
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
-
-    // Fetch all handles: the sync pass below only walks [0, detectUpTo), but
-    // the background continuation started at the end of this method consumes
-    // the rest of the list.
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    pm->playlist_get_all_items(playlist, handles);
-
-    // Compile header pattern
-    titleformat_object::ptr headerScript =
-        simplaylist::TitleFormatHelper::compileWithFallback([preset.headerPattern UTF8String], nullptr);
-
-    // Compile subgroup pattern (if any)
-    NSString *subgroupPattern = [preset subgroupPattern];
-    titleformat_object::ptr subgroupScript;
-    BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
-    if (hasSubgroups) {
-        subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
-    }
-
-    // Build group data synchronously - only up to detectUpTo
-    NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-    NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
-
-    // Build subgroup data
-    NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-    NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-    // Check if we should show the first subgroup header for each group
-    bool showFirstSubgroup = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowFirstSubgroupHeader,
-        simplaylist_config::kDefaultShowFirstSubgroupHeader);
-
-    // Use shared SubgroupDetector to ensure consistent logic across all code paths
-    SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-    std::string currentHeader;
-    pfc::string8 formattedHeader;
-    pfc::string8 formattedSubgroup;
-
-    simplaylist::GroupBuildCallbacks buildCb;
-    buildCb.formatHeader = [&](size_t i) {
-        handles[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-        return formattedHeader.c_str();
-    };
-    if (hasSubgroups) {
-        buildCb.formatSubgroup = [&](size_t i) {
-            handles[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-            return formattedSubgroup.c_str();
-        };
-    }
-    buildCb.artKey = [&](size_t i) { return handles[i]->get_path(); };
-
-    simplaylist::buildGroups(0, MIN((size_t)detectUpTo, (size_t)handles.get_count()),
-                             hasSubgroups, /* forceFirstNewGroup */ true,
-                             currentHeader, subgroupDetector, buildCb,
-                             groupStarts, groupHeaders, groupArtKeys,
-                             subgroupStarts, subgroupHeaders);
-
-    // Set partial data immediately - enough for visible area. The last group
-    // ends at detectUpTo, not itemCount: the rest is still undetected.
-    // Frame size gets updated again when full detection completes.
-    _playlistView.itemCount = itemCount;
-    [self applyGroupData:groupStarts
-                 headers:groupHeaders
-                 artKeys:groupArtKeys
-          subgroupStarts:subgroupStarts
-         subgroupHeaders:subgroupHeaders
-            lastGroupEnd:(NSInteger)detectUpTo
-         updateFrameSize:YES];
-
-    // Restore scroll position immediately (we have enough groups)
-    [self performScrollRestore];
-
-    // handles is still owned here (moved into handlesPtr below), so reuse it
-    // instead of refetching the same list.
-    [self recomputeGroupDurationsWithHandles:handles];
-    [_playlistView setNeedsDisplay:YES];
-
-    // Continue detecting remaining groups in background
-    if (detectUpTo < itemCount) {
-        auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
-        NSString *headerPattern = preset.headerPattern;
-        NSString *lastHeader = (groupHeaders.count > 0) ? [groupHeaders lastObject] : @"";
-        // IMPORTANT: Use the actual subgroup state from detector, not subgroupHeaders.lastObject
-        // because if showFirstSubgroup=OFF, the first subgroup wasn't added to the list.
-        // Kept as std::string: the NSString round-trip yielded nil for invalid
-        // UTF-8, which silently reset the continuation state at the seam.
-        std::string lastSubgroup(subgroupDetector.getCurrentSubgroup());
-
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            if (*generationCounter != currentGeneration) return;
-
-            // Continue from where we left off
-            NSMutableArray<NSNumber *> *moreGroupStarts = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreGroupHeaders = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreGroupArtKeys = [NSMutableArray array];
-            NSMutableArray<NSNumber *> *moreSubgroupStarts = [NSMutableArray array];
-            NSMutableArray<NSString *> *moreSubgroupHeaders = [NSMutableArray array];
-
-            std::string bgCurrentHeader([lastHeader UTF8String]);
-            pfc::string8 bgFormattedHeader;
-            pfc::string8 bgFormattedSubgroup;
-
-            titleformat_object::ptr bgHeaderScript =
-                simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
-
-            titleformat_object::ptr bgSubgroupScript;
-            if (hasSubgroups) {
-                bgSubgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
-            }
-
-            // Read showFirstSubgroup setting for consistent behavior with initial detection
-            bool bgShowFirstSubgroup = simplaylist_config::getConfigBool(
-                simplaylist_config::kShowFirstSubgroupHeader,
-                simplaylist_config::kDefaultShowFirstSubgroupHeader);
-
-            // Use shared SubgroupDetector - initialized from sync portion's final state
-            SubgroupDetector bgSubgroupDetector(bgShowFirstSubgroup, g_subgroupDebugEnabled);
-            bgSubgroupDetector.initFromState(lastSubgroup.c_str());
-
-            // Continuation: no forced first group (the seam is only a group
-            // boundary if the header actually changes from the sync portion).
-            simplaylist::GroupBuildCallbacks buildCb;
-            buildCb.formatHeader = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, bgFormattedHeader, bgHeaderScript, nullptr);
-                return bgFormattedHeader.c_str();
-            };
-            if (hasSubgroups) {
-                buildCb.formatSubgroup = [&](size_t i) {
-                    (*handlesPtr)[i]->format_title(nullptr, bgFormattedSubgroup, bgSubgroupScript, nullptr);
-                    return bgFormattedSubgroup.c_str();
-                };
-            }
-            buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-            buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
-
-            if (!simplaylist::buildGroups(detectUpTo, handlesPtr->get_count(),
-                                          hasSubgroups, /* forceFirstNewGroup */ false,
-                                          bgCurrentHeader, bgSubgroupDetector, buildCb,
-                                          moreGroupStarts, moreGroupHeaders, moreGroupArtKeys,
-                                          moreSubgroupStarts, moreSubgroupHeaders)) {
-                return;
-            }
-
-            if (*generationCounter != currentGeneration) return;
-
-            // Merge results on main thread
-            dispatch_async(dispatch_get_main_queue(), ^{
-                __strong typeof(weakSelf) strongSelf = weakSelf;
-                if (!strongSelf) return;
-                if (*generationCounter != currentGeneration) return;
-
-                // Save scroll anchor BEFORE merging groups (new groups shift items)
-                NSDictionary *mergeAnchor = [strongSelf captureScrollAnchor];
-
-                // Merge with existing groups
-                NSMutableArray *allStarts = [strongSelf.playlistView.groupStarts mutableCopy];
-                NSMutableArray *allHeaders = [strongSelf.playlistView.groupHeaders mutableCopy];
-                NSMutableArray *allArtKeys = [strongSelf.playlistView.groupArtKeys mutableCopy];
-
-                [allStarts addObjectsFromArray:moreGroupStarts];
-                [allHeaders addObjectsFromArray:moreGroupHeaders];
-                [allArtKeys addObjectsFromArray:moreGroupArtKeys];
-
-                // Merge subgroups
-                NSMutableArray *allSubgroupStarts = [strongSelf.playlistView.subgroupStarts mutableCopy];
-                NSMutableArray *allSubgroupHeaders = [strongSelf.playlistView.subgroupHeaders mutableCopy];
-                [allSubgroupStarts addObjectsFromArray:moreSubgroupStarts];
-                [allSubgroupHeaders addObjectsFromArray:moreSubgroupHeaders];
-
-                // Whole list is detected now, so the last group ends at itemCount.
-                [strongSelf applyGroupData:allStarts
-                                   headers:allHeaders
-                                   artKeys:allArtKeys
-                            subgroupStarts:allSubgroupStarts
-                           subgroupHeaders:allSubgroupHeaders
-                              lastGroupEnd:(NSInteger)itemCount
-                           updateFrameSize:YES];
-
-                // Restore scroll position pixel-exactly (new groups shifted items down)
-                if (mergeAnchor) {
-                    [strongSelf scrollToPlaylistIndex:[mergeAnchor[kAnchorIndexKey] integerValue]
-                                          pixelOffset:[mergeAnchor[kAnchorOffsetKey] doubleValue]];
-                }
-
-                // NOW it's safe to save scroll positions - full data available
-                strongSelf->_currentPlaylistInitialized = YES;
-
-                // Persist group cache after full detection
-                [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
-
-                [strongSelf recomputeGroupDurations];
-                [strongSelf.playlistView reloadData];
-            });
-        });
-    } else {
-        // No background detection needed - full data already available.
-        // Durations were already recomputed above from the same group arrays.
-        _currentPlaylistInitialized = YES;
-        // Persist group cache
-        [self saveGroupCacheForPlaylist:playlist synchronous:NO];
-    }
-}
-
-// PROGRESSIVE GROUP DETECTION: Shows UI immediately, detects groups without freezing
-- (void)detectGroupsForPlaylist:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
-    // Increment generation to cancel any in-progress detection
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
-
-    // IMMEDIATE: Set item count and show flat list right away
-    _playlistView.itemCount = itemCount;
-    [self clearGroupData];
-
-    // Set frame size and display immediately
-    CGFloat totalHeight = [_playlistView totalContentHeightCached];
-    [_playlistView setFrameSize:NSMakeSize(_playlistView.frame.size.width, totalHeight)];
-    [_playlistView setNeedsDisplay:YES];
-
-    // Get all handles NOW (on main thread, this is fast as it's just pointer copies)
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    pm->playlist_get_all_items(playlist, handles);
-
-    // Copy handles to a shared_ptr for thread safety
-    auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
-    NSString *headerPattern = preset.headerPattern;
-    NSString *subgroupPattern = [preset subgroupPattern];  // Get first subgroup pattern
-
-    // PROGRESSIVE: Detect groups in background without blocking UI
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (*generationCounter != currentGeneration) return;
-
-        // Compile header pattern
-        titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
-
-        // Compile subgroup pattern (if any)
-        titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
-        if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback([subgroupPattern UTF8String], nullptr);
-        }
-
-        // Build group data
-        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
-
-        // Build subgroup data
-        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-        // Check if we should show the first subgroup header for each group
-        bool showFirstSubgroup = simplaylist_config::getConfigBool(
-            simplaylist_config::kShowFirstSubgroupHeader,
-            simplaylist_config::kDefaultShowFirstSubgroupHeader);
-
-        // Use shared SubgroupDetector to ensure consistent logic across all code paths
-        SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-        // format_title with metadb_handle is thread-safe for reading
-        std::string currentHeader;
-        pfc::string8 formattedHeader;
-        pfc::string8 formattedSubgroup;
-
-        simplaylist::GroupBuildCallbacks buildCb;
-        buildCb.formatHeader = [&](size_t i) {
-            (*handlesPtr)[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-            return formattedHeader.c_str();
-        };
-        if (hasSubgroups) {
-            buildCb.formatSubgroup = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-                return formattedSubgroup.c_str();
-            };
-        }
-        buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-        buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
-
-        if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
-                                      hasSubgroups, /* forceFirstNewGroup */ true,
-                                      currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, groupArtKeys,
-                                      subgroupStarts, subgroupHeaders)) {
-            return;
-        }
-
-        if (*generationCounter != currentGeneration) return;
-
-        // Update UI on main thread
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            if (*generationCounter != currentGeneration) return;
-
-            // The captured itemCount is the count these groups were detected
-            // against; reading it back off the view could pick up a newer one.
-            [strongSelf applyGroupData:groupStarts
-                               headers:groupHeaders
-                               artKeys:groupArtKeys
-                        subgroupStarts:subgroupStarts
-                       subgroupHeaders:subgroupHeaders
-                          lastGroupEnd:(NSInteger)itemCount
-                       updateFrameSize:YES];
-
-            // Full detection complete - safe to save scroll positions now
-            strongSelf->_currentPlaylistInitialized = YES;
-
-            // Persist group cache after full detection
-            [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
-
-            // Schedule scroll restore after frame size change settles
-            if (strongSelf->_scrollRestorePlaylistIndex >= 0) {
-                [strongSelf scheduleDeferredScrollRestore];
-            } else {
-                // First visit, nothing to restore: the viewport (top, or
-                // wherever the user scrolled during detection) IS the
-                // position - start saving anchors from it.
-                strongSelf->_scrollPositionEstablished = YES;
-            }
-
-            [strongSelf recomputeGroupDurations];
-            [strongSelf.playlistView reloadData];
-        });
-    });
-}
-
-// =============================================================================
-// GROUP CACHE PERSISTENCE
-// =============================================================================
-
-// Build the preset hash string for cache validation:
-// "headerPattern|subgroupPattern|showFirstSubgroup|hideSingleSubgroup"
-//
-// The two flags belong in the key because the persisted subgroupStarts /
-// subgroupHeaders arrays are a function of them, not just of the patterns:
-// SubgroupDetector is constructed with showFirstSubgroup, and hideSingleSubgroup
-// suppresses emission for groups with one subgroup. Toggling either used to
-// leave both the hash and the item count unchanged, so the stale cache was
-// accepted and a layout built under the old flag was displayed until background
-// validation re-applied — the exact path whose comments describe historic
-// scroll-anchor corruption. Extending the string invalidates every existing
-// cache entry once, which is the intended effect.
-static NSString *presetHashForPreset(GroupPreset *preset) {
-    NSString *sub = [preset subgroupPattern] ?: @"";
-    bool showFirst = simplaylist_config::getConfigBool(
-        simplaylist_config::kShowFirstSubgroupHeader,
-        simplaylist_config::kDefaultShowFirstSubgroupHeader);
-    bool hideSingle = simplaylist_config::getConfigBool(
-        simplaylist_config::kHideSingleSubgroup,
-        simplaylist_config::kDefaultHideSingleSubgroup);
-    return [NSString stringWithFormat:@"%@|%@|%d|%d",
-            preset.headerPattern, sub, showFirst ? 1 : 0, hideSingle ? 1 : 0];
-}
-
-// Maximum group count for caching. configStore is designed for small config
-// values, not megabytes of serialized data. Large playlists fall back to
-// background detection which is fast enough.
-static const NSUInteger kMaxCacheableGroups = 500;
-
-// Scroll anchors persist SEPARATELY from the group cache (tiny per-playlist
-// entries) so positions survive restarts for every playlist - including
-// ungrouped ones and those over kMaxCacheableGroups, whose group cache is
-// never written (and any stale entry is actively deleted).
-static std::string scrollAnchorKeyForName(const char *playlistName) {
-    return std::string("scroll_anchor.") + simplaylist_config::sanitizePlaylistName(playlistName);
-}
-
-- (void)persistScrollAnchor:(NSDictionary *)anchor forPlaylistName:(const char *)playlistName {
-    NSString *json = [NSString stringWithFormat:@"{\"index\":%ld,\"offset\":%.1f}",
-                      (long)[anchor[kAnchorIndexKey] integerValue],
-                      [anchor[kAnchorOffsetKey] doubleValue]];
-    simplaylist_config::setConfigString(scrollAnchorKeyForName(playlistName).c_str(), json.UTF8String);
-}
-
-- (NSDictionary *)loadPersistedScrollAnchorForPlaylist:(t_size)playlist {
-    auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return nil;
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    std::string json = simplaylist_config::getConfigString(
-        scrollAnchorKeyForName(nameStr.c_str()).c_str(), "");
-    if (json.empty()) return nil;
-
-    NSData *data = [[NSString stringWithUTF8String:json.c_str()] dataUsingEncoding:NSUTF8StringEncoding];
-    if (!data) return nil;
-    NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-    if (![parsed isKindOfClass:[NSDictionary class]]) return nil;
-    NSNumber *index = parsed[kAnchorIndexKey];
-    if (![index isKindOfClass:[NSNumber class]] || [index integerValue] < 0) return nil;
-    NSNumber *offset = parsed[kAnchorOffsetKey];
-    if (![offset isKindOfClass:[NSNumber class]]) offset = @0;
-    return @{kAnchorIndexKey: index, kAnchorOffsetKey: offset};
-}
-
-- (void)saveGroupCacheForPlaylist:(t_size)playlist synchronous:(BOOL)synchronous {
-    // Get playlist name
-    auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return;
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    NSString *cacheKeyNS = [NSString stringWithUTF8String:
-        simplaylist_config::groupCacheKey(nameStr.c_str()).c_str()];
-
-    // Persist the scroll anchor FIRST, independent of group-cache eligibility,
-    // so positions survive restarts for ungrouped and over-limit playlists too.
-    // For the playlist currently on screen the LIVE viewport wins over the
-    // stored anchor - the stored one dates from the last switch-away and would
-    // silently drop any scrolling done since (the "gap after restart" bug).
-    NSDictionary *anchor = nil;
-    if (playlist == (t_size)_currentPlaylistIndex && _scrollPositionEstablished) {
-        anchor = [self captureScrollAnchor];
-    }
-    if (!anchor) {
-        anchor = _scrollAnchorIndices[@(playlist)];
-    }
-    if (anchor) {
-        [self persistScrollAnchor:anchor forPlaylistName:nameStr.c_str()];
-    }
-
-    if (!_currentPlaylistInitialized) return;
-    if (_playlistView.groupStarts.count == 0) return;
-
-    if (_playlistView.groupStarts.count > kMaxCacheableGroups) {
-        // Not cacheable - and any EXISTING entry for this playlist is
-        // unrefreshable (this guard blocks every re-save), so a stale entry
-        // would be applied on every switch-in forever: the restore then runs
-        // against the wrong layout and the background validation used to
-        // corrupt the scroll anchor. Actively remove it.
-        simplaylist_config::setConfigString([cacheKeyNS UTF8String], "");
-        return;
-    }
-
-    // Capture snapshot on main thread
-    NSArray<NSNumber *> *groupStarts = [_playlistView.groupStarts copy];
-    NSArray<NSString *> *groupHeaders = [_playlistView.groupHeaders copy];
-    NSArray<NSNumber *> *subgroupStarts = [_playlistView.subgroupStarts copy];
-    NSArray<NSString *> *subgroupHeaders = [_playlistView.subgroupHeaders copy];
-    NSInteger itemCount = _playlistView.itemCount;
-
-    // Legacy cache fields, kept for older builds reading this entry. The
-    // authoritative anchor is the separate scroll_anchor.<name> entry above.
-    NSInteger scrollAnchor = anchor ? [anchor[kAnchorIndexKey] integerValue] : -1;
-    double scrollOffset = anchor ? [anchor[kAnchorOffsetKey] doubleValue] : 0;
-
-    // Get current preset hash
-    GroupPreset *activePreset = nil;
-    if (_activePresetIndex >= 0 && _activePresetIndex < (NSInteger)_groupPresets.count) {
-        activePreset = _groupPresets[_activePresetIndex];
-    }
-    NSString *presetHash = activePreset ? presetHashForPreset(activePreset) : @"";
-
-    // Serialize and write
-    auto doSave = ^{
-        @autoreleasepool {
-            NSMutableDictionary *cache = [NSMutableDictionary dictionary];
-            cache[@"v"] = @(1);
-            cache[@"itemCount"] = @(itemCount);
-            cache[@"presetHash"] = presetHash;
-            cache[@"scrollAnchor"] = @(scrollAnchor);
-            cache[@"scrollOffset"] = @(scrollOffset);
-            cache[@"groupStarts"] = groupStarts;
-            cache[@"groupHeaders"] = groupHeaders;
-            // groupArtKeys intentionally omitted — they contain full file paths
-            // which can be megabytes for large playlists. The view only checks
-            // groupArtKeys.count; actual art paths come from track handles.
-            cache[@"groupCount"] = @(groupStarts.count);
-            cache[@"subgroupStarts"] = subgroupStarts;
-            cache[@"subgroupHeaders"] = subgroupHeaders;
-
-            NSError *error = nil;
-            NSData *jsonData = [NSJSONSerialization dataWithJSONObject:cache options:0 error:&error];
-            if (!jsonData) return;
-
-            NSString *jsonString = [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
-            if (!jsonString) return;
-
-            simplaylist_config::setConfigString([cacheKeyNS UTF8String], [jsonString UTF8String]);
-        }
-    };
-
-    if (synchronous) {
-        doSave();
-    } else {
-        // Serial queue so rapid saves persist in submission order; the
-        // concurrent global queue could write an older cache last.
-        static dispatch_queue_t sSaveQueue;
-        static dispatch_once_t sOnce;
-        dispatch_once(&sOnce, ^{
-            sSaveQueue = dispatch_queue_create("simplaylist.groupcache.save",
-                dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
-        });
-        dispatch_async(sSaveQueue, doSave);
-    }
-}
-
-- (void)saveGroupCacheForCurrentPlaylist {
-    if (_currentPlaylistIndex < 0) return;
-    [self saveGroupCacheForPlaylist:(t_size)_currentPlaylistIndex synchronous:YES];
-}
-
-// Validation for persisted cache arrays: a corrupted/hand-edited config entry
-// must fail the load (falling back to fresh detection), not crash on playlist
-// switch-in — that would be a crash loop at every startup.
-static BOOL validCachedIndexArray(NSArray *arr, t_size itemCount) {
-    NSInteger prev = -1;
-    for (id v in arr) {
-        if (![v isKindOfClass:[NSNumber class]]) return NO;
-        NSInteger x = [v integerValue];
-        if (x < 0 || x >= (NSInteger)itemCount || x <= prev) return NO;
-        prev = x;
-    }
-    return YES;
-}
-
-static BOOL validCachedStringArray(NSArray *arr) {
-    for (id v in arr) {
-        if (![v isKindOfClass:[NSString class]]) return NO;
-    }
-    return YES;
-}
-
-- (BOOL)loadGroupCacheForPlaylist:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
-    // Get playlist name and load cache JSON
-    auto pm = playlist_manager::get();
-    if (playlist >= pm->get_playlist_count()) return NO;
-    pfc::string8 nameStr;
-    pm->playlist_get_name(playlist, nameStr);
-    std::string cacheKey = simplaylist_config::groupCacheKey(nameStr.c_str());
-
-    std::string jsonStr = simplaylist_config::getConfigString(cacheKey.c_str(), "");
-    if (jsonStr.empty()) return NO;
-
-    // Parse JSON
-    NSData *jsonData = [[NSString stringWithUTF8String:jsonStr.c_str()] dataUsingEncoding:NSUTF8StringEncoding];
-    if (!jsonData) return NO;
-
-    // A top-level JSON array parses fine and is NOT a dictionary; subscripting
-    // it below would raise. A config entry corrupted to "[]" must fail the load,
-    // not crash on every playlist switch-in.
-    NSError *error = nil;
-    id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:&error];
-    if (error || ![root isKindOfClass:[NSDictionary class]]) return NO;
-    NSDictionary *cache = root;
-
-    // Validate schema version. JSON can put an array/dictionary/null in any of
-    // these three fields; NSArray does not respond to integerValue and neither
-    // NSNumber nor NSArray responds to isEqualToString:, so an unguarded read
-    // is an unrecognised selector on every playlist switch-in.
-    NSNumber *version = cache[@"v"];
-    if (![version isKindOfClass:[NSNumber class]] || [version integerValue] != 1) return NO;
-
-    // Validate item count
-    NSNumber *cachedItemCount = cache[@"itemCount"];
-    if (![cachedItemCount isKindOfClass:[NSNumber class]] ||
-        [cachedItemCount integerValue] != (NSInteger)itemCount) return NO;
-
-    // Validate preset hash
-    NSString *cachedPresetHash = cache[@"presetHash"];
-    NSString *currentPresetHash = presetHashForPreset(preset);
-    if (![cachedPresetHash isKindOfClass:[NSString class]] ||
-        ![cachedPresetHash isEqualToString:currentPresetHash]) return NO;
-
-    // Extract arrays
-    NSArray *groupStarts = cache[@"groupStarts"];
-    NSArray *groupHeaders = cache[@"groupHeaders"];
-    NSArray *subgroupStarts = cache[@"subgroupStarts"];
-    NSArray *subgroupHeaders = cache[@"subgroupHeaders"];
-    NSNumber *scrollAnchor = cache[@"scrollAnchor"];
-    NSNumber *scrollOffset = cache[@"scrollOffset"];  // may be nil in older caches
-
-    if (![groupStarts isKindOfClass:[NSArray class]] ||
-        ![groupHeaders isKindOfClass:[NSArray class]]) return NO;
-    if (groupStarts.count != groupHeaders.count) return NO;
-    if (groupStarts.count == 0) return NO;
-    if (subgroupStarts && ![subgroupStarts isKindOfClass:[NSArray class]]) return NO;
-    if (subgroupHeaders && ![subgroupHeaders isKindOfClass:[NSArray class]]) return NO;
-    if (subgroupStarts.count != subgroupHeaders.count) return NO;
-    if (!validCachedIndexArray(groupStarts, itemCount) ||
-        !validCachedStringArray(groupHeaders)) return NO;
-    // PlaylistLayoutModel requires the first group to start at 0 (see the
-    // preconditions in PlaylistLayoutModel.h): a cache claiming otherwise makes
-    // playlistIndexForRow: return wrong negative indices for the leading tracks.
-    if ([groupStarts.firstObject integerValue] != 0) return NO;
-    if (subgroupStarts &&
-        (!validCachedIndexArray(subgroupStarts, itemCount) ||
-         !validCachedStringArray(subgroupHeaders))) return NO;
-    if (scrollAnchor && ![scrollAnchor isKindOfClass:[NSNumber class]]) scrollAnchor = nil;
-    if (scrollOffset && ![scrollOffset isKindOfClass:[NSNumber class]]) scrollOffset = nil;
-
-    // Generate placeholder art keys — the view only checks count, not values.
-    // Actual art paths are resolved from track handles by the delegate.
-    NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray arrayWithCapacity:groupStarts.count];
-    for (NSUInteger i = 0; i < groupStarts.count; i++) {
-        [groupArtKeys addObject:@""];
-    }
-
-    // Apply cached data to view. Padding is recomputed from current display
-    // settings rather than restored — it depends on runtime layout, not the
-    // cache. Frame sizing is left to the caller, which sizes the view once the
-    // rest of the restore completes.
-    _playlistView.itemCount = itemCount;
-    [self applyGroupData:groupStarts
-                 headers:groupHeaders
-                 artKeys:groupArtKeys
-          subgroupStarts:subgroupStarts
-         subgroupHeaders:subgroupHeaders
-            lastGroupEnd:(NSInteger)itemCount
-         updateFrameSize:NO];
-
-    // Seed the scroll anchor from the persisted cache ONLY when this session
-    // has none yet (cold start). The in-memory anchor is always fresher than
-    // the persisted one - the cache write is async and can lose an A-B-A race.
-    if (!_scrollAnchorIndices[@(playlist)] && scrollAnchor && [scrollAnchor integerValue] >= 0) {
-        _scrollAnchorIndices[@(playlist)] = @{kAnchorIndexKey: scrollAnchor,
-                                              kAnchorOffsetKey: scrollOffset ?: @0};
-    }
-
-    return YES;
-}
-
-// Background re-detection that validates cached groups without clearing the current display.
-// If results differ from what's currently shown, applies the new data + reloads.
-- (void)detectGroupsForPlaylistBackground:(t_size)playlist itemCount:(t_size)itemCount preset:(GroupPreset *)preset {
-    auto generationCounter = _groupDetectionGeneration;
-    NSInteger currentGeneration = ++(*generationCounter);
-
-    // Get all handles on main thread
-    auto pm = playlist_manager::get();
-    metadb_handle_list handles;
-    pm->playlist_get_all_items(playlist, handles);
-
-    auto handlesPtr = std::make_shared<metadb_handle_list>(std::move(handles));
-    NSString *headerPattern = preset.headerPattern;
-    NSString *subgroupPattern = [preset subgroupPattern];
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (*generationCounter != currentGeneration) return;
-
-        // Compile patterns
-        titleformat_object::ptr headerScript =
-            simplaylist::TitleFormatHelper::compileWithFallback([headerPattern UTF8String], nullptr);
-
-        titleformat_object::ptr subgroupScript;
-        BOOL hasSubgroups = (subgroupPattern && subgroupPattern.length > 0);
-        if (hasSubgroups) {
-            subgroupScript = simplaylist::TitleFormatHelper::compileWithFallback(
-                [subgroupPattern UTF8String], nullptr);
-        }
-
-        // Detect groups
-        NSMutableArray<NSNumber *> *groupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupHeaders = [NSMutableArray array];
-        NSMutableArray<NSString *> *groupArtKeys = [NSMutableArray array];
-        NSMutableArray<NSNumber *> *subgroupStarts = [NSMutableArray array];
-        NSMutableArray<NSString *> *subgroupHeaders = [NSMutableArray array];
-
-        bool showFirstSubgroup = simplaylist_config::getConfigBool(
-            simplaylist_config::kShowFirstSubgroupHeader,
-            simplaylist_config::kDefaultShowFirstSubgroupHeader);
-        SubgroupDetector subgroupDetector(showFirstSubgroup, g_subgroupDebugEnabled);
-
-        std::string currentHeader;
-        pfc::string8 formattedHeader;
-        pfc::string8 formattedSubgroup;
-
-        simplaylist::GroupBuildCallbacks buildCb;
-        buildCb.formatHeader = [&](size_t i) {
-            (*handlesPtr)[i]->format_title(nullptr, formattedHeader, headerScript, nullptr);
-            return formattedHeader.c_str();
-        };
-        if (hasSubgroups) {
-            buildCb.formatSubgroup = [&](size_t i) {
-                (*handlesPtr)[i]->format_title(nullptr, formattedSubgroup, subgroupScript, nullptr);
-                return formattedSubgroup.c_str();
-            };
-        }
-        buildCb.artKey = [&](size_t i) { return (*handlesPtr)[i]->get_path(); };
-        buildCb.isCancelled = [&]() { return *generationCounter != currentGeneration; };
-
-        if (!simplaylist::buildGroups(0, handlesPtr->get_count(),
-                                      hasSubgroups, /* forceFirstNewGroup */ true,
-                                      currentHeader, subgroupDetector, buildCb,
-                                      groupStarts, groupHeaders, groupArtKeys,
-                                      subgroupStarts, subgroupHeaders)) {
-            return;
-        }
-
-        if (*generationCounter != currentGeneration) return;
-
-        // Compare with current cached data on main thread
-        dispatch_async(dispatch_get_main_queue(), ^{
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
-            if (*generationCounter != currentGeneration) return;
-
-            // Check if groups changed. groupArtKeys are deliberately EXCLUDED:
-            // after a cache load the view holds placeholder art keys (paths are
-            // not persisted), so comparing them against freshly detected paths
-            // would flag "changed" on every cache hit and force a pointless
-            // reapply - which used to shift the viewport (no re-anchor) and
-            // corrupt the saved scroll anchor on the way out.
-            BOOL groupsChanged = ![groupStarts isEqualToArray:strongSelf.playlistView.groupStarts] ||
-                                 ![groupHeaders isEqualToArray:strongSelf.playlistView.groupHeaders];
-            BOOL subgroupsChanged = ![subgroupStarts isEqualToArray:strongSelf.playlistView.subgroupStarts] ||
-                                    ![subgroupHeaders isEqualToArray:strongSelf.playlistView.subgroupHeaders];
-
-            BOOL dataChanged = (groupsChanged || subgroupsChanged);
-            strongSelf->_currentPlaylistInitialized = YES;
-
-            if (dataChanged) {
-                // Data changed (e.g. stale cache entry was applied on switch-in).
-                // Capture the viewport position against the OLD layout first so
-                // it can be re-established pixel-exactly in the new one.
-                NSDictionary *applyAnchor = [strongSelf captureScrollAnchor];
-
-                [strongSelf applyGroupData:groupStarts
-                                   headers:groupHeaders
-                                   artKeys:groupArtKeys
-                            subgroupStarts:subgroupStarts
-                           subgroupHeaders:subgroupHeaders
-                              lastGroupEnd:(NSInteger)itemCount
-                           updateFrameSize:YES];
-
-                // Re-establish the viewport position in the corrected layout
-                if (applyAnchor) {
-                    [strongSelf scrollToPlaylistIndex:[applyAnchor[kAnchorIndexKey] integerValue]
-                                          pixelOffset:[applyAnchor[kAnchorOffsetKey] doubleValue]];
-                }
-
-                [strongSelf recomputeGroupDurations];
-                [strongSelf.playlistView reloadData];
-
-                // Persist the corrected layout. When nothing changed the stored
-                // cache already matches what was just verified, so re-serializing
-                // and rewriting it is pure work.
-                [strongSelf saveGroupCacheForPlaylist:playlist synchronous:NO];
-            }
-        });
-    });
-}
-
-- (void)syncSelectionFromPlaylist {
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-    if (activePlaylist == SIZE_MAX) return;
-
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    [_playlistView.selectedIndices removeAllIndexes];
-
-    // Use batch selection query - ONE SDK call instead of N
-    pfc::bit_array_bittable selectionMask(itemCount);
-    pm->playlist_get_selection_mask(activePlaylist, selectionMask);
-
-    // Iterate set bits as contiguous runs - one addIndexesInRange: per run
-    // instead of one message per selected index (select-all on a large
-    // playlist would otherwise send N messages).
-    t_size i = selectionMask.find_first(true, 0, itemCount);
-    while (i < itemCount) {
-        t_size runEnd = selectionMask.find_first(false, i + 1, itemCount);
-        [_playlistView.selectedIndices addIndexesInRange:NSMakeRange((NSUInteger)i, (NSUInteger)(runEnd - i))];
-        i = selectionMask.find_first(true, runEnd, itemCount);
-    }
-}
-
-- (void)updatePlayingIndicator {
-    auto pm = playlist_manager::get();
-    t_size playingPlaylist, playingItem;
-
-    _playlistView.playingIndex = -1;
-    if (pm->get_playing_item_location(&playingPlaylist, &playingItem)) {
-        if (playingPlaylist == (t_size)_currentPlaylistIndex) {
-            // In both flat and sparse group mode, we can use playlist index directly
-            // The view will handle the row mapping
-            _playlistView.playingIndex = (NSInteger)playingItem;
-        }
-    }
+- (void)persistPositionForQuit {
+    _session->persistForQuit();
 }
 
 #pragma mark - Playlist Event Handlers
 
 - (void)handlePlaylistSwitched {
-    [self rebuildFromPlaylist];
-    [self refreshSelectionTracking];
+    SPL_MARK(h_switch);
+    // An open here ends a header sort's mark: another playlist, or this one again for a change no flush brought, which is
+    // how the host's undo and redo of the active playlist reach the panel (D303).
+    if (_session->openIfDifferent()) [self headerSortNoteOpened];
 }
 
-// A playlist was created, removed, or the tab order was rearranged.
+// A playlist was created, removed, or the tab order was rearranged. Runs on the main queue after
+// the SDK has finished mutating, so the active playlist is authoritative here.
 //
-// Every raw t_size index this controller holds may now refer to a different
-// playlist: creating one above the current playlist shifts it up, removing one
-// shifts it down, and a reorder can move it anywhere. Until this handler
-// existed none of those three events was observed at all, so the indices simply
-// went stale and the next save wrote the current view's group boundaries and
-// scroll anchor under whichever playlist had inherited the old index.
-//
-// Runs on the main queue after the SDK has finished mutating, so
-// get_active_playlist() is authoritative here.
+// Usually the playlist on screen is still active and only its number moved, which changes nothing
+// held by ref. Its position stays, and so does a restore or a center on its way. But creating and
+// activating, or removing the active playlist, makes another one active, and this event comes
+// before the switch: by now both have happened. Both events open it through the session, so
+// whichever comes first opens the playlist and the other finds nothing to do.
 - (void)handlePlaylistSetChanged {
-    auto pm = playlist_manager::get();
-    t_size active = pm->get_active_playlist();
-
-    // The viewport still shows the current playlist's rows whatever happened to
-    // the indices, so capture its position before discarding the old keys.
-    NSDictionary *liveAnchor = nil;
-    if (_currentPlaylistIndex >= 0 && _scrollPositionEstablished && !_playlistView.isDragging) {
-        liveAnchor = [self captureScrollAnchor];
-    }
-
-    // Everything below is keyed by an index that may no longer mean what it
-    // did. Dropping the lot is safe: anchors for other playlists are persisted
-    // separately under sanitised playlist *names*, and are re-seeded from there
-    // on the next switch-in. Keeping them would restore one playlist's scroll
-    // position onto another.
-    [_scrollAnchorIndices removeAllObjects];
-    _scrollRestorePlaylistIndex = -1;
-    _pendingCenterPlaylist = -1;
-    _pendingCenterIndex = -1;
-
-    if (active == SIZE_MAX) {
-        _currentPlaylistIndex = -1;
-        _playlistView.sourcePlaylistIndex = -1;
-        return;
-    }
-
-    _currentPlaylistIndex = (NSInteger)active;
-    _playlistView.sourcePlaylistIndex = active;  // drag validation
-    if (liveAnchor) {
-        _scrollAnchorIndices[@(_currentPlaylistIndex)] = liveAnchor;
-    }
+    // A role panel's playlist may have come or gone: its target asks the router again (W14).
+    [self roleTargetInvalidate];
+    if (_session->openIfDifferent()) [self headerSortNoteOpened];
 }
 
-// Resolve the playlist a user action should act on.
+// Resolve the playlist a user action should act on: the panel's playlist (the active one, or a bound panel's target),
+// while it's the one on screen, with the host's number for it.
 //
-// _currentPlaylistIndex is a cached raw index, refreshed on playlist switch and
-// by -handlePlaylistSetChanged above. A user action arrives from AppKit rather
-// than the SDK, so it can still land in the window between the playlist set
-// changing and this controller being told. Every mutating delegate resolves
-// through here and does nothing when the cache and the live active playlist
-// disagree: the rows on screen belong to the old playlist, so applying the
-// action to whichever playlist inherited the index would mutate the wrong
-// tracks. A rebuild is already on its way in that case.
-- (BOOL)resolveActivePlaylist:(t_size *)outPlaylist {
-    if (_currentPlaylistIndex < 0) return NO;
-    t_size active = playlist_manager::get()->get_active_playlist();
-    if (active == SIZE_MAX || (NSInteger)active != _currentPlaylistIndex) return NO;
-    if (outPlaylist) *outPlaylist = active;
+// A user action arrives from AppKit rather than the SDK, so it can land in the window between the
+// active playlist changing and this controller being told. Every mutating delegate resolves
+// through here and does nothing when the playlist on screen isn't the panel's: its rows aren't
+// that playlist's, so applying the action would mutate the wrong tracks. A rebuild is already on
+// its way in that case. A panel that follows the active playlist reads it exactly as before the seam.
+- (BOOL)resolvePanelPlaylist:(t_size *)outPlaylist {
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    if (!current) return NO;
+    if (_session->followsActive()) {
+        t_size active = playlist_manager::get()->get_active_playlist();
+        if (_host->refAt(active) != current) return NO;
+        if (outPlaylist) *outPlaylist = active;
+        return YES;
+    }
+    if (_session->target() != current) return NO;
+    const t_size index = _host->indexOf(*current);
+    if (index == SIZE_MAX) return NO;
+    if (outPlaylist) *outPlaylist = index;
     return YES;
 }
 
-- (void)handleItemsAdded:(NSInteger)base count:(NSInteger)count addedHandles:(std::shared_ptr<metadb_handle_list>)handles {
-    // Detect Finder-open replacement pattern before doing the standard rebuild.
-    if (base == 0 && count > 0 && _activePlaylistJustCleared && !_internalModification) {
-        [self maybeApplyFinderOpenOverride:handles];
+// The playlist the rows' column and Rows text is formatted in, for the row provider: nil for a panel that follows the
+// active playlist, which keeps the provider's own get_active_playlist(); a bound panel's, the host's number for the
+// playlist on screen, SIZE_MAX for none.
+- (nullable t_size (^)(void))textPlaylistBlock {
+    if (_session->followsActive()) return nil;
+    __weak typeof(self) weakSelf = self;
+    return ^t_size {
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf) return SIZE_MAX;
+        const NSInteger index = strongSelf->_panel.currentPlaylistIndex();
+        return index < 0 ? SIZE_MAX : (t_size)index;
+    };
+}
+
+// One flush of the item and metadb callbacks (PlaylistCallbacks.mm, flushPendingNow): a turn's adds,
+// removes, reorders, modifies, replacements and tag updates in one go, which the session applies
+// (PlaylistViewportSession::applyChanges).
+- (void)applyPlaylistChanges:(const simplaylist::PlaylistChangesPtr &)changes
+               changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks {
+    // The edits the session holds its position through, where it applies them (the list on screen, the active one): a
+    // Display Style preview's pin moves through them too.
+    if (_stylePreview.active() && changes->touchesPlaylist() && [self resolvePanelPlaylist:nullptr]) {
+        [self stylePreviewWillApplyChanges:*changes inPlaylist:*_session->current()];
     }
-    _activePlaylistJustCleared = NO;
-    [self rebuildFromPlaylist];
-}
-
-- (void)handleItemsRemoved:(NSInteger)newCount {
-    // Track full clear of active playlist as part of Finder-open detection.
-    // The single-impl callback fires only for the active playlist, so newCount==0
-    // means the active playlist is now empty.
-    //
-    // The flag is reset on the next run loop iteration so an items_added enqueued
-    // by the same SDK operation still sees it; unrelated later events do not.
-    if (newCount == 0 && !_internalModification) {
-        _activePlaylistJustCleared = YES;
-        __weak typeof(self) weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            weakSelf.activePlaylistJustCleared = NO;
-        });
+    // A removal refreshed with implicit animations off, and still does: the panels' own callback's, and in a bound
+    // panel the bound callback's too (D207). Anything else never did.
+    const BOOL removed = changes->removals > 0 || (!_session->followsActive() && changes->boundRemovals > 0);
+    if (removed) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
     }
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    [self rebuildFromPlaylist];
-    [CATransaction commit];
+    _session->applyChanges(*changes, changedTracks);
+    if (removed) [CATransaction commit];
+    // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
+    [self headerSortNoteChanges:*changes];
+    // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
+    [self refreshRoleBandForChanges:*changes];
+    // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
+    [self refreshEchoForChanges:*changes];
 }
 
-- (void)handleItemsReordered {
-    [self rebuildFromPlaylist];
+// After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
+// shows the Browser, reads its echo again (SimPlaylistPanelSide::updateEchoIndicator, which reads nothing more while
+// nothing plays). Its own playlist's edits reach it through the session's refresh. With Browsing off nothing is read but
+// the cached mode.
+- (void)refreshEchoForChanges:(const simplaylist::PlaylistChanges &)changes {
+    if (!simplaylist::browsingOn()) return;
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (!current || delta.ref != *current) {
+            _panel.updateEchoIndicator();
+            return;
+        }
+    }
 }
 
-- (void)handleSelectionChanged {
+// A panel on the active playlist takes every change the panels' own callback reports, as it always has, and none of the
+// bound callback's; a bound panel takes one only in the playlist it shows (PlaylistViewportSession::takesChangeIn).
+- (void)handleSelectionChangedInPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref bound:(BOOL)bound {
+    if (!_session->takesChangeIn(ref, bound)) return;
     // Always sync from the SDK. A previous generation-counter optimization
     // skipped "our own" changes here, but it leaked: pushing a selection that
     // matches pm's current state fires NO callback, leaving a generation
@@ -2126,1617 +703,393 @@ static BOOL validCachedStringArray(NSArray *arr) {
     // appearing to do nothing while stale albums stayed highlighted). The
     // sync is a cheap batch mask read; self-initiated changes are visual
     // no-ops because pm already holds exactly what the view shows.
-    [self syncSelectionFromPlaylist];
+    _panel.syncSelectionFromPlaylist();
     [_playlistView setNeedsDisplay:YES];
+    // A bound panel whose view is first responder sets its tracks again (D209); tracking follows the active playlist, and
+    // a panel on it that let go of tracking at a bound panel's set takes it back (BC-F).
+    _panel.followSelection(simplaylist::SelectionMoment::SelectionChanged);
 }
 
-- (void)handleFocusChanged:(NSInteger)fromPlaylistIndex to:(NSInteger)toPlaylistIndex {
+- (void)handleFocusChanged:(NSInteger)fromPlaylistIndex
+                        to:(NSInteger)toPlaylistIndex
+                inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref
+                     bound:(BOOL)bound {
+    // As the selection's: a change this panel doesn't take neither marks nor moves anything.
+    if (!_session->takesChangeIn(ref, bound)) return;
+    SPL_MARK(h_focus, (int32_t)toPlaylistIndex);
+    // A panel's focus push echoes back here, in every panel. The panel that pushed
+    // ignores it: the echo is late, so under key repeat the view is already ahead
+    // of it, and it must not scroll, since a group click focuses the group's first
+    // track, which can be far above the click. Other panels take the focus and
+    // stay put. Any other index came from outside (another component, Delete, a
+    // drop), so forget the push and reveal it; panels later in this fan-out then
+    // see nothing pushed, which they treat the same way. The commands keep the push
+    // and forget it for an index from outside. One push a playlist (D208): a panel on the active playlist looks in the
+    // playlist on screen, as before; a bound panel in the playlist the change is in, which is the one it shows.
+    const simplaylist::FocusEchoAction action = _session->followsActive()
+                                                    ? [_commands focusEchoFor:toPlaylistIndex]
+                                                    : [_commands focusEchoFor:toPlaylistIndex inPlaylist:ref];
+    if (action == simplaylist::FocusEchoAction::Ignore) return;
+
     _playlistView.focusIndex = toPlaylistIndex;
-    if (toPlaylistIndex >= 0) {
-        NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
-        if (row >= 0) {
-            [_playlistView scrollRowToVisible:row];
+    if (action == simplaylist::FocusEchoAction::SetAndScroll) {
+        if (toPlaylistIndex >= 0) {
+            NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
+            if (row >= 0) {
+                [_playlistView scrollRowToVisible:row];
+            }
         }
     }
     [_playlistView setNeedsDisplay:YES];
 }
 
-- (void)handleEnsureVisible:(NSInteger)playlistIndex {
-    if (playlistIndex < 0) return;
-    NSInteger row = [_playlistView rowForPlaylistIndex:playlistIndex];
-    if (row >= 0) {
-        [_playlistView scrollRowToVisible:row];
-    }
-}
-
-- (void)handleItemsModified {
-    // Metadata changed - rebuild groups since discovery can change grouping
-    // (e.g. tracks going from unknown to resolved album/artist)
-    // rebuildFromPlaylist preserves scroll position via anchor mechanism
-    [self rebuildFromPlaylist];
-}
-
 #pragma mark - Playback Event Handlers
 
-- (void)handlePlaybackNewTrack:(metadb_handle_ptr)track {
+- (void)handlePlaybackNewTrack {
     // Clear cached column values so %isplaying%-based columns (e.g. ">" in the Playing
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];
-    [self updatePlayingIndicator];
-    [self refreshSelectionTracking];
+    _panel.updatePlayingIndicator();
+    // The echo and Now Playing's band follow the new track (W17); with Browsing off neither reads anything.
+    _panel.updateEchoIndicator();
+    [self refreshBandForPlayback];
+    // Tracking taken back, as another component's set may have ended it; not by a bound panel, nor while a bound panel's
+    // view is first responder, which sets its own tracks again then (K10).
+    _panel.followSelection(simplaylist::SelectionMoment::NewTrack);
 }
 
 - (void)handlePlaybackStopped {
     [_playlistView clearFormattedValuesCache];
     _playlistView.playingIndex = -1;
+    // As the playing row: no echo once nothing plays, and Now Playing's band no longer says "Playing from" (W17).
+    _playlistView.echoIndex = -1;
+    [self refreshBandForPlayback];
 }
 
-- (void)refreshSelectionTracking {
-    // Acquire holder lazily (once), then restart tracking each time.
-    // set_playlist_selection_tracking() auto-follows the active playlist's selection,
-    // keeping Selection Properties (sections=metadata) in sync after playlist switches.
-    // Tracking can end if another component calls a set method on its own holder, so we
-    // re-call here on every playlist switch and new-track event to reclaim it.
-    if (!_selectionHolder.is_valid()) {
-        auto mgr = ui_selection_manager::tryGet();
-        if (mgr.is_valid()) {
-            _selectionHolder = mgr->acquire();
-        }
-    }
-    if (_selectionHolder.is_valid()) {
-        _selectionHolder->set_playlist_selection_tracking();
-    }
+// Browsing went on or off (K4, on main): the echo is read again, so once it's off no panel draws one, an Active panel
+// with the Browser active and a jl_bind=guid panel on it included (BC-F). With it off the read is the cached mode only
+// and gives -1, whose setter redraws only a change: a classic panel draws as before.
+- (void)handleBrowsingChangedEcho:(NSNotification *)notification {
+    _panel.updateEchoIndicator();
 }
 
 #pragma mark - Queue Event Handlers
 
 - (void)handleQueueChanged {
-    _queuePositionMap = nil;
-    if (_hasQueueColumn) {
-        [_playlistView clearFormattedValuesCache];
-        [_playlistView setNeedsDisplay:YES];
-    }
-}
-
-#pragma mark - Metadb Event Handlers
-
-- (void)handleMetadbChanged:(std::shared_ptr<metadb_handle_list>)changed {
-    // Refresh when foobar2000 reads/updates tags for any track in the current
-    // playlist (e.g., on first playback of an unanalyzed file). Filter to only
-    // changes that affect our current playlist to avoid unnecessary rebuilds.
-    if (_currentPlaylistIndex < 0 || !changed || changed->get_count() == 0) return;
-
-    // Cached decorations for changed handles are stale regardless of whether
-    // the change also triggers a grouping rebuild below.
-    if (_decorationCoordinator) {
-        [_decorationCoordinator handleMetadbChanged:*changed];
-        _decorPreparedRange = NSMakeRange(NSNotFound, 0);
-    }
-
-    auto pm = playlist_manager::get();
-    metadb_handle_list playlistHandles;
-    pm->playlist_get_all_items((t_size)_currentPlaylistIndex, playlistHandles);
-    if (playlistHandles.get_count() == 0) return;
-
-    // Use a hash set of the changed handles for O(1) lookup
-    std::unordered_set<metadb_handle*> changedSet;
-    changedSet.reserve(changed->get_count());
-    for (t_size i = 0; i < changed->get_count(); i++) {
-        changedSet.insert((*changed)[i].get_ptr());
-    }
-    BOOL anyMatch = NO;
-    for (t_size i = 0; i < playlistHandles.get_count(); i++) {
-        if (changedSet.count(playlistHandles[i].get_ptr())) {
-            anyMatch = YES;
-            break;
-        }
-    }
-    if (!anyMatch) return;
-
-    // Metadata may have changed grouping (e.g., album/artist resolved from ?).
-    // rebuildFromPlaylist preserves scroll position via its anchor mechanism.
-    [self rebuildFromPlaylist];
-}
-
-- (NSDictionary<NSNumber *, NSNumber *> *)buildQueuePositionMap {
-    if (_currentPlaylistIndex < 0) return @{};
-    auto pm = playlist_manager::get();
-    t_size queueCount = pm->queue_get_count();
-    if (queueCount == 0) return @{};
-
-    pfc::list_t<t_playback_queue_item> queueItems;
-    pm->queue_get_contents(queueItems);
-
-    NSMutableDictionary<NSNumber *, NSNumber *> *map = [NSMutableDictionary dictionaryWithCapacity:queueCount];
-    t_size currentPlaylist = (t_size)_currentPlaylistIndex;
-    for (t_size i = 0; i < queueItems.get_count(); i++) {
-        const auto& item = queueItems[i];
-        if (item.m_playlist == currentPlaylist) {
-            // 1-based position; if same item queued multiple times, show first position
-            NSNumber *key = @(item.m_item);
-            if (!map[key]) {
-                map[key] = @(i + 1);
-            }
-        }
-    }
-    return map;
+    [_columnsController invalidateQueueMap];
 }
 
 #pragma mark - SimPlaylistViewDelegate
 
+// Sync selection back to the host one hop later, with the view's focus read then (PlaylistCommands). The block
+// holds this panel weakly: a closed panel's commands have gone too, and push nothing.
 - (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedPlaylistIndices {
-    // Sync selection back to playlist_manager
-    // SDK calls must be on main thread - callbacks trigger UI updates in fb2k core
-
-    // Copy indices and capture current playlist for the async block
-    NSIndexSet *indicesCopy = [selectedPlaylistIndices copy];
-    // The indices belong to the playlist on screen, which can trail the active
-    // one; pushing them into a different playlist would select arbitrary rows
-    // there.
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    if (itemCount == 0) return;
-
-    // Deferred one runloop turn (SDK calls must be on the main thread)
     __weak SimPlaylistController *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Re-validate after the hop: a switch or an add/remove in between means
-        // the captured indices no longer name the same tracks.
+    [_commands pushSelection:selectedPlaylistIndices focusAfterHop:^NSInteger {
         SimPlaylistController *strongSelf = weakSelf;
-        t_size stillActive;
-        if (!strongSelf || ![strongSelf resolveActivePlaylist:&stillActive] ||
-            stillActive != activePlaylist || pm->playlist_get_item_count(activePlaylist) != itemCount) {
-            return;
-        }
-
-        // Build new state bit array directly from NSIndexSet - O(selection count)
-        __block bit_array_bittable newState(itemCount);
-
-        // Mark new selections
-        [indicesCopy enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-            if (idx < itemCount) {
-                newState.set((t_size)idx, true);
-            }
-        }];
-
-        pm->playlist_set_selection(activePlaylist, bit_array_true(), newState);
-    });
+        return strongSelf ? strongSelf.playlistView.focusIndex : -1;
+    }];
 }
 
-- (void)playlistView:(SimPlaylistView *)view didDoubleClickRow:(NSInteger)row {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
+// The track at that index in the playlist on screen, only while it's the active one (PlaylistCommands). At a rebuild
+// that's a switch the playlist on screen isn't active any more, so a press held across it goes.
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    return [_commands pressedTrackAt:playlistIndex];
+}
 
-    auto pm = playlist_manager::get();
-
-    // Get playlist index using the view's row mapping
-    NSInteger playlistIndex = [view playlistIndexForRow:row];
-    if (playlistIndex < 0) return;  // Header row or invalid
-
+// Played through the commands, in the playlist on screen while it's the active one, the queue saved and replayed one
+// hop later when the setting asks (PlaylistCommands). With Browsing on, in the router's Browser, through its fork into
+// Now Playing (D216).
+- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
     bool preserveQueue = simplaylist_config::getConfigBool(
         simplaylist_config::kDoubleClickPreservesQueue,
         simplaylist_config::kDefaultDoubleClickPreservesQueue);
 
-    if (preserveQueue && pm->queue_get_count() > 0) {
-        // Save queue, play track (flushes queue), restore queue next run loop
-        pfc::list_t<t_playback_queue_item> savedQueue;
-        pm->queue_get_contents(savedQueue);
-
-        pm->playlist_execute_default_action(activePlaylist, playlistIndex);
-
-        // Restore after default action's async flush completes
-        dispatch_async(dispatch_get_main_queue(), ^{
-            auto pm2 = playlist_manager::get();
-            for (t_size i = 0; i < savedQueue.get_count(); i++) {
-                const auto& item = savedQueue[i];
-                // Playlists can mutate between capture and this turn; re-validate
-                // the saved location (and that it still holds the same track)
-                // before replaying it, else fall back to the handle.
-                bool locationValid = false;
-                if (item.m_playlist != pfc_infinite &&
-                    item.m_playlist < pm2->get_playlist_count() &&
-                    item.m_item < pm2->playlist_get_item_count(item.m_playlist)) {
-                    metadb_handle_ptr current;
-                    locationValid = pm2->playlist_get_item_handle(current, item.m_playlist, item.m_item)
-                        && current == item.m_handle;
-                }
-                if (locationValid)
-                    pm2->queue_add_item_playlist(item.m_playlist, item.m_item);
-                else
-                    pm2->queue_add_item(item.m_handle);
-            }
-        });
-    } else {
-        pm->playlist_execute_default_action(activePlaylist, playlistIndex);
-    }
+    [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-- (void)playlistView:(SimPlaylistView *)view requestContextMenuForRows:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+    // The tracks only from the playlist on screen while it's the panel's (the active one, or a bound panel's).
     t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    auto pm = playlist_manager::get();
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-
-    // Collect indices to array first (can't modify C++ objects in blocks)
-    NSMutableArray<NSNumber *> *indices = [NSMutableArray array];
-    [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            [indices addObject:@(idx)];
-        }
-    }];
-
-    // Now collect handles
+    const BOOL active = [self resolvePanelPlaylist:&activePlaylist];
     metadb_handle_list handles;
-    for (NSNumber *num in indices) {
-        metadb_handle_ptr handle;
-        if (pm->playlist_get_item_handle(handle, activePlaylist, (t_size)[num integerValue])) {
-            handles.add_item(handle);
-        }
-    }
-
-    if (handles.get_count() == 0) return;
-
-    // Build context menu
-    [self showContextMenuForHandles:handles atPoint:point inView:view];
-}
-
-// SDK failures surface as C++ exceptions, which @catch (NSException *) cannot
-// intercept — both handler kinds are needed around every SDK menu call.
-static void runGuardedSDKAction(const char *what, void (NS_NOESCAPE ^block)(void)) {
-    try {
-    @try {
-        block();
-    } @catch (NSException *exception) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: "
-                                 << (exception.reason.UTF8String ?: "unknown");
-    }
-    } catch (const std::exception &e) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: " << e.what();
-    } catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] " << what << " failed: unknown exception";
-    }
-}
-
-- (void)showContextMenuForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view {
-    runGuardedSDKAction("Context menu build", ^{
-        // Clear previous managers
-        _contextMenuManager.release();
-        _contextMenuManagerV1.release();
-
-        // Store handles for custom menu actions
-        _contextMenuHandles = handles;
-
-        // Create context menu manager
-        auto cmm = contextmenu_manager_v2::tryGet();
-        if (!cmm.is_valid()) {
-            // Fall back to v1
-            _contextMenuManagerV1 = contextmenu_manager::g_create();
-            _contextMenuManagerV1->init_context(handles, 0);
-            [self showContextMenuWithManagerV1:_contextMenuManagerV1 atPoint:point inView:view];
-            return;
-        }
-
-        // Store for use in click handler
-        _contextMenuManager = cmm;
-        _contextMenuManager->init_context(handles, 0);
-        menu_tree_item::ptr root = _contextMenuManager->build_menu();
-
-        if (!root.is_valid()) return;
-
-        // Build NSMenu from menu_tree_item
-        NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-        [menu setAutoenablesItems:NO];
-
-        [self appendReloadSectionToMenu:menu];
-
-        [self appendSortSubmenuToMenu:menu selectedCount:handles.get_count()];
-
-        [self buildNSMenu:menu fromMenuItem:root contextManager:_contextMenuManager];
-
-        // Decorator provider actions (e.g. intake propose/approve)
-        [_decorationCoordinator appendContextActionsToMenu:menu forHandles:_contextMenuHandles];
-
-        [self appendFocusPlayingNowItemToMenu:menu];
-
-        // Show menu
-        NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
-        [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
-    });
-}
-
-- (void)showContextMenuWithManagerV1:(contextmenu_manager::ptr)cmm atPoint:(NSPoint)point inView:(NSView *)view {
-    contextmenu_node *root = cmm->get_root();
-    if (!root) return;
-
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-    [menu setAutoenablesItems:NO];
-
-    [self appendReloadSectionToMenu:menu];
-
-    // _contextMenuHandles was set by the caller before falling back here.
-    [self appendSortSubmenuToMenu:menu selectedCount:_contextMenuHandles.get_count()];
-
-    [self buildNSMenuFromNode:menu parentNode:root contextManager:cmm baseID:0];
-
-    // Decorator provider actions (e.g. intake propose/approve)
-    [_decorationCoordinator appendContextActionsToMenu:menu forHandles:_contextMenuHandles];
-
-    [self appendFocusPlayingNowItemToMenu:menu];
-
-    NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
-    [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
-}
-
-// Shared context-menu preamble (v2 and v1 builders): the "Reload Info" item,
-// progress rows for in-flight reload operations, and a trailing separator.
-// Completed operations are compacted out before display.
-- (void)appendReloadSectionToMenu:(NSMenu *)menu {
-    NSMenuItem *reloadItem = [[NSMenuItem alloc] initWithTitle:@"Reload Info"
-                                                        action:@selector(reloadInfoClicked:)
-                                                 keyEquivalent:@""];
-    reloadItem.target = self;
-    [menu addItem:reloadItem];
-
-    // "Remove" - deletes the selected tracks from the playlist, matching the
-    // native playlist UI and foobar2000's "Edit / Selection / Remove" command.
-    NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
-                                                       action:@selector(removeSelectedTracksClicked:)
-                                                keyEquivalent:@""];
-    removeItem.target = self;
-    [menu addItem:removeItem];
-
-    // Show progress for any active reload operations
-    _reloadOperations.erase(
-        std::remove_if(_reloadOperations.begin(), _reloadOperations.end(),
-            [](const ReloadOperation& op) { return op.completed; }),
-        _reloadOperations.end());
-
-    for (size_t i = 0; i < _reloadOperations.size(); i++) {
-        const auto& op = _reloadOperations[i];
-        NSString *progressText = [NSString stringWithFormat:@"Reloading: %zu / %zu",
-                                  op.processedCount, op.totalCount];
-        NSMenuItem *progressItem = [[NSMenuItem alloc] initWithTitle:progressText
-                                                              action:nil
-                                                       keyEquivalent:@""];
-        progressItem.enabled = NO;  // Non-selectable
-        [menu addItem:progressItem];
-    }
-
-    [menu addItem:[NSMenuItem separatorItem]];
-}
-
-// Append the custom "Focus Playing Now" navigation item at the very bottom of
-// the context menu (both the v2 and v1 menu builders call this last).
-#pragma mark - Sort submenu
-
-// The Sort submenu (GitHub issue #20) sorts through the documented
-// playlist_manager API rather than proxying the host's own Sort commands.
-//
-// The host does register Sort under edit_part2_sort and
-// edit_part2_selection_sort, as one dynamic mainmenu command per group that
-// expands to exactly these eight entries. But it reports every entry disabled
-// unless its own playlist view is the context: a startup dump with foobar2000
-// frontmost and an ordinary unlocked 8,732-item playlist active showed all of
-// them — and Remove duplicates — flagged disabled. SimPlaylist can never be
-// that context, so a proxied submenu is permanently greyed out, and executing
-// entries the host marks disabled would rely on undocumented behaviour.
-//
-// Labels and order match the host's menu, plus disc-and-track first. The field sorts use the field the
-// label names; playlist_sort_by_format with a null pattern is the SDK's
-// randomize; Reverse is planned by the tested simplaylist::planReverse.
-enum : NSInteger {
-    kSortActionPrompt = 1,   // "Sort by..." — ask for a title-formatting pattern
-    kSortActionRandomize,
-    kSortActionReverse,
-    kSortActionPattern,      // representedObject holds the pattern
-};
-
-// Entries on menu items carry the action in the tag and "sort only the
-// selection" in the high bit, so a click acts on what the menu was built for.
-static const NSInteger kSortSelectionOnlyFlag = 1 << 16;
-
-- (NSMenuItem *)sortItemWithTitle:(NSString *)title action:(NSInteger)action
-                          pattern:(NSString *)pattern selectionOnly:(BOOL)selectionOnly
-                          enabled:(BOOL)enabled {
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
-                                                  action:@selector(sortMenuItemClicked:)
-                                           keyEquivalent:@""];
-    item.target = self;
-    item.tag = action | (selectionOnly ? kSortSelectionOnlyFlag : 0);
-    item.representedObject = pattern;
-    item.enabled = enabled;
-    return item;
-}
-
-// With two or more tracks selected the user means "sort these", so the item
-// reads "Sort Selection" and every entry acts on the selection only — the
-// same split the host makes with its two Sort groups. Otherwise it sorts the
-// whole playlist.
-- (void)appendSortSubmenuToMenu:(NSMenu *)menu selectedCount:(NSUInteger)selectedCount {
-    t_size playlist;
-    if (![self resolveActivePlaylist:&playlist]) return;
-    auto pm = playlist_manager::get();
-    if (pm->playlist_get_item_count(playlist) < 2) return;  // nothing to order
-
-    const BOOL selectionOnly = (selectedCount > 1);
-    // A lock that forbids reordering (for example an autoplaylist) makes every
-    // entry a no-op, so show them disabled rather than fail silently.
-    const BOOL enabled = !(pm->playlist_lock_is_present(playlist) &&
-                           (pm->playlist_lock_get_filter_mask(playlist) & playlist_lock::filter_reorder));
-
-    NSMenu *submenu = [[NSMenu alloc] initWithTitle:@"Sort"];
-    [submenu setAutoenablesItems:NO];
-    // First, and not in the host's menu: restoring an album's running order is
-    // the sort people reach for most, and needs both fields. Zero-padded so
-    // disc 10 follows disc 9 and a missing disc number sorts as disc 0; ties
-    // keep their order. Across several albums it interleaves them, as the
-    // host's track-number sort does — it is meant for one album's tracks.
-    [submenu addItem:[self sortItemWithTitle:@"Sort by disc and track number" action:kSortActionPattern
-                                     pattern:@"$num(%discnumber%,3)$num(%tracknumber%,4)"
-                               selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Sort by..." action:kSortActionPrompt
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Randomize" action:kSortActionRandomize
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    [submenu addItem:[self sortItemWithTitle:@"Reverse" action:kSortActionReverse
-                                     pattern:nil selectionOnly:selectionOnly enabled:enabled]];
-    static NSArray<NSArray<NSString *> *> *const kFieldSorts = @[
-        @[@"Sort by album", @"%album%"],
-        @[@"Sort by artist", @"%artist%"],
-        @[@"Sort by file path", @"%path%"],
-        @[@"Sort by title", @"%title%"],
-        @[@"Sort by track number", @"%tracknumber%"],
-    ];
-    for (NSArray<NSString *> *entry in kFieldSorts) {
-        [submenu addItem:[self sortItemWithTitle:entry[0] action:kSortActionPattern
-                                         pattern:entry[1] selectionOnly:selectionOnly enabled:enabled]];
-    }
-
-    // Named for what it will do, so sorting a selection is never a surprise
-    // on a playlist too long to see all of.
-    NSMenuItem *sortItem = [[NSMenuItem alloc] initWithTitle:(selectionOnly ? @"Sort Selection" : @"Sort")
-                                                      action:nil
-                                               keyEquivalent:@""];
-    sortItem.submenu = submenu;
-    [menu addItem:sortItem];
-    [menu addItem:[NSMenuItem separatorItem]];
-}
-
-// Ask for a title-formatting pattern, remembering the last one used.
-// Returns nil if the user cancels or enters nothing.
-- (nullable NSString *)promptForSortPattern {
-    std::string last = simplaylist_config::getConfigString(simplaylist_config::kLastSortPattern, "");
-    NSString *initial = [NSString stringWithUTF8String:last.c_str()] ?: @"";
-
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"Sort by";
-    alert.informativeText = @"Title formatting pattern, for example %album artist% - %date% - %album%";
-    [alert addButtonWithTitle:@"Sort"];
-    [alert addButtonWithTitle:@"Cancel"];
-    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 320, 24)];
-    field.stringValue = initial.length ? initial : @"%artist%";
-    alert.accessoryView = field;
-    alert.window.initialFirstResponder = field;
-
-    if ([alert runModal] != NSAlertFirstButtonReturn) return nil;
-    NSString *pattern = [field.stringValue stringByTrimmingCharactersInSet:
-                         [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (pattern.length == 0) return nil;
-    simplaylist_config::setConfigString(simplaylist_config::kLastSortPattern, pattern.UTF8String);
-    return pattern;
-}
-
-- (void)sortMenuItemClicked:(NSMenuItem *)sender {
-    const NSInteger action = sender.tag & ~kSortSelectionOnlyFlag;
-    const bool selectionOnly = (sender.tag & kSortSelectionOnlyFlag) != 0;
-    NSString *pattern = [sender.representedObject isKindOfClass:[NSString class]] ? sender.representedObject : nil;
-
-    // Modal, so before resolving the playlist: the prompt spins the run loop,
-    // during which the active playlist can change.
-    if (action == kSortActionPrompt) {
-        pattern = [self promptForSortPattern];
-        if (!pattern) return;
-    }
-
-    t_size playlist;
-    if (![self resolveActivePlaylist:&playlist]) return;
-
-    runGuardedSDKAction("Sort playlist", ^{
+    if (active) {
         auto pm = playlist_manager::get();
-        // Each sort is one undoable step, like the host's own.
-        pm->playlist_undo_backup(playlist);
+        t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
-        switch (action) {
-            case kSortActionRandomize:
-                // A null pattern is the SDK's documented randomize.
-                pm->playlist_sort_by_format(playlist, nullptr, selectionOnly);
-                break;
-            case kSortActionReverse: {
-                const t_size count = pm->playlist_get_item_count(playlist);
-                std::vector<size_t> positions;
-                if (selectionOnly) {
-                    bit_array_bittable mask(count);
-                    pm->playlist_get_selection_mask(playlist, mask);
-                    for (t_size i = 0; i < count; i++) if (mask.get(i)) positions.push_back(i);
-                } else {
-                    positions.resize(count);
-                    for (t_size i = 0; i < count; i++) positions[i] = i;
-                }
-                std::vector<size_t> order = simplaylist::planReverse(count, positions);
-                pm->playlist_reorder_items(playlist, order.data(), order.size());
-                break;
-            }
-            case kSortActionPrompt:
-            case kSortActionPattern:
-                if (pattern.length) {
-                    pm->playlist_sort_by_format(playlist, pattern.UTF8String, selectionOnly);
-                }
-                break;
-            default:
-                break;
-        }
-    });
-}
-
-- (void)appendFocusPlayingNowItemToMenu:(NSMenu *)menu {
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    NSMenuItem *focusItem = [[NSMenuItem alloc] initWithTitle:@"Focus Playing Now"
-                                                       action:@selector(focusPlayingNowClicked:)
-                                                keyEquivalent:@""];
-    focusItem.target = self;
-
-    // Enabled only while a track with a known playlist location is playing
-    t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
-    focusItem.enabled = playlist_manager::get()->get_playing_item_location(&playingPlaylist, &playingItem);
-
-    [menu addItem:focusItem];
-}
-
-// Select + focus the currently playing track and scroll it to the vertical
-// center of the view, switching to its playlist first when necessary.
-- (void)focusPlayingNowClicked:(id)sender {
-    auto pm = playlist_manager::get();
-    t_size playingPlaylist = SIZE_MAX, playingItem = SIZE_MAX;
-    if (!pm->get_playing_item_location(&playingPlaylist, &playingItem)) return;
-    if (playingPlaylist == SIZE_MAX || playingItem == SIZE_MAX) return;
-
-    t_size count = pm->playlist_get_item_count(playingPlaylist);
-    if (playingItem >= count) return;
-
-    // Focus + select the playing track (valid on non-active playlists too);
-    // the playlist callbacks propagate this into the view.
-    pm->playlist_set_focus_item(playingPlaylist, playingItem);
-    bit_array_bittable selection(count);
-    selection.set(playingItem, true);
-    pm->playlist_set_selection(playingPlaylist, pfc::bit_array_true(), selection);
-
-    if ((NSInteger)playingPlaylist != _currentPlaylistIndex) {
-        // Center once the target playlist has rebuilt - consumed by
-        // performScrollRestore with priority over the saved anchor.
-        _pendingCenterIndex = (NSInteger)playingItem;
-        _pendingCenterPlaylist = (NSInteger)playingPlaylist;
-        pm->set_active_playlist(playingPlaylist);
-    } else {
-        [self scrollPlaylistIndexToCenter:(NSInteger)playingItem];
-    }
-}
-
-- (void)buildNSMenu:(NSMenu *)menu fromMenuItem:(menu_tree_item::ptr)item contextManager:(contextmenu_manager_v2::ptr)cmm {
-    for (size_t i = 0; i < item->childCount(); i++) {
-        menu_tree_item::ptr child = item->childAt(i);
-
-        switch (child->type()) {
-            case menu_tree_item::itemSeparator: {
-                [menu addItem:[NSMenuItem separatorItem]];
-                break;
-            }
-
-            case menu_tree_item::itemCommand: {
-                // nil on invalid UTF-8 — initWithTitle:nil would throw
-                NSString *title = [NSString stringWithUTF8String:child->name()] ?: @"";
-                NSMenuItem *menuItem = [[NSMenuItem alloc] initWithTitle:title
-                                                                  action:@selector(contextMenuItemClicked:)
-                                                           keyEquivalent:@""];
-                menuItem.target = self;
-                menuItem.tag = child->commandID();
-
-                menu_flags_t flags = child->flags();
-                menuItem.enabled = !(flags & menu_flags::disabled);
-                menuItem.state = (flags & menu_flags::checked) ? NSControlStateValueOn : NSControlStateValueOff;
-
-                [menu addItem:menuItem];
-                break;
-            }
-
-            case menu_tree_item::itemSubmenu: {
-                NSString *title = [NSString stringWithUTF8String:child->name()] ?: @"";
-                NSMenuItem *submenuItem = [[NSMenuItem alloc] initWithTitle:title
-                                                                     action:nil
-                                                              keyEquivalent:@""];
-
-                NSMenu *submenu = [[NSMenu alloc] initWithTitle:title];
-                [submenu setAutoenablesItems:NO];
-                [self buildNSMenu:submenu fromMenuItem:child contextManager:cmm];
-
-                submenuItem.submenu = submenu;
-                [menu addItem:submenuItem];
-                break;
-            }
-        }
-    }
-}
-
-- (void)buildNSMenuFromNode:(NSMenu *)menu parentNode:(contextmenu_node *)parent contextManager:(contextmenu_manager::ptr)cmm baseID:(int)baseID {
-    for (t_size i = 0; i < parent->get_num_children(); i++) {
-        contextmenu_node *child = parent->get_child(i);
-
-        switch (child->get_type()) {
-            case contextmenu_item_node::TYPE_SEPARATOR: {
-                [menu addItem:[NSMenuItem separatorItem]];
-                break;
-            }
-
-            case contextmenu_item_node::TYPE_COMMAND: {
-                // nil on invalid UTF-8 — initWithTitle:nil would throw
-                NSString *title = [NSString stringWithUTF8String:child->get_name()] ?: @"";
-                NSMenuItem *menuItem = [[NSMenuItem alloc] initWithTitle:title
-                                                                  action:@selector(contextMenuItemClickedV1:)
-                                                           keyEquivalent:@""];
-                menuItem.target = self;
-                menuItem.tag = child->get_id();
-
-                unsigned flags = child->get_display_flags();
-                menuItem.enabled = !(flags & contextmenu_item_node::FLAG_DISABLED);
-                menuItem.state = (flags & contextmenu_item_node::FLAG_CHECKED) ? NSControlStateValueOn : NSControlStateValueOff;
-
-                [menu addItem:menuItem];
-                break;
-            }
-
-            case contextmenu_item_node::TYPE_POPUP: {
-                NSString *title = [NSString stringWithUTF8String:child->get_name()] ?: @"";
-                NSMenuItem *submenuItem = [[NSMenuItem alloc] initWithTitle:title
-                                                                     action:nil
-                                                              keyEquivalent:@""];
-
-                NSMenu *submenu = [[NSMenu alloc] initWithTitle:title];
-                [submenu setAutoenablesItems:NO];
-                [self buildNSMenuFromNode:submenu parentNode:child contextManager:cmm baseID:baseID];
-
-                submenuItem.submenu = submenu;
-                [menu addItem:submenuItem];
-                break;
-            }
-
-            default:
-                break;
-        }
-    }
-}
-
-- (void)contextMenuItemClicked:(NSMenuItem *)sender {
-    // Execute using the stored contextmenu_manager_v2
-    // The command ID is stored in the tag
-    unsigned commandID = (unsigned)sender.tag;
-    runGuardedSDKAction("Context menu command", ^{
-        if (_contextMenuManager.is_valid()) {
-            _contextMenuManager->execute_by_id(commandID);
-        }
-    });
-}
-
-- (void)contextMenuItemClickedV1:(NSMenuItem *)sender {
-    // Execute using the stored contextmenu_manager (v1)
-    unsigned commandID = (unsigned)sender.tag;
-    runGuardedSDKAction("Context menu command", ^{
-        if (_contextMenuManagerV1.is_valid()) {
-            _contextMenuManagerV1->execute_by_id(commandID);
-        }
-    });
-}
-
-- (void)removeSelectedTracksClicked:(NSMenuItem *)sender {
-    [self removeSelectedTracks];
-}
-
-- (void)reloadInfoClicked:(NSMenuItem *)sender {
-    if (_contextMenuHandles.get_count() == 0) return;
-
-    // Create a new reload operation to track progress. Main-thread only (menu
-    // action), so the counter needs no synchronisation.
-    static uint64_t sNextReloadOpID = 1;
-    uint64_t opID = sNextReloadOpID++;
-    _reloadOperations.push_back({
-        .opID = opID,
-        .totalCount = _contextMenuHandles.get_count(),
-        .processedCount = 0,
-        .completed = false
-    });
-
-    // Copy handles for the async operation
-    metadb_handle_list handles = _contextMenuHandles;
-
-    // Use async background reload - no modal dialog
-    // The SDK doesn't provide per-item progress, so we mark complete when done
-    __weak SimPlaylistController *weakSelf = self;
-
-    // Create completion callback
-    auto notify = fb2k::makeCompletionNotify([weakSelf, opID](unsigned status) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            SimPlaylistController *strongSelf = weakSelf;
-            if (!strongSelf) return;
-            for (auto &op : strongSelf->_reloadOperations) {
-                if (op.opID != opID) continue;
-                op.completed = true;
-                op.processedCount = op.totalCount;
-                break;
-            }
-        });
-    });
-
-    // Run in background with no modal UI
-    metadb_io_v2::get()->load_info_async(
-        handles,
-        metadb_io::load_info_force,
-        core_api::get_main_window(),
-        metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui,
-        notify
-    );
-}
-
-- (void)playlistViewDidRequestRemoveSelection:(SimPlaylistView *)view {
-    [self removeSelectedTracks];
-}
-
-// Remove the currently selected tracks from the active playlist. Shared by the
-// context-menu "Remove" item and the Delete key. Removal is performed directly
-// against the playlist (reliable across UI ports); we also commit the view
-// selection to the core first so foobar2000's own "Edit / Selection / Remove"
-// command and its shortcut operate on exactly the same tracks when invoked.
-- (void)removeSelectedTracks {
-    SimPlaylistView *view = _playlistView;
-    // Empty selection: nothing to remove. Without this guard, lastIndex in
-    // removeSelectedTracksFromView: returns NSNotFound and the focus-recalculation
-    // loop runs ~2^63 times, freezing the app.
-    if (!view || view.selectedIndices.count == 0) return;
-
-    // selectedIndices are row numbers in the playlist on screen. If the active
-    // playlist has moved on and the panel has not caught up yet, removing them
-    // from the active one would delete unrelated tracks from another playlist.
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    // Keep the core's active-playlist selection in sync with what's highlighted
-    // here (the view normally syncs asynchronously) so the native
-    // "Edit / Selection / Remove" command targets the same tracks.
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    __block bit_array_bittable selMask(itemCount);
-    [view.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) selMask.set((t_size)idx, true);
-    }];
-    pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-
-    [self removeSelectedTracksFromView:view];
-}
-
-- (void)removeSelectedTracksFromView:(SimPlaylistView *)view {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_remove) {
-            console::info("[SimPlaylist] Cannot remove items - playlist is locked");
-            return;
-        }
-    }
-
-    // Create undo point
-    pm->playlist_undo_backup(activePlaylist);
-
-    // Build removal mask from selected playlist indices
-    // Note: selectedIndices contains playlist indices directly (not row indices)
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    __block bit_array_bittable mask(itemCount);
-    __block t_size removedCount = 0;
-
-    [view.selectedIndices enumerateIndexesUsingBlock:^(NSUInteger playlistIndex, BOOL *stop) {
-        if (playlistIndex < itemCount) {
-            mask.set((t_size)playlistIndex, true);
-            removedCount++;
-        }
-    }];
-
-    // The view selection can be stale relative to the playlist - out-of-range
-    // indices are dropped above, so derive all counts from what actually goes
-    // into the mask (itemCount - selectedIndices.count could wrap otherwise).
-    if (removedCount == 0) return;
-
-    // Calculate new focus position BEFORE removal
-    // Focus should move to the next item after the last selected, or previous if at end
-    NSInteger lastSelectedIndex = (NSInteger)[view.selectedIndices lastIndex];
-    NSInteger firstSelectedIndex = (NSInteger)[view.selectedIndices firstIndex];
-    if ((t_size)lastSelectedIndex >= itemCount) lastSelectedIndex = (NSInteger)itemCount - 1;
-    t_size newItemCount = itemCount - removedCount;
-
-    t_size newFocusIndex = SIZE_MAX;
-    if (newItemCount > 0) {
-        // Try to focus the item that will be at the position after the last selected item
-        // After removal, items shift down, so next item after lastSelected becomes lastSelected - (items removed before it)
-        t_size itemsRemovedBeforeLast = 0;
-        for (t_size i = 0; i < (t_size)lastSelectedIndex; i++) {
-            if (mask.get(i)) itemsRemovedBeforeLast++;
-        }
-        // The item after lastSelectedIndex (if it exists) will be at position: lastSelectedIndex - itemsRemovedBeforeLast
-        // But we need to check if there IS an item after lastSelectedIndex
-        if ((t_size)(lastSelectedIndex + 1) < itemCount) {
-            // There's an item after - it will move to this position
-            newFocusIndex = (t_size)lastSelectedIndex - itemsRemovedBeforeLast;
-        } else {
-            // No item after - focus the item before first selected (which is firstSelectedIndex - 1)
-            // After removal, that item's position is: (firstSelectedIndex - 1) - (items removed before it) = firstSelectedIndex - 1
-            // Since nothing is removed before firstSelectedIndex, the position stays the same
-            if (firstSelectedIndex > 0) {
-                newFocusIndex = (t_size)(firstSelectedIndex - 1);
-            } else {
-                // Everything was at the start, focus first remaining item
-                newFocusIndex = 0;
-            }
-        }
-        // Clamp to valid range
-        if (newFocusIndex >= newItemCount) {
-            newFocusIndex = newItemCount - 1;
-        }
-    }
-
-    // Remove items
-    pm->playlist_remove_items(activePlaylist, mask);
-
-    // Set focus to calculated position (also selects it)
-    if (newFocusIndex != SIZE_MAX && newItemCount > 0) {
-        pm->playlist_set_focus_item(activePlaylist, newFocusIndex);
-        // Select only the focused item
-        pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_one(newFocusIndex));
-    }
-}
-
-#pragma mark - Album Art
-
-// Check if path is a remote URL that could block
-static BOOL isRemotePath(const char *path) {
-    if (!path) return NO;
-    return (strncmp(path, "http://", 7) == 0 ||
-            strncmp(path, "https://", 8) == 0 ||
-            strncmp(path, "ftp://", 6) == 0 ||
-            strncmp(path, "cdda://", 7) == 0 ||
-            strncmp(path, "mms://", 6) == 0 ||
-            strncmp(path, "rtsp://", 7) == 0);
-}
-
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtPlaylistIndex:(NSInteger)playlistIndex {
-    if (playlistIndex < 0) return nil;
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return nil;
-
-    auto pm = playlist_manager::get();
-
-    metadb_handle_ptr handle;
-    if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) {
-        return nil;
-    }
-
-    const char *path = handle->get_path();
-
-    // Skip album art loading for remote files - they block the main thread
-    if (isRemotePath(path)) {
-        return nil;  // Just show placeholder for remote files
-    }
-
-    // nil on invalid UTF-8 — a nil key would throw inside the cache
-    NSString *cacheKey = [NSString stringWithUTF8String:path];
-    if (!cacheKey) return nil;
-    AlbumArtCache *cache = [AlbumArtCache sharedCache];
-    NSImage *cached = [cache cachedImageForKey:cacheKey];
-    if (cached) {
-        return cached;
-    }
-
-    // Check if already known to have no image
-    if ([cache hasNoImageForKey:cacheKey]) {
-        return nil;  // No album art for this track
-    }
-
-    // Start async load if not already loading
-    if (![cache isLoadingKey:cacheKey]) {
-        __weak SimPlaylistController *weakSelf = self;
-        [cache loadImageForKey:cacheKey handle:handle completion:^(NSImage *image) {
-            // Only trigger redraw if we actually got an image
-            if (image) {
-                // Coalesce redraws with small delay to batch multiple image loads
-                SimPlaylistController *strongSelf = weakSelf;
-                if (strongSelf && !strongSelf.artRedrawScheduled) {
-                    strongSelf.artRedrawScheduled = YES;
-                    // Use performSelector with delay to batch multiple completions
-                    [NSObject cancelPreviousPerformRequestsWithTarget:strongSelf
-                                                             selector:@selector(performDelayedRedraw)
-                                                               object:nil];
-                    [strongSelf performSelector:@selector(performDelayedRedraw)
-                                     withObject:nil
-                                     afterDelay:0.05];  // 50ms batch window
-                }
+        // Collect indices to array first (can't modify C++ objects in blocks)
+        NSMutableArray<NSNumber *> *indices = [NSMutableArray array];
+        [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            if (idx < itemCount) {
+                [indices addObject:@(idx)];
             }
         }];
+
+        // Now collect handles
+        for (NSNumber *num in indices) {
+            metadb_handle_ptr handle;
+            if (pm->playlist_get_item_handle(handle, activePlaylist, (t_size)[num integerValue])) {
+                handles.add_item(handle);
+            }
+        }
     }
 
-    // Always return placeholder while loading to prevent blink
-    // (previously returned nil for first-time loads, causing flash when image appeared)
-    return [AlbumArtCache placeholderImage];
-}
-
-- (void)performDelayedRedraw {
-    _artRedrawScheduled = NO;
-    [_playlistView setNeedsDisplay:YES];
-}
-
-- (void)playlistView:(SimPlaylistView *)view didRequestQueueTracks:(NSIndexSet *)playlistIndices {
-    if (playlistIndices.count == 0) return;
-    t_size playlist;
-    if (![self resolveActivePlaylist:&playlist]) return;
-    auto pm = playlist_manager::get();
-    // The view selection can be stale relative to the playlist - skip
-    // out-of-range indices, matching the other selection consumers.
-    t_size itemCount = pm->playlist_get_item_count(playlist);
-    [playlistIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            pm->queue_add_item_playlist(playlist, (t_size)idx);
+    // No tracks (empty space with nothing selected, or no active playlist on screen): in Rows and Grid, which have no
+    // column header to right-click, the Display Style menu on its own, whatever the panel shows (p6-design D180). List
+    // shows nothing here, as before (Core/DisplayStyleOptions.h, rightClickMenu).
+    switch (simplaylist::rightClickMenu(_settings.displayStyle, active, handles.get_count())) {
+        case simplaylist::RightClickMenu::None:
+            return;
+        case simplaylist::RightClickMenu::DisplayStyle: {
+            // Its live preview keeps the viewport's capture in place, as nothing was right-clicked.
+            const NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
+            [self pinStylePreviewToCapture];
+            [[_styleMenu standaloneMenu] popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
+            [self styleMenuTrackingDidReturn];
+            return;
         }
-    }];
+        case simplaylist::RightClickMenu::Tracks:
+            break;
+    }
+
+    // Build context menu. Its Display Style submenu's live preview keeps the right-clicked track in place.
+    [self pinStylePreviewAtPoint:point];
+    [_contextMenu showForHandles:handles atPoint:point inView:view];
+    [self styleMenuTrackingDidReturn];
+}
+
+// The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
+- (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
+    [_commands removeIndices:indices];
+}
+
+// Cmd+Z and Cmd+Shift+Z: the panel's playlist's undo and redo through the commands (the active playlist's, with no
+// target), with no gate, whatever is on screen (PlaylistCommands). The undo of a header sort while its mark is live is the
+// panel's own reorder (P9-8, SimPlaylistController+HeaderSort.h); redo never is.
+- (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Undo/redo", ^{
+        [self undoWithHeaderSortMark];
+    });
+}
+
+- (void)playlistViewRequestsRedo:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Undo/redo", ^{
+        [self->_commands redoPanelPlaylist];
+    });
+}
+
+// Space: pause or resume while playing or paused, otherwise play (SdkPlaylistHost::togglePlayPause). With Browsing on, in
+// the router's Browser while stopped, the view's focus played through the router's fork as a double click plays it, the
+// queue kept as the setting says (PlaylistCommands, D222).
+- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
+    const NSInteger focus = view.focusIndex;
+    NSIndexSet *selection = view.selectedIndices;
+    simplaylist::runGuarded("Play/pause", ^{
+        const bool browsing = self->_host->browsingOn();
+        const bool preserveQueue = browsing && simplaylist_config::getConfigBool(
+            simplaylist_config::kDoubleClickPreservesQueue, simplaylist_config::kDefaultDoubleClickPreservesQueue);
+        [self->_commands playPauseWithFocus:focus selection:selection preserveQueue:preserveQueue];
+    });
+}
+
+// Option+Return (W16, K14): Show in Browser, the view's selection into the router's Browser, when it applies in this panel
+// (Browsing on, not the Browser: PlaylistCommands). Otherwise NO, with nothing read past the mode in mode 0, and the view
+// plays the focus as Return does, as before.
+- (BOOL)playlistView:(SimPlaylistView *)view
+    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
+                   focusIndex:(NSInteger)focusIndex {
+    NSIndexSet *selection = [view.selectedIndices copy];
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Show in Browser", ^{
+        if (![self->_commands mayShowInBrowser]) return;
+        taken = YES;
+        [self->_commands showIndices:selection];
+    });
+    return taken;
+}
+
+// Cmd+F: the first search item in foobar2000's main menu, its action sent (SimPlaylistMenuSearch.h). NO if there's none
+// or nothing took the action, and then the menu bar gets its turn.
+- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
+    NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
+    if (!item) return NO;
+    return [NSApp sendAction:item.action to:item.target from:item];
+}
+
+// The clip's width changed (the view's watch on its clip, inside its frame_cb): the columns fit to it, unless they
+// already have. The view sizes its document after this.
+- (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {
+    [_columnsController refitIfClipWidthChanged];
+}
+
+// Selection Properties follows the first responder (D209): a bound panel sets its own tracks, a panel on the active
+// playlist takes tracking back while a bound panel exists; with none, nothing, but for a panel that let go of tracking
+// while one did (BC-F). Inside AppKit's -makeFirstResponder:, so guarded.
+- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    simplaylist::runGuarded("Selection holder", ^{
+        self->_panel.followSelection(simplaylist::SelectionMoment::BecameFirstResponder);
+    });
+}
+
+#pragma mark - SimPlaylistContextMenuHost
+
+// The view's selection at the click, removed through the commands, as the Delete key does.
+- (void)contextMenuRemoveSelection {
+    [_commands removeIndices:_playlistView.selectedIndices];
+}
+
+// The menu's Show in Browser (W16): the view's selection at the click, as Option+Return shows it.
+- (void)contextMenuShowSelectionInBrowser {
+    NSIndexSet *selection = [_playlistView.selectedIndices copy];
+    simplaylist::runGuarded("Show in Browser", ^{
+        [self->_commands showIndices:selection];
+    });
+}
+
+- (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
+    const std::optional<simplaylist::PlaylistRef> target = _host->refAt(playlist);
+    if (!target) return;
+    // A bound panel centres only its own playlist, on screen, and never makes another one active (p7-design 3.3): the
+    // menu offers it nothing else (-contextMenuMayFocusPlayingIn:).
+    if (!_session->followsActive()) {
+        if (target == _session->current()) _session->requestCenter(*target, (size_t)index);
+        return;
+    }
+    // Centred at once if it's on screen, otherwise once the target playlist has opened, ahead of its saved anchor.
+    // The index is the playing item's, which the menu has checked is in the list.
+    if (_session->requestCenter(*target, (size_t)index)) playlist_manager::get()->set_active_playlist(playlist);
+}
+
+// Focus Playing Now: in a panel that follows the active playlist, whichever playlist plays, as before; in a bound panel only
+// while it plays the playlist on screen.
+- (BOOL)contextMenuMayFocusPlayingIn:(t_size)playlist {
+    if (_session->followsActive()) return YES;
+    t_size own = SIZE_MAX;
+    return [self resolvePanelPlaylist:&own] && own == playlist;
+}
+
+- (DecorationCoordinator *)contextMenuDecorationCoordinator {
+    return _rows.decorationCoordinator;
+}
+
+- (NSMenuItem *)contextMenuDisplayStyleItem {
+    return [_styleMenu displayStyleItem];
+}
+
+#pragma mark - SimPlaylistColumnsHost
+
+- (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller {
+    [_playlistView clearFormattedValuesCache];
+    [_playlistView setNeedsDisplay:YES];
+    // The header sort's mark goes with its column (P9-D14).
+    [self headerSortNoteColumnsChanged];
+}
+
+// The header sort (P9-7): SimPlaylistController+HeaderSort.mm's.
+- (std::vector<simplaylist::HeaderSortItem>)columnsController:(SimPlaylistColumnsController *)controller
+                                           sortStateForColumn:(ColumnDefinition *)column {
+    return [self headerSortItemsForColumn:column];
+}
+
+- (void)columnsController:(SimPlaylistColumnsController *)controller
+             sortByColumn:(ColumnDefinition *)column
+                direction:(NSNumber *)descending {
+    [self headerSortColumn:column descending:descending];
+}
+
+- (void)columnsControllerUndoSort:(SimPlaylistColumnsController *)controller {
+    [self headerUndoSort];
+}
+
+- (NSInteger)columnsControllerCurrentPlaylist:(SimPlaylistColumnsController *)controller {
+    return _panel.currentPlaylistIndex();
+}
+
+- (NSMenuItem *)columnsControllerDisplayStyleItem:(SimPlaylistColumnsController *)controller {
+    return [_styleMenu displayStyleItem];
+}
+
+// Queued through the commands, in the playlist on screen while it's the active one; indices past the end are left
+// out (PlaylistCommands). With Browsing on, in Browser and Now Playing by handle (D223).
+- (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)playlistIndices {
+    [_commands queueIndices:playlistIndices];
 }
 
 - (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth {
-    // Persist the new width to config
-    simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, (int64_t)newWidth);
-
-    // Update header bar
-    _headerBar.groupColumnWidth = newWidth;
-    [_headerBar setNeedsDisplay:YES];
-}
-
-static NSString *const kQueuePositionSentinel = @"__queue_position__";
-
-- (void)recompileColumnScripts {
-    _compiledColumnScripts.clear();
-    _compiledColumnScripts.reserve(_columns.count);
-    _hasQueueColumn = NO;
-    for (ColumnDefinition *col in _columns) {
-        if ([col.pattern isEqualToString:kQueuePositionSentinel]) {
-            _hasQueueColumn = YES;
-            // Push a dummy script — queue values are resolved via SDK, not title format
-            _compiledColumnScripts.push_back(nullptr);
-        } else {
-            _compiledColumnScripts.push_back(
-                simplaylist::TitleFormatHelper::compile([col.pattern UTF8String])
-            );
-        }
-    }
-    // Rebuild queue map if we now have (or lost) a queue column
-    _queuePositionMap = nil;
-}
-
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForPlaylistIndex:(NSInteger)playlistIndex {
-    // Lazy load column values for a track - only called when drawing visible rows
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-    if (activePlaylist == SIZE_MAX) return nil;
-
-    // Check if playlistIndex is within valid range
-    t_size playlistItemCount = pm->playlist_get_item_count(activePlaylist);
-    if (playlistIndex < 0 || (t_size)playlistIndex >= playlistItemCount) {
-        return nil;
-    }
-
-    // Lazily build queue position map if we have a queue column
-    if (_hasQueueColumn && !_queuePositionMap) {
-        _queuePositionMap = [self buildQueuePositionMap];
-    }
-
-    // The view caches this setting (refreshed on settings-changed notification);
-    // avoid a configStore round-trip per formatted row.
-    NSInteger queueStyle = _playlistView.queueDisplayStyle;
-
-    // Format column values using pre-compiled scripts
-    NSMutableArray<NSString *> *columnValues = [NSMutableArray arrayWithCapacity:_compiledColumnScripts.size()];
-    for (size_t i = 0; i < _compiledColumnScripts.size(); i++) {
-        if (!_compiledColumnScripts[i].is_valid()) {
-            // Queue position sentinel — resolve from queue map
-            NSNumber *queuePos = _queuePositionMap[@(playlistIndex)];
-            if (queuePos) {
-                if (queueStyle == 0) {
-                    [columnValues addObject:[NSString stringWithFormat:@"[%@]", queuePos]];
-                } else {
-                    [columnValues addObject:[NSString stringWithFormat:@"%@", queuePos]];
-                }
-            } else {
-                [columnValues addObject:@""];
-            }
-        } else {
-            std::string value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(
-                activePlaylist, playlistIndex, _compiledColumnScripts[i]);
-            // nil on invalid UTF-8 in tags; addObject:nil would throw on every
-            // redraw of the row — an effective crash loop from one corrupt file
-            [columnValues addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
-        }
-    }
-
-    return columnValues;
-}
-
-#pragma mark - Row decorations (SimPlaylistViewDelegate)
-
-// Cache-only lookups: the store is populated asynchronously by the prepare
-// pass; unresolved rows render undecorated and repaint on invalidation.
-// These are only reached when a decorator provider exists (view guard).
-
-- (RowDecoration *)playlistView:(SimPlaylistView *)view rowDecorationForPlaylistIndex:(NSInteger)playlistIndex {
-    return [_decorationCoordinator.store decorationForIndex:playlistIndex];
-}
-
-- (GroupDecoration *)playlistView:(SimPlaylistView *)view groupDecorationForGroupIndex:(NSInteger)groupIndex {
-    return [_decorationCoordinator.store groupDecorationForGroupIndex:groupIndex];
-}
-
-- (void)playlistView:(SimPlaylistView *)view prepareDecorationsForRowRange:(NSRange)rowRange {
-    if (!_decorationCoordinator || _currentPlaylistIndex < 0) return;
-    if (NSEqualRanges(rowRange, _decorPreparedRange)) return;  // Steady state: no scroll
-
-    NSArray<NSNumber *> *groupStarts = view.groupStarts;
-    NSArray<NSString *> *groupHeaders = view.groupHeaders;
-    NSInteger itemCount = view.itemCount;
-    NSMutableIndexSet *trackIndices = [NSMutableIndexSet indexSet];
-
-    // Only rows that newly entered the range need index mapping; rows kept
-    // from the previous range are already bound (bindings reset together
-    // with _decorPreparedRange on any invalidation).
-    for (NSInteger row = (NSInteger)rowRange.location; row < (NSInteger)NSMaxRange(rowRange); row++) {
-        if (NSLocationInRange((NSUInteger)row, _decorPreparedRange)) continue;
-
-        if ([view isRowGroupHeader:row]) {
-            NSInteger groupIndex = [view groupIndexForRow:row];
-            if (groupIndex >= 0 && groupIndex < (NSInteger)groupStarts.count) {
-                NSInteger start = [groupStarts[groupIndex] integerValue];
-                NSInteger end = (groupIndex + 1 < (NSInteger)groupStarts.count)
-                    ? [groupStarts[groupIndex + 1] integerValue] : itemCount;
-                NSString *header = (groupIndex < (NSInteger)groupHeaders.count)
-                    ? groupHeaders[groupIndex] : @"";
-                [_decorationCoordinator prepareGroup:groupIndex
-                                              header:header
-                                          indexRange:NSMakeRange(start, end - start)
-                                          inPlaylist:(t_size)_currentPlaylistIndex];
-            }
-        } else {
-            NSInteger playlistIndex = [view playlistIndexForRow:row];
-            if (playlistIndex >= 0) {
-                [trackIndices addIndex:(NSUInteger)playlistIndex];
-            }
-        }
-    }
-
-    _decorPreparedRange = rowRange;
-    if (trackIndices.count > 0) {
-        [_decorationCoordinator prepareTrackIndices:trackIndices
-                                         inPlaylist:(t_size)_currentPlaylistIndex];
-    }
-}
-
-#pragma mark - SimPlaylistHeaderBarDelegate
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth {
-    if (columnIndex < 0 || columnIndex >= (NSInteger)_columns.count) return;
-
-    // Update column definition; disable auto-resize so this width is preserved on view resize
-    ColumnDefinition *col = _columns[columnIndex];
-    col.width = newWidth;
-    col.autoResize = NO;
-
-    // Update playlist view
-    [_playlistView reloadData];
-}
-
-// Single writer for the persisted column layout. An empty serialization must
-// never reach setConfigString: writing "" is the DELETE idiom (ConfigHelper.h),
-// so a failed serialize would wipe the user's columns back to the defaults.
-// Every write of the visible column layout goes through the store's single
-// entry point, which refuses to persist a failed serialisation — storing the
-// empty string would delete the layout rather than save it.
-- (void)persistColumns {
-    [ColumnDefinition persistVisibleColumns:_columns reason:"panel column layout"];
-}
-
-// Read the visible layout from config into _columns, applying whatever repairs
-// the store reports and writing them back exactly once.
-//
-// The store used to persist those repairs itself, from inside a getter, which
-// left kColumns with four writers and no owner. The controller holds the live
-// layout, so the decision to save belongs here.
-// Load the preset list and the active index from config.
-//
-// The single path for both, used at init and on every settings change. init
-// used to assign _activePresetIndex = 0 (unchanged since the initial commit)
-// and only the settings handler read the saved index, so after every restart
-// panels grouped by preset 0 while Preferences showed the user's real choice —
-// until the first unrelated settings change happened to fix it. The handler
-// also re-parsed the JSON with its own fallback policy (empty list, grouping
-// silently off) where the Store falls back to the built-in presets. Both now
-// go through the Store, and the index is clamped here rather than trusted: an
-// out-of-range value would otherwise yield a nil preset and no grouping.
-- (void)reloadPresetsFromConfig {
-    _groupPresets = [GroupPreset defaultPresets];
-    NSInteger index = [GroupPreset defaultActivePresetIndex];
-    if (index < 0 || index >= (NSInteger)_groupPresets.count) index = 0;
-    _activePresetIndex = index;
-}
-
-- (void)reloadColumnsFromConfig {
-    BOOL needsPersist = NO;
-    _columns = [ColumnDefinition loadVisibleColumnsNeedingPersist:&needsPersist];
-    [self recompileColumnScripts];
-    if (needsPersist) {
-        [self persistColumns];
-    }
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
-    // Persist column widths
-    [self persistColumns];
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didReorderColumnFrom:(NSInteger)fromIndex to:(NSInteger)toIndex {
-    if (fromIndex < 0 || fromIndex >= (NSInteger)_columns.count) return;
-    if (toIndex < 0 || toIndex > (NSInteger)_columns.count) return;
-
-    // Reorder columns array
-    NSMutableArray *mutableColumns = [_columns mutableCopy];
-    ColumnDefinition *movedCol = mutableColumns[fromIndex];
-    [mutableColumns removeObjectAtIndex:fromIndex];
-
-    NSInteger insertIndex = toIndex;
-    if (toIndex > fromIndex) {
-        insertIndex--;
-    }
-    insertIndex = MAX(0, MIN((NSInteger)mutableColumns.count, insertIndex));
-
-    [mutableColumns insertObject:movedCol atIndex:insertIndex];
-    _columns = [mutableColumns copy];
-    [self recompileColumnScripts];
-
-    // Update both views
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    [_playlistView clearFormattedValuesCache];  // Clear cache - values are in old column order
-    [_playlistView setNeedsDisplay:YES];
-
-    // Persist column order
-    [self persistColumns];
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex {
-    // Could implement sorting here in the future
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeGroupColumnToWidth:(CGFloat)newWidth {
-    _playlistView.groupColumnWidth = newWidth;
-    [_playlistView setNeedsDisplay:YES];
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingGroupColumn:(CGFloat)finalWidth {
-    // Persist the width
-    simplaylist_config::setConfigInt(simplaylist_config::kGroupColumnWidth, (int64_t)finalWidth);
-}
-
-- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuAtPoint:(NSPoint)screenPoint {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Columns"];
-
-    // Get available column templates (basic columns)
-    NSArray<ColumnDefinition *> *templates = [ColumnDefinition availableColumnTemplates];
-
-    // Get columns from SDK providers (playback stats from components)
-    NSArray<ColumnDefinition *> *sdkColumns = [ColumnDefinition columnsFromSDKProviders];
-
-    // Get user-defined custom columns
-    NSArray<ColumnDefinition *> *customColumns = [ColumnDefinition customColumns];
-
-    // Build set of currently visible column names
-    NSMutableSet<NSString *> *visibleColumnNames = [NSMutableSet set];
-    for (ColumnDefinition *col in _columns) {
-        [visibleColumnNames addObject:col.name];
-    }
-
-    // Combine all columns for lookup by index (templates + sdk + custom)
-    NSMutableArray<ColumnDefinition *> *allColumns = [NSMutableArray arrayWithArray:templates];
-    [allColumns addObjectsFromArray:sdkColumns];
-    [allColumns addObjectsFromArray:customColumns];
-    _availableColumnTemplates = allColumns;
-
-    // Helper to add section header
-    void (^addSectionHeader)(NSString *) = ^(NSString *title) {
-        [menu addItem:[NSMenuItem separatorItem]];
-        NSMenuItem *header = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
-        header.enabled = NO;
-        [menu addItem:header];
-    };
-
-    // Helper to add column item
-    void (^addColumnItem)(ColumnDefinition *, NSInteger) = ^(ColumnDefinition *col, NSInteger tag) {
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:col.name
-                                                      action:@selector(columnMenuItemClicked:)
-                                               keyEquivalent:@""];
-        item.target = self;
-        item.tag = tag;
-        item.state = [visibleColumnNames containsObject:col.name] ? NSControlStateValueOn : NSControlStateValueOff;
-        [menu addItem:item];
-    };
-
-    // All basic columns in one section (no header for first section)
-    for (NSInteger i = 0; i < (NSInteger)templates.count; i++) {
-        addColumnItem(templates[i], i);
-    }
-
-    // SDK columns from components (playback stats, etc.)
-    NSInteger templateCount = templates.count;
-    if (sdkColumns.count > 0) {
-        addSectionHeader(@"From Components");
-        for (NSInteger i = 0; i < (NSInteger)sdkColumns.count; i++) {
-            addColumnItem(sdkColumns[i], templateCount + i);
-        }
-    }
-
-    // Custom columns defined in SimPlaylist
-    NSInteger sdkOffset = templateCount + sdkColumns.count;
-    if (customColumns.count > 0) {
-        addSectionHeader(@"Custom");
-        for (NSInteger i = 0; i < (NSInteger)customColumns.count; i++) {
-            addColumnItem(customColumns[i], sdkOffset + i);
-        }
-    }
-
-    // Edit Custom Columns... opens preferences page
-    [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *editCustomItem = [[NSMenuItem alloc] initWithTitle:@"Edit Custom Columns..."
-                                                            action:@selector(showCustomColumnsPreferences:)
-                                                     keyEquivalent:@""];
-    editCustomItem.target = self;
-    [menu addItem:editCustomItem];
-
-    [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
-}
-
-- (void)columnMenuItemClicked:(NSMenuItem *)sender {
-    // Tags were assigned against the combined templates + SDK + custom array
-    // built in showColumnMenuAtPoint:; any other array indexes a different
-    // column, so there is no usable fallback.
-    NSArray<ColumnDefinition *> *templates = _availableColumnTemplates;
-    if (!templates) return;
-    NSInteger templateIndex = sender.tag;
-
-    if (templateIndex < 0 || templateIndex >= (NSInteger)templates.count) return;
-
-    ColumnDefinition *colTemplate = templates[templateIndex];
-
-    // Check if column is currently visible
-    NSInteger existingIndex = -1;
-    for (NSInteger i = 0; i < (NSInteger)_columns.count; i++) {
-        if ([_columns[i].name isEqualToString:colTemplate.name]) {
-            existingIndex = i;
-            break;
-        }
-    }
-
-    NSMutableArray<ColumnDefinition *> *newColumns = [_columns mutableCopy];
-
-    if (existingIndex >= 0) {
-        // Remove the column
-        [newColumns removeObjectAtIndex:existingIndex];
-    } else {
-        // Add the column (at end)
-        [newColumns addObject:[colTemplate copy]];
-    }
-
-    _columns = newColumns;
-    [self recompileColumnScripts];
-
-    // Update UI
-    _headerBar.columns = _columns;
-    _playlistView.columns = _columns;
-    [_headerBar setNeedsDisplay:YES];
-    [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
-
-    // Save to config
-    [self persistColumns];
-}
-
-// GUID for custom columns preferences page
-static const GUID guid_simplaylist_custom_columns =
-    { 0x7b8e1c32, 0x4a6d, 0x5e43, { 0x8f, 0x2b, 0x6d, 0x9a, 0x4e, 0x7f, 0x5c, 0x3b } };
-
-- (void)showCustomColumnsPreferences:(id)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(guid_simplaylist_custom_columns);
-        }
-    } @catch (...) {
-        FB2K_console_formatter() << "[SimPlaylist] Failed to open custom columns preferences";
-    }
+    [_columnsController viewDidChangeGroupColumnWidth:newWidth];
 }
 
 #pragma mark - Drag & Drop
 
-// Convert a drop row to the playlist index the drop should insert before.
-// Header/subgroup/padding rows resolve to the next track row. Returns -1 when
-// the row is out of range or no track row follows (callers append at end).
-static NSInteger insertionIndexForDropRow(SimPlaylistView *view, NSInteger row) {
-    NSInteger totalRows = [view rowCount];
-    if (row < 0 || row >= totalRows) return -1;
-    NSInteger playlistIdx = [view playlistIndexForRow:row];
-    if (playlistIdx >= 0) return playlistIdx;
-    // Row is header/subgroup/padding - find next valid track
-    for (NSInteger r = row + 1; r < totalRows; r++) {
-        NSInteger idx = [view playlistIndexForRow:r];
-        if (idx >= 0) return idx;
+// A drop, as the view read it (SimPlaylistDropPayload): its console lines first, as the view printed them before it
+// called a drop method, then the commands. A capture this process's drag start took: the commands work out from it
+// whether to reorder, copy or move, whichever playlist is showing by now. A payload with no capture: its paths, copied,
+// as its indices name another process's playlists. TIDAL's URLs in the order it chose, other URLs sorted, and foobar2000
+// locations as they are. The commands read the gate and the add lock as each lands (PlaylistCommands).
+- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex {
+    for (NSString *note in drop.notes) FB2K_console_formatter() << (note.UTF8String ?: "");
+    if (_settings.debugRendering) {
+        for (NSString *note in drop.debugNotes) FB2K_console_formatter() << (note.UTF8String ?: "");
     }
-    return -1;
-}
-
-- (void)playlistView:(SimPlaylistView *)view didReorderRows:(NSIndexSet *)sourceRowIndices toRow:(NSInteger)destinationRow operation:(NSDragOperation)operation {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    auto pm = playlist_manager::get();
-    BOOL isDuplicate = (operation == NSDragOperationCopy);
-
-    // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (isDuplicate) {
-            // For duplicate, check add permission
-            if (lockMask & playlist_lock::filter_add) {
-                return;
-            }
-        } else {
-            // For reorder, check reorder permission
-            if (lockMask & playlist_lock::filter_reorder) {
-                return;
-            }
+    switch (drop.kind) {
+        case SimPlaylistDropKindCapture: {
+            id snapshot = drop.capture;
+            if (![snapshot isKindOfClass:[SimPlaylistDragCapture class]]) return;
+            const BOOL move = drop.move;
+            // Removal is the last step, so an exception anywhere leaves the source intact.
+            simplaylist::runGuarded("Playlist drop", ^{
+                [self->_commands receiveCapture:snapshot atInsertionIndex:insertionIndex move:move];
+            });
+            break;
         }
-    }
-
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-    if (itemCount == 0) return;
-
-    // sourceRowIndices actually contains playlist indices (from _selectedIndices in view)
-    // They're already playlist indices, no conversion needed
-    NSMutableArray<NSNumber *> *sourcePlaylistIndices = [NSMutableArray array];
-    [sourceRowIndices enumerateIndexesUsingBlock:^(NSUInteger playlistIdx, BOOL *stop) {
-        if (playlistIdx < itemCount) {
-            [sourcePlaylistIndices addObject:@(playlistIdx)];
-        }
-    }];
-
-    if (sourcePlaylistIndices.count == 0) return;
-
-    // Already sorted: NSIndexSet enumerates in ascending index order.
-
-    // Convert destination row to playlist index
-    NSInteger dropIdx = insertionIndexForDropRow(view, destinationRow);
-    NSInteger destPlaylistIndex = (dropIdx >= 0) ? dropIdx : (NSInteger)itemCount;
-
-    pm->playlist_undo_backup(activePlaylist);
-
-    if (isDuplicate) {
-        // COPY: Duplicate items at destination (insert copies, keep originals)
-        metadb_handle_list items;
-        for (NSNumber *num in sourcePlaylistIndices) {
-            metadb_handle_ptr item;
-            if (pm->playlist_get_item_handle(item, activePlaylist, [num unsignedLongValue])) {
-                items.add_item(item);
-            }
-        }
-
-        if (items.get_count() > 0) {
-            t_size insertPos = (destPlaylistIndex < itemCount) ? destPlaylistIndex : itemCount;
-            pm->playlist_insert_items(activePlaylist, insertPos, items, pfc::bit_array_false());
-
-            // Select the duplicated items
-            t_size newItemCount = pm->playlist_get_item_count(activePlaylist);
-            bit_array_bittable selMask(newItemCount);
-            for (t_size i = 0; i < items.get_count(); i++) {
-                selMask.set(insertPos + i, true);
-            }
-            pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-            pm->playlist_set_focus_item(activePlaylist, insertPos);
-        }
-    } else {
-        // MOVE: permutation planned by Core/ReorderPlanner (pure, unit-tested)
-        std::vector<size_t> sources;
-        sources.reserve(sourcePlaylistIndices.count);
-        for (NSNumber *num in sourcePlaylistIndices) {
-            sources.push_back([num unsignedLongValue]);
-        }
-
-        std::vector<size_t> order =
-            simplaylist::planReorder(itemCount, sources, (size_t)destPlaylistIndex);
-        size_t adjustedDest =
-            simplaylist::adjustedReorderDestination(sources, (size_t)destPlaylistIndex);
-
-        static_assert(sizeof(t_size) == sizeof(size_t), "reorder array assumes t_size == size_t");
-        pm->playlist_reorder_items(activePlaylist, order.data(), itemCount);
-
-        // Set focus and selection to the moved items at their new position
-        if (sourcePlaylistIndices.count > 0) {
-            t_size newFocusPos = adjustedDest;
-            pm->playlist_set_focus_item(activePlaylist, newFocusPos);
-
-            // Select all moved items
-            bit_array_bittable selMask(itemCount);
-            for (t_size i = 0; i < sourcePlaylistIndices.count; i++) {
-                selMask.set(adjustedDest + i, true);
-            }
-            pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), selMask);
-        }
+        case SimPlaylistDropKindPaths:
+            [_commands insertPaths:drop.paths atInsertionIndex:insertionIndex];
+            break;
+        case SimPlaylistDropKindOrderedURLs:
+        case SimPlaylistDropKindURLs:
+            [_commands importURLs:drop.urls atInsertionIndex:insertionIndex keepOrder:drop.kind == SimPlaylistDropKindOrderedURLs];
+            break;
+        case SimPlaylistDropKindLocations:
+            [_commands insertLocations:drop.paths subsongs:drop.subsongs atInsertionIndex:insertionIndex];
+            break;
+        case SimPlaylistDropKindNothing:
+        case SimPlaylistDropKindRefused:
+            break;
     }
 }
 
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedURLs:(NSArray<NSURL *> *)urls atRow:(NSInteger)row {
-    if (_currentPlaylistIndex < 0) return;
-    if (urls.count == 0) return;
-    // Previously unguarded: a -1 _currentPlaylistIndex cast straight to t_size
-    // became SIZE_MAX and was handed to the SDK as a playlist number.
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-
-    auto pm = playlist_manager::get();
-
-    // Check if playlist is locked
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            return;
-        }
-    }
-
-    // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // Use async import to avoid crash from synchronous process_location
-    importFilesToPlaylistAsync(activePlaylist, insertAt, urls);
-}
-
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedLocations:(NSArray<NSString *> *)paths subsongs:(NSArray<NSNumber *> *)subsongs atRow:(NSInteger)row {
-    if (paths.count == 0 || paths.count != subsongs.count) return;
-
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return;
-    auto pm = playlist_manager::get();
-
-    if (pm->playlist_lock_is_present(activePlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(activePlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            return;
-        }
-    }
-
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // Direct handles keep source order and exact subsongs; process_locations would expand cue sheets.
-    auto db = metadb::get();
-    metadb_handle_list handles;
-    handles.prealloc(paths.count);
-    for (NSUInteger i = 0; i < paths.count; i++) {
-        handles.add_item(db->handle_create(paths[i].UTF8String, subsongs[i].unsignedIntValue));
-    }
-
-    pm->playlist_undo_backup(activePlaylist);
-    pm->playlist_set_selection(activePlaylist, pfc::bit_array_true(), pfc::bit_array_false());
-    t_size first = pm->playlist_insert_items(activePlaylist, insertAt, handles, pfc::bit_array_val(true));
-    if (first != SIZE_MAX) {
-        pm->playlist_set_focus_item(activePlaylist, first);
-    } else {
-        FB2K_console_formatter() << "[SimPlaylist] Inserting " << handles.get_count() << " dropped tracks failed";
-    }
-}
-
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view filePathsForPlaylistIndices:(NSIndexSet *)indices {
-    t_size activePlaylist;
-    if (![self resolveActivePlaylist:&activePlaylist]) return nil;
-
-    auto pm = playlist_manager::get();
-    t_size itemCount = pm->playlist_get_item_count(activePlaylist);
-
-    NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:indices.count];
-
-    [indices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-        if (idx < itemCount) {
-            metadb_handle_ptr handle;
-            if (pm->playlist_get_item_handle(handle, activePlaylist, idx)) {
-                const char* path = handle->get_path();
-                if (path) {
-                    // nil on invalid UTF-8 — addObject:nil would throw at drag start
-                    NSString *pathStr = [NSString stringWithUTF8String:path];
-                    if (pathStr) [paths addObject:pathStr];
-                }
-            }
-        }
-    }];
-
-    return paths;
-}
-
-- (void)playlistView:(SimPlaylistView *)view didReceiveDroppedPaths:(NSArray<NSString *> *)paths fromPlaylist:(NSInteger)sourcePlaylist sourceIndices:(NSIndexSet *)sourceIndices atRow:(NSInteger)row operation:(NSDragOperation)operation {
-    if (_currentPlaylistIndex < 0) return;
-    if (paths.count == 0) return;
-    // Previously unguarded, same SIZE_MAX hazard as the URL drop above.
-    t_size destPlaylist;
-    if (![self resolveActivePlaylist:&destPlaylist]) return;
-
-    auto pm = playlist_manager::get();
-    BOOL isMove = (operation == NSDragOperationMove);
-
-    // Check if destination playlist is locked for add
-    if (pm->playlist_lock_is_present(destPlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(destPlaylist);
-        if (lockMask & playlist_lock::filter_add) {
-            FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: destination is locked";
-            return;
-        }
-    }
-
-    // Check if source playlist is locked for remove (only for move operations)
-    t_size srcPlaylist = (t_size)sourcePlaylist;
-    if (isMove && srcPlaylist < pm->get_playlist_count() && pm->playlist_lock_is_present(srcPlaylist)) {
-        t_uint32 lockMask = pm->playlist_lock_get_filter_mask(srcPlaylist);
-        if (lockMask & playlist_lock::filter_remove) {
-            FB2K_console_formatter() << "[SimPlaylist] Cross-playlist drop: source is locked for removal, falling back to copy";
-            isMove = NO;  // Fall back to copy
-        }
-    }
-
-    // Convert row index to playlist index for insertion point
-    NSInteger dropIdx = insertionIndexForDropRow(view, row);
-    t_size insertAt = (dropIdx >= 0) ? (t_size)dropIdx : SIZE_MAX;  // SIZE_MAX: append at end
-
-    // For MOVE: remove items from source playlist (do this before inserting)
-    if (isMove && srcPlaylist < pm->get_playlist_count() && sourceIndices.count > 0) {
-        pm->playlist_undo_backup(srcPlaylist);
-
-        // Build bit_array for removal
-        t_size srcItemCount = pm->playlist_get_item_count(srcPlaylist);
-        pfc::bit_array_bittable removeMask(srcItemCount);
-
-        NSUInteger idx = [sourceIndices firstIndex];
-        while (idx != NSNotFound) {
-            if (idx < srcItemCount) {
-                removeMask.set(idx, true);
-            }
-            idx = [sourceIndices indexGreaterThanIndex:idx];
-        }
-
-        pm->playlist_remove_items(srcPlaylist, removeMask);
-    }
-
-    // Insert into destination playlist using foobar2000 native paths
-    importFb2kPathsToPlaylistAsync(destPlaylist, insertAt, paths);
+// What a drag of these indices carries (DragSourceBuilder.h): the capture, taken at drag start through the commands, the
+// tracks, their indices and the playlist on screen, while it's the panel's (PlaylistCommands), as by the drop the
+// indices may name other tracks or another playlist; the paths and stats are those tracks'. The payload names the
+// playlist on screen by the host's number for it now and by its ref, and its indices, but as an empty array from a bound
+// panel whose playlist isn't active (D220).
+- (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
+    __block SimPlaylistDragCapture *capture = nil;
+    simplaylist::runGuarded("Drag snapshot", ^{
+        capture = [self->_commands captureIndices:indices];
+    });
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
+    return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef,
+                                        [_commands dragIndicesNameActivePlaylist], _settings.debugRendering);
 }
 
 @end
+
+@implementation SimPlaylistController (HeaderSortCommands)
+
+- (PlaylistCommands *)headerSortCommands {
+    return _commands;
+}
+
+@end
+
+#if SIMPLAYLIST_PROBE
+@implementation SimPlaylistController (OpenPathProbeCommands)
+
+- (BOOL)probeShowsShowInBrowser {
+    return [_commands mayShowInBrowser];
+}
+
+@end
+#endif

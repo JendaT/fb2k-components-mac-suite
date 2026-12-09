@@ -1,7 +1,8 @@
 # Playing-Playlist Guard (ReFacets playback hijack)
 
-Added 2026-07-07 (post-1.5.0). Implementation: `src/Integration/PlaylistCallbacks.mm`
-(`simplaylist_playing_playlist_guard` + `runPlayingPlaylistGuardCheck`), config key
+Added 2026-07-07 (post-1.5.0). Implementation: `src/Integration/PlayingPlaylistGuard.mm`
+(`simplaylist_playing_playlist_guard` + `runPlayingPlaylistGuardCheck`), its decision in
+`src/Core/PlayingGuardDecision.h` (table test `Tests/PlayingGuardDecisionTests.cpp`), config key
 `keep_playing_playlist` (default on), checkbox in preferences Behavior box.
 
 ## The problem
@@ -61,12 +62,14 @@ empty.
   schedules a coalesced check on the main queue (deferred → allowed to mutate
   state).
 - Check logic: if playing, and `get_playing_item_location` succeeds, and
-  `get_playing_playlist()` differs from the item's playlist → restore with
-  `set_playing_playlist(itemPlaylist)` and log to console. Config is read only
-  after a mismatch is found, keeping the common path free of configStore hits.
+  `get_playing_playlist()` differs from the item's playlist, and the item's
+  playlist is in range → restore with `set_playing_playlist(itemPlaylist)` and
+  log to console. Config is read first, so a disabled guard touches no
+  playback or playlist state.
 - A 2s `NSTimer` backstops redirects that don't touch playlist contents
-  (e.g. re-clicking the same ReFacets row). Cost is a few in-process virtual
-  calls per tick; the not-playing early-out is first.
+  (e.g. re-clicking the same ReFacets row). Cost is a config read and three
+  in-process virtual calls per tick (item location, playing playlist, playlist
+  count).
 - The guard repairs **any** mismatch, not just a name-matched "Library Viewer
   Selection" thief — the mirror's name is not guaranteed, and no legitimate
   Mac UI action produces a mismatch without starting playback (starting
@@ -80,3 +83,20 @@ guard stays idle. Continued browsing after that eventually removes the playing
 item from the mirror, making `get_playing_item_location` return false — the
 guard also stays idle, preserving stock behavior for play-from-browser
 sessions.
+
+## With Browsing on (phase 7, W13)
+
+Browsing's Play from the Browser copies the Browser into Now Playing and starts it there
+(`code-reviews/2026-11-05-v2/p7-design.md` D214). Between the copy and the new track's
+start, the old track still plays from wherever it was while the playing playlist already
+points at Now Playing: the mismatch the guard repairs. So with Browsing on, a mismatch
+whose playing playlist is Now Playing is left alone (D217): `PlayingGuardInput`'s
+`playingIsNowPlaying`, table-tested in `Tests/PlayingGuardDecisionTests.cpp`.
+
+- **Now Playing is the router's resolved owner** (K15, `simplaylist::roleOfIndex`), never a
+  playlist that merely carries the role tag: a user's duplicate of Now Playing is guarded
+  like any other playlist.
+- **Read only when needed.** The role is read only after the rest of the decision has found a
+  target, and only while Browsing is on (a cached flag), so a tick with nothing to restore,
+  and every tick with Browsing off (every install in phase 7), reads no playlist property.
+- **Untested with real playback**: the sandbox never plays (K2), so only the table covers it.

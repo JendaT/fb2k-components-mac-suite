@@ -14,16 +14,25 @@
 //  propose on two virtual roots sharing one folder. B9: gc results (done,
 //  E_VERIFY naming placed.target_path, E_NO_JOURNAL naming the root folder,
 //  a partial with E_BAD_STATUS), synthetic and from the mock's gc states
-//  (placed-gc_done, gc-e_verify, gc-e_no_journal).
+//  (placed-gc_done, gc-e_verify, gc-e_no_journal). E_LOCKED (the CLI's
+//  album lock, path the root dir) on one root of a propose or an execute:
+//  that root's tooltip only, the others succeed, never inert. The hard
+//  cap: hardCap only for outcome Timeout; a propose, assign, approve,
+//  reject or gc killed there reads "<X> failed: hit the 15-min limit" in
+//  the status bar (activityResultFor, the ActivityModel), while its
+//  tooltips and console line keep the full E_CLI_TIMEOUT text.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm src/Core/IntakePath.mm
 // TEST_DEPS: src/Core/IntakeLog.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeRootErrors.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakeActivity.mm
 //
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakeActivity.h"
 #include "../src/Core/IntakeCommandArgs.h"
+#include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
 #include "../src/Core/IntakeRootErrors.h"
 #include "../src/Core/IntakeStatusModel.h"
@@ -203,6 +212,152 @@ static void testHostAndNfd() {
     MutationOutcome quiet = summarizeMutation(CliCommand::Approve, roots,
                                               env(CliOutcome::Partial, rows({"itk_0000000b"}), {}));
     CHECK(quiet.failedWithoutError == std::vector<std::string>({"itk_0000000c"}), "failed without an error is noted");
+}
+
+// E_LOCKED: another intake process held one root's album lock past the
+// CLI's 5 s wait (Execute holds it for the whole copy). Path the root dir,
+// msg the holder; the CLI goes on with the other roots, as with
+// E_BAD_STATUS.
+static void testLocked() {
+    const std::string lockMsg = "root is busy: locked by \"execute\" (pid 4242 on fixture-host); try again later";
+    const std::string busyDir = kDump + "Fixture Artist - Busy Album";
+    const std::vector<MutationRoot> roots = {root("itk_0000000b", kDump + "Fixture Artist - First", IntakeStatus::Resolved),
+                                             root("itk_0000000c", busyDir, IntakeStatus::Resolved),
+                                             root("itk_0000000d", kDump + "Fixture Artist - Third", IntakeStatus::Resolved)};
+    const struct {
+        CliCommand command;
+        const char *name;
+    } commands[] = {{CliCommand::Propose, "propose"}, {CliCommand::Execute, "execute"}};
+    for (const auto &c : commands) {
+        g_context = std::string("locked/") + c.name;
+        const EnvelopeResult partial = env(CliOutcome::Partial, rows({"itk_0000000b", "itk_0000000d"}),
+                                           {err("E_LOCKED", lockMsg.c_str(), busyDir)});
+        MutationOutcome o = summarizeMutation(c.command, roots, partial);
+        CHECK(o.succeeded == std::vector<std::string>({"itk_0000000b", "itk_0000000d"}), "the others succeed");
+        CHECK(o.rootErrors.size() == 1 && o.failedWithoutError.empty(), "one root failed, with its error");
+        CHECK(errorFor(o, "itk_0000000c") == std::string(c.name) + ": Album busy: " + lockMsg,
+              "the busy root's tooltip, without repeating its folder");
+        if (c.command == CliCommand::Propose) {
+            // Spelled out: the phrase is short, the CLI's msg already names
+            // the holder and says to try again.
+            CHECK(errorFor(o, "itk_0000000c") ==
+                      "propose: Album busy: root is busy: locked by \"execute\" (pid 4242 on fixture-host); "
+                      "try again later",
+                  "the tooltip, literally");
+        }
+        CHECK(errorFor(o, "itk_0000000b") == "<none>" && errorFor(o, "itk_0000000d") == "<none>",
+              "never broadcast to the others");
+        CHECK(o.isError && o.consoleLine == std::string(c.name) + ": done for 2 of 3 roots; Album busy: " +
+                                                lockMsg + " (" + busyDir + ")",
+              "console: n of m, the path kept");
+        CHECK(resultScope(c.command, partial) == ErrorScope::PerCommand, "not inert");
+
+        // Exit 2: the call named only the busy root.
+        const EnvelopeResult failed = env(CliOutcome::Failed, nil, {err("E_LOCKED", lockMsg.c_str(), busyDir)});
+        MutationOutcome alone = summarizeMutation(c.command, {roots[1]}, failed);
+        CHECK(alone.succeeded.empty() &&
+                  errorFor(alone, "itk_0000000c") == std::string(c.name) + ": Album busy: " + lockMsg,
+              "exit 2, one root: its tooltip");
+        CHECK(alone.isError && alone.consoleLine == std::string(c.name) + " failed for 1 root: Album busy: " +
+                                                        lockMsg + " (" + busyDir + ")",
+              "exit 2: the failed line");
+        CHECK(resultScope(c.command, failed) == ErrorScope::PerCommand, "exit 2: not inert either");
+    }
+}
+
+// A single mutating call killed at the 15-minute hard cap (outcome Timeout,
+// from the runner's structured flags): the status bar's reason is short
+// ("hit the 15-min limit") for every kind, decided by the outcome; the
+// tooltips, the console line and the list's detail keep the full text.
+static void testHardCapReason() {
+    g_context = "hard-cap/flag";
+    const std::vector<MutationRoot> roots = {root("itk_0000002d", kDump + "Fixture Artist - First", IntakeStatus::Resolved),
+                                             root("itk_0000002e", kDump + "Fixture Artist - Second", IntakeStatus::Resolved)};
+    ProcessResult killed;
+    killed.end = ProcessEnd::Signaled;
+    killed.termSignal = 15;
+    killed.budgetExceeded = true;
+    killed.killedForTimeout = true;
+    killed.hardCapHit = true;
+    const EnvelopeResult capped = interpretProcessResult(killed);
+    CHECK(capped.outcome == CliOutcome::Timeout, "the hard-cap kill is outcome Timeout");
+    CHECK(summarizeMutation(CliCommand::Propose, roots, capped).hardCap, "Timeout: hardCap");
+    EnvelopeResult cancelled;
+    cancelled.outcome = CliOutcome::Cancelled;
+    const EnvelopeResult others[] = {
+        env(CliOutcome::Ok, rows({"itk_0000002d", "itk_0000002e"})),
+        env(CliOutcome::Partial, rows({"itk_0000002d"}), {err("E_BAD_STATUS", "cannot propose", kDump + "Fixture Artist - Second")}),
+        env(CliOutcome::Failed, nil, {err("E_INTERNAL", "boom")}),
+        hostNoCli("exit code 127"),
+        cancelled,
+    };
+    int flagged = 0;
+    for (const EnvelopeResult &e : others) {
+        if (summarizeMutation(CliCommand::Propose, roots, e).hardCap) flagged++;
+    }
+    CHECK_EQ(flagged, 0, "every other outcome: no hardCap");
+    // The text alone decides nothing: an E_CLI_TIMEOUT error inside a
+    // failed CLI envelope is no cap kill.
+    const EnvelopeResult lookalike =
+        env(CliOutcome::Failed, nil, {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
+    const MutationOutcome look = summarizeMutation(CliCommand::Propose, roots, lookalike);
+    CHECK(!look.hardCap && activityResultFor(look, roots.size(), "propose").reason ==
+                               "Intake CLI timed out: still running at the hard cap; terminated",
+          "same text, other outcome: the root's error as before");
+
+    const std::string full = "Intake CLI timed out: still running at the hard cap; terminated";
+    const struct {
+        CliCommand command;
+        ActivityKind kind;
+        const char *pill;
+    } kinds[] = {
+        {CliCommand::Propose, ActivityKind::Propose, "Propose failed: hit the 15-min limit"},
+        {CliCommand::Assign, ActivityKind::Assign, "Assign failed: hit the 15-min limit"},
+        {CliCommand::Approve, ActivityKind::Approve, "Approve failed: hit the 15-min limit"},
+        {CliCommand::Reject, ActivityKind::Reject, "Reject failed: hit the 15-min limit"},
+        {CliCommand::Gc, ActivityKind::Gc, "Delete failed: hit the 15-min limit"},
+    };
+    for (const auto &k : kinds) {
+        const std::string name = cliCommandName(k.command);
+        g_context = "hard-cap/" + name;
+        const MutationOutcome o = summarizeMutation(k.command, roots, capped);
+        CHECK(o.hardCap && o.succeeded.empty() && o.rootErrors.size() == 2, "every root failed, at the cap");
+        CHECK(errorFor(o, "itk_0000002d") == name + ": " + full && errorFor(o, "itk_0000002e") == name + ": " + full,
+              "the tooltips keep the full text");
+        CHECK(o.isError && o.consoleLine == name + " failed for 2 roots: " + full, "the console line too");
+        const ActivityResult r = activityResultFor(o, roots.size(), name);
+        CHECK(!r.succeeded && r.reason == kActivityHardCapReason && r.detail == o.consoleLine,
+              "the status bar: the short reason, the console line as detail");
+        ActivityModel m;
+        m.begin(activityLaneKey(7), k.kind, roots.size(), "Fixture Artist \xE2\x80\x93 First", 0);
+        m.end(activityLaneKey(7), r, 1);
+        CHECK(m.line(1) && m.line(1)->text == k.pill && m.line(1)->icon == ActivityIcon::Cross, "the pill");
+        const std::vector<ActivityItem> items = m.items(1);
+        CHECK(items.size() == 1 && items[0].title == k.pill && items[0].detail == o.consoleLine,
+              "the list: the short title, the full console line as detail");
+        // One root (a propose of up to 4, from the menu): the same.
+        const MutationOutcome one = summarizeMutation(k.command, {roots[0]}, capped);
+        CHECK(activityResultFor(one, 1, name).reason == kActivityHardCapReason, "one root: the short reason");
+    }
+
+    // The two-call runs (onFinished's AssignThenPropose, ProposeAfterAssign,
+    // ProposeAfterScan): the folded result keeps the short reason.
+    g_context = "hard-cap/after-assign";
+    const MutationOutcome proposeCapped = summarizeMutation(CliCommand::Propose, roots, capped);
+    const ActivityResult proposeResult = activityResultFor(proposeCapped, roots.size(), "propose");
+    ActivityModel assigned;
+    assigned.begin(activityLaneKey(8), ActivityKind::Assign, 2, "", 0);
+    assigned.rename(activityLaneKey(8), ActivityKind::AssignThenPropose, 2, "");
+    assigned.end(activityLaneKey(8), activityAfterAssign(ActivityResult(), proposeResult), 1);
+    CHECK(assigned.line(1) && assigned.line(1)->text == "Propose failed: hit the 15-min limit",
+          "the propose after an assign, killed at the cap");
+    g_context = "hard-cap/after-scan";
+    ActivityModel scanned;
+    scanned.begin(activityLaneKey(9), ActivityKind::Scan, 0, "fixture-income", 0);
+    scanned.rename(activityLaneKey(9), ActivityKind::ScanThenPropose, 2, "fixture-income");
+    scanned.end(activityLaneKey(9), activityAfterScan(ActivityResult(), proposeResult), 1);
+    CHECK(scanned.line(1) && scanned.line(1)->text == "Propose failed: hit the 15-min limit",
+          "the propose after a scan, killed at the cap");
 }
 
 static void testErrorStore() {
@@ -776,6 +931,8 @@ int main() {
         testFailedGeneral();
         testSharedFolder();
         testHostAndNfd();
+        testLocked();
+        testHardCapReason();
         testErrorStore();
         testErrorStoreInFlight();
         testErrorStoreTimeouts();

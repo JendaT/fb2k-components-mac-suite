@@ -126,9 +126,9 @@ Optional translucent behind-window blur instead of a solid background color (sam
 
 Hover over the plot to read the spectrum under the mouse: a dashed crosshair through the live curve, a dot on it, and a box with the frequency, the nearest note with its offset in cents, and the level in dB. In Bars mode it reads the bar under the mouse at its centre frequency. In Curve mode the frequency is also marked on the axis.
 
-### Dark Mode Support
+### Light and Dark
 
-Separate bar, background, and grid colors for light and dark appearance; the view redraws on appearance change.
+Separate bar, background, and grid colors for light and dark. **Use** picks the pair: System (the default) follows foobar2000's light or dark appearance and redraws when it changes; Light mode or Dark mode keeps one pair whatever the appearance.
 
 ## Configuration
 
@@ -138,7 +138,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 
 ### Presets
 
-**Preset** replaces every setting, colors included, with a factory preset (the Glass background setting is left alone):
+**Preset** replaces every setting, colors included, with a factory preset (the Glass background and Use settings are left alone):
 
 | Preset | Description |
 |--------|-------------|
@@ -197,6 +197,7 @@ Access settings via **Preferences > Display > Spectrum Analyzer**, or right-clic
 | Theme | Color preset (Custom + 14 presets, phosphors first) | P3 amber |
 | Grid opacity | Grid line opacity (0% hides the grid) | 60% |
 | Levels / Background / Grid | Light and dark color for each | P3 amber colors |
+| Use | Which color pair is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 | Glass background | Translucent blur instead of solid color | Off |
 
 ## Layout Editor
@@ -236,11 +237,13 @@ splitter horizontal style=thin
 - Redraws only while audio is live or bars are still settling, and not while the window is fully covered
 - Color bars are a single gradient along the frequency axis with a stop at each band centre
 - The plot and its labels run edge to edge, with no margin around the panel; a dB label on the very top line sits just below it so it stays whole
-- Stream released when the view goes off-screen; recreated lazily on the next tick (a fresh stream returns no data for its first reads, so it is not released per idle frame)
+- Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the updates stop and the bars are cleared, but the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played: the delay seen was about 3 s with an output buffer of 3391 ms. Releasing it on every hide, as up to 1.1.2, made the bars wait that long each time the panel was shown again; now the panel starts at once. The full-screen window still waits about one output buffer: it has its own controller, which creates its own stream when the window opens. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The cost is that the core keeps the visualisation backend running while a hidden Spectrum is in a window
+- Console: `[Spectrum] stream ready after N ms` once per new stream, on its first read with audio, timed from the first read attempt that got a playback time. Reads happen only while the view is shown and its window uncovered, so a stream that warmed up while hidden, before its first read, reports about 0 ms; a hide after that first read does not restart the timing, so the hidden time counts too. `[Spectrum] first live frame N ms after shown` only if the first moving frame came more than 250 ms after the view was shown during playback: the panel should not log it, the full-screen window is expected to on each open during playback
 
 ### Lifecycle
 
-- An `initquit` service stops every live view's updates and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts
+- An `initquit` service stops every live view's updates and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts. After that no path creates a stream again (window changes and ticks check the shutdown flag first)
+- Hosted by JL Shell (`jl_host=shell`, any `jl_slot`), the panel draws no background, adds no glass blur, clips no corners, ignores Use (it follows the shell's appearance) and sets no minimum size, so the shell's panel shows through and sizes it. These overrides are never saved; in other layouts nothing changes. Parsed in `src/Core/ShellHostParams.h`
 - Settings persist via `fb2k::configStore` under the `foo_jl_spectrum.` prefix (cfg_var does not persist on macOS v2)
 
 ## Requirements

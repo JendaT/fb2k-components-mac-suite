@@ -1,0 +1,1 @@
+{"matrix": "panels", "label": "panelsok", "row": "panels", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "panels", "hold_s": 0}], "then": "quit"}

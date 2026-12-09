@@ -89,7 +89,8 @@ module Fb2kVersions
     "vectorscope" => "VECTORSCOPE_VERSION",
     "spectrogram" => "SPECTROGRAM_VERSION",
     "levelmeter" => "LEVELMETER_VERSION",
-    "intake" => "INTAKE_VERSION"
+    "intake" => "INTAKE_VERSION",
+    "shell" => "SHELL_VERSION"
   }
 
   # Parse version.h and extract versions

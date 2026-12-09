@@ -62,10 +62,11 @@ can return library-wide stub art for tracks that have no art at all; we prevent 
 by only accepting the result when the art source path lives in the same directory
 as the track. Embedded art (no external source path) is always accepted.
 
-Additionally, the `noImageKeys` session blacklist now purges entries for newly-mounted
-volumes on `NSWorkspaceDidMountNotification`, matching both POSIX (`/Volumes/…`) and
-`mac-volume://UUID/…` key formats, so art that failed to load before a drive finished
-mounting is automatically retried.
+Additionally, any `NSWorkspaceDidMountNotification` clears every key the art cache holds as
+having no image, so art that failed to load before a drive finished mounting is retried at the
+next draw. It clears all of them because of the UUID problem above: the earlier purge built a
+`mac-volume://UUID/` prefix from `NSURLVolumeUUIDStringKey`, which never matched. A load that
+errors or can't reach its track also tries again after 60 s (`ArtNegatives.h`).
 
 ## Workaround (Manual)
 

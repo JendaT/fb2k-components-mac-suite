@@ -1,0 +1,349 @@
+//
+//  PlayRouterService.mm
+//  foo_simplaylist_mac
+//
+//  See PlayRouterService.h. The component's only jl_router::Instance lives here (D218: one per component, in one .mm).
+//
+
+#include "PlayRouterService.h"
+
+#include "../../../../shared/JLPlayRouter.h"
+#include "../Core/BrowsingOffered.h"
+#include "../Core/BrowsingPrefs.h"
+#include "../Core/ConfigHelper.h"
+#include "../Core/OpenPathTimers.h"
+#include "../Core/RoleReads.h"
+#import "../Core/SimPlaylistNotifications.h"
+#include "ComponentInfo.h"
+#if SIMPLAYLIST_PROBE
+#import "OpenPathProbe.h"
+#endif
+
+#import <Foundation/Foundation.h>
+
+#include <atomic>
+#include <cstring>
+#include <optional>
+#include <string>
+#include <utility>
+
+namespace {
+
+std::atomic<bool> g_browsingOn{false};
+std::atomic<bool> g_routerApplied{false};
+
+#if SIMPLAYLIST_PROBE
+simplaylist::RouterProbeCounts g_probeCounts;
+uint64_t g_forkBeganNs = 0;
+
+const char *roleWord(jl_router::Role role) {
+    switch (role) {
+        case jl_router::Role::Browser: return "browser";
+        case jl_router::Role::NowPlaying: return "nowplaying";
+        case jl_router::Role::None: break;
+    }
+    return "other";
+}
+#endif
+
+jl_router::Instance &instance();
+
+jl_router::Role routerRole(simplaylist::PanelRole role) {
+    return role == simplaylist::PanelRole::Browser ? jl_router::Role::Browser : jl_router::Role::NowPlaying;
+}
+
+// The router's marks as the probe's (OpenPathTimers.h), and in a probe build the trial's counts: from the router's hooks
+// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span.
+void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
+    switch (mark) {
+        case jl_router::Mark::LockInstalled:
+            SPL_MARK(router_lock, 1, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.lockInstalls++;
+#endif
+            break;
+        case jl_router::Mark::LockUninstalled:
+            SPL_MARK(router_lock, 2, (int32_t)a, (int32_t)b);
+            break;
+        case jl_router::Mark::PropertySet:
+            SPL_MARK(router_prop, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.propertyWrites++;
+#endif
+            break;
+        case jl_router::Mark::LockReached:
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.lockReached++;
+            if (b == 1) g_probeCounts.lockForked++;
+#endif
+            break;
+        case jl_router::Mark::ForkBegin:
+            SPL_BEGIN(router_fork);
+#if SIMPLAYLIST_PROBE
+            g_forkBeganNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
+            break;
+        case jl_router::Mark::ForkEnd:
+            SPL_END(router_fork, (int32_t)a, (int32_t)b);
+#if SIMPLAYLIST_PROBE
+            g_probeCounts.forks++;
+            g_probeCounts.lastForkResult = (int)a;
+            g_probeCounts.lastForkNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_forkBeganNs;
+#endif
+            break;
+    }
+    (void)a;
+    (void)b;
+}
+
+// The router's config through SimPlaylist's shared keys (overlay and pin aware in a probe build), the switch through
+// browsingModeRead (D250: 0 unless a probe sets it), its console lines under SimPlaylist's name, its marks as the probe's,
+// and its changes as an event panels can hear (K4).
+jl_router::Hooks makeHooks() {
+    jl_router::Hooks hooks;
+    hooks.readInt = [](const char *key, int64_t fallback) {
+        if (key && std::strcmp(key, jl_router::kModeKey) == 0) return simplaylist::browsingModeRead();
+        return simplaylist_config::getSharedConfigInt(key, fallback);
+    };
+    hooks.readGuid = [](const char *key) -> std::optional<jl_router::Id> {
+        const std::optional<GUID> guid = simplaylist_config::getSharedConfigGuid(key);
+        if (!guid) return std::nullopt;
+        return jl_router::idOfGuid(*guid);
+    };
+    hooks.writeGuid = [](const char *key, const jl_router::Id &id) {
+        simplaylist_config::setSharedConfigGuid(key, jl_router::guidOfId(id));
+    };
+    hooks.readString = [](const char *key) { return simplaylist_config::getSharedConfigString(key, ""); };
+    hooks.writeString = [](const char *key, std::string_view value) {
+        simplaylist_config::setSharedConfigString(key, std::string(value).c_str());
+    };
+#if SIMPLAYLIST_PROBE
+    // D230, K2: in every probe build a Play the router makes is written down, never started.
+    hooks.start = [](size_t playlist, size_t item) {
+        g_probeCounts.starts++;
+        g_probeCounts.lastStartPlaylist = playlist;
+        g_probeCounts.lastStartItem = item;
+        const char *role = roleWord(instance().router().roleOf(playlist));
+        spl_probe::noteRecorded("router_start", std::string("playlist=") + role + " item=" + std::to_string(item));
+    };
+#endif
+    hooks.log = [](const std::string &line) { FB2K_console_formatter() << "[SimPlaylist] " << line.c_str(); };
+    hooks.mark = routerMark;
+    // On main, from the start hop and every browsingChanged: the cached mode, then the event role panels hear (W14).
+    hooks.changed = [](bool on) {
+        g_browsingOn.store(on, std::memory_order_relaxed);
+        g_routerApplied.store(true, std::memory_order_relaxed);
+#if SIMPLAYLIST_PROBE
+        g_probeCounts.events++;
+        g_probeCounts.lastEventOn = on;
+#endif
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistBrowsingChangedNotification object:nil];
+    };
+    return hooks;
+}
+
+// Made at first use and never destroyed: a hop or a lock can still ask after on_quit, and the Instance's own flag answers
+// then (K8).
+jl_router::Instance &instance() {
+    static jl_router::Instance *router = new jl_router::Instance(makeHooks());
+    return *router;
+}
+
+// What Core/RoleReads.h reads, from the SDK and the router. In this file's anonymous namespace, so heldLabel's and
+// browserEcho's instantiations with it stay here (D218).
+struct SdkRoleReads {
+    bool browsingOn() { return g_browsingOn.load(std::memory_order_relaxed); }
+    std::optional<std::pair<size_t, size_t>> playingItem() {
+        t_size playlist = SIZE_MAX, item = SIZE_MAX;
+        if (!playlist_manager::get()->get_playing_item_location(&playlist, &item)) return std::nullopt;
+        return std::make_pair((size_t)playlist, (size_t)item);
+    }
+    std::optional<size_t> find(jl_router::Role role) { return instance().router().find(role); }
+    std::optional<jl_router::Origin> origin(size_t playlist) { return instance().router().origin(playlist); }
+    size_t itemCount(size_t playlist) { return playlist_manager::get()->playlist_get_item_count(playlist); }
+    // Every track's path and subsong, in order, as the router records a list (JLPlayRouterCore.h's trackKey).
+    uint64_t orderHash(size_t playlist) {
+        metadb_handle_list items;
+        playlist_manager::get()->playlist_get_all_items(playlist, items);
+        uint64_t order = jl_router::kOrderHashEmpty;
+        for (size_t i = 0; i < items.get_count(); i++) {
+            const playable_location &location = items[i]->get_location();
+            const char *path = location.get_path();
+            order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
+                                                                       location.get_subsong()));
+        }
+        return order;
+    }
+    // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
+    bool sameTrack(size_t a, size_t b, size_t item) {
+        auto manager = playlist_manager::get();
+        metadb_handle_ptr first, second;
+        return manager->playlist_get_item_handle(first, a, item) && manager->playlist_get_item_handle(second, b, item) &&
+               first == second;
+    }
+};
+
+}  // namespace
+
+namespace simplaylist {
+
+void startPlayRouter() {
+    instance().start();
+}
+
+void stopPlayRouter() {
+    instance().stop();
+    g_browsingOn.store(false, std::memory_order_relaxed);
+}
+
+bool browsingOn() {
+    return g_browsingOn.load(std::memory_order_relaxed);
+}
+
+bool routerApplied() {
+    return g_routerApplied.load(std::memory_order_relaxed);
+}
+
+void browsingChanged() {
+    instance().browsingChanged();
+}
+
+int64_t browsingModeRead() {
+    std::optional<int64_t> probeValue;
+    bool offered = kBrowsingOffered;
+#if SIMPLAYLIST_PROBE
+    int64_t pinned = 0;
+    if (spl_probe::configOverlayReadInt(jl_router::kModeKey, &pinned)) probeValue = pinned;
+    // N11: the negative control of --browsing-hidden, probe builds only.
+    if (spl_probe::browsingOfferedByPlan()) offered = true;
+#endif
+    return effectiveBrowsingMode(probeValue, offered, [] {
+        return simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
+    });
+}
+
+jl_router::Role roleOfIndex(size_t playlist) {
+    if (!browsingOn()) return jl_router::Role::None;
+    return instance().router().roleOf(playlist);
+}
+
+std::optional<jl_router::Origin> originOfIndex(size_t playlist) {
+    if (!browsingOn()) return std::nullopt;
+    return instance().router().origin(playlist);
+}
+
+PlaylistRole playlistRoleOfIndex(size_t playlist) {
+    switch (roleOfIndex(playlist)) {
+        case jl_router::Role::Browser: return PlaylistRole::Browser;
+        case jl_router::Role::NowPlaying: return PlaylistRole::NowPlaying;
+        case jl_router::Role::None: break;
+    }
+    return PlaylistRole::None;
+}
+
+bool playFromBrowserAt(size_t browser, size_t item) {
+    if (!browsingOn()) return false;
+    auto &router = instance().router();
+    if (router.roleOf(browser) != jl_router::Role::Browser) return false;
+    auto manager = playlist_manager::get();
+    if (item >= manager->playlist_get_item_count(browser)) return false;
+    // What the lock's execute_default_action reads (JLPlayRouter.h, Instance::defaultAction): the tracks and the origin as
+    // they are now. Then the fork at once, where the lock's waits a hop.
+    metadb_handle_list snapshot;
+    manager->playlist_get_all_items(browser, snapshot);
+    const jl_router::Origin origin = router.origin(browser).value_or(jl_router::Origin());
+    routerMark(jl_router::Mark::ForkBegin, (int64_t)item, 0);
+    const jl_router::Result result = router.forkFromBrowser(snapshot, item, origin);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.directPlays++;
+#endif
+    routerMark(jl_router::Mark::ForkEnd, (int64_t)result, (int64_t)item);
+    return result == jl_router::Result::Done;
+}
+
+bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions) {
+    if (!browsingOn()) return false;
+    auto manager = playlist_manager::get();
+    if (playlist >= manager->get_playlist_count()) return false;
+    const size_t count = manager->playlist_get_item_count(playlist);
+    metadb_handle_list tracks;
+    for (size_t position : positions) {
+        metadb_handle_ptr handle;
+        if (position < count && manager->playlist_get_item_handle(handle, playlist, position)) tracks.add_item(handle);
+    }
+    return instance().router().addToQueue(tracks) == jl_router::Result::Done;
+}
+
+bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) {
+    if (!browsingOn()) return false;
+    auto manager = playlist_manager::get();
+    if (playlist >= manager->get_playlist_count()) return false;
+    auto &router = instance().router();
+    // K15: never from the Browser itself, which the router would clear before adding its own tracks back.
+    if (router.roleOf(playlist) == jl_router::Role::Browser) return false;
+    const size_t count = manager->playlist_get_item_count(playlist);
+    metadb_handle_list tracks;
+    for (size_t position : positions) {
+        metadb_handle_ptr handle;
+        if (position < count && manager->playlist_get_item_handle(handle, playlist, position)) tracks.add_item(handle);
+    }
+    if (tracks.get_count() == 0) return false;
+    pfc::string8 name;
+    manager->playlist_get_name(playlist, name);
+    jl_router::Origin origin;
+    origin.source = JL_COMPONENT_FILE;
+    origin.kind = "playlist";
+    origin.label = name.c_str();
+    const jl_router::Result result = router.show(tracks, origin);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.shows++;
+    g_probeCounts.lastShowResult = (int)result;
+#endif
+    return result == jl_router::Result::Done;
+}
+
+std::optional<size_t> findRole(PanelRole role) {
+    if (!browsingOn()) return std::nullopt;
+    return instance().router().find(routerRole(role));
+}
+
+std::optional<size_t> ensureRole(PanelRole role, RoleEnsure why) {
+    if (!browsingOn()) return std::nullopt;
+    const jl_router::CreateWhy createWhy =
+        why == RoleEnsure::UserAsked ? jl_router::CreateWhy::UserAsked : jl_router::CreateWhy::PanelOpen;
+    return instance().router().ensure(routerRole(role), createWhy);
+}
+
+bool roleOwnerRecorded(PanelRole role) {
+    if (!browsingOn()) return false;
+    return simplaylist_config::getSharedConfigGuid(jl_router::ownerKey(routerRole(role))).has_value();
+}
+
+std::string heldOriginLabel(size_t playlist) {
+    SdkRoleReads reads;
+    return heldLabel(reads, playlist);
+}
+
+std::optional<size_t> browserEchoAt(size_t playlist) {
+    SdkRoleReads reads;
+    return browserEcho(reads, playlist);
+}
+
+std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &name) {
+    if (!browsingOn() || name.empty()) return std::nullopt;
+    auto &router = instance().router();
+    if (router.roleOf(playlist) == jl_router::Role::None) return std::nullopt;
+    return router.save(playlist, name);
+}
+
+#if SIMPLAYLIST_PROBE
+RouterProbeCounts routerProbeCounts() {
+    return g_probeCounts;
+}
+
+jl_router::Instance &routerProbeInstance() {
+    return instance();
+}
+#endif
+
+}  // namespace simplaylist

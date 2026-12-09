@@ -25,6 +25,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [2.0.0] - 2026-12-08
+
+Long playlists open at once at their place; three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.
+
+#### Added
+- **Display styles**: List (Classic SimPlaylist, the default), Rows (Experimental) and Grid (Prototype), from the right-click menus or Preferences, with a live preview in the panel.
+- **Welcome sheet**: The first 2.0 launch offers the display style and row size, previewed live; Skip puts them back; Preferences can show it again.
+- **Group pattern**: An optional second pattern decides which tracks form a group while the header pattern names it; off by default (after PR #26 by Scannou).
+- **Column header sort**: Click a header to sort the playlist by that column, again to reverse; ⌘Z undoes it.
+- **Preset "Album artist - album / cover"**: Keeps an album whose tracks credit different artists as one group; added once to existing preset lists.
+- **Album colors (experimental)**: Optional tint per album group from its cover; off by default.
+- **Album art store**: Covers seen before come from a local store (up to 1 GiB), so a slow or absent volume doesn't hold them up; Clear button in Preferences.
+- **Try JL Shell (experimental)**: Preferences installs JL Shell with Album Art and Playback Controls in one confirmation and one restart, switches to it and back, and restores your layout exactly.
+- **JL Shell hosting**: Inside JL Shell the list lets the shell show through and the columns fill the panel's width.
+- **Bound panels**: `jl_bind=guid:{…}` shows one playlist whichever is active; Preferences copies the layout line; untested in the app.
+- **Layout parameters `jl_style` and `jl_chrome`**: Fix one panel's display style, hide the column header or its tint; untested in the app.
+- **Stretch to Fill**: A column header menu item makes a column follow the panel's width; untested in the app.
+- **Status line**: Components that report progress (Intake) show it in a small pill; a click lists their operations.
+
+#### Changed
+- **Preferences**: Redesigned as cards in two to four columns, with (?) help for patterns, the group pattern and layout lines.
+- **Pattern notes**: %albumartist%, %albumartists% and %year% get a note instead of an "Unknown field" warning; typo warnings offer Replace; untested in the app.
+- **Album art memory and loading**: About 16x less memory at the default size, capped at 128 MB instead of 256 MB; up to 8 covers load at once.
+- **Layout cache in files**: Large playlists keep their layout in one file each; 1.6.x's group cache rows are removed from the config database.
+- **Drags to other JL components**: Keep their order and exact subsongs; untested in the app.
+- **Panel resize after a column drag**: No longer refits stretch columns when the visible width is unchanged; untested in the app.
+- **Going back to 1.6.x**: Columns and presets carry over, 2.0's additions are ignored; delete `simplaylist_layout/` by hand.
+- **TIDAL browser drops**: Keep the dragged order instead of being re-sorted by album artist and album.*
+
+#### Fixed
+- **Opening and scrolling**: Long playlists open at once at their saved position with albums in place; unopened playlists get their layout in the background; switching back skips needless rereads; scroll positions kept per playlist by identity through renames and tab moves; Focus Playing Now centers in large playlists; clicks and drops while a long list finishes opening hit the right track (parts untested in the app by hand).
+- **Album art**: Loading order and sharpness, retries on a volume that isn't ready, covers after a tag edit, and damaged, huge or oddly named cover files.
+- **Columns and settings**: Custom column edits and a "Track no" column survive restarts; stored columns and presets survive a newer version and a failed read; stretch columns fit at once without a stray horizontal scrollbar; header fixes when scrolled sideways; multiple panels stay in sync; settings apply without regrouping and keep the top track in place; queue positions no longer carry over between playlists.
+- **Editing**: Batched edits and tag updates refresh the list once and read only the albums around a change (untested in the app by hand).
+- **Keys and mouse**: Ctrl+click menus, forward delete, keypad Enter, no key repeat on Return/Space/Q, list shortcuts only while the list has focus, clicks set foobar2000's focused track; Ctrl partway through a trackpad scroll no longer resizes the group column.
+- **Drag and drop**: Moves can't lose tracks on a failed import; dropped folders stay together; drops land in the right playlist while tabs move; drags to Finder no longer stall on a share and keep missing tracks for Finder to report (untested in Finder).
+- **Finder-open override**: Runs once per replacement, respects locks and isn't set off by undo or redo; untested with a real Finder open.
+- **Quit**: Background work stops at quit instead of calling into foobar2000 while it shuts down, which could crash it.
+
+\* Prepared as 1.6.2, which was never published.
+
+### [1.6.2] - prepared 2026-11-05, never published (ships in 2.0.0)
+
+#### Changed
+- **TIDAL browser drops**: Keep the dragged order instead of being re-sorted by album artist and album.
+
 ### [1.6.1] - 2026-11-04
 
 Albums stay in date order while browsing ReFacets; Inline header spacing fixed.
@@ -372,6 +418,19 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [2.1.1] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" under Colours keeps the light or the dark colours, or follows foobar2000 (System).
+- **JL Shell**: Compact waveform filling the shell's player bar, large one with the time ruler in its top band; transparent in every shell slot.
+
+#### Changed
+- **Simple styles in light mode**: Two-tone, Glow and Heat use the light mode colours and the theme's background instead of black.
+
+#### Fixed
+- **Window resize**: Drawn stretched while the window is resized, rebuilt once at the end.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ### [2.1.0] - 2026-11-10
 
 Phrase markers and the mixer need BPM Analyzer 0.1.0 or later.
@@ -568,6 +627,24 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Album Art
 
+### [1.2.0] - 2026-12-05
+
+Also contains 1.1.0 and 1.0.2, which were not released on their own.
+
+#### Added
+- **Hero view**: the cover fitted on a background made from it, with title, artist and album; switch images with arrows, dots, a swipe or the arrow keys (Tab to the panel, which then shows a focus ring around the cover; a click leaves keyboard focus in the playlist); Slideshow on by default.
+- **Text**: title, artist and album update on tag edits and radio stream titles.
+- **Now Playing**: in JL Shell's Now Playing page the Hero view follows the playing track.
+
+#### Changed
+- **Requires macOS 12**: 1.0.1 ran on macOS 11.
+- **Default view**: Hero for every panel without parameters that hasn't chosen one; a panel with `type=` keeps Classic unless `view=hero` is given; Classic View is in the right-click menu.
+
+#### Fixed
+- **Quit**: no crash when foobar2000 quits right after a track change.
+- **Stop**: after playback stops with nothing selected, Refresh no longer brings back the stopped track's art.
+- **Settings**: picking an artwork type in Classic no longer leaves a configuration entry behind that was never read back.
+
 ### [1.1.0] - 2026-07-09
 
 #### Added
@@ -733,6 +810,20 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Playback Controls
 
+### [0.2.0] - 2026-12-05
+
+The first published release; also contains 0.1.0, which was not released on its own.
+
+#### Added
+- **JL Shell**: stacked layout in the shell's player bar, track name above the controls
+
+#### Changed
+- **Title click**: makes the playing playlist active before showing the playing track
+- **Requires macOS 12**: built with Xcode 27, which cannot target macOS 11, against foobar2000 SDK 2026-10-01
+
+#### Fixed
+- **Device volume**: "-", value and "+" in place of the slider for UPnP and other outputs with their own volume steps (untested in the app)
+
 ### [0.1.0] - 2025-12-30
 
 #### Added
@@ -744,6 +835,15 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 - Compact and normal display modes
 
 ## Spectrum Analyzer
+
+### [1.1.2] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" under Appearance keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [1.1.1] - 2026-11-09
 
@@ -824,6 +924,16 @@ Display P3 colors contributed by @Scannou (#55).
 - **Lifecycle**: Streams released via `initquit` before service teardown (fixes abort on quit).
 
 ## Vectorscope
+
+### [1.1.2] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Fixed
+- **Correlation meter**: The horizontal meter is centred on the scope, so its zero lines up with the scope's axis (@Scannou, #61).
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [1.1.1] - 2026-11-09
 
@@ -966,6 +1076,15 @@ Fixes the long-standing "playback stops until restart" cascade and restores drag
 
 ## Spectrogram
 
+### [0.1.1] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" under Panel keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Fixed
+- **Start delay**: Moves at once when shown again (tab switch, restored window) instead of after about 3 s.
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+
 ### [0.1.0] - 2026-11-09
 
 First release, contributed by @Scannou (#45).
@@ -979,6 +1098,21 @@ First release, contributed by @Scannou (#45).
 - **Readout**: Click and hold for frequency and nearest note.
 
 ## Level Meter
+
+### [0.1.1] - 2026-12-04
+
+#### Added
+- **Light or dark colours**: "Use" under the colours keeps the light or the dark colours, or follows foobar2000 (System).
+
+#### Changed
+- **Analog faces**: Drawn once; each frame redraws only the needles and the peak LED (@Scannou, #66).
+
+#### Fixed
+- **Non-finite samples**: A NaN or infinite sample is read as silence instead of freezing the readouts until restart (@Scannou, #63).
+- **Clip light at full scale**: Samples at exactly 0 dBFS light the clip light (@Scannou, #63).
+- **CPU after stop**: The meter stops measuring and redrawing once every reading has fallen back (@Scannou, #65).
+- **Bars after stop**: Bars and hold markers fall all the way before redrawing stops (@Scannou, #65).
+- **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
 
 ### [0.1.0] - 2026-11-17
 
@@ -1016,12 +1150,18 @@ First release, contributed by @Scannou (#56).
 - **Propose after scan**: Releases an automatic scan writes as resolved are proposed in the same run, also those that need review.
 - **Propose in chunks**: A propose of more than 4 releases (menu, after Assign, after a scan) runs 4 at a time, so a batch killed at the 15-minute cap loses only those 4; the status bar counts n/m.
 - **Timeout tooltips**: Refresh clears tooltips left by a timeout or the 15-minute cap; real per-root errors stay until the status changes.
+- **Short cap reason**: The status bar reads "Assign failed: hit the 15-min limit" (any action), "Propose failed: chunk 3 hit the 15-min limit" or "Scan failed: hit the 15-min limit" when the 15-minute cap stops a call, a propose in chunks or a scan; tooltips and the console keep the full reason.
+- **Album busy**: A release another intake process is working on (`E_LOCKED`) shows "Album busy" in its tooltip and the console; the other releases of the command are not affected.
 - **Income folder guard**: A release root that is an income folder itself (loose files at its top level) is ignored, so stray rows under the folder are not tinted or acted on.
 - **Network shares**: `mac-volume://` rows match, also when a share is mounted twice; a stalled volume is skipped instead of blocking; accented names away from every release cost no Unicode normalisation.
 - **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.
 - **Swap with share links**: A playlist that uses a share link gets library rows in the link form; a row whose link does not lead to the library copy is skipped.
 - **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
-- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a status line, Test CLI and Reload now.
+- **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, library mapping, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
+- **Preferences in cards**: Tools > Intake groups its settings in cards, in one to three columns as the window's width allows, each setting's name above its field.
+- **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the"; the bun hint keeps each path on one line.
+- **Preferences Tab order**: Tab and Shift-Tab follow the cards in order, each field before its Browse…, instead of the Preferences window's on-screen order, also when the page is shown again after being hidden; other preferences pages keep their own Tab order.
+- **Status card**: No empty space under Test CLI and Reload now until one of them reports.
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
@@ -1029,3 +1169,37 @@ First release, contributed by @Scannou (#56).
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
+## JL Shell
+
+### [0.2.1] - 2026-12-08
+
+#### Changed
+- **Compact titlebar**: The top panel curves around the window buttons and the shell's corner button, which sit on the window background instead of on its corners; on Liquid Glass its inner corners are as round as the Corners setting.
+
+### [0.2.0] - 2026-12-05
+
+#### Added
+- **Preview release** (experimental): one window hosting JL components in a sidebar, pages, an inspector, a player bar and a fold-open visualisation pane; try it from SimPlaylist's Preferences › Try JL Shell.
+- **Preferences** (Display › JL Shell): layout preset, sidebar and inspector, drawer tabs, visualisation pane, Glass or Solid, the titlebar; applied live to open shells.
+- **Layout presets**: "Player bar at the bottom" (taller bar, track name above the controls) or "Waveform on top" (full-width waveform with its ruler), switched live; sidebar and inspector widths are remembered.
+- **Look**: Glass (default) or Solid, switched live; rounded panels, Liquid Glass on the player bar (macOS 26 and later).
+- **Visualisation pane**: a button above the playlist folds Spectrum and Vectorscope open below it; resizable, remembered, never changes the window's size when it opens, chosen in Preferences.
+- **Drawers**: A button at the top right of the sidebar and inspector opens a bottom drawer with tabs (Queue and Library on the left, Last.fm, Tidal and Cloud on the right); tabs chosen and ordered in Preferences; remembered, never changes the window's size when it opens or its side comes back; a tab never resizes the drawer or its side.
+- **Visualisation modes**: Spectrum and Vectorscope, Spectrogram in the pane, or Spectrogram over the playlist with Spectrum and Vectorscope below; right-click the pane button or a gap between the panels to switch.
+- **Look variants**: Large corners and Clear glass in Preferences, switched live.
+- **Playlist choices**: Preferences can put foobar2000's own playlist in the Playlist page and its playlist list in the sidebar.
+- **Playback controls placement**: in Waveform on top, the controls can sit at the bottom of the sidebar, middle column or inspector instead of the full-width bar, and stay there when Preferences changes the sidebar's element.
+- **Compact titlebar**: new Titlebar choice; the panels reach the window top, the window buttons sit over the top-left corner, and Output device and DSP preset move to a button at the top right; foobar2000's toolbar shown from its View menu turns it into Full-bleed until Compact is chosen again; kept when the main window is closed and reopened.
+
+#### Changed
+- **Layout line**: Region keys count only under "From the layout line"; `chrome=` is ignored; tabs mode reads the line as before.
+- **Default pages**: Playlist and Now Playing; Spectrum moved into the visualisation pane.
+- **Missing components**: A default component that isn't installed is left out instead of showing a placeholder.
+- **Slot names**: `jl_slot` is `bar`, `top`, `pane`, `page`, `sidebar`, `inspector` or `drawer`; `transport` is gone.
+- **Diagnostics**: Only with `meter=1`, now off by default.
+
+#### Removed
+- **Playlist identity probe** (0.1.3's census check).
+
+#### Notes
+- **Hosted components**: The full preview needs Playback Controls 0.2.0, Album Art 1.2.0, Waveform Seekbar 2.1.1, Spectrum 1.1.2, Vectorscope 1.1.2, Spectrogram 0.1.1 and the SimPlaylist release after 1.6.1.

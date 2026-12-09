@@ -1,0 +1,9 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# shadow	1000	index=1 label=50k patterns=panel compared=50016 no_info=16 added_no_info=16 mismatches=3 header=2 subgroup=1 length=0 batch=0 unanswered=0 first=12,70,4097
+# shadow	1000	index=1 label=50k patterns=wide compared=50016 no_info=16 added_no_info=16 mismatches=5 header=5 subgroup=0 length=0 batch=0 unanswered=0 first=1,2,3,4,5
+# shadow	1000	index=2 label=10k patterns=panel compared=0 no_info=0 added_no_info=16 mismatches=0 header=0 subgroup=0 length=0 batch=0 unanswered=0 first=none
+# shadow	1000	index=2 label=10k patterns=wide compared=16 no_info=0 added_no_info=16 mismatches=0 header=0 subgroup=0 length=0 batch=0 unanswered=0 first=none

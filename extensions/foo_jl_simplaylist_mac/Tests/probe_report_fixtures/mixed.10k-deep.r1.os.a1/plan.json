@@ -1,0 +1,9 @@
+{
+ "row": "10k-deep",
+ "rep": 1,
+ "phase": "os",
+ "trials": [],
+ "matrix": "full",
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/mixed.10k-deep.r1.os.a1"
+}

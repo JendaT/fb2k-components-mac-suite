@@ -96,7 +96,7 @@ Debugging and profiling guide:
 Practical patterns for settings and UI updates (from foo_wave_seekbar_mac):
 - **fb2k::configStore API** - proper config persistence on macOS (cfg_var doesn't work!)
 - **NSNotificationCenter pattern** - dynamic settings updates without restart
-- **Preferences page layout** - FlippedView, control positioning
+- **Preferences page layout** - FlippedView, control positioning; card design with container cards (Intake), wrap-width and row-priority gotchas
 - **Core Graphics waveform rendering** - gradient bands, stereo layout
 - **Animated effects** - time-based animation, BPM sync from ID3 tags
 - **Heat map / Rainbow coloring** - amplitude and position to color mapping
@@ -111,6 +111,13 @@ Intake system overview and decision log (music ingest pipeline):
 - Architecture decisions with rationale (CLI in `tools/intake/`, beets adapter, sidecar-first, copy + verified GC)
 - Private rules repo boundary (no personal data in this repo)
 - Phase plan P1-P6
+
+#### [15_SHELL_READINESS.md](15_SHELL_READINESS.md)
+Hosting contract so every UI element works inside the JL Shell as well as the layout editor:
+- Fill-never-push sizing, cheap live resize, pause when hidden
+- Host params (`jl_host`, `jl_slot`, `jl_chrome`), transparent backgrounds, no glass inside content
+- Colour via UIStyles roles / "Follow theme" (jl_theme palette), multi-instance safety, pure Core models
+- Per-component audit as of 2026-10-30; design in `docs/design/2026-10-30-jl-shell.md`
 
 ---
 
@@ -164,6 +171,14 @@ The SDK should be located at:
 - [Hydrogenaudio Development Wiki](https://wiki.hydrogenaudio.org/index.php?title=Foobar2000:Development:Overview)
 
 ## Changelog
+
+### 2026-11-28
+- 08_SETTINGS_AND_UI_PATTERNS.md: card design with container cards (Intake preferences)
+  - NSBox + stack measured by fittingSize, frame-placed page, move-only column switch, one reflow trigger
+  - Gotchas: preferredMaxLayoutWidth is the alignment rect's width; row hugging vs compression resistance
+
+### 2026-10-30
+- Created 15_SHELL_READINESS.md - component hosting contract for the JL Shell (draft)
 
 ### 2026-07-11
 - Created 14_INTAKE_SYSTEM_OVERVIEW.md - intake system overview and decision log

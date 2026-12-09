@@ -16,6 +16,7 @@ NS_ASSUME_NONNULL_BEGIN
 struct WaveformData;
 struct WaveformDetail;
 namespace waveseek { struct PhraseGrid; }
+namespace waveseek_host { struct SlotPresentation; }
 #else
 typedef struct WaveformData WaveformData;
 typedef struct WaveformDetail WaveformDetail;
@@ -58,7 +59,7 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 @property (nonatomic, assign) BOOL bpmSync;              // Sync cursor animations to BPM
 @property (nonatomic, assign) double trackBpm;           // Current track's BPM (0 if unknown)
 @property (nonatomic, assign) BOOL showCursorTime;       // elapsed time chip beside the cursor
-@property (nonatomic, assign) BOOL glassBackground;      // Skip background fill so blur behind shows through
+@property (nonatomic, assign) BOOL glassBackground;      // Skip background fill so blur behind shows through (the stored setting)
 
 // Playback state
 @property (nonatomic, assign) double playbackPosition;    // 0.0 to 1.0
@@ -93,6 +94,14 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 // The position checks (followLoopAt:) stopped: no decode-ahead or short
 // steps are asked of the loop DSP until they come again
 - (void)positionChecksStopped;
+
+#ifdef __cplusplus
+// How a host shows the seekbar (Core/ShellHostParams.h): transparent, the
+// corner radius, and the ruler, gutter, margins and wheel over the settings.
+// Set once by the controller in a JL Shell slot, before the first draw;
+// never saved, and reloadSettings leaves it alone. Classic until set.
+- (void)setHostPresentation:(const waveseek_host::SlotPresentation &)presentation;
+#endif
 
 // Actions
 - (void)clearWaveform;

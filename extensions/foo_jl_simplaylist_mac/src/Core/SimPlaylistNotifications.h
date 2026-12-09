@@ -2,7 +2,7 @@
 //  SimPlaylistNotifications.h
 //  foo_simplaylist_mac
 //
-//  The component's three internal NSNotification names, in one place.
+//  The component's internal NSNotification names, in one place.
 //
 //  These were previously raw string literals at ~21 sites, with a single
 //  constant declared in a *view* header that almost none of the posters used.
@@ -17,13 +17,41 @@
 //
 //  Channel contract:
 //
-//    SettingsChanged  — grouping, geometry or anything that invalidates the row
-//                       layout. Observers re-read config and rebuild. Expensive.
-//    RedrawNeeded     — appearance-only settings that leave the layout intact.
-//                       Observers re-read config and redraw. Cheap.
-//    ColumnsChanged   — the custom-column catalogue itself changed (added,
-//                       removed, renamed). Observers re-read the column list and
-//                       recompile their title-format scripts.
+//    SettingsChanged, RedrawNeeded — a setting changed. They mean the same now:
+//                       observers re-read config, compare with what they hold
+//                       (SimPlaylistSettings.h) and pay for what differs, so a
+//                       poster can't choose wrong.
+//    ColumnsChanged   — the custom-column catalogue changed (added, removed,
+//                       renamed), or a panel changed the visible layout (resized,
+//                       reordered, added, removed) or the group column width.
+//                       Observers re-read both and recompile their title-format
+//                       scripts. A panel's columns controller posts with
+//                       object:self after a user's edit and ignores its own posts.
+//                       A repair write doesn't post, or two panels could ping-pong.
+//    ArtChanged       — an answer came, image or not, for the cover in
+//                       SimPlaylistArtChangedKey (ArtStore.h's artStoreKey), at some
+//                       size, from the store or from a fetch. A panel showing that
+//                       cover at any size redraws.
+//                       With no cover, every panel redraws and asks for art again:
+//                       what's known about missing art has been forgotten, or the
+//                       cache has been cleared.
+//    BrowsingChanged  — the play router has applied jl.browsing.enabled (p7-design K4):
+//                       its start hop, a hop after on_init, and every change since.
+//                       Posted on main by Integration/PlayRouterService.mm; role
+//                       panels (W14) re-resolve their playlist and band.
+//    ViewRevealed     — a panel's view can be seen where it couldn't: a hidden
+//                       ancestor shown again (a shell page selected, which only
+//                       toggles hidden) or the view put back into a window (a tab
+//                       view's tab selected). Neither opens a playlist, so neither
+//                       lands. Posted on main by UI/SimPlaylistView.mm, object: the
+//                       view. The welcome sheet's coordinator re-checks on it while
+//                       the sheet is unanswered (p8-design L8).
+//    ShellSwitched    — Try JL Shell's install switched the window to JL Shell from its
+//                       restart question, or tried to (P17). Posted on main by
+//                       Integration/ShellDependency.mm, object: the install's manager
+//                       (simplaylistShellDependency()); SimPlaylistShellSwitchRestartFailedKey
+//                       an NSNumber, YES when the switch was done but foobar2000's restart
+//                       didn't run. The Preferences page lays its Try JL Shell card out again.
 //
 
 #import <Foundation/Foundation.h>
@@ -33,5 +61,11 @@ NS_ASSUME_NONNULL_BEGIN
 extern NSString *const SimPlaylistSettingsChangedNotification;
 extern NSString *const SimPlaylistRedrawNeededNotification;
 extern NSString *const SimPlaylistColumnsChangedNotification;
+extern NSString *const SimPlaylistArtChangedNotification;
+extern NSString *const SimPlaylistArtChangedKey;
+extern NSString *const SimPlaylistBrowsingChangedNotification;
+extern NSString *const SimPlaylistViewRevealedNotification;
+extern NSString *const SimPlaylistShellSwitchedNotification;
+extern NSString *const SimPlaylistShellSwitchRestartFailedKey;
 
 NS_ASSUME_NONNULL_END

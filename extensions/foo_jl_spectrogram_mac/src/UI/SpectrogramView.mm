@@ -158,6 +158,7 @@ namespace {
     uint32_t _bgColorDark;
     uint32_t _gridColorLight;
     uint32_t _gridColorDark;
+    int      _colorMode;            // ColorMode
     uint32_t _accentColor;          // colormap's marker color (probe)
 
     // Layout (set in layoutPlot)
@@ -244,6 +245,15 @@ namespace {
     _bgColorDark    = (uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark);
     _gridColorLight = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
     _gridColorDark  = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
+    _colorMode      = (int)getConfigInt(kKeyColorMode, kDefaultColorMode);
+    // Light or Dark pins the appearance too, so system colours match the pair.
+    // In a JL Shell slot the panel follows the shell's appearance.
+    NSAppearanceName appearance = _ignoresColourMode           ? nil
+                                : _colorMode == ColorModeLight ? NSAppearanceNameAqua
+                                : _colorMode == ColorModeDark  ? NSAppearanceNameDarkAqua : nil;
+    if (!(appearance ? [self.appearance.name isEqualToString:appearance] : !self.appearance)) {
+        self.appearance = appearance ? [NSAppearance appearanceNamed:appearance] : nil;
+    }
 
     if (_colormap == spectrogram_colormap::kCustomMap) {
         uint32_t colors[spectrogram_colormap::kCustomColorCount];
@@ -269,11 +279,12 @@ namespace {
 }
 
 // The margins around the plot take the panel background, not the colormap's
-// floor: some colormaps start at a strong color (Viridis: purple).
+// floor: some colormaps start at a strong color (Viridis: purple). In a JL
+// Shell slot they take none, and the shell's panel shows through.
 - (BOOL)wantsUpdateLayer { return YES; }
 
 - (void)updateLayer {
-    self.layer.backgroundColor = [self bgColor].CGColor;
+    self.layer.backgroundColor = _hostTransparent ? nil : [self bgColor].CGColor;
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -282,12 +293,22 @@ namespace {
     [_overlayView setNeedsDisplay:YES];
 }
 
+// The dark pair with Dark, the light one with Light, else foobar2000's (System,
+// and always in a JL Shell slot)
+- (BOOL)usesDarkColours {
+    using namespace spectrogram_config;
+    if (_ignoresColourMode) return fb2k_ui::isDarkMode();
+    if (_colorMode == ColorModeLight) return NO;
+    if (_colorMode == ColorModeDark) return YES;
+    return fb2k_ui::isDarkMode();
+}
+
 - (NSColor *)bgColor {
-    return colorFromARGB(fb2k_ui::isDarkMode() ? _bgColorDark : _bgColorLight);
+    return colorFromARGB([self usesDarkColours] ? _bgColorDark : _bgColorLight);
 }
 
 - (NSColor *)gridLineColor {
-    NSColor *c = colorFromARGB(fb2k_ui::isDarkMode() ? _gridColorDark : _gridColorLight);
+    NSColor *c = colorFromARGB([self usesDarkColours] ? _gridColorDark : _gridColorLight);
     return [c colorWithAlphaComponent:std::clamp(_gridOpacity, 0, 100) / 100.0];
 }
 
@@ -412,6 +433,13 @@ namespace {
     [self layoutPlot];
     if ([self.delegate respondsToSelector:@selector(spectrogramViewDidMoveToWindow:)]) {
         [self.delegate spectrogramViewDidMoveToWindow:self];
+    }
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if ([self.delegate respondsToSelector:@selector(spectrogramViewDidUnhide:)]) {
+        [self.delegate spectrogramViewDidUnhide:self];
     }
 }
 

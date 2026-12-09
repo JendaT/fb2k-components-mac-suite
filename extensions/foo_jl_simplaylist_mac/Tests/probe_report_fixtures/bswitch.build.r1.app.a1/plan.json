@@ -1,0 +1,22 @@
+{
+ "matrix": "builder-switch",
+ "label": "bswitch",
+ "row": "build",
+ "rep": 1,
+ "phase": "app",
+ "reuse_run": false,
+ "trials": [
+  {
+   "kind": "quiet"
+  },
+  {
+   "kind": "switch"
+  }
+ ],
+ "then": "quit",
+ "background_builder": {
+  "first": "probe 10k"
+ },
+ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+ "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/bswitch.build.r1.app.a1"
+}

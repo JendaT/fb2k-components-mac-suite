@@ -189,6 +189,143 @@ macOS uses bottom-left origin by default. For top-down layout (like Windows), cr
 }
 ```
 
+### Card Design: Container Cards (Intake)
+
+The suite's newer preferences pages (Waveform Seekbar, SimPlaylist, Intake)
+put settings in rounded cards 302 pt wide, in columns that follow the
+pane's width. Intake builds each card as a self-contained container; the two
+references place every control on the page with frames.
+
+Code: `extensions/foo_jl_intake_mac/src/UI/IntakePrefsCards.h` (card,
+wrapping label), `IntakePrefsPage.h` (page, scroll view),
+`src/Core/IntakePrefsLayout.h` (column rule, card frames; plain C++, unit
+tested). Status: built 2026-11-27, offscreen AppKit tests pass; the in-app
+check is pending.
+
+| | Waveform Seekbar | SimPlaylist | Intake |
+|---|---|---|---|
+| Controls | Page subviews, framed from a y that advances; the box inserted behind them | The same; each card's views kept in a list | Inside the card: one NSBox holding one vertical NSStackView (Auto Layout) |
+| Card height | The y advance at build time; a hint reserves lines for text that changes | The y advance; a note that changes height moves the views under it by hand (`showNote:`) | The stack's `fittingSize` height plus 2 × 14 pt padding |
+| Column switch | Removes every view, builds the page again, reloads the settings | Moves each card's view list (`moveViews`) | Moves each card's box (origin only) |
+| Columns | 2-3 | 2-4, `columnsForWidth` with 16 pt hysteresis | 1-3, the same rule |
+
+**The pattern:**
+
+1. **Card = NSBox + one stack.** NSBoxCustom, no title, radius 8, 1 pt
+   `separatorColor` border, `labelColor` at 0.035 as fill,
+   `contentViewMargins` zero (NSBox insets its content by default). Its
+   content view holds one vertical NSStackView with
+   `translatesAutoresizingMaskIntoConstraints = NO`, a required width (274
+   for a 302 card), top and leading pinned 14 pt in, and **no bottom pin**:
+   the box's content view keeps autoresizing constraints, so a required
+   bottom pin fights a text that grows.
+2. **Measure.** The box is the card's width by the stack's
+   `fittingSize.height` + 28, rounded up. Set the frame only when it
+   differs.
+3. **Exact wrap widths up front.** Every wrapping label gets its real width
+   when it is built: 274, 254 under a checkbox (20 pt hint indent), less
+   beside a label column. A label that starts at a guess and corrects
+   itself after a layout pass is measured too tall the first time, and
+   nothing measures it again.
+4. **Frame-placed page.** The page is flipped, framed by hand (autoresizing
+   mask 0), with **no constraints to the clip view or scroll view**:
+   constraints from the page reach the preferences host, which then keeps
+   the pane at the page's minimum width (Intake's old page held it at about
+   561 pt whatever the window did). A scroll view subclass overrides both
+   `setFrame:` and `setFrameSize:` and fits the columns each time (the host
+   sets the frame before adding the view; window resizes set it too). The
+   column count comes from the scroll view's width less a legacy vertical
+   scroller, so a scroller appearing never changes it.
+5. **Column switch moves, never rebuilds.** Only the boxes' origins change
+   (and a wide card's width), so a field being edited keeps its text and
+   its field editor. The Tab order is chained once, by card, and put into
+   the window's loop by `joinWindowKeyViewLoop` (see the gotcha below); a
+   column switch touches neither.
+6. **One reflow trigger.** The wrapping label subclass overrides
+   `invalidateIntrinsicContentSize` (text, attributed text, font and wrap
+   width changes all call it) and tells the nearest ancestor adopting a
+   small protocol. The page sets `needsLayout`; its `layout` re-measures
+   every card, places the cards and resizes the page (and so the scroll
+   range). There is no list of the places that set a text, async
+   completions included. Change frames only when they differ, and ignore
+   the labels' calls during the page's own pass, or one layout pass asks
+   for another.
+7. **One-column fallback.** A narrow pane gets one column (page 342 pt)
+   instead of a clipped page: the wide card shrinks from 620 to 302 pt
+   (re-measured, not rebuilt) and its table scrolls sideways. Below 342 pt
+   the pane scrolls sideways. Everything that depends on the page's width
+   (the info button at the top right, the intro's wrap width, the wide
+   card) follows every width change.
+
+**Gotchas:**
+
+- **`preferredMaxLayoutWidth` is the alignment rect's width, not the
+  frame's.** An NSTextField label's frame is 4 pt wider than its alignment
+  rect (2 pt each side). Setting `preferredMaxLayoutWidth` from the frame
+  width measures the text 4 pt wider than it is drawn: a text whose
+  one-line width falls within those 4 pt is measured as one line and drawn
+  as two, and the frame hides the second. macOS avoids leaving one word
+  alone on the last line, so the visible cut can fall a word or two early
+  (Intake's Library mapping hint stopped at "...the target paths the").
+  Fix: set the wrap width and a required width constraint on the label
+  (`widthAnchor` is the alignment rect's) together, never from a frame.
+- **A row that hugs at its views' compression resistance squeezes them.**
+  A horizontal NSStackView row hugging vertically at 750 ties with its
+  views' vertical compression resistance (750), so Auto Layout may shrink a
+  taller view to the shortest one's height: a two-line value was cut to one
+  line, and a Browse… button squeezed to its heading's height. Rows hug at
+  249; wrapping labels resist vertical compression at 999.
+- **The Preferences window replaces a page's Tab order.** Its nib
+  (`FB2KPreferencesDialog.nib`) sets `autorecalculatesKeyViewLoop` and no
+  `initialFirstResponder`, and foobar2000 never touches the loop in code.
+  AppKit then overwrites every `nextKeyView` in the window with a geometric
+  order at the first show (between `viewWillAppear` and `viewDidAppear`)
+  and, after any view is added or removed (a table reload adds rows), again
+  at the next Tab. A chain set once survives only where the geometric order
+  happens to match it (a single column, each field left of its Browse…);
+  on the cards the first Tab went from the info button to the CLI's
+  Browse…. Intake's fix (`IntakePrefsScrollView joinWindowKeyViewLoop`,
+  from `viewWillAppear` and `viewDidAppear`): recalculate once with the
+  page in place, find the host's views before and after the page in that
+  loop, link the chain between them, and set `autorecalculatesKeyViewLoop`
+  NO while the page is shown. Give the setting back both when the page
+  leaves the window (`viewWillMoveToWindow:`) and when it is hidden, itself
+  or through an ancestor (`viewDidHide`): a host may hide the page it no
+  longer shows instead of removing it, and a hold left on freezes the other
+  pages' loop. Join again in `viewDidUnhide` and never join while
+  `isHiddenOrHasHiddenAncestor`. In a window on screen an
+  `NSViewController` gets `viewWillDisappear`/`viewDidDisappear` on a hide
+  and `viewWillAppear`/`viewDidAppear` on an unhide (in a window never
+  ordered in, none of them), but before the view's own `viewDidHide` or
+  `viewDidUnhide`, while `isHiddenOrHasHiddenAncestor` still gives the old
+  value: a join from `viewWillAppear`/`viewDidAppear` on an unhide does
+  nothing, so `viewDidUnhide` is the join that counts (and the
+  disappear/appear work, e.g. saving fields, runs on every hide and
+  unhide). One release path (a weak held window, forgotten when given
+  back), so the setting is given back once and only to a window that had
+  it on. AppKit details: hide notifications go parent first; a view moved
+  out of a hidden superview (removed, or added to a shown view in the same
+  window or another) gets `viewDidUnhide` while still in its window
+  (superview still hidden), before the move's `viewWillMoveToWindow:`, so
+  skip a join there and join in `viewDidMoveToWindow` when the view ends up
+  shown in a window (`viewDidMoveToSuperview` comes before
+  `viewWillMoveToWindow:`, with the old window still set);
+  `recalculateKeyViewLoop` links hidden views too (Tab skips them); views
+  added while the flag is NO are not marked for recalculation, and a hide
+  marks nothing, so call `recalculateKeyViewLoop` when giving the flag back
+  (else a page added before the held page is hidden stays out of the loop
+  until the next view is added or removed). To check an order,
+  Tab with real key events or
+  `selectKeyViewFollowingView:` from the field; `selectNextKeyView:` while
+  a field is edited starts from the field editor and does not move on.
+- **AppKit breaks lines after "/".** A fixed hint listing paths
+  ("/opt/homebrew/bin and /usr/local/bin") can end a line with "/" and
+  start the next with "usr/local/bin". A word joiner (U+2060) after each
+  "/" of the displayed text keeps each path on one line
+  (`IntakePrefsUnbrokenPaths`); set tooltips and accessibility text from
+  the plain text. Not for paths the user types: a long one must still
+  break.
+
 ---
 
 ## 4. Core Graphics Waveform Rendering

@@ -17,3 +17,15 @@
 #define JL_PREFERENCES_PATH "Display > SimPlaylist"
 
 #include "../../../../shared/component_info.h"
+
+#ifdef __cplusplus
+#include <string>
+
+namespace simplaylist {
+
+// The layout element's GUID (Main.mm), as pfc::print_guid writes it, upper case with no braces: the writer a drag's
+// entity list names (shared/jl_pasteboard.h's src, p7-design 3.10).
+std::string componentGuidText();
+
+}  // namespace simplaylist
+#endif

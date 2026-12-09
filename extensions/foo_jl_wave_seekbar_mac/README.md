@@ -68,6 +68,14 @@ Open **View → Layout → Edit Layout...**, add a line with `waveform-seekbar` 
 
 Layout names: `waveform-seekbar` (also `Waveform Seekbar`, `waveform_seekbar`, `foo_jl_wave_seekbar`, `jl_wave_seekbar`).
 
+### In JL Shell
+
+JL Shell places the seekbar itself and tells it where (`jl_host=shell`, `jl_slot=...`). In any shell slot the seekbar draws no background, blur or rounded corners of its own, follows the window's light or dark appearance (your "Use" choice still applies in classic layouts), ignores Lock Width and Lock Height and leaves them out of its menu.
+
+- **Player bar** (`jl_slot=bar`): a compact waveform that fills the bar's height, with no time ruler, level scale or margins; the scroll wheel doesn't zoom.
+- **Top band** (`jl_slot=top`): a large waveform with the time ruler on, whatever the Time ruler setting says; level scale and zoom follow your settings.
+- **Other shell slots**: everything follows your settings.
+
 ### Seeking
 
 - **Click** anywhere on the waveform to seek to that position
@@ -82,11 +90,12 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 
 | Card | Setting | Description | Default |
 |------|---------|-------------|---------|
-| Appearance | Style | Layered (peak envelope around a momentary loudness body tinted by the spectral balance, on a dBFS axis, L and R in their own lanes); Simple: Two-tone, Glow, Heat (split L/R lanes on black, linear); Classic: Solid, Heat map, Rainbow (the original styles) | Simple — Two-tone |
+| Appearance | Style | Layered (peak envelope around a momentary loudness body tinted by the spectral balance, on a dBFS axis, L and R in their own lanes); Simple: Two-tone, Glow, Heat (split L/R lanes, linear); Classic: Solid, Heat map, Rainbow (the original styles) | Simple — Two-tone |
 | Appearance | Body tint | Layered: the body darker where bass dominates, lighter where highs do: Off, Subtle, Strong | Off |
 | Appearance | Gradient bands | Classic Solid: steps from the centre out (0 = flat, up to 32) | 8 |
 | Appearance | Channels | Stereo (L / R apart), Mono (mixed into one) or Split (L up, R down around one centre line) | Stereo |
 | Appearance | Colours | Theme preset (the Spectrum Analyzer themes) and its light / dark waveform and background colours; editing a colour switches to Custom | P4 white |
+| Appearance | Use | Which colour pair is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 | Appearance | Glass background | Translucent blur instead of the background colour | Off |
 | Scales | Time ruler below the waveform | Ticks and m:ss labels; off gives the waveform full height | Off |
 | Scales | Level scale on the right | dB labels in a gutter; off gives the waveform full width | On |
@@ -179,6 +188,7 @@ One decode pass per track (`TrackAnalyzer`, in parallel segments for long tracks
 - The waveform's layers are cached as greyscale masks per track, pixel size and style family, then coloured into one composite per theme and style; a theme change recolours without re-analysis
 - Frames draw the composite, dim the played part with an overlay of the background shaped by the cursor effect, then the cursor and overlays
 - One column per screen pixel (merged blocks on narrow views, interpolated on wide ones)
+- While a window is being resized the composite is drawn stretched; the masks are rebuilt once when the resize ends
 - Deep / hot / guide colours derive from the theme accent in OKLCH
 - Unit tests (`Scripts/run_tests.sh`, run by `build.sh`) cover the analysis, column aggregation, shapes, colour tokens and overlay formatting
 

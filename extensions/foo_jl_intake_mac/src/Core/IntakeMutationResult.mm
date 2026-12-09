@@ -56,6 +56,8 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
     MutationOutcome out;
     const std::string name = displayName.empty() ? std::string(cliCommandName(command)) : displayName;
     const CliOutcome outcome = envelope.outcome;
+    // A mutating call's Timeout is the hard cap's kill (see the header).
+    out.hardCap = outcome == CliOutcome::Timeout;
 
     if (outcome == CliOutcome::Cancelled) {
         out.consoleLine = name + ": cancelled";

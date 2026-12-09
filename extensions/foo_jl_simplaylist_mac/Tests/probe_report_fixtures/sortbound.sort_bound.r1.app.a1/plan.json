@@ -1,0 +1,1 @@
+{"matrix": "sort", "label": "sortbound", "row": "sort_bound", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "sort", "variant": "bound", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

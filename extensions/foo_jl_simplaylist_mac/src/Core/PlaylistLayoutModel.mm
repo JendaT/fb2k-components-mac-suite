@@ -8,7 +8,37 @@
 
 #import "PlaylistLayoutModel.h"
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
+
+// Test-only count of reads of the precomputed vector below, which the counting
+// arrays in RowMappingBudgetTests can't see. Compiled out of everything else.
+#ifdef SIMPLAYLIST_TEST_PROBES
+NSInteger g_layoutVectorProbes = 0;
+#define LAYOUT_PROBE() (g_layoutVectorProbes++)
+#else
+#define LAYOUT_PROBE() ((void)0)
+#endif
+
+static inline NSInteger readGroupHeaderRow(const std::vector<NSInteger> &rows, NSInteger groupIndex) {
+    LAYOUT_PROBE();
+    return rows[(size_t)groupIndex];
+}
+
+// In rows[lo, hi), which rise, the first index whose row is at or past row: hi if none is.
+static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_t lo, size_t hi, NSInteger row) {
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        LAYOUT_PROBE();
+        if (rows[mid] < row) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
 
 @implementation PlaylistLayoutModel {
     // Header row per group, so -rowForGroupHeader: is O(1) instead of a binary
@@ -26,6 +56,15 @@
     // afterwards, and rebuildSubgroupRowCache itself depends on this value.
     std::vector<NSInteger> _groupHeaderRows;
     BOOL _groupHeaderRowsValid;
+
+    // The header row of each subgroup, in subgroup order, so they rise, and per group the index of its first
+    // subgroup, with the count of them all after the last group: group g's are [_groupFirstSubgroup[g],
+    // _groupFirstSubgroup[g + 1]). Both built by rebuildSubgroupRowCache in one pass over the starts, where an
+    // index set and a dictionary of boxed rows cost a search, a hash and two objects a subgroup, about 2 ms on
+    // main for a 50k list's on every push (E1). A query reads them with a binary search, inside its group's
+    // subgroups where it knows the group.
+    std::vector<NSInteger> _subgroupRows;
+    std::vector<NSInteger> _groupFirstSubgroup;
 }
 
 - (instancetype)init {
@@ -39,9 +78,8 @@
         _subgroupStarts = @[];
         _subgroupHeaders = @[];
         _subgroupCountPerGroup = @[];
-        _subgroupRowSet = [NSIndexSet indexSet];
-        _subgroupRowToIndex = @{};
         _headerDisplayStyle = 0;
+        _detectedGroupRange = NSMakeRange(0, NSIntegerMax);
         _rowHeight = 22;
         _headerHeight = 28;
     }
@@ -134,36 +172,81 @@
 }
 
 - (void)rebuildSubgroupRowCache {
-    // Build the group-header rows here rather than leaving it to the first
+    // The group-header rows here too rather than leaving them to the first
     // query, so the O(groups + subgroups) pass is paid once at a defined point
     // alongside the other rebuilds instead of landing on whichever draw or
-    // hit-test happens to come first. -rowForGroupHeader: still builds lazily
+    // hit-test happens to come first. -rowForGroupHeader: still builds them lazily
     // if an input changes after this runs; that path is the safety net, not the
-    // normal one. Safe to do first: -rowForSubgroupAtPlaylistIndex: below runs
-    // its own search and does not call -rowForGroupHeader:.
-    [self rebuildGroupHeaderRows];
+    // normal one.
+    //
+    // One pass over each array, read once into integers: -rebuildGroupHeaderRows'
+    // arithmetic for each group, and -rowForSubgroupAtPlaylistIndex:'s for each
+    // subgroup, with its two searches as cursors. Both arrays rise (the
+    // preconditions), so the last group starting at or before a subgroup only
+    // moves on, and so does the count of subgroups starting before it.
+    const size_t groupCount = _groupStarts.count;
+    const size_t subgroupCount = _subgroupStarts.count;
+    std::vector<NSInteger> groupStarts(groupCount);
+    for (size_t g = 0; g < groupCount; g++) groupStarts[g] = [_groupStarts[g] integerValue];
+    std::vector<NSInteger> subgroupStarts(subgroupCount);
+    for (size_t i = 0; i < subgroupCount; i++) subgroupStarts[i] = [_subgroupStarts[i] integerValue];
+    // -cumulativePaddingBeforeGroup: for each group, clamped as it is.
+    const size_t paddingCount = _cumulativePaddingCache.count;
+    std::vector<NSInteger> padding(groupCount, 0);
+    for (size_t g = 1; g < groupCount && paddingCount > 0; g++) {
+        padding[g] = [_cumulativePaddingCache[std::min(g, paddingCount - 1)] integerValue];
+    }
 
-    if (_subgroupStarts.count == 0) {
-        _subgroupRowSet = [NSIndexSet indexSet];
-        _subgroupRowToIndex = @{};
+    _groupHeaderRows.assign(groupCount, 0);
+    _groupFirstSubgroup.assign(groupCount + 1, (NSInteger)subgroupCount);
+    size_t before = 0;
+    for (size_t g = 0; g < groupCount; g++) {
+        while (before < subgroupCount && subgroupStarts[before] < groupStarts[g]) before++;
+        _groupFirstSubgroup[g] = (NSInteger)before;
+        _groupHeaderRows[g] = (_headerDisplayStyle == 3)
+            ? groupStarts[g] + (NSInteger)before + padding[g]
+            : groupStarts[g] + (NSInteger)g + (NSInteger)before + padding[g];
+    }
+    _groupHeaderRowsValid = YES;
+
+    if (groupCount == 0) {
+        // What -rowForSubgroupAtPlaylistIndex: gives with no groups: the index itself.
+        _subgroupRows = subgroupStarts;
         return;
     }
-
-    NSMutableIndexSet *rowSet = [NSMutableIndexSet indexSet];
-    NSMutableDictionary<NSNumber *, NSNumber *> *rowToIndex = [NSMutableDictionary dictionaryWithCapacity:_subgroupStarts.count];
-
-    for (NSUInteger i = 0; i < _subgroupStarts.count; i++) {
-        NSInteger subgroupPlaylistIndex = [_subgroupStarts[i] integerValue];
-        NSInteger subgroupRow = [self rowForSubgroupAtPlaylistIndex:subgroupPlaylistIndex];
-
-        if (subgroupRow >= 0) {
-            [rowSet addIndex:(NSUInteger)subgroupRow];
-            rowToIndex[@(subgroupRow)] = @(i);
-        }
+    _subgroupRows.assign(subgroupCount, 0);
+    size_t group = 0;
+    before = 0;
+    for (size_t i = 0; i < subgroupCount; i++) {
+        const NSInteger start = subgroupStarts[i];
+        while (group + 1 < groupCount && groupStarts[group + 1] <= start) group++;
+        while (before < subgroupCount && subgroupStarts[before] < start) before++;
+        const NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (NSInteger)group + 1;
+        _subgroupRows[i] = start + headerRowsOffset + (NSInteger)before + padding[group];
     }
+}
 
-    _subgroupRowSet = [rowSet copy];
-    _subgroupRowToIndex = [rowToIndex copy];
+// Group g's subgroups, as a range of _subgroupRows. All of them when the cache wasn't built for the arrays there are
+// now, as after an input changed with no rebuild since, or g is out of it: the answers then are a search over every
+// row, as the index set's were.
+- (void)subgroupRangeOfGroup:(NSInteger)groupIndex lo:(size_t *)lo hi:(size_t *)hi {
+    *lo = 0;
+    *hi = _subgroupRows.size();
+    if (_groupFirstSubgroup.size() != _groupStarts.count + 1 || _subgroupRows.size() != _subgroupStarts.count) return;
+    if (groupIndex < 0 || (size_t)groupIndex + 1 >= _groupFirstSubgroup.size()) return;
+    LAYOUT_PROBE();
+    LAYOUT_PROBE();
+    *lo = std::min((size_t)_groupFirstSubgroup[(size_t)groupIndex], _subgroupRows.size());
+    *hi = std::min((size_t)_groupFirstSubgroup[(size_t)groupIndex + 1], _subgroupRows.size());
+    if (*lo > *hi) *lo = *hi;
+}
+
+// Whether a subgroup's header is on this row, looking only in rows[lo, hi).
+- (BOOL)subgroupRowAt:(NSInteger)row lo:(size_t)lo hi:(size_t)hi {
+    const size_t at = firstRowAtOrAfter(_subgroupRows, lo, hi, row);
+    if (at >= hi) return NO;
+    LAYOUT_PROBE();
+    return _subgroupRows[at] == row;
 }
 
 #pragma mark - Row mapping
@@ -221,7 +304,7 @@
 - (NSInteger)rowForGroupHeader:(NSInteger)groupIndex {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupStarts.count) return -1;
     if (!_groupHeaderRowsValid) [self rebuildGroupHeaderRows];
-    return _groupHeaderRows[(size_t)groupIndex];
+    return readGroupHeaderRow(_groupHeaderRows, groupIndex);
 }
 
 - (BOOL)isRowGroupHeader:(NSInteger)row {
@@ -264,12 +347,15 @@
     if (row < 0 || row >= [self rowCount]) return -1;
     if (_groupStarts.count == 0) return row;  // No groups = flat mode
 
-    if ([self isRowSubgroupHeader:row]) {
-        return -1;
-    }
-
     NSInteger groupIndex = [self groupIndexForRow:row];
     NSInteger groupStartRow = [self rowForGroupHeader:groupIndex];
+
+    // A subgroup header on this row is one of this group's: every other group's rows are elsewhere.
+    size_t lo = 0, hi = 0;
+    [self subgroupRangeOfGroup:groupIndex lo:&lo hi:&hi];
+    if ([self subgroupRowAt:row lo:lo hi:hi]) {
+        return -1;
+    }
 
     if (_headerDisplayStyle != 3 && row == groupStartRow) {
         return -1;  // This is a header row
@@ -282,13 +368,15 @@
 
     NSInteger subgroupsInGroup = 0;
 
-    if (_headerDisplayStyle == 3 && [self isRowSubgroupHeader:groupStartRow]) {
+    if (_headerDisplayStyle == 3 && [self subgroupRowAt:groupStartRow lo:lo hi:hi]) {
         subgroupsInGroup = 1;
     }
 
     if (row > groupStartRow + 1) {
-        NSRange range = NSMakeRange(groupStartRow + 1, row - groupStartRow - 1);
-        subgroupsInGroup += (NSInteger)[_subgroupRowSet countOfIndexesInRange:range];
+        // Subgroup headers in [groupStartRow + 1, row), all of them this group's.
+        const size_t first = firstRowAtOrAfter(_subgroupRows, lo, hi, groupStartRow + 1);
+        const size_t end = firstRowAtOrAfter(_subgroupRows, first, hi, row);
+        subgroupsInGroup += (NSInteger)(end - first);
     }
 
     NSInteger rowWithinGroup = row - groupStartRow - subgroupsInGroup;
@@ -388,14 +476,13 @@
 
 - (BOOL)isRowSubgroupHeader:(NSInteger)row {
     if (row < 0) return NO;
-    return [_subgroupRowSet containsIndex:(NSUInteger)row];
+    return [self subgroupRowAt:row lo:0 hi:_subgroupRows.size()];
 }
 
 - (NSString *)subgroupHeaderForRow:(NSInteger)row {
-    NSNumber *indexNum = _subgroupRowToIndex[@(row)];
-    if (!indexNum) return nil;
-
-    NSUInteger i = [indexNum unsignedIntegerValue];
+    if (row < 0) return nil;
+    const size_t i = firstRowAtOrAfter(_subgroupRows, 0, _subgroupRows.size(), row);
+    if (i >= _subgroupRows.size() || _subgroupRows[i] != row) return nil;
     if (i < _subgroupHeaders.count) {
         return _subgroupHeaders[i];
     }
@@ -424,6 +511,20 @@
     NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (groupIndex + 1);
 
     return subgroupPlaylistIndex + headerRowsOffset + subgroupsBefore + cumulativePadding;
+}
+
+#pragma mark - Detected groups
+
+- (BOOL)isGroupDetected:(NSInteger)groupIndex {
+    return groupIndex >= 0 && NSLocationInRange((NSUInteger)groupIndex, _detectedGroupRange);
+}
+
+- (NSRange)detectedPartOfGroupRange:(NSRange)groups {
+    const NSUInteger first = _detectedGroupRange.location;
+    const NSUInteger last = NSMaxRange(_detectedGroupRange);
+    const NSUInteger begin = MIN(MAX(groups.location, first), last);
+    const NSUInteger end = MIN(MAX(NSMaxRange(groups), first), last);
+    return NSMakeRange(begin, end - begin);
 }
 
 #pragma mark - Pixel geometry
@@ -486,6 +587,80 @@
         } else {
             return mid;
         }
+    }
+    return -1;
+}
+
+#pragma mark - Drop geometry
+
+- (NSInteger)dropPositionNearY:(CGFloat)y radius:(NSInteger)radius {
+    NSInteger totalRows = [self rowCount];
+    if (totalRows == 0) return 0;
+
+    // Simple distance-based logic: find the closest valid drop position
+    // A drop position N means "insert before row N"; its true Y is
+    // yOffsetForRow:N, the same geometry the view's drop indicator renders at.
+    // Scoring must use that geometry: group headers are taller than rows, so
+    // pos * rowHeight would drift below the cursor by the accumulated extra
+    // header height.
+    // Valid positions: before any track, or after last track of album (at album boundary)
+
+    NSInteger baseRow = [self rowAtPoint:NSMakePoint(0, y)];
+    if (baseRow < 0) {
+        baseRow = (y <= 0) ? 0 : totalRows;
+    }
+
+    NSInteger scanStart = MAX((NSInteger)0, baseRow - radius);
+    NSInteger scanEnd = MIN(totalRows, baseRow + radius);
+
+    NSInteger bestPosition = totalRows;  // Default to end
+    CGFloat bestDistance = CGFLOAT_MAX;
+
+    // A position is valid if:
+    // 1. It's before a track row (inserting before that track)
+    // 2. It's after a track row that's followed by padding/header/end (album boundary)
+    // playlistIndexForRow: is a nested binary search, and each position needs the
+    // index at pos and at pos-1 — carry the previous iteration's value forward
+    // instead of re-deriving it (this runs per mouse-move during a drag).
+    NSInteger prevIdx = (scanStart > 0) ? [self playlistIndexForRow:scanStart - 1] : -1;
+    for (NSInteger pos = scanStart; pos <= scanEnd; pos++) {
+        BOOL isValid = NO;
+        NSInteger curIdx = (pos < totalRows) ? [self playlistIndexForRow:pos] : -1;
+
+        if (curIdx >= 0) {
+            // Row at 'pos' is a track - we can drop before it
+            isValid = YES;
+        } else if (pos > 0 && prevIdx >= 0) {
+            // Row at 'pos-1' is a track and this one is padding/header/end of
+            // playlist - an album boundary
+            isValid = YES;
+        }
+
+        prevIdx = curIdx;
+
+        if (isValid) {
+            CGFloat posY = (pos >= totalRows) ? [self totalContentHeightCached]
+                                              : [self yOffsetForRow:pos];
+            CGFloat dist = fabs(y - posY);
+            if (dist < bestDistance) {
+                bestDistance = dist;
+                bestPosition = pos;
+            }
+        }
+    }
+
+    return bestPosition;
+}
+
+- (NSInteger)insertionPlaylistIndexForDropRow:(NSInteger)row {
+    NSInteger totalRows = [self rowCount];
+    if (row < 0 || row >= totalRows) return -1;
+    NSInteger playlistIdx = [self playlistIndexForRow:row];
+    if (playlistIdx >= 0) return playlistIdx;
+    // Row is header/subgroup/padding - find next valid track
+    for (NSInteger r = row + 1; r < totalRows; r++) {
+        NSInteger idx = [self playlistIndexForRow:r];
+        if (idx >= 0) return idx;
     }
     return -1;
 }

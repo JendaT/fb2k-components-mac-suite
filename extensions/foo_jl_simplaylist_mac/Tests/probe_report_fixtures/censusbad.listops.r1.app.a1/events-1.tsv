@@ -1,0 +1,12 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# main_thread	259
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+# census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=-
+# census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=-
+# census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=-
+# census_pl	9000000003	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=-
+# census_cfg	9000000010	jl_browsing=0 playlists=4 us=180
+# plan_done	9000000011	trials=2 then=quit

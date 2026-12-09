@@ -199,7 +199,7 @@ the index is rebuilt (no reload), and the next Swap uses the new pair.
 
 `configInts`. The row colours, each a packed sRGB `0xRRGGBBAA` (red, green,
 blue, alpha; the format SimPlaylist draws decoration colours in). The page's
-Row colours section: one colour well per status, a "No tint" checkbox
+Row colours card: one colour well per status, a "No tint" checkbox
 beside each, and Reset colours (which deletes the six rows).
 
 | Key | Rows | Default |
@@ -283,7 +283,7 @@ dry run, then a sheet listing what it will place.
 ## foo_jl_intake.auto_scan
 
 `configInts`, `1` (default) or `0`; any value but `0` is on. The page's
-"Scan income folders automatically" checkbox (Income folders section, B12).
+"Scan income folders automatically" checkbox (Income folders card, B12).
 With `1`, the component runs `intake scan <income> --json` by itself for
 one income folder 60 s after new files stop arriving there (later files
 postpone it; a file still being written holds it, at most 30 minutes), one

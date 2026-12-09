@@ -249,6 +249,10 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     [self.volumeSlider setVolumeDB:volumeDB];
 }
 
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
+    [self.volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp];
+}
+
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow {
     self.trackInfoView.topRowText = topRow;
     self.trackInfoView.bottomRowText = bottomRow;
@@ -499,6 +503,12 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 - (void)volumeSliderView:(VolumeSliderView *)view didChangeVolume:(float)volumeDB {
     [self.delegate controlsView:self didChangeVolume:volumeDB];
+}
+
+- (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
+    if ([self.delegate respondsToSelector:@selector(controlsView:didStepVolume:)]) {
+        [self.delegate controlsView:self didStepVolume:direction];
+    }
 }
 
 @end

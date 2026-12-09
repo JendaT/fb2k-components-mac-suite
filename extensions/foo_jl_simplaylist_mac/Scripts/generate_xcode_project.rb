@@ -15,6 +15,12 @@ PROJECT_NAME = "foo_jl_simplaylist"
 BUNDLE_ID = "com.foobar2000.foo-jl-simplaylist"
 SDK_PATH = Fb2kSdk.path
 
+# Compiled only by Scripts/build_probe.sh, whose xcconfig clears this setting.
+# An #if around the whole file isn't enough to keep a normal build unchanged: the
+# prefix header alone gives a translation unit a static initializer from the SDK.
+# Space-separated, as EXCLUDED_SOURCE_FILE_NAMES takes it.
+PROBE_ONLY_SOURCES = "OpenPathProbe.mm SimPlaylistController+Probe.mm"
+
 # Version from shared/version.h (single source of truth)
 COMPONENT_VERSION = Fb2kVersions.get("simplaylist")
 BUILD_NUMBER = Fb2kVersions.get_build_number("simplaylist")
@@ -169,7 +175,9 @@ PBXPROJ
       'text'
     end
 
-    pbxproj_content += "\t\t#{file_ref_uuids[file]} /* #{file} */ = {isa = PBXFileReference; lastKnownFileType = #{file_type}; path = #{file}; sourceTree = \"<group>\"; };\n"
+    # Quoted when it has a character a bare plist string can't hold (the + in SimPlaylistController+Probe.mm).
+    path_value = file =~ /[^A-Za-z0-9_.]/ ? "\"#{file}\"" : file
+    pbxproj_content += "\t\t#{file_ref_uuids[file]} /* #{file} */ = {isa = PBXFileReference; lastKnownFileType = #{file_type}; path = #{path_value}; sourceTree = \"<group>\"; };\n"
   end
 end
 
@@ -514,6 +522,7 @@ pbxproj_content += <<~PBXPROJ
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = #{BUILD_NUMBER};
+				EXCLUDED_SOURCE_FILE_NAMES = "#{PROBE_ONLY_SOURCES}";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";
@@ -547,6 +556,7 @@ pbxproj_content += <<~PBXPROJ
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = #{BUILD_NUMBER};
+				EXCLUDED_SOURCE_FILE_NAMES = "#{PROBE_ONLY_SOURCES}";
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_NSHumanReadableCopyright = "";

@@ -100,7 +100,7 @@ foo_jl_vectorscope_mac/
 - Samples come from `visualisation_stream_v2::get_chunk_absolute`; each frame reads the audio played since the previous frame.
 - `StereoAnalysis`, `PhosphorBuffer`, and `ScopeLayout` have no SDK or Cocoa dependency and are unit-tested standalone; the tests gate the build.
 - The trace is a CPU intensity buffer (faded and added to each frame), color-mapped and shown as a layer image above the Core Graphics grid.
-- A 60 fps `NSTimer` drives the view; it pauses when the view is hidden and the stream is released so the core can stop the visualisation backend.
+- A 60 fps `NSTimer` drives the view; it pauses when the view is hidden. The stream is kept while the view is in a window, because a new stream has no audio for the first seconds, and released when it leaves the window so the core can stop the visualisation backend.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.
 - Settings persist through `fb2k::configStore` under the `foo_jl_vectorscope.` prefix.
 

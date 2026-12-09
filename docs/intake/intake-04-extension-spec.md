@@ -825,8 +825,10 @@ are CLI commands on the mutation lane.
     fix it (amendment 004 candidate).
   - A file created and never written or closed (an empty `touch`) holds
     its income for the full 30 min.
-  - The CLI has no locking: a scan run by hand in Terminal while the
-    component scans can race.
+  - The CLI locks one album at a time (the tag CLI's per-album lock; a
+    root held by another intake process answers `E_LOCKED`, "Album
+    busy"), but `scan` takes no lock: a scan run by hand in Terminal while
+    the component scans can race.
   - Scans waiting for their turn are not shown in the status bar; only the
     running one is.
 
@@ -847,7 +849,7 @@ keeps its line up to date.
   | Operation | While it runs | Result |
   |---|---|---|
   | Propose | "Proposing 3 albums…", "Proposing Artist – Album…" | "Proposed 3 albums" |
-  | Chunked propose (more than 4 roots: Propose, after an assign or a scan) | "Proposing 49 albums…" until the first chunk ends or roots are skipped, then "Proposing 10/49: Artist – Album" (10 handled, skipped ones included; the chunk running starts with that album) or "Proposing 10/49" between chunks | "Proposed 49 albums", "Propose failed: 3 of 49 albums" (counting the roots proposed or failed; skipped ones are left out), "Propose failed: all 49 albums skipped (not resolved now)", "Propose failed: <stop reason>" |
+  | Chunked propose (more than 4 roots: Propose, after an assign or a scan) | "Proposing 49 albums…" until the first chunk ends or roots are skipped, then "Proposing 10/49: Artist – Album" (10 handled, skipped ones included; the chunk running starts with that album) or "Proposing 10/49" between chunks | "Proposed 49 albums", "Propose failed: 3 of 49 albums" (counting the roots proposed or failed; skipped ones are left out), "Propose failed: all 49 albums skipped (not resolved now)", "Propose failed: <stop reason>", "Propose failed: chunk 3 hit the 15-min limit" (chunk 3 killed at the cap; the detail, the stop line, keeps "the chunk was terminated at the 15-minute cap") |
   | Assign to X, Assign to other collection… | "Assigning 3 albums…", then "Proposing 2 albums…" for the propose after it | "Assigned 3 albums", "Assigned and proposed 2 albums" |
   | Approve, Reject… | "Approving 3 albums…", "Rejecting 3 albums…" | "Approved 3 albums", "Rejected 3 albums" |
   | Execute placement… dry run | "Checking placement of 3 albums…" | "Checked placement of 3 albums" |
@@ -863,12 +865,19 @@ keeps its line up to date.
   …", "Delete failed: …", "Row count failed: …", "Swap failed: …" or "Scan
   failed: …". The reason is the first root's error without its
   "<command>: " prefix when no root succeeded, "<k> of <n> albums" when
-  some did. An assign that failed
+  some did. A call killed at the 15-minute cap (propose of up to 4 roots,
+  assign, approve, reject, gc; also after an assign or a scan) reads
+  "<X> failed: hit the 15-min limit" ("Assign failed: hit the 15-min
+  limit", gc "Delete failed: …"), short for the narrow pill and decided by
+  the call's outcome (Timeout), never its text; its tooltips, console line
+  and detail keep the full `E_CLI_TIMEOUT` text. An assign that failed
   for some roots ends its entry as "Assign failed: <k> of <n> albums" even
   when the propose after it succeeded; the Delete flow's sidecar reads end
   as "Row count failed: …" when a file list could not be read. A scan names
-  no roots: its reason is its first error as "CODE: msg", "stopped at the
-  15-minute cap", "cancelled" or "not started". A scan that exited 1 ends
+  no roots: its reason is its first error as "CODE: msg", "hit the 15-min
+  limit" (killed at the cap: "Scan failed: hit the 15-min limit", short for
+  the narrow pill; its console line and detail keep the full error),
+  "cancelled" or "not started". A scan that exited 1 ends
   its entry as "Scan failed: …" even when the propose after it succeeded
   (that propose's failure, if any, goes into the detail); a propose after a
   clean scan that fails shows "Propose failed: …". A result
@@ -963,8 +972,11 @@ keeps its line up to date.
   disabled while busy ("(execute running)" while an execute holds it,
   "(scan running)" while the automatic scan does; a click that finds it
   taken by the scan logs "a background scan is running"). A due scan
-  waits until the lane is free. The CLI has no locking, so Terminal runs
-  are not protected by the lane.
+  waits until the lane is free. The lane covers only this component's
+  calls: Terminal runs are not in it. The CLI's own per-album lock (tag
+  CLI) makes a call on an album another intake process holds answer
+  `E_LOCKED` for that root after 5 s ("Album busy", a per-root tooltip);
+  `scan` takes no lock.
 - **Envelope:** one object with a boolean `ok`, an `errors` array and `data`,
   matching the exit code (0 ok; 1 partial: apply `data`, report `errors`; 2
   error: `data` null). A root succeeded when its `id` is in `data`. Anything
@@ -990,27 +1002,76 @@ default and one Debug line, confirmations: "Ask before Delete local copy"
 (`confirm_gc`) and "Ask before Reject" (`confirm_reject`), configInts, on
 unless 0, default on. Off runs the command at once with no sheet (Reject
 then without a reason) and drops the item's ellipsis from the next menu.
-Execute placement always asks (dry run, then its sheet). A status line
+Execute placement always asks (dry run, then its sheet). A Status card
 (state, CLI version, root count, last error) with Test CLI and Reload now,
-and the income folders in use, headed by the checkbox "Scan income folders
-automatically" (`auto_scan`, B12, a configInt, on unless 0, default on;
+and the income folders in use (a table, a note under it), headed by the
+checkbox "Scan income folders automatically" (`auto_scan`, B12, a
+configInt, on unless 0, default on;
 the hint under it: "Runs intake scan on an income folder 60 s after new
 files stop arriving there. Folders on this Mac are also scanned once at
 startup."), applied at once (see Automatic income scan: Setting).
 configStore (`foo_jl_intake.`), cached; never read on the decorate path.
+
+Layout: the suite's card design (as SimPlaylist's and Waveform Seekbar's
+pages); the pattern and its gotchas are in
+`knowledge_base/08_SETTINGS_AND_UI_PATTERNS.md` (Card design).
+- **Title row:** "Intake" (15 pt) at (20, 20), the (?) info button at the
+  page's top right at every width, the intro line under the title.
+- **Cards,** 302 pt wide (274 pt of content), each setting's name above its
+  field (Browse… right-aligned on the name's row), hints and check results
+  under it: 1 Command-line tool (CLI path, bun), 2 Rules (rules folder),
+  3 Status (the four values, Test CLI with its spinner, Reload now, the
+  result line), 4 Watched folders, 5 Share and library (sections Share
+  links, Library mapping), 6 Row colours, 7 Behaviour (sections
+  Confirmations, Logging), 8 Income folders (the checkbox and its hint, the
+  table, the note). Cards 1 and 2 are each built by one method, so a
+  bundled CLI or a rules wizard replaces one card.
+- **Columns:** 1 to 3; pageWidth(n) = 40 + 302n + 16(n − 1): 342, 660,
+  978. From the scroll view's width less a legacy vertical scroller: one
+  more column once it reaches pageWidth(n + 1) + 16, one fewer once it is
+  under pageWidth(n); below 342 one column, and the pane scrolls sideways.
+  1 column: cards 1-7; 2: 1, 2, 3, 6 | 4, 5, 7; 3: 1, 2, 3 | 4, 5 | 6, 7.
+  Card 8 under the tallest column, 620 pt wide at 2 and 3 columns and 302
+  at 1 (its table then scrolls sideways).
+- **Changes in place:** a column switch moves whole cards, so a field being
+  edited keeps its text; a text that changes height (path checks, the
+  library mapping hint, folder problems, share-link flags, status values,
+  the result line, hidden while empty, the income note) re-measures its
+  card and moves the cards under it. Tab order by card, 1 to 8, built once
+  (the info button first, the income table last) and kept in the
+  Preferences window's key view loop while the page is shown (the window
+  would otherwise replace it with a geometric order). The window's own
+  recalculation is given back, and the loop recalculated, when the page
+  leaves the window or is hidden (foobar2000 may do either when another
+  page is chosen, and may add that page first), and the order is
+  joined again when the page is shown after a hide (unhidden, or moved out
+  of a hidden view); each step writes a
+  debug line ("prefs: page ...").
+- **Code:** `src/UI/IntakePrefsPage.h` (page, scroll view),
+  `src/UI/IntakePrefsCards.h` (cards, wrapping label),
+  `src/Core/IntakePrefsLayout.h` (column rule and card frames).
 
 ### Failure behavior
 - **Codes:** CLI codes in `errors[]` are an open set, shown from `msg`/`path`
   as per-command errors (`E_BAD_ARGS`, `E_INTERNAL` included); handled
   specifically: `E_NO_RULES` (see inert), `E_NO_JOURNAL`, `E_BAD_STATUS`.
   Host-synthesised: `E_NO_CLI` (binary missing or not executable, spawn
-  failure, no valid envelope) and `E_CLI_TIMEOUT`.
+  failure, no valid envelope) and `E_CLI_TIMEOUT`. A known code gets a
+  short phrase before its `msg` ("Not allowed in the current state: …" for
+  `E_BAD_STATUS`). `E_LOCKED` comes with the CLI's album lock (not in doc
+  03 yet): another intake process held that root's lock past a 5 s wait
+  (Execute holds it for the whole copy); `path` is the root dir, `msg`
+  names the holder's command, pid and host and ends "try again later".
+  It reads "Album busy: <msg>" (`propose: Album busy: root is busy:
+  locked by "execute" (pid N on <host>); try again later`) and is per
+  root like `E_BAD_STATUS`: that root's tooltip, the call's other roots
+  unaffected, never inert.
 - **Inert** only on a failed version gate, or while no `status` load has
   succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
   `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or
   watched folders get a tooltip naming the error, else a console line and the
-  preferences status line explain. Retried on Refresh, Reload now, a change
-  of the CLI path, bun path or rules folder, an FSEvents batch or a mount
+  preferences page's Status card explain. Retried on Refresh, Reload now, a
+  change of the CLI path, bun path or rules folder, an FSEvents batch or a mount
   (other preference changes load nothing, see Reload).
 - **Everything else is per command:** console line + per-root tooltip; never
   modal, never inert. A per-root tooltip stays until the root's status

@@ -1,0 +1,96 @@
+//
+//  SimPlaylistController+Private.h
+//  foo_simplaylist_mac
+//
+//  What the controller's OpenPathProbe category (SimPlaylistController+Probe.mm, compiled only by
+//  Scripts/build_probe.sh) reads beyond SimPlaylistController.h: these ivars, and nothing else.
+//  The rest of the controller's state stays in SimPlaylistController.mm's own class extension. The
+//  display style category (SimPlaylistController+Styles.mm) reads the view through these too; the
+//  state its live preview shares with the controller is SimPlaylistController+Styles.h's.
+//
+//  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build. The
+//  host is only forward-declared here; both .mm files include its header. The binding category
+//  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, the header sort
+//  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
+//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill.
+//
+//  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
+//  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
+//  before the stores, the detector and the panel side it holds references to (BX2, docs/DEVLOG.md). The knob watcher
+//  is here since BX1, as the probe's knob trial drives it.
+//
+
+#pragma once
+
+#import "SimPlaylistController.h"
+#include "../Core/ColumnSort.h"
+#include "../Core/PanelHostParams.h"
+#include "../Core/RoleBandText.h"
+#include "../Core/RolePanelPlan.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+
+namespace simplaylist {
+class PlaylistViewportSession;
+class RoleTarget;
+class SdkPlaylistHost;
+}  // namespace simplaylist
+
+@class SimPlaylistColumnsController;
+@class SimPlaylistHeaderBar;
+@class SimPlaylistKnobWatcher;
+@class SimPlaylistRoleBand;
+@class SimPlaylistRowProvider;
+@class SimPlaylistStatusPill;
+
+@interface SimPlaylistController () {
+    // The column list, the header bar's delegate, and row formatting.
+    SimPlaylistColumnsController *_columnsController;
+    // Stateless, and how every number in the controller is looked up. Shared with the commands. Made in
+    // -initWithParameters:, never null after.
+    std::shared_ptr<simplaylist::SdkPlaylistHost> _host;
+    // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
+    // -initWithParameters:, never null after.
+    std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
+    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
+    // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
+    simplaylist::PanelHostParams _hostParams;
+    // The scroll view's live scroll and whether its knob is held (SimPlaylistPanelSide.h), which the session asks
+    // through the panel side. Made in -initWithParameters:, after the session it tells, never nil after. The knob
+    // trial's -probeSetKnobHeld: forwards to it.
+    SimPlaylistKnobWatcher *_knobWatcher;
+    // The storage of the properties of the same names, which SimPlaylistController.mm's class extension declares.
+    SimPlaylistView *_playlistView;
+    SimPlaylistHeaderBar *_headerBar;
+    NSScrollView *_scrollView;
+    SimPlaylistRowProvider *_rows;
+    // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid or
+    // a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other
+    // panel, whose frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names:
+    // none until -refreshBand first sets it (BC-F), so a band never refreshed reads band=- there, never a state.
+    SimPlaylistRoleBand *_band;
+    std::optional<simplaylist::RoleBandState> _bandState;
+    // A role panel's (jl_bind=role:browser, role:nowplaying, W14): its target, the router's playlist for the role
+    // (Integration/PanelTargets.h), which the binding category invalidates; null for every other panel. Not owned: the
+    // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
+    simplaylist::RoleTarget *_roleTarget;
+    simplaylist::PanelRole _panelRole;
+    // The band's note after [Save] (W17): the new playlist's name, which the band says as "Saved as ..." until the timer
+    // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
+    std::string _bandNote;
+    unsigned _bandNoteSerial;
+    // The panel's header sort (P9-7, P9-D14, N4): its mark while it still describes the list on screen, none for none.
+    // Set by the header sort category after a sort's own flush, ended by what SimPlaylistController+HeaderSort.h names
+    // (Core/ColumnSort.h's SortMarkKeeper).
+    simplaylist::SortMarkKeeper _sortMark;
+    // The status line's (p9s-design S5, SimPlaylistController+Status.h): the panel's draw order, set at its view's first
+    // draw from a process-wide counter, 0 before; and its status pill, made at the first line the host shows on it (D3),
+    // nil before and in every panel while no provider has shown a line here.
+    uint64_t _statusDrawOrder;
+    SimPlaylistStatusPill *_statusPill;
+}
+
+@end

@@ -28,12 +28,24 @@ public:
     // Sample rate of the last chunk read (44100 before the first one).
     double sampleRate() const { return _sampleRate; }
 
-    // Drop the visualisation stream (call when the view goes off-screen).
-    // The stream is lazily recreated on the next now().
+    // The visualisation stream's lifetime. A stream created during playback
+    // has no audio for the current time at first (vis.h: "shortly after
+    // visualisation_stream creation data for currently played audio might
+    // not be available yet"); presumably until the audio already queued for
+    // output when it was created has played (about 3 s seen with a 3391 ms
+    // output buffer). So the controller keeps the stream while the view is in
+    // a window, hidden or not.
+    //
+    // Create the stream if there is none, asking for the backlog the longest
+    // window needs. Never throws; returns whether a stream exists. now() and
+    // read() call it too, so a failed attempt is retried.
+    bool ensureStream();
+
+    // Release the stream (the view left its window, or quit). The next
+    // ensureStream(), now() or read() creates a new one.
     void suspend();
 
 private:
-    bool ensureStream();
     bool fetch(double start, double length);
 
     service_ptr_t<visualisation_stream_v2> _stream;

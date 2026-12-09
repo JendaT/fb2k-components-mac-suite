@@ -80,6 +80,8 @@ Full-scale outline (diamond, or square in the Lissajous style), dashed level gui
 
 Fourteen presets stamp trace, background, grid, and band colors for both light and dark appearance at once. They share names and trace/background/grid colors with the Spectrum Analyzer and Waveform Seekbar themes: the CRT phosphors P31 green, P3 amber, P4 white, and P7 blue (listed first), then Default (Blue), Classic (Green), Nord, Dracula, Gruvbox, Solarized, Tokyo Night, Catppuccin, Monokai, Sunset. The phosphor themes take their band colors from the other phosphors (amber low, green mid, blue high), except P3 amber in dark appearance, whose mid and high bands are olive and cyan. The selector shows whichever preset matches the current colors, so editing any color well switches it to Custom.
 
+**Use** picks which set of colors is drawn: System (the default) follows foobar2000's light or dark appearance; Light mode or Dark mode keeps the light or the dark set whatever the appearance.
+
 ### Glass Background
 
 Optional translucent behind-window blur instead of a solid background color (same effect as SimPlaylist, Waveform Seekbar, and Spectrum Analyzer).
@@ -130,6 +132,7 @@ Access settings via **Preferences > Display > Vectorscope**, or right-click the 
 | Grid opacity | Grid line and label opacity (0% hides) | 32% |
 | Colors (Light / Dark) | Trace, background, and grid color per appearance | Slate on off-white / P4 white on near-black, pale gray grid |
 | Band colors (Light / Dark) | Low, mid, and high color of the band-colored trace; set by the theme | Amber, white, blue |
+| Use | Which color pair is drawn: System (follows foobar2000's appearance), Light mode or Dark mode | System |
 
 ## Layout Editor
 
@@ -165,7 +168,8 @@ splitter horizontal style=thin
 - The trace is a CPU intensity buffer at device resolution (capped at 1024 px), faded and added to every frame, then color-mapped and shown as a layer image on top of the Core Graphics grid
 - With band colors there is one buffer per band, fed through the same Linkwitz-Riley split as the band meters and mixed into one image
 - 60 fps `NSTimer` on the main run loop (common modes); fades use real elapsed time, and nothing is redrawn once the trace has died away
-- Stream released when the view goes off-screen; recreated lazily on the next tick
+- Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the timer stops and the trace is cleared, but the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played, about one output buffer (about 3 s was seen in Spectrum with an output buffer of 3391 ms). Releasing it on every hide, as up to 1.1.1, left the scope blank that long each time the panel was shown again. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The cost is that the core keeps the visualisation backend running while a hidden Vectorscope is in a window
+- Console: `[Vectorscope] stream ready after N ms` once per new stream, on its first pull with audio, timed from the first read attempt that got a playback time. Reads happen only while the view is shown, so a stream that warmed up while hidden, before its first read, reports about 0 ms; a hide after that first read does not restart the timing, so the hidden time counts too. `[Vectorscope] first live frame N ms after shown` only if the first moving frame came more than 250 ms after the view was shown during playback: a panel shown again should not log it, a panel that enters a window during playback may
 
 ### Lifecycle
 

@@ -6,8 +6,22 @@
 //
 
 #import "PlaybackControlsController.h"
+#import "PlaybackControlsDisplay.h"
 #import "PlaybackControlsView.h"
+#import "PlaybackControlsStackedView.h"
 #import "../Core/PlaybackControlsConfig.h"
+#include "../Core/ShellHostParams.h"
+#include "../Core/StepVolume.h"
+
+using playback_controls_host::Layout;
+
+// The classic view already implements the display methods; this says so
+// without touching its header.
+@interface PlaybackControlsView (PlaybackControlsDisplay) <PlaybackControlsDisplay>
+@end
+
+@implementation PlaybackControlsView (PlaybackControlsDisplay)
+@end
 
 NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
 
@@ -16,7 +30,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 @interface PlaybackControlsController () <PlaybackControlsViewDelegate>
 
-@property (nonatomic, strong) PlaybackControlsView *controlsView;
+@property (nonatomic, strong) NSView<PlaybackControlsDisplay> *controlsView;
 @property (nonatomic, copy, nullable) NSString *instanceId;
 
 // Writeable versions of readonly properties
@@ -35,7 +49,14 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
 @end
 
-@implementation PlaybackControlsController
+@implementation PlaybackControlsController {
+    // From the host's parameters at init (jl_host / jl_slot); never saved.
+    // Stacked in JL Shell's bar and top band, classic everywhere else.
+    Layout _layout;
+    // What the volume control showed last: 0 not yet, 1 the slider, 2 steps.
+    // Only for the console line when it changes.
+    int _volumeModeShown;
+}
 
 + (nullable instancetype)activeController {
     return s_activeController;
@@ -45,6 +66,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _instanceId = params[@"instance_id"];
+        _layout = playback_controls_host::layoutFor(playback_controls_host::fromParameters(params));
         _topRowText = @"Not Playing";
         _bottomRowText = @"";
         _currentVolume = 0.0f;
@@ -62,7 +84,25 @@ static __weak PlaybackControlsController *s_activeController = nil;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+// The classic view, or nil in the stacked layout. Edit mode, the button order
+// and the display mode exist only there.
+- (nullable PlaybackControlsView *)classicView {
+    if (_layout != Layout::Classic) return nil;
+    return (PlaybackControlsView *)self.controlsView;
+}
+
 - (void)loadView {
+    if (_layout == Layout::Stacked) {
+        // JL Shell's bar or top band. display_mode and button_order are
+        // neither read nor written here.
+        console::info("[PlaybackControls] JL Shell: stacked layout");
+        PlaybackControlsStackedView *stacked = [[PlaybackControlsStackedView alloc] init];
+        stacked.delegate = self;
+        self.controlsView = stacked;
+        self.view = stacked;
+        return;
+    }
+
     // Determine display mode
     playback_controls_config::DisplayMode mode =
         playback_controls_config::getDisplayMode(_instanceId.UTF8String);
@@ -128,6 +168,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 #pragma mark - Button Order
 
 - (void)loadButtonOrder {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
+
     std::string orderJson = playback_controls_config::getButtonOrder(_instanceId.UTF8String);
     NSData *data = [[NSString stringWithUTF8String:orderJson.c_str()]
                     dataUsingEncoding:NSUTF8StringEncoding];
@@ -136,12 +179,15 @@ static __weak PlaybackControlsController *s_activeController = nil;
     NSArray *order = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
 
     if (!error && [order isKindOfClass:[NSArray class]]) {
-        [self.controlsView setButtonOrder:order];
+        [classic setButtonOrder:order];
     }
 }
 
 - (void)saveButtonOrder {
-    NSArray *order = [self.controlsView buttonOrder];
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
+
+    NSArray *order = [classic buttonOrder];
     NSError *error = nil;
     NSData *data = [NSJSONSerialization dataWithJSONObject:order options:0 error:&error];
 
@@ -160,11 +206,10 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
             self.isPlaying = pc->is_playing();
             self.isPaused = pc->is_paused();
-            self.currentVolume = pc->get_volume();
 
             // Update button states in view
             [self.controlsView updatePlayPauseState:self.isPlaying isPaused:self.isPaused];
-            [self.controlsView updateVolume:self.currentVolume];
+            [self refreshVolume];
 
         } catch (...) {
             console::error("[PlaybackControls] Failed to update playback state");
@@ -217,9 +262,39 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
-- (void)updateVolume:(float)volume {
-    self.currentVolume = volume;
-    [self.controlsView updateVolume:volume];
+- (void)refreshVolume {
+    @autoreleasepool {
+        try {
+            auto pc = playback_control_v3::get();
+            const bool custom = pc->custom_volume_is_active();
+            const int min = custom ? pc->custom_volume_min() : 0;
+            const int max = custom ? pc->custom_volume_max() : 0;
+            self.currentVolume = pc->get_volume();
+            const auto shown = playback_controls_volume::displayFor(
+                custom, self.currentVolume, custom ? pc->custom_volume_get() : 0, min, max);
+
+            if (shown.stepped) {
+                [self.controlsView updateStepVolume:shown.value
+                                        canStepDown:shown.canStepDown
+                                          canStepUp:shown.canStepUp];
+            } else {
+                [self.controlsView updateVolume:shown.db];
+            }
+
+            const int mode = shown.stepped ? 2 : 1;
+            if (mode != _volumeModeShown) {
+                if (shown.stepped) {
+                    FB2K_console_formatter() << "[PlaybackControls] Output device volume: steps, "
+                                             << shown.value << " (" << min << " to " << max << ")";
+                } else if (_volumeModeShown != 0) {
+                    console::info("[PlaybackControls] Volume: dB slider");
+                }
+                _volumeModeShown = mode;
+            }
+        } catch (...) {
+            console::error("[PlaybackControls] Failed to read the volume");
+        }
+    }
 }
 
 #pragma mark - Actions
@@ -271,12 +346,35 @@ static __weak PlaybackControlsController *s_activeController = nil;
 - (void)setVolume:(float)volume {
     @autoreleasepool {
         try {
-            auto pc = playback_control::get();
+            auto pc = playback_control_v3::get();
+            if (pc->custom_volume_is_active()) {
+                // A slider left over from before the output changed: never
+                // jump the device's volume, show its steps instead.
+                [self refreshVolume];
+                return;
+            }
             pc->set_volume(volume);
         } catch (...) {
             console::error("[PlaybackControls] Failed to set volume");
         }
     }
+}
+
+- (void)stepVolume:(int)direction {
+    @autoreleasepool {
+        try {
+            auto pc = playback_control::get();
+            if (direction > 0) {
+                pc->volume_up();
+            } else if (direction < 0) {
+                pc->volume_down();
+            }
+        } catch (...) {
+            console::error("[PlaybackControls] Failed to step volume");
+        }
+    }
+    // on_volume_change follows; this shows the new value even if it doesn't.
+    [self refreshVolume];
 }
 
 - (void)navigateToPlayingTrack {
@@ -286,6 +384,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
 
             t_size playlistIdx, itemIdx;
             if (pm->get_playing_item_location(&playlistIdx, &itemIdx)) {
+                // Activate first, as foobar2000's Show now playing does: playlist
+                // views and lists that follow the active playlist switch to it.
+                pm->set_active_playlist(playlistIdx);
                 pm->playlist_ensure_visible(playlistIdx, itemIdx);
                 pm->playlist_set_focus_item(playlistIdx, itemIdx);
             }
@@ -298,43 +399,51 @@ static __weak PlaybackControlsController *s_activeController = nil;
 #pragma mark - Editing Mode
 
 - (void)enterEditingMode {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
     self.isEditingMode = YES;
-    [self.controlsView enterEditingMode];
+    [classic enterEditingMode];
 }
 
 - (void)exitEditingMode {
+    PlaybackControlsView *classic = [self classicView];
+    if (!classic) return;
     self.isEditingMode = NO;
-    [self.controlsView exitEditingMode];
+    [classic exitEditingMode];
     [self saveButtonOrder];
 }
 
 #pragma mark - PlaybackControlsViewDelegate
 
-- (void)controlsViewDidTapPlayPause:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapPlayPause:(NSView *)view {
     [self playOrPause];
 }
 
-- (void)controlsViewDidTapStop:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapStop:(NSView *)view {
     [self stop];
 }
 
-- (void)controlsViewDidTapPrevious:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapPrevious:(NSView *)view {
     [self previous];
 }
 
-- (void)controlsViewDidTapNext:(PlaybackControlsView *)view {
+- (void)controlsViewDidTapNext:(NSView *)view {
     [self next];
 }
 
-- (void)controlsView:(PlaybackControlsView *)view didChangeVolume:(float)volume {
+- (void)controlsView:(NSView *)view didChangeVolume:(float)volume {
     [self setVolume:volume];
 }
 
-- (void)controlsViewDidTapTrackInfo:(PlaybackControlsView *)view {
+- (void)controlsView:(NSView *)view didStepVolume:(int)direction {
+    [self stepVolume:direction];
+}
+
+- (void)controlsViewDidTapTrackInfo:(NSView *)view {
     [self navigateToPlayingTrack];
 }
 
-- (void)controlsViewDidRequestEditMode:(PlaybackControlsView *)view {
+- (void)controlsViewDidRequestEditMode:(NSView *)view {
     if (self.isEditingMode) {
         [self exitEditingMode];
     } else {
@@ -342,11 +451,11 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
-- (void)controlsViewDidChangeButtonOrder:(PlaybackControlsView *)view {
+- (void)controlsViewDidChangeButtonOrder:(NSView *)view {
     [self saveButtonOrder];
 }
 
-- (void)controlsViewDidRequestContextMenu:(PlaybackControlsView *)view atPoint:(NSPoint)point {
+- (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playback Controls"];
 
     // Edit layout option

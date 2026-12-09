@@ -196,6 +196,12 @@ ActivityResult activityResultFor(const MutationOutcome &outcome, size_t named, c
     if (!outcome.isError && outcome.rootErrors.empty() && outcome.failedWithoutError.empty()) return r;
     r.succeeded = false;
     r.detail = outcome.consoleLine;
+    if (outcome.hardCap) {
+        // Killed at the hard cap: every root failed with the host's
+        // E_CLI_TIMEOUT, too long for the pill (decided by the outcome).
+        r.reason = kActivityHardCapReason;
+        return r;
+    }
     const std::string prefix = commandName + ": ";
     const size_t succeeded = outcome.succeeded.size();
     const size_t failed = named > succeeded ? named - succeeded : 0;

@@ -71,7 +71,8 @@ foo_jl_spectrum_mac/
 │   ├── Core/
 │   │   ├── SpectrumAnalyzer.h/cpp   # FFT, band mapping, smoothing, dynamics (pure C++)
 │   │   ├── SpectrumConfig.h         # Config keys, enums, defaults, configStore accessors
-│   │   └── SpectrumThemes.h         # Color theme presets
+│   │   ├── SpectrumThemes.h         # Color theme presets
+│   │   └── ShellHostParams.h        # JL Shell's jl_host / jl_slot parameters (SDK-free)
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
@@ -82,14 +83,15 @@ foo_jl_spectrum_mac/
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
 │   └── Info.plist
-├── Scripts/
+├── Scripts/                         # build.sh runs run_tests.sh first
+├── Tests/                           # SDK-free unit tests
 └── README.md
 ```
 
 ## Technical Details
 
 - Audio comes from `visualisation_stream_v2::get_chunk_absolute` (all channels); the component windows it (Hann or Blackman-Harris) and runs a vDSP real FFT.
-- Updates come from the view's `CADisplayLink` on macOS 14+ and a 60 fps `NSTimer` on macOS 12-13; they pause when the view is hidden and the stream is released so the core can stop the visualisation backend.
+- Updates come from the view's `CADisplayLink` on macOS 14+ and a 60 fps `NSTimer` on macOS 12-13; they pause when the view is hidden. The stream is kept while the view is in a window, because a new stream has no audio for the first seconds, and released when it leaves the window so the core can stop the visualisation backend.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.
 - Display window is set by Top and Range (default 0 dB to -90 dB); bars and grid share the settings so guides line up.
 - Settings persist through `fb2k::configStore` under the `foo_jl_spectrum.` prefix.

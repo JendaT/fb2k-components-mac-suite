@@ -1,0 +1,1 @@
+{"matrix": "panels", "label": "mixedok", "row": "panels", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "trials": [{"kind": "panels", "hold_s": 0, "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}, "bound_steps": 1, "bound_layout": "mixed"}], "then": "quit"}

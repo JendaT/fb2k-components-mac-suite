@@ -13,7 +13,7 @@
 // Other names match_name accepts. Never drop one: saved layouts refer to them.
 #define JL_LAYOUT_ALIASES "Album Art (Extended)", "foo_jl_album_art", "jl_album_art", \
     "jl_albumart", "jl_albumart_ext"
-#define JL_LAYOUT_PARAMETERS "type=front|back|disc|icon|artist, square"
+#define JL_LAYOUT_PARAMETERS "type=front|back|disc|icon|artist, square, view=hero|classic"
 #define JL_PREFERENCES_PATH "none (right-click the panel for options)"
 
 #include "../../../../shared/component_info.h"

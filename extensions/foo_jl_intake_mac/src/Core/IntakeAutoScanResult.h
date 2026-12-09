@@ -36,8 +36,9 @@
 //   - activity, the status bar's result: succeeded only for exit 0 (the
 //     count is the roots written: "Scanned local: 2 new albums"); failed
 //     otherwise, so a scan with errors never shows the check icon. Its
-//     reason is the first error as "CODE: msg" ("stopped at the 15-minute
-//     cap" for the timeout, "cancelled"), its detail the line.
+//     reason is the first error as "CODE: msg" ("hit the 15-min limit"
+//     for the timeout, short for the narrow pill: "Scan failed: hit the
+//     15-min limit"; "cancelled"), its detail the line.
 //
 //  The auto-propose (proposeAfterScan; PLAN-B12 scope addition 1): after a
 //  scan that exited 0 or 1, Integration runs `propose <ids>` in the same

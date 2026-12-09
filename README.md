@@ -8,17 +8,19 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 
 | Extension | Description | Version | Docs |
 |-----------|-------------|---------|------|
-| [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 1.6.1 | [📖](docs/simplaylist.md) |
+| [SimPlaylist](#simplaylist) | Lightweight playlist viewer with album art and grouping | 2.0.0 | [📖](docs/simplaylist.md) |
 | [Playlist Organizer](#playlist-organizer) | Tree-based playlist management | 1.5.2 | [📖](docs/plorg.md) |
-| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.1.0 | [📖](docs/waveform.md) |
-| [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.1 | [📖](docs/spectrum.md) |
-| [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.1 | [📖](docs/vectorscope.md) |
-| [Spectrogram](#spectrogram) | Scrolling spectrogram with sharp bass lines and transients | 0.1.0 | [📖](docs/spectrogram.md) |
-| [Level Meter](#level-meter) | Peak, RMS, loudness (LUFS) and analog VU meter | 0.1.0 | [📖](docs/levelmeter.md) |
-| [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.0.1 | [📖](docs/albumart.md) |
+| [Waveform Seekbar](#waveform-seekbar) | Waveform seekbar with loudness analysis | 2.1.1 | [📖](docs/waveform.md) |
+| [Spectrum Analyzer](#spectrum-analyzer) | Real-time frequency spectrum with bars or curve display | 1.1.2 | [📖](docs/spectrum.md) |
+| [Vectorscope](#vectorscope) | Stereo goniometer with afterglow and phase correlation meter | 1.1.2 | [📖](docs/vectorscope.md) |
+| [Spectrogram](#spectrogram) | Scrolling spectrogram with sharp bass lines and transients | 0.1.1 | [📖](docs/spectrogram.md) |
+| [Level Meter](#level-meter) | Peak, RMS, loudness (LUFS) and analog VU meter | 0.1.1 | [📖](docs/levelmeter.md) |
+| [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | – |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
+| [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | – |
+| [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | – |
 
 ---
 
@@ -32,6 +34,8 @@ A flat playlist view with album grouping, embedded album art, and metadata displ
 
 **Features:**
 - Album-based grouping with customizable patterns
+- Three display styles: List, Rows (experimental) and Grid (prototype), with a live preview from the right-click menu
+- Try JL Shell (experimental): installs the suite's full-window layout from Preferences and switches to it and back
 - Embedded album art thumbnails
 - Multi-column track display
 - Selection sync with foobar2000 playlist manager

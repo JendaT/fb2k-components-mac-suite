@@ -13,7 +13,9 @@
 //  total failure, skipped roots, a chunk error that failed no root), the
 //  progress for the status bar's n/m and the chunk numbers, the stop line
 //  (the tally so far, the roots not proposed, before the first chunk), the
-//  roots of a join that already failed, finished() after the last chunk
+//  roots of a join that already failed, the status bar's short reason at
+//  the hard cap (chunk 1 and a later one; the stop line and the detail keep
+//  the full reason), finished() after the last chunk
 //  (the chain ends without another chunk) and the label of the end. Also
 //  through summarizeMutation on synthetic envelopes (a hard-cap kill, E_NO_CLI)
 //  and the ActivityModel texts, as Integration uses them. Chunk boundaries
@@ -432,6 +434,7 @@ static void testStop() {
         const ProposeChainStop s = proposeChainStopFor(env(row.outcome, nil, row.errors));
         CHECK(s.stop == row.stop, "stop or go on");
         CHECK(s.reason == row.reason, "reason");
+        CHECK(s.hardCap == (row.outcome == CliOutcome::Timeout), "the hard cap only for the cap kill");
     }
 
     g_context = "stop/hard-cap-process";
@@ -444,7 +447,7 @@ static void testStop() {
     killed.hardCapHit = true;
     const EnvelopeResult capped = interpretProcessResult(killed);
     CHECK(capped.outcome == CliOutcome::Timeout, "the hard-cap kill is outcome Timeout");
-    CHECK(proposeChainStopFor(capped).stop, "it stops the chain");
+    CHECK(proposeChainStopFor(capped).stop && proposeChainStopFor(capped).hardCap, "it stops the chain, at the cap");
     ProcessResult late;
     late.end = ProcessEnd::Exited;
     late.exitCode = 0;
@@ -598,11 +601,13 @@ static void testStopLine() {
         CliOutcome outcome;
         std::vector<CliError> errors;
         std::string reason;
+        std::string shortReason;  // the status bar's
     };
     const Row table[] = {
         {"hard cap", CliOutcome::Timeout, {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")},
-         "the chunk was terminated at the 15-minute cap"},
-        {"E_NO_CLI", CliOutcome::NoCli, {err("E_NO_CLI", "exit code 127")}, "Intake CLI not available: exit code 127"},
+         "the chunk was terminated at the 15-minute cap", "chunk 2 hit the 15-min limit"},
+        {"E_NO_CLI", CliOutcome::NoCli, {err("E_NO_CLI", "exit code 127")}, "Intake CLI not available: exit code 127",
+         "Intake CLI not available: exit code 127"},
     };
     for (const Row &row : table) {
         g_context = std::string("stop-line/") + row.what;
@@ -623,6 +628,7 @@ static void testStopLine() {
         c.record(chunk.roots, o);
         const ProposeChainStop stop = proposeChainStopFor(stopped);
         CHECK(stop.stop && stop.reason == row.reason, "it stops the chain");
+        CHECK(c.stopShortReason(stop) == row.shortReason, "the status bar's reason (the chunk killed at the cap)");
         const std::vector<std::string> failed = concat(ids({3}), idRange(K + 1, 2 * K));
         const std::vector<std::string> left = idRange(2 * K + 1, 3 * K - 1);
         CHECK(c.failed() == failed, "the chunk's roots count as failed");
@@ -667,6 +673,63 @@ static void testStopLine() {
         if (row.refused) c.nextChunk(s.fn());
         CHECK(c.stopLine("intake is inert: fixture") == row.line, "the stop line");
     }
+}
+
+// A chunk killed at the hard cap, as Integration's stopChain shows it: the
+// status bar's reason is short and names the chunk (the pill is narrow),
+// the stop line and the entry's detail keep the full reason. The first
+// chunk, and a later one.
+static void testCapStop() {
+    const std::string full = "the chunk was terminated at the 15-minute cap";
+    const EnvelopeResult capped =
+        env(CliOutcome::Timeout, nil, {err("E_CLI_TIMEOUT", "still running at the hard cap; terminated")});
+    for (int k : {1, 3}) {
+        g_context = "cap-stop/chunk " + std::to_string(k);
+        // k + 1 full chunks: chunks 1..k-1 succeed, chunk k is killed, one
+        // chunk is left.
+        ProposeChain c;
+        c.add(range(1, (k + 1) * K));
+        for (int i = 1; i < k; i++) {
+            const ProposeChunk ok = c.nextChunk(kAllResolved);
+            c.record(ok.roots, succeededAll(ok));
+        }
+        const ProposeChunk chunk = c.nextChunk(kAllResolved);
+        CHECK_EQ(chunk.number, static_cast<size_t>(k), "the chunk killed");
+        c.record(chunk.roots, summarizeMutation(CliCommand::Propose, chunk.roots, capped));
+        const ProposeChainStop stop = proposeChainStopFor(capped);
+        CHECK(stop.stop && stop.hardCap && stop.reason == full, "the stop keeps the full reason");
+        const std::string shortReason = c.stopShortReason(stop);
+        CHECK(shortReason == "chunk " + std::to_string(k) + " hit the 15-min limit", "the short reason names it");
+        const std::string line = c.stopLine(stop.reason);
+        const std::string head = "propose: stopped after chunk " + std::to_string(k) + " of " +
+                                 std::to_string(k + 1) + " (" + full + ")";
+        CHECK(line.rfind(head, 0) == 0, "the stop line: the full reason");
+        CHECK(line.find("15-min limit") == std::string::npos, "never the short one");
+
+        // stopChain's result.
+        ActivityResult stopped;
+        stopped.succeeded = false;
+        stopped.reason = shortReason;
+        stopped.detail = line;
+        ActivityModel m;
+        m.begin(activityChainKey(1), ActivityKind::Propose, c.total(), "Fixture Artist \xE2\x80\x93 First", 0);
+        m.end(activityChainKey(1), stopped, 1);
+        CHECK(m.line(1) && m.line(1)->text == "Propose failed: chunk " + std::to_string(k) + " hit the 15-min limit" &&
+                  m.line(1)->icon == ActivityIcon::Cross,
+              "the pill: short");
+        const std::vector<ActivityItem> items = m.items(1);
+        CHECK(items.size() == 1 && items[0].title == m.line(1)->text && items[0].detail == line,
+              "the list: the short title, the stop line as detail");
+    }
+    g_context = "cap-stop/other";
+    ProposeChain none;
+    none.add(range(1, K + 1));
+    const ProposeChainStop noCli = proposeChainStopFor(env(CliOutcome::NoCli, nil, {err("E_NO_CLI", "exit code 127")}));
+    CHECK(!noCli.hardCap && none.stopShortReason(noCli) == noCli.reason, "other stops: one text for both");
+    ProposeChainStop capBefore;
+    capBefore.stop = capBefore.hardCap = true;
+    capBefore.reason = full;
+    CHECK(none.stopShortReason(capBefore) == "hit the 15-min limit", "no chunk recorded: no number");
 }
 
 // The chain is finished as soon as its last chunk is recorded, so it ends
@@ -813,6 +876,7 @@ int main() {
         testStop();
         testResult();
         testStopLine();
+        testCapStop();
         testEnd();
         testProgress();
         testStatusBarTexts();

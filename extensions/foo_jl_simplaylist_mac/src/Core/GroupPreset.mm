@@ -8,6 +8,21 @@
 // link it standalone. Config-backed accessors live in GroupPresetStore.mm.
 #import "GroupPreset.h"
 
+// What this build writes at the root as "schema". 1.6.x wrote none, and ignores the field.
+static const NSInteger kGroupPresetSchema = 1;
+
+NSString *const GroupPresetDefaultGroupingPattern = @"['['%date%']' ][%album%]";
+NSString *const GroupPresetAlbumArtistName = @"Album artist - album / cover";
+NSString *const GroupPresetAlbumFolderGroupingPattern =
+    @"[%album%]|$if2($meta(album artist),$directory_path(%path%))";
+
+// A stored object with the known fields put over it.
+static NSMutableDictionary *mergedOverStored(NSDictionary *stored, NSDictionary *known) {
+    NSMutableDictionary *merged = [stored isKindOfClass:[NSDictionary class]] ? [stored mutableCopy] : [NSMutableDictionary dictionary];
+    [merged addEntriesFromDictionary:known];
+    return merged;
+}
+
 @implementation SubgroupDefinition
 
 + (instancetype)subgroupWithPattern:(NSString *)pattern displayType:(GroupDisplayType)type {
@@ -27,6 +42,8 @@
     preset.sortingPattern = @"%path_sort%";
     preset.headerPattern = @"";
     preset.headerDisplayType = GroupDisplayTypeText;
+    preset.groupingPattern = @"";
+    preset.groupingPatternEnabled = NO;
     preset.groupColumnPattern = @"";
     preset.groupColumnDisplayType = GroupDisplayTypeFront;
     preset.subgroups = @[];
@@ -100,6 +117,7 @@
         if (![name isKindOfClass:[NSString class]]) continue;
 
         GroupPreset *preset = [GroupPreset presetWithName:name];
+        preset.storedFields = presetDict;
 
         // Sorting pattern
         NSString *sortingPattern = presetDict[@"sorting_pattern"];
@@ -115,6 +133,13 @@
             if ([pattern isKindOfClass:[NSString class]]) preset.headerPattern = pattern;
             if ([display isKindOfClass:[NSString class]]) preset.headerDisplayType = [self displayTypeFromString:display];
         }
+
+        // Group pattern (P9-D9). A flag that isn't a number reads as missing: on with a pattern.
+        NSString *groupingPattern = presetDict[@"grouping_pattern"];
+        if ([groupingPattern isKindOfClass:[NSString class]]) preset.groupingPattern = groupingPattern;
+        NSNumber *groupingEnabled = presetDict[@"grouping_pattern_enabled"];
+        preset.groupingPatternEnabled = [groupingEnabled isKindOfClass:[NSNumber class]] ? groupingEnabled.boolValue
+                                                                                         : preset.groupingPattern.length > 0;
 
         // Group column
         NSDictionary *groupColDict = presetDict[@"group_column"];
@@ -137,7 +162,9 @@
                 if ([pattern isKindOfClass:[NSString class]]) {
                     GroupDisplayType type = [display isKindOfClass:[NSString class]]
                         ? [self displayTypeFromString:display] : GroupDisplayTypeText;
-                    [subgroups addObject:[SubgroupDefinition subgroupWithPattern:pattern displayType:type]];
+                    SubgroupDefinition *subgroup = [SubgroupDefinition subgroupWithPattern:pattern displayType:type];
+                    subgroup.storedFields = subDict;
+                    [subgroups addObject:subgroup];
                 }
             }
             preset.subgroups = subgroups;
@@ -150,43 +177,64 @@
 }
 
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets activeIndex:(NSInteger)index {
+    return [self presetsToJSON:presets activeIndex:index overJSON:nil];
+}
+
++ (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets
+                         activeIndex:(NSInteger)index
+                            overJSON:(nullable NSString *)storedJSON {
     NSMutableArray *presetsArray = [NSMutableArray array];
 
     for (GroupPreset *preset in presets) {
-        NSMutableDictionary *presetDict = [NSMutableDictionary dictionary];
-        // nil field would crash the dictionary assignment
-        presetDict[@"name"] = preset.name ?: @"";
-        presetDict[@"sorting_pattern"] = preset.sortingPattern ?: @"";
-
-        // Header
-        presetDict[@"header"] = @{
-            @"pattern": preset.headerPattern ?: @"",
-            @"display": [self stringFromDisplayType:preset.headerDisplayType]
-        };
-
-        // Group column
-        presetDict[@"group_column"] = @{
-            @"pattern": preset.groupColumnPattern ?: @"",
-            @"display": [self stringFromDisplayType:preset.groupColumnDisplayType]
-        };
-
         // Subgroups
         NSMutableArray *subgroupsArray = [NSMutableArray array];
         for (SubgroupDefinition *sub in preset.subgroups) {
-            [subgroupsArray addObject:@{
+            [subgroupsArray addObject:mergedOverStored(sub.storedFields, @{
                 @"pattern": sub.pattern ?: @"",
                 @"display": [self stringFromDisplayType:sub.displayType]
-            }];
+            })];
         }
-        presetDict[@"subgroups"] = subgroupsArray;
 
+        NSMutableDictionary *presetDict = mergedOverStored(preset.storedFields, @{
+            // nil field would crash the dictionary literal
+            @"name": preset.name ?: @"",
+            @"sorting_pattern": preset.sortingPattern ?: @"",
+            @"header": mergedOverStored(preset.storedFields[@"header"], @{
+                @"pattern": preset.headerPattern ?: @"",
+                @"display": [self stringFromDisplayType:preset.headerDisplayType]
+            }),
+            @"group_column": mergedOverStored(preset.storedFields[@"group_column"], @{
+                @"pattern": preset.groupColumnPattern ?: @"",
+                @"display": [self stringFromDisplayType:preset.groupColumnDisplayType]
+            }),
+            @"subgroups": subgroupsArray
+        });
+        // The group pattern's two keys only alongside a pattern (P9-D9). An empty one takes both out of
+        // what's stored too (N5): the merge keeps a stored key nothing sets, which would bring a cleared
+        // pattern back at the next load.
+        if (preset.groupingPattern.length > 0) {
+            presetDict[@"grouping_pattern"] = preset.groupingPattern;
+            presetDict[@"grouping_pattern_enabled"] = @(preset.groupingPatternEnabled);
+        } else {
+            [presetDict removeObjectsForKeys:@[@"grouping_pattern", @"grouping_pattern_enabled"]];
+        }
         [presetsArray addObject:presetDict];
     }
 
-    NSDictionary *json = @{
+    NSDictionary *storedRoot = nil;
+    NSData *storedData = [storedJSON dataUsingEncoding:NSUTF8StringEncoding];
+    if (storedData) {
+        id parsed = [NSJSONSerialization JSONObjectWithData:storedData options:0 error:nil];
+        if ([parsed isKindOfClass:[NSDictionary class]]) storedRoot = parsed;
+    }
+    NSNumber *storedSchema = storedRoot[@"schema"];
+    const NSInteger schema = [storedSchema isKindOfClass:[NSNumber class]] ? MAX(storedSchema.integerValue, kGroupPresetSchema) : kGroupPresetSchema;
+
+    NSDictionary *json = mergedOverStored(storedRoot, @{
+        @"schema": @(schema),
         @"presets": presetsArray,
         @"active_index": @(index)
-    };
+    });
 
     NSError *error = nil;
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
@@ -197,8 +245,35 @@
     return [[NSString alloc] initWithData:jsonData encoding:NSUTF8StringEncoding];
 }
 
++ (BOOL)isWholePresetsJSON:(nullable NSString *)jsonString {
+    NSData *jsonData = [jsonString dataUsingEncoding:NSUTF8StringEncoding];
+    if (!jsonData) return NO;
+    id root = [NSJSONSerialization JSONObjectWithData:jsonData options:0 error:nil];
+    if (![root isKindOfClass:[NSDictionary class]]) return NO;
+    NSArray *presets = ((NSDictionary *)root)[@"presets"];
+    if (![presets isKindOfClass:[NSArray class]] || presets.count == 0) return NO;
+    for (NSDictionary *preset in presets) {
+        if (![preset isKindOfClass:[NSDictionary class]] || ![preset[@"name"] isKindOfClass:[NSString class]]) return NO;
+    }
+    return YES;
+}
+
 + (nullable NSString *)presetsToJSON:(NSArray<GroupPreset *> *)presets {
     return [self presetsToJSON:presets activeIndex:0];
+}
+
+- (NSString *)effectiveGroupingPattern {
+    NSString *pattern = self.groupingPattern;
+    if (!self.groupingPatternEnabled || pattern.length == 0 || self.headerPattern.length == 0 ||
+        [pattern isEqualToString:self.headerPattern]) {
+        return @"";
+    }
+    return pattern;
+}
+
+- (void)setGroupingPatternTicked:(BOOL)ticked {
+    if (ticked && self.groupingPattern.length == 0) self.groupingPattern = GroupPresetDefaultGroupingPattern;
+    self.groupingPatternEnabled = ticked;
 }
 
 - (NSString *)subgroupPattern {
@@ -233,3 +308,25 @@
 }
 
 @end
+
+GroupPresetAddition addGroupPresetOnce(GroupPreset *preset, const GroupPresetAdditionIO &io) {
+    if (io.added()) return GroupPresetAdditionAlreadyAdded;
+    std::string stored;
+    const simplaylist_config::ConfigRead read = io.readStored(stored);
+    if (read == simplaylist_config::ConfigRead::Unreadable) return GroupPresetAdditionStopped;
+    if (read == simplaylist_config::ConfigRead::Missing) {
+        return io.markAdded() ? GroupPresetAdditionInDefaults : GroupPresetAdditionStopped;
+    }
+    NSString *json = [NSString stringWithUTF8String:stored.c_str()];
+    if (![GroupPreset isWholePresetsJSON:json]) return GroupPresetAdditionStopped;
+    NSArray<GroupPreset *> *presets = [GroupPreset presetsFromJSON:json];
+    for (GroupPreset *existing in presets) {
+        if ([existing.name isEqualToString:preset.name]) {
+            return io.markAdded() ? GroupPresetAdditionNameTaken : GroupPresetAdditionStopped;
+        }
+    }
+    NSInteger active = [GroupPreset activeIndexFromJSON:json];
+    if (active < 0 || active >= (NSInteger)presets.count) active = 0;
+    if (!io.save([presets arrayByAddingObject:preset], active)) return GroupPresetAdditionStopped;
+    return io.markAdded() ? GroupPresetAdditionAppended : GroupPresetAdditionStopped;
+}

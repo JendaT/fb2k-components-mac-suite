@@ -112,6 +112,7 @@ Changing the frequency scale or range clears the picture, since older columns wo
 | Floor, Low, Mid, Peak | The four colors of the ramp; filled in by the chosen preset, editing one switches to Custom | | From Inferno |
 | Panel: Background | Margins around the plot, one color for Light mode and one for Dark mode; labels are derived from it so they stay readable | | Light gray / near-black |
 | Panel: Grid | Color of the frequency lines across the plot, for Light mode and Dark mode | | Neutral gray |
+| Panel: Use | Which pair is drawn: System follows foobar2000's light or dark appearance; Light mode or Dark mode keeps one | System, Light mode, Dark mode | System |
 | Grid opacity | Opacity of those lines (0% hides them) | 0-100% | 15% |
 
 Choosing a theme ramp also sets the panel colors to that Spectrum Analyzer theme's.
@@ -182,9 +183,10 @@ splitter horizontal style=thin
 - Tile layers are added and removed with implicit animations off; the default fade on sublayer changes would otherwise blur the picture every time a tile starts
 - Nothing moves while playback is paused or stopped
 - After a resize the existing tiles stretch to the new length of the frequency axis (the height in the vertical orientation, the width in the horizontal one); new columns switch to the new pixel count once the size has held for 0.25 s
-- While the view is hidden or its window fully covered, the timer is not stopped and each tick returns early; the stream is kept
-- Stream released in `viewDidDisappear` (which also stops the timer) and at quit; recreated lazily on the next tick that draws
+- While the window is fully covered, the timer is not stopped and each tick returns early
+- Hidden (tab or page switch, a folded pane, the window minimised or ordered out): the timer stops and the picture stays; the visualisation stream is kept for as long as the view is in a window. A stream created during playback returns no audio for the current time at first (the SDK's vis.h: "shortly after visualisation_stream creation data for currently played audio might not be available yet"), presumably until the audio already queued for output has played, about one output buffer (about 3 s was seen in Spectrum with an output buffer of 3391 ms). Releasing it on every hide, as up to 0.1.1, held the picture still that long each time the panel was shown again. The stream is created when the view enters a window, hidden or not, and released when it leaves one. The display clock starts over on each show, so the new columns join the kept picture with a visible seam. The cost is that the core keeps the visualisation backend running while a hidden Spectrogram is in a window
 
 ### Lifecycle
 
-- An `initquit` service stops every live view's timer and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts
+- An `initquit` service stops every live view's timer and releases its stream before the core tears down the visualisation backend; holding a stream through shutdown throws `exception_service_not_found` and aborts. After that no path creates a stream again (window changes and ticks check the shutdown flag first)
+- Hosted by JL Shell (`jl_host=shell`, any `jl_slot`), the panel draws no background around the plot, clips no corners, ignores Use (it follows foobar2000's appearance) and sets no minimum size, so the shell's panel shows through and sizes it. The plot itself stays opaque. These overrides are never saved; in other layouts nothing changes. Parsed in `src/Core/ShellHostParams.h`

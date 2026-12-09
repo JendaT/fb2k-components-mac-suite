@@ -1,0 +1,3 @@
+splitter vertical style=thin
+ simplaylist
+ simplaylist jl_bind=guid:{@F10K@}

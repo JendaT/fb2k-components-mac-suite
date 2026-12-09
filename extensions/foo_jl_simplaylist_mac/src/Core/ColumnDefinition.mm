@@ -9,6 +9,26 @@
 // Everything config-backed or SDK-backed lives in ColumnDefinitionStore.mm.
 #import "ColumnDefinition.h"
 
+NSString *const ColumnIdPrefixBuiltin = @"builtin.";
+NSString *const ColumnIdPrefixSDK = @"sdk.";
+NSString *const ColumnIdPrefixCustom = @"custom.";
+NSString *const ColumnIdPrefixLegacy = @"legacy.";
+
+static NSString *const kQueuePositionPattern = @"__queue_position__";
+
+// What this build writes at the root of a column document as "schema". 1.6.x wrote none, and
+// ignores the field. The gate for any later migration of these documents (p8-design 2.2): a 1.6.x
+// save drops it, along with the ids.
+static const NSInteger kColumnDocumentSchema = 1;
+
+// A stored object with the known fields put over it. Anything else stored starts as nothing.
+static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *known) {
+    NSMutableDictionary *merged = [stored isKindOfClass:[NSDictionary class]] ? [(NSDictionary *)stored mutableCopy]
+                                                                              : [NSMutableDictionary dictionary];
+    [merged addEntriesFromDictionary:known];
+    return merged;
+}
+
 @implementation ColumnDefinition
 
 - (instancetype)init {
@@ -17,24 +37,28 @@
         _name = @"";
         _pattern = @"";
         _width = 100;
-        _minWidth = 30;
         _alignment = ColumnAlignmentLeft;
         _autoResize = NO;
-        _clickable = NO;
     }
     return self;
 }
 
 - (id)copyWithZone:(nullable NSZone *)zone {
     ColumnDefinition *copy = [[ColumnDefinition allocWithZone:zone] init];
+    copy.identifier = self.identifier;
     copy.name = self.name;
     copy.pattern = self.pattern;
     copy.width = self.width;
-    copy.minWidth = self.minWidth;
     copy.alignment = self.alignment;
     copy.autoResize = self.autoResize;
-    copy.clickable = self.clickable;
+    copy.hidden = self.hidden;
+    copy.storedFields = self.storedFields;
     return copy;
+}
+
+- (void)setPattern:(NSString *)pattern {
+    _pattern = [pattern copy];
+    _kind = [_pattern isEqualToString:kQueuePositionPattern] ? ColumnKindQueuePosition : ColumnKindTitleFormat;
 }
 
 + (instancetype)columnWithName:(NSString *)name
@@ -79,98 +103,45 @@
     }
 }
 
+static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *pattern, CGFloat width,
+                                       ColumnAlignment alignment, BOOL autoResize = NO) {
+    ColumnDefinition *col = [ColumnDefinition columnWithName:name
+                                                     pattern:pattern
+                                                       width:width
+                                                   alignment:alignment
+                                                  autoResize:autoResize];
+    col.identifier = [ColumnIdPrefixBuiltin stringByAppendingString:key];
+    return col;
+}
+
 + (NSArray<ColumnDefinition *> *)availableColumnTemplates {
     // Return all available column types for the column chooser menu
     // Organized in same order as default playlist UI
+    //
+    // The keys are explicit, and stored in people's config: a display name can change,
+    // and a key can't.
     return @[
         // Standard columns (first group)
-        [ColumnDefinition columnWithName:@"#"
-                                 pattern:@"%tracknumber%"
-                                   width:32
-                               alignment:ColumnAlignmentRight],
-        [ColumnDefinition columnWithName:@"Item index"
-                                 pattern:@"%list_index%"
-                                   width:50
-                               alignment:ColumnAlignmentRight],
-        [ColumnDefinition columnWithName:@"Artist"
-                                 pattern:@"%artist%"
-                                   width:150
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"Album"
-                                 pattern:@"%album%"
-                                   width:150
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"Artist/album"
-                                 pattern:@"$if2(%album artist%,%artist%)[ / %album%]"
-                                   width:200
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"Title"
-                                 pattern:@"%title%"
-                                   width:250
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"Title / track artist"
-                                 pattern:@"%title%[ / %track artist%]"
-                                   width:250
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"Date"
-                                 pattern:@"%date%"
-                                   width:60
-                               alignment:ColumnAlignmentLeft],
-        [ColumnDefinition columnWithName:@"Duration"
-                                 pattern:@"%length%"
-                                   width:50
-                               alignment:ColumnAlignmentRight],
-        [ColumnDefinition columnWithName:@"Codec"
-                                 pattern:@"%codec%"
-                                   width:60
-                               alignment:ColumnAlignmentLeft],
-        [ColumnDefinition columnWithName:@"Bitrate"
-                                 pattern:@"%bitrate%"
-                                   width:60
-                               alignment:ColumnAlignmentRight],
-        [ColumnDefinition columnWithName:@"Sample Rate"
-                                 pattern:@"[%samplerate% Hz][, %__bitspersample%-bit]"
-                                   width:100
-                               alignment:ColumnAlignmentLeft],
-        [ColumnDefinition columnWithName:@"BPM"
-                                 pattern:@"%BPM%"
-                                   width:50
-                               alignment:ColumnAlignmentRight],
-        [ColumnDefinition columnWithName:@"Key"
-                                 pattern:@"%INITIALKEY%"
-                                   width:50
-                               alignment:ColumnAlignmentLeft],
-        [ColumnDefinition columnWithName:@"Queue #"
-                                 pattern:@"__queue_position__"
-                                   width:40
-                               alignment:ColumnAlignmentCenter],
-        [ColumnDefinition columnWithName:@"Playing"
-                                 pattern:@""
-                                   width:24
-                               alignment:ColumnAlignmentCenter],
-        [ColumnDefinition columnWithName:@"File name"
-                                 pattern:@"%filename%"
-                                   width:200
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"File extension"
-                                 pattern:@"%filename_ext%"
-                                   width:50
-                               alignment:ColumnAlignmentLeft],
-        [ColumnDefinition columnWithName:@"File path"
-                                 pattern:@"%path%"
-                                   width:300
-                               alignment:ColumnAlignmentLeft
-                              autoResize:YES],
-        [ColumnDefinition columnWithName:@"File size"
-                                 pattern:@"%filesize%"
-                                   width:60
-                               alignment:ColumnAlignmentRight],
+        builtInColumn(@"tracknumber", @"#", @"%tracknumber%", 32, ColumnAlignmentRight),
+        builtInColumn(@"list_index", @"Item index", @"%list_index%", 50, ColumnAlignmentRight),
+        builtInColumn(@"artist", @"Artist", @"%artist%", 150, ColumnAlignmentLeft, YES),
+        builtInColumn(@"album", @"Album", @"%album%", 150, ColumnAlignmentLeft, YES),
+        builtInColumn(@"artist_album", @"Artist/album", @"$if2(%album artist%,%artist%)[ / %album%]", 200, ColumnAlignmentLeft, YES),
+        builtInColumn(@"title", @"Title", @"%title%", 250, ColumnAlignmentLeft, YES),
+        builtInColumn(@"title_track_artist", @"Title / track artist", @"%title%[ / %track artist%]", 250, ColumnAlignmentLeft, YES),
+        builtInColumn(@"date", @"Date", @"%date%", 60, ColumnAlignmentLeft),
+        builtInColumn(@"duration", @"Duration", @"%length%", 50, ColumnAlignmentRight),
+        builtInColumn(@"codec", @"Codec", @"%codec%", 60, ColumnAlignmentLeft),
+        builtInColumn(@"bitrate", @"Bitrate", @"%bitrate%", 60, ColumnAlignmentRight),
+        builtInColumn(@"samplerate", @"Sample Rate", @"[%samplerate% Hz][, %__bitspersample%-bit]", 100, ColumnAlignmentLeft),
+        builtInColumn(@"bpm", @"BPM", @"%BPM%", 50, ColumnAlignmentRight),
+        builtInColumn(@"key", @"Key", @"%INITIALKEY%", 50, ColumnAlignmentLeft),
+        builtInColumn(@"queue_position", @"Queue #", kQueuePositionPattern, 40, ColumnAlignmentCenter),
+        builtInColumn(@"playing", @"Playing", @"", 24, ColumnAlignmentCenter),
+        builtInColumn(@"filename", @"File name", @"%filename%", 200, ColumnAlignmentLeft, YES),
+        builtInColumn(@"filename_ext", @"File extension", @"%filename_ext%", 50, ColumnAlignmentLeft),
+        builtInColumn(@"path", @"File path", @"%path%", 300, ColumnAlignmentLeft, YES),
+        builtInColumn(@"filesize", @"File size", @"%filesize%", 60, ColumnAlignmentRight),
         // Note: Play Count, First Played, Last Played, Date Added, Rating
         // are provided by SDK playlistColumnProvider, not hardcoded here
     ];
@@ -178,38 +149,58 @@
 
 #pragma mark - Pure transforms
 
-+ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                    filteredToKnownNames:(NSSet<NSString *> *)knownNames {
-    NSMutableArray<ColumnDefinition *> *result = [NSMutableArray arrayWithCapacity:columns.count];
-    for (ColumnDefinition *col in columns) {
-        if (col.name && [knownNames containsObject:col.name]) {
-            [result addObject:col];
-        }
++ (NSArray<ColumnDefinition *> *)shownColumns:(NSArray<ColumnDefinition *> *)layout {
+    NSMutableArray<ColumnDefinition *> *shown = [NSMutableArray arrayWithCapacity:layout.count];
+    for (ColumnDefinition *col in layout) {
+        if (!col.hidden) [shown addObject:col];
     }
+    return shown;
+}
+
++ (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)layout
+                            movingColumn:(ColumnDefinition *)moved
+                                  before:(nullable ColumnDefinition *)before {
+    if (before == moved || [layout indexOfObjectIdenticalTo:moved] == NSNotFound) return layout;
+
+    NSMutableArray<ColumnDefinition *> *result = [layout mutableCopy];
+    [result removeObjectIdenticalTo:moved];
+    const NSUInteger at = before ? [result indexOfObjectIdenticalTo:before] : NSNotFound;
+    [result insertObject:moved atIndex:(at == NSNotFound ? result.count : at)];
     return result;
 }
 
-+ (nullable NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)columns
-                                      renamedFrom:(NSString *)oldName
-                                               to:(NSString *)newName {
-    if (!oldName || !newName || [oldName isEqualToString:newName]) return nil;
+// An id that says which column this is. legacy.<name> only repeats the name.
+static BOOL hasOwnId(ColumnDefinition *col) {
+    return col.identifier.length > 0 && ![col.identifier hasPrefix:ColumnIdPrefixLegacy];
+}
 
-    BOOL changed = NO;
-    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
-    for (ColumnDefinition *col in columns) {
-        if ([col.name isEqualToString:oldName]) {
-            // Copy rather than mutate: the caller's array may be a live layout
-            // still held by a panel, and renaming in place would change what it
-            // is showing without it knowing.
-            ColumnDefinition *renamed = [col copy];
-            renamed.name = newName;
-            [updated addObject:renamed];
-            changed = YES;
-        } else {
-            [updated addObject:col];
++ (NSUInteger)indexOfColumnForChooserItem:(ColumnDefinition *)item
+                                inColumns:(NSArray<ColumnDefinition *> *)columns
+                                 allItems:(NSArray<ColumnDefinition *> *)items {
+    if (hasOwnId(item)) {
+        for (NSUInteger i = 0; i < columns.count; i++) {
+            if (!columns[i].hidden && [columns[i].identifier isEqualToString:item.identifier]) return i;
         }
     }
-    return changed ? updated : nil;
+
+    for (ColumnDefinition *other in items) {
+        if ([other.name isEqualToString:item.name]) {
+            if (other != item) return NSNotFound;
+            break;
+        }
+    }
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        ColumnDefinition *col = columns[i];
+        if (!col.hidden && (!hasOwnId(col) || !hasOwnId(item)) && [col.name isEqualToString:item.name]) return i;
+    }
+    return NSNotFound;
+}
+
++ (BOOL)canToggleChooserItem:(ColumnDefinition *)item
+                   inColumns:(NSArray<ColumnDefinition *> *)columns
+                    allItems:(NSArray<ColumnDefinition *> *)items {
+    if ([self indexOfColumnForChooserItem:item inColumns:columns allItems:items] == NSNotFound) return YES;
+    return [self shownColumns:columns].count > 1;
 }
 
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
@@ -232,11 +223,55 @@
     return migrated ? updated : nil;
 }
 
++ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns
+                  toWidth:(CGFloat)available
+                  undrawn:(CGFloat *)undrawn {
+    // Calculate fixed width (non-auto-resize columns)
+    CGFloat fixedWidth = 0;
+    NSMutableArray<ColumnDefinition *> *autoResizeCols = [NSMutableArray array];
+
+    for (ColumnDefinition *col in columns) {
+        if (col.autoResize) {
+            [autoResizeCols addObject:col];
+        } else {
+            fixedWidth += col.width;
+        }
+    }
+
+    if (autoResizeCols.count == 0) return NO;
+
+    // Distribute remaining space proportionally to preserve user-adjusted column ratios
+    CGFloat remainingWidth = available - fixedWidth;
+    if (remainingWidth <= 0) return NO;
+
+    CGFloat totalAutoWidth = 0;
+    for (ColumnDefinition *col in autoResizeCols) {
+        totalAutoWidth += col.width;
+    }
+
+    for (ColumnDefinition *col in autoResizeCols) {
+        CGFloat proportion = (totalAutoWidth > 0) ? col.width / totalAutoWidth : 1.0 / (CGFloat)autoResizeCols.count;
+        CGFloat newWidth = remainingWidth * proportion;
+        *undrawn += fabs(col.width - newWidth);
+        col.width = newWidth;
+    }
+
+    if (*undrawn <= 1.0) return NO;
+    *undrawn = 0;
+    return YES;
+}
+
 #pragma mark - JSON codec
 
-+ (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString {
++ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString {
+    return [self parseColumnsJSON:jsonString skippedEntries:NULL];
+}
+
++ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString
+                                            skippedEntries:(nullable NSUInteger *)outSkipped {
+    if (outSkipped) *outSkipped = 0;
     if (!jsonString || jsonString.length == 0) {
-        return @[];
+        return nil;
     }
 
     NSError *error = nil;
@@ -244,7 +279,7 @@
     if (!jsonData) {
         // Unencodable string (e.g. unpaired surrogates); JSONObjectWithData:
         // would throw on nil data.
-        return @[];
+        return nil;
     }
     // A top-level JSON array parses fine and is NOT a dictionary; subscripting
     // it would raise NSInvalidArgumentException on every panel construction.
@@ -252,42 +287,45 @@
                                               options:0
                                                 error:&error];
     if (error || ![root isKindOfClass:[NSDictionary class]]) {
-        return @[];
+        return nil;
     }
     NSDictionary *json = root;
 
     NSArray *columnsArray = json[@"columns"];
     if (![columnsArray isKindOfClass:[NSArray class]]) {
-        return @[];
+        return nil;
     }
 
     NSMutableArray<ColumnDefinition *> *result = [NSMutableArray array];
+    NSUInteger skipped = 0;
 
     for (NSDictionary *colDict in columnsArray) {
-        if (![colDict isKindOfClass:[NSDictionary class]]) continue;
+        if (![colDict isKindOfClass:[NSDictionary class]]) {
+            skipped++;
+            continue;
+        }
 
+        NSString *identifier = colDict[@"id"];
         NSString *name = colDict[@"name"];
         NSString *pattern = colDict[@"pattern"];
         NSNumber *widthNum = colDict[@"width"];
         NSString *alignmentStr = colDict[@"alignment"];
         NSNumber *autoResizeNum = colDict[@"auto_resize"];
-        NSNumber *clickableNum = colDict[@"clickable"];
 
         // Corrupted config can put non-strings/non-numbers here; wrong types
         // crash later on isEqualToString:/doubleValue sends.
         if (![name isKindOfClass:[NSString class]] ||
-            ![pattern isKindOfClass:[NSString class]]) continue;
+            ![pattern isKindOfClass:[NSString class]]) {
+            skipped++;
+            continue;
+        }
+        if (identifier && (![identifier isKindOfClass:[NSString class]] || identifier.length == 0)) identifier = nil;
         if (widthNum && ![widthNum isKindOfClass:[NSNumber class]]) widthNum = nil;
         if (alignmentStr && ![alignmentStr isKindOfClass:[NSString class]]) alignmentStr = nil;
         if (autoResizeNum && ![autoResizeNum isKindOfClass:[NSNumber class]]) autoResizeNum = nil;
-        if (clickableNum && ![clickableNum isKindOfClass:[NSNumber class]]) clickableNum = nil;
-
-        // Migration: "Track no" removed - use "#" instead (v1.1.7+)
-        if ([name isEqualToString:@"Track no"]) {
-            continue;  // Skip - duplicate of "#"
-        }
 
         ColumnDefinition *col = [[ColumnDefinition alloc] init];
+        col.identifier = identifier;
         col.name = name;
         col.pattern = pattern;
         // Persisted width may be NaN/Inf/non-positive; that would flow into
@@ -298,40 +336,73 @@
         col.width = MIN(10000.0, width);
         col.alignment = alignmentStr ? [self alignmentFromString:alignmentStr] : ColumnAlignmentLeft;
         col.autoResize = autoResizeNum ? [autoResizeNum boolValue] : NO;
-        col.clickable = clickableNum ? [clickableNum boolValue] : NO;
+        col.storedFields = colDict;
 
         [result addObject:col];
     }
 
-    return result;
+    if (outSkipped) *outSkipped = skipped;
+    // Entries and none usable is corrupt, not empty.
+    return (result.count == 0 && skipped > 0) ? nil : result;
+}
+
++ (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString {
+    return [self parseColumnsJSON:jsonString] ?: @[];
 }
 
 + (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns {
-    NSMutableArray *columnsArray = [NSMutableArray array];
+    return [self columnsToJSON:columns overJSON:nil];
+}
+
++ (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns
+                            overJSON:(nullable NSString *)storedJSON {
+    NSMutableArray *columnsArray = [NSMutableArray arrayWithCapacity:columns.count];
 
     for (ColumnDefinition *col in columns) {
-        NSMutableDictionary *colDict = [NSMutableDictionary dictionary];
-        // nil field would crash the dictionary literal-style assignment
-        colDict[@"name"] = col.name ?: @"";
-        colDict[@"pattern"] = col.pattern ?: @"";
         // A NaN or infinite width makes +dataWithJSONObject: *raise*
         // NSInvalidArgumentException rather than set `error`, so the guard
         // below would never see it. Clamp to the same fallback the read path
         // applies — which exists because such widths are known to occur.
         double width = col.width;
         if (!isfinite(width) || width <= 0) width = 100;
-        colDict[@"width"] = @(width);
-        colDict[@"alignment"] = [self stringFromAlignment:col.alignment];
+        // What 1.6.x reads, plus id, over whatever else the stored entry had. Array order is the
+        // order, and hidden and kind are worked out at load: neither is stored.
+        NSMutableDictionary *colDict = mergedOverStored(col.storedFields, @{
+            // nil field would crash the dictionary literal
+            @"name": col.name ?: @"",
+            @"pattern": col.pattern ?: @"",
+            @"width": @(width),
+            @"alignment": [self stringFromAlignment:col.alignment],
+        });
+        // The optional two win as well: a stored value of either can't outlive the column's own.
+        if (col.identifier.length > 0) {
+            colDict[@"id"] = col.identifier;
+        } else {
+            [colDict removeObjectForKey:@"id"];
+        }
         if (col.autoResize) {
             colDict[@"auto_resize"] = @YES;
-        }
-        if (col.clickable) {
-            colDict[@"clickable"] = @YES;
+        } else {
+            [colDict removeObjectForKey:@"auto_resize"];
         }
         [columnsArray addObject:colDict];
     }
 
-    NSDictionary *json = @{@"columns": columnsArray};
+    NSDictionary *storedRoot = nil;
+    NSData *storedData = [storedJSON dataUsingEncoding:NSUTF8StringEncoding];
+    if (storedData) {
+        id parsed = [NSJSONSerialization JSONObjectWithData:storedData options:0 error:nil];
+        if ([parsed isKindOfClass:[NSDictionary class]]) storedRoot = parsed;
+    }
+    NSNumber *storedSchema = storedRoot[@"schema"];
+    const NSInteger schema = [storedSchema isKindOfClass:[NSNumber class]]
+                                 ? MAX(storedSchema.integerValue, kColumnDocumentSchema)
+                                 : kColumnDocumentSchema;
+
+    NSDictionary *json = mergedOverStored(storedRoot, @{
+        @"schema": @(schema),
+        @"columns": columnsArray,
+    });
     // Belt and braces after the width clamp above: anything else unserialisable
     // would raise out of dataWithJSONObject: instead of reporting an error.
     if (![NSJSONSerialization isValidJSONObject:json]) {
@@ -339,7 +410,7 @@
     }
     NSError *error = nil;
     NSData *jsonData = [NSJSONSerialization dataWithJSONObject:json
-                                                       options:NSJSONWritingPrettyPrinted
+                                                       options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
                                                          error:&error];
     if (error || !jsonData) {
         return nil;
@@ -350,8 +421,8 @@
 }
 
 - (NSString *)description {
-    return [NSString stringWithFormat:@"<Column: %@ pattern='%@' width=%.0f>",
-            self.name, self.pattern, self.width];
+    return [NSString stringWithFormat:@"<Column: %@ id=%@ pattern='%@' width=%.0f>",
+            self.name, self.identifier, self.pattern, self.width];
 }
 
 @end

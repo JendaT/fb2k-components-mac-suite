@@ -16,6 +16,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol VectorscopeViewDelegate <NSObject>
 - (void)vectorscopeViewRequestsContextMenu:(VectorscopeView *)view atPoint:(NSPoint)point;
+@optional
+// Sent when the view enters or leaves a window (view.window is already updated).
+- (void)vectorscopeViewDidMoveToWindow:(VectorscopeView *)view;
+// Sent when the view or an ancestor is unhidden.
+- (void)vectorscopeViewDidUnhide:(VectorscopeView *)view;
 @end
 
 @interface VectorscopeView : NSView

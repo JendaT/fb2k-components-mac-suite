@@ -781,7 +781,9 @@ void onFinished(uint64_t token, CliCommand command, const std::vector<MutationRo
     const MutationOutcome outcome = summarizeMutation(command, roots, result.envelope);
     // B14: the status-bar result of this call (the entry of its lane token);
     // the propose after an assign folds in the assign's, the one after an
-    // auto-scan the scan's.
+    // auto-scan the scan's. A call killed at the hard cap reads "<X> failed:
+    // hit the 15-min limit" (outcome.hardCap); its tooltips and console line
+    // keep the full E_CLI_TIMEOUT text.
     const ActivityResult own = activityResultFor(outcome, roots.size(), name);
     const ActivityResult activity = run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, own)
                                     : run == LaneRun::ProposeAfterScan ? afterScanResult(token, own)
@@ -971,15 +973,18 @@ void clearChain() {
 }
 
 // Stops the chain: one Info line (the tally so far and the roots not
-// proposed), the status bar entry ends failed.
-void stopChain(const std::string &reason) {
+// proposed), the status bar entry ends failed. `shortReason`: the status
+// bar's reason when it differs from `reason` (the hard cap:
+// ProposeChain::stopShortReason); the line and the entry's detail keep
+// `reason`.
+void stopChain(const std::string &reason, const std::string &shortReason = std::string()) {
     ActionsState &st = actionsState();
     if (st.chainSerial == 0) return;
     const std::string line = st.chain.stopLine(reason);
     logInfo(line);
     ActivityResult stopped;
     stopped.succeeded = false;
-    stopped.reason = reason;
+    stopped.reason = shortReason.empty() ? reason : shortReason;
     stopped.detail = line;
     activityEnd(activityChainKey(st.chainSerial), stopped);
     clearChain();
@@ -1225,7 +1230,7 @@ void onChunkFinished(uint64_t token, const std::vector<MutationRoot> &roots, con
     if (stop.stop || st.chain.finished()) {
         // Stopped, or nothing left: the chain ends now, without the lane.
         if (stop.stop) {
-            stopChain(stop.reason);
+            stopChain(stop.reason, st.chain.stopShortReason(stop));
         } else {
             finishChain();
         }

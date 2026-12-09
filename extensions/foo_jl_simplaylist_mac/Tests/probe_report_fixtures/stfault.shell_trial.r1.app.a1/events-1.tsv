@@ -1,0 +1,15 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=shell_trial	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=shell_trial run=after_layout action=switch fault=after_layout mode=ready layout_sha=1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a shell=1 shell_version=0.1.3 elements=albumart_ext,spectrum,playback_controls,waveform-seekbar
+# shell_trial_panel	2100000000	index=0 when=start i=0 host=0 slot=- chrome=full bind=active hidden=0
+# shell_trial_panels	2100000001	index=0 when=start settle=ok waited_ms=100 panels=1 visible=1 hosted=0
+# shell_trial	2200000000	index=0 action=switch fault=after_layout step=after_layout result=stopped mode_before=ready mode=in_shell layout_sha=2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b saved_sha=1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a saved_bytes=993 written_sha=2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b line_hash=2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b layout_changed=1 kept_edited=0 restart=none restarts=0 layout_id_h=4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d reason=-
+# fault_exit	2200000001	index=0 point=after_layout code=70

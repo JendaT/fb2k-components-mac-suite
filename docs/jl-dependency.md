@@ -108,8 +108,8 @@ Nothing is downloaded without the user's click.
 - Tags `<tagPrefix><version>` (`foo-v1.2.0`) and the asset named `assetName`:
   `./Scripts/release_component.sh` makes both.
 - A `SHA256SUMS` asset listing the package. `release_component.sh` creates and
-  uploads it since 787b75c on `dev/bpm`; until that is on main, releases of
-  other components have none and the install refuses them.
+  uploads it with every release; releases made before it did have none, and
+  the install refuses them.
 - The bundle's `CFBundleShortVersionString` at least `minVersion`, an
   executable named after `component`, and an ad hoc code signature
   (`codesign --verify --strict` must pass).

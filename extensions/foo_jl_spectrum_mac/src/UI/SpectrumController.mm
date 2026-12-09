@@ -5,6 +5,7 @@
 
 #import "SpectrumController.h"
 #include "../../../../shared/PixelSnap.h"
+#include "../Core/ShellHostParams.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
 #include <memory>
@@ -23,6 +24,15 @@
     NSTimer *_timer;
     CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
     NSVisualEffectView *_glassEffectView;
+    // From the host's parameters at init; never saved, never changed by a
+    // settings reload. Classic unless JL Shell hosts the panel.
+    spectrum_host::SlotPresentation _presentation;
+    // The "first live frame" console line: when the panel was last shown and
+    // whether playback was running then.
+    CFTimeInterval _timerStartedAt;  // startTimer's time, until the first tick
+    CFTimeInterval _shownAt;         // 0 once a live frame came, or not shown
+    BOOL _shownPlaying;
+    BOOL _visibleTicking;            // the previous tick drew (shown, uncovered)
 }
 @property (nonatomic, readwrite) SpectrumView *spectrumView;
 - (void)shutdownForQuit;
@@ -60,6 +70,16 @@ namespace {
         g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
             [c](__weak SpectrumController* w){ return w == nil || w == c; }),
             g_controllers.end());
+    }
+}
+
+// Whether a track is playing and not paused, for the "first live frame" line.
+static bool isPlaybackRunning() {
+    try {
+        auto pc = playback_control::get();
+        return pc.is_valid() && pc->is_playing() && !pc->is_paused();
+    } catch (...) {
+        return false;
     }
 }
 
@@ -119,28 +139,37 @@ namespace {
 
 @implementation SpectrumController
 
-- (instancetype)init {
+- (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _analyzer = std::make_unique<SpectrumAnalyzer>();
+        _presentation = spectrum_host::presentationFor(spectrum_host::fromParameters(parameters));
     }
     return self;
+}
+
+- (instancetype)init {
+    return [self initWithParameters:nil];
 }
 
 - (void)loadView {
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 120)];
     container.wantsLayer = YES;
-    container.layer.cornerRadius = 6.0;
-    container.layer.masksToBounds = YES;
+    // In a JL Shell slot the shell's panel rounds and clips.
+    container.layer.cornerRadius = _presentation.containerRadius;
+    container.layer.masksToBounds = _presentation.containerRadius > 0;
 
     SpectrumView *view = [[SpectrumView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    view.hostTransparent = _presentation.transparent;
+    view.ignoresColourMode = !_presentation.honourColourPin;
     view.delegate = self;
     self.spectrumView = view;
 
     [container addSubview:view];
     self.view = container;
 
+    [self updateColorMode];
     [self updateGlassBackground];
 }
 
@@ -154,10 +183,13 @@ namespace {
     [super viewDidLoad];
 
     self.view.translatesAutoresizingMaskIntoConstraints = NO;
-    [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
-    ]];
+    // The shell sizes its slots itself.
+    if (_presentation.requiredMinSize) {
+        [NSLayoutConstraint activateConstraints:@[
+            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:80],
+            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
+        ]];
+    }
 
     [self applySettings];
 
@@ -178,10 +210,15 @@ namespace {
     [self startTimer];
 }
 
+// Hidden (a page or tab switch, a folded pane) or the window ordered out:
+// stop drawing and clear what is shown, but keep the stream. A new stream has
+// no audio for the first seconds of playback (SpectrumAnalyzer.h), which was
+// the delay before the bars moved each time the panel was shown again.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _analyzer->suspend();
+    _analyzer->reset();
+    [self.spectrumView clearBars];
 }
 
 - (void)shutdownForQuit {
@@ -244,6 +281,7 @@ namespace {
     _settings = s;
     _analyzer->configure(s);
 
+    [self updateColorMode];
     [self updateGlassBackground];
 }
 
@@ -251,9 +289,25 @@ namespace {
     [self applySettings];
 }
 
+// Light or Dark pins the panel's appearance, so the system colours drawn in
+// it and the glass follow the chosen colour pair; System leaves foobar2000's
+- (void)updateColorMode {
+    using namespace spectrum_config;
+    NSAppearanceName name = nil;
+    // In a JL Shell slot the panel follows the shell's appearance.
+    switch (_presentation.honourColourPin ? getColorMode() : (int)ColorModeSystem) {
+        case ColorModeLight: name = NSAppearanceNameAqua; break;
+        case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
+        default: break;
+    }
+    if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
+    self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
+}
+
 - (void)updateGlassBackground {
     using namespace spectrum_config;
-    BOOL glass = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    // In a JL Shell slot the shell draws the background: no blur of our own.
+    BOOL glass = !_presentation.transparent && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -279,6 +333,7 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     [self stopTimer];
     if (g_shutdown.load()) return;
     _lastTick = 0;
+    _timerStartedAt = CACurrentMediaTime();
 
     // A display link fires in step with the screen's refresh, so each displayed
     // frame carries exactly one update. A free-running timer drifts against the
@@ -313,6 +368,9 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     _displayLink = nil;
     [_timer invalidate];
     _timer = nil;
+    _visibleTicking = NO;
+    _timerStartedAt = 0;
+    _shownAt = 0;
 }
 
 - (void)displayLinkFired:(CADisplayLink *)link {
@@ -329,11 +387,34 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
         JLPixelSnapContent(self.view, self.spectrumView);
 
         NSWindow *window = self.view.window;
-        if (!window || self.view.isHiddenOrHasHiddenAncestor) return;
         // Skip fully covered windows, e.g. the panel while full screen is up.
-        if (!(window.occlusionState & NSWindowOcclusionStateVisible)) return;
+        if (!window || self.view.isHiddenOrHasHiddenAncestor ||
+            !(window.occlusionState & NSWindowOcclusionStateVisible)) {
+            _visibleTicking = NO;
+            _timerStartedAt = 0;
+            _shownAt = 0;
+            return;
+        }
+        if (!_visibleTicking) {
+            _visibleTicking = YES;
+            _shownAt = _timerStartedAt > 0 ? _timerStartedAt : now;
+            _timerStartedAt = 0;
+            _shownPlaying = isPlaybackRunning();
+        }
 
         bool live = _analyzer->tick(dt);
+        if (live && _shownAt > 0) {
+            // The panel keeps its stream through a hide, so it starts at once
+            // and should not log this. The full-screen window's controller
+            // creates its own stream when its view enters that window, and a
+            // new stream waits about one output buffer for audio, so a
+            // full-screen open during playback is expected to log it.
+            const double ms = (now - _shownAt) * 1000.0;
+            if (_shownPlaying && ms > 250.0) {
+                FB2K_console_formatter() << "[Spectrum] first live frame " << (int)ms << " ms after shown";
+            }
+            _shownAt = 0;
+        }
         self.spectrumView.playing = live;
         if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
 
@@ -377,8 +458,27 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
 }
 
 - (void)spectrumViewDidMoveToWindow:(SpectrumView *)view {
-    if (view.window) [self startTimer];
-    else [self stopTimer];
+    // At quit on_quit has released the streams; creating one now would throw
+    // exception_service_not_found when the core tears down.
+    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (view.window) {
+        // Hidden or not: by the time a hidden page or folded pane is shown,
+        // the stream has its audio.
+        _analyzer->ensureStream();
+        if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
+    } else {
+        [self stopTimer];
+        _analyzer->suspend();
+        [view clearBars];
+    }
+}
+
+// viewDidAppear starts the timer too; this covers a panel that was hidden
+// when it entered the window, should the host not send appearance callbacks.
+- (void)spectrumViewDidUnhide:(SpectrumView *)view {
+    if (g_shutdown.load() || _displayLink || _timer) return;
+    if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
+    [self startTimer];
 }
 
 - (void)spectrumViewRequestsFullScreenToggle:(SpectrumView *)view {

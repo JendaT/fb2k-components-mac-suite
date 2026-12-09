@@ -1,0 +1,34 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=4	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=sort	loadavg=1.00 1.00 1.00
+# trial_begin	2000000000	index=0 kind=sort variant=bound	loadavg=1.00 1.00 1.00
+# sort_step	3000000000	index=0 step=0 name=bound_open target=50k driven=1 why=- snapshots=0 applies=0 result=-1 order=5050505050505050 count=50000 undo=0 redo=0 active=10k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=0 top_after=0 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=1010101010101010 settle=ok waited_ms=400 put_back=-
+# sort_target	3000000001	index=0 target=50k status=ok items=50000 column=2 kind=title menu=A+_D+
+# sort_step	4000000001	index=0 step=1 name=bound_deep target=50k driven=1 why=- snapshots=0 applies=0 result=-1 order=5050505050505050 count=50000 undo=0 redo=0 active=10k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=0 top_after=37500 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=1010101010101010 settle=ok waited_ms=400 put_back=-
+4700000001	sort_snapshot_b	259	0	0	0
+4701500001	sort_snapshot_e	259	50000	0	0
+4702000001	sort_order_b	300	0	0	0
+4832000001	sort_order_e	300	50000	1	0
+4833000001	sort_apply_b	259	0	0	0
+4834000001	sort_reorder_b	259	0	0	0
+4838000001	sort_reorder_e	259	1	50000	0
+4838500001	sort_apply_e	259	0	50000	0
+4839000001	sort_flush_b	259	0	0	0
+4849000001	sort_flush_e	259	1	0	0
+# sort_step	5000000001	index=0 step=2 name=bound_click target=50k driven=1 why=- snapshots=1 applies=1 result=0 order=a50a50a50a50a50a count=50000 undo=1 redo=0 active=10k mark_col=same mark_desc=0 mark_undo=1 ind_col=same ind_desc=0 menu=A+_D+ groups_before=812 groups_after=9100 top_before=37500 top_after=37500 main_gap_ms=3.2 first_grouped_ms=12.0 stale_draws=2 stale_ms=130.0 stale_checked=40 verified=1 descending=0 a_order=1010101010101010 settle=ok waited_ms=400 put_back=-
+# sort_step	6000000001	index=0 step=3 name=bound_undo target=50k driven=1 why=- snapshots=0 applies=0 result=-1 order=5050505050505050 count=50000 undo=0 redo=1 active=10k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=7500 top_after=7500 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=1010101010101010 settle=ok waited_ms=400 put_back=-
+# sort_step	7000000001	index=0 step=4 name=bound_put_back target=50k driven=1 why=- snapshots=0 applies=0 result=-1 order=5050505050505050 count=50000 undo=0 redo=1 active=10k mark_col=- mark_desc=- mark_undo=- ind_col=- ind_desc=- menu=- groups_before=812 groups_after=812 top_before=7500 top_after=7500 main_gap_ms=0.0 first_grouped_ms=-1.0 stale_draws=0 stale_ms=-1.0 stale_checked=0 verified=- descending=- a_order=1010101010101010 settle=ok waited_ms=400 put_back=same
+# trial_end	8000000001	index=0 kind=sort variant=bound status=ok elapsed_ms=9000 steps=5 driven=5 not_driven=0 guard_stops=0 finder_acts=0 left=0
+# census_pl	8000000002	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	8000000003	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	8000000004	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_pl	8000000005	i=3 gh=bbbbbbbbbbbbbbbb lock=0 mask=0x0 lockname_hash=- role=0 origin=0
+# census_cfg	8000000006	jl_browsing=1 playlists=4 us=180
+# plan_done	8000000007	trials=1 then=quit

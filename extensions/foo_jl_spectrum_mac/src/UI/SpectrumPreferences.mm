@@ -33,6 +33,7 @@ namespace {
 constexpr CGFloat kPageWidth = 500;   // fits the preferences pane, with room for the longest note
 constexpr CGFloat kLabelX = 30;
 constexpr CGFloat kControlX = 160;
+constexpr CGFloat kTitleY = 20;    // as foobar2000's own pages
 constexpr CGFloat kValueX = kControlX + 160;   // slider value / note
 constexpr CGFloat kRowHeight = 30;
 constexpr CGFloat kCheckboxHeight = 26;
@@ -82,8 +83,9 @@ bool colorBarsOnly() {
 
 // --- Factory presets (P31 Spectrum's) ---
 
-// Every setting to its default. Glass background is left alone: it is a
-// window effect, not part of the analyzer's look the presets describe.
+// Every setting to its default. Glass background and Use (which color pair
+// is drawn) are left alone: they fit the panel to its window, not part of the
+// analyzer's look the presets describe.
 void writeDefaults() {
     setConfigInt(kKeyDrawMode, kDefaultDrawMode);
     setConfigInt(kKeyCurveStyle, kDefaultCurveStyle);
@@ -327,7 +329,7 @@ const Preset kPresets[] = {
 
 - (void)buildRows {
     NSTextField *title = JLCreatePreferencesTitle(@"Spectrum Analyzer");
-    title.frame = NSMakeRect(20, 10, 400, 20);
+    title.frame = NSMakeRect(20, kTitleY, 400, 20);
     [_page addSubview:title];
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
 
@@ -335,10 +337,10 @@ const Preset kPresets[] = {
     // claiming the current settings match one.
     [_page addSubview:({
         NSTextField *l = [self labelWithText:@"Preset:"];
-        l.frame = NSMakeRect(kLabelX, 43, 120, 17);
+        l.frame = NSMakeRect(kLabelX, kTitleY + 33, 120, 17);
         l;
     })];
-    _presetPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, 40, 170, 25) pullsDown:YES];
+    _presetPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, kTitleY + 30, 170, 25) pullsDown:YES];
     [_presetPopup addItemWithTitle:@"Apply preset…"];
     for (const Preset &preset : kPresets) [_presetPopup addItemWithTitle:preset.name];
     _presetPopup.toolTip = @"Replaces every setting (colors included) with the preset's; Default restores all defaults";
@@ -580,6 +582,11 @@ const Preset kPresets[] = {
     [self colorPair:@"Levels" light:kKeyBarColorLight dark:kKeyBarColorDark];
     [self colorPair:@"Background" light:kKeyBgColorLight dark:kKeyBgColorDark];
     [self colorPair:@"Grid" light:kKeyGridColorLight dark:kKeyGridColorDark];
+    [self addRow:[self popup:@"Use"
+                     choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight}, {@"Dark mode", ColorModeDark}}
+                       width:130
+                         get:[] { return getColorMode(); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
+                     tooltip:@"Which color pair is drawn; System follows foobar2000's light or dark appearance"]];
     {
         auto [g, s] = boolKey(kKeyGlassBackground, kDefaultGlassBackground);
         [self addRow:[self checkbox:@"Glass background" get:g set:s tooltip:@"Translucent blur background instead of a solid color"]];
@@ -640,7 +647,7 @@ const Preset kPresets[] = {
 // Show, hide, enable and position every row for the current settings; hidden
 // rows take no space.
 - (void)refresh {
-    CGFloat y = 76;
+    CGFloat y = kTitleY + 66;
     bool first = true;
     for (Row &r : _rows) {
         const bool shown = !r.visible || r.visible();

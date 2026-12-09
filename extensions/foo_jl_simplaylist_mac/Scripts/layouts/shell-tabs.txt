@@ -1,0 +1,3 @@
+splitter horizontal style=thin
+ simplaylist
+ jl_shell mode=tabs pages=simplaylist,albumlist
