@@ -553,6 +553,46 @@ minutes otherwise). `tag-apply` without `--dry-run` must not be killed: an
 interrupted library write waits for the next non-dry `tag-apply` to
 recover it.
 
+## Compiled build
+
+```bash
+bun run scripts/compile.ts <outfile> [arm64|x64]        # default arm64
+scripts/smoke_compiled.sh <exe> <shim dir>              # needs neither bun nor Python
+INTAKE_COMPILE_TEST=1 bun test test/compiled.test.ts    # both, in a temp dir
+```
+
+`compile.ts` puts the CLI and bun's runtime into one program that needs no
+bun and no checkout. With bun 1.4.2 for arm64 it is 63.0 MB, needs macOS 13
+or later (`minos` in `otool -l <exe>`) and is signed ad hoc. It reads no
+`.env` or `bunfig.toml` from the directory it runs in. bun must have
+`Bun.isStandaloneExecutable` (1.4.2 does); x64 downloads that target's bun.
+Write the outfile to a `build/` dir, which git ignores. While compiling, bun
+keeps a 62 MB `.<hash>.bun-build` file in the working directory; a killed
+compile leaves it behind (ignored by git too).
+
+The Python helper scripts cannot be inside the program, because Python has
+to open them. Ship `shim/beets_identify.py` and `shim/tag_io.py` of the same
+checkout as files. A compiled CLI takes both from one folder, the first of
+(`src/shimdir.ts`):
+
+1. `INTAKE_SHIM_DIR`, when set (a run from source does not read it);
+2. `<exe dir>/../Resources/intake/shim`: a component bundle, the program in
+   `Contents/Helpers`;
+3. `<exe dir>/shim`.
+
+A script that is missing is not started: identify records `shim_unavailable`,
+tag reads and writes fail with `E_TAG_WRITER` (`tag_io_unavailable`). In a
+compiled build the messages point at the requirements, not at
+`INTAKE_BEETS_SHIM`. Those are the same as from source: Python with beets
+(`brew install beets`; interpreter rule above) and the external tools named
+at the top.
+
+`smoke_compiled.sh` runs `version`, `resolve` (tags of a FLAC and an MP3
+fixture), `identify` and `tags --offline` on copies in a temp dir, with a
+fake Python that records the scripts it is given. It fails unless both came
+from `<shim dir>`, which it does not pass to the program, and unless
+`tag_io.py` speaks the program's protocol.
+
 ## Development
 
 ```bash
