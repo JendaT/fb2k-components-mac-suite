@@ -1,0 +1,421 @@
+//
+//  IntakeTagReview.h
+//  foo_jl_intake
+//
+//  The tag review window's model (tag plan Part 1 step 2, "The window",
+//  "The choices file"; doc 03 v1.3 "Tag command data"). Core: Foundation
+//  for the JSON only, no AppKit, no SDK.
+//
+//  Input: the `data` of `tags --json` (an array, one entry per release; the
+//  window takes the entry it addressed, more than one match is an error)
+//  and of `tag-apply --json` (one object). Unknown keys are ignored; the
+//  open vocabularies (reasons, issues, not_writable and skipped reasons)
+//  are shown as given when unknown. `hint` is the only closed set.
+//
+//  Layout (tagGroups, tagColumns):
+//   - groups: Album (ALBUM, ALBUMARTIST, DATE, LABEL, CATALOGNUMBER, and any
+//     album field a later CLI adds), one group per track (`disc.track
+//     title`: TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, and any later track
+//     field), and IDs last, collapsed: MUSICBRAINZ_ALBUMID,
+//     DISCOGS_RELEASE_ID, then one MUSICBRAINZ_TRACKID row per track
+//     labelled like its group. Above 30 tracks the track groups start
+//     collapsed.
+//   - columns: Field, Current ("Tidal" when the current source's label is
+//     tidal), MusicBrainz, Discogs, Spelling list, New value; a source
+//     column is hidden when the reply lists no such source.
+//
+//  Picks: one per (path, field), "" the path of an album field. A pick is
+//  a candidate's value (per cell, per column, or from a Pick all better
+//  dry run), a typed value (source user, split on "; " for ARTIST and
+//  ALBUMARTIST only; empty removes the field), or none (Current clicked).
+//  Each remembers the current and source values it was made against.
+//
+//  Album ID fields (question 2 as recommended, 2026-12-09): the CLI fills
+//  album IDs only into files that have none, in every form, and a typed ID
+//  still overwrites. So album ID candidates are offered as the reply gives
+//  them, and an album ID pick is an album change like any other: its
+//  `expect` covers every file.
+//
+//  Replies merge, never replace (TagReviewModel::merge):
+//   - an applied pick (stored or written as is) is kept only while the
+//     reply's stored choices, not yet written, hold the same change;
+//     otherwise it is dropped: written, cleared or replaced;
+//   - every other pick is kept by (path, field). A pick whose row is gone,
+//     whose file no longer takes writes, whose current value or source
+//     value changed or disappeared is marked (TagPickCheck), never pointed
+//     at another value. A Reopen after a placement marks every one. A mark
+//     stays until the row is picked again;
+//   - stored choices not yet written become applied picks; stale ones are
+//     marked. A stored change the user un-picked (Current clicked) is not
+//     brought back while it stays stored, and counts as unapplied.
+//  File paths are relative to the release and stay the same across
+//  placement, so picks survive it.
+//
+//  The choices file (choicesFile): `files_from` as the last reply gave it,
+//  `releases` as shown, the picks as changes with `expect` the current
+//  value shown (a track's string list; an album's `[{value, paths}]` list,
+//  covering every file). Picks on a gone row or a file that takes no
+//  writes are left out and counted.
+//
+//  Thread-safety: none. Parse on any queue (each parse adds its own
+//  autorelease pool), then hand the result to the main thread, which owns
+//  the TagReviewModel.
+//
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+
+#include <cstddef>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+NS_ASSUME_NONNULL_BEGIN
+
+namespace intake {
+
+using TagValue = std::vector<std::string>;
+
+// --- vocabulary ---
+
+enum class TagSource { Current, Mb, Discogs, Canonical, User, Undo, Unknown };
+enum class TagHint { Better, Worse, Neutral, Different, Unknown };
+enum class TagHintColour { Green, Red, Grey, Orange, None };
+enum class TagAlignment { Full, Partial, None };
+enum class TagFilesFrom { Income, Library, Unknown };
+
+const char *tagSourceKey(TagSource source);       // "mb", "discogs", "canonical", "user", ...
+TagSource tagSourceFromKey(std::string_view key); // Unknown for anything else
+const char *tagSourceTitle(TagSource source);     // "MusicBrainz", "Discogs", "Spelling list", "Typed", ...
+const char *tagHintWord(TagHint hint);            // "better", "worse", "neutral", "different", ""
+TagHintColour tagHintColour(TagHint hint);
+
+// One field's values shown as one string: the list joined with "; ".
+std::string tagValueText(const TagValue &value);
+// A typed value: split on "; " for ARTIST and ALBUMARTIST, one value
+// otherwise; empty text is a removal ([]).
+TagValue tagTypedValue(std::string_view field, std::string_view text);
+bool tagIsArtistField(std::string_view field);
+bool tagIsAlbumField(std::string_view field);  // the 7 album fields of doc 03 v1.3
+
+// Phrases. Known values get words; an unknown one is returned as given.
+std::string tagReasonText(std::string_view reason);         // the 23 REASONS
+std::string tagIssueText(std::string_view issue);           // `tags` entry issues
+std::string tagNotWritableText(std::string_view reason);    // not_writable[].reason
+std::string tagSkippedText(std::string_view reason);        // tag-apply skipped[].reason
+extern const char *const kTagFixesCaseNeutralTip;
+extern const char *const kTagStaleChoicesLine;
+
+// --- the `tags` reply ---
+
+struct TagCandidate {
+    TagSource source = TagSource::Unknown;
+    std::string sourceKey;  // as given
+    TagValue value;
+    TagHint hint = TagHint::Unknown;
+    std::string hintRaw;
+    std::vector<std::string> reasons;
+    std::vector<TagSource> agree;  // every source with this value, itself included
+};
+
+struct TagCurrentGroup {
+    TagValue value;
+    std::vector<std::string> paths;
+    bool operator==(const TagCurrentGroup &o) const { return value == o.value && paths == o.paths; }
+};
+
+// One field of the album ("" path) or of one track.
+struct TagFieldRow {
+    std::string field;
+    std::string alias;                     // empty when null
+    std::string path;                      // "" for an album field
+    std::vector<TagCurrentGroup> current;  // album: as given; track: one group naming its file
+    std::vector<TagCandidate> candidates;
+    bool writable = true;                  // track rows: the file takes writes
+
+    bool album() const { return path.empty(); }
+    const TagCandidate *_Nullable candidate(TagSource source) const;
+};
+
+struct TagTrack {
+    std::string path;
+    int disc = 0;   // 0: null
+    int track = 0;  // 0: null
+    bool writable = true;
+    std::string notWritableReason;
+    std::vector<TagFieldRow> fields;
+    const TagFieldRow *_Nullable field(std::string_view name) const;
+};
+
+struct TagAlternative {
+    std::string releaseId, title, date, country, format, catno;
+    bool hasDistance = false;
+    double distance = 0;
+    int trackCount = -1;  // -1: null
+};
+
+struct TagSourceRelease {
+    bool present = false;
+    std::string releaseId;  // empty: a search found hits but took none
+    bool hasDistance = false;
+    double distance = 0;
+    bool search = false;    // mb: the release is a search hit
+    std::vector<TagAlternative> alternatives;
+};
+
+struct TagUndoRecord {
+    std::string undoId, ts, state;
+    int tagChanges = 0;
+};
+
+struct TagStoredChange {
+    std::string path;  // "" for an album change
+    std::string field;
+    TagSource source = TagSource::Unknown;
+    TagValue value;
+};
+
+struct TagStoredChoices {
+    bool present = false;
+    bool stale = false;
+    bool written = false;  // applied_at set: execute wrote them
+    std::string by, madeAt, appliedAt, releaseMb, releaseDiscogs;
+    std::vector<TagStoredChange> changes;
+};
+
+struct TagRelease {
+    std::string id, rootPath, releaseDir, status;  // empty where null
+    TagFilesFrom filesFrom = TagFilesFrom::Unknown;
+    std::string filesFromRaw;
+    bool tidal = false;
+    TagSourceRelease mb, discogs;
+    bool canonical = false;
+    TagAlignment mbAlignment = TagAlignment::None;
+    TagAlignment discogsAlignment = TagAlignment::None;
+    std::vector<TagFieldRow> album;
+    std::vector<TagTrack> tracks;
+    std::vector<std::pair<std::string, std::string>> notWritable;  // (path, reason)
+    TagStoredChoices choices;
+    std::vector<TagUndoRecord> undo;
+    std::vector<std::string> issues;
+    bool recoveryPending = false;
+    bool writeInProgress = false;
+
+    const TagFieldRow *_Nullable row(std::string_view path, std::string_view field) const;
+    const TagTrack *_Nullable trackAt(std::string_view path) const;
+};
+
+// Which entry of the array to take: by id when set, else by release dir
+// (an entry whose release_dir matches; failing that, the only entry).
+struct TagReleaseRef {
+    std::string id;
+    std::string releaseDir;
+};
+
+struct TagsParseResult {
+    bool ok = false;
+    std::string error;
+    TagRelease release;
+    size_t skipped = 0;  // malformed candidates, rows or records left out
+};
+
+TagsParseResult parseTagsReply(id _Nullable data, const TagReleaseRef &want);
+
+// --- the `tag-apply` reply ---
+
+struct TagApplyRow {
+    std::string path;  // empty with pathNull
+    bool pathNull = false;
+    std::string field, scope, source, reason;
+    TagValue before, after;
+};
+
+struct TagApplyReply {
+    bool ok = false;
+    std::string error;
+    std::string id, rootPath, releaseDir, mode, recovered, undoId;
+    std::vector<TagApplyRow> applied, skipped;
+    bool hasTargetPath = false;
+    std::string targetBefore, targetAfter;
+    std::vector<std::string> replacedSpellings;
+    std::vector<std::string> issues;
+};
+
+TagApplyReply parseTagApplyReply(id _Nullable data);
+
+// --- layout and cells ---
+
+enum class TagGroupKind { Album, Track, Ids };
+
+struct TagRowRef {
+    std::string path;   // "" for an album field
+    std::string field;
+    std::string label;  // the Field column: the field, or a track label in the IDs group
+};
+
+struct TagGroup {
+    TagGroupKind kind = TagGroupKind::Album;
+    std::string title;
+    std::string trackPath;  // Track groups
+    bool collapsed = false;
+    std::vector<TagRowRef> rows;
+};
+
+struct TagColumns {
+    std::string currentTitle;  // "Current" or "Tidal"
+    bool mb = false, discogs = false, canonical = false;
+};
+
+inline constexpr size_t kTagCollapseTracksAbove = 30;
+inline constexpr size_t kTagUndoMenuMax = 20;
+
+std::vector<TagGroup> tagGroups(const TagRelease &release);
+TagColumns tagColumns(const TagRelease &release);
+std::string tagTrackLabel(const TagTrack &track);  // "1.03  Title", "03  Title", or the file name
+
+struct TagCurrentCell {
+    std::string text;     // the value, or "3 values"
+    std::string tooltip;  // a mixed album field: each value with its files
+    bool mixed = false;
+};
+TagCurrentCell tagCurrentCell(const TagFieldRow &row);
+
+struct TagCandidateCell {
+    bool present = false;   // false: no candidate (an unaligned track among them)
+    bool pickable = false;  // present on a writable row
+    std::string text;
+    TagHint hint = TagHint::Unknown;
+    std::string hintWord;
+    TagHintColour colour = TagHintColour::None;
+    std::string tooltip;    // the reasons in words; the fixes_case and agreement lines
+    bool othersAgree = false;
+    std::string accessibilityLabel;
+};
+TagCandidateCell tagCandidateCell(const TagFieldRow &row, TagSource source);
+
+// Header lines.
+std::string tagReleaseTitle(const TagRelease &release);  // "Artist – Album"
+std::string tagFilesFromLine(const TagRelease &release);
+std::string tagSourceLine(const TagRelease &release, TagSource source);  // "" when absent
+std::string tagAlternativeLabel(const TagAlternative &alternative);
+std::vector<std::string> tagIssueLines(const TagRelease &release);  // issues, then the stale line
+std::vector<TagUndoRecord> tagUndoMenu(const TagRelease &release);  // done records, newest first, at most 20
+std::string tagUndoLabel(const TagUndoRecord &record);
+
+// --- picks ---
+
+enum class TagPickCheck { None, CurrentChanged, SourceChanged, SourceGone, RowGone, NotWritable, Placed, StaleChoices };
+
+struct TagPick {
+    std::string path;  // "" for an album field
+    std::string field;
+    TagSource source = TagSource::User;  // Mb, Discogs, Canonical or User
+    TagValue value;
+    TagHint hint = TagHint::Unknown;     // the candidate's when picked; Unknown for a typed value
+    bool applied = false;                // stored or written as is
+    TagPickCheck check = TagPickCheck::None;
+    std::vector<TagCurrentGroup> seenCurrent;
+    bool hadSourceValue = false;
+    TagValue seenSourceValue;
+};
+
+struct TagNewValueCell {
+    std::string text;      // the value, "(removed)", or "" without a pick
+    bool warning = false;  // a worse or different pick
+    bool check = false;    // marked by a merge
+    std::string tooltip;
+};
+TagNewValueCell tagNewValueCell(const TagPick *_Nullable pick);
+std::string tagPickCheckText(const TagPick &pick);
+
+enum class TagPickStatus { Ok, NoSuchRow, NotWritable, NoCandidate, Disabled };
+
+struct TagColumnPlan {
+    TagSource source = TagSource::Unknown;
+    std::string field;
+    std::vector<std::string> paths;    // the tracks it picks
+    std::vector<std::string> leftOut;  // track labels the source did not match
+    bool asksFirst = false;            // the source's alignment is not full
+    std::string title;                 // "Use Discogs for TITLE on all tracks"
+};
+
+struct TagAllBetterResult {
+    size_t added = 0;
+    size_t alreadyPicked = 0;
+    size_t notFolded = 0;  // album fields whose per-file rows disagreed
+    std::vector<TagApplyRow> listed;  // skipped `ambiguous` and `weak_match` rows
+};
+
+struct TagMergeSummary {
+    size_t kept = 0, dropped = 0, marked = 0, added = 0;
+};
+
+struct TagCounts {
+    size_t picked = 0;  // picks sent with the choices file
+    size_t worse = 0, different = 0, checks = 0, leftOut = 0, unapplied = 0;
+};
+
+struct TagChoicesFile {
+    bool ok = false;
+    std::string error;
+    std::string json;
+    size_t changes = 0;
+    size_t leftOut = 0;
+};
+
+struct TagApplyState {
+    std::string title;  // "Store for Execute" or "Write tags"
+    bool enabled = false;
+    std::string why;    // when disabled
+};
+
+class TagReviewModel {
+public:
+    enum class MergeKind { Reread, Reopen };
+
+    using Key = std::pair<std::string, std::string>;  // (path, field)
+
+    // The first reply: no picks yet, the stored choices become picks.
+    TagMergeSummary open(TagRelease release);
+    // Every later reply (online, release switch, re-read, Reopen).
+    TagMergeSummary merge(TagRelease release, MergeKind kind = MergeKind::Reread);
+
+    const TagRelease &release() const { return release_; }
+    const std::map<Key, TagPick> &picks() const { return picks_; }
+    const TagPick *_Nullable pick(std::string_view path, std::string_view field) const;
+
+    bool picksEnabled() const { return !release_.recoveryPending; }
+    TagPickStatus pickCandidate(std::string_view path, std::string_view field, TagSource source);
+    TagPickStatus pickCurrent(std::string_view path, std::string_view field);  // clears the pick
+    TagPickStatus pickTyped(std::string_view path, std::string_view field, std::string_view text);
+    TagColumnPlan planColumn(TagSource source, std::string_view field) const;
+    size_t applyColumn(const TagColumnPlan &plan);
+    TagAllBetterResult applyAllBetter(const TagApplyReply &dryRun);
+    // After a real tag-apply ended with exit 0: the picks its `applied`
+    // rows name are applied.
+    void markApplied(const TagApplyReply &reply);
+    void clearPicks() { picks_.clear(); }
+
+    TagCounts counts() const;
+    std::string footerText() const;  // "12 changes picked, 1 worse"
+    bool hasUnappliedPicks() const;
+    TagApplyState applyState() const;
+    std::vector<std::string> rememberArtistNames() const;
+    TagChoicesFile choicesFile() const;
+
+private:
+    bool sendable(const TagPick &pick) const;
+    TagPick makePick(const TagFieldRow &row, TagSource source, TagValue value) const;
+
+    TagRelease release_;
+    std::map<Key, TagPick> picks_;
+    std::set<Key> dismissedStored_;  // stored changes the user un-picked; not re-added while stored
+};
+
+} // namespace intake
+
+NS_ASSUME_NONNULL_END
