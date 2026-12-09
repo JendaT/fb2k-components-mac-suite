@@ -98,6 +98,11 @@
 //   before placement).
 //
 // Every form:
+// - Album IDs fill only (commands-tags ID_FIELDS_FILL_ONLY, tagchoices.ts
+//   header): a MUSICBRAINZ_ALBUMID or DISCOGS_RELEASE_ID from a source goes
+//   only to the files without one, with `--choices` as with `--all-better`,
+//   so the `applied` rows (a dry run's too) name the files it fills. The
+//   others get no row. `--undo` restores whatever the write replaced.
 // - `--all-better` never holds the album lock while it compares: the
 //   MusicBrainz and Discogs lookups can wait minutes (the Discogs rate
 //   limit), and any other writer of the album (an auto-propose, a user
@@ -132,11 +137,12 @@
 //   E_TAG_CONFLICT (E_UNDO_CONFLICT for --undo) when a skipped row is
 //   `conflict` or `changed_since` (also when the helper's compare-and-set
 //   found every change changed at write time); E_NO_CHANGES otherwise: no
-//   better row for --all-better, or every change skipped for another
-//   reason (ambiguous, weak_match, not_writable, bad_path, unknown_field,
-//   bad_expect). The swap's size/mtime check (libwrite.ts) is
-//   E_TAG_CONFLICT (E_UNDO_CONFLICT for --undo) too, the write rolled back
-//   as a whole. Exit 2 carries `data: null` (doc 03), so the skipped
+//   better row for --all-better, every file already has the album ID
+//   picked, or every change skipped for another reason (ambiguous,
+//   weak_match, not_writable, bad_path, unknown_field, bad_expect). The
+//   swap's size/mtime check (libwrite.ts) is E_TAG_CONFLICT
+//   (E_UNDO_CONFLICT for --undo) too, the write rolled back as a whole.
+//   Exit 2 carries `data: null` (doc 03), so the skipped
 //   rows are listed in the error's message, for display only
 //   (`<path|album> <FIELD>: <reason>; ...`).
 
@@ -144,7 +150,7 @@ import { readFileSync } from "node:fs";
 import { resolveReleases, tagTempIds, type Release } from "./address.ts";
 import { type CommandResult, type CommonOpts } from "./commands.ts";
 import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
-import { comparator, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
+import { comparator, ID_FIELDS_FILL_ONLY, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
 import { fold } from "./fold.ts";
 import { sameValues, selectAllBetter, type CandidateSource, type FieldRow } from "./hints.ts";
@@ -268,10 +274,10 @@ function nothingApplies(skipped: readonly SkippedRow[], undo: boolean, msg: stri
   return fail(conflict ? (undo ? "E_UNDO_CONFLICT" : "E_TAG_CONFLICT") : "E_NO_CHANGES", msg, path);
 }
 
-/** "nothing to apply: ..." for the changes a call proposed, all skipped (or none). */
-function nothingToApplyText(skipped: readonly SkippedRow[]): string {
-  const why = skipped.length > 0 ? `${skipped.length} change(s) skipped (${skippedText(skipped)})` : "the comparison has no better rows";
-  return `nothing to apply: ${why}`;
+/** "nothing to apply: ..." for the changes a call proposed, none of them stored: each skipped, or an album ID every file has. */
+function nothingToApplyText(proposed: readonly ProposedChange[], skipped: readonly SkippedRow[]): string {
+  if (skipped.length > 0) return `nothing to apply: ${skipped.length} change(s) skipped (${skippedText(skipped)})`;
+  return `nothing to apply: ${proposed.length > 0 ? "every file already has an album ID" : "the comparison has no better rows"}`;
 }
 
 /**
@@ -564,11 +570,11 @@ async function storeLocked(root: RootRef, opts: TagApplyOpts, deps: TagApplyDeps
   const proposed = p.proposed!;
   const files = sc.files.filter((f) => !f.quality_shadow).map((f) => ({ path: f.path, audio_hash: f.audio_hash }));
   const reads = await readTags(deps.tagIo ?? subprocessTagIo(), root.dir, files.map((f) => f.path));
-  const checked = validateChanges(proposed.proposed, { files, reads, albumIdFillOnly: opts.allBetter });
+  const checked = validateChanges(proposed.proposed, { files, reads, albumIdFillOnly: ID_FIELDS_FILL_ONLY });
   reply.applied = checked.applied;
   reply.skipped = [...proposed.preSkipped, ...checked.skipped];
   // Doc 03: exit 2 carries `data: null`, so the skipped rows go into the message.
-  if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(reply.skipped), root.dir);
+  if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(proposed.proposed, reply.skipped), root.dir);
   const old = sc.tag_choices;
   sc.tag_choices = {
     made_at: isoLocal(), by: opts.allBetter ? "all-better" : "user", releases: proposed.releasesUsed, applied_at: null, changes: checked.stored,
@@ -690,10 +696,10 @@ async function libraryApply(
     // The changes were selected before the lock (cmdTagApply); checked against the files as they are now.
     const proposed = p.proposed!;
     const reads = await readTags(tagIo, dir, release.files.map((f) => f.path));
-    const checked = validateChanges(proposed.proposed, { files: release.files, reads, albumIdFillOnly: opts.allBetter });
+    const checked = validateChanges(proposed.proposed, { files: release.files, reads, albumIdFillOnly: ID_FIELDS_FILL_ONLY });
     reply.applied = checked.applied;
     reply.skipped = [...proposed.preSkipped, ...checked.skipped];
-    if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(reply.skipped), dir);
+    if (checked.stored.length === 0) return nothingApplies(reply.skipped, false, nothingToApplyText(proposed.proposed, reply.skipped), dir);
     // Spellings: remembered on the list in memory now (a dry run reports them), saved after the write.
     const spelling = p.remember ? rememberSpellings(checked.stored, p.rdir!, reply) : null;
     if (opts.dryRun) return ok(reply);

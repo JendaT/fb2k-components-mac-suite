@@ -508,7 +508,9 @@ behaviour as built; constants are named with their file under
   it is empty. The changes then go through a choices file's checks
   (`bad_path`, `unknown_field`, `not_writable`, `bad_expect`, `conflict`).
 - An explicit choice (a choices file, `source` any candidate's or `user`
-  for a typed value) is applied as given, whatever its hint.
+  for a typed value) is applied as given, whatever its hint. One exception,
+  in every form: an album ID from a source fills only the files without one
+  (the others get no row); a typed value overwrites, `value: []` removes.
 - **Stale comparisons** (amendment 004, Q10 a): the caller states which
   files its comparison showed, `files_from` in the choices file or
   `--files-from income|library` with `--all-better`. When the release's

@@ -681,6 +681,67 @@ describe("a stale comparison: files_from income on a placed release", () => {
   });
 });
 
+// ---------------------------------------------------------------- album ids
+
+describe("album ids fill only", () => {
+  const MIXED = {
+    [F1]: { TITLE: ["Track 1"], TRACKNUMBER: ["1"] },
+    [F2]: { TITLE: ["Track 2"], TRACKNUMBER: ["2"], MUSICBRAINZ_ALBUMID: ["id-old"] },
+    [F3]: { TITLE: ["Track 3"], TRACKNUMBER: ["3"], MUSICBRAINZ_ALBUMID: ["id-old"] },
+  };
+  const pick = (source: string, value: string[]) => choicesFile({
+    files_from: "library",
+    changes: [{ path: null, field: "MUSICBRAINZ_ALBUMID", source, value, expect: [{ value: [], paths: [F1] }, { value: ["id-old"], paths: [F2, F3] }] }],
+  });
+  const ids = (dir: string) => [F1, F2, F3].map((p) => fakeTags(join(dir, p)).MUSICBRAINZ_ALBUMID ?? []);
+
+  test("--choices and --all-better --mb: the empty file is filled (the dry run shows it), the others are not touched", async () => {
+    const shim = { release: async (): Promise<ShimReleaseResult> => ({ release: mbRelease([F1, F2, F3]) }) };
+    for (const form of [{ choices: pick("mb", [MBID]) }, { allBetter: true, fields: "MUSICBRAINZ_ALBUMID", mb: MBID }]) {
+      const rel = placeRelease(w, MIXED);
+      const before = snapshot(rel.dir);
+      const applied = [{ path: F1, field: "MUSICBRAINZ_ALBUMID", scope: "album", before: [], after: [MBID], source: "mb" }] as TagApplyData["applied"];
+      const dry = await apply([rel.id], { ...form, dryRun: true }, fileTagIo(), { shim });
+      expect(dry.errors).toEqual([]);
+      expect(dry.reply).toMatchObject({ mode: "written", applied, skipped: [], undo_id: null });
+      expect(snapshot(rel.dir)).toEqual(before);
+      const r = await apply([rel.id], form, fileTagIo(), { shim });
+      expect(r.errors).toEqual([]);
+      expect(r.reply).toMatchObject({ mode: "written", applied, skipped: [], undo_id: expect.stringMatching(UNDO_ID) });
+      expect(ids(rel.dir)).toEqual([[MBID], ["id-old"], ["id-old"]]);
+      const after = snapshot(rel.dir);
+      for (const p of [F2, F3]) expect(after[p]).toBe(before[p]!);
+    }
+  });
+
+  test("a typed id overwrites and a removal removes in every file; --undo brings the old ids back, over the new one and the empty field", async () => {
+    for (const value of [["id-typed"], []]) {
+      const rel = placeRelease(w, MIXED);
+      const r = await apply([rel.id], { choices: pick("user", value) });
+      expect(r.errors).toEqual([]);
+      expect(r.reply.applied.map((a) => a.path)).toEqual([F1, F2, F3]);
+      expect(ids(rel.dir)).toEqual([value, value, value]);
+      for (const dryRun of [true, false]) {
+        const undone = await apply([rel.id], { undo: r.reply.undo_id!, dryRun });
+        expect(undone.errors).toEqual([]);
+        expect(undone.reply.applied.filter((a) => a.path !== F1).map((a) => [a.path, a.before, a.after])).toEqual([[F2, value, ["id-old"]], [F3, value, ["id-old"]]]);
+        expect(undone.reply.skipped).toEqual([]);
+      }
+      expect(ids(rel.dir)).toEqual([[], ["id-old"], ["id-old"]]);
+    }
+  });
+
+  test("--undo of a fill empties the filled file only", async () => {
+    const rel = placeRelease(w, MIXED);
+    const before = snapshot(rel.dir);
+    const r = await apply([rel.id], { choices: pick("mb", [MBID]) });
+    const undone = await apply([rel.id], { undo: r.reply.undo_id! });
+    expect(undone.errors).toEqual([]);
+    expect(undone.reply.applied.map((a) => [a.path, a.before, a.after])).toEqual([[F1, [MBID], []]]);
+    expect(snapshot(rel.dir)).toEqual(before);
+  });
+});
+
 // ---------------------------------------------------------------- the CLI, real tag_io
 
 describe.skipIf(PYTHON === null)("through the CLI (real tag_io)", () => {

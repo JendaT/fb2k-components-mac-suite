@@ -657,9 +657,119 @@ describe("--all-better: a weak MusicBrainz search hit", () => {
   });
 });
 
-describe("--all-better: album ids fill only", () => {
-  test("an album id goes only to the files where it is empty; the others get no row", async () => {
-    const P2 = ["01 A.flac", "02 B.flac"];
+describe("album ids fill only", () => {
+  const P2 = ["01 A.flac", "02 B.flac"];
+  const ID_FIELDS = ["MUSICBRAINZ_ALBUMID", "DISCOGS_RELEASE_ID"] as const;
+  /** 01 A without the album ids, 02 B and 03 C with two different ones each. */
+  const MIXED: Record<string, FakeFile> = {
+    "02 B.flac": { fields: { MUSICBRAINZ_ALBUMID: ["id-b"], DISCOGS_RELEASE_ID: ["id-b"] } },
+    "03 C.flac": { fields: { MUSICBRAINZ_ALBUMID: ["id-c"], DISCOGS_RELEASE_ID: ["id-c"] } },
+  };
+  const MIXED_EXPECT = [
+    { value: [], paths: ["01 A.flac"] },
+    { value: ["id-b"], paths: ["02 B.flac"] },
+    { value: ["id-c"], paths: ["03 C.flac"] },
+  ];
+
+  test("--choices: an id from mb, discogs or canonical fills the empty file only (the dry run shows it); the others keep theirs, no row, no conflict", async () => {
+    for (const field of ID_FIELDS) {
+      for (const source of ["mb", "discogs", "canonical"] as const) {
+        const { id, sidecarPath } = logicRoot(w, keys(P3));
+        const bytes = readFileSync(sidecarPath, "utf8");
+        const file = choicesFile({ changes: [{ path: null, field, source, value: ["id-new"], expect: MIXED_EXPECT }] });
+        const applied = [{ path: "01 A.flac", field, scope: "album" as const, before: [], after: ["id-new"], source }];
+        const dry = await apply([id], { choices: file, dryRun: true }, { tagIo: fakeTagIo(MIXED) });
+        expect(dry.errors).toEqual([]);
+        expect(dry.reply).toMatchObject({ mode: "stored", applied, skipped: [] });
+        expect(readFileSync(sidecarPath, "utf8")).toBe(bytes);
+        const r = await apply([id], { choices: file }, { tagIo: fakeTagIo(MIXED) });
+        expect(r.errors).toEqual([]);
+        expect(r.exitCode).toBe(0);
+        expect(r.reply).toMatchObject({ mode: "stored", applied, skipped: [] });
+        expect(doc(sidecarPath).tag_choices!.changes).toEqual([
+          { path: null, field, value: ["id-new"], source, expect: [{ value: [], paths: ["01 A.flac"] }] },
+        ]);
+      }
+    }
+  });
+
+  test("--choices: a typed id overwrites, a removal removes, in every file", async () => {
+    for (const field of ID_FIELDS) {
+      for (const value of [["id-typed"], []]) {
+        const { id, sidecarPath } = logicRoot(w, keys(P3));
+        const change = { path: null, field, source: "user" as const, value, expect: MIXED_EXPECT };
+        const file = choicesFile({ changes: [change] });
+        const applied = MIXED_EXPECT.map((e) => ({ path: e.paths[0]!, field, scope: "album" as const, before: e.value, after: value, source: "user" as const }));
+        for (const dryRun of [true, false]) {
+          const r = await apply([id], { choices: file, dryRun }, { tagIo: fakeTagIo(MIXED) });
+          expect(r.errors).toEqual([]);
+          expect(r.reply).toMatchObject({ applied, skipped: [] });
+        }
+        expect(doc(sidecarPath).tag_choices!.changes).toEqual([change]);
+      }
+    }
+  });
+
+  test("--choices: other album fields and a track id are not held back", async () => {
+    const { id } = logicRoot(w, keys(P2));
+    const tagIo = fakeTagIo(Object.fromEntries(P2.map((p) => [p, { fields: { LABEL: ["Old Label"], MUSICBRAINZ_TRACKID: ["id-old"] } }])));
+    const file = choicesFile({ changes: [
+      { path: null, field: "LABEL", source: "discogs", value: ["New Label"], expect: [{ value: ["Old Label"], paths: P2 }] },
+      { path: "01 A.flac", field: "MUSICBRAINZ_TRACKID", source: "mb", value: ["id-new"], expect: ["id-old"] },
+    ] });
+    const r = await apply([id], { choices: file }, { tagIo });
+    expect(r.reply.applied.map((a) => [a.path, a.field])).toEqual([["01 A.flac", "LABEL"], ["02 B.flac", "LABEL"], ["01 A.flac", "MUSICBRAINZ_TRACKID"]]);
+  });
+
+  test("--choices: every file has an id: E_NO_CHANGES, the stored set kept", async () => {
+    const { id, sidecarPath } = logicRoot(w, keys(["02 B.flac", "03 C.flac"]));
+    const bytes = readFileSync(sidecarPath, "utf8");
+    const file = choicesFile({ changes: [{ path: null, field: "DISCOGS_RELEASE_ID", source: "discogs", value: ["id-new"], expect: MIXED_EXPECT.slice(1) }] });
+    const r = await apply([id], { choices: file }, { tagIo: fakeTagIo(MIXED) });
+    expect(r.data).toBeNull();
+    expect(r.exitCode).toBe(2);
+    expect(r.errors).toEqual([{ code: "E_NO_CHANGES", msg: "nothing to apply: every file already has an album ID", path: expect.any(String) }]);
+    expect(readFileSync(sidecarPath, "utf8")).toBe(bytes);
+  });
+
+  test("--choices: expect still covers every file; a file that gained or lost its id since is a conflict, one that has another id keeps it", async () => {
+    const { id } = logicRoot(w, keys(P3));
+    const pick = (expect: unknown) => choicesFile({ changes: [{ path: null, field: "MUSICBRAINZ_ALBUMID", source: "mb", value: ["id-new"], expect }] });
+    const row = (path: string | null, reason: string) => ({ path, field: "MUSICBRAINZ_ALBUMID", scope: "album", reason });
+    const narrow = await apply([id], { choices: pick(MIXED_EXPECT.slice(0, 1)) }, { tagIo: fakeTagIo(MIXED) });
+    expect(narrow.errors).toEqual([{ code: "E_NO_CHANGES", msg: expect.stringContaining("album MUSICBRAINZ_ALBUMID: bad_expect"), path: expect.any(String) }]);
+    const now = (ids: (string[] | null)[]) => fakeTagIo(Object.fromEntries(P3.map((p, i) => [p, { fields: { MUSICBRAINZ_ALBUMID: ids[i] ?? [] } }])));
+    const other = await apply([id], { choices: pick(MIXED_EXPECT) }, { tagIo: now([null, ["id-b"], ["id-other"]]) });
+    expect(other.reply.applied.map((a) => a.path)).toEqual(["01 A.flac"]);
+    expect(other.reply.skipped).toEqual([]);
+    const lost = await apply([id], { choices: pick(MIXED_EXPECT) }, { tagIo: now([null, null, ["id-c"]]) });
+    expect(lost.reply.applied.map((a) => a.path)).toEqual(["01 A.flac"]);
+    expect(lost.reply.skipped).toEqual([row("02 B.flac", "conflict")] as TagApplyData["skipped"]);
+    const gained = await apply([id], { choices: pick(MIXED_EXPECT) }, { tagIo: now([["id-a"], ["id-b"], ["id-c"]]) });
+    expect(gained.errors).toEqual([{ code: "E_TAG_CONFLICT", msg: expect.stringContaining("01 A.flac MUSICBRAINZ_ALBUMID: conflict"), path: expect.any(String) }]);
+  });
+
+  test("--all-better with --mb and --discogs: each id goes only to the file without it (the dry run shows it)", async () => {
+    const { id, sidecarPath } = logicRoot(w, keys(P2));
+    const tagIo = fakeTagIo({
+      "01 A.flac": { fields: { MUSICBRAINZ_ALBUMID: ["id-a"], TITLE: ["Track 1"], TRACKNUMBER: ["1"] } },
+      "02 B.flac": { fields: { DISCOGS_RELEASE_ID: ["id-b"], TITLE: ["Track 2"], TRACKNUMBER: ["2"] } },
+    });
+    const shim = fakeShim((which) => ({ release: mbRelease(P2, { release_id: which }) }));
+    for (const dryRun of [true, false]) {
+      const dg = discogsDeps({ "/releases/42": () => json(discogsRelease(42, ["Track 1", "Track 2"])) }, join(w.tmp, `dg-${++w.seq}`));
+      const r = await apply([id], { allBetter: true, fields: ID_FIELDS.join(","), mb: MBID_OTHER, discogs: "42", dryRun }, { tagIo, shim, ...dg });
+      expect(r.errors).toEqual([]);
+      expect(r.reply.applied).toEqual([
+        { path: "02 B.flac", field: "MUSICBRAINZ_ALBUMID", scope: "album", before: [], after: [MBID_OTHER], source: "mb" },
+        { path: "01 A.flac", field: "DISCOGS_RELEASE_ID", scope: "album", before: [], after: ["42"], source: "discogs" },
+      ]);
+      expect(r.reply.skipped).toEqual([]);
+      expect(doc(sidecarPath).tag_choices === undefined).toBe(dryRun);
+    }
+  });
+
+  test("--all-better: an album id goes only to the files where it is empty; the others get no row", async () => {
     const { id, sidecarPath } = logicRoot(w, keys(P2));
     const tagIo = fakeTagIo({
       "01 A.flac": { fields: { MUSICBRAINZ_ALBUMID: ["old-release"], TITLE: ["Track 1"], TRACKNUMBER: ["1"], ALBUM: ["Example Album"] } },

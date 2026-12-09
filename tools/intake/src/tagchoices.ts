@@ -38,6 +38,11 @@
 // - An album change is checked per file against that file's own expect
 //   entry: a skipped file is left out of the stored change and the other
 //   files keep it. A change with no file left is not stored.
+// - An album ID field (MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID) from a source
+//   (mb, discogs, canonical) fills only the files where it is empty, in every
+//   form (`albumIdFillOnly`). A file that has an ID keeps it: it is left out
+//   of the stored change without a row, and is no conflict. A typed value
+//   (`user`) overwrites, and `value: []` removes.
 // Every applied file gets an `applied` row {path, field, scope, before,
 // after, source}; album changes are expanded per file with scope "album".
 // Change-level skips of an album change (unknown_field, bad_expect) are one
@@ -173,12 +178,8 @@ export interface ValidateInput {
   files: readonly { path: string; audio_hash: string }[];
   /** tag_io's read of those files (by path). */
   reads: ReadonlyMap<string, TagReadFile>;
-  /**
-   * --all-better: an album change of an ID field (hints.ts ID_FIELDS, offered
-   * only to fill) goes only to the files where the field is empty; the
-   * others are left out without a row (they were never a candidate).
-   */
-  albumIdFillOnly?: boolean;
+  /** commands-tags ID_FIELDS_FILL_ONLY: a source's album ID fills only the files without one (see the header). */
+  albumIdFillOnly: boolean;
 }
 
 export interface ValidateResult {
@@ -230,16 +231,17 @@ export function validateChanges(changes: readonly ProposedChange[], input: Valid
       skip(null, "bad_expect");
       continue;
     }
+    const fillOnly = input.albumIdFillOnly && ID_FIELDS.has(field) && c.source !== "user" && c.value.length > 0;
     const kept: AlbumTagChange["expect"] = [];
     for (const e of entries) {
-      if (input.albumIdFillOnly && ID_FIELDS.has(field) && e.value.length > 0) continue;
       const paths: string[] = [];
       for (const path of e.paths) {
+        const before = currentOf(input.reads.get(path), field);
+        if (fillOnly && e.value.length > 0 && before.length > 0) continue; // it keeps its ID
         if (!writable(path)) {
           skip(path, "not_writable");
           continue;
         }
-        const before = currentOf(input.reads.get(path), field);
         if (!sameValues(field, before, e.value)) {
           skip(path, "conflict");
           continue;
