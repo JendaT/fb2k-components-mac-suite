@@ -1,0 +1,80 @@
+//
+//  IntakeTagFlow.h
+//  foo_jl_intake
+//
+//  The tag review flow in foobar2000 (tag plan Part 1 step 5): the three
+//  menu items open a tag review window (UI/IntakeTagSession), and this
+//  file is its host, the part that needs the SDK or the action state:
+//   - one window at a time: another album asked for while the window is
+//     busy (unapplied picks, a call running) gets the window's line "Another
+//     album was asked for…" and the window comes to the front; else the
+//     window closes and the new one opens; the same album brings it to the
+//     front;
+//   - Find intake record for this folder…: the folder goes to the CLI's
+//     namespace (IntakeTagAddress releaseDirForCli: the prefix pair, the
+//     share's canonical mount, a share link, NFC), refused at or under an
+//     income folder;
+//   - a write (Apply, Clear, Undo, Finish): the mutation lane
+//     (LaneHolder::TagWrite, held to the exit), its run file
+//     (IntakeTagWriteRun), the status bar entry with its 30 min deadline
+//     (then the menus say "(tag write running 30+ min, pid N)" and one Info
+//     line names the process), the 10 s Info line, the console line and the
+//     root's tooltip at the end, the status reload, and the re-read of the
+//     written files in foobar2000 (below);
+//   - the re-read (tag plan "Re-reading the written files", step 6): every
+//     playlist entry through intakeNativePath (NativePathMenuBudget) and the
+//     view's match key, matched against the applied files (or every file
+//     of the release) under every mount of the share, both Unicode forms
+//     and share links (Core IntakeTagReread); also the canonical form
+//     (g_get_canonical_path) of each file on a volume form the playlists
+//     already use; metadb_io_v2::load_info_async with load_info_force,
+//     background, delay UI, no error popups;
+//   - the playing track: playback_control's now playing against the write
+//     set; Stop and write stops playback;
+//   - a write left by an earlier session: a live one is adopted (the lane
+//     held, its status bar entry, ProcessExitWatch), an ended one finished
+//     (its output read as a detached run's); both end like an own write;
+//   - status reloads: the window learns its root's status (header, Apply);
+//   - quit: the window closes without asking, its read calls are killed, a
+//     write keeps running (one Info line names the album and its run file
+//     stays for the next session).
+//
+//  Main thread only.
+//
+
+#pragma once
+
+#include <memory>
+#include <string>
+
+#include "../Core/IntakeActionTable.h"
+#include "../Core/IntakeEnvelope.h"
+#include "../Core/IntakeExecuteTracker.h"
+
+namespace intake {
+
+class IntakeView;
+
+// actionsDispatch: Review tags…, Edit library tags…, Find intake record
+// for this folder…. Returns what happened, for the Debug line.
+std::string tagFlowOpen(const ActionEntry &entry);
+
+// onRunScan: a tagwrite- run left by an earlier session, still running
+// (adopt) or ended (finish, with its output read).
+void tagFlowAdopt(const LeftoverRun &run);
+void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &envelope);
+
+// A tag write past its 30 min deadline: its pid (liveContext's
+// stuckTagWritePid), else 0.
+int tagFlowStuckPid();
+
+// Every published view (IntakeService): the open window's root status.
+void tagFlowViewPublished(const std::shared_ptr<const IntakeView> &view);
+
+// on_init: deletes choices files a crash left in the output directory.
+void tagFlowInit(const std::string &outputDirectory);
+
+// actionsShutdown.
+void tagFlowShutdown();
+
+} // namespace intake

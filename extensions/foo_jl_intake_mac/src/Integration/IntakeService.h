@@ -151,6 +151,10 @@ struct ServiceActionInfo {
     bool confirmReject = true;   // confirm_reject
     bool confirmGc = true;       // confirm_gc (B9)
     LibraryPrefix libraryPrefix; // swap_prefix_from / swap_prefix_to (B9)
+    // The tag review flow: the income folders of the last `income` call and
+    // the preferences' watch folders, each spelling once (a --release-dir
+    // at or under one is refused; Find intake record is not offered there).
+    std::vector<std::string> incomeFolders;
 };
 ServiceActionInfo serviceActionInfo();
 

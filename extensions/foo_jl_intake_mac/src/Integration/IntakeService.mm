@@ -19,6 +19,7 @@
 #include "IntakeMounts.h"
 #include "IntakeNativePath.h"
 #include "IntakeStatusProvider.h"
+#include "IntakeTagFlow.h"
 
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCommandArgs.h"
@@ -28,6 +29,7 @@
 #include "../Core/IntakeVersionGate.h"
 #include "../Core/IntakeWatcher.h"
 
+#include <algorithm>
 #include <atomic>
 #include <ctime>
 #include <memory>
@@ -153,6 +155,8 @@ public:
             // B14: the n/m of running execute and resume runs, from the
             // statuses this view shows (nothing unless a run is tracked).
             activityViewPublished(view);
+            // The tag review window: its root's status (main thread).
+            tagFlowViewPublished(view);
             // B13: the title-formatting fields read every view too (swapped
             // in on the main thread, refreshed there when they changed).
             fieldsPublishView(view);
@@ -394,7 +398,16 @@ public:
         info.confirmReject = settings_.confirmReject;
         info.confirmGc = settings_.confirmGc;
         info.libraryPrefix = makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo);
-        if (loader_) info.cli = loader_->status().cliInfo;
+        info.incomeFolders = settings_.watchFolders;
+        if (loader_) {
+            const LoaderStatus st = loader_->status();
+            info.cli = st.cliInfo;
+            for (const IncomeFolder &f : st.incomeFolders) {
+                if (std::find(info.incomeFolders.begin(), info.incomeFolders.end(), f.path) == info.incomeFolders.end()) {
+                    info.incomeFolders.push_back(f.path);
+                }
+            }
+        }
         return info;
     }
 

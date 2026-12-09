@@ -21,6 +21,7 @@
 #include "IntakeNativePath.h"
 #include "IntakeService.h"
 #include "IntakeSwap.h"
+#include "IntakeTagFlow.h"
 
 #include "../Core/IntakeActionTable.h"
 #include "../Core/IntakeActivity.h"
@@ -40,6 +41,7 @@
 #include "../Core/IntakeProposeChain.h"
 #include "../Core/IntakeRejectReason.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
+#include "../Core/IntakeTagAddress.h"
 #include "../Core/IntakeView.h"
 
 #include <algorithm>
@@ -564,6 +566,7 @@ ActionContext liveContext(const IntakeView *view) {
     c.executeRunning = st.lane.executeRunning();
     c.scanRunning = st.lane.scanRunning();
     c.tagWriteRunning = st.lane.tagWriteRunning();
+    c.stuckTagWritePid = tagFlowStuckPid();
     c.liveRunIds = st.tracker.liveRunIds();
     c.confirmReject = info.confirmReject;
     c.confirmGc = info.confirmGc;
@@ -2820,6 +2823,11 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
                 st.outputDirectory + " that belonged to no run");
     }
     for (const LeftoverRun &run : scan.adopt) {
+        // Tag writes go to the tag flow; they never enter the tracker.
+        if (isTagWriteStem(run.stem)) {
+            tagFlowAdopt(run);
+            continue;
+        }
         if (!st.tracker.adopt(run.stem, run.file)) continue;
         if (!holdRunLane()) logDebug("execute: the lane was busy while adopting " + run.stem);
         const std::string name = cliCommandName(run.file.command);
@@ -2841,6 +2849,10 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
     }
     for (size_t i = 0; i < scan.finish.size(); i++) {
         const LeftoverRun &run = scan.finish[i];
+        if (isTagWriteStem(run.stem)) {
+            tagFlowFinishLeftover(run, result->finished[i]);
+            continue;
+        }
         const std::string name = cliCommandName(run.file.command);
         const std::string pid = run.file.provisional ? std::string("no pid recorded")
                                                      : "pid " + std::to_string(run.file.pid);
@@ -3073,6 +3085,12 @@ std::string actionsDispatch(const ActionEntry &entry) {
         serviceReload(true);
         return "refresh requested";
     }
+    // The tag review items open the window (IntakeTagFlow); Find intake
+    // record has a folder, no root.
+    if (entry.action == IntakeAction::ReviewTags || entry.action == IntakeAction::EditLibraryTags ||
+        entry.action == IntakeAction::FindIntakeRecord) {
+        return tagFlowOpen(entry);
+    }
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
     if (entry.action == IntakeAction::Reject) {
@@ -3102,6 +3120,7 @@ void actionsStartRunScan() {
     if (st.stopped || st.runScanStarted) return;
     st.runScanStarted = true;
     const std::string dir = st.outputDirectory;
+    tagFlowInit(dir);
     if (dir.empty()) {
         runScanFinished(st);
         return;
@@ -3116,6 +3135,32 @@ void actionsStartRunScan() {
             onRunScan(result);
         });
     });
+}
+
+uint64_t actionsAcquireTagWriteLane() {
+    ActionsState &st = actionsState();
+    if (st.stopped) return 0;
+    return st.lane.acquire(LaneHolder::TagWrite);
+}
+
+void actionsReleaseLane(uint64_t token) {
+    if (token != 0) actionsState().lane.finish(token);
+}
+
+std::string actionsWhyNotStartable() {
+    return whyNotStartable();
+}
+
+const std::string &actionsOutputDirectory() {
+    return actionsState().outputDirectory;
+}
+
+ProcessRunner &actionsRunner() {
+    return actionsState().runner;
+}
+
+void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
+    setRootTooltip(id, text, baseline, false);
 }
 
 void actionsAfterRunScan(std::function<void()> fn) {
@@ -3191,6 +3236,12 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     std::vector<const IntakeRecord *> rows;
     std::vector<const IntakeRecord *> libraryRows;
+    // Find intake record for this folder…: the rows' paths while none maps
+    // to a root (cleared, and not collected further, at the first that
+    // does, or that could not be mapped).
+    const ServiceActionInfo info = serviceActionInfo();
+    bool folderRows = cliHasTagCommands(info.cli);
+    std::vector<std::string> unmatched;
     // Main thread: at most 3 slow mac-volume conversions per volume in this
     // menu (IntakeSlowVolumeGuard.h, NativePathMenuBudget).
     NativePathMenuBudget budget;
@@ -3207,7 +3258,17 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
                 const IntakeRecord *record = path != nullptr ? view->recordFor(path, scratch) : nullptr;
                 rows.push_back(record);
                 // A row already swapped to its library copy: Delete only.
-                if (record == nullptr && path != nullptr) libraryRows.push_back(view->libraryRecordFor(path, scratch));
+                const IntakeRecord *library =
+                    record == nullptr && path != nullptr ? view->libraryRecordFor(path, scratch) : nullptr;
+                if (record == nullptr && path != nullptr) libraryRows.push_back(library);
+                if (folderRows) {
+                    if (path == nullptr || record != nullptr || library != nullptr) {
+                        folderRows = false;
+                        unmatched.clear();
+                    } else {
+                        unmatched.emplace_back(path);
+                    }
+                }
             }
         }
     }
@@ -3222,7 +3283,14 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     // Rows left out may be other roots: no one-root quick assign.
     context.selectionIncomplete = budget.skipped() > 0;
     rootCount = roots.size() + libraryRoots.size();
-    return buildActionTable(roots, context, menuActions(), libraryRoots);
+    std::string recordFolder;
+    if (folderRows && rootCount == 0 && !unmatched.empty() && view && !context.inert) {
+        const std::string folder = tagAlbumFolder(unmatched);
+        if (!folder.empty() && findRecordOffered(folder, info.libraryPrefix, info.incomeFolders, &view->aliases())) {
+            recordFolder = folder;
+        }
+    }
+    return buildActionTable(roots, context, menuActions(), libraryRoots, recordFolder);
 }
 
 void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
@@ -3268,6 +3336,9 @@ void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel) {
 void actionsShutdown() {
     ActionsState &st = actionsState();
     st.stopped = true;
+    // The tag window closes without asking and its reads are killed; a tag
+    // write goes on (its run file stays for the next session).
+    tagFlowShutdown();
     // B14: the status bar empties at once (one change notification); no
     // hook adds to it afterwards.
     activityClear();

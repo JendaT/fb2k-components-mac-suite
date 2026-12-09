@@ -44,8 +44,8 @@ TagKeyFunction keyWith(std::shared_ptr<const MountAliases> aliases) {
 }
 
 std::vector<MountEntry> mounts() {
-    return {MountEntry{"/", "/dev/disk3s1", "apfs"}, MountEntry{"/Volumes/music", "//nas.local/music", "smbfs", false},
-            MountEntry{"/Volumes/music-1", "//nas.local/music", "smbfs", false}};
+    return {MountEntry{"/", "/dev/disk3s1", "apfs"}, MountEntry{"/Volumes/music", "//h/music", "smbfs", false},
+            MountEntry{"/Volumes/music-1", "//h/music", "smbfs", false}};
 }
 
 } // namespace

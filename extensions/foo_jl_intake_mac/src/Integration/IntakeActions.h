@@ -355,6 +355,7 @@
 #include "../../../../shared/jl_decorator_api.h"
 
 #include "../Core/IntakeAutoScan.h"
+#include "../Core/IntakeProcess.h"
 #include "../Core/IntakeRootErrors.h"
 
 namespace intake {
@@ -408,5 +409,18 @@ AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(Au
 // Main thread (on_quit): later results are dropped; nothing is killed
 // (detached runs and their files stay for the next session).
 void actionsShutdown();
+
+// The tag review flow (IntakeTagFlow, main thread): the mutation lane for a
+// real tag-apply (LaneHolder::TagWrite; 0 when it is busy or after quit)
+// and its release; why a mutating call can't start now ("" when it can);
+// the output directory for run files and choices files; the runner of
+// mutating calls (never cancelled); a root's tooltip (baseline: see
+// IntakeRootErrors.h).
+uint64_t actionsAcquireTagWriteLane();
+void actionsReleaseLane(uint64_t token);
+std::string actionsWhyNotStartable();
+const std::string &actionsOutputDirectory();
+ProcessRunner &actionsRunner();
+void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline);
 
 } // namespace intake

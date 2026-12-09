@@ -91,6 +91,7 @@ struct TagWriteJob {
 };
 
 struct TagWriteOutcome {
+    std::string notStarted;  // the call never started (a refusal after startWrite accepted it): why
     EnvelopeResult envelope;
     TagWriteEnd end;       // tagWriteEnd(form, envelope, label)
     TagApplyReply reply;   // Ok envelopes: parseTagApplyReply

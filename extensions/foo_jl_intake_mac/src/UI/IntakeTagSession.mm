@@ -643,6 +643,12 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)writeEnded:(const TagWriteOutcome &)outcome call:(TagCall)call form:(TagWriteForm)form sent:(TagFilesFrom)sent {
     if (_closed) return;
     _writeRunning = NO;
+    if (!outcome.notStarted.empty()) {
+        [self showLine:"Intake could not start the call: " + outcome.notStarted error:YES];
+        [self updateProgress];
+        [self updateBlocks];
+        return;
+    }
     const EnvelopeResult &envelope = outcome.envelope;
     if (envelope.outcome == CliOutcome::Ok) {
         if (call == TagCall::Apply) _window.model->markApplied(outcome.reply);
