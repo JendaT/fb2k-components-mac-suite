@@ -1305,4 +1305,176 @@ TagChoicesFile TagReviewModel::choicesFile() const {
     return out;
 }
 
+// --- the window ---
+
+std::vector<TagColumn> tagVisibleColumns(const TagColumns &c) {
+    std::vector<TagColumn> out{TagColumn::Field, TagColumn::Current};
+    if (c.mb) out.push_back(TagColumn::Mb);
+    if (c.discogs) out.push_back(TagColumn::Discogs);
+    if (c.canonical) out.push_back(TagColumn::Canonical);
+    out.push_back(TagColumn::NewValue);
+    return out;
+}
+
+TagSource tagColumnSource(TagColumn column) {
+    switch (column) {
+        case TagColumn::Current: return TagSource::Current;
+        case TagColumn::Mb: return TagSource::Mb;
+        case TagColumn::Discogs: return TagSource::Discogs;
+        case TagColumn::Canonical: return TagSource::Canonical;
+        case TagColumn::Field:
+        case TagColumn::NewValue: break;
+    }
+    return TagSource::Unknown;
+}
+
+TagColumn tagSourceColumn(TagSource source) {
+    switch (source) {
+        case TagSource::Current: return TagColumn::Current;
+        case TagSource::Mb: return TagColumn::Mb;
+        case TagSource::Discogs: return TagColumn::Discogs;
+        case TagSource::Canonical: return TagColumn::Canonical;
+        default: break;
+    }
+    return TagColumn::Field;
+}
+
+TagColumn tagStepCell(const TagFieldRow &row, const TagColumns &columns, TagColumn from, int direction) {
+    std::vector<TagColumn> order;
+    for (TagColumn c : tagVisibleColumns(columns)) {
+        if (c != TagColumn::Field && c != TagColumn::NewValue) order.push_back(c);
+    }
+    const auto at = std::find(order.begin(), order.end(), from);
+    if (at == order.end()) return TagColumn::Current;
+    if (direction == 0) return from;
+    const long step = direction < 0 ? -1 : 1;
+    for (long i = long(at - order.begin()) + step; i >= 0 && i < long(order.size()); i += step) {
+        const TagColumn c = order[size_t(i)];
+        if (c == TagColumn::Current || row.candidate(tagColumnSource(c))) return c;
+    }
+    return from;
+}
+
+std::string tagWindowTitle(const TagRelease &r) {
+    return std::string(r.filesFrom == TagFilesFrom::Library ? "Edit library tags: " : "Review tags: ") + tagReleaseTitle(r);
+}
+
+std::string tagStatusLine(const TagRelease &r) {
+    const std::string files = tagFilesFromLine(r);
+    if (r.status.empty()) return files;
+    return "Status: " + r.status + " \xC2\xB7 " + files;
+}
+
+std::string tagStatusChangeLine(std::string_view opened, std::string_view now) {
+    if (opened.empty() || now.empty() || opened == now) return std::string();
+    return "The status changed from " + std::string(opened) + " to " + std::string(now) + " since this window opened";
+}
+
+std::vector<std::string> tagHeaderIssueLines(const TagRelease &r) {
+    std::vector<std::string> out;
+    for (const std::string &issue : r.issues) {
+        if (issue == "recovery_pending" || issue == "write_in_progress") continue;
+        out.push_back(tagIssueText(issue));
+    }
+    if (r.choices.present && r.choices.stale) out.push_back(kTagStaleChoicesLine);
+    return out;
+}
+
+std::string tagTrackNote(const TagTrack &track) {
+    if (track.writable) return std::string();
+    if (track.notWritableReason.empty()) return "This file takes no tag writes";
+    return capitalised(tagNotWritableText(track.notWritableReason));
+}
+
+std::string tagRememberNamesText(const std::vector<std::string> &names) {
+    if (names.empty()) return std::string();
+    std::string out = "Saves: ";
+    for (size_t i = 0; i < names.size(); i++) {
+        if (i) out += ", ";
+        out += names[i];
+    }
+    return out;
+}
+
+std::string tagElapsedText(double seconds) {
+    const long total = seconds > 0 ? long(seconds) : 0;
+    const long h = total / 3600, m = (total / 60) % 60, s = total % 60;
+    char text[32];
+    if (h > 0) snprintf(text, sizeof text, "%ld:%02ld:%02ld", h, m, s);
+    else snprintf(text, sizeof text, "%ld:%02ld", m, s);
+    return text;
+}
+
+std::string tagProgressText(std::string_view activity, double seconds, std::string_view detail) {
+    std::string out = std::string(activity) + " " + tagElapsedText(seconds);
+    if (!detail.empty()) out += " " + std::string(detail);
+    return out;
+}
+
+namespace {
+
+std::string previewValue(const TagValue &value, const char *empty) {
+    return value.empty() ? std::string(empty) : tagValueText(value);
+}
+
+std::string previewTrack(const TagRelease &r, const std::string &path) {
+    const TagTrack *t = r.trackAt(path);
+    return t ? tagTrackLabel(*t) : path;
+}
+
+} // anonymous namespace
+
+TagPreview tagPreview(const TagApplyReply &reply, const TagRelease &release) {
+    TagPreview p;
+    if (reply.hasTargetPath && reply.targetBefore != reply.targetAfter) {
+        p.lines.push_back("The target folder changes from " + reply.targetBefore + " to " + reply.targetAfter);
+    }
+    // Album rows come per file: one line per field and value change, in the
+    // order of their first row, with the number of files.
+    struct Fold {
+        std::string field;
+        TagValue before, after;
+        size_t files = 0;
+    };
+    std::vector<Fold> folds;
+    std::vector<std::string> albumFields;
+    std::vector<std::string> trackLines;
+    for (const TagApplyRow &row : reply.applied) {
+        if (row.scope == "album" || row.pathNull) {
+            auto it = std::find_if(folds.begin(), folds.end(), [&](const Fold &f) {
+                return f.field == row.field && f.before == row.before && f.after == row.after;
+            });
+            if (it == folds.end()) {
+                folds.push_back({row.field, row.before, row.after, 0});
+                it = folds.end() - 1;
+            }
+            it->files++;
+            if (std::find(albumFields.begin(), albumFields.end(), row.field) == albumFields.end()) {
+                albumFields.push_back(row.field);
+            }
+            continue;
+        }
+        trackLines.push_back(row.field + " on " + previewTrack(release, row.path) + ": " +
+                             previewValue(row.before, "(empty)") + " \xE2\x86\x92 " + previewValue(row.after, "(removed)"));
+    }
+    for (const Fold &f : folds) {
+        p.lines.push_back(f.field + ": " + previewValue(f.before, "(empty)") + " \xE2\x86\x92 " +
+                          previewValue(f.after, "(removed)") + " (" + plural(f.files, "file", "files") + ")");
+    }
+    p.lines.insert(p.lines.end(), trackLines.begin(), trackLines.end());
+    for (const TagApplyRow &row : reply.skipped) {
+        std::string where = row.field;
+        if (!(row.scope == "album" || row.pathNull) && !row.path.empty()) where += " on " + previewTrack(release, row.path);
+        p.lines.push_back("Not changed: " + where + ": " + tagSkippedText(row.reason));
+    }
+    p.changes = albumFields.size() + trackLines.size();
+    p.title = p.changes == 0 ? std::string("Preview: nothing would change")
+                             : "Preview: " + plural(p.changes, "change", "changes");
+    const bool write = reply.mode == "written" || (reply.mode.empty() && release.filesFrom == TagFilesFrom::Library);
+    p.info = write ? "Apply writes these to the library files now."
+                   : "Apply stores these with the album; they are written into the library copies at Execute. "
+                     "The download files are not touched.";
+    return p;
+}
+
 } // namespace intake

@@ -416,6 +416,49 @@ private:
     std::set<Key> dismissedStored_;  // stored changes the user un-picked; not re-added while stored
 };
 
+// --- the window (UI/IntakeTagReviewWindow.h) ---
+
+enum class TagColumn { Field, Current, Mb, Discogs, Canonical, NewValue };
+
+// Field, Current, each source column the reply has (MusicBrainz, Discogs,
+// Spelling list), New value.
+std::vector<TagColumn> tagVisibleColumns(const TagColumns &columns);
+TagSource tagColumnSource(TagColumn column);  // Unknown for Field and New value
+TagColumn tagSourceColumn(TagSource source);  // Field for a source with no column
+// Left and Right between the cells a row can pick from: one step from
+// `from` in `direction` (< 0 left, > 0 right) to the next shown column where
+// the row has a candidate; Current always counts. `from` when there is none
+// that way; Current when `from` is not Current or a shown source column.
+TagColumn tagStepCell(const TagFieldRow &row, const TagColumns &columns, TagColumn from, int direction);
+
+std::string tagWindowTitle(const TagRelease &release);  // "Review tags: Artist – Album", "Edit library tags: …"
+std::string tagStatusLine(const TagRelease &release);   // "Status: proposed · Read from the download files"
+// The header line when a reload shows another status than the window was
+// opened with; "" when either is unknown or they are the same.
+std::string tagStatusChangeLine(std::string_view opened, std::string_view now);
+// The issues in words except recovery_pending and write_in_progress (the
+// header shows those with their buttons), then the stale choices line.
+std::vector<std::string> tagHeaderIssueLines(const TagRelease &release);
+std::string tagTrackNote(const TagTrack &track);  // why the file takes no writes; "" when it does
+std::string tagRememberNamesText(const std::vector<std::string> &names);  // "Saves: A, B"; "" for none
+
+// Elapsed time only (Q5): "0:07", "12:05", "1:02:03".
+std::string tagElapsedText(double seconds);
+// "Reading the files… 0:12"; with a detail, "Writing tags… 1:12 (a library
+// write takes a few minutes)".
+std::string tagProgressText(std::string_view activity, double seconds, std::string_view detail = {});
+
+// What a Preview dry run would change, in words: the target folder change,
+// album changes folded per field and value (rows come per file), track
+// changes with their track, then the rows it would skip with the reason.
+struct TagPreview {
+    std::string title;  // "Preview: 3 changes", "Preview: nothing would change"
+    std::string info;   // where Apply puts them
+    std::vector<std::string> lines;
+    size_t changes = 0;  // album fields and track rows
+};
+TagPreview tagPreview(const TagApplyReply &reply, const TagRelease &release);
+
 } // namespace intake
 
 NS_ASSUME_NONNULL_END

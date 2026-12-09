@@ -846,6 +846,119 @@ static void testTagApplyReply() {
           "null data (every exit 2), not an object, no mode: errors");
 }
 
+static void testWindowHelpers() {
+    g_context = "window-helpers";
+    const TagRelease t = parsed(fixture());
+    const TagColumns all = tagColumns(t);
+    CHECK(tagVisibleColumns(all) == std::vector<TagColumn>({TagColumn::Field, TagColumn::Current, TagColumn::Mb,
+                                                            TagColumn::Discogs, TagColumn::Canonical, TagColumn::NewValue}),
+          "every column, in order");
+    TagColumns mbOnly;
+    mbOnly.mb = true;
+    CHECK(tagVisibleColumns(mbOnly) ==
+              std::vector<TagColumn>({TagColumn::Field, TagColumn::Current, TagColumn::Mb, TagColumn::NewValue}),
+          "absent sources have no column");
+    for (TagSource s : {TagSource::Current, TagSource::Mb, TagSource::Discogs, TagSource::Canonical}) {
+        CHECK(tagColumnSource(tagSourceColumn(s)) == s, "source to column and back");
+    }
+    CHECK(tagColumnSource(TagColumn::Field) == TagSource::Unknown && tagColumnSource(TagColumn::NewValue) == TagSource::Unknown &&
+              tagSourceColumn(TagSource::User) == TagColumn::Field,
+          "Field and New value take no source; a typed source has no column");
+
+    const TagFieldRow &title = *t.row(kT1, "TITLE");    // mb and discogs
+    const TagFieldRow &artist = *t.row(kT1, "ARTIST");  // canonical only
+    CHECK(tagStepCell(title, all, TagColumn::Current, 1) == TagColumn::Mb, "Right from Current: MusicBrainz");
+    CHECK(tagStepCell(title, all, TagColumn::Mb, 1) == TagColumn::Discogs, "Right from MusicBrainz: Discogs");
+    CHECK(tagStepCell(title, all, TagColumn::Discogs, 1) == TagColumn::Discogs, "no candidate further right: stays");
+    CHECK(tagStepCell(title, all, TagColumn::Discogs, -1) == TagColumn::Mb, "Left from Discogs: MusicBrainz");
+    CHECK(tagStepCell(title, all, TagColumn::Mb, -1) == TagColumn::Current, "Left from MusicBrainz: Current");
+    CHECK(tagStepCell(title, all, TagColumn::Current, -1) == TagColumn::Current, "Left from Current: stays");
+    CHECK(tagStepCell(artist, all, TagColumn::Current, 1) == TagColumn::Canonical, "empty cells are skipped");
+    CHECK(tagStepCell(artist, all, TagColumn::Canonical, -1) == TagColumn::Current, "and skipped going left");
+    CHECK(tagStepCell(title, all, TagColumn::Field, 1) == TagColumn::Current &&
+              tagStepCell(title, all, TagColumn::NewValue, -1) == TagColumn::Current &&
+              tagStepCell(title, mbOnly, TagColumn::Discogs, -1) == TagColumn::Current,
+          "from a column that takes no pick, or a hidden one: Current");
+    CHECK(tagStepCell(title, all, TagColumn::Mb, 0) == TagColumn::Mb, "no direction: stays");
+
+    CHECK(tagWindowTitle(t) == "Review tags: Fixture Artist \xE2\x80\x93 Fixture Album", "the window title before placement");
+    TagRelease lib = t;
+    lib.filesFrom = TagFilesFrom::Library;
+    CHECK(tagWindowTitle(lib) == "Edit library tags: Fixture Artist \xE2\x80\x93 Fixture Album", "and after");
+    CHECK(tagStatusLine(t) == "Status: proposed \xC2\xB7 Read from the download files", "the status line");
+    TagRelease noStatus = t;
+    noStatus.status.clear();
+    CHECK(tagStatusLine(noStatus) == "Read from the download files", "no status: the files line alone");
+    CHECK(tagStatusChangeLine("approved", "placing") == "The status changed from approved to placing since this window opened",
+          "a status change");
+    CHECK(tagStatusChangeLine("approved", "approved").empty() && tagStatusChangeLine("", "placing").empty() &&
+              tagStatusChangeLine("approved", "").empty(),
+          "no line for the same or an unknown status");
+
+    CHECK(tagHeaderIssueLines(t) == std::vector<std::string>({"Discogs: not in the cache yet", "beets_error: fixture"}),
+          "header issues in words, unknown as given");
+    TagRelease states = t;
+    states.issues.push_back("recovery_pending");
+    states.issues.push_back("write_in_progress");
+    states.choices.present = states.choices.stale = true;
+    CHECK(tagHeaderIssueLines(states) == std::vector<std::string>({"Discogs: not in the cache yet", "beets_error: fixture",
+                                                                   kTagStaleChoicesLine}),
+          "recovery_pending and write_in_progress are left to their rows; the stale line last");
+
+    CHECK(tagTrackNote(*t.trackAt(kT3)) == "Tags can't be changed in this format yet (m4a, Ogg, APE, WavPack, DFF)",
+          "a file that takes no writes: its reason, capitalised");
+    CHECK(tagTrackNote(*t.trackAt(kT1)).empty(), "a writable file: no note");
+    TagTrack noReason = *t.trackAt(kT3);
+    noReason.notWritableReason.clear();
+    CHECK(tagTrackNote(noReason) == "This file takes no tag writes", "no reason given");
+    CHECK(tagRememberNamesText({"Fixture \xC3\x84rtist", "Guest"}) == "Saves: Fixture \xC3\x84rtist, Guest" &&
+              tagRememberNamesText({}).empty(),
+          "the names the spelling checkbox saves");
+
+    CHECK(tagElapsedText(0) == "0:00" && tagElapsedText(7.9) == "0:07" && tagElapsedText(59) == "0:59" &&
+              tagElapsedText(60) == "1:00" && tagElapsedText(725) == "12:05" && tagElapsedText(3723) == "1:02:03" &&
+              tagElapsedText(-5) == "0:00",
+          "elapsed time");
+    CHECK(tagProgressText("Reading the files\xE2\x80\xA6", 12) == "Reading the files\xE2\x80\xA6 0:12" &&
+              tagProgressText("Writing tags\xE2\x80\xA6", 72, "(a library write takes a few minutes)") ==
+                  "Writing tags\xE2\x80\xA6 1:12 (a library write takes a few minutes)",
+          "progress lines");
+
+    TagApplyReply dry = parseTagApplyReply(json(R"JSON({"id": "itk_000a0003", "mode": "stored",
+      "applied": [
+        {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album!"], "source": "user"},
+        {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"},
+        {"path": "02 Two.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album!"], "source": "user"},
+        {"path": "03 Three.m4a", "field": "ALBUM", "scope": "album", "before": ["Fixture album"], "after": ["Fixture Album!"], "source": "user"},
+        {"path": "01 one.flac", "field": "LABEL", "scope": "album", "before": [], "after": ["Fixture Label"], "source": "discogs"},
+        {"path": "02 Two.flac", "field": "DISCNUMBER", "scope": "track", "before": ["1"], "after": [], "source": "user"},
+        {"path": "gone.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["y"], "source": "mb"}],
+      "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"},
+                  {"path": null, "field": "DATE", "scope": "album", "reason": "bad_expect"}],
+      "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"}})JSON"));
+    const TagPreview p = tagPreview(dry, t);
+    CHECK(p.changes == 5 && p.title == "Preview: 5 changes", "album fields count once, track rows each");
+    CHECK(p.lines == std::vector<std::string>({
+                         "The target folder changes from /lib/A/Old to /lib/A/New",
+                         "ALBUM: Fixture Album \xE2\x86\x92 Fixture Album! (2 files)",
+                         "ALBUM: Fixture album \xE2\x86\x92 Fixture Album! (1 file)",
+                         "LABEL: (empty) \xE2\x86\x92 Fixture Label (1 file)",
+                         "TITLE on 1.01  one: one \xE2\x86\x92 One",
+                         "DISCNUMBER on 1.02  Two: 1 \xE2\x86\x92 (removed)",
+                         "TITLE on gone.flac: x \xE2\x86\x92 y",
+                         "Not changed: TITLE on 1.02  Two: the file's value changed since the window read it",
+                         "Not changed: DATE: the album's files changed since the window read them",
+                     }),
+          "the target folder, album changes folded per value, track changes with their track, skipped rows");
+    CHECK(p.info.find("stores these with the album") != std::string::npos, "a stored dry run: where they go");
+    TagApplyReply nothing = parseTagApplyReply(json(R"JSON({"mode": "written", "applied": [], "skipped": [],
+      "target_path": {"before": "/lib/A/Same", "after": "/lib/A/Same"}})JSON"));
+    const TagPreview none = tagPreview(nothing, t);
+    CHECK(none.changes == 0 && none.title == "Preview: nothing would change" && none.lines.empty(),
+          "nothing to change; an unchanged target folder is not a line");
+    CHECK(none.info == "Apply writes these to the library files now.", "a written dry run: the library files");
+}
+
 int main(void) {
     @autoreleasepool {
         testParse();
@@ -860,6 +973,7 @@ int main(void) {
         testChoicesFile();
         testApplyStateAndUndo();
         testTagApplyReply();
+        testWindowHelpers();
     }
     TEST_MAIN_END();
 }
