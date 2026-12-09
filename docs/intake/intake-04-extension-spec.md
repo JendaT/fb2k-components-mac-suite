@@ -1,14 +1,17 @@
 # Intake 04 — SimPlaylist Decorator API & foo_jl_intake_mac
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
-**Owner:** extension worker · **Depends on:** doc 3 v1.2 (contract, normative), schema 1
-**Status:** v1.5 — 2026-11-25 (Part A implemented and review-hardened; Part B
+**Owner:** extension worker · **Depends on:** doc 3 v1.3 (contract, normative), schema 1
+**Status:** v1.6 — 2026-12-09 (Part A implemented and review-hardened; Part B
 built and accepted in-app on the mock, user acceptance pending; share links
-built, in-app run pending; automatic income scan built, untested in the app).
-v1.5 adds the automatic income scan (B12): `scan <income>` on new files in an
-income folder and at startup, the propose after it, the `auto_scan`
-preference, a propose of more than 4 roots in chunks of 4 (Chunked
-propose), and Refresh clearing tooltips left by `E_CLI_TIMEOUT`. v1.4 (2026-11-20) adds share links (B11, the plorg shadow
+built, in-app run pending; automatic income scan built, untested in the app;
+tag review built and unit-tested on the mock, untested in the app).
+v1.6 adds the tag review window (Tag review: `tags`, `tag-apply`, CLI 0.4.0)
+and follows doc 03 v1.3 (amendment 004): `E_LOCKED`, `E_BAD_RULES`, the kill
+rule and the Timeouts table. v1.5 (2026-11-25) adds the automatic income
+scan (B12): `scan <income>` on new files in an income folder and at startup,
+the propose after it, the `auto_scan` preference, a propose of more than 4
+roots in chunks of 4 (Chunked propose), and Refresh clearing tooltips left by `E_CLI_TIMEOUT`. v1.4 (2026-11-20) adds share links (B11, the plorg shadow
 link, `docs/shadow-link.md`): path matching, preferences page, Swap, Delete
 local copy. v1.3 (2026-11-16) applies CR-EXT-002 (`docs/intake/CR-EXT-002-doc04.md`):
 Swap, Delete local copy, row colours, confirmations, cache gate, reload
@@ -136,13 +139,13 @@ mirrored in the header):
 ## Part B — foo_jl_intake_mac (first provider)
 
 ### Responsibilities
-Read-only view over intake state + command trigger, built to doc 03 v1.2
+Read-only view over intake state + command trigger, built to doc 03 v1.3
 (schema 1) and checked against SimPlaylist v2 (`dev/simplaylist`, same API).
 Reads sidecars and CLI `--json` output, mutates only through `intake`
-commands, never writes files, tags, sidecars or the journal. Commands run
-from the context menu, and one runs by itself: `scan <income>` when new
-files land in an income folder, then `propose` for the roots it resolved
-(B12, see Automatic income scan).
+commands, never writes files, tags, sidecars or the journal itself. Commands
+run from the context menu or the tag review window, and one runs by itself:
+`scan <income>` when new files land in an income folder, then `propose` for
+the roots it resolved (B12, see Automatic income scan).
 
 ### State acquisition
 - **Version gate:** `intake version --json` passes only when `data.schema` is
@@ -151,7 +154,9 @@ files land in an income folder, then `propose` for the roots it resolved
   when `reject` is listed (fallback ≥ 0.2.0); Resume by id needs ≥ 0.2.1
   (0.2.0 ignores ids with `--resume`); income watch only when `income` is
   listed; the automatic scan only when `scan` is listed (no semver
-  fallback) and income folders are known. `proposal.ranked`,
+  fallback) and income folders are known; the tag review items only when
+  `tags` and `tag-apply` are both listed (no semver fallback).
+  `proposal.ranked`,
   `assigned_by`, `target_path` by presence. When a
   CLI before 0.3.0 omits the last two they are unknown: no "· yours" mark
   and no slot-pending gating (execute's own refusal is shown instead). The
@@ -442,7 +447,7 @@ answer alike):
 ### Context actions (selection mapped to sidecar roots)
 A flat `jl_context_action` list (API v1: no submenus, no tooltip);
 `action_id` indexes a table captured at menu time.
-- **Enable rule:** doc 03 v1.2's legal source statuses, narrowed as below. An
+- **Enable rule:** doc 03 v1.3's legal source statuses, narrowed as below. An
   action is enabled when at least one selected root qualifies, runs on those
   roots only, and shows "(n of m)" on a mixed selection. Roots go by `id`; no
   mutating command is spawned with zero ids or in an all-roots form
@@ -462,6 +467,9 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
 | Resume placement | `placing`, CLI ≥ 0.2.1, no live run on the root | `execute <ids> --resume` |
 | Swap to library paths | `placed` with `placed.verified` | playlist operation |
 | Delete local copy… | `placed` with `placed.verified` | `gc <ids>` |
+| Review tags… | one root: `resolved`, `proposed`, `approved` | the tag review window |
+| Edit library tags… | one root: `placed` with `placed.verified`, or `gc_done` (see below) | the tag review window |
+| Find intake record for this folder… | rows of one album folder that no root owns (see below) | `tags --release-dir <dir>`, then the window |
 
 - **Assign, then propose:** after a successful assign (either item),
   `propose <ids>` runs in the same lane run for the roots that were
@@ -636,7 +644,7 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   CR-004.14. No mutating call is spawned with zero ids and there is no
   all-roots form (never `gc --all`, never a bare `gc`); never while inert. A
   library index (library path → root) adds rows already swapped, for Delete
-  only. With `confirm_gc` on (default) the roots' sidecars are read afresh
+  and Edit library tags… only. With `confirm_gc` on (default) the roots' sidecars are read afresh
   (no answer in 10 s: one Error line, nothing deleted) and the confirmation
   lists the local files from each sidecar's `files[]` as
   `root_path/<files[].path>`, shadows included, up to 10 then "and N more",
@@ -679,8 +687,124 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   each later one on the session's last confirmed choice (no setting; user
   answer 2026-11-24). `confirm_reject` 0 skips the sheet: no reason.
 
+- **Tag items** (only with a CLI that lists `tags` and `tag-apply`; see Tag
+  review). They differ from the others in four ways. They are listed only
+  when a selected root qualifies, and hidden otherwise. They take one album:
+  with more than one root selected the item is disabled and ends in " (one
+  album at a time)", never "(n of m)". They are not mutating, so a busy lane
+  doesn't disable them (Apply checks the lane). They always end in "…".
+  - **Edit library tags…** finds its root by the income row or, for a row
+    already swapped, by the library row (the library index, as for Delete).
+    A `gc_done` root with a `placed` block has no income rows left; the
+    index keeps it by its `files[]`. When several roots claim the same
+    library files, a `placed` one wins over a `gc_done` one, else the lowest
+    id.
+  - **Find intake record for this folder…** is for an album placed and later
+    moved by hand, or one whose sidecar is gone. It is offered when no
+    selected row belongs to a root, all rows lie in one album folder (or in
+    its CD, Disc or Disk n subfolders), and that folder is outside every
+    income folder (`income --json` and the watched folders). With the
+    library prefix pair set it must also lie under the pair's Mac side. It
+    is not offered while intake is inert or knows no root at all.
+- While a tag write holds the lane, the mutating items end in " (tag write
+  running)", and after 30 min in " (tag write running 30+ min, pid N)".
+
 The picker, Reject… and Delete local copy… sheets pick their window the same
 way.
+
+### Tag review
+A window that compares an album's tags with MusicBrainz, Discogs and the
+spelling list, and lets the user pick values (doc 03 v1.3: `tags`,
+`tag-apply`). Before placement the picks are stored in the sidecar and
+Execute writes them into the library copies; after placement they are
+written into the library files at once. The download files are never
+changed. The component only shows and sends: hints, the choice of release
+and the rules of what may be written are the CLI's.
+
+- **Window:** one resizable, non-modal window at a time; its size and
+  position last until quit. Opening the same album brings it forward.
+  Opening another one closes it, unless it has unapplied picks or a call
+  running: then it stays, with the line "Another album was asked for: apply
+  or close this one first". Closing with unapplied picks asks "Close without
+  applying the picked changes?"; quitting foobar2000 doesn't ask.
+- **Header:** the status and where the values come from ("Read from the
+  download files" / "…library files", the CLI's `files_from`); one line per
+  source with its release, how many tracks matched and an "Other release"
+  pull-down; the reply's issues; a progress line with the elapsed time and
+  Stop during a lookup. `recovery_pending` shows "Finish the interrupted
+  write" and turns picking off. `write_in_progress` shows "Read again" and
+  turns Apply off; the picks stay.
+- **Table:** a row per field, grouped Album, one group per track, and IDs
+  (collapsed at first). Columns: Field, Current, MusicBrainz, Discogs,
+  Spelling list, New value; a source the reply doesn't have gets no column.
+  Each value carries the CLI's hint as a word in colour: better (green),
+  worse (red), neutral (grey), different (orange), plus "+N" when other
+  sources agree. An album field whose files disagree shows "N values", the
+  files in its tooltip. A file the CLI can't write is grey, with the reason.
+  Albums of more than 30 tracks start collapsed.
+- **Picking:** a click picks a value, a click on Current takes the pick
+  back, double-click or Return types one (empty: the tag is removed; "; "
+  separates artists). A right-click picks a source's whole column, asking
+  first when it doesn't cover every track. Pick all better fills the rows
+  with no pick yet, as the CLI chooses. A new reply never replaces a pick;
+  one whose values changed is marked. Album ID picks are offered as the
+  reply gives them; how an ID is written into files that already have one is
+  the CLI's rule.
+- **Reads:** opening runs `tags <id> --offline`, shown at once, then the
+  lookup `tags <id>`. "Other release" runs only the lookup, with `--mb` or
+  `--discogs`. Preview is `tag-apply --choices <file> --dry-run --offline`,
+  Pick all better `tag-apply --all-better --files-from <income|library>
+  --dry-run --offline`. Two runners: one for lookups, one for offline reads
+  and dry runs, so Stop ends only the lookup. Stopped shows at once; a late
+  reply is dropped. Close and quit end both. Budgets: see Failure behavior,
+  Timeouts.
+- **Writes:** Apply sends `tag-apply --choices <file>`, with
+  `--remember-artist` when the box is ticked; the other forms are `--clear`,
+  `--undo <id>` and `--recover`. `--all-better` is never sent without
+  `--dry-run`. The choices file always names `files_from`, the releases
+  shown and the current values seen (`expect`). It lies in the cache folder
+  (0600) and is deleted after the call. Before a library write the window
+  asks "Stop playback and write tags?" when the playing track is one of the
+  files to be written; undo and Finish ask likewise. A status that moved
+  since the last reply stops the Apply and reads again.
+- **The lane:** a write holds the mutation lane until it exits and is never
+  killed (see CLI invocation). A busy lane at Apply: "Another intake command
+  is running (<why>): try again when it ends"; nothing is queued. A hung
+  write keeps the lane until foobar2000 quits; after 30 min one Info line
+  and the menu titles name its pid (user decision 2026-12-09).
+- **After a write:** exit 0 shows what was done, the skipped rows with their
+  reasons, a changed target folder and replaced spellings, then reads again
+  (`tags --offline`, then the lookup) and reloads the status. Exit 2 shows a
+  line for the code, the CLI's `msg` under Details (never parsed), and reads
+  again, except after `E_LOCKED`. `E_BAD_STATUS` is judged by that read: an
+  album placed meanwhile shows "This album was placed after the comparison
+  was opened. Nothing was stored or written." and "Reopen the comparison",
+  which keeps the picks. No usable envelope: "The CLI ended without a reply.
+  The album may hold a half-done tag write." Closing the window doesn't stop
+  a write; a write error's tooltip then tells.
+- **Re-read in foobar2000:** a write keeps the files' modification time, so
+  the component makes foobar2000 read the written files again
+  (`load_info_async` with `load_info_force`): the applied paths after exit 0,
+  every file of the album after an unclear end or a recovery. The files are
+  found in every playlist by the match key (both mounts of a share, both
+  Unicode forms, share links); a file in no playlist gets its one canonical
+  form. Slow path conversions on the main thread are capped, and what was
+  not checked is logged.
+- **An interrupted session:** the write's run file (`tagwrite-<token>.run`)
+  lets the next start adopt a write still running, with the lane and the
+  status bar entry, or finish one that ended and re-read its files.
+- **Find intake record for this folder…** runs `tags --release-dir <dir>
+  --offline`. `E_NOT_FOUND_OFFLINE` offers "Look up by audio", which runs
+  it without `--offline` (it hashes the files). `E_NOT_FOUND` says "Intake
+  has no record of this folder. Albums placed before intake are not
+  covered." A window opened by audio stays with `--release-dir` (without
+  `--offline`) until its first write has recorded the folder. The folder is
+  sent in the CLI's namespace: a share link as its target, a second mount
+  (`-1`) as the first, the library prefix pair backwards; NFC, absolute,
+  never at or under an income folder.
+- **Not in v1:** a menu item that re-resolves a grown download (user
+  decision 2026-12-09); editing several albums at once; changing the
+  download files' own tags.
 
 ### Automatic income scan (B12)
 `intake scan <income>` runs by itself when new music lands in an income
@@ -825,10 +949,10 @@ are CLI commands on the mutation lane.
     fix it (amendment 004 candidate).
   - A file created and never written or closed (an empty `touch`) holds
     its income for the full 30 min.
-  - The CLI locks one album at a time (the tag CLI's per-album lock; a
-    root held by another intake process answers `E_LOCKED`, "Album
-    busy"), but `scan` takes no lock: a scan run by hand in Terminal while
-    the component scans can race.
+  - The CLI locks one album at a time (doc 03 `E_LOCKED`; a root held by
+    another intake process answers "Album busy"), `scan` included from CLI
+    0.4.0 on. An older CLI's `scan` takes no lock: one run by hand in
+    Terminal while the component scans can race.
   - Scans waiting for their turn are not shown in the status bar; only the
     running one is.
 
@@ -858,12 +982,19 @@ keeps its line up to date.
   | Delete local copy… (`gc`, the Execute follow-up's too) | "Deleting local copies of 3 albums…" | "Deleted local copies of 3 albums" |
   | Delete local copy…'s sidecar reads (`confirm_gc` on) | "Counting playlist rows for 3 albums…" | "Counted playlist rows for 3 albums" |
   | Swap to library paths (the Execute follow-up's too) | "Swapping 12 playlist rows…" | "Swapped 12 playlist rows" |
+  | Tag review: Apply before placement | "Storing tag picks for Artist – Album…" | "Stored 12 tag picks for Artist – Album" |
+  | Apply after placement | "Writing tags of Artist – Album…" | "Wrote 12 tag changes to Artist – Album" |
+  | Undo | "Undoing tag changes on Artist – Album…" | "Undid 12 tag changes on Artist – Album" |
+  | Clear stored picks | "Clearing tag picks for Artist – Album…" | "Cleared tag picks for Artist – Album" |
+  | Finish the interrupted write | "Finishing the interrupted tag write on Artist – Album…" | "Finished the interrupted tag write on Artist – Album", "Rolled back …", "Nothing to finish on …" |
   | Automatic scan (B12) | "Scanning income local…" (the income's name, never a count), then "Proposing 2 albums…" for the propose after it (always the count) | "Scanned local", "Scanned local: 3 new albums" (the roots the scan wrote, `new` ones included), "Scanned local, proposed 2 albums" |
 
   A failure shows "Propose failed: <reason>" (Assign, Approve, Reject
   alike), "Placement check failed: …", "Execute failed: …", "Resume failed:
-  …", "Delete failed: …", "Row count failed: …", "Swap failed: …" or "Scan
-  failed: …". The reason is the first root's error without its
+  …", "Delete failed: …", "Row count failed: …", "Swap failed: …", "Scan
+  failed: …", "Tag store failed: …", "Tag write failed: …", "Tag undo
+  failed: …", "Clear failed: …" or "Recovery failed: …". The reason is the
+  first root's error without its
   "<command>: " prefix when no root succeeded, "<k> of <n> albums" when
   some did. A call killed at the 15-minute cap (propose of up to 4 roots,
   assign, approve, reject, gc; also after an assign or a scan) reads
@@ -886,8 +1017,11 @@ keeps its line up to date.
   never inside a character or a composed character sequence (a letter
   keeps every combining mark after it, kana its voicing mark, decomposed
   Hangul its jamo, as in NFD names from an SMB share), with "…".
-  Loads, Refresh, Reload now, Test CLI and the picker's `collections` are
-  not shown.
+  A tag write counts the changes applied, with " (N skipped)" after it when
+  the CLI left some out; its reason on a failure is the code's short phrase,
+  "nothing to change" or "the CLI ended without a reply".
+  Loads, Refresh, Reload now, Test CLI, the picker's `collections` and the
+  tag review's lookups and dry runs are not shown.
 - **The list** (`status_items`, read only while the popover is open):
   running entries first, begun last first, then the results still inside
   their 10 s, newest first. Title: the line's text (an n/m entry: "Placing
@@ -912,7 +1046,11 @@ keeps its line up to date.
   chain, its total grows when roots join, each chunk's end moves its n/m,
   and it ends with the chain's end (all chunks together: a partial failure
   shows the cross) or stop (failed, with the stop's reason). The automatic
-  scan's entry ends before it, with the scan's own result.
+  scan's entry ends before it, with the scan's own result. A tag write's
+  entry begins when the write has the lane, or when a later start adopts it,
+  and ends with the write's result. After 30 min it ends as "Tag write
+  failed: no answer within 30 min", though the write goes on and holds the
+  lane.
 - **Execute progress:** not from the CLI's output (written only at exit)
   but from the statuses each published load shows: done = the run's roots
   now `placed`, the album = the root that turned `placing` since the last
@@ -956,8 +1094,10 @@ keeps its line up to date.
   `<bun> <path>`); argv array, no shell; inherited environment plus bun and
   system bin directories on `PATH` and `INTAKE_RULES_DIR` from preferences.
   No API tokens are passed in v1. Own process group, only fds 0–2 inherited.
-  Read-only calls use pipes and are killed on quit; mutating calls and
-  execute write output to files in `~/Library/Caches/foo_jl_intake/`.
+  Read-only calls (the tag review's reads and dry runs included) use pipes
+  and are told to end on quit: SIGTERM goes to the group, and foobar2000
+  doesn't wait for the SIGKILL. Mutating calls, execute and tag writes
+  write output to files in `~/Library/Caches/foo_jl_intake/` and run on.
 - **Mutation lane:** single-flight for every mutating call, dry runs
   included. A real mutating call holds the lane until it exits (or the
   15-minute cap). A dry run holds it until it exits or until its 10 s
@@ -965,18 +1105,25 @@ keeps its line up to date.
   report the lane is released, the late result is discarded (the
   confirmation says the check did not finish in 10 s; an execute dry run
   raises no `E_CLI_TIMEOUT`, per doc 03) and the process runs on, unkilled.
+  `tags` and `tag-apply --dry-run` are read-only and don't take the lane; a
+  real `tag-apply` holds it as its own holder until it exits, with no cap.
   The automatic scan (B12) holds it as its own holder from the scan's
   start until its exit and the propose after it. The chunked propose takes
   it per chunk and releases it after each one; a busy lane, or an execute
   run's swap and delete still to run, is retried every 2 s. Mutating actions are
   disabled while busy ("(execute running)" while an execute holds it,
-  "(scan running)" while the automatic scan does; a click that finds it
-  taken by the scan logs "a background scan is running"). A due scan
+  "(scan running)" while the automatic scan does, "(tag write running)"
+  while a tag write does; a click that finds it taken by the scan logs "a
+  background scan is running"). A due scan
   waits until the lane is free. The lane covers only this component's
-  calls: Terminal runs are not in it. The CLI's own per-album lock (tag
-  CLI) makes a call on an album another intake process holds answer
-  `E_LOCKED` for that root after 5 s ("Album busy", a per-root tooltip);
-  `scan` takes no lock.
+  calls: Terminal runs are not in it. The CLI's own per-album lock (doc 03
+  v1.3, CLI 0.4.0) makes a writing call on an album another intake process
+  holds answer `E_LOCKED` for that root after 5 s ("Album busy", a per-root
+  tooltip); reads and dry runs take no lock.
+- **Tag calls** address one release: its id, or `--release-dir <abs>` from
+  Find intake record. `tag-apply` without `--dry-run` runs only as
+  `--choices`, `--clear`, `--undo` or `--recover`; anything else is refused
+  before a spawn. No `--refresh` is sent.
 - **Envelope:** one object with a boolean `ok`, an `errors` array and `data`,
   matching the exit code (0 ok; 1 partial: apply `data`, report `errors`; 2
   error: `data` null). A root succeeded when its `id` is in `data`. Anything
@@ -1054,21 +1201,29 @@ pages); the pattern and its gotchas are in
 ### Failure behavior
 - **Codes:** CLI codes in `errors[]` are an open set, shown from `msg`/`path`
   as per-command errors (`E_BAD_ARGS`, `E_INTERNAL` included); handled
-  specifically: `E_NO_RULES` (see inert), `E_NO_JOURNAL`, `E_BAD_STATUS`.
+  specifically: `E_NO_RULES` and `E_BAD_RULES` (see inert), `E_NO_JOURNAL`,
+  `E_BAD_STATUS`.
   Host-synthesised: `E_NO_CLI` (binary missing or not executable, spawn
   failure, no valid envelope) and `E_CLI_TIMEOUT`. A known code gets a
   short phrase before its `msg` ("Not allowed in the current state: …" for
-  `E_BAD_STATUS`). `E_LOCKED` comes with the CLI's album lock (not in doc
-  03 yet): another intake process held that root's lock past a 5 s wait
-  (Execute holds it for the whole copy); `path` is the root dir, `msg`
-  names the holder's command, pid and host and ends "try again later".
+  `E_BAD_STATUS`). The tag codes' phrases: `E_TAG_WRITER` "Tag helper
+  failed", `E_TAG_CONFLICT` "Tags changed meanwhile", `E_UNDO_CONFLICT`
+  "Tags changed since that write", `E_NO_CHANGES` "Nothing to change",
+  `E_NOT_FOUND_OFFLINE` "Not found offline"; `E_BAD_RULES` "Rules file
+  unusable". The tag review window shows its own lines instead (see there),
+  and `E_NO_CHANGES` sets no tooltip. `E_LOCKED` (doc 03 v1.3): another
+  intake process held that root's lock past a 5 s wait
+  (Execute holds it for the whole copy); `path` is the root or release dir,
+  `msg` names the holder's command, pid and host.
   It reads "Album busy: <msg>" (`propose: Album busy: root is busy:
   locked by "execute" (pid N on <host>); try again later`) and is per
   root like `E_BAD_STATUS`: that root's tooltip, the call's other roots
   unaffected, never inert.
 - **Inert** only on a failed version gate, or while no `status` load has
-  succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES` or
-  `E_CLI_TIMEOUT` (doc 03 "Inert state"). Rows under last-known roots or
+  succeeded and `version` or `status` fails with `E_NO_CLI`, `E_NO_RULES`,
+  `E_BAD_RULES` or `E_CLI_TIMEOUT` (doc 03 "Inert state"); the same code from
+  `tags` (a broken spelling list) shows in the window only. Rows under
+  last-known roots or
   watched folders get a tooltip naming the error, else a console line and the
   preferences page's Status card explain. Retried on Refresh, Reload now, a
   change of the CLI path, bun path or rules folder, an FSEvents batch or a mount
@@ -1082,13 +1237,21 @@ pages); the pattern and its gotchas are in
   refresh keeps the last data. The automatic
   scan names no roots, so its errors are an Info line and its status bar
   result only (the propose after it sets tooltips as usual).
-- **Timeouts** (doc 03 v1.2), classified by command whatever its flags:
+- **Timeouts** (doc 03 v1.3), classified by command whatever its flags,
+  except that `tag-apply --dry-run` is read-only:
 
-  | Class | At 10 s | Kill |
+  | Class | Report | Kill |
   |---|---|---|
-  | read-only: `version`, `status`, `collections`, `income` | report `E_CLI_TIMEOUT` | allowed (SIGTERM to the group, SIGKILL 2 s later) |
-  | mutating: `propose`, `assign`, `approve`, `reject`, `gc`, `scan` (B12), dry runs included | report, keep running, reload on exit | not before the 15-minute cap; terminated at it |
+  | read-only: `version`, `status`, `collections`, `income` | 10 s: `E_CLI_TIMEOUT` | at the report |
+  | tag reads: `tags`, `tag-apply --dry-run` | an offline `tags` by an id `status` lists: a line in the window at 60 s; the others none before the kill | at 5 min, with a line in the window |
+  | mutating: `propose`, `assign`, `approve`, `reject`, `gc`, `scan` (B12), dry runs included | 10 s: `E_CLI_TIMEOUT`, keeps running, reload on exit | not before the 15-minute cap; terminated at it |
+  | tag writes: `tag-apply` without `--dry-run` | 10 s: one Info line, no tooltip; 30 min: one Info line with the pid | never; survives quitting foobar2000 |
   | `execute`, dry run and `--resume` included | none (doc 03 exception) | never; detached, survives quitting foobar2000 |
+
+  Every kill (a budget, the cap, Stop, Close, quit) is SIGTERM to the process
+  group, then SIGKILL 10 s later (doc 03 v1.3 "Killing a command"; the CLI
+  uses that time to end its helpers). A process still alive 2 s after the
+  SIGKILL is reported as abandoned.
 
   A dry run that outlives its 10 s report releases the mutation lane (see
   CLI invocation). The automatic scan's report, and that of the propose
@@ -1147,3 +1310,12 @@ and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
   the scan and its result.
   Network income folders, mount events, the open-file hold and the cap
   kill are covered by unit tests only.
+- Tag review, in the app on the mock CLI, pending: the menu items per
+  status; the offline read, then the lookup; picks kept across a reply,
+  Stop, typing, Pick all better, Preview; store, write and undo with the
+  status bar and the re-read titles; an album placed meanwhile and Reopen;
+  every error line; a recovery; closing and quitting with picks and during a
+  write, and its adoption at the next start; the playing-track question;
+  Find intake record; a busy lane. Re-reads under `mac-volume://`, share
+  links and decomposed names, SMB timings and the 30 min report are covered
+  by unit tests only; the first real `tag-apply` is run on the test share.
