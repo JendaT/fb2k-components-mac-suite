@@ -200,6 +200,54 @@ function markShadows(files: CandFile[]): void {
   }
 }
 
+/** One root pass 3 lays out for a candidate: a whole-dir root, or a virtual one. */
+interface RootPlan {
+  files: CandFile[];
+  virtual: boolean;
+  singles: boolean; // a virtual single-track root
+  va: boolean; // a whole-dir root that is one Various Artists release
+}
+
+/**
+ * Pass 3 for one candidate: the roots it becomes, in emit order. Decided from
+ * the tag snapshots and positions alone (no audio_hash), so a caller can
+ * see whether a dir would split before reading any file in full.
+ * - a merged multi-disc set, or one VA release: one whole-dir root (never
+ *   split; a VA release's per-track album artists would split it into
+ *   singles);
+ * - two or more tagged clusters of two files or more: one virtual root per
+ *   cluster, the files left over as virtual singles;
+ * - only singletons with two or more distinct tags: a loose-singles dir, one
+ *   virtual single per file;
+ * - otherwise one whole-dir root.
+ */
+function planRoots(c: Candidate): RootPlan[] {
+  const whole = (va: boolean): RootPlan[] => [{ files: c.files, virtual: false, singles: false, va }];
+  const single = (f: CandFile): RootPlan => ({ files: [f], virtual: true, singles: true, va: false });
+  const va = isVaRelease(c.files);
+  if (c.discs || va) return whole(va);
+
+  const clusters = new Map<string, CandFile[]>();
+  for (const f of c.files) {
+    const k = clusterKey(f);
+    const g = clusters.get(k) ?? [];
+    g.push(f);
+    clusters.set(k, g);
+  }
+  const taggedKeys = [...clusters.keys()].filter((k) => k !== UNTAGGED);
+  const multi = taggedKeys.filter((k) => clusters.get(k)!.length >= 2);
+
+  if (multi.length > 1) {
+    const inMulti = new Set(multi.flatMap((k) => clusters.get(k)!));
+    return [
+      ...multi.sort().map((k): RootPlan => ({ files: clusters.get(k)!, virtual: true, singles: false, va: false })),
+      ...c.files.filter((f) => !inMulti.has(f)).map(single),
+    ];
+  }
+  if (multi.length === 0 && taggedKeys.length >= 2) return c.files.map(single);
+  return whole(false);
+}
+
 const ART_RE = /^(cover|folder|front)\.(jpe?g|png|gif|webp)$/i;
 
 function artifactScore(names: string[]): number {
@@ -632,21 +680,18 @@ export class Resolver {
           continue;
         }
       }
-      const first = roots.length;
-      await this.emitCandidate(c, roots);
-      if (grown !== null) {
+      const plan = planRoots(c);
+      if (grown !== null && !(plan.length === 1 && !plan[0]!.virtual)) {
         // Rebuilt in place only as one whole-dir root, so its id and history
         // carry over; a tree that now splits into virtual roots is kept and
-        // flagged instead.
-        const mine = roots.slice(first);
-        if (mine.length === 1 && mine[0]!.sidecarName === ".intake.json") {
-          mine[0]!.grown = true;
-        } else {
-          roots.splice(first);
-          kept.push(c.dir);
-          filesChanged.push(grown.change);
-        }
+        // flagged instead. The plan needs no audio_hash, so a root kept here
+        // is never read in full, however often scan sees it.
+        kept.push(c.dir);
+        filesChanged.push(grown.change);
+        continue;
       }
+      await this.emitCandidate(c, plan, roots);
+      if (grown !== null) roots.at(-1)!.grown = true;
     }
 
     // Edge case: iso / bin+cue images are flagged, never unpacked. Not at an
@@ -705,8 +750,8 @@ export class Resolver {
     return { rebuild: false, change };
   }
 
-  /** Passes 3 + 4 for one candidate: hash its files, then emit its root(s) into `roots`. */
-  private async emitCandidate(c: Candidate, roots: ResolvedRoot[]): Promise<void> {
+  /** Pass 4 for one candidate: hash its files, then emit the roots `plan` lays out into `roots`. */
+  private async emitCandidate(c: Candidate, plan: RootPlan[], roots: ResolvedRoot[]): Promise<void> {
     // Emit-time hashing: only candidates that actually produce a sidecar are
     // read in full (deferred from pass 1). Merged-parent candidates carry the
     // disc children's files, so this covers them too.
@@ -717,42 +762,14 @@ export class Resolver {
       f.hashIssues = hashes[i]!.issues;
     });
     markShadows(c.files);
-    const emit = (opts: Parameters<Resolver["buildSidecar"]>[0]) => roots.push(this.buildSidecar(opts));
-
-    const va = isVaRelease(c.files);
-    if (c.discs || va) {
-      // A merged multi-disc set is never split; neither is one VA release,
-      // whose per-track album artists would otherwise split it into singles.
-      emit({ dir: c.dir, files: c.files, discs: c.discs, virtual: false, singles: false, va, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) });
-      return;
-    }
-
-    const clusters = new Map<string, CandFile[]>();
-    for (const f of c.files) {
-      const k = clusterKey(f);
-      const g = clusters.get(k) ?? [];
-      g.push(f);
-      clusters.set(k, g);
-    }
-    const taggedKeys = [...clusters.keys()].filter((k) => k !== UNTAGGED);
-    const multi = taggedKeys.filter((k) => clusters.get(k)!.length >= 2);
-
-    if (multi.length > 1) {
-      // Pass 3 — split into virtual roots; leftovers become singles.
-      const inMulti = new Set(multi.flatMap((k) => clusters.get(k)!));
-      for (const k of multi.sort()) {
-        emit({ dir: c.dir, files: clusters.get(k)!, discs: null, virtual: true, singles: false, artifactNames: [], nameParseSource: "" });
-      }
-      for (const f of c.files.filter((f) => !inMulti.has(f))) {
-        emit({ dir: c.dir, files: [f], discs: null, virtual: true, singles: true, artifactNames: [], nameParseSource: "" });
-      }
-    } else if (multi.length === 0 && taggedKeys.length >= 2) {
-      // All singletons with distinct tags: a loose-singles directory.
-      for (const f of c.files) {
-        emit({ dir: c.dir, files: [f], discs: null, virtual: true, singles: true, artifactNames: [], nameParseSource: "" });
-      }
-    } else {
-      emit({ dir: c.dir, files: c.files, discs: null, virtual: false, singles: false, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) });
+    for (const p of plan) {
+      roots.push(
+        this.buildSidecar(
+          p.virtual
+            ? { dir: c.dir, files: p.files, discs: null, virtual: true, singles: p.singles, artifactNames: [], nameParseSource: "" }
+            : { dir: c.dir, files: p.files, discs: c.discs, virtual: false, singles: false, va: p.va, artifactNames: c.artifactNames, nameParseSource: basename(c.dir) },
+        ),
+      );
     }
   }
 

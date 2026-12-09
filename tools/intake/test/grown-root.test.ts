@@ -8,10 +8,11 @@
 // either. Fixture trees only; the thresholds are raised so the roots stay
 // `new`.
 
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import * as hashing from "../src/audioHash.ts";
 import { cmdResolve, cmdScan } from "../src/commands.ts";
 import { cmdAssign, cmdIdentify } from "../src/commands-p2.ts";
 import { lockDefaults } from "../src/lock.ts";
@@ -193,6 +194,34 @@ test("a grown root that would now split into virtual roots is kept and flagged, 
   const after = doc();
   expect(after.files_changed).toMatchObject({ added: ["01 - Omnimotion.flac", "02 - Dance of the Droids.flac"], removed: [] });
   expect(JSON.parse(before).files).toEqual(after.files);
+});
+
+test("a grown root kept because it would split is not hashed, on this scan or the next", async () => {
+  // The split is decided from tags alone, before any audio_hash is read: a
+  // kept root is never re-read in full (doc 01), however often scan sees it.
+  const others = ["01 - Omnimotion.flac", "02 - Dance of the Droids.flac"];
+  for (const n of others) add(n, SYNC24);
+  const hashed = spyOn(hashing, "audioHash");
+  try {
+    expect((await scan()).errors).toEqual([]);
+    expect(doc().files_changed).toMatchObject({ added: others, removed: [] });
+    const flagged = raw();
+    const again = await scan();
+    expect(again.errors).toEqual([]);
+    expect(again.data![0]!.kept).toEqual([release]);
+    expect(raw()).toBe(flagged);
+    expect(hashed).not.toHaveBeenCalled();
+
+    // A rebuild that stays one whole-dir root still hashes its files.
+    for (const n of others) rmSync(join(release, n));
+    add(P3);
+    const rebuilt = await scan();
+    expect(rebuilt.errors).toEqual([]);
+    expect(rebuilt.data![0]!.written.map((w) => w.root_path)).toEqual([release]);
+    expect(hashed).toHaveBeenCalledTimes(3);
+  } finally {
+    hashed.mockRestore();
+  }
 });
 
 test("only status new: a grown resolved root is kept untouched", async () => {
