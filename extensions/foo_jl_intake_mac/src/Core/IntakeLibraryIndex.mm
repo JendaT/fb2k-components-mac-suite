@@ -7,11 +7,25 @@
 
 #include "IntakePath.h"
 
+#include <unordered_set>
+
 namespace intake {
 
 std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<PlacedRootFiles> &roots,
                                                         const LibraryPrefix &prefix, const MountAliases &aliases) {
     auto index = std::make_shared<LibraryIndex>(Token{});
+    // The tie rule needs each id's kind: a placed root beats a tombstone,
+    // then the lowest id.
+    std::unordered_set<std::string> tombstones;
+    for (const PlacedRootFiles &root : roots) {
+        if (root.tombstone) tombstones.insert(root.id);
+    }
+    auto wins = [&tombstones](const std::string &existing, const std::string &candidate) {
+        const bool existingTomb = tombstones.count(existing) > 0;
+        const bool candidateTomb = tombstones.count(candidate) > 0;
+        if (existingTomb != candidateTomb) return existingTomb;  // the placed one wins
+        return candidate < existing;                             // then the lowest id
+    };
     std::string libraryPath;
     std::string normalized;
     std::string aliased;
@@ -22,10 +36,7 @@ std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<Placed
             if (!libraryPathFor(root, i, prefix, libraryPath)) continue;
             if (normalizePath(libraryPath, normalized) != PathStatus::Ok) continue;
             const std::string_view key = aliases.rewrite(normalized, aliased);
-            index->byPath_.insert(key, root.id,
-                                  [](const std::string &existing, const std::string &candidate) {
-                                      return candidate < existing;  // the lowest id wins
-                                  });
+            index->byPath_.insert(key, root.id, wins);
             any = true;
         }
         if (any) index->rootCount_++;

@@ -424,6 +424,12 @@ static void testTagReviewItems() {
     CHECK(rootQualifies(IntakeAction::EditLibraryTags, placed, c04) && !rootQualifies(IntakeAction::ReviewTags, placed, c04),
           "Edit library tags on a placed, verified root");
     CHECK(!rootQualifies(IntakeAction::EditLibraryTags, unverified, c04), "not on an unverified placement");
+    IntakeRecord collected = rec("itk_00000013", IntakeStatus::GcDone);
+    collected.hasPlaced = true;
+    collected.placedVerified = true;
+    CHECK(rootQualifies(IntakeAction::EditLibraryTags, collected, c04) &&
+              !rootQualifies(IntakeAction::DeleteLocal, collected, c04),
+          "Edit library tags on a gc_done root with its placed block (its tombstone, tag plan step 7); never Delete");
     CHECK(!rootQualifies(IntakeAction::FindIntakeRecord, placed, c04), "Find intake record never qualifies a root");
     IntakeRecord resolved = rec("itk_0000000c", IntakeStatus::Resolved);
     CHECK(!rootQualifies(IntakeAction::ReviewTags, resolved, ctx()) &&

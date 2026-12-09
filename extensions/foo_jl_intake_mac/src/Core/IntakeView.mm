@@ -81,10 +81,10 @@ const IntakeRecord *IntakeView::libraryRecordFor(std::string_view path, ViewScra
     const std::string *rootId = library_->rootForKey(aliases_->rewrite(key, scratch.aliased));
     if (rootId == nullptr) return nullptr;
     const IntakeRecord *record = snapshot_->recordForId(*rootId);
-    if (record == nullptr || record->status != IntakeStatus::Placed || !record->hasPlaced || !record->placedVerified) {
-        return nullptr;
-    }
-    return record;
+    if (record == nullptr || !record->hasPlaced) return nullptr;
+    if (record->status == IntakeStatus::Placed && record->placedVerified) return record;
+    if (record->status == IntakeStatus::GcDone) return record;  // its tombstone (tag plan step 7)
+    return nullptr;
 }
 
 const IntakeRowVisual *IntakeView::visualFor(std::string_view path, ViewScratch &scratch) const {

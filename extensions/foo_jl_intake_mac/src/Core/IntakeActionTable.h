@@ -12,10 +12,11 @@
 //  Selection -> roots: the rows' records, deduplicated by id, in selection
 //  order (selectionRoots). B9: rows that map to no root by their path but
 //  are a placed root's library copy (the library index, IntakeView
-//  libraryRecordFor: rows already swapped) add that root as a library root
-//  (libraryRoots of buildActionTable) unless it is already selected by an
-//  income row. m counts both kinds; library roots qualify for Delete local
-//  copy… only.
+//  libraryRecordFor: rows already swapped; tag plan step 7: a gc_done
+//  root's too) add that root as a library root (libraryRoots of
+//  buildActionTable) unless it is already selected by an income row. m
+//  counts both kinds; library roots qualify for Delete local copy… and Edit
+//  library tags… only.
 //
 //  Enable rule (doc 03 v1.2 "Legal source statuses", narrowed by doc 04):
 //
@@ -175,8 +176,9 @@ bool actionAsksFirst(IntakeAction action, const ActionContext &context);
 // The per-root half of the enable rule (selection size and lane aside).
 // The tag review items need a CLI that lists both `tags` and `tag-apply`:
 // Review tags on resolved, proposed and approved roots, Edit library tags
-// on placed roots with placed.verified; Find intake record never qualifies
-// a root (it is for folders that map to none).
+// on placed roots with placed.verified and on gc_done roots with a placed
+// block (tag plan step 7); Find intake record never qualifies a root (it
+// is for folders that map to none).
 bool rootQualifies(IntakeAction action, const IntakeRecord &record, const ActionContext &context);
 
 // Both tag commands are listed by the CLI (amendment 004: the items show
@@ -237,7 +239,7 @@ std::vector<const IntakeRecord *> libraryOnlyRoots(const std::vector<const Intak
 // actions to show (order does not matter; the table order is fixed).
 // `libraryRoots` (B9, libraryOnlyRoots): selected only through their
 // library copies; they count toward m and qualify for Delete local copy…
-// only.
+// and Edit library tags… only.
 ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, const ActionContext &context,
                              const std::vector<IntakeAction> &exposed = menuActions(),
                              const std::vector<const IntakeRecord *> &libraryRoots = {});

@@ -28,9 +28,10 @@
 //  set; restartWatch() uses the reload's id once its `status` started, and
 //  "from now" while it has not, and never runs a `status` itself.
 //  B9: the library index in every published view (placed, verified roots
-//  only; their sidecars read once and reused while root and target stay
-//  the same), setLibraryPrefix republishing without invalidation, and the
-//  placed-unverified scenario and a gc_done root leaving it empty.
+//  and, tag plan step 7, gc_done tombstones; their sidecars read once and
+//  reused while root and target stay the same, across placed -> gc_done
+//  too), setLibraryPrefix republishing without invalidation, and the
+//  placed-unverified scenario keeping its placed root out.
 //  B10: setPalette() rebuilding the last load in the new colours (rows,
 //  icons and badges; invalidate-all only when something changes and the
 //  view is not inert: an inert view and a colour no root renders publish
@@ -1592,12 +1593,14 @@ static void testLibraryIndex() {
     loader.reload(true);
     CHECK(waitFinished(*h, 1), "first load");
     std::shared_ptr<const IntakeView> view = h->lastPublished().view;
-    CHECK(view && view->library().rootCount() == 1 && view->library().size() == 2,
-          "the placed, verified root's two files; gc_done and other roots absent");
+    CHECK(view && view->library().rootCount() == 2 && view->library().size() == 4,
+          "the placed, verified root's two files and the gc_done tombstone's two; other roots absent");
     ViewScratch scratch;
     const IntakeRecord *swapped = view ? view->libraryRecordFor(library + "/01 - Test Track One.wav", scratch) : nullptr;
     CHECK(swapped && swapped->id == "itk_00000012", "a row on the library copy maps to itk_00000012");
-    CHECK(view && view->libraryRecordFor(collected, scratch) == nullptr, "the gc_done root's library copy maps to nothing");
+    const IntakeRecord *tomb = view ? view->libraryRecordFor(collected, scratch) : nullptr;
+    CHECK(tomb && tomb->id == "itk_00000013" && tomb->status == IntakeStatus::GcDone,
+          "the gc_done root's library copy maps to its tombstone (tag plan step 7)");
     CHECK(view && view->visualFor(library + "/01 - Test Track One.wav", scratch) == nullptr,
           "library rows decorate nothing");
     CHECK(files.readsOf(placedDir + "/.intake.itk_00000012.json") == 1 && files.readsOf(placedDir + "/.intake.json") == 1,
@@ -1606,7 +1609,7 @@ static void testLibraryIndex() {
     loader.reload(false);
     CHECK(waitFinished(*h, 2), "a reload");
     CHECK(files.readsOf(placedDir + "/.intake.json") == 1, "the files of an unchanged placed root are reused");
-    CHECK(h->lastPublished().view->library().size() == 2, "still in the new view");
+    CHECK(h->lastPublished().view->library().size() == 4, "still in the new view");
 
     // A new pair: the index is rebuilt and the same view republished,
     // without invalidation and without I/O.
@@ -1630,12 +1633,21 @@ static void testLibraryIndex() {
     CHECK(h->publishCount() == before + 2 && h->lastPublished().reason == PublishReason::Load,
           "the same pair again publishes nothing of its own");
 
-    // The root is gc_done now: out of the index.
+    // The root is gc_done now: it stays in the index as a tombstone, its
+    // files[] reused (no read).
     CHECK(replaceInFile(state + "/responses/status.d/itk_00000012.json", "\"status\":\"placed\"", "\"status\":\"gc_done\""),
           "fixture edited");
     loader.reload(false);
     CHECK(waitFinished(*h, 4), "the reload after gc");
-    CHECK(h->lastPublished().view->library().isEmpty(), "a gc_done root leaves the index");
+    std::shared_ptr<const IntakeView> afterGc = h->lastPublished().view;
+    CHECK(afterGc->library().rootCount() == 2, "the collected root stays in the index");
+    const IntakeRecord *collectedRec = afterGc->libraryRecordFor(
+        "/Volumes/fixture-lib/music.hq/Test Collection A/Fixture Artist/Fixture Artist - 2026 - Placed Album/01 - Test "
+        "Track One.wav",
+        scratch);
+    CHECK(collectedRec && collectedRec->id == "itk_00000012" && collectedRec->status == IntakeStatus::GcDone,
+          "a gc_done root's library rows map to it");
+    CHECK(files.readsOf(placedDir + "/.intake.json") == 1, "placed -> gc_done reuses the files read before");
 
     // The placed-unverified scenario: placed, but not verified.
     std::string unverified = mock::setupState("placed-unverified");
@@ -1647,11 +1659,11 @@ static void testLibraryIndex() {
     const IntakeRecord *r2 = v2 ? v2->snapshot().recordForId("itk_00000012") : nullptr;
     CHECK(r2 && r2->status == IntakeStatus::Placed && r2->hasPlaced && !r2->placedVerified,
           "the scenario: itk_00000012 placed with placed.verified false");
-    CHECK(v2 && v2->library().isEmpty() &&
+    CHECK(v2 && v2->library().rootCount() == 1 &&
               v2->libraryRecordFor(unverified + "/root/library/music.hq/Test Collection A/Fixture Artist/Fixture "
                                                 "Artist - 2026 - Placed Album/01 - Test Track One.wav",
                                    scratch) == nullptr,
-          "no library index entry without placed.verified");
+          "no library index entry without placed.verified (only the gc_done tombstone is in it)");
 }
 
 // B10: setPalette() rebuilds the last load in the new colours: one publish,

@@ -30,8 +30,10 @@
 //  B9: the view also carries the library index (IntakeLibraryIndex) built
 //  with the same snapshot and alias table. Only the context menu asks it
 //  (libraryRecordFor), so a row already swapped to its library path still
-//  maps to its root for "Delete local copy…"; visualFor() and recordFor()
-//  never read it, so library rows get no decoration.
+//  maps to its root for "Delete local copy…" and "Edit library tags…" (a
+//  gc_done root's tombstone joins the index too, tag plan step 7);
+//  visualFor() and recordFor() never read it, so library rows get no
+//  decoration.
 //
 //  Inert (doc 03 v1.2 "Inert state"): a view with an inert reason gives every
 //  row under a known root a tooltip-only visual naming the reason, and
@@ -97,7 +99,8 @@ public:
     const IntakeRowVisual *_Nullable visualFor(std::string_view path, ViewScratch &scratch) const;
     // B9, never on the decorate path: the root whose library copy `path` is
     // (the library index), when the snapshot still has it placed with
-    // placed.verified; else nullptr.
+    // placed.verified, or gc_done with a placed block (tag plan step 7: its
+    // tombstone); else nullptr.
     const IntakeRecord *_Nullable libraryRecordFor(std::string_view path, ViewScratch &scratch) const;
     // The match key of `path` as recordFor() builds it (normalized, then
     // aliased), or false (another scheme, a relative path).

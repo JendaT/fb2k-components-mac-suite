@@ -5,9 +5,11 @@
 //  Unit tests for IntakeLibraryIndex and the view's library lookup (B9):
 //  every non-shadow file of a placed root under its library path (the same
 //  rule as Swap, the prefix pair included), NFC/NFD and smbfs alias keys,
-//  ties to the lowest id, the reverse lookup through IntakeView (a swapped
-//  row maps to its root; roots that are not placed with placed.verified are
-//  absent), and that decoration never uses it (library rows get no visual).
+//  ties (a placed root over a gc_done tombstone, tag plan step 7, then the
+//  lowest id), the reverse lookup through IntakeView (a swapped row maps
+//  to its root; a gc_done root with a placed block too; roots placed
+//  without placed.verified are absent), and that decoration never uses it
+//  (library rows get no visual).
 //  Synthetic paths only.
 //
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
@@ -111,6 +113,30 @@ static void testBuild() {
     hit = reversed->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_0000001f", "in either order");
 
+    // Tag plan step 7: a placed root wins a tie over a gc_done tombstone
+    // (an album placed again where a cleaned-up one was), whatever the ids
+    // and the order; two tombstones go to the lowest id.
+    PlacedRootFiles tomb = placed("itk_00000001", "/income/old", "/lib/X", {{"x.wav", false}});
+    tomb.tombstone = true;
+    std::vector<PlacedRootFiles> overTomb = {tomb, placed("itk_00000099", "/income/new", "/lib/X", {{"x.wav", false}})};
+    auto idx1 = LibraryIndex::build(overTomb, LibraryPrefix(), *MountAliases::none());
+    hit = idx1->rootForKey(key("/lib/X/x.wav"));
+    CHECK(hit && *hit == "itk_00000099", "a placed root beats a tombstone with a lower id");
+    std::reverse(overTomb.begin(), overTomb.end());
+    auto idx2 = LibraryIndex::build(overTomb, LibraryPrefix(), *MountAliases::none());
+    hit = idx2->rootForKey(key("/lib/X/x.wav"));
+    CHECK(hit && *hit == "itk_00000099", "in either order");
+    PlacedRootFiles tomb2 = placed("itk_00000000", "/income/older", "/lib/X", {{"x.wav", false}});
+    tomb2.tombstone = true;
+    std::vector<PlacedRootFiles> tombs = {tomb, tomb2};
+    auto idx3 = LibraryIndex::build(tombs, LibraryPrefix(), *MountAliases::none());
+    hit = idx3->rootForKey(key("/lib/X/x.wav"));
+    CHECK(hit && *hit == "itk_00000000", "two tombstones: the lowest id");
+    std::vector<PlacedRootFiles> tombOnly = {tomb};
+    auto idx4 = LibraryIndex::build(tombOnly, LibraryPrefix(), *MountAliases::none());
+    hit = idx4->rootForKey(key("/lib/X/x.wav"));
+    CHECK(hit && *hit == "itk_00000001", "a tombstone alone is in the index");
+
     CHECK(LibraryIndex::empty()->isEmpty() && LibraryIndex::empty()->rootForKey("/x") == nullptr, "the empty index");
     std::vector<PlacedRootFiles> noTarget = {placed("itk_00000030", "/income/c", "", {{"a.wav", false}})};
     CHECK(LibraryIndex::build(noTarget, LibraryPrefix(), *MountAliases::none())->isEmpty(),
@@ -150,15 +176,18 @@ static void testViewLookup() {
         record("itk_00000012", income, IntakeStatus::Placed, true, target),
         record("itk_00000020", "/income/dump/Unverified", IntakeStatus::Placed, false, "/lib/hq/A/Unverified"),
         record("itk_00000013", "/income/dump/Collected", IntakeStatus::GcDone, true, "/lib/hq/C/Collected"),
+        record("itk_00000014", "/income/dump/Approved", IntakeStatus::Approved, false, ""),
     };
-    // The index as the loader builds it: placed and verified roots only. The
-    // gc_done and unverified roots are given here anyway, to check that the
-    // view still refuses them.
+    // The index as the loader builds it: placed and verified roots and
+    // gc_done tombstones. The unverified and approved roots are given here
+    // anyway, to check that the view still refuses them.
     std::vector<PlacedRootFiles> files = {
         placed("itk_00000012", income, target, {{"01.wav", false}, {"02.wav", true}}),
         placed("itk_00000020", "/income/dump/Unverified", "/lib/hq/A/Unverified", {{"01.wav", false}}),
         placed("itk_00000013", "/income/dump/Collected", "/lib/hq/C/Collected", {{"01.wav", false}}),
+        placed("itk_00000014", "/income/dump/Approved", "/lib/hq/D/Approved", {{"01.wav", false}}),
     };
+    files[2].tombstone = true;
     auto index = LibraryIndex::build(files, LibraryPrefix(), *MountAliases::none());
     auto view = IntakeView::make(IntakeSnapshot::build(records, MemberTable()), MountAliases::none(), std::string(), index);
     ViewScratch scratch;
@@ -171,7 +200,10 @@ static void testViewLookup() {
     CHECK(view->libraryRecordFor(target + "/02.wav", scratch) == nullptr, "a shadow's would-be path: nothing");
     CHECK(view->libraryRecordFor("/lib/hq/A/Unverified/01.wav", scratch) == nullptr,
           "a placed root without placed.verified is absent");
-    CHECK(view->libraryRecordFor("/lib/hq/C/Collected/01.wav", scratch) == nullptr, "a gc_done root is absent");
+    const IntakeRecord *collected = view->libraryRecordFor("/lib/hq/C/Collected/01.wav", scratch);
+    CHECK(collected && collected->id == "itk_00000013", "a gc_done root's library row maps to it (tag plan step 7)");
+    CHECK(view->libraryRecordFor("/lib/hq/D/Approved/01.wav", scratch) == nullptr,
+          "a root neither placed nor gc_done is absent, whatever the index holds");
     CHECK(view->libraryRecordFor(income + "/01.wav", scratch) == nullptr, "an income row is not a library row");
     CHECK(view->recordFor(income + "/01.wav", scratch) != nullptr, "while recordFor still finds the income row");
     CHECK(view->libraryRecordFor("mac-volume://UUID/x.wav", scratch) == nullptr, "other schemes: nothing");

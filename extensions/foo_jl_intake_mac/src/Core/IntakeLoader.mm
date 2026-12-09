@@ -526,8 +526,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
 
     // --- library index (B9) ---
 
+    // Placed with placed.verified, or gc_done with the placed block its
+    // tombstone keeps (tag plan step 7: a cleaned-up album opens by id from
+    // its library rows).
     static bool wantsPlacedFiles(const IntakeRecord &r) {
-        return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified && !r.placedTargetPath.empty();
+        if (!r.hasPlaced || r.placedTargetPath.empty()) return false;
+        return (r.status == IntakeStatus::Placed && r.placedVerified) || r.status == IntakeStatus::GcDone;
     }
 
     // The sidecar files of every placed, verified root (see the header):
@@ -541,10 +545,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         for (const IntakeRecord &r : records) {
             if (!wantsPlacedFiles(r)) continue;
             auto previous = placedFiles.find(r.id);
+            const bool tombstone = r.status == IntakeStatus::GcDone;
             if (previous != placedFiles.end() && previous->second.rootPath == r.rootPath &&
                 previous->second.targetPath == r.placedTargetPath) {
                 PlacedRootFiles kept = std::move(previous->second);
                 kept.rootKey = r.rootKey;
+                kept.tombstone = tombstone;  // placed -> gc_done keeps its files[]
                 next.emplace(r.id, std::move(kept));
                 continue;
             }
@@ -558,6 +564,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             int err = 0;
             reads++;
             if (readPlacedRootFiles(r, *files, placed, error, &err)) {
+                placed.tombstone = tombstone;
                 next.emplace(r.id, std::move(placed));
             } else {
                 failures++;

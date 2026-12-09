@@ -96,6 +96,10 @@ struct PlacedRootFiles {
     std::string rootKey;     // IntakeRecord::rootKey (match key: normalized, aliased)
     std::string targetPath;  // placed.target_path as the CLI spelled it
     bool wholeFolder = true; // the sidecar's `virtual` is not true (`.intake.json`)
+    // The root is gc_done (tag plan step 7): its sidecar is the tombstone gc
+    // keeps; a placed root wins a tie on a library path over it
+    // (IntakeLibraryIndex). Set by the caller, not by readPlacedRootFiles.
+    bool tombstone = false;
     std::vector<SidecarFile> files;
 };
 

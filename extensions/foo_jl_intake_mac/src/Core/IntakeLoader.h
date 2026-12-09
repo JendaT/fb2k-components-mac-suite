@@ -105,13 +105,15 @@
 //  before its member pass carry over to the next load.
 //
 //  Library index (B9, IntakeLibraryIndex): after the member pass, every root
-//  that is placed with placed.verified and a target path has its sidecar
+//  that is placed with placed.verified and a target path, or gc_done with
+//  the target path its tombstone keeps (tag plan step 7), has its sidecar
 //  files[] read (IntakeSwapPlanner readPlacedRootFiles, through
 //  LoaderSettings::files, bounded by the same deadline and cancel flag; a
 //  failure that says the share is gone ends the reads, and a member pass
 //  that stopped early starts none), unless the last
 //  read of that root, with the same root path and target path, succeeded:
-//  a placed root's files[] do not change until gc. A failed read is logged
+//  a placed root's files[] do not change, and gc keeps them in the
+//  tombstone. A failed read is logged
 //  at Info and retried by the next load. The index (library path ->
 //  root id) is built from those lists with the swap prefix pair and the
 //  view's mount aliases and published in the view; library rows decorate

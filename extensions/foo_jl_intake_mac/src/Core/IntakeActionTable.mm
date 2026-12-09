@@ -199,7 +199,11 @@ bool rootQualifies(IntakeAction action, const IntakeRecord &r, const ActionConte
         case IntakeAction::ReviewTags:
             return reviewableBeforePlacement(r.status) && cliHasTagCommands(c.cli);
         case IntakeAction::EditLibraryTags:
-            return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified && cliHasTagCommands(c.cli);
+            // gc_done: through its tombstone in the library index (tag plan
+            // step 7); the CLI finds the id in the journal.
+            return ((r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified) ||
+                    (r.status == IntakeStatus::GcDone && r.hasPlaced)) &&
+                   cliHasTagCommands(c.cli);
         case IntakeAction::FindIntakeRecord:
             return false;
         case IntakeAction::Refresh:
@@ -312,8 +316,10 @@ ActionTable buildActionTable(const std::vector<const IntakeRecord *> &roots, con
             for (const IntakeRecord *r : roots) {
                 if (rootQualifies(action, *r, c)) e.roots.push_back(actionRootFor(*r));
             }
-            // Rows already swapped to their library copies: Delete only.
-            if (action == IntakeAction::DeleteLocal) {
+            // Rows already swapped to their library copies (and a gc_done
+            // root's library rows): Delete local copy… and Edit library
+            // tags… only.
+            if (action == IntakeAction::DeleteLocal || action == IntakeAction::EditLibraryTags) {
                 for (const IntakeRecord *r : libraryRoots) {
                     if (rootQualifies(action, *r, c)) e.roots.push_back(actionRootFor(*r));
                 }
