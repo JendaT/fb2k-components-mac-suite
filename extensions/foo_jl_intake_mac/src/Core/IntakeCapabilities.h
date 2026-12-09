@@ -15,7 +15,8 @@
 //     Income never (it is new in 0.3.0), Scan never (B12's automatic scan
 //     runs only on a CLI that lists it). Every other command exists since
 //     CLI 0.1.0. An unparseable `cli` never satisfies a minimum, so Reject
-//     and Resume stay off.
+//     and Resume stay off. Tags and TagApply (contract v1.3) are never
+//     offered without `commands`.
 //  A `commands` member that is not an array counts as absent; entries that
 //  are not strings are ignored.
 //

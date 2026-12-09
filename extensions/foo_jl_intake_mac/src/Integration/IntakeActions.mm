@@ -563,6 +563,7 @@ ActionContext liveContext(const IntakeView *view) {
     c.laneBusy = st.lane.busy() || !st.runScanDone;
     c.executeRunning = st.lane.executeRunning();
     c.scanRunning = st.lane.scanRunning();
+    c.tagWriteRunning = st.lane.tagWriteRunning();
     c.liveRunIds = st.tracker.liveRunIds();
     c.confirmReject = info.confirmReject;
     c.confirmGc = info.confirmGc;
@@ -580,6 +581,7 @@ std::string whyNotStartable() {
     if (st.lane.busy()) {
         if (st.lane.executeRunning()) return "another intake command is still running (execute)";
         if (st.lane.scanRunning()) return "a background scan is running";
+        if (st.lane.tagWriteRunning()) return "a tag write is running";
         return "another intake command is still running";
     }
     return std::string();
@@ -940,6 +942,7 @@ std::string chainLaneHolderText() {
     switch (st.lane.holder()) {
         case LaneHolder::Execute: return "execute running";
         case LaneHolder::Scan: return "a background scan";
+        case LaneHolder::TagWrite: return "a tag write";
         case LaneHolder::DryRun: return "a dry run";
         case LaneHolder::Mutating: return "another intake command";
         case LaneHolder::None: break;
@@ -1443,6 +1446,7 @@ std::string runMutation(const ActionEntry &entry, const std::string &reason, uin
     const uint64_t token = heldToken != 0 ? heldToken : st.lane.acquire(laneHolderFor(request));
     if (token == 0) {
         if (st.lane.scanRunning()) return notRun(entry.action, "a background scan is running");
+        if (st.lane.tagWriteRunning()) return notRun(entry.action, "a tag write is running");
         return notRun(entry.action, st.lane.executeRunning() ? "another intake command is still running (execute)"
                                                              : "another intake command is still running");
     }

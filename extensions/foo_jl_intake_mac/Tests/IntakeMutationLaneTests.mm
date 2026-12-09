@@ -48,6 +48,47 @@ static void testHolderKinds() {
     scan.command = CliCommand::Scan;
     scan.income = "local";
     CHECK(laneHolderFor(scan) == LaneHolder::Scan, "scan: its own holder");
+
+    // Amendment 004: tags and tag-apply --dry-run are read-only (the read
+    // runner, no lane); a real tag-apply holds it as TagWrite.
+    CHECK(laneHolderFor(req(CliCommand::Tags)) == LaneHolder::None, "tags takes no lane");
+    CHECK(laneHolderFor(req(CliCommand::TagApply, true)) == LaneHolder::None, "tag-apply --dry-run takes no lane");
+    CHECK(laneHolderFor(req(CliCommand::TagApply)) == LaneHolder::TagWrite, "tag-apply: tag write");
+    CliRequest clear = req(CliCommand::TagApply);
+    clear.tagForm = TagApplyForm::Clear;
+    CHECK(laneHolderFor(clear) == LaneHolder::TagWrite, "tag-apply --clear: tag write (every form)");
+}
+
+static void testTagWrite() {
+    g_context = "tag-write";
+    MutationLane lane;
+    const uint64_t t = lane.acquire(LaneHolder::TagWrite);
+    CHECK(t != 0 && lane.busy() && lane.tagWriteRunning() && !lane.scanRunning() && !lane.executeRunning(),
+          "a tag write holds the lane");
+    CHECK(lane.acquire(LaneHolder::Scan) == 0 && lane.acquire(LaneHolder::Mutating) == 0 &&
+              lane.acquire(LaneHolder::TagWrite) == 0,
+          "nothing else starts while it runs, another tag write neither");
+    CHECK(!lane.reportBudget(t) && lane.tagWriteRunning(), "it keeps the lane at its 10 s report (never killed)");
+    CHECK(lane.finish(t) && !lane.busy() && !lane.tagWriteRunning(), "free after its exit; its result applies");
+
+    // The menu: mutating items disabled with "(tag write running)", the
+    // 30 min form with the pid once its entry passed the deadline.
+    IntakeRecord resolved;
+    resolved.id = "itk_0000000b";
+    resolved.status = IntakeStatus::Resolved;
+    ActionContext c;
+    c.cliConfigured = true;
+    c.laneBusy = true;
+    c.tagWriteRunning = true;
+    ActionTable busy = buildActionTable({&resolved}, c, {IntakeAction::Propose, IntakeAction::Refresh});
+    const ActionEntry *propose = findEntry(busy, IntakeAction::Propose);
+    CHECK(propose && !propose->enabled && propose->title == "Propose (tag write running)",
+          "\"(tag write running)\"");
+    c.stuckTagWritePid = 1234;
+    busy = buildActionTable({&resolved}, c, {IntakeAction::Propose, IntakeAction::Refresh});
+    propose = findEntry(busy, IntakeAction::Propose);
+    CHECK(propose && propose->title == "Propose (tag write running 30+ min, pid 1234)",
+          "\"(tag write running 30+ min, pid N)\" after the deadline");
 }
 
 static void testScan() {
@@ -183,6 +224,7 @@ int main() {
         testDryRun();
         testExecute();
         testScan();
+        testTagWrite();
         testAcquisitions();
         testMenuWhileBusy();
     }

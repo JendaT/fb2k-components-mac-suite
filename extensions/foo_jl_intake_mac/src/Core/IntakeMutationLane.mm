@@ -9,6 +9,8 @@ namespace intake {
 
 LaneHolder laneHolderFor(const CliRequest &request) {
     if (!isMutatingCommand(request.command)) return LaneHolder::None;
+    // tag-apply --dry-run is read-only (doc 03 v1.3): the read runner, no lane.
+    if (request.command == CliCommand::TagApply) return request.dryRun ? LaneHolder::None : LaneHolder::TagWrite;
     if (request.dryRun) return LaneHolder::DryRun;
     if (request.command == CliCommand::Execute || request.command == CliCommand::Resume) return LaneHolder::Execute;
     if (request.command == CliCommand::Scan) return LaneHolder::Scan;

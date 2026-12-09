@@ -21,6 +21,15 @@
 //                                           result follows; never killed)
 //   Detached       files in outputDirectory Unbounded (no report, never
 //                                           killed)
+//   TagWrite       files in outputDirectory ReportOnly (E_CLI_TIMEOUT
+//                                           reported through onBudget, the
+//                                           real result follows; never
+//                                           killed, no hard cap: doc 03 v1.3
+//                                           "Never killed by a consumer")
+//
+//  ReadOnly covers `tags` and `tag-apply --dry-run` too (doc 03 v1.3); the
+//  caller gives them a 5-minute budget in CliRunOptions::limits
+//  (IntakeTagAddress tagReadLimits).
 //
 //  ProcessRunner::cancelReadLane() and closeReadLane() (on_quit) kill
 //  ReadOnly calls only and leave every other class running.
@@ -73,8 +82,8 @@ struct CliResult {
 // What the elapsed budget means for the call (doc 03 v1.2 "Timeouts", doc 04
 // "Timeouts" table: classified by command, whatever its flags).
 enum class CliBudgetEvent {
-    // ReadOnly (being killed; its completion follows with outcome Timeout)
-    // or Mutating, dry runs included (it keeps running): report
+    // ReadOnly (being killed; its completion follows with outcome Timeout),
+    // Mutating, dry runs included, or TagWrite (both keep running): report
     // E_CLI_TIMEOUT.
     Timeout,
     // ExecuteDryRun: `execute` is excepted from the report, so no

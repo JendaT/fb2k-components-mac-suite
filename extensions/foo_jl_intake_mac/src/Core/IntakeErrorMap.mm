@@ -38,10 +38,21 @@ const KnownCode kKnownCodes[] = {
     {"E_ARCHIVE", "Archive could not be unpacked"},
     {"E_ARCHIVE_TOOL", "Archive tool missing"},
     {"E_LOCKED", "Album busy"},
+    // Amendment 004 (doc 03 v1.3): the tag commands, and E_BAD_RULES (a
+    // rules file that exists but cannot be used).
+    {"E_TAG_WRITER", "Tag helper failed"},
+    {"E_TAG_CONFLICT", "Tags changed meanwhile"},
+    {"E_UNDO_CONFLICT", "Tags changed since that write"},
+    {"E_NO_CHANGES", "Nothing to change"},
+    {"E_NOT_FOUND_OFFLINE", "Not found offline"},
+    {"E_BAD_RULES", "Rules file unusable"},
 };
 
+// doc 03 v1.3 "Inert state": E_BAD_RULES counts like E_NO_RULES (a broken
+// income.yaml fails status), but only from version or status: a broken
+// artist-spelling.yaml fails `tags` alone and never makes the view inert.
 bool isProviderWideCode(std::string_view code) {
-    return code == kErrorNoCli || code == kErrorCliTimeout || code == "E_NO_RULES";
+    return code == kErrorNoCli || code == kErrorCliTimeout || code == "E_NO_RULES" || code == "E_BAD_RULES";
 }
 
 } // anonymous namespace

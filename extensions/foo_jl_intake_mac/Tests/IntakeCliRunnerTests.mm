@@ -64,6 +64,7 @@ intake::CliConfig mockConfig(const std::string &state) {
 intake::CliRunOptions testOptions(double budget = 10) {
     intake::CliRunOptions options;
     options.limits.budgetSeconds = budget;
+    options.limits.termGraceSeconds = 0.5;
     options.limits.killGraceSeconds = 0.5;
     options.limits.drainGraceSeconds = 0.3;
     options.limits.hardCapSeconds = 60;
@@ -460,6 +461,66 @@ void testDryRunsNotKilledAtBudget(intake::ProcessRunner &runner) {
     mock::killLeftovers();
 }
 
+// Amendment 004 (doc 03 v1.3 "Timeouts"): a real tag-apply is TagWrite,
+// reported at its budget and never killed, not by cancelReadLane() either;
+// tag-apply --dry-run is read-only and killed at its budget. The default
+// scenario lists neither command, so the mock answers E_BAD_ARGS: only the
+// policy is under test here.
+void testTagClasses(intake::ProcessRunner &runner) {
+    g_context = "tag-write";
+    std::string state = mock::setupState();
+    mock::setMode(state, "tag-apply", "slow 0.8");
+    intake::CliRunOptions options = testOptions(0.2);
+    options.keepOutputFiles = true;
+    CliRequest clear = request(CliCommand::TagApply, {"itk_0000000b"});
+    clear.tagForm = intake::TagApplyForm::Clear;
+    auto run = std::make_shared<CliRun>();
+    run->started = intake::startCliCommand(
+        runner, mockConfig(state), clear, options, g_callbacks,
+        [run](intake::CliBudgetEvent event) {
+            run->budgetCalls++;
+            if (event == intake::CliBudgetEvent::Timeout) run->timeoutReports++;
+            else run->laneReleases++;
+        },
+        [run](CliResult &&r) {
+            run->result = std::move(r);
+            run->completions++;
+            if (run->result.process.pid > 0) mock::trackGroup(run->result.process.pid, run->result.process.pid);
+            dispatch_semaphore_signal(run->done);
+        },
+        &run->refusal);
+    CHECK(run->started, "tag-apply --clear started");
+    CHECK(mock::waitUntil([&] { return run->budgetCalls.load() == 1; }, 5.0), "its budget elapsed while it runs");
+    CHECK_EQ(runner.cancelReadLane(), 0, "cancelReadLane leaves a tag write alone");
+    CHECK(dispatch_semaphore_wait(run->done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0,
+          "it completes");
+    const CliResult &w = run->result;
+    CHECK(mock::lastLine(mock::callsLog(state)) == "tag-apply	itk_0000000b	--clear	--json", "tag-apply argv");
+    CHECK(w.commandClass == CommandClass::TagWrite, "TagWrite class");
+    CHECK(run->timeoutReports.load() == 1 && run->laneReleases.load() == 0, "E_CLI_TIMEOUT reported at the budget");
+    CHECK(w.process.budgetExceeded && !w.process.killedForTimeout && !w.process.hardCapHit && !w.process.cancelled,
+          "never signalled, no hard cap");
+    CHECK(w.process.end == intake::ProcessEnd::Exited && w.process.elapsedSeconds >= 0.75, "ran to its end");
+    CHECK(under(w.process.stdoutPath, options.outputDirectory), "its output went to a file");
+    CHECK(w.envelope.outcome == CliOutcome::Failed && hasCode(w, "E_BAD_ARGS"),
+          "its real result arrives (here: a CLI without tag-apply)");
+
+    g_context = "tag-dry-run";
+    state = mock::setupState();
+    mock::setMode(state, "tag-apply", "hang");
+    CliRequest preview = request(CliCommand::TagApply, {"itk_0000000b"});
+    preview.choicesFile = "/tmp/intake-tests-choices.json";
+    preview.dryRun = true;
+    preview.offline = true;
+    auto dry = runCli(runner, mockConfig(state), preview, testOptions(0.3));
+    mock::trackHangPids(state);
+    const CliResult &d = dry->result;
+    CHECK(d.commandClass == CommandClass::ReadOnly, "tag-apply --dry-run: read-only");
+    CHECK(d.process.killedForTimeout && d.process.stdoutPath.empty(), "killed at its budget, through pipes");
+    CHECK(d.envelope.outcome == CliOutcome::Timeout && hasCode(d, intake::kErrorCliTimeout), "E_CLI_TIMEOUT");
+    mock::killLeftovers();
+}
+
 // income (contract v1.2): read-only, no ids; CLI 0.2.1 does not know it.
 void testIncome(intake::ProcessRunner &runner) {
     g_context = "income";
@@ -764,6 +825,7 @@ int main(void) {
         testClassPolicies(runner);
         testDryRunsNotKilledAtBudget(runner);
         testIncome(runner);
+        testTagClasses(runner);
         testFeatureDetection(runner);
         testLegalSourceStatuses(runner);
         testResumeNeedsScopedCli(runner);

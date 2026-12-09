@@ -88,6 +88,15 @@ int main(void) {
         CHECK(supports(kV12, CliCommand::Scan), "scan listed: supported (B12)");
         CHECK(!supports(noIncome, CliCommand::Scan), "scan not listed: unsupported");
 
+        // Amendment 004: the tag commands, only when listed (CLI 0.4.0).
+        const char *v04 = R"({"cli":"0.4.0","schema":1,"commands":["status","version","tags","tag-apply"]})";
+        CHECK(supports(v04, CliCommand::Tags) && supports(v04, CliCommand::TagApply), "tags and tag-apply listed");
+        CHECK(!supports(kV12, CliCommand::Tags) && !supports(kV12, CliCommand::TagApply),
+              "CLI 0.3.0 lists neither tag command");
+        CHECK(!supports(R"({"cli":"0.4.0","schema":1})", CliCommand::Tags) &&
+                  !supports(R"({"cli":"9.0.0","schema":1})", CliCommand::TagApply),
+              "without a commands array: never, whatever cli says");
+
         // The list wins over the version: a pre-release that the strict
         // semver rejects still gets what it lists.
         const char *preRelease = R"({"cli":"0.3.0-rc.1","schema":1,"commands":["reject","execute"]})";

@@ -115,6 +115,12 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
             spec.output = OutputTarget::Files;
             spec.policy = BudgetPolicy::Unbounded;
             break;
+        case CommandClass::TagWrite:
+            // Never killed (doc 03 v1.3), not even by cancelReadLane(); the
+            // budget is a report only.
+            spec.output = OutputTarget::Files;
+            spec.policy = BudgetPolicy::ReportOnly;
+            break;
     }
     if (spec.output == OutputTarget::Files) {
         spec.outputDirectory = options.outputDirectory;

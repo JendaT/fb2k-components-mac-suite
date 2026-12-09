@@ -77,11 +77,108 @@ CliInvocation refused(std::string message) {
     return inv;
 }
 
+bool isTagCommand(CliCommand cmd) {
+    return cmd == CliCommand::Tags || cmd == CliCommand::TagApply;
+}
+
+bool hasTagOptions(const CliRequest &r) {
+    return !r.releaseDir.empty() || !r.incomeFolders.empty() || r.offline || !r.mbRelease.empty() ||
+           !r.discogsRelease.empty() || r.tagForm != TagApplyForm::Choices || !r.choicesFile.empty() ||
+           r.rememberArtist || !r.filesFrom.empty() || !r.undoId.empty();
+}
+
+// Tags and TagApply (see the header): one release, its rules, one form.
+std::string checkTagRequest(const CliRequest &request) {
+    const CliCommand cmd = request.command;
+    const std::string name = cliCommandName(cmd);
+    if (!request.income.empty() || !request.incomePath.empty()) return name + " takes no income";
+    if (!request.collection.empty()) return name + " takes no collection";
+    if (!request.reason.empty()) return name + " takes no reason";
+    if (!request.filters.empty()) return name + " takes no filters";
+
+    // Exactly one release.
+    const bool byDir = !request.releaseDir.empty();
+    if (byDir && !request.ids.empty()) return name + ": a release dir or an id, not both";
+    if (!byDir && request.ids.empty()) return "refusing " + name + " with no release";
+    if (request.ids.size() > 1) return name + ": one release at a time";
+    if (!request.ids.empty() && !isSidecarId(request.ids[0])) {
+        return name + ": not a sidecar id: " + request.ids[0];
+    }
+    if (byDir) {
+        const std::string &dir = request.releaseDir;
+        if (hasNul(dir)) return name + ": the release dir contains a NUL byte";
+        if (!isLexicallyCleanAbsolute(dir)) return name + ": the release dir must be a clean absolute path: " + dir;
+        if (dir == "/") return name + ": the root folder is not a release";
+        for (const std::string &income : request.incomeFolders) {
+            if (income.empty() || hasNul(income) || !isLexicallyCleanAbsolute(income)) {
+                return name + ": not a clean absolute income folder: " + income;
+            }
+            if (pathAtOrUnder(dir, income)) return name + ": the release dir is in an income folder: " + dir;
+        }
+    } else if (!request.incomeFolders.empty()) {
+        return name + ": income folders go with a release dir only";
+    }
+
+    if (!request.mbRelease.empty() && !isMbReleaseId(request.mbRelease)) {
+        return name + ": --mb is not a MusicBrainz release id: " + request.mbRelease;
+    }
+    if (!request.discogsRelease.empty() && !isDiscogsReleaseId(request.discogsRelease)) {
+        return name + ": --discogs is not a Discogs release id: " + request.discogsRelease;
+    }
+
+    if (cmd == CliCommand::Tags) {
+        if (request.dryRun) return "tags has no --dry-run";
+        if (request.tagForm != TagApplyForm::Choices || !request.choicesFile.empty() || request.rememberArtist ||
+            !request.filesFrom.empty() || !request.undoId.empty()) {
+            return "tags takes no tag-apply form";
+        }
+        return std::string();
+    }
+
+    // TagApply: the options of exactly one form.
+    const TagApplyForm form = request.tagForm;
+    const bool switches = !request.mbRelease.empty() || !request.discogsRelease.empty();
+    if (form != TagApplyForm::Choices && (!request.choicesFile.empty() || request.rememberArtist)) {
+        return "tag-apply: --choices and --remember-artist go with the choices form only";
+    }
+    if (form != TagApplyForm::AllBetter && (switches || !request.filesFrom.empty())) {
+        return "tag-apply: --mb, --discogs and --files-from go with --all-better only";
+    }
+    if (form != TagApplyForm::Undo && !request.undoId.empty()) return "tag-apply: --undo id without the undo form";
+    switch (form) {
+        case TagApplyForm::Choices:
+            if (request.choicesFile.empty()) return "tag-apply: the choices form needs a choices file";
+            if (hasNul(request.choicesFile) || request.choicesFile[0] != '/') {
+                return "tag-apply: the choices file must be an absolute path: " + request.choicesFile;
+            }
+            break;
+        case TagApplyForm::AllBetter:
+            // Pick all better only fills picks: a real --all-better would
+            // write what the window never showed.
+            if (!request.dryRun) return "refusing tag-apply --all-better without --dry-run";
+            if (request.filesFrom != "income" && request.filesFrom != "library") {
+                return "tag-apply: --files-from must be income or library";
+            }
+            break;
+        case TagApplyForm::Undo:
+            if (!isUndoId(request.undoId)) return "tag-apply: not an undo id: " + request.undoId;
+            [[fallthrough]];
+        case TagApplyForm::Clear:
+        case TagApplyForm::Recover:
+            if (request.dryRun) return "tag-apply: no dry run of --clear, --undo or --recover is built";
+            break;
+    }
+    return std::string();
+}
+
 // The request on its own: everything a caller could get wrong.
 std::string checkRequest(const CliRequest &request) {
     const CliCommand cmd = request.command;
     const std::string name = cliCommandName(cmd);
     const bool mutating = isMutatingCommand(cmd);
+
+    if (isTagCommand(cmd)) return checkTagRequest(request);
+    if (hasTagOptions(request)) return name + " takes no tag options";
 
     // scan names one income folder instead of ids (see the invariant).
     if (cmd == CliCommand::Scan) {
@@ -148,6 +245,8 @@ const char *cliCommandWord(CliCommand command) {
         case CliCommand::Resume: return "execute";
         case CliCommand::Gc: return "gc";
         case CliCommand::Scan: return "scan";
+        case CliCommand::Tags: return "tags";
+        case CliCommand::TagApply: return "tag-apply";
     }
     return "version";
 }
@@ -162,7 +261,9 @@ bool isMutatingCommand(CliCommand command) {
         case CliCommand::Status:
         case CliCommand::Collections:
         case CliCommand::Income:
+        case CliCommand::Tags:
             return false;
+        case CliCommand::TagApply:
         case CliCommand::Propose:
         case CliCommand::Assign:
         case CliCommand::Approve:
@@ -178,6 +279,9 @@ bool isMutatingCommand(CliCommand command) {
 
 CommandClass commandClass(const CliRequest &request) {
     if (!isMutatingCommand(request.command)) return CommandClass::ReadOnly;
+    if (request.command == CliCommand::TagApply) {
+        return request.dryRun ? CommandClass::ReadOnly : CommandClass::TagWrite;
+    }
     if (request.command == CliCommand::Execute || request.command == CliCommand::Resume) {
         return request.dryRun ? CommandClass::ExecuteDryRun : CommandClass::Detached;
     }
@@ -195,6 +299,59 @@ bool isSidecarId(std::string_view text) {
     for (char c : text.substr(4)) {
         bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
         if (!hex) return false;
+    }
+    return true;
+}
+
+bool isMbReleaseId(std::string_view text) {
+    if (text.size() != 36) return false;
+    for (size_t i = 0; i < text.size(); i++) {
+        const char c = text[i];
+        if (i == 8 || i == 13 || i == 18 || i == 23) {
+            if (c != '-') return false;
+            continue;
+        }
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex) return false;
+    }
+    return true;
+}
+
+bool isDiscogsReleaseId(std::string_view text) {
+    if (text.empty() || text.size() > 16 || text[0] < '1' || text[0] > '9') return false;
+    for (char c : text) {
+        if (c < '0' || c > '9') return false;
+    }
+    return true;
+}
+
+bool isUndoId(std::string_view text) {
+    if (text.size() != 14 || text.substr(0, 2) != "u_") return false;
+    for (char c : text.substr(2)) {
+        const bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!hex) return false;
+    }
+    return true;
+}
+
+bool pathAtOrUnder(std::string_view dir, std::string_view folder) {
+    if (folder.empty() || dir.empty()) return false;
+    if (folder == "/") return dir[0] == '/';
+    if (dir.size() < folder.size() || dir.compare(0, folder.size(), folder) != 0) return false;
+    return dir.size() == folder.size() || dir[folder.size()] == '/';
+}
+
+bool isLexicallyCleanAbsolute(std::string_view path) {
+    if (path.empty() || path[0] != '/') return false;
+    if (path == "/") return true;
+    if (path.back() == '/') return false;
+    size_t start = 1;
+    while (start <= path.size()) {
+        size_t slash = path.find('/', start);
+        if (slash == std::string_view::npos) slash = path.size();
+        std::string_view segment = path.substr(start, slash - start);
+        if (segment.empty() || segment == "." || segment == "..") return false;
+        start = slash + 1;
     }
     return true;
 }
@@ -263,11 +420,16 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
         inv.arguments = {cli};
     }
 
-    // Command word, the income (scan) or ids, then options, then --json.
+    // Command word, the income (scan), the release dir (tag commands) or
+    // ids, then options, then --json.
     std::vector<std::string> &args = inv.arguments;
     args.push_back(cliCommandWord(request.command));
     if (request.command == CliCommand::Scan) {
         args.push_back(request.income[0] == '-' ? request.incomePath : request.income);
+    }
+    if (!request.releaseDir.empty()) {
+        args.push_back("--release-dir");
+        args.push_back(request.releaseDir);
     }
     std::unordered_set<std::string> seenIds;
     for (const std::string &id : request.ids) {
@@ -288,6 +450,35 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
         args.push_back("--filter");
         args.push_back(filter.first + "=" + filter.second);
     }
+    if (request.command == CliCommand::TagApply) {
+        switch (request.tagForm) {
+            case TagApplyForm::Choices:
+                args.push_back("--choices");
+                args.push_back(request.choicesFile);
+                if (request.rememberArtist) args.push_back("--remember-artist");
+                break;
+            case TagApplyForm::AllBetter:
+                args.push_back("--all-better");
+                args.push_back("--files-from");
+                args.push_back(request.filesFrom);
+                break;
+            case TagApplyForm::Clear: args.push_back("--clear"); break;
+            case TagApplyForm::Undo:
+                args.push_back("--undo");
+                args.push_back(request.undoId);
+                break;
+            case TagApplyForm::Recover: args.push_back("--recover"); break;
+        }
+    }
+    if (!request.mbRelease.empty()) {
+        args.push_back("--mb");
+        args.push_back(request.mbRelease);
+    }
+    if (!request.discogsRelease.empty()) {
+        args.push_back("--discogs");
+        args.push_back(request.discogsRelease);
+    }
+    if (request.offline) args.push_back("--offline");
     if (request.dryRun) args.push_back("--dry-run");
     args.push_back("--json");
 

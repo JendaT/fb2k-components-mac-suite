@@ -30,11 +30,19 @@ bool targetNotNull(const IntakeRecord &r) {
 }
 
 // Why a busy lane disables the mutating items, when the menu names it.
-const char *laneBusySuffix(const ActionContext &c) {
+std::string laneBusySuffix(const ActionContext &c) {
     if (!c.laneBusy) return "";
     if (c.executeRunning) return " (execute running)";
     if (c.scanRunning) return " (scan running)";
+    if (c.tagWriteRunning) {
+        if (c.stuckTagWritePid > 0) return " (tag write running 30+ min, pid " + std::to_string(c.stuckTagWritePid) + ")";
+        return " (tag write running)";
+    }
     return "";
+}
+
+bool reviewableBeforePlacement(IntakeStatus s) {
+    return s == IntakeStatus::Resolved || s == IntakeStatus::Proposed || s == IntakeStatus::Approved;
 }
 
 bool hasLiveRun(const ActionContext &c, const std::string &id) {
@@ -80,13 +88,27 @@ const char *actionName(IntakeAction action) {
         case IntakeAction::Resume: return "resume";
         case IntakeAction::Swap: return "swap";
         case IntakeAction::DeleteLocal: return "delete-local";
+        case IntakeAction::ReviewTags: return "review-tags";
+        case IntakeAction::EditLibraryTags: return "edit-library-tags";
+        case IntakeAction::FindIntakeRecord: return "find-intake-record";
         case IntakeAction::Refresh: return "refresh";
     }
     return "unknown";
 }
 
 bool actionIsMutating(IntakeAction action) {
-    return action != IntakeAction::Swap && action != IntakeAction::Refresh;
+    switch (action) {
+        case IntakeAction::Swap:
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord:
+        case IntakeAction::Refresh: return false;
+        default: return true;
+    }
+}
+
+bool cliHasTagCommands(const CliVersionInfo &cli) {
+    return cliSupportsCommand(cli, CliCommand::Tags) && cliSupportsCommand(cli, CliCommand::TagApply);
 }
 
 bool actionCommand(IntakeAction action, CliCommand &out) {
@@ -100,6 +122,9 @@ bool actionCommand(IntakeAction action, CliCommand &out) {
         case IntakeAction::Resume: out = CliCommand::Resume; return true;
         case IntakeAction::DeleteLocal: out = CliCommand::Gc; return true;
         case IntakeAction::Swap:
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord:
         case IntakeAction::Refresh: return false;
     }
     return false;
@@ -116,6 +141,9 @@ std::string actionBaseTitle(IntakeAction action, const std::string &collection) 
         case IntakeAction::Resume: return "Resume placement";
         case IntakeAction::Swap: return "Swap to library paths";
         case IntakeAction::DeleteLocal: return "Delete local copy";
+        case IntakeAction::ReviewTags: return "Review tags";
+        case IntakeAction::EditLibraryTags: return "Edit library tags";
+        case IntakeAction::FindIntakeRecord: return "Find intake record for this folder";
         case IntakeAction::Refresh: return "Refresh intake status";
     }
     return std::string();
@@ -127,6 +155,9 @@ bool actionAsksFirst(IntakeAction action, const ActionContext &context) {
         case IntakeAction::Execute: return true;
         case IntakeAction::Reject: return context.confirmReject;
         case IntakeAction::DeleteLocal: return context.confirmGc;
+        case IntakeAction::ReviewTags:
+        case IntakeAction::EditLibraryTags:
+        case IntakeAction::FindIntakeRecord: return true;
         default: return false;
     }
 }
@@ -165,6 +196,12 @@ bool rootQualifies(IntakeAction action, const IntakeRecord &r, const ActionConte
         case IntakeAction::Swap:
         case IntakeAction::DeleteLocal:
             return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified;
+        case IntakeAction::ReviewTags:
+            return reviewableBeforePlacement(r.status) && cliHasTagCommands(c.cli);
+        case IntakeAction::EditLibraryTags:
+            return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified && cliHasTagCommands(c.cli);
+        case IntakeAction::FindIntakeRecord:
+            return false;
         case IntakeAction::Refresh:
             return true;
     }

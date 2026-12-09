@@ -168,6 +168,10 @@ bool activityKindFor(CliCommand command, bool dryRun, ActivityKind &out) {
         case CliCommand::Resume: out = ActivityKind::Resume; return true;
         case CliCommand::Gc: out = ActivityKind::Gc; return true;
         case CliCommand::Scan: out = ActivityKind::Scan; return true;
+        // The tag flow begins its own entries: the command alone can't tell
+        // store from write.
+        case CliCommand::Tags:
+        case CliCommand::TagApply:
         case CliCommand::Version:
         case CliCommand::Status:
         case CliCommand::Collections:

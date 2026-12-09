@@ -19,6 +19,11 @@
 //     reported as "execute running" so menus can say why they are disabled.
 //   - B12's background scan (`scan <income>`, class Mutating) holds it like
 //     a real mutating call, and is reported as "scan running".
+//   - A real `tag-apply` (class TagWrite: store, write, clear, undo,
+//     recover) holds it until it exits, past its 10 s report: it is never
+//     killed, and the CLI's journal appends are not serialized across
+//     albums (doc 03 `E_LOCKED` "Scope"). Reported as "tag write running".
+//     `tags` and `tag-apply --dry-run` are read-only: they never take it.
 //  Mutating menu items are disabled while the lane is busy.
 //
 //  Each acquire returns a token; budget reports and exits name it, so an
@@ -43,11 +48,14 @@ enum class LaneHolder {
     DryRun,   // any --dry-run (released at its 10 s report)
     Execute,  // execute or resume (detached)
     Scan,     // B12's background scan
+    TagWrite, // a real tag-apply (kept at its report, released at its exit)
 };
 
-// The holder kind a request takes: DryRun for any dry run, Execute for a
-// real execute or resume, Scan for scan, Mutating for the other mutating
-// commands, None for read-only commands (they never take the lane).
+// The holder kind a request takes: TagWrite for a real tag-apply, None for
+// `tag-apply --dry-run` (read-only, doc 03 v1.3), DryRun for any other dry
+// run, Execute for a real execute or resume, Scan for scan, Mutating for
+// the other mutating commands, None for read-only commands (they never take
+// the lane).
 LaneHolder laneHolderFor(const CliRequest &request);
 
 class MutationLane {
@@ -56,13 +64,15 @@ public:
     LaneHolder holder() const { return holder_; }
     bool executeRunning() const { return holder_ == LaneHolder::Execute; }
     bool scanRunning() const { return holder_ == LaneHolder::Scan; }
+    bool tagWriteRunning() const { return holder_ == LaneHolder::TagWrite; }
 
     // Takes the lane for a call of `kind`; 0 when it is busy (or kind is
     // None).
     uint64_t acquire(LaneHolder kind);
 
     // The call's 10 s report. A dry run that still holds the lane lets go
-    // of it (true); every other holder keeps it (false).
+    // of it (true); every other holder keeps it (false), a tag write
+    // included.
     bool reportBudget(uint64_t token);
 
     // The call exited (or never started). True when its result applies;

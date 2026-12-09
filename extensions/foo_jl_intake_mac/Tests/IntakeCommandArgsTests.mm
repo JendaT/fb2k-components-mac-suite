@@ -508,6 +508,203 @@ int main(void) {
         unsetenv("INTAKE_B1_TEST_MARKER");
 
         // --- a built argv against the mock: "[A & B]" arrives literally ---
+        // --- tag commands (doc 03 v1.3, amendment 004) ---
+        g_context = "tags";
+        {
+            const std::string intakeBin = "/opt/intake/bin/intake";
+            const std::string mbid = "0d4b5c1a-2f3e-4a5b-9c6d-7e8f9a0b1c2d";
+            CliRequest tags = req(CliCommand::Tags, {"itk_000a0003"});
+            tags.offline = true;
+            CHECK(args(intake::buildInvocation(plainConfig(), tags)) ==
+                      v({"/opt/intake/bin/intake", "tags", "itk_000a0003", "--offline", "--json"}),
+                  "tags by id, offline");
+            CHECK(intake::commandClass(tags) == CommandClass::ReadOnly, "tags: read-only");
+            CHECK(!intake::isMutatingCommand(CliCommand::Tags), "tags is not mutating");
+
+            CliRequest lookup = req(CliCommand::Tags, {"itk_000a0003"});
+            lookup.mbRelease = mbid;
+            lookup.discogsRelease = "1234567";
+            CHECK(args(intake::buildInvocation(plainConfig(), lookup)) ==
+                      std::vector<std::string>({intakeBin, "tags", "itk_000a0003", "--mb", mbid, "--discogs", "1234567",
+                                                "--json"}),
+                  "tags with a release switch, online");
+
+            CliRequest byDir = req(CliCommand::Tags);
+            byDir.releaseDir = "/Volumes/music/music.hq/Test Collection A/UAT Artist/UAT Artist - 2026 - 09 Placed";
+            byDir.incomeFolders = {"/Volumes/music/income", "/Users/x/Music/fixture-income"};
+            CHECK(args(intake::buildInvocation(plainConfig(), byDir)) ==
+                      std::vector<std::string>({intakeBin, "tags", "--release-dir", byDir.releaseDir, "--json"}),
+                  "tags --release-dir, without --offline (Look up by audio)");
+            byDir.offline = true;
+            CHECK(args(intake::buildInvocation(plainConfig(), byDir)).back() == "--json" &&
+                      args(intake::buildInvocation(plainConfig(), byDir))[4] == "--offline",
+                  "tags --release-dir --offline");
+
+            // One release, its rules.
+            CHECK(refusedFor(req(CliCommand::Tags)), "tags with no release: refused");
+            CHECK(refusedFor(req(CliCommand::Tags, {"itk_000a0003", "itk_000a0004"})), "two ids: refused");
+            CHECK(refusedFor(req(CliCommand::Tags, {"/Volumes/music/x"})), "a folder as an id: refused");
+            CliRequest both = byDir;
+            both.ids = {"itk_000a0003"};
+            CHECK(refusedFor(both), "an id and a release dir: refused");
+            auto dirRefused = [&](const std::string &dir) {
+                CliRequest r = req(CliCommand::Tags);
+                r.releaseDir = dir;
+                r.incomeFolders = {"/Volumes/music/income", "/Users/x/Music/fixture-income"};
+                return refusedFor(r);
+            };
+            CHECK(dirRefused("music.hq/Album"), "a relative release dir: refused");
+            CHECK(dirRefused(std::string("/Volumes/music/a\0b", 18)), "a NUL byte: refused");
+            CHECK(dirRefused("/Volumes/music/music.hq/../income/x"), "a '..' segment: refused");
+            CHECK(dirRefused("/Volumes/music//music.hq/x"), "a '//': refused");
+            CHECK(dirRefused("/Volumes/music/music.hq/x/"), "a trailing '/': refused");
+            CHECK(dirRefused("/"), "the root folder: refused");
+            CHECK(dirRefused("/Volumes/music/income"), "an income folder itself: refused");
+            CHECK(dirRefused("/Volumes/music/income/Artist - Album"), "a folder in an income folder: refused");
+            CHECK(dirRefused("/Users/x/Music/fixture-income/a/b"), "under the second income folder: refused");
+            CHECK(!dirRefused("/Volumes/music/income2/Artist - Album"), "a sibling with a longer name: allowed");
+            CHECK(!dirRefused("/Volumes/music"), "a folder above an income folder: allowed (the CLI decides)");
+            CliRequest badIncome = byDir;
+            badIncome.incomeFolders = {"income"};
+            CHECK(refusedFor(badIncome), "a relative income folder: refused");
+            CliRequest incomeById = req(CliCommand::Tags, {"itk_000a0003"});
+            incomeById.incomeFolders = {"/Volumes/music/income"};
+            CHECK(refusedFor(incomeById), "income folders without a release dir: refused");
+
+            CliRequest badMb = lookup;
+            badMb.mbRelease = "not-a-uuid";
+            CHECK(refusedFor(badMb), "--mb that is not a UUID: refused");
+            badMb.mbRelease = "0d4b5c1a-2f3e-4a5b-9c6d-7e8f9a0b1c2";
+            CHECK(refusedFor(badMb), "--mb one digit short: refused");
+            CliRequest badDiscogs = lookup;
+            badDiscogs.discogsRelease = "0123";
+            CHECK(refusedFor(badDiscogs), "--discogs with a leading 0: refused");
+            badDiscogs.discogsRelease = "12345678901234567";
+            CHECK(refusedFor(badDiscogs), "--discogs of 17 digits: refused");
+            badDiscogs.discogsRelease = "--offline";
+            CHECK(refusedFor(badDiscogs), "--discogs that looks like a flag: refused");
+            CliRequest dryTags = tags;
+            dryTags.dryRun = true;
+            CHECK(refusedFor(dryTags), "tags --dry-run: refused");
+            CliRequest formTags = tags;
+            formTags.choicesFile = "/tmp/x.json";
+            CHECK(refusedFor(formTags), "tags with a choices file: refused");
+            CliRequest tagOptsOnStatus = req(CliCommand::Status);
+            tagOptsOnStatus.offline = true;
+            CHECK(refusedFor(tagOptsOnStatus), "status --offline: refused");
+            CliRequest dirOnPropose = req(CliCommand::Propose, {"itk_0000000b"});
+            dirOnPropose.releaseDir = "/Volumes/music/x";
+            CHECK(refusedFor(dirOnPropose), "propose with a release dir: refused");
+
+            CHECK(intake::isMbReleaseId("0D4B5C1A-2F3E-4A5B-9C6D-7E8F9A0B1C2D"), "upper-case UUID accepted");
+            CHECK(intake::isDiscogsReleaseId("1") && intake::isDiscogsReleaseId("1234567890123456"),
+                  "1 to 16 digits");
+            CHECK(intake::isUndoId("u_0123456789ab") && !intake::isUndoId("u_0123456789AB") &&
+                      !intake::isUndoId("u_0123456789a"),
+                  "undo ids: u_ and 12 lower-case hex digits");
+            CHECK(intake::pathAtOrUnder("/a/b", "/a") && intake::pathAtOrUnder("/a", "/a") &&
+                      !intake::pathAtOrUnder("/ab", "/a") && intake::pathAtOrUnder("/x", "/"),
+                  "pathAtOrUnder: whole components");
+        }
+
+        g_context = "tag-apply";
+        {
+            const std::string intakeBin = "/opt/intake/bin/intake";
+            CHECK(intake::isMutatingCommand(CliCommand::TagApply), "tag-apply is mutating");
+            CliRequest store = req(CliCommand::TagApply, {"itk_000a0003"});
+            store.tagForm = intake::TagApplyForm::Choices;
+            store.choicesFile = "/Users/x/Library/Caches/foo_jl_intake/tagchoices-1.json";
+            store.rememberArtist = true;
+            CHECK(args(intake::buildInvocation(plainConfig(), store)) ==
+                      std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--choices", store.choicesFile,
+                                                "--remember-artist", "--json"}),
+                  "store or write: --choices with --remember-artist");
+            CHECK(intake::commandClass(store) == CommandClass::TagWrite, "a real tag-apply: TagWrite");
+
+            CliRequest preview = store;
+            preview.rememberArtist = false;
+            preview.dryRun = true;
+            preview.offline = true;
+            CHECK(args(intake::buildInvocation(plainConfig(), preview)) ==
+                      std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--choices", store.choicesFile,
+                                                "--offline", "--dry-run", "--json"}),
+                  "Preview: --choices --offline --dry-run");
+            CHECK(intake::commandClass(preview) == CommandClass::ReadOnly, "tag-apply --dry-run: read-only");
+
+            CliRequest better = req(CliCommand::TagApply, {"itk_000a0003"});
+            better.tagForm = intake::TagApplyForm::AllBetter;
+            better.filesFrom = "income";
+            better.discogsRelease = "1234567";
+            better.dryRun = true;
+            better.offline = true;
+            CHECK(args(intake::buildInvocation(plainConfig(), better)) ==
+                      std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--all-better", "--files-from",
+                                                "income", "--discogs", "1234567", "--offline", "--dry-run", "--json"}),
+                  "Pick all better: --all-better --files-from --dry-run --offline");
+            CliRequest realBetter = better;
+            realBetter.dryRun = false;
+            CHECK(refusedFor(realBetter), "a real --all-better: refused (never sent)");
+            CliRequest noFilesFrom = better;
+            noFilesFrom.filesFrom = "";
+            CHECK(refusedFor(noFilesFrom), "--all-better without --files-from: refused");
+            noFilesFrom.filesFrom = "both";
+            CHECK(refusedFor(noFilesFrom), "--files-from other than income or library: refused");
+            CliRequest rememberBetter = better;
+            rememberBetter.rememberArtist = true;
+            CHECK(refusedFor(rememberBetter), "--remember-artist with --all-better: refused");
+
+            CliRequest clear = req(CliCommand::TagApply, {"itk_000a0003"});
+            clear.tagForm = intake::TagApplyForm::Clear;
+            CHECK(args(intake::buildInvocation(plainConfig(), clear)) ==
+                      v({"/opt/intake/bin/intake", "tag-apply", "itk_000a0003", "--clear", "--json"}),
+                  "--clear");
+            CliRequest undo = req(CliCommand::TagApply, {"itk_000a0009"});
+            undo.tagForm = intake::TagApplyForm::Undo;
+            undo.undoId = "u_0123456789ab";
+            CHECK(args(intake::buildInvocation(plainConfig(), undo)) ==
+                      v({"/opt/intake/bin/intake", "tag-apply", "itk_000a0009", "--undo", "u_0123456789ab", "--json"}),
+                  "--undo");
+            CliRequest recover = req(CliCommand::TagApply);
+            recover.releaseDir = "/Volumes/music/music.hq/A/B";
+            recover.tagForm = intake::TagApplyForm::Recover;
+            CHECK(args(intake::buildInvocation(plainConfig(), recover)) ==
+                      v({"/opt/intake/bin/intake", "tag-apply", "--release-dir", "/Volumes/music/music.hq/A/B",
+                         "--recover", "--json"}),
+                  "--recover by release dir");
+            CHECK(intake::commandClass(recover) == CommandClass::TagWrite, "--recover: TagWrite");
+
+            CHECK(refusedFor(req(CliCommand::TagApply)), "tag-apply with no release: refused");
+            CliRequest noFile = req(CliCommand::TagApply, {"itk_000a0003"});
+            CHECK(refusedFor(noFile), "the choices form without a file: refused");
+            noFile.choicesFile = "tagchoices.json";
+            CHECK(refusedFor(noFile), "a relative choices file: refused");
+            CliRequest badUndo = undo;
+            badUndo.undoId = "u_XYZ";
+            CHECK(refusedFor(badUndo), "a malformed undo id: refused");
+            CliRequest undoIdOnClear = clear;
+            undoIdOnClear.undoId = "u_0123456789ab";
+            CHECK(refusedFor(undoIdOnClear), "an undo id with --clear: refused");
+            CliRequest fileOnClear = clear;
+            fileOnClear.choicesFile = store.choicesFile;
+            CHECK(refusedFor(fileOnClear), "a choices file with --clear: refused");
+            CliRequest mbOnChoices = store;
+            mbOnChoices.mbRelease = "0d4b5c1a-2f3e-4a5b-9c6d-7e8f9a0b1c2d";
+            CHECK(refusedFor(mbOnChoices), "--mb with --choices: refused");
+            CliRequest filesFromOnChoices = store;
+            filesFromOnChoices.filesFrom = "income";
+            CHECK(refusedFor(filesFromOnChoices), "--files-from with --choices: refused");
+            CliRequest dryClear = clear;
+            dryClear.dryRun = true;
+            CHECK(refusedFor(dryClear), "--clear --dry-run: refused");
+            CliRequest dryRecover = recover;
+            dryRecover.dryRun = true;
+            CHECK(refusedFor(dryRecover), "--recover --dry-run: refused");
+            CliRequest dirInIncome = recover;
+            dirInIncome.releaseDir = "/Volumes/music/income/A";
+            dirInIncome.incomeFolders = {"/Volumes/music/income"};
+            CHECK(refusedFor(dirInIncome), "tag-apply --release-dir in an income folder: refused");
+        }
+
         g_context = "mock";
         std::string state = mock::setupState();
         CHECK(!state.empty(), "mock state set up");

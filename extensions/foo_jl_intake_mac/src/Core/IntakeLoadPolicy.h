@@ -8,7 +8,7 @@
 //   - loadFailureEffect: what a failed `version` or `status` does, per doc 03
 //     v1.2 "Inert state". Inert only when the version gate fails
 //     (gateFailureEffect), or when no `status` load has succeeded yet and
-//     the call failed with E_NO_CLI, E_NO_RULES or E_CLI_TIMEOUT
+//     the call failed with E_NO_CLI, E_NO_RULES, E_BAD_RULES or E_CLI_TIMEOUT
 //     (IntakeErrorMap's ProviderInert scope). Every other failure keeps the
 //     last loaded data (nothing, before the first load) and is logged.
 //   - rendersAlike: the invalidation diff. Two snapshots render alike when

@@ -366,6 +366,78 @@ static void testScanRunning() {
           "execute wins");
 }
 
+// Amendment 004: the tag review items open a window, which only reads.
+static void testTagReviewItems() {
+    g_context = "tag-review-items";
+    const IntakeAction tagItems[] = {IntakeAction::ReviewTags, IntakeAction::EditLibraryTags,
+                                     IntakeAction::FindIntakeRecord};
+    int notMutating = 0, noCommand = 0, asks = 0;
+    for (IntakeAction a : tagItems) {
+        CliCommand command;
+        if (!actionIsMutating(a)) notMutating++;
+        if (!actionCommand(a, command)) noCommand++;
+        if (actionAsksFirst(a, ctx())) asks++;
+    }
+    CHECK_EQ(notMutating, 3, "not mutating: a busy lane neither disables nor labels them");
+    CHECK_EQ(noCommand, 3, "no CLI command of their own (the window runs its calls)");
+    CHECK_EQ(asks, 3, "each opens a window: an ellipsis");
+    CHECK(actionBaseTitle(IntakeAction::ReviewTags) == "Review tags" &&
+              actionBaseTitle(IntakeAction::EditLibraryTags) == "Edit library tags" &&
+              actionBaseTitle(IntakeAction::FindIntakeRecord) == "Find intake record for this folder",
+          "titles");
+    CHECK(std::string(actionName(IntakeAction::ReviewTags)) == "review-tags" &&
+              std::string(actionName(IntakeAction::EditLibraryTags)) == "edit-library-tags" &&
+              std::string(actionName(IntakeAction::FindIntakeRecord)) == "find-intake-record",
+          "names");
+
+    CliVersionInfo v04 = cli030();
+    v04.cli = "0.4.0";
+    v04.commands.push_back("tags");
+    v04.commands.push_back("tag-apply");
+    CHECK(cliHasTagCommands(v04) && !cliHasTagCommands(cli030()), "both tag commands listed: CLI 0.4.0 only");
+    CliVersionInfo onlyTags = cli030();
+    onlyTags.commands.push_back("tags");
+    CHECK(!cliHasTagCommands(onlyTags), "tags without tag-apply: not enough");
+
+    IntakeRecord placed = rec("itk_00000012", IntakeStatus::Placed);
+    placed.hasPlaced = true;
+    placed.placedVerified = true;
+    IntakeRecord unverified = placed;
+    unverified.placedVerified = false;
+    const ActionContext c04 = ctx(v04);
+    struct Row {
+        IntakeStatus status;
+        bool review;
+    } rows[] = {{IntakeStatus::New, false},     {IntakeStatus::Resolved, true}, {IntakeStatus::Proposed, true},
+                {IntakeStatus::Approved, true}, {IntakeStatus::Placing, false}, {IntakeStatus::Rejected, false},
+                {IntakeStatus::GcDone, false}};
+    int matrix = 0;
+    for (const Row &row : rows) {
+        IntakeRecord r = rec("itk_0000000b", row.status);
+        if (rootQualifies(IntakeAction::ReviewTags, r, c04) == row.review &&
+            !rootQualifies(IntakeAction::EditLibraryTags, r, c04) && !rootQualifies(IntakeAction::FindIntakeRecord, r, c04)) {
+            matrix++;
+        }
+    }
+    CHECK_EQ(matrix, (int)(sizeof rows / sizeof rows[0]),
+             "Review tags on resolved, proposed, approved only; Edit library tags never before placement");
+    CHECK(rootQualifies(IntakeAction::EditLibraryTags, placed, c04) && !rootQualifies(IntakeAction::ReviewTags, placed, c04),
+          "Edit library tags on a placed, verified root");
+    CHECK(!rootQualifies(IntakeAction::EditLibraryTags, unverified, c04), "not on an unverified placement");
+    CHECK(!rootQualifies(IntakeAction::FindIntakeRecord, placed, c04), "Find intake record never qualifies a root");
+    IntakeRecord resolved = rec("itk_0000000c", IntakeStatus::Resolved);
+    CHECK(!rootQualifies(IntakeAction::ReviewTags, resolved, ctx()) &&
+              !rootQualifies(IntakeAction::EditLibraryTags, placed, ctx()),
+          "CLI 0.3.0: neither");
+
+    // The menu does not list them yet (tag plan step 5).
+    const std::vector<IntakeAction> &menu = menuActions();
+    CHECK(std::find(menu.begin(), menu.end(), IntakeAction::ReviewTags) == menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::EditLibraryTags) == menu.end() &&
+              std::find(menu.begin(), menu.end(), IntakeAction::FindIntakeRecord) == menu.end(),
+          "not in the menu until the flow exists");
+}
+
 static void testAllActionsExposed() {
     g_context = "all-actions";
     std::vector<IntakeAction> everything = {IntakeAction::Refresh,     IntakeAction::DeleteLocal, IntakeAction::Swap,
@@ -1034,6 +1106,7 @@ int main() {
         testMixed();
         testLane();
         testScanRunning();
+        testTagReviewItems();
         testAllActionsExposed();
         testArgv();
         testMenuActions();
