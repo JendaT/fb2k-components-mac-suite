@@ -1162,10 +1162,20 @@ First release, contributed by @Scannou (#56).
 - **Preferences hints**: Wrapping hints show every line; the Library mapping hint no longer stops after "…the target paths the"; the bun hint keeps each path on one line.
 - **Preferences Tab order**: Tab and Shift-Tab follow the cards in order, each field before its Browse…, instead of the Preferences window's on-screen order, also when the page is shown again after being hidden; other preferences pages keep their own Tab order.
 - **Status card**: No empty space under Test CLI and Reload now until one of them reports.
+- **Tag review**: "Review tags…" compares a release's tags with MusicBrainz, Discogs and the spelling list, and lets you pick or type values; Execute writes the picks into the library copies.
+- **Edit library tags**: The same window for a placed album writes the picks into the library files at once; Undo… takes a write back.
+- **Pick all better and Preview**: Pick all better fills the rows not picked yet; Preview… lists what would change.
+- **Find intake record**: "Find intake record for this folder…" opens the tag window for an album moved after placing.
+- **Interrupted tag write**: A tag write is never cut off, is picked up at the next start, and can be finished from the window.
+- **Tags re-read**: The files a tag write changed are read again, so playlists show the new tags.
+- **Tag writes in the status bar**: "Writing tags of Artist – Album…" and its result.
+- **Gentler stops**: A command that is stopped gets 10 seconds to finish its helpers (was 2).
+- **Rules file unusable**: A broken rules file (`E_BAD_RULES`) reads "Rules file unusable", and at startup makes intake inactive with the reason in the tooltip.
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
-- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1.
+- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1; tag review needs CLI 0.4.0.
+- **Tag review**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
