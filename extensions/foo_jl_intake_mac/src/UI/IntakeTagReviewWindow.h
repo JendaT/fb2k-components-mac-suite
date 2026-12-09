@@ -197,6 +197,11 @@ typedef void (^IntakeTagPrompter)(IntakeTagPrompt *prompt, void (^done)(NSIntege
 // A Preview dry run's reply, as a sheet (Core tagPreview).
 - (void)showPreview:(const intake::TagApplyReply &)reply;
 
+// A prompt of the flow's ("Stop playback and write tags?"): through
+// `prompter` when set, else an NSAlert sheet; `done` gets the button's
+// index in prompt.buttons.
+- (void)runPrompt:(IntakeTagPrompt *)prompt done:(void (^)(NSInteger chosen))done;
+
 // why nil: unblocks them. Several reasons may block one control; the last
 // set is its tooltip.
 - (void)blockControls:(IntakeTagControls)controls reason:(nullable NSString *)why;

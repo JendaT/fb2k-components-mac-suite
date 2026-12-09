@@ -1,0 +1,794 @@
+//
+//  IntakeTagSession.mm
+//  foo_jl_intake
+//
+//  See IntakeTagSession.h.
+//
+
+#import "IntakeTagSession.h"
+
+#include "../Core/IntakeLog.h"
+#include "../Core/IntakeTagAddress.h"
+
+#include <unistd.h>
+
+#include <algorithm>
+#include <atomic>
+#include <memory>
+
+using namespace intake;
+
+namespace {
+
+NSString *NS(const std::string &s) {
+    NSString *out = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
+    return out ?: @"";
+}
+
+dispatch_queue_t tagQueue() {
+    static dispatch_queue_t queue = [] {
+        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
+            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
+        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
+        return dispatch_queue_create("com.foobar2000.intake.tags", attr);
+    }();
+    return queue;
+}
+
+// One choices file name per process (tagchoices-<serial>.json).
+std::atomic<uint64_t> g_choicesSerial{0};
+
+struct RunningRead {
+    uint64_t serial = 0;
+    TagCall call = TagCall::OfflineRead;
+    NSTimeInterval start = 0;
+    bool slow = false;                           // past its 60 s report
+    TagFilesFrom sent = TagFilesFrom::Unknown;   // the files_from the call stated (dry runs)
+    std::string file;                            // Preview: its choices file, deleted when it ends
+};
+
+// A finished read, parsed on the queue.
+struct ReadReply {
+    CliResult result;
+    TagsParseResult tags;  // tags calls with an Ok envelope
+    TagApplyReply apply;   // dry runs with an Ok envelope
+};
+
+struct PendingBadStatus {
+    bool active = false;
+    TagCall call = TagCall::Apply;
+    TagFilesFrom sent = TagFilesFrom::Unknown;
+    EnvelopeResult original;
+};
+
+const char *filesFromWord(TagFilesFrom f) {
+    switch (f) {
+        case TagFilesFrom::Income: return "income";
+        case TagFilesFrom::Library: return "library";
+        case TagFilesFrom::Unknown: return "";
+    }
+    return "";
+}
+
+bool isTagsCall(TagCall call) {
+    return call == TagCall::OfflineRead || call == TagCall::Lookup || call == TagCall::FolderRead ||
+           call == TagCall::AudioLookup;
+}
+
+const IntakeTagControls kWriteBlocks = IntakeTagControlAll;
+const IntakeTagControls kReadBlocks = IntakeTagControlApply | IntakeTagControlPreview | IntakeTagControlAllBetter |
+                                      IntakeTagControlClear | IntakeTagControlUndo | IntakeTagControlFinish |
+                                      IntakeTagControlReadAgain | IntakeTagControlSwitchRelease;
+const IntakeTagControls kDryRunBlocks = IntakeTagControlApply | IntakeTagControlPreview | IntakeTagControlAllBetter |
+                                        IntakeTagControlClear | IntakeTagControlUndo | IntakeTagControlFinish;
+const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagControlSwitchRelease;
+
+} // namespace
+
+@implementation IntakeTagSession {
+    TagSessionHost _host;
+    IntakeTagReviewWindow *_window;
+    TagSessionTarget _target;
+    TagAddress _addr;
+    ProcessRunner _readRunner;    // offline reads and dry runs
+    ProcessRunner _lookupRunner;  // the lookups: Stop cancels this one only
+    std::vector<RunningRead> _running;
+    uint64_t _serial;
+    std::vector<CliRequest> _requests;
+    // The releases the window shows (--mb, --discogs of the lookups and of
+    // Pick all better): from the last reply that had them, or a switch.
+    std::string _mbRelease;
+    std::string _discogsRelease;
+    BOOL _lookupDone;      // the lookup replied or ended since the last one started
+    BOOL _reopenNext;      // the next offline read merges as Reopen
+    BOOL _closed;
+    BOOL _writeRunning;
+    TagCall _writeCall;
+    TagWriteForm _writeForm;
+    NSTimeInterval _writeStart;
+    std::string _flowStatus;   // the root's status from the flow's last reload ("" unknown)
+    std::string _statusBlock;  // Apply off: the status is one tag-apply refuses
+    BOOL _placing;             // Apply off: E_BAD_STATUS, then the re-read refused too
+    PendingBadStatus _pendingBadStatus;
+}
+
+- (instancetype)initWithHost:(TagSessionHost)host {
+    if ((self = [super init])) {
+        _host = std::move(host);
+        _window = [[IntakeTagReviewWindow alloc] init];
+        _window.delegate = self;
+        _serial = 0;
+        _readBudgetSeconds = kTagReadBudgetSeconds;
+        _reportSeconds = kTagReportSeconds;
+        _lookupDone = YES;
+    }
+    return self;
+}
+
+- (IntakeTagReviewWindow *)window {
+    return _window;
+}
+
+- (const TagSessionTarget &)target {
+    return _target;
+}
+
+- (const TagAddress &)address {
+    return _addr;
+}
+
+- (const std::vector<CliRequest> &)requests {
+    return _requests;
+}
+
+- (BOOL)readRunning {
+    return !_running.empty();
+}
+
+- (BOOL)writeRunning {
+    return _writeRunning;
+}
+
+- (BOOL)closed {
+    return _closed;
+}
+
+- (BOOL)busy {
+    if (_closed) return NO;
+    return _writeRunning || !_running.empty() || _window.model->hasUnappliedPicks();
+}
+
+- (BOOL)shows:(const TagSessionTarget &)target {
+    if (!target.id.empty()) return target.id == _target.id || target.id == _addr.id;
+    return !target.releaseDir.empty() && (target.releaseDir == _target.releaseDir || target.releaseDir == _addr.releaseDir);
+}
+
+#pragma mark Opening
+
+- (void)open:(const TagSessionTarget &)target {
+    _target = target;
+    _addr = TagAddress();
+    _addr.id = target.id;
+    _addr.releaseDir = target.releaseDir;
+    NSString *title = NS(target.label.empty() ? target.releaseDir : target.label);
+    _window.placeholderTitle = target.id.empty() ? [@"Find intake record: " stringByAppendingString:title]
+                               : target.library  ? [@"Edit library tags: " stringByAppendingString:title]
+                                                 : [@"Review tags: " stringByAppendingString:title];
+    if (!target.status.empty()) _flowStatus = target.status;
+    [_window showAndFocus];
+    [self startRead:target.id.empty() ? TagCall::FolderRead : TagCall::OfflineRead];
+}
+
+#pragma mark Calls
+
+- (TagCallParams)params {
+    TagCallParams p;
+    p.mbRelease = _mbRelease;
+    p.discogsRelease = _discogsRelease;
+    p.filesFrom = _window.hasRelease ? filesFromWord(_window.model->release().filesFrom) : "";
+    if (_host.incomeFolders) p.incomeFolders = _host.incomeFolders();
+    return p;
+}
+
+- (NSTimeInterval)now {
+    return _window.clock();
+}
+
+- (void)startRead:(TagCall)call {
+    [self startRead:call choices:std::string()];
+}
+
+// `choices`: Preview's choices file; deleted when the call ends, or at
+// once when it doesn't start.
+- (void)startRead:(TagCall)call choices:(const std::string &)choices {
+    auto refuse = [&](const std::string &line) {
+        if (!choices.empty()) ::unlink(choices.c_str());
+        [self showLine:line error:YES];
+    };
+    if (_closed) {
+        if (!choices.empty()) ::unlink(choices.c_str());
+        return;
+    }
+    CliConfig config;
+    std::string why;
+    if (!_host.config || !_host.config(config, why)) {
+        refuse("Intake can't run a command now: " + (why.empty() ? std::string("no CLI configured") : why));
+        return;
+    }
+    TagCallParams params = [self params];
+    params.choicesFile = choices;
+    if (call == TagCall::AllBetter && params.filesFrom.empty()) {
+        refuse("Intake named no files to write; read the album again first.");
+        return;
+    }
+    const CliRequest request = tagRequest(call, _addr, params);
+    if (call == TagCall::Lookup || call == TagCall::AudioLookup) _lookupDone = NO;
+    ProcessLimits limits = tagCallLimits(request, _readLimits);
+    limits.budgetSeconds = _readBudgetSeconds;
+    RunningRead run;
+    run.serial = ++_serial;
+    run.call = call;
+    run.start = [self now];
+    run.sent = _window.hasRelease ? _window.model->release().filesFrom : TagFilesFrom::Unknown;
+    run.file = choices;
+    _running.push_back(run);
+    _requests.push_back(request);
+    [self updateProgress];
+    [self updateBlocks];
+
+    const bool listed = !_addr.id.empty() && _host.idListed && _host.idListed(_addr.id);
+    if (tagReportSeconds(request, listed) > 0 && _reportSeconds > 0) {
+        __weak IntakeTagSession *weakSelf = self;
+        const uint64_t serial = run.serial;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, int64_t(_reportSeconds * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+                           [weakSelf readPassedReport:serial];
+                       });
+    }
+
+    const uint64_t serial = run.serial;
+    const TagReleaseRef ref{_addr.byAudio && call != TagCall::AudioLookup ? std::string() : _addr.id,
+                            request.releaseDir.empty() ? _addr.releaseDir : request.releaseDir};
+    ProcessRunner *runner = tagCallOnLookupRunner(call) ? &_lookupRunner : &_readRunner;
+    CliRunOptions options;
+    options.limits = limits;
+    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
+    auto sharedRequest = std::make_shared<const CliRequest>(request);
+    __weak IntakeTagSession *weakSelf = self;
+    IntakeTagSession *keep = self;  // the runners live while the call starts
+    dispatch_async(tagQueue(), ^{
+        (void)keep;
+        std::string refusal;
+        const bool started = startCliCommand(
+            *runner, *sharedConfig, *sharedRequest, options, tagQueue(), nullptr,
+            [weakSelf, serial, call, ref](CliResult &&result) {
+                auto reply = std::make_shared<ReadReply>();
+                reply->result = std::move(result);
+                if (reply->result.envelope.outcome == CliOutcome::Ok) {
+                    @autoreleasepool {
+                        if (isTagsCall(call)) {
+                            reply->tags = parseTagsReply(reply->result.envelope.data, ref);
+                        } else {
+                            reply->apply = parseTagApplyReply(reply->result.envelope.data);
+                        }
+                    }
+                }
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [weakSelf readEnded:serial reply:*reply];
+                });
+            },
+            &refusal);
+        if (!started) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf readRefused:serial why:refusal];
+            });
+        }
+    });
+}
+
+- (std::vector<RunningRead>::iterator)findRunning:(uint64_t)serial {
+    return std::find_if(_running.begin(), _running.end(), [serial](const RunningRead &r) { return r.serial == serial; });
+}
+
+- (void)readPassedReport:(uint64_t)serial {
+    auto it = [self findRunning:serial];
+    if (it == _running.end()) return;
+    it->slow = true;
+    [self updateProgress];
+}
+
+- (void)readRefused:(uint64_t)serial why:(const std::string &)why {
+    auto it = [self findRunning:serial];
+    if (it == _running.end()) return;
+    const TagCall call = it->call;
+    if (!it->file.empty()) ::unlink(it->file.c_str());
+    _running.erase(it);
+    if (call == TagCall::Lookup || call == TagCall::AudioLookup) _lookupDone = YES;
+    logError("tags: not started (" + why + ")");
+    [self updateProgress];
+    [self updateBlocks];
+    [self showLine:"Intake could not start the call: " + why error:YES];
+}
+
+- (void)readEnded:(uint64_t)serial reply:(const ReadReply &)reply {
+    logCliResult(reply.result);
+    auto it = [self findRunning:serial];
+    if (it == _running.end()) {
+        logDebug("tags: a late result was dropped (stopped or closed)");
+        return;
+    }
+    const RunningRead run = *it;
+    _running.erase(it);
+    if (!run.file.empty()) ::unlink(run.file.c_str());
+    const TagCall call = run.call;
+    if (call == TagCall::Lookup || call == TagCall::AudioLookup) _lookupDone = YES;
+    const EnvelopeResult &envelope = reply.result.envelope;
+    if (envelope.outcome == CliOutcome::Ok) {
+        if (isTagsCall(call)) {
+            if (!reply.tags.ok) {
+                [self showLine:"Intake's reply could not be read: " + reply.tags.error error:YES];
+            } else {
+                [self takeRelease:reply.tags.release from:call];
+            }
+        } else if (!reply.apply.ok) {
+            [self showLine:"Intake's reply could not be read: " + reply.apply.error error:YES];
+        } else if (call == TagCall::Preview) {
+            [_window showPreview:reply.apply];
+        } else if (call == TagCall::AllBetter) {
+            [self tookAllBetter:reply.apply];
+        }
+    } else {
+        [self readFailed:run envelope:envelope];
+    }
+    [self updateProgress];
+    [self updateBlocks];
+}
+
+- (void)readFailed:(const RunningRead &)run envelope:(const EnvelopeResult &)envelope {
+    const TagCall call = run.call;
+    if ((call == TagCall::OfflineRead || call == TagCall::FolderRead) && _pendingBadStatus.active) {
+        // The re-read after E_BAD_STATUS failed: placing, or another error.
+        const PendingBadStatus pending = _pendingBadStatus;
+        _pendingBadStatus = PendingBadStatus();
+        [self showBadStatus:tagBadStatusPlan(pending.call, pending.sent, pending.original, envelope, nullptr)
+                       call:pending.call];
+        return;
+    }
+    // A read in a window opened by Look up by audio is a full one: its
+    // timeout is the lookup's ("did not answer"), with no lookup after it.
+    const TagCall planCall = _addr.byAudio && call == TagCall::OfflineRead ? TagCall::Lookup : call;
+    const TagErrorPlan plan = tagErrorPlan(planCall, TagWriteForm::Store, envelope, _target.library && !_addr.id.empty());
+    if (plan.line.empty()) return;  // cancelled: dropped
+    if (plan.decideByReread) {
+        _pendingBadStatus.active = true;
+        _pendingBadStatus.call = call;
+        _pendingBadStatus.sent = run.sent;
+        _pendingBadStatus.original = envelope;
+        [self startRead:TagCall::OfflineRead];
+        return;
+    }
+    [self showPlan:plan];
+    if (plan.startLookup) [self startLookup];
+}
+
+- (void)startLookup {
+    if (_closed || _addr.byAudio) return;
+    for (const RunningRead &r : _running) {
+        if (r.call == TagCall::Lookup || r.call == TagCall::AudioLookup) return;
+    }
+    [self startRead:TagCall::Lookup];
+}
+
+- (void)takeRelease:(TagRelease)release from:(TagCall)call {
+    if (call == TagCall::AudioLookup) {
+        // Found by its audio: the journal still names the folder's old
+        // path, so every call goes by this folder, without --offline, until
+        // a write exits 0.
+        _addr.byAudio = true;
+        _window.headerNote = NS(kTagByAudioNote);
+    }
+    if (!release.id.empty()) _addr.id = release.id;
+    const bool folderCall = call == TagCall::FolderRead || call == TagCall::AudioLookup;
+    if (!release.releaseDir.empty() && !_addr.byAudio && !folderCall) _addr.releaseDir = release.releaseDir;
+    if (release.mb.present && isMbReleaseId(release.mb.releaseId)) _mbRelease = release.mb.releaseId;
+    if (release.discogs.present && isDiscogsReleaseId(release.discogs.releaseId)) {
+        _discogsRelease = release.discogs.releaseId;
+    }
+    const bool offlineRead = call == TagCall::OfflineRead || call == TagCall::FolderRead;
+    const std::string status = release.status;
+    TagReviewModel::MergeKind kind = TagReviewModel::MergeKind::Reread;
+    if (offlineRead && _reopenNext) {
+        kind = TagReviewModel::MergeKind::Reopen;
+        _reopenNext = NO;
+    }
+    if (!_window.hasRelease) {
+        [_window openRelease:std::move(release)];
+    } else {
+        [_window mergeRelease:std::move(release) kind:kind];
+    }
+    if (!status.empty()) {
+        _flowStatus = status;
+        _window.liveStatus = NS(status);
+    }
+    _statusBlock = tagApplyBlockedByStatus(status);
+    _placing = NO;
+    if (offlineRead && _pendingBadStatus.active) {
+        const PendingBadStatus pending = _pendingBadStatus;
+        _pendingBadStatus = PendingBadStatus();
+        EnvelopeResult rereadOk;
+        rereadOk.outcome = CliOutcome::Ok;
+        [self showBadStatus:tagBadStatusPlan(pending.call, pending.sent, pending.original, rereadOk,
+                                              &_window.model->release())
+                       call:pending.call];
+    }
+    // The lookup follows every offline read (a full read needs none:
+    // startLookup skips it in a window opened by Look up by audio).
+    if (offlineRead) [self startLookup];
+    if (_addr.byAudio && call != TagCall::Lookup) _lookupDone = YES;
+}
+
+- (void)tookAllBetter:(const TagApplyReply &)reply {
+    const TagAllBetterResult r = _window.model->applyAllBetter(reply);
+    [_window modelDidChange];
+    std::string line = r.added == 0     ? std::string("No unpicked row has a better value")
+                       : r.added == 1   ? std::string("Picked 1 better value")
+                                        : "Picked " + std::to_string(r.added) + " better values";
+    if (r.alreadyPicked > 0) line += " (" + std::to_string(r.alreadyPicked) + " rows already picked kept as they are)";
+    TagErrorPlan plan;
+    plan.error = false;
+    plan.line = line;
+    for (const TagApplyRow &row : r.listed) {
+        const std::string where = row.pathNull || row.path.empty() ? std::string("the album") : row.path;
+        plan.lines.push_back(row.field + " on " + where + ": " + tagSkippedText(row.reason));
+    }
+    [self showPlan:plan];
+}
+
+#pragma mark Lines
+
+- (void)showLine:(const std::string &)line error:(BOOL)error {
+    [_window showNotice:[IntakeTagNotice noticeWithText:NS(line) error:error]];
+}
+
+- (void)showPlan:(const TagErrorPlan &)plan {
+    IntakeTagNotice *n = [IntakeTagNotice noticeWithText:NS(plan.line) error:plan.error];
+    if (!plan.detail.empty()) n.detail = NS(plan.detail);
+    if (!plan.lines.empty()) {
+        NSMutableArray *lines = [NSMutableArray array];
+        for (const std::string &l : plan.lines) [lines addObject:NS(l)];
+        n.lines = lines;
+    }
+    if (plan.button == TagNoticeButton::Reopen) {
+        n.buttonTitle = @"Reopen the comparison";
+        n.buttonRequest = IntakeTagRequestReopen;
+    } else if (plan.button == TagNoticeButton::LookUpByAudio) {
+        n.buttonTitle = @"Look up by audio";
+        n.buttonRequest = IntakeTagRequestLookUpByAudio;
+    }
+    [_window showNotice:n];
+}
+
+- (void)showBadStatus:(const TagBadStatusPlan &)p call:(TagCall)call {
+    TagErrorPlan plan;
+    plan.line = p.line;
+    plan.detail = p.detail;
+    plan.button = p.button;
+    [self showPlan:plan];
+    if (p.applyBlocked) _placing = YES;
+    if (p.rootTooltip && tagCallIsWrite(call) && _host.rootError && !_addr.id.empty()) {
+        _host.rootError(_addr.id, "tag-apply: " + p.line);
+    }
+    [self updateBlocks];
+}
+
+- (void)updateProgress {
+    if (_closed) return;
+    if (_writeRunning) {
+        const TagFilesFrom from = _window.hasRelease ? _window.model->release().filesFrom : TagFilesFrom::Unknown;
+        const std::string detail = tagProgressDetail(_writeCall, from);
+        [_window showProgress:NS(tagProgressActivity(_writeCall, from))
+                       detail:detail.empty() ? nil : NS(detail)
+                    startedAt:_writeStart
+                    stoppable:NO];
+        [_window setProgressNote:nil];
+        return;
+    }
+    if (_running.empty()) {
+        [_window hideProgress];
+        return;
+    }
+    const RunningRead &r = _running.back();
+    const TagFilesFrom from = _window.hasRelease ? _window.model->release().filesFrom : TagFilesFrom::Unknown;
+    [_window showProgress:NS(tagProgressActivity(r.call, from))
+                   detail:nil
+                startedAt:r.start
+                stoppable:tagCallOnLookupRunner(r.call)];
+    bool slow = false;
+    for (const RunningRead &x : _running) slow = slow || x.slow;
+    [_window setProgressNote:slow ? NS(kTagSlowReadNote) : nil];
+}
+
+// Every block from the session's state, the most telling one set last (its
+// reason is the tooltip).
+- (void)updateBlocks {
+    if (_closed) return;
+    [_window blockControls:IntakeTagControlAll reason:nil];
+    if (!_lookupDone) [_window blockControls:kLookupBlocks reason:@"Waiting for the MusicBrainz and Discogs lookup"];
+    if (!_statusBlock.empty()) [_window blockControls:IntakeTagControlApply reason:NS(_statusBlock)];
+    if (_placing) {
+        [_window blockControls:IntakeTagControlApply reason:@"Intake is placing this album now; read it again later"];
+    }
+    for (const RunningRead &r : _running) {
+        if (r.call == TagCall::Preview || r.call == TagCall::AllBetter) {
+            [_window blockControls:kDryRunBlocks reason:@"Waiting for intake's answer"];
+        } else if (r.call == TagCall::OfflineRead || r.call == TagCall::FolderRead ||
+                   (r.call == TagCall::AudioLookup)) {
+            [_window blockControls:kReadBlocks reason:@"Reading the files"];
+        }
+    }
+    if (_pendingBadStatus.active) [_window blockControls:kReadBlocks reason:@"Reading the files"];
+    if (_writeRunning) [_window blockControls:kWriteBlocks reason:@"A tag write is running"];
+}
+
+#pragma mark Writes
+
+- (std::vector<std::string>)trackPaths {
+    std::vector<std::string> out;
+    if (!_window.hasRelease) return out;
+    for (const TagTrack &t : _window.model->release().tracks) out.push_back(t.path);
+    return out;
+}
+
+- (std::vector<std::string>)pickedPaths {
+    std::vector<std::string> out;
+    for (const auto &entry : _window.model->picks()) {
+        if (entry.second.applied) continue;
+        if (entry.first.first.empty()) return [self trackPaths];  // an album pick touches every file
+        if (std::find(out.begin(), out.end(), entry.first.first) == out.end()) out.push_back(entry.first.first);
+    }
+    return out;
+}
+
+- (void)startWrite:(TagCall)call undo:(const std::string &)undoId {
+    if (_closed || _writeRunning || !_window.hasRelease) return;
+    const TagRelease &release = _window.model->release();
+    if (call == TagCall::Apply && !_flowStatus.empty() && !release.status.empty() && _flowStatus != release.status) {
+        [self showLine:kTagStatusMovedNote error:NO];
+        [self startRead:TagCall::OfflineRead];
+        return;
+    }
+    TagCallParams params = [self params];
+    params.undoId = undoId;
+    params.rememberArtist = call == TagCall::Apply && _window.rememberArtist;
+    std::string choicesJson;
+    if (call == TagCall::Apply) {
+        const TagChoicesFile file = _window.model->choicesFile();
+        if (!file.ok) {
+            [self showLine:"The picks could not be sent: " + file.error error:YES];
+            return;
+        }
+        choicesJson = file.json;
+    }
+    auto job = std::make_shared<TagWriteJob>();
+    job->call = call;
+    job->form = tagWriteFormFor(call, release.filesFrom);
+    job->id = _addr.id;
+    job->releaseDir = _addr.releaseDir.empty() ? release.releaseDir : _addr.releaseDir;
+    job->label = _target.label.empty() ? tagReleaseTitle(release) : _target.label;
+    job->trackPaths = [self trackPaths];
+    job->writePaths = call == TagCall::Apply ? [self pickedPaths] : job->trackPaths;
+    __weak IntakeTagSession *weakSelf = self;
+    auto go = [weakSelf, job, params, choicesJson]() mutable {
+        IntakeTagSession *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf runWrite:job params:params choices:choicesJson];
+    };
+    if (tagFormIsLibrary(job->form) && _host.playing && _host.playing(*job)) {
+        IntakeTagPrompt *prompt = [[IntakeTagPrompt alloc] init];
+        prompt.message = @"Stop playback and write tags?";
+        prompt.info = @"The playing track is one of the files this changes.";
+        prompt.lines = @[];
+        prompt.buttons = @[ @"Stop and write", @"Cancel" ];
+        auto shared = std::make_shared<decltype(go)>(std::move(go));
+        TagSessionHost *host = &_host;
+        [_window runPrompt:prompt
+                      done:^(NSInteger chosen) {
+                          if (chosen != 0 || !weakSelf) return;
+                          if (host->stopPlayback) host->stopPlayback();
+                          (*shared)();
+                      }];
+        return;
+    }
+    go();
+}
+
+- (void)runWrite:(std::shared_ptr<TagWriteJob>)job params:(TagCallParams)params choices:(const std::string &)json {
+    if (_closed || _writeRunning) return;
+    std::string choicesPath;
+    if (job->call == TagCall::Apply) {
+        const std::string name = tagChoicesFileName(++g_choicesSerial + (uint64_t)getpid() * 1000000);
+        std::string error;
+        if (!writeTagChoicesFile(_host.outputDirectory, name, json, error)) {
+            [self showLine:"The picks could not be written to a file: " + error error:YES];
+            return;
+        }
+        choicesPath = _host.outputDirectory + "/" + name;
+        params.choicesFile = choicesPath;
+    }
+    job->choicesPath = choicesPath;
+    job->request = tagRequest(job->call, _addr, params);
+    _requests.push_back(job->request);
+    const TagFilesFrom sent = _window.model->release().filesFrom;
+    const TagCall call = job->call;
+    const TagWriteForm form = job->form;
+    __weak IntakeTagSession *weakSelf = self;
+    const std::string refusal =
+        _host.startWrite ? _host.startWrite(*job, [weakSelf, call, form, sent](const TagWriteOutcome &outcome) {
+            [weakSelf writeEnded:outcome call:call form:form sent:sent];
+        })
+                         : std::string("no host");
+    if (!refusal.empty()) {
+        if (!choicesPath.empty()) ::unlink(choicesPath.c_str());
+        [self showLine:refusal error:YES];
+        return;
+    }
+    _writeRunning = YES;
+    _writeCall = call;
+    _writeForm = form;
+    _writeStart = [self now];
+    [_window showNotice:nil];
+    [self updateProgress];
+    [self updateBlocks];
+}
+
+- (void)writeEnded:(const TagWriteOutcome &)outcome call:(TagCall)call form:(TagWriteForm)form sent:(TagFilesFrom)sent {
+    if (_closed) return;
+    _writeRunning = NO;
+    const EnvelopeResult &envelope = outcome.envelope;
+    if (envelope.outcome == CliOutcome::Ok) {
+        if (call == TagCall::Apply) _window.model->markApplied(outcome.reply);
+        if (outcome.end.firstWriteDone && _addr.byAudio) {
+            _addr.byAudio = false;
+            _window.headerNote = nil;
+        }
+        if (!outcome.reply.id.empty()) _addr.id = outcome.reply.id;
+        if (!outcome.reply.releaseDir.empty() && !_addr.byAudio) _addr.releaseDir = outcome.reply.releaseDir;
+        [_window modelDidChange];
+        [self showPlan:tagAppliedPlan(form, outcome.reply)];
+        [self updateProgress];
+        [self updateBlocks];
+        if (outcome.end.rereadTags) [self startRead:TagCall::OfflineRead];
+        return;
+    }
+    const TagErrorPlan plan = tagErrorPlan(call, form, envelope, _target.library && !_addr.id.empty());
+    [self updateProgress];
+    if (plan.decideByReread) {
+        _pendingBadStatus.active = true;
+        _pendingBadStatus.call = call;
+        _pendingBadStatus.sent = sent;
+        _pendingBadStatus.original = envelope;
+        [self updateBlocks];
+        [self startRead:TagCall::OfflineRead];
+        return;
+    }
+    if (!plan.line.empty()) [self showPlan:plan];
+    [self updateBlocks];
+    if (plan.reread) [self startRead:TagCall::OfflineRead];
+}
+
+#pragma mark The flow
+
+- (void)statusChanged:(const std::string &)status {
+    if (_closed || status.empty()) return;
+    _flowStatus = status;
+    _window.liveStatus = NS(status);
+    const std::string why = tagApplyBlockedByStatus(status);
+    if (!why.empty()) _statusBlock = why;  // a re-read that shows another status lifts it
+    [self updateBlocks];
+}
+
+- (void)anotherAlbumAsked {
+    if (_closed) return;
+    [self showLine:kTagAnotherAlbumNote error:NO];
+    [_window showAndFocus];
+}
+
+- (void)stopLookups {
+    _lookupRunner.cancelReadLane();
+    const size_t before = _running.size();
+    _running.erase(std::remove_if(_running.begin(), _running.end(),
+                                  [](const RunningRead &r) { return tagCallOnLookupRunner(r.call); }),
+                   _running.end());
+    _lookupDone = YES;
+    if (before != _running.size()) logDebug("tags: the lookup was stopped");
+}
+
+- (void)closeForQuit {
+    if (!_closed) [_window closeWithoutAsking];
+    _readRunner.closeReadLane();
+    _lookupRunner.closeReadLane();
+}
+
+#pragma mark IntakeTagReviewWindowDelegate
+
+- (void)tagReviewWindow:(IntakeTagReviewWindow *)window request:(IntakeTagRequest)request {
+    if (_closed) return;
+    switch (request) {
+        case IntakeTagRequestPreview: {
+            const TagChoicesFile file = _window.model->choicesFile();
+            if (!file.ok) {
+                [self showLine:"The picks could not be sent: " + file.error error:YES];
+                return;
+            }
+            const std::string name = tagChoicesFileName(++g_choicesSerial + (uint64_t)getpid() * 1000000);
+            std::string error;
+            if (!writeTagChoicesFile(_host.outputDirectory, name, file.json, error)) {
+                [self showLine:"The picks could not be written to a file: " + error error:YES];
+                return;
+            }
+            [self startRead:TagCall::Preview choices:_host.outputDirectory + "/" + name];
+            return;
+        }
+        case IntakeTagRequestAllBetter: [self startRead:TagCall::AllBetter]; return;
+        case IntakeTagRequestApply: [self startWrite:TagCall::Apply undo:std::string()]; return;
+        case IntakeTagRequestClear: [self startWrite:TagCall::Clear undo:std::string()]; return;
+        case IntakeTagRequestFinish: [self startWrite:TagCall::Recover undo:std::string()]; return;
+        case IntakeTagRequestReadAgain:
+            [_window showNotice:nil];
+            [self startRead:TagCall::OfflineRead];
+            return;
+        case IntakeTagRequestStop:
+            [self stopLookups];
+            [self updateProgress];
+            [self updateBlocks];
+            [self showLine:kTagStoppedNote error:NO];
+            return;
+        case IntakeTagRequestReopen:
+            [_window showNotice:nil];
+            _reopenNext = YES;
+            [self startRead:TagCall::OfflineRead];
+            return;
+        case IntakeTagRequestLookUpByAudio:
+            [_window showNotice:nil];
+            [self startRead:TagCall::AudioLookup];
+            return;
+        case IntakeTagRequestNone: return;
+    }
+}
+
+- (void)tagReviewWindow:(IntakeTagReviewWindow *)window undo:(NSString *)undoId {
+    [self startWrite:TagCall::Undo undo:undoId.UTF8String ?: ""];
+}
+
+- (void)tagReviewWindow:(IntakeTagReviewWindow *)window switchSource:(TagSource)source toRelease:(NSString *)releaseId {
+    if (_closed) return;
+    const std::string rid = releaseId.UTF8String ?: "";
+    if (source == TagSource::Mb && isMbReleaseId(rid)) {
+        _mbRelease = rid;
+    } else if (source == TagSource::Discogs && isDiscogsReleaseId(rid)) {
+        _discogsRelease = rid;
+    } else {
+        return;
+    }
+    // The lookup alone: an offline read can't name the new release (no
+    // --mb or --discogs without the lookup). In a window opened by Look up
+    // by audio it goes by the folder like every call there.
+    [self stopLookups];
+    [_window showNotice:nil];
+    [self startRead:TagCall::Lookup];
+}
+
+- (void)tagReviewWindowDidClose:(IntakeTagReviewWindow *)window {
+    if (_closed) return;
+    _closed = YES;
+    _readRunner.cancelReadLane();
+    _lookupRunner.cancelReadLane();
+    for (const RunningRead &r : _running) {
+        if (!r.file.empty()) ::unlink(r.file.c_str());
+    }
+    _running.clear();
+    void (^closed)(IntakeTagSession *) = self.onClosed;
+    self.onClosed = nil;
+    if (closed) closed(self);
+}
+
+@end
