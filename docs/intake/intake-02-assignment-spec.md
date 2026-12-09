@@ -690,6 +690,29 @@ the tag helper never uses it. No `-I` is added. mutagen comes with beets.
 - The lock covers intake processes on one machine. If the CLI ever runs on
   the NAS too, the lock has to move next to the journal.
 
+### Open vocabularies (amendment 004)
+
+Doc 03 v1.3 closes only `hint` (`better`, `worse`, `neutral`,
+`different`). These lists are open: a consumer shows an unknown value as
+given.
+
+- `tags` candidate `reasons`: `REASONS` (`src/hints.ts`; "Hint rules").
+- `not_writable[].reason`: `fsha1_key`, `id3_unsupported`,
+  `unsupported_format`, `unreadable`.
+- `tag-apply` `skipped[].reason`: `conflict`, `changed_since`,
+  `not_writable`, `bad_path`, `bad_expect`, `unknown_field`, `ambiguous`,
+  `weak_match`.
+- `tags` entry `issues`: `beets_unavailable`, `mb_release_not_found`,
+  `shim_timeout`, `mb_offline_miss`, `mb_weak_match`,
+  `discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
+  `discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`,
+  `recovery_pending`, `write_in_progress`; any other shim error as named
+  (e.g. `shim_unavailable`, `shim_bad_output`, `shim_exit_<n>`,
+  `beets_error: <text>`).
+- `tag-apply` `issues`: `recovery_pending`, `write_in_progress` (dry runs
+  only).
+- `execute` row `issues` from stored choices: `tag_conflict:<path>:<field>`.
+
 ### Timeout classes (amendment 004, Q3)
 
 The report budgets are the consumer's (doc 03 v1.3 "Timeouts"); the CLI

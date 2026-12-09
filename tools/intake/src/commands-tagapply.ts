@@ -124,9 +124,9 @@
 //   recoveryIssue).
 // - Reply (`data`, one object): {id, root_path, release_dir, mode,
 //   recovered, applied, skipped, target_path, replaced_spellings, undo_id,
-//   issues}. `issues` is additive (amendment
-//   004 item), [] but for a dry run's `recovery_pending` or
-//   `write_in_progress`. Exit 0, also with skipped rows (a partial apply).
+//   issues}. `issues` is additive (amendment 004 item), [] but for a dry
+//   run's `recovery_pending` or `write_in_progress`. Exit 0, also with
+//   skipped rows (a partial apply).
 // - Nothing applicable (amendment 004 item 7, Q2 b): exit 2, nothing
 //   stored or written (but the recovery a library form ran first).
 //   E_TAG_CONFLICT (E_UNDO_CONFLICT for --undo) when a skipped row is
