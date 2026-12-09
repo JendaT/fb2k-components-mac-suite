@@ -227,8 +227,8 @@ export interface TrackTagChange {
  * `expect` is the album's current list as the dialog showed it, one entry
  * per distinct value with the files holding it. At store time the paths
  * covered every non-shadow file exactly once; the files skipped then
- * (conflict, not writable) are left out, so the stored entries name exactly
- * the files the change is written to.
+ * (conflict, not writable) and the files that keep their album ID are left
+ * out, so the stored entries name exactly the files the change is written to.
  */
 export interface AlbumTagChange {
   path: null;

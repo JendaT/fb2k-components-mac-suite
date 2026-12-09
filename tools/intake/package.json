@@ -10,7 +10,8 @@
   "scripts": {
     "intake": "bun run src/cli.ts",
     "test": "bun test",
-    "gen-fixtures": "bun run scripts/gen-fixtures.ts"
+    "gen-fixtures": "bun run scripts/gen-fixtures.ts",
+    "compile": "bun run scripts/compile.ts"
   },
   "dependencies": {
     "music-metadata": "^11.0.0"
