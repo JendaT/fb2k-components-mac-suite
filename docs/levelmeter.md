@@ -18,7 +18,7 @@ One bar per channel (L and R). In the default **Peak + RMS** mode the wide bar i
 | **Slim column** | Peak level: instant rise, then falls at the peak fall rate |
 | **Hold line** | Highest recent peak, held for the peak hold time, then falling |
 | **Readout above the bar** | Highest peak since the last reset |
-| **Clip light** | Lights when a peak goes over 0 dBFS and stays lit until reset |
+| **Clip light** | Lights when a peak reaches 0 dBFS (or, with **Clip light after** above 1, that many samples in a row at full scale) and stays lit until reset |
 
 When a channel has clipped, its readout turns into a red label. Click a bar, readout or clip light to reset them; by default they also reset when a new track starts.
 
@@ -148,6 +148,7 @@ Access settings via **Preferences > Display > Level Meter**, or right-click the 
 | Peak fall | How fast the peak column falls; 11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s) | 3.0-60.0 dB/s | 11.8 dB/s |
 | Peak hold | How long the hold line stays before it falls | Off, 0.1-5.0 s | 1.5 s |
 | Hold peaks until clicked | Keep the hold line until you click the bars | On / Off | Off |
+| Clip light after | Samples in a row at full scale that light the clip light; 3 is the usual test for a real clip. 1 lights on any peak at 0 dBFS (true peak when that is on); above 1 only samples count | 1, 2, 3, 4, 5, 8, 10 samples | 1 sample |
 | Reset peaks on track change | Clear maxima, hold lines and clip lights when a track starts | On / Off | On |
 | Warning from | Where the bars turn the warning colour (dBFS scale) | -40 to 0 dBFS | -12 dBFS |
 | Over from | Where the bars turn the over colour (dBFS scale) | -40 to 0 dBFS | -3 dBFS |
