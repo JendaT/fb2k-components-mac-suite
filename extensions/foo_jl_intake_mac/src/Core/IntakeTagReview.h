@@ -358,6 +358,8 @@ struct TagAllBetterResult {
     size_t notFolded = 0;  // album fields whose per-file rows disagreed
     std::vector<TagApplyRow> listed;  // skipped `ambiguous` and `weak_match` rows
 };
+// "Picked 2 better values (1 row already picked kept as it is)".
+std::string tagAllBetterLine(const TagAllBetterResult &result);
 
 struct TagMergeSummary {
     size_t kept = 0, dropped = 0, marked = 0, added = 0;
@@ -381,6 +383,10 @@ struct TagApplyState {
     bool enabled = false;
     std::string why;    // when disabled
 };
+
+// The write that runs now, for picksLostOnClose: Apply sends the picks, the
+// others (Clear, Undo, Finish) none.
+enum class TagRunningWrite { None, Apply, Other };
 
 class TagReviewModel {
 public:
@@ -412,6 +418,12 @@ public:
     TagCounts counts() const;
     std::string footerText() const;  // "12 changes picked, 1 worse"
     bool hasUnappliedPicks() const;
+    // How many unapplied picks go when the window closes now. A running
+    // write is never cut off, so Apply's own picks don't count: only those
+    // the choices file left out. An un-picked stored change counts (as one,
+    // without other picks) only while no write runs: a store replaces it and
+    // Clear removes it.
+    size_t picksLostOnClose(TagRunningWrite running) const;
     TagApplyState applyState() const;
     std::vector<std::string> rememberArtistNames() const;
     TagChoicesFile choicesFile() const;

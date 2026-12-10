@@ -34,7 +34,8 @@
 //   - closing: no prompt without unapplied picks, the discard prompt
 //     (Cancel keeps the window, Discard closes), the close box, a close
 //     that never asks, the teardown (delegate and data source cleared, one
-//     close callback), the frame kept for the next window.
+//     close callback), the frame kept for the next window; while a write
+//     runs, only the picks it doesn't include are asked about.
 //
 // TEST_DEPS: src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm src/Core/IntakePath.mm
 // TEST_FRAMEWORKS: AppKit
@@ -915,6 +916,63 @@ static void testClosing() {
           "in grey, the tooltip says they are stored");
     [w4 requestClose];
     CHECK(w4.closed && g_prompts.count == 0, "stored picks only: no prompt");
+
+    // Un-picking the one stored change is one change.
+    IntakeTagReviewWindow *w5 = openWindow(d, stored);
+    [w5 pickAtRow:[w5 rowForPath:"" field:"DATE"] column:TagColumn::Current];
+    g_answer = 1;
+    [w5 requestClose];
+    CHECK(!w5.closed && g_prompts.count == 1 && [g_prompts[0].info hasPrefix:@"1 picked change is not stored or written. It is"],
+          "one un-picked stored change, in the singular");
+    [w5 closeWithoutAsking];
+}
+
+static void testClosingDuringWrite() {
+    g_context = "closing during a write";
+    TagWindowTestDelegate *d = [[TagWindowTestDelegate alloc] init];
+    g_answer = 1;
+    // Apply writes every pick: nothing is lost, by Close and by the close box.
+    for (int box = 0; box < 2; box++) {
+        IntakeTagReviewWindow *w = openWindow(d, loadEntry("tags.d", "itk_000a0005"));
+        [w pickAtRow:[w rowForPath:"" field:"ALBUMARTIST"] column:TagColumn::Mb];
+        w.runningWrite = TagRunningWrite::Apply;
+        [g_prompts removeAllObjects];
+        if (box) [w.window performClose:nil];
+        else [w requestClose];
+        CHECK(w.closed && g_prompts.count == 0, "the picks are being written: closes without asking");
+    }
+
+    // A pick Apply leaves out (its file stopped taking writes).
+    IntakeTagReviewWindow *w = openWindow(d, loadEntry("tags.d", "itk_000a0005"));
+    [w pickAtRow:[w rowForPath:"" field:"ALBUMARTIST"] column:TagColumn::Mb];
+    CHECK(w.model->pickTyped(kT1, "TITLE", "Typed") == TagPickStatus::Ok, "a typed pick");
+    NSMutableDictionary *locked = loadEntry("tags.d", "itk_000a0005");
+    locked[@"not_writable"] = @[ @{@"path" : NS(kT1), @"reason" : @"unreadable"}, @{@"path" : NS(kT3), @"reason" : @"fsha1_key"} ];
+    [w mergeRelease:releaseFrom(locked) kind:TagReviewModel::MergeKind::Reread];
+    [g_prompts removeAllObjects];
+    w.runningWrite = TagRunningWrite::Apply;
+    [w requestClose];
+    CHECK(!w.closed && g_prompts.count == 1 &&
+              [g_prompts[0].message isEqualToString:@"Close without applying all picked changes?"] &&
+              [g_prompts[0].info isEqualToString:@"1 picked change is not part of the running tag write. "
+                                                 @"It is lost when the window closes."],
+          "only the pick left out is called lost");
+    // Undo, Clear and Finish write no picks.
+    w.runningWrite = TagRunningWrite::Other;
+    [w requestClose];
+    CHECK(!w.closed && g_prompts.count == 2 &&
+              [g_prompts[1].info isEqualToString:@"2 picked changes are not part of the running tag write. "
+                                                 @"They are lost when the window closes."],
+          "another write: every unapplied pick");
+    // The write ended without applying them (a failure).
+    w.runningWrite = TagRunningWrite::None;
+    [w requestClose];
+    CHECK(!w.closed && g_prompts.count == 3 &&
+              [g_prompts[2].message isEqualToString:@"Close without applying the picked changes?"] &&
+              [g_prompts[2].info isEqualToString:@"2 picked changes are not stored or written. "
+                                                 @"They are lost when the window closes."],
+          "after the write: the usual prompt");
+    [w closeWithoutAsking];
 }
 
 int main(void) {
@@ -933,6 +991,7 @@ int main(void) {
         testMergeKeepsState();
         testMixedRow();
         testClosing();
+        testClosingDuringWrite();
     }
     TEST_MAIN_END();
 }

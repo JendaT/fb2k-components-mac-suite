@@ -29,7 +29,9 @@
 //     unknown code; a write that ends without a reply (garbage, empty, data
 //     that is no reply);
 //   - the lane busy at Apply; a status change before Apply; Close during a
-//     write (the host's end still comes); the playing track's prompt;
+//     write (no prompt for the picks it writes, one for any other write
+//     and after a failed one; the host's end still comes); the playing
+//     track's prompt;
 //   - Find intake record: E_NOT_FOUND_OFFLINE, Look up by audio, then
 //     Preview and Pick all better by --release-dir without --offline, and
 //     the id with --offline after a write.
@@ -881,10 +883,48 @@ static void testLaneStatusClose() {
     CHECK(c.idle(), "open");
     pickSomething(c);
     c.request(IntakeTagRequestApply);
-    CHECK(c.session.writeRunning, "writing");
-    [c.window() closeWithoutAsking];
-    CHECK(c.closed && c.session.closed, "closed during the write");
+    CHECK(c.session.writeRunning && c.model().hasUnappliedPicks(), "writing, the pick not marked applied yet");
+    g_prompts.clear();
+    [c.window() requestClose];
+    CHECK(c.closed && c.session.closed && g_prompts.empty(), "closed during the write without asking: it writes the pick");
     CHECK(spinUntil([&] { return c.host->writesEnded == 1; }, 10), "the host's end still comes");
+
+    g_context = "close during a clear";
+    Fixture k;
+    mock::writeFile(k.host->state + "/tag-apply.mode", "slow 1.5\n");
+    k.open(kResolved, "resolved");
+    CHECK(k.idle(), "open");
+    pickSomething(k);
+    k.request(IntakeTagRequestClear);
+    CHECK(k.session.writeRunning, "clearing");
+    g_prompts.clear();
+    g_answer = 1;  // Cancel
+    [k.window() requestClose];
+    CHECK(!k.closed && g_prompts.size() == 1 && g_prompts[0] == "Close without applying all picked changes?",
+          "Clear writes no pick: asks");
+    k.idle();
+    CHECK(k.model().hasUnappliedPicks(), "the pick is still there");
+    [k.window() requestClose];
+    CHECK(!k.closed && g_prompts.size() == 2 && g_prompts[1] == "Close without applying the picked changes?",
+          "after the write: the usual prompt");
+    g_answer = 0;
+    k.close();
+
+    g_context = "close after a failed write";
+    Fixture e;
+    mock::writeFile(e.host->state + "/tag-apply.mode", "exit2 E_LOCKED\n");
+    e.open(kResolved, "resolved");
+    CHECK(e.idle(), "open");
+    pickSomething(e);
+    e.request(IntakeTagRequestApply);
+    CHECK(e.idle() && e.model().hasUnappliedPicks(), "Apply failed, the pick stays unapplied");
+    g_prompts.clear();
+    g_answer = 1;  // Cancel
+    [e.window() requestClose];
+    CHECK(!e.closed && g_prompts.size() == 1 && g_prompts[0] == "Close without applying the picked changes?",
+          "the usual prompt again");
+    g_answer = 0;
+    e.close();
     mock::killLeftovers();
     f.close();
 }

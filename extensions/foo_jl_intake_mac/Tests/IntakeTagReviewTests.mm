@@ -543,6 +543,13 @@ static void testAllBetter() {
           "ambiguous and weak_match rows listed under the table");
     TagAllBetterResult again = m.applyAllBetter(dry);
     CHECK(again.added == 0 && again.alreadyPicked == 5, "a second run adds nothing");
+
+    CHECK(tagAllBetterLine(r) == "Picked 4 better values (1 row already picked kept as it is)", "the line, one row kept");
+    CHECK(tagAllBetterLine(again) == "No unpicked row has a better value (5 rows already picked kept as they are)",
+          "several rows kept");
+    TagAllBetterResult one;
+    one.added = 1;
+    CHECK(tagAllBetterLine(one) == "Picked 1 better value", "one value, no row kept");
 }
 
 static void testMerge() {
@@ -656,6 +663,13 @@ static void testMerge() {
     nw.merge(parsed(locked));
     CHECK(nw.pick(kT1, "TITLE")->check == TagPickCheck::NotWritable && nw.counts().leftOut == 1 && !nw.choicesFile().ok,
           "a file that stops taking writes: marked, not sent");
+
+    // Closing: a running Apply writes the picks it sends.
+    nw.pickCandidate(kT2, "TITLE", TagSource::Mb);
+    nw.pickCandidate("", "ALBUM", TagSource::Mb);
+    CHECK_EQ(nw.picksLostOnClose(TagRunningWrite::None), size_t(3), "no write: every unapplied pick is lost");
+    CHECK_EQ(nw.picksLostOnClose(TagRunningWrite::Apply), size_t(1), "Apply runs: only the pick it left out");
+    CHECK_EQ(nw.picksLostOnClose(TagRunningWrite::Other), size_t(3), "another write sends no picks");
 }
 
 static void testStoredChoices() {
@@ -681,6 +695,9 @@ static void testStoredChoices() {
     // Un-picking a stored change: not brought back while stored.
     m.pickCurrent(kT1, "TITLE");
     CHECK(m.hasUnappliedPicks(), "un-picking a stored change is an unapplied change");
+    CHECK(m.picksLostOnClose(TagRunningWrite::None) == 1 && m.picksLostOnClose(TagRunningWrite::Apply) == 0 &&
+              m.picksLostOnClose(TagRunningWrite::Other) == 0,
+          "closing loses it, but not while a store or Clear replaces the stored picks");
     m.merge(parsed(data));
     CHECK(!m.pick(kT1, "TITLE"), "a re-read does not bring it back");
 

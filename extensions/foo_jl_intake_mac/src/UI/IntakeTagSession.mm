@@ -459,13 +459,9 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)tookAllBetter:(const TagApplyReply &)reply {
     const TagAllBetterResult r = _window.model->applyAllBetter(reply);
     [_window modelDidChange];
-    std::string line = r.added == 0     ? std::string("No unpicked row has a better value")
-                       : r.added == 1   ? std::string("Picked 1 better value")
-                                        : "Picked " + std::to_string(r.added) + " better values";
-    if (r.alreadyPicked > 0) line += " (" + std::to_string(r.alreadyPicked) + " rows already picked kept as they are)";
     TagErrorPlan plan;
     plan.error = false;
-    plan.line = line;
+    plan.line = tagAllBetterLine(r);
     for (const TagApplyRow &row : r.listed) {
         const std::string where = row.pathNull || row.path.empty() ? std::string("the album") : row.path;
         plan.lines.push_back(row.field + " on " + where + ": " + tagSkippedText(row.reason));
@@ -691,6 +687,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
         return;
     }
     _writeRunning = YES;
+    _window.runningWrite = call == TagCall::Apply ? TagRunningWrite::Apply : TagRunningWrite::Other;
     _writeCall = call;
     _writeForm = form;
     _writeStart = [self now];
@@ -709,6 +706,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)writeEnded:(const TagWriteOutcome &)outcome call:(TagCall)call form:(TagWriteForm)form sent:(TagFilesFrom)sent {
     if (_closed) return;
     _writeRunning = NO;
+    _window.runningWrite = TagRunningWrite::None;
     if (!outcome.notStarted.empty()) {
         [self showLine:"Intake could not start the call: " + outcome.notStarted error:YES];
         [self updateProgress];

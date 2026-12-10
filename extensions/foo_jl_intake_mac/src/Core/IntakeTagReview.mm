@@ -1197,6 +1197,16 @@ TagAllBetterResult TagReviewModel::applyAllBetter(const TagApplyReply &dryRun) {
     return out;
 }
 
+std::string tagAllBetterLine(const TagAllBetterResult &r) {
+    std::string line = r.added == 0 ? std::string("No unpicked row has a better value")
+                                    : "Picked " + plural(r.added, "better value", "better values");
+    if (r.alreadyPicked > 0) {
+        line += " (" + plural(r.alreadyPicked, "row", "rows") + " already picked kept as " +
+                (r.alreadyPicked == 1 ? "it is)" : "they are)");
+    }
+    return line;
+}
+
 void TagReviewModel::markApplied(const TagApplyReply &reply) {
     if (reply.mode != "stored" && reply.mode != "written") return;
     for (const TagApplyRow &row : reply.applied) {
@@ -1238,6 +1248,16 @@ bool TagReviewModel::hasUnappliedPicks() const {
         if (!p.applied) return true;
     }
     return false;
+}
+
+size_t TagReviewModel::picksLostOnClose(TagRunningWrite running) const {
+    size_t lost = 0;
+    for (const auto &[key, p] : picks_) {
+        const bool written = p.applied || (running == TagRunningWrite::Apply && sendable(p));
+        if (!written) lost++;
+    }
+    if (lost == 0 && running == TagRunningWrite::None && !dismissedStored_.empty()) return 1;
+    return lost;
 }
 
 TagApplyState TagReviewModel::applyState() const {

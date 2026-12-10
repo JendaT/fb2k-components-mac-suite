@@ -1257,7 +1257,7 @@ static NSString *groupKey(const TagGroup &g) {
 - (void)requestClose {
     if (_closed || _closing) return;
     [self commitTyping];
-    if (!_model.hasUnappliedPicks()) {
+    if (_model.picksLostOnClose(self.runningWrite) == 0) {
         [self closeNow];
         return;
     }
@@ -1265,13 +1265,17 @@ static NSString *groupKey(const TagGroup &g) {
 }
 
 - (void)askDiscardThenClose {
-    const TagCounts c = _model.counts();
+    const size_t lost = _model.picksLostOnClose(self.runningWrite);
+    const BOOL writing = self.runningWrite != TagRunningWrite::None;
     IntakeTagPrompt *prompt = [[IntakeTagPrompt alloc] init];
-    prompt.message = @"Close without applying the picked changes?";
-    prompt.info = c.unapplied == 1 ? @"1 picked change is not stored or written. It is lost when the window closes."
-                                   : [NSString stringWithFormat:@"%zu picked changes are not stored or written. "
-                                                                @"They are lost when the window closes.",
-                                                                c.unapplied ? c.unapplied : size_t(1)];
+    prompt.message = writing ? @"Close without applying all picked changes?"
+                             : @"Close without applying the picked changes?";
+    NSString *what = writing ? @"part of the running tag write" : @"stored or written";
+    prompt.info =
+        lost == 1
+            ? [NSString stringWithFormat:@"1 picked change is not %@. It is lost when the window closes.", what]
+            : [NSString stringWithFormat:@"%zu picked changes are not %@. They are lost when the window closes.",
+                                         lost, what];
     prompt.buttons = @[ @"Discard and close", @"Cancel" ];
     __weak IntakeTagReviewWindow *weakSelf = self;
     [self runPrompt:prompt done:^(NSInteger chosen) {
@@ -1297,7 +1301,7 @@ static NSString *groupKey(const TagGroup &g) {
     if (_closing) return YES;
     if (_closed) return YES;
     [self commitTyping];
-    if (!_model.hasUnappliedPicks()) {
+    if (_model.picksLostOnClose(self.runningWrite) == 0) {
         _closing = YES;
         return YES;
     }

@@ -726,7 +726,9 @@ and the rules of what may be written are the CLI's.
   Opening another one closes it, unless it has unapplied picks or a call
   running: then it stays, with the line "Another album was asked for: apply
   or close this one first". Closing with unapplied picks asks "Close without
-  applying the picked changes?"; quitting foobar2000 doesn't ask.
+  applying the picked changes?". While a write runs, the picks it writes
+  don't count: it asks "Close without applying all picked changes?" only
+  about the others. Quitting foobar2000 doesn't ask.
 - **Header:** the status and where the values come from ("Read from the
   download files" / "…library files", the CLI's `files_from`); one line per
   source with its release, how many tracks matched and an "Other release"

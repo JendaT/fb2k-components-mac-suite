@@ -63,7 +63,8 @@
 //  outline view's delegate and data source are cleared and the progress
 //  timer stops. Size and position are kept for the session only, in a
 //  static (no setting). Close, Escape and the close box ask first while
-//  picks are unapplied; closeWithoutAsking (quit) doesn't.
+//  picks are unapplied (while a write runs: those it doesn't include);
+//  closeWithoutAsking (quit) doesn't.
 //
 //  Prompts (discard on close, a partial column, the preview) go through
 //  `prompter` when set (the tests), else an NSAlert sheet on the window.
@@ -216,8 +217,12 @@ typedef void (^IntakeTagPrompter)(IntakeTagPrompt *prompt, void (^done)(NSIntege
 #pragma mark Showing and closing
 
 - (void)showAndFocus;
-// Close, Escape, the close box: asks first while picks are unapplied.
+// Close, Escape, the close box: asks first when unapplied picks would be
+// lost (TagReviewModel::picksLostOnClose).
 - (void)requestClose;
+// The flow: the write that runs now. It goes on after a close, so the
+// prompt leaves out the picks it writes.
+@property (nonatomic) intake::TagRunningWrite runningWrite;
 // Quit, or the flow's own close: never asks.
 - (void)closeWithoutAsking;
 @property (nonatomic, readonly) BOOL closed;
