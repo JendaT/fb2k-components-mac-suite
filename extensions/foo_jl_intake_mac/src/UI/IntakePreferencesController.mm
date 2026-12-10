@@ -27,19 +27,16 @@
 //   4. Watched folders: one absolute path per line; problem lines are
 //      highlighted in place and listed under the field (lexical checks
 //      only, no filesystem access: these folders are usually on a share).
-//   5. Share and library. Share links (B11): local symlinks to the music
-//      share (the plorg shadow link), one absolute path per line. Every line
-//      gets a flag under the field, after the hint: where the link points
+//   5. Share links (B11): local symlinks to the music share (the plorg
+//      shadow link), one absolute path per line. Every line gets a flag
+//      under the field, after the hint: where the link points
 //      ("→ <target> (share <name>)" / "(not on a share)") or why it is not
 //      used ("not a symlink", "missing", "on a network volume: ignored",
 //      ...), with the unused lines highlighted. The links are read on the
 //      check queue with the same rules as the loader (readShareLink: the
 //      mount table first, lstat/readlink only on local paths, never inside a
 //      network mount; summarizeShareLink), when the page loads or appears
-//      and after every edit. Library mapping: one prefix pair, NAS path
-//      prefix -> Mac path prefix, stored lexically clean (normalizedPrefix)
-//      and validated; Swap to library paths and the library index use it
-//      (B9).
+//      and after every edit.
 //   6. Row colours (B10): one NSColorWell per tint_* key (New, Needs
 //      review, Proposed, Approved / placing, Placed, Rejected), a "No tint"
 //      checkbox beside each (stores 0) and Reset colours (removes the six
@@ -329,10 +326,6 @@ static BOOL g_savedShowsAlpha = NO;
 @property (nonatomic, strong) NSTextView *shareLinksTextView;  // B11
 @property (nonatomic, strong) NSTextField *shareLinksHint;
 
-@property (nonatomic, strong) NSTextField *prefixFromField;
-@property (nonatomic, strong) NSTextField *prefixToField;
-@property (nonatomic, strong) NSTextField *prefixHint;
-
 @property (nonatomic, copy) NSArray<NSColorWell *> *tintWells;     // in kTintSlots order
 @property (nonatomic, copy) NSArray<NSButton *> *tintOffCheckboxes; // in kTintSlots order
 @property (nonatomic, strong) NSButton *resetColoursButton;
@@ -363,8 +356,6 @@ static BOOL g_savedShowsAlpha = NO;
 @property (nonatomic, copy) NSString *savedRules;
 @property (nonatomic, copy) NSString *savedFolders;
 @property (nonatomic, copy) NSString *savedShareLinks;
-@property (nonatomic, copy) NSString *savedPrefixFrom;
-@property (nonatomic, copy) NSString *savedPrefixTo;
 
 @property (nonatomic, assign) BOOL observingStatus;
 @property (nonatomic, assign) NSUInteger reloadToken;  // the latest Reload now click
@@ -426,7 +417,7 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)loadView {
     NSArray<IntakePrefsCard *> *cards = @[
         [self buildToolCard],    [self buildRulesCard],         [self buildStatusCard],
-        [self buildWatchedCard], [self buildShareLibraryCard],  [self buildColoursCard],
+        [self buildWatchedCard], [self buildShareLinksCard],    [self buildColoursCard],
         [self buildBehaviourCard], [self buildIncomeCard],
     ];
     self.page = [[IntakePrefsPageView alloc] initWithTitle:@"Intake"
@@ -539,28 +530,15 @@ static BOOL g_savedShowsAlpha = NO;
     return card;
 }
 
-// 5. Share and library: the share links (B11), the library mapping (B9).
-- (IntakePrefsCard *)buildShareLibraryCard {
+// 5. Share links (B11): the box, then its hint and a flag per line.
+- (IntakePrefsCard *)buildShareLinksCard {
     IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Share and library"];
-
-    [card addSubsection:@"Share links"];
+    [card addTitle:@"Share links"];
     NSScrollView *linksScroll =
         [self buildPathListWithAccessibilityLabel:@"Share links, one absolute symlink path per line"];
     self.shareLinksTextView = linksScroll.documentView;
     [card addView:linksScroll indent:0 fullWidth:YES gap:kFieldGap];
     self.shareLinksHint = [self addHint:kShareLinksHint to:card];  // the flags follow once the links are read
-    [card addRowGap];
-
-    [card addSubsection:@"Library mapping (for Swap to library paths)"];
-    self.prefixFromField = [self fieldWithPlaceholder:@"e.g. /share/library" accessibilityLabel:@"NAS path prefix"];
-    self.prefixToField = [self fieldWithPlaceholder:@"e.g. /Volumes/library" accessibilityLabel:@"Mac path prefix"];
-    [card addHeading:@"NAS path prefix"];
-    [self addField:self.prefixFromField to:card];
-    [card addRowGap];
-    [card addHeading:@"Mac path prefix"];
-    [self addField:self.prefixToField to:card];
-    self.prefixHint = [self addHint:@"" to:card];
     return card;
 }
 
@@ -750,7 +728,7 @@ static BOOL g_savedShowsAlpha = NO;
         self.rulesField, self.rulesBrowseButton,                                   // 2
         self.testButton, self.reloadButton,                                        // 3
         self.foldersTextView,                                                      // 4
-        self.shareLinksTextView, self.prefixFromField, self.prefixToField,         // 5
+        self.shareLinksTextView,                                                   // 5
     ]];
     for (NSUInteger i = 0; i < self.tintWells.count; i++) {  // 6
         [order addObject:self.tintWells[i]];
@@ -771,7 +749,6 @@ static BOOL g_savedShowsAlpha = NO;
     [self loadSettings];
     [self refreshFolderFlags];
     [self refreshShareLinkFlags];
-    [self refreshPrefixHint];
     [self refreshPathHints];
     [self refreshStatus];
 }
@@ -834,16 +811,12 @@ static BOOL g_savedShowsAlpha = NO;
     self.savedRules = NSStr(trimmedSetting(config::getString(config::kRulesDir, "")));
     self.savedFolders = NSStr(config::getString(config::kWatchFolders, ""));
     self.savedShareLinks = NSStr(config::getString(config::kShareLinks, ""));
-    self.savedPrefixFrom = NSStr(normalizedPrefix(config::getString(config::kSwapPrefixFrom, "")));
-    self.savedPrefixTo = NSStr(normalizedPrefix(config::getString(config::kSwapPrefixTo, "")));
 
     self.cliField.stringValue = self.savedCli;
     self.bunField.stringValue = self.savedBun;
     self.rulesField.stringValue = self.savedRules;
     self.foldersTextView.string = self.savedFolders;
     self.shareLinksTextView.string = self.savedShareLinks;
-    self.prefixFromField.stringValue = self.savedPrefixFrom;
-    self.prefixToField.stringValue = self.savedPrefixTo;
 
     int64_t level = config::getInt(config::kLogLevel, config::defaultLogLevel());
     if (level < 0) level = 0;
@@ -925,17 +898,6 @@ static BOOL g_savedShowsAlpha = NO;
         self.savedShareLinks = links;
         changed = YES;
     }
-    // The prefixes are stored lexically clean ("/a/" as "/a").
-    NSString *from = NSStr(normalizedPrefix(StdStr(self.prefixFromField.stringValue)));
-    if ([self saveString:from key:config::kSwapPrefixFrom saved:self.savedPrefixFrom]) {
-        self.savedPrefixFrom = from;
-        changed = YES;
-    }
-    NSString *to = NSStr(normalizedPrefix(StdStr(self.prefixToField.stringValue)));
-    if ([self saveString:to key:config::kSwapPrefixTo saved:self.savedPrefixTo]) {
-        self.savedPrefixTo = to;
-        changed = YES;
-    }
 
     if (pathsChanged) [self refreshPathHints];
     if (changed) [self notifySettingsChanged];
@@ -954,19 +916,12 @@ static BOOL g_savedShowsAlpha = NO;
 
 #pragma mark - Text editing
 
-- (void)controlTextDidChange:(NSNotification *)notification {
-    id field = notification.object;
-    if (field == self.prefixFromField || field == self.prefixToField) [self refreshPrefixHint];
-}
-
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
     id field = notification.object;
     if ([field isKindOfClass:[NSTextField class]]) {
         NSTextField *textField = field;
-        const BOOL prefix = textField == self.prefixFromField || textField == self.prefixToField;
-        NSString *clean = prefix ? NSStr(normalizedPrefix(StdStr(textField.stringValue))) : Trimmed(textField.stringValue);
+        NSString *clean = Trimmed(textField.stringValue);
         if (![clean isEqualToString:textField.stringValue]) textField.stringValue = clean;
-        if (prefix) [self refreshPrefixHint];
     }
     [self saveAllFields];
 }
@@ -1089,35 +1044,6 @@ static BOOL g_savedShowsAlpha = NO;
     self.cliField.accessibilityHelp = IntakePrefsPlainText(self.cliHint.stringValue);
     self.bunField.accessibilityHelp = IntakePrefsPlainText(self.bunHint.stringValue);
     self.rulesField.accessibilityHelp = IntakePrefsPlainText(self.rulesHint.stringValue);
-}
-
-- (void)refreshPrefixHint {
-    const std::string from = StdStr(self.prefixFromField.stringValue);
-    const std::string to = StdStr(self.prefixToField.stringValue);
-    const PrefixPairCheck check = validatePrefixPair(from, to);
-    switch (check) {
-        case PrefixPairCheck::BothEmpty:
-            [self setHint:self.prefixHint
-                           text:@"Empty: no mapping. Swap to library paths uses the target paths the CLI reports."
-                           tone:StatusTone::Neutral
-                neutralIsHelper:YES];
-            break;
-        case PrefixPairCheck::Ok:
-            [self setHint:self.prefixHint
-                           text:[NSString stringWithFormat:@"%@/… maps to %@/…", NSStr(normalizedPrefix(from)),
-                                                           NSStr(normalizedPrefix(to))]
-                           tone:StatusTone::Neutral
-                neutralIsHelper:YES];
-            break;
-        default:
-            [self setHint:self.prefixHint
-                           text:[NSString stringWithFormat:@"Not usable: %s.", prefixPairCheckText(check)]
-                           tone:StatusTone::Warning
-                neutralIsHelper:NO];
-            break;
-    }
-    self.prefixFromField.accessibilityHelp = self.prefixHint.stringValue;
-    self.prefixToField.accessibilityHelp = self.prefixHint.stringValue;
 }
 
 // Highlights problem lines in place and lists them under the field.

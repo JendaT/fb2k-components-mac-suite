@@ -9,7 +9,7 @@
 //  edge; a 7-line hint makes it taller, and a hint whose text grows makes it
 //  taller when measured again (same views). No content goes past 302 pt
 //  (620 for the wide card); the wide card at 302 and back re-measures with
-//  the same views, its hints wrapping at the new width. The Library mapping
+//  the same views, its hints wrapping at the new width. The share links
 //  hint at 274 pt measures more than one line and the card holds them all;
 //  over wrap widths within a few points of a text's one-line width (the old
 //  page's clipping bug: wrap width taken from the frame, 4 pt wider than the
@@ -71,7 +71,11 @@ using namespace intake::prefs_layout;
 
 namespace {
 
-NSString *const kLibraryHint = @"Empty: no mapping. Swap to library paths uses the target paths the CLI reports.";
+NSString *const kRejectHint = @"Lists the albums and asks for an optional reason. Off: Reject runs at once, without a "
+                              @"reason.";
+NSString *const kShareHint = @"Symlinks to the music share, one per line. Spell each link as foobar2000's items do, "
+                             @"letter case included. Their rows match the share's releases while the link points at "
+                             @"a mounted share.";
 NSString *const kColoursHint = @"Row backgrounds, with opacity. Icons that take a colour use it at full opacity; on a "
                                @"tint of 60% opacity or more they use the text colour. No tint: normal background, "
                                @"normal icon colour.";
@@ -210,7 +214,7 @@ void testHeightIsContentPlusPadding() {
     [mixed addRowGap];
     [mixed addSubsection:@"Logging"];
     [mixed addHeading:@"Log level"];
-    [mixed addCheckbox:@"Ask before Reject" hint:kLibraryHint target:target action:@selector(toggled:)];
+    [mixed addCheckbox:@"Ask before Reject" hint:kRejectHint target:target action:@selector(toggled:)];
     [mixed addCheckbox:@"No hint" hint:nil target:target action:@selector(toggled:)];
     [mixed addRowWithLeading:@[ [IntakePrefsCard smallLabel:@"State:"] ] trailing:@[] alignment:NSLayoutAttributeFirstBaseline];
     const CGFloat height = measureAndLayOut(mixed);
@@ -320,20 +324,16 @@ void testWidthLimits() {
     CHECK([wide.stack.arrangedSubviews isEqualToArray:views], "the same views at 620");
 }
 
-void testLibraryMappingHint() {
-    g_context = "library mapping hint";
+void testShareLinksHint() {
+    g_context = "share links hint";
     IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
-    [card addTitle:@"Share and library"];
-    [card addSubsection:@"Library mapping"];
-    [card addHeading:@"NAS path prefix"];
-    [card addView:field() indent:0 fullWidth:YES gap:4];
-    [card addHeading:@"Mac path prefix"];
-    [card addView:field() indent:0 fullWidth:YES gap:4];
-    IntakePrefsCardLabel *hint = [card addHint:kLibraryHint];
+    [card addTitle:@"Share links"];
+    [card addView:fixedView(78) indent:0 fullWidth:YES gap:4];
+    IntakePrefsCardLabel *hint = [card addHint:kShareHint];
     const CGFloat lineHeight = [IntakePrefsCardLabel labelWithText:@"x" wrapWidth:274].intrinsicContentSize.height;
 
     for (CGFloat size : {11.0, 10.0}) {
-        g_context = "library mapping hint at " + std::to_string((int)size) + " pt";
+        g_context = "share links hint at " + std::to_string((int)size) + " pt";
         hint.font = [NSFont systemFontOfSize:size];
         const CGFloat height = measureAndLayOut(card);
         CHECK_FLOAT_EQ(hint.wrapWidth, 274, "wraps at 274");
@@ -342,7 +342,7 @@ void testLibraryMappingHint() {
         CHECK(NSHeight(hint.frame) + kTol >= neededHeight(hint), "all its lines drawn");
         CHECK(inBox(card.box, hint).origin.y >= kCardPad - kTol, "inside the card, above the bottom padding");
         CHECK_FLOAT_EQ(height, std::ceil(card.stack.fittingSize.height) + 28, "the card includes all its lines");
-        checkPadding(card, "library mapping");
+        checkPadding(card, "share links");
     }
 }
 
@@ -350,7 +350,7 @@ void testLibraryMappingHint() {
 // label wrapping at w must draw all its lines in the frame it gets.
 void testWrapWidthSweep() {
     int bad = 0, cards = 0;
-    for (NSString *text in @[ kLibraryHint, kColoursHint, kScanHint ]) {
+    for (NSString *text in @[ kRejectHint, kColoursHint, kScanHint ]) {
         for (CGFloat size : {11.0, 10.0}) {
             for (CGFloat indent : {0.0, (CGFloat)kHintIndent}) {
                 IntakePrefsCardLabel *probe = [IntakePrefsCardLabel labelWithText:text wrapWidth:100000];
@@ -380,7 +380,7 @@ void testWrapWidthSweep() {
 
 void testCardLabel() {
     g_context = "card label";
-    IntakePrefsCardLabel *label = [IntakePrefsCardLabel labelWithText:kLibraryHint wrapWidth:200];
+    IntakePrefsCardLabel *label = [IntakePrefsCardLabel labelWithText:kRejectHint wrapWidth:200];
     CHECK_FLOAT_EQ(label.preferredMaxLayoutWidth, 200, "wrap width is preferredMaxLayoutWidth");
     CHECK(!label.translatesAutoresizingMaskIntoConstraints, "constraints");
     CHECK_FLOAT_EQ(label.font.pointSize, 11, "11 pt");
@@ -422,7 +422,7 @@ void testReflow() {
     measureAndLayOut(card);
     page.calls = 0;
 
-    hint.stringValue = kLibraryHint;
+    hint.stringValue = kRejectHint;
     CHECK(page.calls >= 1, "a text change reaches the page");
     CHECK(page.lastLabel == hint, "naming the label");
     int calls = page.calls;
@@ -448,7 +448,7 @@ void testReflow() {
     // A label under no reflowing view: nothing to tell, nothing breaks.
     IntakePrefsCard *loose = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
     IntakePrefsCardLabel *orphan = [loose addHint:@"Alone."];
-    orphan.stringValue = kLibraryHint;
+    orphan.stringValue = kRejectHint;
     CHECK_FLOAT_EQ(orphan.wrapWidth, 274, "an orphan keeps its wrap width");
 }
 
@@ -703,7 +703,7 @@ int main() {
         testHeightIsContentPlusPadding();
         testSevenLineHint();
         testWidthLimits();
-        testLibraryMappingHint();
+        testShareLinksHint();
         testWrapWidthSweep();
         testCardLabel();
         testReflow();

@@ -31,8 +31,8 @@
 //  width; a label's frame is 4 pt wider than its alignment rect (2 pt insets
 //  each side), and preferredMaxLayoutWidth is the alignment rect's width, so
 //  a text whose one-line width fell within those 4 pt measured one line and
-//  drew two, the second cut off (the Library mapping hint, cut after "...the
-//  target paths the"). A card label never takes its wrap width from a frame.
+//  drew two, the second cut off. A card label never takes its wrap width
+//  from a frame.
 //
 //  Reflow: a card label tells the nearest ancestor that adopts
 //  IntakePrefsReflowing whenever its intrinsic size is invalidated (text,

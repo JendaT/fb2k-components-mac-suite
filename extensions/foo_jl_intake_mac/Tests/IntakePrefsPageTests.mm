@@ -14,8 +14,9 @@
 //  frame setters, with the 16 pt hysteresis, below 342 pt, and two columns
 //  before the host sets the scroll view's frame. A column
 //  switch moves the same boxes and views (origins only), resizes card 8 and
-//  its table and hints, keeps a field being edited (its text and its field
-//  editor, in a window) and the Tab chain. One reflow trigger: a label's
+//  its table and hints, keeps what is being edited in a window (a field's
+//  text and field editor, a path box's text and selection in a card that
+//  moves) and the Tab chain. One reflow trigger: a label's
 //  text change marks the page needsLayout, and its layout pass grows the
 //  card, moves only the cards under it (and card 8), grows the page, and
 //  asks for no further pass. The page has no constraints to the clip view
@@ -108,7 +109,6 @@ const CGFloat kTol = 0.5;
 const CGFloat kPanes[] = {622.5, 983.5, 1524.5};
 const int kPaneColumns[] = {1, 2, 3};
 
-NSString *const kLibraryHint = @"Empty: no mapping. Swap to library paths uses the target paths the CLI reports.";
 NSString *const kShareHint = @"Symlinks to the music share, one per line. Spell each link as foobar2000's items do, "
                              @"letter case included. Their rows match the share's releases while the link points at "
                              @"a mounted share.";
@@ -121,9 +121,9 @@ struct Page {
     IntakePrefsPageView *page = nil;
     IntakePrefsScrollView *scroll = nil;
     NSTextField *cliField = nil;
-    NSTextField *prefixField = nil;
+    NSTextView *linksText = nil;
     IntakePrefsCardLabel *errorValue = nil;
-    IntakePrefsCardLabel *libraryHint = nil;
+    IntakePrefsCardLabel *shareHint = nil;
     IntakePrefsCardLabel *incomeNote = nil;
     IntakePrefsCardLabel *actionResult = nil;
     NSButton *testButton = nil;
@@ -223,26 +223,15 @@ Page buildPage() {
     [keys addObject:folders.documentView];
     [cards addObject:watched];
 
-    // 5. Share and library.
+    // 5. Share links.
     IntakePrefsCard *share = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
-    [share addTitle:@"Share and library"];
-    [share addSubsection:@"Share links"];
+    [share addTitle:@"Share links"];
     NSScrollView *links = pathBox();
     [share addView:links indent:0 fullWidth:YES gap:4];
-    [share addHint:kShareHint];
-    [share addRowGap];
-    [share addSubsection:@"Library mapping (for Swap to library paths)"];
-    NSTextField *from = field(@"e.g. /share/library");
-    NSTextField *to = field(@"e.g. /Volumes/library");
-    [share addHeading:@"NAS path prefix"];
-    [share addView:from indent:0 fullWidth:YES gap:4];
-    [share addRowGap];
-    [share addHeading:@"Mac path prefix"];
-    [share addView:to indent:0 fullWidth:YES gap:4];
-    p.libraryHint = [share addHint:kLibraryHint];
-    [keys addObjectsFromArray:@[ links.documentView, from, to ]];
+    p.shareHint = [share addHint:kShareHint];
+    p.linksText = links.documentView;
+    [keys addObject:links.documentView];
     [cards addObject:share];
-    p.prefixField = from;
 
     // 6. Row colours.
     IntakePrefsCard *colours = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
@@ -582,25 +571,47 @@ void testFieldEditorSurvivesSwitch() {
     [window layoutIfNeeded];
     CHECK_EQ(p.page.columns, 2, "two columns in the window");
 
-    NSTextField *f = p.prefixField;  // card 5: moves between columns 2 and 1
+    // A field and its field editor (card 1: its card stays, the page around
+    // it is laid out again).
+    NSTextField *f = p.cliField;
     CHECK([window makeFirstResponder:f], "the field takes focus");
     NSText *editor = f.currentEditor;
     CHECK(editor != nil, "a field editor");
-    [editor insertText:@"/synthetic/share/library"];
-    const NSRect before = p.page.cards[kShareLibraryCard].box.frame;
-
+    [editor insertText:@"/synthetic/tools/intake"];
     for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1]}) {
         [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
         [window layoutIfNeeded];
         const std::string what = "at " + std::to_string(p.page.columns) + " columns";
         CHECK(f.currentEditor == editor, (what + ": the same field editor").c_str());
         CHECK(window.firstResponder == editor, (what + ": still first responder").c_str());
-        CHECK([editor.string isEqualToString:@"/synthetic/share/library"], (what + ": the text kept").c_str());
+        CHECK([editor.string isEqualToString:@"/synthetic/tools/intake"], (what + ": the text kept").c_str());
         CHECK([editor isDescendantOf:f], (what + ": the editor inside the field").c_str());
     }
-    CHECK(!NSEqualRects(before, NSZeroRect), "the card had a frame");
+
+    // A path box being edited in a card that moves (card 5: column 2, or
+    // column 1 under the others).
+    g_context = "path box editor";
+    NSTextView *links = p.linksText;
+    CHECK([window makeFirstResponder:links], "the path box takes focus");
+    CHECK([f.stringValue isEqualToString:@"/synthetic/tools/intake"], "the field has the text when editing ends");
+    [links insertText:@"/synthetic/link" replacementRange:NSMakeRange(NSNotFound, 0)];
+    links.selectedRange = NSMakeRange(4, 3);
+    const NSRect before = p.page.cards[kShareLinksCard].box.frame;
+    bool moved = false;
+    for (CGFloat pane : {kPanes[2], kPanes[0], kPanes[1]}) {
+        [p.scroll setFrame:NSMakeRect(0, 0, pane, 800)];
+        [window layoutIfNeeded];
+        const std::string what = "at " + std::to_string(p.page.columns) + " columns";
+        moved = moved || !NSEqualPoints(p.page.cards[kShareLinksCard].box.frame.origin, before.origin);
+        CHECK(window.firstResponder == links, (what + ": still first responder").c_str());
+        CHECK([links.string isEqualToString:@"/synthetic/link"], (what + ": the text kept").c_str());
+        CHECK(NSEqualRanges(links.selectedRange, NSMakeRange(4, 3)), (what + ": the selection kept").c_str());
+        CHECK([links isDescendantOf:p.page.cards[kShareLinksCard].box], (what + ": still in its card").c_str());
+    }
+    CHECK(moved, "the card moved between the columns");
+    CHECK(NSEqualRects(p.page.cards[kShareLinksCard].box.frame, before), "and came back");
     [window makeFirstResponder:nil];
-    CHECK([f.stringValue isEqualToString:@"/synthetic/share/library"], "the field has the text when editing ends");
+    CHECK([links.string isEqualToString:@"/synthetic/link"], "the box keeps its text when editing ends");
     [p.scroll removeFromSuperview];
     [window close];
 }
@@ -624,7 +635,7 @@ void testReflowOneTrigger() {
     CHECK(NSEqualRects(p.page.cards[kRulesCard].box.frame, frames[kRulesCard]), "card 2 above it stays");
     CHECK_FLOAT_EQ(NSMinY(p.page.cards[kColoursCard].box.frame), NSMinY(frames[kColoursCard]) + grew,
                    "card 6 under it moves down by as much");
-    for (int i : {kWatchedCard, kShareLibraryCard, kBehaviourCard}) {
+    for (int i : {kWatchedCard, kShareLinksCard, kBehaviourCard}) {
         CHECK(NSEqualRects(p.page.cards[i].box.frame, frames[i]), "the other column stays");
     }
     CHECK(NSMinY(p.page.cards[kIncomeCard].box.frame) >= NSMinY(frames[kIncomeCard]), "card 8 does not move up");
@@ -653,31 +664,31 @@ void testReflowOneTrigger() {
         checkPlacement(p, kPaneColumns[k], "long income note at pane " + std::to_string(kPanes[k]));
     }
 
-    // An attributed text (the folder problems' style).
+    // An attributed text (the share link flags' style).
     setPane(p, kPanes[1]);
-    const CGFloat shareHeight = NSHeight(p.page.cards[kShareLibraryCard].box.frame);
-    NSMutableAttributedString *lines = [[NSMutableAttributedString alloc] initWithString:kLibraryHint];
+    const CGFloat shareHeight = NSHeight(p.page.cards[kShareLinksCard].box.frame);
+    NSMutableAttributedString *lines = [[NSMutableAttributedString alloc] initWithString:kShareHint];
     for (int i = 1; i <= 6; i++) {
         [lines appendAttributedString:[[NSAttributedString alloc]
                                           initWithString:[NSString stringWithFormat:@"\nLine %d (/synthetic/link%d): "
                                                                                     @"not a symlink", i, i]]];
     }
-    p.libraryHint.attributedStringValue = lines;
+    p.shareHint.attributedStringValue = lines;
     CHECK(p.page.needsLayout, "an attributed text change marks the page");
     layOut(p);
-    CHECK(NSHeight(p.page.cards[kShareLibraryCard].box.frame) > shareHeight + 50, "card 5 grew by six lines");
+    CHECK(NSHeight(p.page.cards[kShareLinksCard].box.frame) > shareHeight + 50, "card 5 grew by six lines");
     checkPlacement(p, 2, "after six flag lines");
 }
 
-void testLibraryHintAtEveryCount() {
+void testShareHintAtEveryCount() {
     Page p = buildPage();
     for (size_t k = 0; k < 3; k++) {
-        g_context = "library hint at pane " + std::to_string(kPanes[k]);
+        g_context = "share hint at pane " + std::to_string(kPanes[k]);
         setPane(p, kPanes[k]);
-        CHECK_FLOAT_EQ(p.libraryHint.wrapWidth, 274, "wraps at 274");
-        CHECK_FLOAT_EQ(NSWidth([p.libraryHint alignmentRectForFrame:p.libraryHint.frame]), 274, "drawn at 274");
-        CHECK(NSHeight(p.libraryHint.frame) + kTol >= neededHeight(p.libraryHint), "all its lines drawn");
-        CHECK(NSHeight(p.libraryHint.frame) > 20, "on more than one line");
+        CHECK_FLOAT_EQ(p.shareHint.wrapWidth, 274, "wraps at 274");
+        CHECK_FLOAT_EQ(NSWidth([p.shareHint alignmentRectForFrame:p.shareHint.frame]), 274, "drawn at 274");
+        CHECK(NSHeight(p.shareHint.frame) + kTol >= neededHeight(p.shareHint), "all its lines drawn");
+        CHECK(NSHeight(p.shareHint.frame) > 20, "on more than one line");
     }
 }
 
@@ -1546,7 +1557,7 @@ int main() {
         testSwitchMovesWholeCards();
         testFieldEditorSurvivesSwitch();
         testReflowOneTrigger();
-        testLibraryHintAtEveryCount();
+        testShareHintAtEveryCount();
         testKeyViewChain();
         testNoConstraintsToTheScrollView();
         testEmptyResultLine();
