@@ -6,6 +6,7 @@
 #include "PlaylistCallbacks.h"
 #import "../Core/TreeModel.h"
 #import "LinkService.h"
+#import "../UI/LinkReviewController.h"
 // [plorg activate selftest] begin (temporary, revert before merge)
 #include "ActivateSelfTest.h"
 // [plorg activate selftest] end
@@ -265,6 +266,7 @@ public:
         // Here rather than on first use: inside a rename callback fb2k already
         // reports the new name, so the old one would be lost
         rebuildPlaylistNameCache();
+        [PlorgLinkReviewController start];
         [[PlorgLinkService shared] start];
         console::info("[Plorg] Playlist Organizer initialized");
     }
