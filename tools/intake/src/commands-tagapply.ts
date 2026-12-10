@@ -148,7 +148,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolveReleases, tagTempIds, type Release } from "./address.ts";
-import { type CommandResult, type CommonOpts } from "./commands.ts";
+import { noRules, type CommandResult, type CommonOpts } from "./commands.ts";
 import { assignInput, diskLibraryProbe, lockRoot, refreshTarget, targetInput, writeSidecarWithEvent, type RootRef } from "./commands-p2.ts";
 import { comparator, ID_FIELDS_FILL_ONLY, releaseIdProblem, type TagsDeps, type TagsRelease } from "./commands-tags.ts";
 import { loadAssignConfig, loadP3Config, rulesDir } from "./config.ts";
@@ -434,7 +434,7 @@ export async function cmdTagApply(args: string[], opts: TagApplyOpts, deps: TagA
   const applying = opts.choices !== null || opts.allBetter;
   const remember = applying && (opts.rememberArtist || !REMEMBER_SPELLING_ONLY_WHEN_ASKED);
   const rdir = rulesDir();
-  if (remember && !rdir) return fail("E_NO_RULES", "rules dir not found (INTAKE_RULES_DIR or ~/.config/intake/config.toml): no spelling list to remember in");
+  if (remember && !rdir) return noRules("no spelling list to remember in");
 
   // -- the release (a library one: locked and recovered while it is resolved) --
   const errors: JsonError[] = [];

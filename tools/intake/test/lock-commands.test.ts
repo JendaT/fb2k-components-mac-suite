@@ -192,7 +192,7 @@ test("status, version, income, collections and every --dry-run take no lock", as
   const t0 = Date.now();
   const results = [
     cmdStatus([], OPTS),
-    cmdVersion(["status"]),
+    cmdVersion(["status"], []),
     cmdIncome(),
     cmdCollections(),
     await cmdScan([], { ...DRY, all: true }),

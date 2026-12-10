@@ -20,13 +20,14 @@ const SURFACE = [
   "scan", "resolve", "identify", "assign", "propose", "approve", "reject", "execute", "gc",
   "status", "collections", "income", "version", "bootstrap",
   "tags", "tag-apply", // amendment 004, CLI 0.4.0
+  "init", "doctor", // amendment 005, CLI 0.6.0
 ];
 
 let corpus: Corpus;
 
 function run(args: string[], rules = corpus.rules) {
   const proc = Bun.spawnSync([process.execPath, "run", CLI, ...args], {
-    env: { ...process.env, INTAKE_RULES_DIR: rules },
+    env: { ...process.env, INTAKE_RULES_DIR: rules, INTAKE_PYTHON: "/nonexistent/python" }, // doctor starts no real one
   });
   return { code: proc.exitCode, stdout: proc.stdout.toString(), stderr: proc.stderr.toString() };
 }

@@ -2,12 +2,12 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { unpackArchive, unpackTarget, type UnpackResult } from "./archive.ts";
 import { ENGINE_VERSION } from "./assign.ts";
-import { incomeFor, loadConfig, loadIncome, loadIncomeConfig, rulesDir } from "./config.ts";
+import { incomeFor, isDirectory, loadConfig, loadIncome, loadIncomeConfig, rulesDir, rulesFilesIn } from "./config.ts";
 import { Resolver, type ResolveContext } from "./resolver.ts";
 import { lockedError } from "./lock.ts";
 import { readSidecar, recordFilesChanged, summarize, writeRootLocked, type SidecarSummary } from "./sidecar.ts";
 import { statusContext } from "./summary.ts";
-import { CLI_VERSION, type IncomeFolder, type JsonError, type Sidecar } from "./types.ts";
+import { CLI_VERSION, type IncomeFolder, type JsonError, type NoRulesError, type Sidecar } from "./types.ts";
 import { ARCHIVE_EXTS, ext, isSidecarName, walkDirs } from "./util.ts";
 import { codePageName, type CodePage, type CodePageBy } from "./zipnames.ts";
 
@@ -113,6 +113,19 @@ export function finish<T>(rows: T[], errors: JsonError[]): CommandResult<T[] | n
 
 function fail(code: string, msg: string, path: string | null = null): CommandResult<null> {
   return { data: null, errors: [{ code, msg, path }], exitCode: 2 };
+}
+
+/** `E_NO_RULES`, for every command that reports it: the rules folder in use and what is in it (doc 03). */
+export function noRules(msg: string): CommandResult<null> {
+  const path = rulesDir();
+  const error: NoRulesError = {
+    code: "E_NO_RULES",
+    msg: path === null ? `${msg}: no rules folder is configured (INTAKE_RULES_DIR or ~/.config/intake/config.toml)` : msg,
+    path,
+    path_exists: path !== null && isDirectory(path),
+    found: rulesFilesIn(path),
+  };
+  return { data: null, errors: [error], exitCode: 2 };
 }
 
 /**
@@ -230,7 +243,7 @@ export async function cmdScan(
   const budgetMs = deps.budgetMs ?? SCAN_UNPACK_BUDGET_MS;
   const { income, archiveCodePages } = loadIncomeConfig();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
 
   let targets: IncomeFolder[];
   if (opts.all) {
@@ -335,7 +348,7 @@ export function cmdStatus(_args: string[], opts: CommonOpts): CommandResult<Side
   if (filters.errors.length > 0) return { data: null, errors: filters.errors, exitCode: 2 };
   const income = loadIncome();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
 
   const summaries: (SidecarSummary & { _sort: string })[] = [];
   const errors: JsonError[] = [];
@@ -381,7 +394,7 @@ export interface IncomeRow {
 export function cmdIncome(): CommandResult<IncomeRow[] | null> {
   const income = loadIncome();
   if (income.length === 0)
-    return fail("E_NO_RULES", `no income folders configured (rules dir: ${rulesDir() ?? "not found"})`);
+    return noRules("no income folders configured");
   const data = income.map((inc) => {
     let exists = false;
     try {
@@ -399,9 +412,14 @@ export interface VersionData {
   schema: number;
   engine: string;
   commands: string[];
+  features: string[];
 }
 
-/** `commands` is the dispatch table's key list (cli.ts), passed in so the two cannot drift. */
-export function cmdVersion(commands: readonly string[]): CommandResult<VersionData> {
-  return { data: { cli: CLI_VERSION, schema: 1, engine: ENGINE_VERSION, commands: [...commands] }, errors: [], exitCode: 0 };
+/** `commands` is the dispatch table's key list, `features` its FEATURES (cli.ts), passed in so they cannot drift. */
+export function cmdVersion(commands: readonly string[], features: readonly string[]): CommandResult<VersionData> {
+  return {
+    data: { cli: CLI_VERSION, schema: 1, engine: ENGINE_VERSION, commands: [...commands], features: [...features] },
+    errors: [],
+    exitCode: 0,
+  };
 }

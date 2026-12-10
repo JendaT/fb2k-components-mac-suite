@@ -13,12 +13,18 @@
 // "Not On Label (…)", "No Label") is never a label entry: it would vote in the
 // label tier for every self-released release. The release still counts as a
 // release, in the grammar table, and for its artist.
+//
+// What cannot be read is never dropped silently (doc 03 "Setup commands",
+// amendment 005): an unreadable tree root or collection folder, or a root
+// that lists other collections at the end (a share that went away), makes
+// the result unusable (`unreadable`, `changed`); any other unreadable entry
+// is skipped and counted (`readErrors`).
 
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseDirName } from "./naming.ts";
 import type { GenreMap, LabelMap } from "./rules.ts";
-import { DISC_DIR_RE, hasVariousArtistsPrefix, isJunkDir, isNoLabel, isVariousArtists, round2 } from "./util.ts";
+import { DISC_DIR_RE, hasVariousArtistsPrefix, isJunkDir, isNoLabel, isVariousArtists, round2, sameList } from "./util.ts";
 
 export interface TreeSpec {
   path: string;
@@ -29,17 +35,33 @@ export interface BootstrapResult {
   genre: GenreMap;
   labels: LabelMap;
   report: string;
-  stats: { collections: number; artists: number; releases: number; unparsed: number };
+  stats: { collections: number; artists: number; labels: number; releases: number; unparsed: number };
+  /** Tree roots and collection folders that could not be listed. Not empty: nothing below them was walked. */
+  unreadable: string[];
+  /** Tree roots that could not be listed at the end, or listed other collection folders than at the start. */
+  changed: string[];
+  /** Other entries skipped because they could not be read, in walk order. */
+  readErrors: string[];
 }
 
-function subdirs(dir: string): string[] {
-  try {
-    return readdirSync(dir)
-      .sort()
-      .filter((n) => !isJunkDir(n) && !n.startsWith(".") && statSync(join(dir, n)).isDirectory());
-  } catch {
-    return [];
-  }
+/** What the walk reads; injected so tests can fail one read, or act between two. */
+export interface WalkFs {
+  readdir(dir: string): string[];
+  /** Follows symlinks. */
+  stat(path: string): { isDirectory(): boolean; isFile(): boolean };
+}
+
+export const DISK_WALK: WalkFs = { readdir: (dir) => readdirSync(dir), stat: (path) => statSync(path) };
+
+/** A NAS's recycle bin and snapshots, beside the junk folders of doc 01 (isJunkDir). */
+const NAS_JUNK_DIRS = new Set(["#recycle", "#snapshot"]);
+
+/** At most this many unparsed names go into the report. */
+const UNPARSED_SHOWN = 30;
+
+/** Never read, at any level. */
+function isSkipped(name: string): boolean {
+  return name.startsWith(".") || isJunkDir(name) || NAS_JUNK_DIRS.has(name.toLowerCase());
 }
 
 /** A release holding disc dirs: most of its subdirs are disc dirs (the rest may be scans, artwork …). */
@@ -53,32 +75,65 @@ function isVaName(name: string): boolean {
   return isVariousArtists(name) || hasVariousArtistsPrefix(name);
 }
 
-function hasFiles(dir: string): boolean {
-  try {
-    return readdirSync(dir).some((n) => !n.startsWith(".") && statSync(join(dir, n)).isFile());
-  } catch {
-    return false;
-  }
+interface Listing {
+  dirs: string[];
+  hasFiles: boolean;
 }
 
-export function bootstrapTrees(trees: TreeSpec[]): BootstrapResult {
+export function bootstrapTrees(trees: readonly TreeSpec[], fs: WalkFs = DISK_WALK): BootstrapResult {
   const artists: Record<string, Record<string, number>> = {};
   const labels: Record<string, Record<string, number>> = {};
   const grammarCounts: Record<string, number> = {};
   const unparsed: string[] = [];
+  let unparsedCount = 0;
   let releaseCount = 0;
   const collections = new Set<string>();
+  const unreadable: string[] = [];
+  const changed: string[] = [];
+  const readErrors: string[] = [];
+
+  /** A folder's entries, sorted; null when it cannot be listed. An entry whose stat fails goes to `failed`. */
+  const list = (dir: string, failed: string[] = readErrors): Listing | null => {
+    let names: string[];
+    try {
+      names = fs.readdir(dir);
+    } catch {
+      return null;
+    }
+    const out: Listing = { dirs: [], hasFiles: false };
+    for (const name of names.sort()) {
+      if (isSkipped(name)) continue;
+      const path = join(dir, name);
+      try {
+        const st = fs.stat(path);
+        if (st.isDirectory()) out.dirs.push(name);
+        else if (st.isFile()) out.hasFiles = true;
+      } catch {
+        failed.push(path);
+      }
+    }
+    return out;
+  };
+
+  /** As `list`, for a folder below a collection: one that cannot be listed is a read error, and empty. */
+  const listBelow = (dir: string): Listing => {
+    const listing = list(dir);
+    if (listing !== null) return listing;
+    readErrors.push(dir);
+    return { dirs: [], hasFiles: false };
+  };
 
   const bump = (map: Record<string, Record<string, number>>, key: string, collection: string, w: number) => {
-    const counts = map[key] ?? {};
-    counts[collection] = round2((counts[collection] ?? 0) + w);
+    // hasOwn: a folder may be named "constructor".
+    const counts = Object.hasOwn(map, key) ? map[key]! : {};
+    counts[collection] = round2((Object.hasOwn(counts, collection) ? counts[collection]! : 0) + w);
     map[key] = counts;
   };
 
   const countRelease = (collection: string, artist: string | null, dirName: string, w: number) => {
     const parsed = parseDirName(dirName);
     if (parsed) grammarCounts[parsed.grammar] = (grammarCounts[parsed.grammar] ?? 0) + 1;
-    else if (unparsed.length < 30) unparsed.push(dirName);
+    else if (++unparsedCount <= UNPARSED_SHOWN) unparsed.push(dirName);
     releaseCount++;
     const who = artist ?? parsed?.artist;
     if (!who) return;
@@ -86,35 +141,57 @@ export function bootstrapTrees(trees: TreeSpec[]): BootstrapResult {
     if (parsed?.label && !isNoLabel(parsed.label)) bump(labels, parsed.label, collection, w);
   };
 
-  for (const tree of trees) {
-    for (const collection of subdirs(tree.path)) {
-      collections.add(collection);
-      const collectionDir = join(tree.path, collection);
-      for (const entry of subdirs(collectionDir)) {
-        const entryDir = join(collectionDir, entry);
-        const parsed = parseDirName(entry);
-        if (parsed?.artist && parsed.album) {
-          // Flat release dir directly under the collection.
-          countRelease(collection, null, entry, tree.weight);
-        } else if (/^\[.*\]$/.test(entry)) {
-          // Slot dir ([Releases], [Compilations], ...) holding flat releases.
-          for (const rel of subdirs(entryDir)) countRelease(collection, null, rel, tree.weight);
-        } else {
-          const releases = subdirs(entryDir);
-          if (isDiscSet(releases)) {
-            // Release with disc dirs and no artist level: one release. Its
-            // artist comes only from a name parse, never from the dir name.
+  // Every tree root and collection folder first: one that cannot be listed
+  // ends the run, and this way within seconds instead of after the walk.
+  const roots = trees.map((tree) => {
+    const names = list(tree.path)?.dirs ?? null;
+    if (names === null) unreadable.push(tree.path);
+    const listed: { name: string; dir: string; entries: string[] }[] = [];
+    for (const name of names ?? []) {
+      const dir = join(tree.path, name);
+      const entries = list(dir)?.dirs ?? null;
+      if (entries === null) unreadable.push(dir);
+      else listed.push({ name, dir, entries });
+    }
+    return { tree, names: names ?? [], listed };
+  });
+
+  if (unreadable.length === 0) {
+    for (const { tree, listed } of roots) {
+      for (const { name: collection, dir, entries } of listed) {
+        collections.add(collection);
+        for (const entry of entries) {
+          const entryDir = join(dir, entry);
+          const parsed = parseDirName(entry);
+          if (parsed?.artist && parsed.album) {
+            // Flat release dir directly under the collection.
             countRelease(collection, null, entry, tree.weight);
-            continue;
-          }
-          // Artist dir: subdirs are releases; flat files count as one release.
-          for (const rel of releases) countRelease(collection, entry, rel, tree.weight);
-          if (releases.length === 0 && hasFiles(entryDir)) {
-            releaseCount++;
-            if (!isVaName(entry)) bump(artists, entry, collection, tree.weight);
+          } else if (/^\[.*\]$/.test(entry)) {
+            // Slot dir ([Releases], [Compilations], ...) holding flat releases.
+            for (const rel of listBelow(entryDir).dirs) countRelease(collection, null, rel, tree.weight);
+          } else {
+            const { dirs: releases, hasFiles } = listBelow(entryDir);
+            if (isDiscSet(releases)) {
+              // Release with disc dirs and no artist level: one release. Its
+              // artist comes only from a name parse, never from the dir name.
+              countRelease(collection, null, entry, tree.weight);
+              continue;
+            }
+            // Artist dir: subdirs are releases; flat files count as one release.
+            for (const rel of releases) countRelease(collection, entry, rel, tree.weight);
+            if (releases.length === 0 && hasFiles) {
+              releaseCount++;
+              if (!isVaName(entry)) bump(artists, entry, collection, tree.weight);
+            }
           }
         }
       }
+    }
+    // A share that went away during the walk: its root is gone, or lists
+    // what the local folder under the mount point holds.
+    for (const { tree, names } of roots) {
+      const now = list(tree.path, []);
+      if (now === null || !sameList(now.dirs, names)) changed.push(tree.path);
     }
   }
 
@@ -129,7 +206,7 @@ export function bootstrapTrees(trees: TreeSpec[]): BootstrapResult {
       .sort((a, b) => b[1] - a[1])
       .map(([g, n]) => `| ${g} | ${n} |`),
     "",
-    `Unparsed release dir names: ${unparsed.length === 0 ? "none" : ""}`,
+    `Unparsed release dir names: ${unparsedCount === 0 ? "none" : unparsedCount > UNPARSED_SHOWN ? `${unparsedCount}, the first ${UNPARSED_SHOWN}:` : ""}`,
     ...unparsed.map((n) => `- \`${n}\``),
     "",
   ];
@@ -141,8 +218,12 @@ export function bootstrapTrees(trees: TreeSpec[]): BootstrapResult {
     stats: {
       collections: collections.size,
       artists: Object.keys(artists).length,
+      labels: Object.keys(labels).length,
       releases: releaseCount,
-      unparsed: unparsed.length,
+      unparsed: unparsedCount,
     },
+    unreadable,
+    changed,
+    readErrors,
   };
 }
