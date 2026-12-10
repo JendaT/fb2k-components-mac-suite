@@ -10,6 +10,9 @@
 // [plorg activate selftest] begin (temporary, revert before merge)
 #include "ActivateSelfTest.h"
 // [plorg activate selftest] end
+// [plorg traktor selftest] begin (temporary, revert before merge)
+void PlorgTraktorSelfTestStart();
+// [plorg traktor selftest] end
 
 #include <map>
 #include <string>
@@ -268,6 +271,9 @@ public:
         rebuildPlaylistNameCache();
         [PlorgLinkReviewController start];
         [[PlorgLinkService shared] start];
+        // [plorg traktor selftest] begin (temporary, revert before merge)
+        PlorgTraktorSelfTestStart();
+        // [plorg traktor selftest] end
         console::info("[Plorg] Playlist Organizer initialized");
     }
 
