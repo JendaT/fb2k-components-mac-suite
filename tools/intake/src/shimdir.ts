@@ -43,8 +43,8 @@ export function shimScript(name: "beets_identify.py" | "tag_io.py"): string {
 }
 
 /** The path of a helper script; null when it is missing. */
-export function existingScript(name: "beets_identify.py" | "tag_io.py"): string | null {
-  const path = shimScript(name);
+export function existingScript(name: "beets_identify.py" | "tag_io.py", dir: string = shimDir()): string | null {
+  const path = join(dir, name);
   return kind(path) === "file" ? path : null;
 }
 

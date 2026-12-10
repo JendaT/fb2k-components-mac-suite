@@ -60,9 +60,12 @@ export function tree(dir: string): string[] {
   return existsSync(dir) ? (readdirSync(dir, { recursive: true }) as string[]).sort() : [];
 }
 
-/** A CLI child's environment: an emptied one, HOME in the temp world, no rules folder unless given. */
+/**
+ * A CLI child's environment: an emptied one, HOME in the temp world, no rules
+ * folder unless given. Bun's own cache would otherwise appear in that HOME.
+ */
 export function childEnv(home: string, extra: Record<string, string> = {}): Record<string, string> {
-  return { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, ...isolatedEnv(), ...extra };
+  return { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: home, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", ...isolatedEnv(), ...extra };
 }
 
 /** Run the CLI; `env` as childEnv gives it. */
