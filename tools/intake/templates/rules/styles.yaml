@@ -1,0 +1,7 @@
+# Style hints, written by `intake init`. Intake never changes this file; edit
+# it freely. Each entry maps a Discogs style or genre to the library folders
+# that fit it:
+#   Some Style:
+#     - "Some Folder"
+styles: {}
+genres: {}
