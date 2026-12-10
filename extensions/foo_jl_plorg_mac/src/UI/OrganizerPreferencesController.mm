@@ -4,17 +4,22 @@
 //
 //  Preferences page in the Waveform Seekbar / Level Meter style: two columns
 //  of cards, each setting with a short hint. Every control is built once;
-//  relayout hides the Mirror SSD rows while its checkbox is unticked and
-//  re-frames the cards around text whose height changes (status, refusals).
+//  relayout hides the Mirror SSD and Traktor rows while their checkbox is
+//  unticked and re-frames the cards around text whose height changes (status,
+//  refusals).
 //
 
 #import "OrganizerPreferencesController.h"
+#import "LinkFoldersController.h"
 #import "../Core/TreeModel.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/MirrorStatusService.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+#import "../Integration/LinkService.h"
 #include "../Integration/MirrorStatusField.h"
+
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,6 +42,8 @@ static NSString * const kMirrorSubfolderHintText =
     @"The folder on the SSD that holds the same files as the share folder. Empty = the SSD's top level.";
 static NSString * const kMirrorShareFolderHintText =
     @"The folder foobar2000's track paths start with, usually the share's link.";
+static NSString * const kTraktorCollectionHintText =
+    @"Traktor's collection.nml. Empty = found automatically.";
 
 namespace {
 
@@ -64,6 +71,7 @@ struct PrefsRow {
     NSButton *accessory = nil;
     NSTextField *hint = nil;
     bool mirrorDetail = false;      // shown only while the Mirror SSD checkbox is ticked
+    bool traktorDetail = false;     // shown only while the Traktor checkbox is ticked
 };
 
 struct PrefsCard {
@@ -131,6 +139,12 @@ NSArray<NSString *> *pathParts(NSString *path) {
 @property (nonatomic, strong) NSTextField *mirrorShareFolderHint;
 @property (nonatomic, strong) NSTextField *mirrorStatusLabel;
 @property (nonatomic, strong) NSTextField *mirrorCountLabel;
+@property (nonatomic, strong) NSButton *traktorEnabledCheckbox;
+@property (nonatomic, strong) NSTextField *traktorCollectionField;
+@property (nonatomic, strong) NSTextField *traktorCollectionHint;
+@property (nonatomic, strong) NSTextField *traktorStatusLabel;
+@property (nonatomic, strong) NSButton *traktorWriteCheckbox;
+@property (nonatomic, strong) NSButton *traktorSuggestCheckbox;
 @end
 
 @implementation OrganizerPreferencesController
@@ -168,6 +182,15 @@ NSArray<NSString *> *pathParts(NSString *path) {
                                              selector:@selector(mirrorStatusChanged:)
                                                  name:PlorgMirrorStatusChangedNotification
                                                object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(linksChanged:)
+                                                 name:PlorgLinksChangedNotification
+                                               object:nil];
+}
+
+- (void)viewWillAppear {
+    [super viewWillAppear];
+    if ([self traktorShown]) [[PlorgLinkService shared] refreshStatus];
 }
 
 - (void)dealloc {
@@ -299,6 +322,8 @@ NSArray<NSString *> *pathParts(NSString *path) {
         [self addRow:std::move(row)];
     }
 
+    [self buildTraktorCard];
+
     // ---------- Right column ----------
 
     [self beginCard:@"Network volumes" column:1];
@@ -402,6 +427,50 @@ NSArray<NSString *> *pathParts(NSString *path) {
     }
 }
 
+// Playlist links with Traktor: only the checkbox until it is ticked.
+- (void)buildTraktorCard {
+    [self beginCard:@"Traktor" column:0];
+    self.traktorEnabledCheckbox = [self addCheckbox:@"Link playlists with Traktor"
+                                             action:@selector(traktorEnabledChanged:)
+                                               hint:@"macOS may ask whether foobar2000 may read your Documents folder."];
+    const size_t details = _cards.back().rows.size();
+    {
+        self.traktorCollectionField = [self fieldWithAction:@selector(traktorCollectionChanged:)
+                                                placeholder:@"Found automatically"];
+        NSButton *choose = [self pushButton:@"Choose..." action:@selector(traktorChooseCollection:)];
+        choose.accessibilityLabel = @"Choose Traktor's collection";
+        self.traktorCollectionHint = [self hintWithText:kTraktorCollectionHintText];
+        PrefsRow row;
+        row.kind = PrefsRowKind::Field;
+        row.heading = [self headingWithText:@"Collection"];
+        row.control = self.traktorCollectionField;
+        row.accessory = choose;
+        row.hint = self.traktorCollectionHint;
+        [self addRow:std::move(row)];
+    }
+    {
+        self.traktorStatusLabel = [self wrappingText];
+        PrefsRow row;
+        row.kind = PrefsRowKind::Text;
+        row.control = self.traktorStatusLabel;
+        [self addRow:std::move(row)];
+    }
+    self.traktorWriteCheckbox = [self addCheckbox:@"Let plorg change Traktor's collection"
+                                           action:@selector(traktorWriteChanged:)
+                                             hint:@"Only while Traktor is closed. A backup is kept."];
+    self.traktorSuggestCheckbox = [self addCheckbox:@"Suggest updates when Traktor quits"
+                                             action:@selector(traktorSuggestChanged:) hint:nil];
+    {
+        PrefsRow row;
+        row.kind = PrefsRowKind::Button;
+        row.control = [self pushButton:@"Folders..." action:@selector(traktorEditFolders:)];
+        row.control.accessibilityHelp = @"Where foobar2000 finds the files on Traktor's disks.";
+        [self addRow:std::move(row)];
+    }
+    std::vector<PrefsRow> &rows = _cards.back().rows;
+    for (size_t i = details; i < rows.size(); i++) rows[i].traktorDetail = true;
+}
+
 #pragma mark - Layout
 
 // Places wrapping text at its measured height and returns that height.
@@ -464,10 +533,11 @@ NSArray<NSString *> *pathParts(NSString *path) {
     return y + kRowGap;
 }
 
-// Hides the Mirror SSD rows while unticked, re-frames every card (text
-// heights may have changed), Reset under the taller column, and the page.
+// Hides the Mirror SSD and Traktor rows while unticked, re-frames every card
+// (text heights may have changed), Reset under the taller column, and the page.
 - (void)relayout {
     const bool mirrorShown = self.mirrorEnabledCheckbox.state == NSControlStateValueOn;
+    const bool traktorShown = [self traktorShown];
     const CGFloat columnX[2] = { kMargin, kMargin + kColumnWidth + kColumnGap };
     CGFloat columnY[2] = { kTop, kTop };
 
@@ -478,7 +548,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
         card.title.frameOrigin = NSMakePoint(x, y);
         y += NSHeight(card.title.frame) + 10;
         for (PrefsRow &r : card.rows) {
-            const bool shown = !r.mirrorDetail || mirrorShown;
+            const bool shown = (!r.mirrorDetail || mirrorShown) && (!r.traktorDetail || traktorShown);
             hideViews({ r.heading, r.control, r.accessory, r.hint }, !shown);
             if (shown) y = [self layoutRow:r x:x y:y width:w];
         }
@@ -528,6 +598,16 @@ NSArray<NSString *> *pathParts(NSString *path) {
         [self rebuildMirrorVolumePopup];
         [self updateMirrorStatus];
     }
+
+    auto stateFor = [](bool on) { return on ? NSControlStateValueOn : NSControlStateValueOff; };
+    self.traktorEnabledCheckbox.state = stateFor(plorg_config::getConfigBool(
+        plorg_config::kTraktorEnabled, plorg_config::kDefaultTraktorEnabled));
+    self.traktorWriteCheckbox.state = stateFor(plorg_config::getConfigBool(
+        plorg_config::kTraktorWrite, plorg_config::kDefaultTraktorWrite));
+    self.traktorSuggestCheckbox.state = stateFor(plorg_config::getConfigBool(
+        plorg_config::kTraktorSuggest, plorg_config::kDefaultTraktorSuggest));
+    self.traktorCollectionField.stringValue = plorg_config::getConfigString(plorg_config::kTraktorCollection, "");
+    self.traktorStatusLabel.stringValue = [PlorgLinkService shared].statusText;
     [self relayout];
 }
 
@@ -567,8 +647,8 @@ NSArray<NSString *> *pathParts(NSString *path) {
     [self saveSettings];
 }
 
-// The Mirror SSD settings (the checkbox too) are setup, not taste: reset
-// leaves them alone.
+// The Mirror SSD and Traktor settings (the checkboxes too) are setup, not
+// taste: reset leaves them alone.
 - (void)resetToDefaults:(id)sender {
     auto stateFor = [](bool defaultValue) {
         return defaultValue ? NSControlStateValueOn : NSControlStateValueOff;
@@ -656,12 +736,18 @@ NSArray<NSString *> *pathParts(NSString *path) {
     if ([window.firstResponder isKindOfClass:[NSText class]]) [window makeFirstResponder:nil];
 }
 
+// Playlist links take the share folder and the SSD from here too.
+- (void)mirrorSettingsChanged {
+    [[PlorgMirrorStatusService shared] settingsChanged];
+    [[PlorgLinkService shared] settingsChanged];
+}
+
 - (void)mirrorEnabledChanged:(id)sender {
     // A half-typed folder commits before its row hides.
     [self commitPendingEdit];
     const BOOL on = [self mirrorShown];
     plorg_config::setConfigInt(plorg_config::kMirrorEnabled, on ? 1 : 0);
-    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self mirrorSettingsChanged];
     if (on) {
         [self rebuildMirrorVolumePopup];
         [self updateMirrorStatus];
@@ -732,7 +818,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
     if ([uuid isEqualToString:current]) return;
     plorg_config::setConfigString(plorg_config::kMirrorVolumeUUID, uuid);
     plorg_config::setConfigString(plorg_config::kMirrorVolumeName, name);
-    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self mirrorSettingsChanged];
     [self rebuildMirrorVolumePopup];
     // A Choose... refusal named the previous SSD.
     [self restoreHint:self.mirrorSubfolderHint text:kMirrorSubfolderHintText];
@@ -771,7 +857,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
     self.mirrorSubfolderField.stringValue = value;
     if ([value isEqualToString:saved]) return;
     plorg_config::setConfigString(plorg_config::kMirrorSubfolder, value);
-    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self mirrorSettingsChanged];
 }
 
 // Folder picker for "Folder on the SSD". Opens on the selected SSD at the
@@ -877,7 +963,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
     NSString *saved = plorg_config::getConfigString(plorg_config::kMirrorSubfolder, "");
     if ([value isEqualToString:saved]) return;
     plorg_config::setConfigString(plorg_config::kMirrorSubfolder, value);
-    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self mirrorSettingsChanged];
 }
 
 - (void)mirrorShareFolderChanged:(id)sender {
@@ -894,12 +980,95 @@ NSArray<NSString *> *pathParts(NSString *path) {
     self.mirrorShareFolderField.stringValue = value;
     if ([value isEqualToString:saved]) return;
     plorg_config::setConfigString(plorg_config::kMirrorShareFolder, value);
-    [[PlorgMirrorStatusService shared] settingsChanged];
+    [self mirrorSettingsChanged];
 }
 
 - (void)mirrorRescanNow:(id)sender {
     [[PlorgMirrorStatusService shared] rescanNow];
     [self updateMirrorStatus];
+}
+
+#pragma mark - Traktor
+
+- (BOOL)traktorShown {
+    return self.traktorEnabledCheckbox.state == NSControlStateValueOn;
+}
+
+- (void)traktorSettingsChanged {
+    PlorgLinkService *service = [PlorgLinkService shared];
+    [service settingsChanged];
+    if ([self traktorShown]) [service refreshStatus];
+    [self relayout];
+}
+
+- (void)linksChanged:(NSNotification *)note {
+    NSString *status = [PlorgLinkService shared].statusText;
+    if ([status isEqualToString:self.traktorStatusLabel.stringValue]) return;
+    self.traktorStatusLabel.stringValue = status;
+    if ([self traktorShown]) [self relayout];  // it can wrap to more lines
+}
+
+- (void)traktorEnabledChanged:(id)sender {
+    // A half-typed path commits before its row hides.
+    [self commitPendingEdit];
+    plorg_config::setConfigBool(plorg_config::kTraktorEnabled, [self traktorShown]);
+    [self traktorSettingsChanged];
+}
+
+- (void)traktorWriteChanged:(id)sender {
+    plorg_config::setConfigBool(plorg_config::kTraktorWrite,
+                                self.traktorWriteCheckbox.state == NSControlStateValueOn);
+    [self traktorSettingsChanged];
+}
+
+- (void)traktorSuggestChanged:(id)sender {
+    plorg_config::setConfigBool(plorg_config::kTraktorSuggest,
+                                self.traktorSuggestCheckbox.state == NSControlStateValueOn);
+    [self traktorSettingsChanged];
+}
+
+- (void)traktorCollectionChanged:(id)sender {
+    NSString *saved = plorg_config::getConfigString(plorg_config::kTraktorCollection, "");
+    NSString *value = [self.traktorCollectionField.stringValue ?: @""
+                       stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    // The same rule: an absolute path, "~/", or empty.
+    if (![PlorgMirrorStatusService isValidShareFolderSetting:value]) {
+        self.traktorCollectionField.stringValue = saved;
+        [self refuse:@"Refused: the collection must be absolute or start with ~/."
+                hint:self.traktorCollectionHint];
+        return;
+    }
+    [self restoreHint:self.traktorCollectionHint text:kTraktorCollectionHintText];
+    self.traktorCollectionField.stringValue = value;
+    if ([value isEqualToString:saved]) return;
+    plorg_config::setConfigString(plorg_config::kTraktorCollection, value);
+    [self traktorSettingsChanged];
+}
+
+- (void)traktorChooseCollection:(id)sender {
+    // A typed path commits first, so it cannot overwrite the choice later.
+    [self commitPendingEdit];
+    NSWindow *window = self.view.window;
+    if (!window) return;
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    if (UTType *nml = [UTType typeWithFilenameExtension:@"nml"]) panel.allowedContentTypes = @[nml];
+    panel.prompt = @"Choose";
+    panel.message = @"Choose Traktor's collection.nml.";
+    NSString *current = plorg_config::getConfigString(plorg_config::kTraktorCollection, "").stringByExpandingTildeInPath;
+    if (current.length > 0) {
+        panel.directoryURL = [NSURL fileURLWithPath:current.stringByDeletingLastPathComponent isDirectory:YES];
+    }
+    __weak OrganizerPreferencesController *weakSelf = self;
+    [panel beginSheetModalForWindow:window completionHandler:^(NSModalResponse response) {
+        if (response != NSModalResponseOK || !panel.URL) return;
+        weakSelf.traktorCollectionField.stringValue = panel.URL.path.stringByAbbreviatingWithTildeInPath;
+        [weakSelf traktorCollectionChanged:nil];
+    }];
+}
+
+- (void)traktorEditFolders:(id)sender {
+    [self commitPendingEdit];
+    if (self.view.window) [PlorgLinkFoldersController presentIn:self.view.window];
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
