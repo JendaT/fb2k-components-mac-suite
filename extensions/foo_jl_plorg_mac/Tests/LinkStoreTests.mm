@@ -99,7 +99,10 @@ static bool sameLink(const LinkRecord &a, const LinkRecord &b) {
            a.remoteId == b.remoteId && a.remotePath == b.remotePath && a.state == b.state &&
            a.createFolderPath == b.createFolderPath && a.firstSync == b.firstSync &&
            sameItems(a.baseHub, b.baseHub) && sameItems(a.baseRemote, b.baseRemote) &&
-           a.refused == b.refused && a.preWriteValid == b.preWriteValid &&
+           a.remoteName == b.remoteName && a.refused == b.refused &&
+           a.approvedRemovals == b.approvedRemovals && a.skipped == b.skipped &&
+           a.preWriteValid == b.preWriteValid && a.preWriteDoubtful == b.preWriteDoubtful &&
+           a.lostWrite == b.lostWrite &&
            a.preWriteRemote == b.preWriteRemote && sameItems(a.preWriteBaseHub, b.preWriteBaseHub) &&
            sameItems(a.preWriteBaseRemote, b.preWriteBaseRemote) && a.preWriteTime == b.preWriteTime &&
            a.remoteStamp == b.remoteStamp && a.lastSync == b.lastSync;
@@ -120,8 +123,13 @@ static LinkStoreData fullData() {
     link.baseHub = {{"/music/" + kComposed + ".flac", "file:///music/" + kDecomposed + ".flac"},
                     {"hub:http://radio.example/", "http://radio.example/"}};
     link.baseRemote = {{"/music/" + kComposed + ".flac", "Disk/:music/:" + kComposed + ".flac"}};
+    link.remoteName = kDecomposed;
     link.refused = {"12345", "67890"};
+    link.approvedRemovals = {"c", "c", "hub:d"};
+    link.skipped = "0123456789abcdef";
     link.preWriteValid = true;
+    link.preWriteDoubtful = true;
+    link.lostWrite = true;
     link.preWriteRemote = {"a", "a", "b"};
     link.preWriteBaseHub = {{"a", "A"}, {"a", "A"}};
     link.preWriteBaseRemote = {{"b", "B"}};

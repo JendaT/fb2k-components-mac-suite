@@ -195,17 +195,22 @@ bool readLink(id value, size_t index, LinkRecord &link, std::string &problem) {
     r.string(@"hubName", link.hubName);
     r.string(@"remoteId", link.remoteId);
     r.string(@"remotePath", link.remotePath);
+    r.string(@"remoteName", link.remoteName);
     r.string(@"state", link.state);
     r.strings(@"createFolderPath", link.createFolderPath);
     r.string(@"firstSync", link.firstSync);
     r.items(@"baseHub", link.baseHub);
     r.items(@"baseRemote", link.baseRemote);
     r.strings(@"refused", link.refused);
+    r.strings(@"approvedRemovals", link.approvedRemovals);
+    r.string(@"skipped", link.skipped);
     r.flag(@"preWriteValid", link.preWriteValid);
+    r.flag(@"preWriteDoubtful", link.preWriteDoubtful);
     r.strings(@"preWriteRemote", link.preWriteRemote);
     r.items(@"preWriteBaseHub", link.preWriteBaseHub);
     r.items(@"preWriteBaseRemote", link.preWriteBaseRemote);
     r.number(@"preWriteTime", link.preWriteTime);
+    r.flag(@"lostWrite", link.lostWrite);
     r.string(@"remoteStamp", link.remoteStamp);
     r.number(@"lastSync", link.lastSync);
     // Without these a link is no link; and a lost base is not an empty one:
@@ -317,17 +322,22 @@ public:
         out[@"hubName"] = string(link.hubName);
         out[@"remoteId"] = string(link.remoteId);
         out[@"remotePath"] = string(link.remotePath);
+        out[@"remoteName"] = string(link.remoteName);
         out[@"state"] = string(link.state);
         out[@"createFolderPath"] = strings(link.createFolderPath);
         out[@"firstSync"] = string(link.firstSync);
         out[@"baseHub"] = items(link.baseHub);
         out[@"baseRemote"] = items(link.baseRemote);
         out[@"refused"] = strings(link.refused);
+        out[@"approvedRemovals"] = strings(link.approvedRemovals);
+        out[@"skipped"] = string(link.skipped);
         out[@"preWriteValid"] = @(link.preWriteValid);
+        out[@"preWriteDoubtful"] = @(link.preWriteDoubtful);
         out[@"preWriteRemote"] = strings(link.preWriteRemote);
         out[@"preWriteBaseHub"] = items(link.preWriteBaseHub);
         out[@"preWriteBaseRemote"] = items(link.preWriteBaseRemote);
         out[@"preWriteTime"] = @(link.preWriteTime);
+        out[@"lostWrite"] = @(link.lostWrite);
         out[@"remoteStamp"] = string(link.remoteStamp);
         out[@"lastSync"] = @(link.lastSync);
     }
