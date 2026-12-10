@@ -372,8 +372,8 @@ resolved or proposed and is sticky until `approve`.
   A root whose status renders nothing (placed unverified, gc_done,
   unknown) gets only its last error as a tooltip-only visual, if it has
   one; the inert state keeps its single line (see Failure behavior).
-- **Words for the CLI's reasons** (CLI 0.5.0; doc 02 lists both
-  vocabularies, which are open). The target line for a `placement_blocker`:
+- **Words for the CLI's reasons** (CLI 0.5.0; both vocabularies are open,
+  doc 03 v1.3). The target line for a `placement_blocker`:
 
   | `placement_blocker` | Tooltip line |
   |---|---|

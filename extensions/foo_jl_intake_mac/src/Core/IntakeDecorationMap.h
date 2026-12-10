@@ -155,8 +155,8 @@ extern const char *_Nonnull const kTooltipCannotBePlaced;
 // "" without one.
 std::string placementBlockerText(const IntakeRecord &record);
 
-// A review signal in words (doc 02 lists them); an unknown one as given,
-// with spaces for "_".
+// A review signal (CLI 0.5.0, doc 03 v1.3 `review_signals`: an open
+// vocabulary) in words; an unknown one as given, with spaces for "_".
 std::string reviewSignalText(const std::string &signal);
 
 enum class IntakeStatus;

@@ -397,7 +397,7 @@ static void testReviewSignals() {
         for (char &c : spaced) c = c == '_' ? ' ' : c;
         if (reviewSignalText(signal) != spaced && !reviewSignalText(signal).empty()) known++;
     }
-    CHECK_EQ(known, 12, "every signal doc 02 lists has words of its own");
+    CHECK_EQ(known, 12, "every signal CLI 0.5.0 gives has words of its own");
 }
 
 static void testPalette() {
