@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "id": "itk_000a0032",
+  "resolver_version": "0.2.0",
+  "resolved_at": "2026-12-01T10:00:00+01:00",
+  "source": {
+    "income_folder": "uat",
+    "source_type": "fixture-uat",
+    "archive": null
+  },
+  "virtual": false,
+  "files": [
+    {
+      "path": "01 - Test Track One.wav",
+      "audio_hash": "pcmsha1:a7269ba860e878882086b5a186c1e19fd3576f88",
+      "codec": "pcm",
+      "lossless": true,
+      "sample_rate": 8000,
+      "bit_depth": 8,
+      "bitrate": null,
+      "duration": 0.1,
+      "tags": {
+        "albumartist": "UAT Artist",
+        "artist": "UAT Artist",
+        "album": "32 Arrival",
+        "title": "Test Track One",
+        "tracknumber": 1,
+        "disc": null,
+        "date": "2026"
+      }
+    }
+  ],
+  "discs": null,
+  "cluster": {
+    "albumartist": "UAT Artist",
+    "album": "32 Arrival",
+    "confidence": 0.92,
+    "needs_review": false,
+    "signals": {
+      "purity": 1,
+      "seq": 1,
+      "artifacts": 1,
+      "name_parse": 0.9,
+      "quality_homog": 1
+    }
+  },
+  "quality": {
+    "tier_eligible": "hq",
+    "issues": []
+  },
+  "identification": null,
+  "proposal": null,
+  "status": "resolved",
+  "history": [
+    {
+      "ts": "2026-12-01T12:00:00+01:00",
+      "event": "resolved",
+      "by": "intake@0.5.0"
+    }
+  ]
+}

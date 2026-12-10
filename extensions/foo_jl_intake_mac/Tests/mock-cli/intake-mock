@@ -6,10 +6,11 @@
 # real CLI 0.3.0 (branch feature/intake-cli) for version, status, collections,
 # income, scan, propose, assign, approve, reject, execute (incl. --dry-run and
 # --resume) and gc, and of CLI 0.4.0 (doc 03 v1.3) for tags and tag-apply,
-# from synthetic fixtures. A scenario can switch to the
-# rules of CLI 0.2.1 (responses/cli-rules). Everything it reads or writes at
-# run time lives in the state directory named by INTAKE_MOCK_STATE, so tests
-# are hermetic. It never touches real music, income folders or the real CLI.
+# from synthetic fixtures. A scenario can switch to the rules of CLI 0.2.1
+# (responses/cli-rules) or to the replies of CLI 0.5.0 (cli-0.5). Everything
+# it reads or writes at run time lives in the state directory named by
+# INTAKE_MOCK_STATE, so tests are hermetic. It never touches real music,
+# income folders or the real CLI.
 #
 # Usage:
 #   INTAKE_MOCK_STATE=/abs/dir intake-mock --mock-setup <scenario>
@@ -203,6 +204,7 @@ log_call "$@"
 #   gc          root ids whose local files gc disposes of (gc_stage)
 #   generate    "roots <n>": synthesize n roots (perf scenarios)
 #   retitle     "<path under root/><TAB><title>": a tag write (apply_retitle)
+#   deferred, rebuilt   what a scan state changes in the reply (scan_state)
 # Text fixtures get @ROOT@ (and, for states, @COLLECTION@ and the sanitized
 # path component @COLLECTION_DIR@) replaced. Every *.wav is written as a
 # 0.1 s silent WAV so foobar2000 can list the rows, tagged with its folder's
@@ -835,10 +837,15 @@ cmd_income() {
 # queued state writes anything. Once it is applied, scan_reply prints one
 # ScanBlock per income: `written` = the roots the state added under that
 # income, `kept` = each folder under it that already had a sidecar. A dry
-# run applies nothing and so lists nothing as written. No archives.
+# run applies nothing and so lists nothing as written. No archives, but a
+# state may name some as `deferred` (scan_state), which a CLI 0.5.0 version
+# always lists.
 SCAN_NAMES=()     # the incomes this call scans, present on disk
 SCAN_PATHS=()
 SCAN_BEFORE=" "   # the root ids before the call, " id1 id2 "
+SCAN_REBUILT=" "  # of those, the ones the state rebuilt
+SCAN_DEFERRED=()  # absolute paths
+SCAN_HAS_DEFERRED=0   # 1: the blocks have a `deferred` member
 cmd_scan() {
     if [ -f "$RESP/scan.envelope" ]; then emit_verbatim scan; fi
     [ -f "$RESP/income" ] || die "scenario has no responses/income"
@@ -934,8 +941,13 @@ scan_written_row() {
 
 scan_reply() {
     [ ${#SCAN_NAMES[@]} -gt 0 ] || return 0
-    local i=0 blocks="" name path dry=false written kept seen f row rp id
+    local i=0 blocks="" name path dry=false written kept seen f row rp id known deferred
     [ $DRY -eq 1 ] && dry=true
+    if [ -f "$RESP/version.json" ]; then
+        read_joined "$RESP/version.json"
+        json_field cli "$REPLY"
+        case "$REPLY" in 0.5.*) SCAN_HAS_DEFERRED=1 ;; esac
+    fi
     while [ $i -lt ${#SCAN_NAMES[@]} ]; do
         json_escape "${SCAN_NAMES[$i]}"; name="$REPLY"
         json_escape "${SCAN_PATHS[$i]}"; path="$REPLY"
@@ -949,18 +961,30 @@ scan_reply() {
             case "$rp" in "$path" | "$path"/*) ;; *) continue ;; esac
             id="${f##*/}"
             id="${id%.json}"
-            case "$SCAN_BEFORE" in
-                *" $id "*)
-                    # Kept once per folder (virtual roots share one).
-                    case "$seen" in *$'\n'"$rp"$'\n'*) continue ;; esac
-                    seen="$seen$rp"$'\n'
-                    kept="$kept${kept:+,}\"$rp\"" ;;
-                *)
-                    scan_written_row "$id" "$row"
-                    written="$written${written:+,}$REPLY" ;;
-            esac
+            known=0
+            case "$SCAN_BEFORE" in *" $id "*) known=1 ;; esac
+            case "$SCAN_REBUILT" in *" $id "*) known=0 ;; esac
+            if [ $known -eq 1 ]; then
+                # Kept once per folder (virtual roots share one).
+                case "$seen" in *$'\n'"$rp"$'\n'*) continue ;; esac
+                seen="$seen$rp"$'\n'
+                kept="$kept${kept:+,}\"$rp\""
+            else
+                scan_written_row "$id" "$row"
+                written="$written${written:+,}$REPLY"
+            fi
         done
-        blocks="$blocks${blocks:+,}{\"income\":\"$name\",\"path\":\"$path\",\"dry_run\":$dry,\"archives\":[],\"written\":[$written],\"kept\":[$kept]}"
+        blocks="$blocks${blocks:+,}{\"income\":\"$name\",\"path\":\"$path\",\"dry_run\":$dry,\"archives\":[],\"written\":[$written],\"kept\":[$kept]"
+        if [ $SCAN_HAS_DEFERRED -eq 1 ]; then
+            deferred=""
+            for f in ${SCAN_DEFERRED[@]+"${SCAN_DEFERRED[@]}"}; do
+                case "$f" in "${SCAN_PATHS[$i]}"/*) ;; *) continue ;; esac
+                json_escape "$f"
+                deferred="$deferred${deferred:+,}\"$REPLY\""
+            done
+            blocks="$blocks,\"deferred\":[$deferred]"
+        fi
+        blocks="$blocks}"
         i=$((i + 1))
     done
     DATA="[$blocks]"
@@ -986,6 +1010,34 @@ check_scan_state() {
             *) die "scan state ${dir##*/} may only write sidecars (.intake*.json): tree/$rel" ;;
         esac
     done < <(find "$dir/tree" -mindepth 1 -print0)
+}
+
+# What a scan state changes in the reply besides the roots it adds (CLI
+# 0.5.0), from two files in its directory, one entry per line, blank lines
+# and # comments skipped:
+#   deferred   paths under root/ of the archives the scan did not start
+#              (they need not exist); listed in their income's block
+#   rebuilt    ids of known roots the scan rebuilt (a grown `new` root):
+#              listed in `written` again instead of `kept`
+scan_state() {
+    local dir="$1" line idre='^itk_[0-9a-f]{8}$'
+    if [ -f "$dir/deferred" ]; then
+        SCAN_HAS_DEFERRED=1
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                '' | '#'*) continue ;;
+                /* | .. | ../* | */.. | */../*) die "deferred paths must stay under root/: $line" ;;
+            esac
+            SCAN_DEFERRED+=("$ROOT/$line")
+        done < "$dir/deferred"
+    fi
+    [ -f "$dir/rebuilt" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in '' | '#'*) continue ;; esac
+        [[ $line =~ $idre ]] || die "rebuilt entries are root ids: $line ($dir/rebuilt)"
+        case "$SCAN_BEFORE" in *" $line "*) ;; *) die "rebuilt: no root $line before this scan ($dir/rebuilt)" ;; esac
+        SCAN_REBUILT="$SCAN_REBUILT$line "
+    done < "$dir/rebuilt"
 }
 
 # Refs from argv plus --batch (one per line, blank lines and # comments
@@ -1473,7 +1525,10 @@ consume_state() {
         printf 'intake-mock: unknown state %s (from %s)\n' "$first" "$f" >&2
         return 0
     fi
-    [ "$CMD" = "scan" ] && check_scan_state "$dir"
+    if [ "$CMD" = "scan" ]; then
+        check_scan_state "$dir"
+        scan_state "$dir"
+    fi
     SUBST_COLLECTION=1
     overlay "$dir"
     SUBST_COLLECTION=0
@@ -1864,21 +1919,21 @@ case "$MODE" in
         [ "$CMD" = "execute" ] && [ $DRY -eq 0 ] && mode_per_root "$PER_ROOT_SECS"
         run_command; emit; exit "$EXIT" ;;
     slow-dry-run)
-        # An execute --dry-run sleeps (15 s unless SECONDS or
+        # An execute or gc --dry-run sleeps (15 s unless SECONDS or
         # INTAKE_MOCK_DRY_SECONDS is given), then answers; a real execute or
-        # resume walks its roots as per-root does with its default pause.
+        # resume walks its roots as per-root does with its default pause, a
+        # real gc runs as with no mode file.
         SYNTH=1
         secs="${MODE_ARG:-${INTAKE_MOCK_DRY_SECONDS:-15}}"
         check_seconds slow-dry-run "$secs"
-        if [ "$CMD" = "execute" ] && [ $DRY -eq 1 ]; then
-            sleep "$secs" &
-            wait $!
+        if [ $DRY -eq 1 ]; then
+            case "$CMD" in execute | gc) sleep "$secs" & wait $! ;; esac
             run_command; emit; exit "$EXIT"
         fi
         PER_ROOT_SECS="${INTAKE_MOCK_ROOT_SECONDS:-4}"
         check_seconds per-root "$PER_ROOT_SECS"
         [ "$CMD" = "execute" ] && mode_per_root "$PER_ROOT_SECS"
-        run_command; emit; exit "$EXIT" ;;
+        apply_start; run_command; emit; exit "$EXIT" ;;
     stale)
         # tag-apply as CLI 0.4.0 answers a comparison that went stale: the
         # first call applies STATE (default tags-07-placed: the approved
