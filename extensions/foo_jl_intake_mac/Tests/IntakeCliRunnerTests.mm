@@ -9,25 +9,30 @@
 //  and the budget policy and output target each one gets (doc 03 v1.2
 //  "Timeouts"), income, command feature detection from `version`, the v1.2
 //  legal source statuses against the CLI 0.2.1 rules, and the E_NO_CLI
-//  configurations. Each case gets a fresh mock state.
+//  configurations, the bundled CLI's own texts among them. Each case gets a
+//  fresh mock state.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeCliChoice.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCapabilities.h"
+#include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeCliRunner.h"
 #include "../src/Core/IntakeErrorMap.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
 #include <atomic>
+#include <cstring>
 #include <memory>
+#include <sys/xattr.h>
 
 using intake::CliCommand;
 using intake::CliOutcome;
@@ -781,6 +786,36 @@ void testNoCliConfigurations(intake::ProcessRunner &runner) {
     CHECK(mock::callsLog(state) == logAfterSetup, "none of these reached the mock");
 }
 
+// The bundled CLI: called like any other, with its own text when macOS
+// stopped it. A quarantined file without an execute bit stands for a
+// refused one (both fail to spawn with EACCES).
+void testBundledCli(intake::ProcessRunner &runner) {
+    g_context = "bundled";
+    std::string state = mock::setupState();
+    intake::CliConfig bundled = mockConfig(state);
+    bundled.cliSource = intake::CliSource::Bundled;
+    auto run = runCli(runner, bundled, request(CliCommand::Status), testOptions());
+    CHECK(run->started && run->result.envelope.outcome == CliOutcome::Ok, "it runs");
+
+    const std::string blocked = mock::newDir("cli") + "/intake";
+    mock::writeFile(blocked, "not run\n");
+    const char *value = "0081;00000000;Test;";
+    CHECK(setxattr(blocked.c_str(), "com.apple.quarantine", value, strlen(value), 0, 0) == 0, "quarantined");
+    intake::CliConfig config = mockConfig(state);
+    config.cliPath = blocked;
+    run = runCli(runner, config, request(CliCommand::Status), testOptions());
+    CHECK(run->result.envelope.outcome == CliOutcome::NoCli &&
+              run->result.envelope.detail.find("macOS") == std::string::npos,
+          "the user's own CLI keeps the ordinary text");
+    config.cliSource = intake::CliSource::Bundled;
+    run = runCli(runner, config, request(CliCommand::Status), testOptions());
+    CHECK(run->result.envelope.outcome == CliOutcome::NoCli && hasCode(run->result, "E_NO_CLI") &&
+              run->result.envelope.detail.find("Privacy & Security") != std::string::npos,
+          "the bundled one says what to do");
+    CHECK(intake::resultScope(CliCommand::Status, run->result.envelope) == ErrorScope::ProviderInert,
+          "on status: provider inert");
+}
+
 void testTsThroughBun(intake::ProcessRunner &runner) {
     g_context = "bun";
     std::string state = mock::setupState();
@@ -833,6 +868,7 @@ int main(void) {
         testZeroIdsRefused(runner);
         testZeroIdsGcRefused(runner);
         testNoCliConfigurations(runner);
+        testBundledCli(runner);
         testTsThroughBun(runner);
 
         g_context = "defaults";

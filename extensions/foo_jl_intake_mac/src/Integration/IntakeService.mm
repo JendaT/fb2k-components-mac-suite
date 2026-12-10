@@ -21,6 +21,7 @@
 #include "IntakeStatusProvider.h"
 #include "IntakeTagFlow.h"
 
+#include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCommandArgs.h"
 #include "../Core/IntakeLoader.h"
@@ -39,6 +40,12 @@
 
 NSNotificationName const IntakeSettingsDidChangeNotification = @"JLIntakeSettingsDidChange";
 NSNotificationName const IntakeStatusDidChangeNotification = @"JLIntakeStatusDidChange";
+
+// A class of this component, for +[NSBundle bundleForClass:].
+@interface IntakeBundleAnchor : NSObject
+@end
+@implementation IntakeBundleAnchor
+@end
 
 namespace intake {
 
@@ -148,6 +155,7 @@ public:
             },
             WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanSink(events); });
 
+        cli_ = chosenCli(settings_);
         LoaderSettings ls;
         ls.cli = cliConfig();
         ls.readMounts = [] { return readMountTable(); };
@@ -308,7 +316,8 @@ public:
             setLogLevel(next.logLevel);
             logInfo("log level " + std::to_string(next.logLevel));
         }
-        const bool cliChanged = next.cliPath != settings_.cliPath || next.bunPath != settings_.bunPath ||
+        CliChoice cli = chosenCli(next);
+        const bool cliChanged = !(cli == cli_) || next.bunPath != settings_.bunPath ||
                                 next.rulesDir != settings_.rulesDir;
         const bool watchChanged = next.watchFolders != settings_.watchFolders;
         const bool shareLinksChanged = next.shareLinks != settings_.shareLinks;
@@ -319,6 +328,7 @@ public:
         next.decorStats = settings_.decorStats;
         next.logFile = settings_.logFile;
         settings_ = std::move(next);
+        cli_ = std::move(cli);
         // Another CLI or rules folder: the errors of the old one say nothing.
         if (cliChanged) actionsErrorStore().clearAll();
         if (watchChanged) {
@@ -392,7 +402,7 @@ public:
     ServiceActionInfo actionInfo() const {
         ServiceActionInfo info;
         info.running = loader_ != nullptr;
-        info.cliConfigured = !settings_.cliPath.empty();
+        info.cliConfigured = !cli_.path.empty();
         info.confirmReject = settings_.confirmReject;
         info.confirmGc = settings_.confirmGc;
         info.incomeFolders = settings_.watchFolders;
@@ -410,7 +420,7 @@ public:
 
     // Main thread (serviceMutationConfig).
     bool mutationConfig(CliConfig &out) const {
-        if (!loader_ || settings_.cliPath.empty()) return false;
+        if (!loader_ || cli_.path.empty()) return false;
         out = cliConfig();
         const LoaderStatus st = loader_->status();
         out.cliVersion = st.cliInfo.cli;
@@ -423,10 +433,16 @@ public:
     static void volumesChanged();
 
 private:
+    static CliChoice chosenCli(const IntakeSettings &settings) {
+        return chooseCli(settings.cliPath, settings.useBundledCli, serviceBundledCli().path);
+    }
+
     // Main thread: the CLI settings with a fresh environment snapshot.
     CliConfig cliConfig() const {
         CliConfig c;
-        c.cliPath = settings_.cliPath;
+        c.cliPath = cli_.path;
+        c.cliSource = cli_.source;
+        c.noCliReason = cli_.reason;
         c.bunPath = settings_.bunPath;
         c.rulesDir = settings_.rulesDir;
         c.baseEnvironment = processEnvironmentSnapshot();  // main thread only
@@ -436,6 +452,7 @@ private:
     // Read in on_init and again on every settings notification (main
     // thread); never on the decorate path.
     IntakeSettings settings_;
+    CliChoice cli_;  // chosenCli(settings_): the one CLI everything runs
     std::shared_ptr<IntakeWatcher> watcher_;
     std::unique_ptr<IntakeLoader> loader_;
     IntakeLoader *loaderForWatcher_ = nullptr;  // read by the watcher's handler
@@ -564,6 +581,14 @@ ServiceActionInfo serviceActionInfo() {
 
 bool serviceMutationConfig(CliConfig &out) {
     return g_service != nullptr && g_service->mutationConfig(out);
+}
+
+const BundledCli &serviceBundledCli() {
+    static const BundledCli cli = [] {
+        const char *dir = [NSBundle bundleForClass:[IntakeBundleAnchor class]].bundlePath.fileSystemRepresentation;
+        return bundledCliIn(dir != nullptr ? std::string(dir) : std::string());
+    }();
+    return cli;
 }
 
 void serviceTestCli(std::function<void(bool ok, const std::string &text)> completion) {

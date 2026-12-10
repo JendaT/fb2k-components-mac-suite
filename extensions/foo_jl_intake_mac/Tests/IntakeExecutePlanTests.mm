@@ -13,6 +13,7 @@
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeDecorationMap.mm src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
+// TEST_DEPS: src/Core/IntakeCliChoice.mm
 //
 
 #import <Foundation/Foundation.h>

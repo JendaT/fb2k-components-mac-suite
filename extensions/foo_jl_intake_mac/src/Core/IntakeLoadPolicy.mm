@@ -194,9 +194,10 @@ const char *loaderStateName(LoaderState state) {
 
 std::string statusLine(const LoaderStatus &status) {
     std::string cli = status.cliVersion.empty() ? std::string() : "CLI " + status.cliVersion;
+    if (!cli.empty() && status.cliSource == CliSource::Bundled) cli += cliSourceSuffix(status.cliSource);
     switch (status.state) {
         case LoaderState::NotConfigured:
-            return "Not configured: no intake CLI path";
+            return noCliText(status.noCliReason);
         case LoaderState::Loading:
             return "Loading\xE2\x80\xA6";  // an ellipsis (U+2026)
         case LoaderState::Ready: {
@@ -228,12 +229,12 @@ std::string statusLine(const LoaderStatus &status) {
 StatusDisplay statusDisplay(const LoaderStatus &status) {
     static const std::string kUnknown = "\xE2\x80\x94";  // an em dash (U+2014)
     StatusDisplay d;
-    d.cliVersion = status.cliVersion.empty() ? kUnknown : status.cliVersion;
+    d.cliVersion = status.cliVersion.empty() ? kUnknown : status.cliVersion + cliSourceSuffix(status.cliSource);
     d.roots = std::to_string(status.roots);
     d.lastError = status.error.empty() ? std::string("none") : status.error;
     switch (status.state) {
         case LoaderState::NotConfigured:
-            d.state = "Not configured: set the CLI path";
+            d.state = noCliText(status.noCliReason);
             d.roots = kUnknown;
             break;
         case LoaderState::Loading:

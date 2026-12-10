@@ -431,13 +431,20 @@ static void testStatusLine() {
     g_context = "status-line";
     LoaderStatus s;
     s.state = LoaderState::NotConfigured;
-    CHECK(statusLine(s) == "Not configured: no intake CLI path", "not configured");
+    CHECK(statusLine(s) == kNotSetUpText, "not configured");
+    s.noCliReason = "the bundled CLI is missing";
+    CHECK(statusLine(s) == "the bundled CLI is missing", "not configured, with a reason");
     s.state = LoaderState::Loading;
     CHECK(statusLine(s) == "Loading\xE2\x80\xA6", "loading");
     s.state = LoaderState::Ready;
     s.cliVersion = "0.3.0";
     s.roots = 16;
     CHECK(statusLine(s) == "Ready \xC2\xB7 CLI 0.3.0 \xC2\xB7 16 roots", "ready");
+    s.cliSource = CliSource::Override;
+    CHECK(statusLine(s) == "Ready \xC2\xB7 CLI 0.3.0 \xC2\xB7 16 roots", "ready, the user's CLI: as ever");
+    s.cliSource = CliSource::Bundled;
+    CHECK(statusLine(s) == "Ready \xC2\xB7 CLI 0.3.0 (bundled) \xC2\xB7 16 roots", "ready, the bundled CLI");
+    s.cliSource = CliSource::None;
     s.roots = 1;
     s.partialErrors = 1;
     s.error = "Unreadable sidecar";
@@ -477,9 +484,11 @@ static void testStatusDisplay() {
     LoaderStatus s;
     s.state = LoaderState::NotConfigured;
     StatusDisplay d = statusDisplay(s);
-    CHECK(d.state == "Not configured: set the CLI path" && d.cliVersion == dash && d.roots == dash &&
+    CHECK(d.state == kNotSetUpText && d.cliVersion == dash && d.roots == dash &&
               d.lastError == "none" && d.tone == StatusTone::Neutral,
           "not configured: unknown version and roots, no error");
+    s.noCliReason = "the bundled CLI is missing";
+    CHECK(statusDisplay(s).state == "the bundled CLI is missing", "not configured, with a reason");
     s.state = LoaderState::Loading;
     CHECK(statusDisplay(s).state == "Loading\xE2\x80\xA6" && statusDisplay(s).roots == dash, "loading");
 
@@ -490,6 +499,10 @@ static void testStatusDisplay() {
     CHECK(d.state == "Active" && d.cliVersion == "0.3.0" && d.roots == "16" && d.lastError == "none" &&
               d.tone == StatusTone::Good,
           "active");
+    s.cliSource = CliSource::Override;
+    CHECK(statusDisplay(s).cliVersion == "0.3.0 (your CLI)", "the user's CLI");
+    s.cliSource = CliSource::Bundled;
+    CHECK(statusDisplay(s).cliVersion == "0.3.0 (bundled)", "the bundled CLI");
     s.partialErrors = 2;
     s.error = "Unreadable sidecar (+1 more)";
     d = statusDisplay(s);
@@ -524,6 +537,7 @@ static void testStatusDisplay() {
 
     s = LoaderStatus();
     s.state = LoaderState::Ready;
+    s.cliSource = CliSource::Bundled;
     CHECK(statusDisplay(s).cliVersion == dash, "a CLI without a version string");
 }
 

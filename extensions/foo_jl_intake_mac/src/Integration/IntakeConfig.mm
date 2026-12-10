@@ -85,6 +85,7 @@ int defaultLogLevel() {
 IntakeSettings load() {
     IntakeSettings s;
     s.cliPath = trimmedSetting(getString(kCliPath, ""));
+    s.useBundledCli = getInt(kUseBundledCli, 0) != 0;
     s.bunPath = trimmedSetting(getString(kBunPath, ""));
     s.rulesDir = trimmedSetting(getString(kRulesDir, ""));
     int64_t level = getInt(kLogLevel, defaultLogLevel());

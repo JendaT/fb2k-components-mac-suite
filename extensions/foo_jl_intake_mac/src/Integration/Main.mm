@@ -40,7 +40,8 @@ JL_COMPONENT_ABOUT(
     "- All changes to music files and sidecars go through the intake command-line tool\n"
     "- Watches the income folders and reloads when a sidecar changes\n"
     "- Row colours and confirmations set in the preferences\n\n"
-    "Requires SimPlaylist with the row decorator API and the intake command-line tool."
+    "Requires SimPlaylist with the row decorator API. The intake command-line tool is included; it needs an "
+    "Apple silicon Mac."
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_intake.component");

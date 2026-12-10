@@ -12,9 +12,12 @@
 //  changes; Core/IntakePrefsLayout.h says where each card goes.
 //
 //  Cards (1-8, the order of Core/IntakePrefsLayout.h's Card):
-//   1. Command-line tool: CLI path (a .ts path runs through bun) and bun
-//      path (empty: auto-detected, the result as the placeholder), each a
-//      heading with Browse… at its right, the field, the path check line.
+//   1. Command-line tool: "Use the bundled CLI" (use_bundled_cli, default
+//      off; the CLI's version and whether it runs under it), then, behind
+//      the disclosure "Use another CLI (advanced)" (open at first when one
+//      of its fields is filled), CLI path (a .ts path runs through bun) and
+//      bun path (empty: auto-detected, the result as the placeholder), each
+//      a heading with Browse… at its right, the field, the path check line.
 //   2. Rules: the rules folder (empty: the CLI's own configuration), same
 //      shape. The path checks stat files, so they run on a private
 //      background queue and never on the main thread.
@@ -182,11 +185,13 @@ struct PathHints {
     PathCheck bun = PathCheck::Empty;
     std::string autoBun;  // findBun over the default directories; "" when none
     PathCheck rules = PathCheck::Empty;
+    bool bundled = false;  // the component's own CLI is there
 };
 
 PathHints ComputePathHints(const std::string &cli, const std::string &bun, const std::string &rules,
-                           const std::vector<std::string> &environment) {
+                           const std::string &bundledCli, const std::vector<std::string> &environment) {
     PathHints h;
+    h.bundled = isReadableFile(bundledCli);
     h.script = isScriptCliPath(cli);
     h.cli = cli.empty() ? PathCheck::Empty : checkCliPath(cli);
     h.bun = bun.empty() ? PathCheck::Empty : checkExecutable(bun);
@@ -310,6 +315,9 @@ static BOOL g_savedShowsAlpha = NO;
 @property (nonatomic, strong) IntakePrefsPageView *page;
 @property (nonatomic, strong) NSButton *infoButton;
 
+@property (nonatomic, strong) NSButton *bundledCheckbox;
+@property (nonatomic, strong) NSTextField *bundledHint;
+@property (nonatomic, strong) IntakePrefsDisclosure *ownCli;
 @property (nonatomic, strong) NSTextField *cliField;
 @property (nonatomic, strong) NSButton *cliBrowseButton;
 @property (nonatomic, strong) NSTextField *cliHint;
@@ -434,12 +442,19 @@ static BOOL g_savedShowsAlpha = NO;
     [self buildKeyViewLoop];
 }
 
-// 1. Command-line tool: the CLI and bun. One method, so a bundled CLI later
-// replaces this card alone.
+// 1. Command-line tool: the bundled CLI; the user's own and its bun behind
+// the disclosure.
 - (IntakePrefsCard *)buildToolCard {
     IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
     [card addTitle:@"Command-line tool"];
 
+    self.bundledCheckbox = [card addCheckbox:@(kUseBundledCliTitle)
+                                        hint:@""
+                                      target:self
+                                      action:@selector(useBundledChanged:)];
+    self.bundledHint = card.stack.arrangedSubviews.lastObject;
+
+    self.ownCli = [card addDisclosure:@(kOwnCliTitle) open:NO];
     self.cliField = [self fieldWithPlaceholder:@"Absolute path of the intake CLI (or its cli.ts)"
                             accessibilityLabel:@"Intake CLI path"];
     self.cliBrowseButton = [self buttonWithTitle:@"Browse…"
@@ -457,6 +472,7 @@ static BOOL g_savedShowsAlpha = NO;
     [card addHeading:@"bun" trailingView:self.bunBrowseButton];
     [self addField:self.bunField to:card];
     self.bunHint = [self addHint:@"" to:card];
+    [card endDisclosure];
     return card;
 }
 
@@ -724,6 +740,7 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)buildKeyViewLoop {
     NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:@[
         self.infoButton,
+        self.bundledCheckbox, self.ownCli.button,                                  // 1
         self.cliField, self.cliBrowseButton, self.bunField, self.bunBrowseButton,  // 1
         self.rulesField, self.rulesBrowseButton,                                   // 2
         self.testButton, self.reloadButton,                                        // 3
@@ -812,6 +829,9 @@ static BOOL g_savedShowsAlpha = NO;
     self.savedFolders = NSStr(config::getString(config::kWatchFolders, ""));
     self.savedShareLinks = NSStr(config::getString(config::kShareLinks, ""));
 
+    self.bundledCheckbox.state =
+        config::getInt(config::kUseBundledCli, 0) != 0 ? NSControlStateValueOn : NSControlStateValueOff;
+    self.ownCli.open = self.savedCli.length > 0 || self.savedBun.length > 0;
     self.cliField.stringValue = self.savedCli;
     self.bunField.stringValue = self.savedBun;
     self.rulesField.stringValue = self.savedRules;
@@ -965,11 +985,12 @@ static BOOL g_savedShowsAlpha = NO;
     const std::string cli = StdStr(Trimmed(self.cliField.stringValue));
     const std::string bun = StdStr(Trimmed(self.bunField.stringValue));
     const std::string rules = StdStr(Trimmed(self.rulesField.stringValue));
+    const std::string bundledCli = serviceBundledCli().path;
     const std::vector<std::string> environment = processEnvironmentSnapshot();  // main thread only
     const NSUInteger generation = ++self.hintGeneration;
     __weak IntakePreferencesController *weakSelf = self;
     dispatch_async(_checkQueue, ^{
-        const PathHints hints = ComputePathHints(cli, bun, rules, environment);
+        const PathHints hints = ComputePathHints(cli, bun, rules, bundledCli, environment);
         dispatch_async(dispatch_get_main_queue(), ^{
             IntakePreferencesController *strongSelf = weakSelf;
             if (strongSelf == nil || generation != strongSelf.hintGeneration) return;
@@ -981,10 +1002,31 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)applyPathHints:(const PathHints &)h {
     const bool bunAvailable = h.bun == PathCheck::Ok || (h.bun == PathCheck::Empty && !h.autoBun.empty());
 
+    // The bundled CLI
+    const bool useBundled = self.bundledCheckbox.state == NSControlStateValueOn;
+    if (!h.bundled) {
+        [self setHint:self.bundledHint
+                       text:@"Missing from this copy of Intake: reinstall it."
+                       tone:useBundled && h.cli == PathCheck::Empty ? StatusTone::Error : StatusTone::Warning
+            neutralIsHelper:NO];
+    } else {
+        NSMutableString *text = [NSMutableString stringWithString:@"Bundled CLI"];
+        const std::string &version = serviceBundledCli().version;
+        if (!version.empty()) [text appendFormat:@" %@", NSStr(version)];
+        [text appendString:@"."];
+        if (h.cli != PathCheck::Empty) {
+            [text appendString:@" Not used: a CLI path is set below."];
+        } else if (!useBundled) {
+            [text appendString:@" Not turned on: nothing runs and no row is tinted."];
+        }
+        [self setHint:self.bundledHint text:text tone:StatusTone::Neutral neutralIsHelper:YES];
+    }
+    self.bundledCheckbox.accessibilityHelp = self.bundledHint.stringValue;
+
     // CLI path
     if (h.cli == PathCheck::Empty) {
         [self setHint:self.cliHint
-                       text:@"Not set: nothing runs and no row is tinted."
+                       text:@"Leave empty to use the CLI that comes with Intake."
                        tone:StatusTone::Neutral
             neutralIsHelper:YES];
     } else if (h.cli != PathCheck::Ok) {
@@ -1236,6 +1278,12 @@ static BOOL g_savedShowsAlpha = NO;
                 weakSelf.rulesField.stringValue = url.path;
                 [weakSelf saveAllFields];
             }];
+}
+
+- (void)useBundledChanged:(id)sender {
+    config::setInt(config::kUseBundledCli, self.bundledCheckbox.state == NSControlStateValueOn ? 1 : 0);
+    [self refreshPathHints];
+    [self notifySettingsChanged];
 }
 
 - (void)logLevelChanged:(id)sender {

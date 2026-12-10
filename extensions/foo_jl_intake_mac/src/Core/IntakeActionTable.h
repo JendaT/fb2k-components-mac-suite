@@ -159,7 +159,7 @@ const std::vector<IntakeAction> &menuActions();
 const std::vector<IntakeAction> &b6Actions();
 
 struct ActionContext {
-    bool cliConfigured = false; // cli_path is set
+    bool cliConfigured = false; // there is a CLI to run (IntakeCliChoice)
     bool inert = false;         // the view is inert (doc 03 "Inert state")
     CliVersionInfo cli;         // the last passing `version` (feature detection)
     bool laneBusy = false;

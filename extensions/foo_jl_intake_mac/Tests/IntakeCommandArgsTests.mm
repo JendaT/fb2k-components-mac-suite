@@ -397,6 +397,11 @@ int main(void) {
         c.cliPath.clear();
         CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "no CLI path: NoCli");
+        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).message == intake::kNotSetUpText,
+              "with the not-set-up text");
+        c.noCliReason = "the bundled CLI is missing";
+        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).message == "the bundled CLI is missing",
+              "or the reason there is");
         c.cliPath = "intake";
         CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "a relative CLI path: NoCli");

@@ -28,7 +28,7 @@
 //  Settings (B5): the preferences page writes configStore and posts
 //  IntakeSettingsDidChangeNotification on the main thread. The service
 //  reads every key again (config::load) and applies what changed, with no
-//  restart: a new CLI path, bun path or rules folder rebuilds the CLI
+//  restart: another CLI to run, bun path or rules folder rebuilds the CLI
 //  configuration (a fresh environment snapshot, main thread) and hands it to
 //  IntakeLoader::reconfigure, which reloads with `version`; new watched
 //  folders go to IntakeLoader::setWatchFolders (a new watch set); new
@@ -81,6 +81,11 @@
 //  the log backend. The provider keeps working on its own state and still
 //  accepts unregister_invalidate_callback.
 //
+//  The CLI to run (IntakeCliChoice chooseCli) is resolved in one place, at
+//  the start and on every settings change: cli_path, else the bundled CLI
+//  when use_bundled_cli is on, else none. Everything the component spawns
+//  takes it from the CliConfig built here.
+//
 //  Nothing here runs at static-init time.
 //
 
@@ -91,6 +96,7 @@
 #include <functional>
 #include <string>
 
+#include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeLoadPolicy.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.
@@ -143,7 +149,7 @@ LoaderStatus serviceStatus();
 // Main thread. What the context menu needs from the service (B6).
 struct ServiceActionInfo {
     bool running = false;        // between on_init and on_quit
-    bool cliConfigured = false;  // cli_path is set
+    bool cliConfigured = false;  // there is a CLI to run
     CliVersionInfo cli;          // the last passing `version` (LoaderStatus::cliInfo)
     bool confirmReject = true;   // confirm_reject
     bool confirmGc = true;       // confirm_gc (B9)
@@ -157,8 +163,12 @@ ServiceActionInfo serviceActionInfo();
 // Main thread. The configuration for a mutating call (B6): the CLI, bun and
 // rules settings with a fresh environment snapshot (main thread only), and
 // the `cli` version and `commands` flag of the last passing `version`.
-// False before on_init, after on_quit and without a CLI path.
+// False before on_init, after on_quit and without a CLI to run.
 bool serviceMutationConfig(CliConfig &out);
+
+// Main thread. The CLI in the component's own bundle, looked up once. The
+// preferences page shows it; whether it runs is the service's choice.
+const BundledCli &serviceBundledCli();
 
 // Main thread. "Test CLI" (B5): one `version --json` with the current
 // settings, built and run through the CLI runner on a background queue, so

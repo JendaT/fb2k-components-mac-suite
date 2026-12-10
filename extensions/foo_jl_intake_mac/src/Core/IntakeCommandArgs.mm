@@ -376,7 +376,7 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     };
 
     const std::string &cli = config.cliPath;
-    if (cli.empty()) return noCli("no intake CLI path is configured");
+    if (cli.empty()) return noCli(noCliText(config.noCliReason));
     if (hasNul(cli) || cli[0] != '/') return noCli("the intake CLI path must be absolute: " + cli);
     if (hasNul(config.rulesDir)) return noCli("the rules folder path contains a NUL byte");
     if (hasNul(config.bunPath)) return noCli("the bun path contains a NUL byte");

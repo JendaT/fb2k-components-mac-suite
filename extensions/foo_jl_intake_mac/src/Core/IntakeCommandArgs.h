@@ -100,6 +100,7 @@
 #include <utility>
 #include <vector>
 
+#include "IntakeCliChoice.h"      // CliSource
 #include "IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
 
 namespace intake {
@@ -166,7 +167,12 @@ struct CliRequest {
 };
 
 struct CliConfig {
-    std::string cliPath;   // the preference; empty means not configured (E_NO_CLI)
+    // The CLI to run: the cli_path preference or the bundled CLI, whichever
+    // chooseCli (IntakeCliChoice) chose. Empty: none (E_NO_CLI), for
+    // noCliReason.
+    std::string cliPath;
+    CliSource cliSource = CliSource::Override; // where cliPath comes from
+    std::string noCliReason;                   // no cliPath: why; empty means kNotSetUpText
     std::string bunPath;   // explicit bun; empty means probe the search directories
     std::vector<std::string> bunSearchDirs; // empty means defaultBunSearchDirs()
     std::string rulesDir;  // empty means INTAKE_RULES_DIR is left as inherited

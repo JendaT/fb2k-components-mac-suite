@@ -5,6 +5,7 @@
 
 #include "IntakeCliRunner.h"
 
+#include "IntakeCliChoice.h"
 #include "IntakeLog.h"
 
 #include <cstdio>
@@ -137,6 +138,7 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
 
     const CommandClass cls = inv.commandClass;
     const CliBudgetEvent event = budgetEventFor(cls);
+    const std::string bundledPath = config.cliSource == CliSource::Bundled ? config.cliPath : std::string();
     ProcessBudgetHandler budget = [onBudget, command, event](pid_t) {
         if (event == CliBudgetEvent::LaneRelease) {
             logDebug(std::string(cliCommandName(command)) +
@@ -147,11 +149,13 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
         if (onBudget) onBudget(event);
     };
     runner.start(std::move(spec), queue, options.onSpawn, std::move(budget),
-                 [completion, command, cls](ProcessResult &&process) {
+                 [completion, command, cls, bundledPath](ProcessResult &&process) {
                      CliResult result;
                      result.command = command;
                      result.commandClass = cls;
-                     result.envelope = interpretProcessResult(process);
+                     const std::string why =
+                         bundledPath.empty() ? std::string() : bundledFailureText(process, bundledPath);
+                     result.envelope = why.empty() ? interpretProcessResult(process) : hostNoCli(why);
                      result.process = std::move(process);
                      if (completion) completion(std::move(result));
                  });

@@ -162,6 +162,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         LoaderStatus s;
         s.state = state;
         s.cliVersion = settings.cli.cliVersion;
+        s.cliSource = settings.cli.cliPath.empty() ? CliSource::None : settings.cli.cliSource;
+        s.noCliReason = settings.cli.noCliReason;
         s.roots = lastGood ? lastGood->size() : 0;
         s.error = std::move(error);
         s.partialErrors = partialErrors;
@@ -254,7 +256,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         waitersNext.clear();
         if (settings.cli.cliPath.empty()) {
             if (!notConfiguredLogged) {
-                logInfo("not configured: foo_jl_intake.cli_path is empty, so no CLI runs and nothing is decorated");
+                logInfo("not configured: " + noCliText(settings.cli.noCliReason) +
+                        "; no CLI runs and nothing is decorated");
                 notConfiguredLogged = true;
             }
             setStatus(LoaderState::NotConfigured);
@@ -780,7 +783,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             const bool shown = !published->rendersNothing();
             publish(IntakeView::make(IntakeSnapshot::empty(), aliases), shown, PublishReason::Reconfigured);
         }
-        logInfo(settings.cli.cliPath.empty() ? "CLI settings changed: no CLI path"
+        logInfo(settings.cli.cliPath.empty() ? "CLI settings changed: no CLI to run"
                                              : "CLI settings changed: loading with the new settings");
         if (loading) {
             // The running call belongs to the old settings: kill it (read
@@ -842,7 +845,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             rootPaths.reserve(lastGood->size());
             for (const IntakeRecord &rec : lastGood->records()) rootPaths.push_back(rec.rootPath);
         }
-        // No CLI path: nothing to reload, so nothing to watch.
+        // No CLI to run: nothing to reload, so nothing to watch.
         std::vector<std::string> inputs = settings.cli.cliPath.empty()
                                               ? std::vector<std::string>()
                                               : watchCandidates(settings.watchFolders, incomePaths, rootPaths);

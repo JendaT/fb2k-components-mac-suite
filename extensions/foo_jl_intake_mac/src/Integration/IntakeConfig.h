@@ -8,8 +8,11 @@
 //  (foo_jl_cloud_streamer_mac CloudConfig.mm).
 //
 //  On the preferences page (B5, IntakePreferencesController):
-//   - cli_path (string): the intake CLI. Empty, the default, means not
-//     configured: nothing runs and nothing is decorated.
+//   - cli_path (string): the user's own intake CLI, which wins over the
+//     bundled one. Default empty.
+//   - use_bundled_cli (int, 0 or 1): run the CLI in the component's bundle
+//     while cli_path is empty. Default 0: with an empty cli_path nothing
+//     runs and nothing is decorated (IntakeCliChoice).
 //   - bun_path (string): bun for a .ts CLI; empty: probed.
 //   - rules_dir (string): INTAKE_RULES_DIR for the CLI; empty: inherited.
 //   - watch_folders (string, B4): extra folders to watch for sidecar
@@ -70,7 +73,8 @@
 namespace intake {
 
 struct IntakeSettings {
-    std::string cliPath;
+    std::string cliPath;         // the preference; what runs is chooseCli's (IntakeCliChoice)
+    bool useBundledCli = false;
     std::string bunPath;
     std::string rulesDir;
     int logLevel = 1;
@@ -91,6 +95,7 @@ namespace config {
 
 inline constexpr const char *kPrefix = "foo_jl_intake.";
 inline constexpr const char *kCliPath = "cli_path";
+inline constexpr const char *kUseBundledCli = "use_bundled_cli";
 inline constexpr const char *kBunPath = "bun_path";
 inline constexpr const char *kRulesDir = "rules_dir";
 inline constexpr const char *kLogLevel = "log_level";

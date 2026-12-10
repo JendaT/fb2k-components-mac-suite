@@ -50,6 +50,7 @@
 //  tables are synthetic.
 //
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
@@ -65,6 +66,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeLoader.h"
 #include "../src/Core/IntakeLog.h"
 #include "../src/Core/IntakeRootErrors.h"
@@ -381,10 +383,48 @@ static void testNotConfigured() {
     loader.reload(false);
     CHECK(waitFinished(*h, 2), "a second attempt finishes");
     CHECK(h->lastFinished().state == LoaderState::NotConfigured, "state: not configured");
-    CHECK(loader.statusLine() == "Not configured: no intake CLI path", "status line");
+    CHECK(loader.statusLine() == kNotSetUpText, "status line");
+    CHECK(loader.status().cliSource == CliSource::None, "no CLI");
     CHECK_EQ(h->publishCount(), 0, "nothing is published");
     CHECK(callsAre(state, {}), "nothing is spawned");
     CHECK_EQ(logCount("not configured"), 1, "one console line, not one per attempt");
+}
+
+// No cli_path: the bundled CLI (the mock, here) loads once the opt-in is on,
+// through the settings change the preferences page makes.
+static void testBundledCli() {
+    g_context = "bundled-cli";
+    clearLog();
+    std::string state = mock::setupState("default");
+    auto h = std::make_shared<Harness>();
+    auto configFor = [&](bool useBundled, const std::string &bundledPath) {
+        const CliChoice choice = chooseCli("", useBundled, bundledPath);
+        CliConfig c = mockCli(state);
+        c.cliPath = choice.path;
+        c.cliSource = choice.source;
+        c.noCliReason = choice.reason;
+        return c;
+    };
+    LoaderSettings s = settingsFor(state, h);
+    s.cli = configFor(false, mock::mockPath());
+    IntakeLoader loader(std::move(s));
+    loader.reload(true);
+    CHECK(waitFinished(*h, 1) && h->lastFinished().state == LoaderState::NotConfigured, "opt-in off: not configured");
+    CHECK(callsAre(state, {}), "nothing is spawned");
+
+    loader.reconfigure(configFor(true, mock::mockPath()));
+    CHECK(waitFinished(*h, 2) && h->lastFinished().state == LoaderState::Ready && h->lastFinished().roots == 16,
+          "opt-in on: it loads");
+    CHECK(callsAre(state, {kVersion, kIncome, kStatus}), "version, income, status");
+    CHECK(loader.status().cliSource == CliSource::Bundled && loader.status().noCliReason.empty(), "from the bundle");
+    CHECK(loader.statusLine().find("CLI 0.3.0 (bundled)") != std::string::npos, "the status line says so");
+
+    const CliConfig missing = configFor(true, state + "/no-helper");
+    loader.reconfigure(missing);
+    CHECK(waitFinished(*h, 3) && h->lastFinished().state == LoaderState::NotConfigured, "a missing helper: none");
+    CHECK(!missing.noCliReason.empty() && loader.statusLine() == missing.noCliReason, "with the reason");
+    CHECK(loader.status().cliSource == CliSource::None && loader.status().cliVersion.empty(), "nothing kept");
+    CHECK(callsAre(state, {kVersion, kIncome, kStatus}), "nothing else is spawned");
 }
 
 static void testDefaultLoad() {
@@ -1940,6 +1980,7 @@ int main(void) {
         g_noBunDir = mock::newDir("nobun");
 
         testNotConfigured();
+        testBundledCli();
         testDefaultLoad();
         testFirstLoadFailures();
         testRefreshFailures();
