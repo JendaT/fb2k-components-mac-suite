@@ -15,7 +15,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorIndex, TraktorNml, TraktorCollectionFile, TraktorPathMap)..."
+echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorIndex, TraktorNml, TraktorCollectionFile, TraktorPathMap, LinkPlanner, LinkStore, LocalTrackIndex)..."
 
 clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/PathCodecTests.mm" \
@@ -114,6 +114,27 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/traktorpath_tests" &
 TRAKTORPATH_PID=$!
 
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkPlannerTests.mm" \
+    "$PROJECT_DIR/src/Core/LinkPlanner.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkplanner_tests" &
+LINKPLANNER_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LinkStoreTests.mm" \
+    "$PROJECT_DIR/src/Core/LinkStore.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/linkstore_tests" &
+LINKSTORE_PID=$!
+
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/LocalTrackIndexTests.mm" \
+    "$PROJECT_DIR/src/Core/LocalTrackIndex.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/localtrackindex_tests" &
+LOCALTRACKINDEX_PID=$!
+
 COMPILE_FAILED=0
 wait "$PATHCODEC_PID"  || { echo "ERROR: PlorgPathCodec tests failed to compile" >&2;      COMPILE_FAILED=1; }
 wait "$TREEYAML_PID"   || { echo "ERROR: PlorgTreeYamlCodec tests failed to compile" >&2;  COMPILE_FAILED=1; }
@@ -126,6 +147,9 @@ wait "$MIRRORINDEX_PID" || { echo "ERROR: MirrorIndex tests failed to compile" >
 wait "$TRAKTORNML_PID"  || { echo "ERROR: TraktorNml tests failed to compile" >&2;            COMPILE_FAILED=1; }
 wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
 wait "$TRAKTORPATH_PID" || { echo "ERROR: TraktorPathMap tests failed to compile" >&2;        COMPILE_FAILED=1; }
+wait "$LINKPLANNER_PID" || { echo "ERROR: LinkPlanner tests failed to compile" >&2;           COMPILE_FAILED=1; }
+wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
+wait "$LOCALTRACKINDEX_PID" || { echo "ERROR: LocalTrackIndex tests failed to compile" >&2;   COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
     echo "ERROR: unit test compilation failed" >&2
@@ -143,6 +167,9 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/traktornml_tests"
 "$TEST_BUILD_DIR/traktorfile_tests"
 "$TEST_BUILD_DIR/traktorpath_tests"
+"$TEST_BUILD_DIR/linkplanner_tests"
+"$TEST_BUILD_DIR/linkstore_tests"
+"$TEST_BUILD_DIR/localtrackindex_tests"
 
 # Offline profile tools: each runs against synthetic profiles in a temp folder.
 echo "==> Running shadow link migration tool tests..."
