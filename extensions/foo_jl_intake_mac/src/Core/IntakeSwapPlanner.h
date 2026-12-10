@@ -26,16 +26,9 @@
 //   2. A `quality_shadow: true` entry is skipped: shadows are not placed
 //      (doc 03 v1.2), so the library has no copy of them.
 //   3. library path = placed.target_path + "/" + files[].path (the sidecar's
-//      spelling), lexically cleaned (no NFC: it is used for I/O).
-//   4. Then the prefix pair (swap_prefix_from -> swap_prefix_to): the path is
-//      rewritten when it is `from` or lies under it, whole components only
-//      (/a/music does not match /a/music2), byte for byte. A pair that is
-//      not usable (validatePrefixPair other than Ok: empty, half filled,
-//      relative, the root folder) rewrites nothing. A usable pair that the
-//      path lies outside leaves it unchanged (OutsidePair): the CLI may
-//      already report Mac paths (it runs on this Mac and its tier roots may
-//      be /Volumes/... paths), and the stat that follows decides; the
-//      caller logs it at Debug.
+//      spelling), lexically cleaned (no NFC: it is used for I/O). The CLI
+//      runs on this Mac, so every path it reports is a Mac path; the stat
+//      that follows decides.
 //
 //  Mount aliases for I/O (aliasMountPaths): a library path under an smbfs
 //  mount is also tried under every other mount of the same share
@@ -76,7 +69,6 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"
-#include "IntakeSettingsParse.h"
 
 namespace intake {
 
@@ -123,31 +115,6 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out,
                          std::string &error, int *errnoOut = nullptr);
 
-// --- the prefix pair ---
-
-struct LibraryPrefix {
-    std::string from;  // normalizedPrefix(swap_prefix_from)
-    std::string to;    // normalizedPrefix(swap_prefix_to)
-    PrefixPairCheck check = PrefixPairCheck::BothEmpty;
-    bool active() const { return check == PrefixPairCheck::Ok; }
-    bool operator==(const LibraryPrefix &other) const {
-        return from == other.from && to == other.to && check == other.check;
-    }
-    bool operator!=(const LibraryPrefix &other) const { return !(*this == other); }
-};
-
-// The pair as the settings hold it (normalizedPrefix, validatePrefixPair).
-LibraryPrefix makeLibraryPrefix(std::string_view from, std::string_view to);
-
-enum class PrefixRewrite {
-    NoMapping,   // no usable pair: `out` is the path unchanged
-    Rewritten,   // `out` is `to` + the rest
-    OutsidePair, // a usable pair the path lies outside: `out` is the path unchanged
-};
-
-// Step 4 above. `path` should be lexically clean (lexicalAbsolutePath).
-PrefixRewrite rewriteLibraryPrefix(const LibraryPrefix &prefix, std::string_view path, std::string &out);
-
 // --- planning one row ---
 
 // Why a row was not swapped (the console line counts them in this order).
@@ -176,8 +143,7 @@ const char *swapSkipText(SwapSkip skip);
 struct SwapPlan {
     SwapSkip skip = SwapSkip::None;
     std::string relativePath;   // files[].path of the matching entry
-    std::string libraryPath;    // after the prefix pair (for I/O)
-    PrefixRewrite rewrite = PrefixRewrite::NoMapping;
+    std::string libraryPath;    // for I/O
 };
 
 // The files[] index `itemKey` stands for, or -1. `itemKey` is an IntakePath
@@ -185,13 +151,12 @@ struct SwapPlan {
 // the table root.rootKey was built with).
 long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey);
 
-// Steps 1-4 for one row.
-SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey, const LibraryPrefix &prefix);
+// Steps 1-3 for one row.
+SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey);
 
-// The library path of files[index] (steps 3-4), skipping nothing: used by
+// The library path of files[index] (step 3), skipping nothing: used by
 // planSwap and the library index. False for a root without a target path.
-bool libraryPathFor(const PlacedRootFiles &root, size_t index, const LibraryPrefix &prefix, std::string &out,
-                    PrefixRewrite *rewrite = nullptr);
+bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out);
 
 // --- I/O helpers (pure) ---
 

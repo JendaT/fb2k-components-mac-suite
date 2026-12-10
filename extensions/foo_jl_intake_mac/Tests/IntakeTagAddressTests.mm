@@ -5,9 +5,9 @@
 //  Unit tests for IntakeTagAddress (tag plan Part 1, step 1): the budgets of
 //  the tag calls (every read killed at 5 min, the 60 s report only for an
 //  offline read by a listed id, a tag write reported at 10 s), the release
-//  dir mapped into the CLI's namespace (share link, second mount, prefix
-//  pair backwards, NFC) and refused in an income folder, the income guard
-//  list, and when Find intake record for this folder… is offered.
+//  dir mapped into the CLI's namespace (share link, second mount, NFC) and
+//  refused in an income folder, the income guard list, and when Find intake
+//  record for this folder… is offered.
 //  Synthetic paths only.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
@@ -28,14 +28,6 @@ using namespace intake;
 
 namespace {
 
-LibraryPrefix pair(const char *from, const char *to) {
-    LibraryPrefix p;
-    p.from = from;
-    p.to = to;
-    p.check = PrefixPairCheck::Ok;
-    return p;
-}
-
 MountEntry smb(const char *point, const char *source) {
     MountEntry m;
     m.mountPoint = point;
@@ -53,10 +45,9 @@ MountEntry local(const char *point) {
     return m;
 }
 
-// The share mounted twice (LAN and VPN), the library pair on its first mount.
+// The share mounted twice (LAN and VPN).
 CliPathMapping twoMounts() {
     CliPathMapping m;
-    m.prefix = pair("/volume1/music", "/Volumes/music");
     m.mounts = {local("/"), smb("/Volumes/music", "//user@server.example/music"),
                 smb("/Volumes/music-1", "//user@10.0.0.2/music")};
     return m;
@@ -105,7 +96,7 @@ static void testBudgets() {
     CHECK_FLOAT_EQ(tagReportSeconds(tagsReq(true), false), 0, "an id status no longer lists: no line");
     CHECK_FLOAT_EQ(tagReportSeconds(tagsReq(false), true), 0, "online: no line");
     CliRequest byDir = tagsReq(true, {});
-    byDir.releaseDir = "/volume1/music/music.hq/A";
+    byDir.releaseDir = "/Volumes/music/music.hq/A";
     CHECK_FLOAT_EQ(tagReportSeconds(byDir, true), 0, "by release dir: no line (hashed even offline)");
     CHECK_FLOAT_EQ(tagReportSeconds(preview, true), 60, "Preview offline by a listed id: the 60 s line");
     CHECK_FLOAT_EQ(tagReportSeconds(write, true), 0, "a tag write: never");
@@ -115,16 +106,16 @@ static void testReleaseDir() {
     g_context = "release-dir";
     const CliPathMapping m = twoMounts();
     CHECK(mapped("/Volumes/music/music.hq/Test Collection A/UAT Artist/Album", m) ==
-              "/volume1/music/music.hq/Test Collection A/UAT Artist/Album",
-          "the prefix pair backwards");
-    CHECK(mapped("/Volumes/music-1/music.hq/A/B", m) == "/volume1/music/music.hq/A/B",
-          "a second mount: the first mount, then the pair");
-    CHECK(mapped("/volumes/MUSIC-1/music.hq/A", m) == "/volume1/music/music.hq/A",
+              "/Volumes/music/music.hq/Test Collection A/UAT Artist/Album",
+          "a folder on the share's first mount: as it is");
+    CHECK(mapped("/Volumes/music-1/music.hq/A/B", m) == "/Volumes/music/music.hq/A/B",
+          "a second mount: the first mount");
+    CHECK(mapped("/volumes/MUSIC-1/music.hq/A", m) == "/Volumes/music/music.hq/A",
           "the mount point matched ignoring ASCII case");
-    CHECK(mapped("file:///Volumes/music/music.hq/A/", m) == "/volume1/music/music.hq/A", "file:// and a trailing /");
-    CHECK(mapped("/Volumes/music/music.hq/./A/../B", m) == "/volume1/music/music.hq/B", "lexically cleaned");
-    CHECK(mapped("/Volumes/music/music.hq/Bjo\xCC\x88rk", m) == "/volume1/music/music.hq/Bj\xC3\xB6rk", "NFC");
-    CHECK(mapped("/Users/x/Music/Other/Album", m) == "/Users/x/Music/Other/Album", "outside the pair: unchanged");
+    CHECK(mapped("file:///Volumes/music/music.hq/A/", m) == "/Volumes/music/music.hq/A", "file:// and a trailing /");
+    CHECK(mapped("/Volumes/music/music.hq/./A/../B", m) == "/Volumes/music/music.hq/B", "lexically cleaned");
+    CHECK(mapped("/Volumes/music/music.hq/Bjo\xCC\x88rk", m) == "/Volumes/music/music.hq/Bj\xC3\xB6rk", "NFC");
+    CHECK(mapped("/Users/x/Music/Other/Album", m) == "/Users/x/Music/Other/Album", "on no share: unchanged");
     CHECK(releaseDirForCli("music.hq/A", m, {}).status == ReleaseDirStatus::Unusable, "relative: unusable");
     CHECK(releaseDirForCli("", m, {}).status == ReleaseDirStatus::Unusable, "empty: unusable");
     CHECK(releaseDirForCli("mac-volume://1234/x", m, {}).status == ReleaseDirStatus::Unusable,
@@ -138,8 +129,8 @@ static void testReleaseDir() {
     link.rawTarget = "/Volumes/music-1";
     link.onShare = true;
     linked.links = {link};
-    CHECK(mapped("/Users/x/Music/NAS/music/music.hq/A", linked) == "/volume1/music/music.hq/A",
-          "a share link: its target, the first mount, the pair");
+    CHECK(mapped("/Users/x/Music/NAS/music/music.hq/A", linked) == "/Volumes/music/music.hq/A",
+          "a share link: its target, then the first mount");
     CHECK(mapped("/Users/x/Music/NAS/musicbox/A", linked) == "/Users/x/Music/NAS/musicbox/A",
           "a sibling of the link: not through it");
 
@@ -160,25 +151,16 @@ static void testReleaseDir() {
     CliPathMapping disk;
     disk.mounts = {local("/"), local("/Volumes/Backup-2")};
     CHECK(mapped("/Volumes/Backup-2/x", disk) == "/Volumes/Backup-2/x", "not smbfs: kept");
-    // The pair's Mac side spelled with the second mount.
-    CliPathMapping vpnPair = m;
-    vpnPair.prefix = pair("/volume1/music", "/Volumes/music-1");
-    CHECK(mapped("/Volumes/music/music.hq/A", vpnPair) == "/volume1/music/music.hq/A",
-          "the pair's Mac side goes through the same first-mount step");
-    // An unusable pair maps nothing.
-    CliPathMapping halfPair = m;
-    halfPair.prefix.check = PrefixPairCheck::ToMissing;
-    CHECK(mapped("/Volumes/music/music.hq/A", halfPair) == "/Volumes/music/music.hq/A", "an unusable pair: no rewrite");
 }
 
 static void testIncomeGuard() {
     g_context = "income-guard";
     const CliPathMapping m = twoMounts();
-    std::vector<std::string> guard =
-        incomeGuardFolders({"/Volumes/music/income", "/Users/x/Music/fixture-income/", "income", "/Volumes/music/income"}, m);
-    CHECK(guard == std::vector<std::string>({"/Volumes/music/income", "/volume1/music/income",
+    std::vector<std::string> guard = incomeGuardFolders(
+        {"/Volumes/music-1/income", "/Users/x/Music/fixture-income/", "income", "/Volumes/music-1/income"}, m);
+    CHECK(guard == std::vector<std::string>({"/Volumes/music-1/income", "/Volumes/music/income",
                                              "/Users/x/Music/fixture-income"}),
-          "each income in both forms, cleaned, once; a relative entry dropped");
+          "each income as spelled and on the first mount, cleaned, once; a relative entry dropped");
     ReleaseDirResult r = releaseDirForCli("/Volumes/music-1/income/Artist - Album", m, guard);
     CHECK(r.status == ReleaseDirStatus::InIncome && r.dir.empty(), "a folder in the income folder: refused");
     CHECK(releaseDirForCli("/Volumes/music/income", m, guard).status == ReleaseDirStatus::InIncome,
@@ -187,14 +169,23 @@ static void testIncomeGuard() {
           "a local income: refused");
     CHECK(releaseDirForCli("/Volumes/music/income2/a", m, guard).status == ReleaseDirStatus::Ok,
           "a sibling with a longer name: allowed");
-    // The income spelled on the NAS side only.
-    std::vector<std::string> nasGuard = incomeGuardFolders({"/volume1/music/income"}, m);
-    CHECK(releaseDirForCli("/Volumes/music/income/a", m, nasGuard).status == ReleaseDirStatus::InIncome,
-          "a NAS-spelled income folder catches the Mac spelling too");
+    // The income spelled through a share link only.
+    CliPathMapping linked = m;
+    MountAliases::LinkEntry link;
+    link.linkKey = link.rawLink = "/Users/x/Music/NAS/music";
+    link.rawTarget = "/Volumes/music";
+    link.onShare = true;
+    linked.links = {link};
+    std::vector<std::string> linkGuard = incomeGuardFolders({"/Users/x/Music/NAS/music/income"}, linked);
+    CHECK(releaseDirForCli("/Volumes/music/income/a", linked, linkGuard).status == ReleaseDirStatus::InIncome,
+          "an income folder spelled through a link catches the share's spelling too");
+    CHECK(releaseDirForCli("/Users/x/Music/NAS/music/income/a", linked, {"/Users/x/Music/NAS/music/income"}).status ==
+              ReleaseDirStatus::InIncome,
+          "and a folder is compared as it is spelled, before the link is resolved");
     // The guard list is what IntakeCommandArgs checks again.
     CliRequest req;
     req.command = CliCommand::Tags;
-    req.releaseDir = "/volume1/music/income/a";
+    req.releaseDir = "/Volumes/music/income/a";
     req.incomeFolders = guard;
     CliConfig config;
     config.cliPath = "/opt/intake/bin/intake";
@@ -207,26 +198,24 @@ static void testIncomeGuard() {
 
 static void testFindRecordOffered() {
     g_context = "find-record";
-    const LibraryPrefix p = pair("/volume1/music", "/Volumes/music");
     const std::vector<std::string> income = {"/Volumes/music/income", "/Users/x/Music/fixture-income"};
-    CHECK(findRecordOffered("/Volumes/music/music.hq/A/B", p, income), "under the library side: offered");
-    CHECK(!findRecordOffered("/Users/x/Music/Other/Album", p, income), "outside the library side: not offered");
-    CHECK(!findRecordOffered("/Volumes/music/income/Artist - Album", p, income), "in an income folder: not offered");
-    CHECK(!findRecordOffered("/Users/x/Music/fixture-income/A", p, income), "in a local income folder: not offered");
-    CHECK(findRecordOffered("file:///Volumes/music/music.hq/A/", p, income), "file:// spelling");
-    LibraryPrefix none;
-    CHECK(findRecordOffered("/Users/x/Music/Other/Album", none, income), "no pair: any folder outside income");
-    CHECK(!findRecordOffered("/Users/x/Music/fixture-income/A", none, income), "no pair: still not in income");
-    CHECK(!findRecordOffered("relative/dir", none, income), "a relative path: never");
+    CHECK(findRecordOffered("/Volumes/music/music.hq/A/B", income), "a library folder on the share: offered");
+    CHECK(findRecordOffered("/Users/x/Music/Other/Album", income), "any other folder of this Mac: offered");
+    CHECK(findRecordOffered("file:///Volumes/music/music.hq/A/", income), "file:// spelling");
+    CHECK(!findRecordOffered("/Volumes/music/income/Artist - Album", income), "in an income folder: not offered");
+    CHECK(!findRecordOffered("/Users/x/Music/fixture-income/A", income), "in a local income folder: not offered");
+    CHECK(!findRecordOffered("/Users/x/Music/fixture-income", income), "the income folder itself: not offered");
+    CHECK(findRecordOffered("/Users/x/Music/fixture-income2/A", income), "a sibling with a longer name: offered");
+    CHECK(findRecordOffered("/Users/x/Music/fixture-income/A", {}), "no income folders known: offered");
+    CHECK(!findRecordOffered("relative/dir", income), "a relative path: never");
 
     // With the mount aliases, a second mount of the share counts as the same
     // place on both sides.
     std::shared_ptr<const MountAliases> aliases = MountAliases::build(twoMounts().mounts);
-    CHECK(!findRecordOffered("/Volumes/music-1/music.hq/A", p, income), "byte for byte, the second mount misses");
-    CHECK(findRecordOffered("/Volumes/music-1/music.hq/A", p, income, aliases.get()),
-          "through the aliases it is under the library side");
-    CHECK(!findRecordOffered("/Volumes/music-1/income/A", p, income, aliases.get()),
-          "and its income folder is still income");
+    CHECK(findRecordOffered("/Volumes/music-1/income/A", income), "byte for byte, the second mount misses the income");
+    CHECK(!findRecordOffered("/Volumes/music-1/income/A", income, aliases.get()),
+          "through the aliases its income folder is still income");
+    CHECK(findRecordOffered("/Volumes/music-1/music.hq/A", income, aliases.get()), "and its library folders are offered");
 }
 
 static void testAlbumFolder() {

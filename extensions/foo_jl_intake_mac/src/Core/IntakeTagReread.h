@@ -15,10 +15,8 @@
 //   - every file of the release (allFiles) after an exit 2 from a library
 //     form, a library write that ended without a reply, or a recovery
 //     (Finish, or one a write ran first: it may rename files).
-//  The release dir is in the CLI's namespace. It is mapped to the Mac side
-//  with the library prefix pair (swap_prefix_from to swap_prefix_to; a
-//  folder outside a usable pair is used as it is: the CLI may report Mac
-//  paths), then each file is `dir + "/" + path`. A relative path that is
+//  The release dir is a Mac path, as every path the CLI reports (it runs on
+//  this Mac); each file is `dir + "/" + path`. A relative path that is
 //  absolute, empty, or has a "." or ".." segment is dropped (counted in
 //  `dropped`): the CLI gives paths relative to the release.
 //
@@ -30,7 +28,7 @@
 //  converted, a link) whose key matches is one of the written files. With
 //  allFiles, an entry matches when its key lies under the folder's key.
 //
-//  `macFiles` keeps each file as the Mac side spells it (before the alias
+//  `macFiles` keeps each file as the release dir spells it (before the alias
 //  table), for the forms the flow adds beside the playlist entries, so a
 //  file in no playlist is read too: the canonical form
 //  (g_get_canonical_path) when the playlists use its volume form, and each
@@ -50,7 +48,6 @@
 #include <vector>
 
 #include "IntakeMountAliases.h"  // MountEntry, MountAliases::LinkEntry
-#include "IntakeSwapPlanner.h"   // LibraryPrefix
 
 namespace intake {
 
@@ -59,8 +56,8 @@ using TagKeyFunction = std::function<bool(std::string_view path, std::string &ke
 
 struct TagRereadTarget {
     bool allFiles = false;
-    std::string macDir;                 // the release folder on the Mac side
-    std::vector<std::string> macFiles;  // each file on the Mac side, each once
+    std::string macDir;                 // the release folder, lexically clean
+    std::vector<std::string> macFiles;  // each file in it, each once
     std::string dirKey;                 // the folder's key
     std::unordered_set<std::string> fileKeys;
     size_t dropped = 0;                 // relative paths left out
@@ -69,17 +66,17 @@ struct TagRereadTarget {
     bool usable() const { return why.empty() && (allFiles ? !dirKey.empty() : !fileKeys.empty()); }
 };
 
-// See the top of this file. `releaseDir` in the CLI's namespace.
+// See the top of this file.
 TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<std::string> &relativePaths,
-                                bool allFiles, const LibraryPrefix &prefix, const TagKeyFunction &key);
+                                bool allFiles, const TagKeyFunction &key);
 
 // `entryKey` (a playlist entry's key, built with the same function) is one
 // of the written files.
 bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey);
 
-// The release folder on the Mac side (the prefix pair forward), lexically
-// clean; "" when `releaseDir` is not an absolute path.
-std::string tagMacReleaseDir(std::string_view releaseDir, const LibraryPrefix &prefix);
+// The release folder, lexically clean and NFC; "" when `releaseDir` is not
+// an absolute path.
+std::string tagMacReleaseDir(std::string_view releaseDir);
 
 // `macFile` as each share link spells it ("file://<link>/..."), each once,
 // in both Unicode forms. A link leads to the file when its target is above it,

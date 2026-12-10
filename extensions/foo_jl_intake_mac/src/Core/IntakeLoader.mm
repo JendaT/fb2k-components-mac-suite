@@ -588,7 +588,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         }
     }
 
-    // The index from placedFiles, the prefix pair and the current aliases.
+    // The index from placedFiles and the current aliases.
     void rebuildLibrary() {
         std::vector<PlacedRootFiles> roots;
         roots.reserve(placedFiles.size());
@@ -596,23 +596,11 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         // A stable order, so ties never depend on the hash map's.
         std::sort(roots.begin(), roots.end(),
                   [](const PlacedRootFiles &a, const PlacedRootFiles &b) { return a.id < b.id; });
-        library = LibraryIndex::build(roots, settings.libraryPrefix, *aliases);
+        library = LibraryIndex::build(roots, *aliases);
         if (isLogEnabled(LogLevel::Debug) && !roots.empty()) {
             logDebug("library index: " + std::to_string(library->size()) + " library path(s) of " +
-                     std::to_string(library->rootCount()) + " root(s)" +
-                     (settings.libraryPrefix.active() ? std::string(", prefix pair in use")
-                                                      : std::string(", no prefix pair")));
+                     std::to_string(library->rootCount()) + " root(s)");
         }
-    }
-
-    void applyLibraryPrefix(LibraryPrefix prefix) {
-        if (stopped || prefix == settings.libraryPrefix) return;
-        settings.libraryPrefix = std::move(prefix);
-        rebuildLibrary();
-        if (!published) return;
-        // Library rows decorate nothing: the same rows, no invalidation.
-        publish(IntakeView::make(published->snapshotPtr(), aliases, published->inertReason(), library), false,
-                PublishReason::Library);
     }
 
     // B10 (see the header).
@@ -1066,14 +1054,6 @@ void IntakeLoader::setShareLinks(std::vector<std::string> links) {
     auto list = std::make_shared<std::vector<std::string>>(std::move(links));
     dispatch_async(impl->queue, ^{
         impl->applyShareLinks(std::move(*list));
-    });
-}
-
-void IntakeLoader::setLibraryPrefix(LibraryPrefix prefix) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto pair = std::make_shared<LibraryPrefix>(std::move(prefix));
-    dispatch_async(impl->queue, ^{
-        impl->applyLibraryPrefix(std::move(*pair));
     });
 }
 

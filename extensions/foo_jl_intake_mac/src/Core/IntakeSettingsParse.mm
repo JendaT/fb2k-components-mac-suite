@@ -250,39 +250,4 @@ std::string findBun(const std::vector<std::string> &searchDirs) {
     return std::string();
 }
 
-// --- library mapping ---
-
-std::string normalizedPrefix(std::string_view value) {
-    const std::string_view v = trimmed(value, " \t\r\n");
-    if (v.empty() || v[0] != '/' || hasNul(v)) return std::string(v);
-    return lexicalAbsolutePath(v);
-}
-
-PrefixPairCheck validatePrefixPair(std::string_view from, std::string_view to) {
-    const std::string_view f = trimmed(from, " \t\r\n");
-    const std::string_view t = trimmed(to, " \t\r\n");
-    if (f.empty() && t.empty()) return PrefixPairCheck::BothEmpty;
-    if (f.empty()) return PrefixPairCheck::FromMissing;
-    if (t.empty()) return PrefixPairCheck::ToMissing;
-    if (f[0] != '/' || hasNul(f)) return PrefixPairCheck::FromNotAbsolute;
-    if (t[0] != '/' || hasNul(t)) return PrefixPairCheck::ToNotAbsolute;
-    if (lexicalAbsolutePath(f) == "/") return PrefixPairCheck::FromRoot;
-    if (lexicalAbsolutePath(t) == "/") return PrefixPairCheck::ToRoot;
-    return PrefixPairCheck::Ok;
-}
-
-const char *prefixPairCheckText(PrefixPairCheck check) {
-    switch (check) {
-        case PrefixPairCheck::Ok: return "ok";
-        case PrefixPairCheck::BothEmpty: return "no mapping";
-        case PrefixPairCheck::FromMissing: return "the NAS path prefix is missing";
-        case PrefixPairCheck::ToMissing: return "the Mac path prefix is missing";
-        case PrefixPairCheck::FromNotAbsolute: return "the NAS path prefix must be an absolute path";
-        case PrefixPairCheck::ToNotAbsolute: return "the Mac path prefix must be an absolute path";
-        case PrefixPairCheck::FromRoot: return "the NAS path prefix cannot be the root folder";
-        case PrefixPairCheck::ToRoot: return "the Mac path prefix cannot be the root folder";
-    }
-    return "unknown";
-}
-
 } // namespace intake

@@ -98,16 +98,9 @@ std::string toFirstMount(const std::string &key, const std::vector<MountEntry> &
     return first + key.substr(ownerKey.size());
 }
 
-// Steps 2-4 for a key (step 1 done).
-std::string mapKey(const std::string &key, const CliPathMapping &mapping, std::string *beforePair = nullptr) {
-    std::string path = toFirstMount(throughLinks(key, mapping.links), mapping.mounts);
-    if (beforePair) *beforePair = path;
-    if (!mapping.prefix.active()) return path;
-    const std::string to = toFirstMount(keyOf(mapping.prefix.to), mapping.mounts);
-    const std::string from = keyOf(mapping.prefix.from);
-    if (to.empty() || from.empty() || !pathAtOrUnder(path, to)) return path;
-    if (to == "/") return keyOf(from + path);
-    return keyOf(from + path.substr(to.size()));
+// Steps 2 and 3 for a key (step 1 done).
+std::string mapKey(const std::string &key, const CliPathMapping &mapping) {
+    return toFirstMount(throughLinks(key, mapping.links), mapping.mounts);
 }
 
 } // anonymous namespace
@@ -162,15 +155,14 @@ ReleaseDirResult releaseDirForCli(std::string_view localDir, const CliPathMappin
         return result;
     }
     const std::string key(normalized);
-    std::string beforePair;
-    const std::string dir = mapKey(key, mapping, &beforePair);
+    const std::string dir = mapKey(key, mapping);
     if (dir.empty() || dir == "/") {
         result.why = "the root folder is not a release";
         return result;
     }
     for (const std::string &income : incomeFolders) {
         if (income.empty()) continue;
-        if (pathAtOrUnder(dir, income) || pathAtOrUnder(beforePair, income) || pathAtOrUnder(key, income)) {
+        if (pathAtOrUnder(dir, income) || pathAtOrUnder(key, income)) {
             result.status = ReleaseDirStatus::InIncome;
             result.why = "the folder is in the income folder " + income;
             return result;
@@ -181,8 +173,8 @@ ReleaseDirResult releaseDirForCli(std::string_view localDir, const CliPathMappin
     return result;
 }
 
-bool findRecordOffered(std::string_view folder, const LibraryPrefix &prefix,
-                       const std::vector<std::string> &incomeFolders, const MountAliases *aliases) {
+bool findRecordOffered(std::string_view folder, const std::vector<std::string> &incomeFolders,
+                       const MountAliases *aliases) {
     auto matchKey = [aliases](std::string_view path) {
         std::string key = keyOf(path);
         if (key.empty() || !aliases) return key;
@@ -194,9 +186,7 @@ bool findRecordOffered(std::string_view folder, const LibraryPrefix &prefix,
         const std::string incomeKey = matchKey(income);
         if (!incomeKey.empty() && pathAtOrUnder(key, incomeKey)) return false;
     }
-    if (!prefix.active()) return true;
-    const std::string library = matchKey(prefix.to);
-    return !library.empty() && pathAtOrUnder(key, library);
+    return true;
 }
 
 namespace {

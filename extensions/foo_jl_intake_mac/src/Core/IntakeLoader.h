@@ -115,11 +115,10 @@
 //  a placed root's files[] do not change, and gc keeps them in the
 //  tombstone. A failed read is logged
 //  at Info and retried by the next load. The index (library path ->
-//  root id) is built from those lists with the swap prefix pair and the
-//  view's mount aliases and published in the view; library rows decorate
-//  nothing, so a change of the index alone never invalidates. A remount
-//  rebuilds it with the new aliases; setLibraryPrefix() rebuilds it with
-//  the new pair (no I/O) and publishes the view again.
+//  root id) is built from those lists with the view's mount aliases and
+//  published in the view; library rows decorate nothing, so a change of the
+//  index alone never invalidates. A remount rebuilds it with the new
+//  aliases.
 //
 //  Share links (B11): LoaderSettings::shareLinks holds the share_links
 //  setting. Every read of the mount table for the aliases (remount(), and
@@ -199,7 +198,6 @@ enum class PublishReason {
     GatePassed, // the gate passed again after failing, then `status` failed:
                 // the last load, no longer inert (state Stale)
     Reconfigured, // reconfigure(): the last load is forgotten (an empty view)
-    Library,    // setLibraryPrefix(): the same view with the library index rebuilt
     Palette,    // setPalette(): the last load's visuals and badges in the new colours
 };
 
@@ -258,7 +256,6 @@ struct LoaderSettings {
                                         // the share links
     EventIdReader currentEventId;       // empty: every stream starts from now (kWatchSinceNow)
     RecordAnnotator annotateRecords;    // optional (B6)
-    LibraryPrefix libraryPrefix;        // B9: swap_prefix_from / swap_prefix_to
 };
 
 class IntakeLoader {
@@ -304,9 +301,6 @@ public:
     // B11: the share_links setting (parseShareLinks); stores it, then reads
     // the links as relink() does, even when the list is empty. No CLI call.
     void setShareLinks(std::vector<std::string> links);
-    // B9: the swap prefix pair; rebuilds the library index (see the top of
-    // this file). Nothing happens when it is the pair in use.
-    void setLibraryPrefix(LibraryPrefix prefix);
     // B10: the row colours (the tint_* settings, IntakeTint.h). Rebuilds the
     // last load's visuals and badges with them (no CLI call, no I/O) and
     // publishes the view again, with one invalidate-all when a row or badge

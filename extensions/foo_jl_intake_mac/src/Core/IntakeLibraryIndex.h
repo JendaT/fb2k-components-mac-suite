@@ -10,10 +10,10 @@
 //  with the placed block its tombstone keeps (tag plan step 7), and whose
 //  sidecar files[] the loader could read (PlacedRootFiles), each non-shadow
 //  file's library path, by the same rule as Swap (IntakeSwapPlanner
-//  libraryPathFor: target_path + "/" + files[].path, then the prefix pair),
-//  keyed like a row: IntakePath-normalized (NFC), then the mount aliases the
-//  view was built with, so a row on another mount of the share, or in the
-//  other Unicode form, finds it. Ties (two roots claiming one library path):
+//  libraryPathFor: target_path + "/" + files[].path), keyed like a row:
+//  IntakePath-normalized (NFC), then the mount aliases the view was built
+//  with, so a row on another mount of the share, or in the other Unicode
+//  form, finds it. Ties (two roots claiming one library path):
 //  a placed root wins over a gc_done one (PlacedRootFiles::tombstone: an
 //  album placed again over a cleaned-up one is the live record), otherwise
 //  the lowest id.
@@ -49,7 +49,7 @@ public:
     // sidecar files (the caller filters by status and marks the gc_done
     // ones as tombstones).
     static std::shared_ptr<const LibraryIndex> build(const std::vector<PlacedRootFiles> &roots,
-                                                     const LibraryPrefix &prefix, const MountAliases &aliases);
+                                                     const MountAliases &aliases);
     static std::shared_ptr<const LibraryIndex> empty();
 
     // The root id for a row's match key (normalized, then aliased, as

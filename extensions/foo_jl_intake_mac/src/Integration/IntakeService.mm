@@ -168,7 +168,6 @@ public:
         // B11: read at the first load (and every load start), so link-form
         // rows match from the first publish.
         ls.shareLinks = settings_.shareLinks;
-        ls.libraryPrefix = makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo);
         // B10: the row colours reach the rows only through the snapshot's
         // visuals; decorate never reads a setting.
         ls.palette = settings_.palette;
@@ -313,8 +312,6 @@ public:
                                 next.rulesDir != settings_.rulesDir;
         const bool watchChanged = next.watchFolders != settings_.watchFolders;
         const bool shareLinksChanged = next.shareLinks != settings_.shareLinks;
-        const bool prefixChanged =
-            next.swapPrefixFrom != settings_.swapPrefixFrom || next.swapPrefixTo != settings_.swapPrefixTo;
         const bool paletteChanged = !(next.palette == settings_.palette);
         const bool tintProblemsChanged = next.tintProblems != settings_.tintProblems;
         const bool autoScanChanged = next.autoScan != settings_.autoScan;
@@ -334,7 +331,6 @@ public:
             logIgnoredShareLinks(settings_.ignoredShareLinks);
             loader_->setShareLinks(settings_.shareLinks);
         }
-        if (prefixChanged) loader_->setLibraryPrefix(makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo));
         // One rebuild and at most one invalidate-all per colour change.
         if (paletteChanged || tintProblemsChanged) logPalette(settings_);
         if (paletteChanged) loader_->setPalette(settings_.palette);
@@ -399,7 +395,6 @@ public:
         info.cliConfigured = !settings_.cliPath.empty();
         info.confirmReject = settings_.confirmReject;
         info.confirmGc = settings_.confirmGc;
-        info.libraryPrefix = makeLibraryPrefix(settings_.swapPrefixFrom, settings_.swapPrefixTo);
         info.incomeFolders = settings_.watchFolders;
         if (loader_) {
             const LoaderStatus st = loader_->status();

@@ -20,10 +20,6 @@
 //     lexically clean, "/" dropped); default empty. Their link-form rows
 //     match the share's roots while the link points at a mounted share
 //     (IntakeWatchSet readShareLink, IntakeMountAliases).
-//   - swap_prefix_from / swap_prefix_to (strings): the library mapping, one
-//     prefix pair (NAS path prefix, Mac path prefix; PLAN.md decision 2),
-//     validated by validatePrefixPair; Swap and the library index (B9) use
-//     it (IntakeSwapPlanner).
 //   - log_level (int 0-2): Error, Info, Debug. Default 1 (2 in DEBUG builds).
 //   - confirm_reject (int, 0 or 1, B6): Reject… asks first (the albums it
 //     affects, an optional reason); 0 rejects at once, with no reason.
@@ -84,8 +80,6 @@ struct IntakeSettings {
     std::vector<std::string> ignoredWatchFolders; // lines that were not absolute paths
     std::vector<std::string> shareLinks;          // B11: absolute, lexically clean, in order
     std::vector<std::string> ignoredShareLinks;   // lines that were not absolute paths
-    std::string swapPrefixFrom;  // normalizedPrefix; validatePrefixPair decides if it is usable
-    std::string swapPrefixTo;
     bool confirmReject = true;   // B6: Reject… shows its confirmation
     bool confirmGc = true;       // B9: Delete local copy… shows its confirmation
     bool autoScan = true;        // B12: income folders are scanned automatically
@@ -104,8 +98,6 @@ inline constexpr const char *kDecorStats = "decor_stats";
 inline constexpr const char *kLogFile = "log_file";
 inline constexpr const char *kWatchFolders = "watch_folders";
 inline constexpr const char *kShareLinks = "share_links";
-inline constexpr const char *kSwapPrefixFrom = "swap_prefix_from";
-inline constexpr const char *kSwapPrefixTo = "swap_prefix_to";
 inline constexpr const char *kConfirmReject = "confirm_reject";
 inline constexpr const char *kConfirmGc = "confirm_gc";
 inline constexpr const char *kAutoScan = "auto_scan";
@@ -131,10 +123,9 @@ void deleteInt(const char *key);
 int defaultLogLevel();
 
 // Every key, with surrounding whitespace trimmed from the strings
-// (trimmedSetting), the swap prefixes lexically cleaned (normalizedPrefix),
-// log_level clamped to 0-2, watch_folders and share_links split into
-// lines (parseWatchFolders, parseShareLinks) and the tint_* keys read into
-// a palette (paletteFromSettings).
+// (trimmedSetting), log_level clamped to 0-2, watch_folders and share_links
+// split into lines (parseWatchFolders, parseShareLinks) and the tint_* keys
+// read into a palette (paletteFromSettings).
 IntakeSettings load();
 
 // The tint_* keys alone (the preferences page).

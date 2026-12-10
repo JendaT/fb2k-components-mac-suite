@@ -16,10 +16,6 @@
 //     the bun search below when it builds a call.
 //   - bun: the search directories and the candidates in them, in the order
 //     IntakeCommandArgs probes them (PLAN.md 3.4).
-//   - The library mapping (swap_prefix_from / swap_prefix_to, decision 2):
-//     one prefix pair, both absolute (neither "/") or both empty, stored
-//     lexically clean (normalizedPrefix). Swap and the library index (B9)
-//     use it (IntakeSwapPlanner makeLibraryPrefix).
 //   - Confirmations (confirm_reject B6, confirm_gc B9): ints, 0 off,
 //     anything else on, default on (confirmSetting).
 //   - auto_scan (B12): an int read the same way, 0 off, anything else on,
@@ -48,7 +44,7 @@ std::string trimmedSetting(std::string_view text);
 // (staying at "/"), and a trailing '/' removed (except for "/"). Bytes are
 // otherwise kept (no NFC). Empty when `path` is empty or not absolute. No
 // filesystem access. The watch set (IntakeWatchSet) cleans every candidate
-// with it; the folder list and prefix checks below use the same rule.
+// with it; the folder list checks below use the same rule.
 std::string lexicalAbsolutePath(std::string_view path);
 
 // --- folder lists ---
@@ -142,33 +138,6 @@ std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDir
 
 // The first candidate that is an executable file, or "".
 std::string findBun(const std::vector<std::string> &searchDirs);
-
-// --- library mapping ---
-
-enum class PrefixPairCheck {
-    Ok,              // both set, both absolute, neither the root folder
-    BothEmpty,       // no mapping (the default)
-    FromMissing,     // only the Mac prefix is set
-    ToMissing,       // only the NAS prefix is set
-    FromNotAbsolute,
-    ToNotAbsolute,
-    FromRoot,        // lexically "/": it would map every path
-    ToRoot,
-};
-
-// A prefix as stored and used: trimmed and, when absolute (no NUL byte),
-// lexically cleaned (lexicalAbsolutePath: no trailing '/', "." and ".."
-// resolved). Anything else is returned trimmed, as typed.
-std::string normalizedPrefix(std::string_view value);
-
-// Both values are trimmed first (whitespace only counts as empty); the
-// root check is lexical.
-PrefixPairCheck validatePrefixPair(std::string_view from, std::string_view to);
-// Ok and BothEmpty are valid settings; only Ok maps anything.
-inline bool prefixPairValid(PrefixPairCheck check) {
-    return check == PrefixPairCheck::Ok || check == PrefixPairCheck::BothEmpty;
-}
-const char *prefixPairCheckText(PrefixPairCheck check);
 
 // --- confirmations ---
 

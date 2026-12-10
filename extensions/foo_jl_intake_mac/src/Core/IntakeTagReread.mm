@@ -8,6 +8,7 @@
 #include "IntakeTagReread.h"
 
 #include "IntakePath.h"
+#include "IntakeSwapPlanner.h"  // aliasMountPaths, linkFormFor, otherNormalizationForm
 
 #include <algorithm>
 
@@ -27,20 +28,18 @@ bool tagRelativePathUsable(std::string_view path) {
     return true;
 }
 
-std::string tagMacReleaseDir(std::string_view releaseDir, const LibraryPrefix &prefix) {
+std::string tagMacReleaseDir(std::string_view releaseDir) {
     std::string clean;
     if (releaseDir.empty() || releaseDir.front() != '/') return std::string();
     if (normalizePath(releaseDir, clean) != PathStatus::Ok) return std::string();
-    std::string out;
-    rewriteLibraryPrefix(prefix, clean, out);
-    return out;
+    return clean;
 }
 
 TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<std::string> &relativePaths,
-                                bool allFiles, const LibraryPrefix &prefix, const TagKeyFunction &key) {
+                                bool allFiles, const TagKeyFunction &key) {
     TagRereadTarget t;
     t.allFiles = allFiles;
-    t.macDir = tagMacReleaseDir(releaseDir, prefix);
+    t.macDir = tagMacReleaseDir(releaseDir);
     if (t.macDir.empty()) {
         t.why = releaseDir.empty() ? "intake named no release folder" : "the release folder is not an absolute path";
         return t;

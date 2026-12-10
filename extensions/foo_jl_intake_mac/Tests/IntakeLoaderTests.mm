@@ -30,8 +30,7 @@
 //  B9: the library index in every published view (placed, verified roots
 //  and, tag plan step 7, gc_done tombstones; their sidecars read once and
 //  reused while root and target stay the same, across placed -> gc_done
-//  too), setLibraryPrefix republishing without invalidation, and the
-//  placed-unverified scenario keeping its placed root out.
+//  too), and the placed-unverified scenario keeping its placed root out.
 //  B10: setPalette() rebuilding the last load in the new colours (rows,
 //  icons and badges; invalidate-all only when something changes and the
 //  view is not inert: an inert view and a colour no root renders publish
@@ -1611,40 +1610,15 @@ static void testLibraryIndex() {
     CHECK(files.readsOf(placedDir + "/.intake.json") == 1, "the files of an unchanged placed root are reused");
     CHECK(h->lastPublished().view->library().size() == 4, "still in the new view");
 
-    // A new pair: the index is rebuilt and the same view republished,
-    // without invalidation and without I/O.
-    const size_t before = h->publishCount();
-    loader.setLibraryPrefix(makeLibraryPrefix(root + "/library", "/Volumes/fixture-lib"));
-    CHECK(mock::waitUntil([&h, before] { return h->publishCount() > before; }, 10), "the pair change publishes");
-    Published repub = h->lastPublished();
-    CHECK(repub.reason == PublishReason::Library && !repub.invalidate, "reason Library, no invalidation");
-    const IntakeRecord *mapped = repub.view ? repub.view->libraryRecordFor(
-                                                  "/Volumes/fixture-lib/music.hq/Test Collection A/Fixture Artist/"
-                                                  "Fixture Artist - 2026 - Placed Album/02 - Test Track Two.wav",
-                                                  scratch)
-                                            : nullptr;
-    CHECK(mapped && mapped->id == "itk_00000012", "the library path after the pair maps to the root");
-    CHECK(repub.view && repub.view->libraryRecordFor(library + "/01 - Test Track One.wav", scratch) == nullptr,
-          "the unmapped spelling no longer does");
-    CHECK(files.readsOf(placedDir + "/.intake.json") == 1, "no sidecar read for a pair change");
-    loader.setLibraryPrefix(makeLibraryPrefix(root + "/library", "/Volumes/fixture-lib"));
-    loader.reload(false);
-    CHECK(waitFinished(*h, 3), "a reload after the same pair again");
-    CHECK(h->publishCount() == before + 2 && h->lastPublished().reason == PublishReason::Load,
-          "the same pair again publishes nothing of its own");
-
     // The root is gc_done now: it stays in the index as a tombstone, its
     // files[] reused (no read).
     CHECK(replaceInFile(state + "/responses/status.d/itk_00000012.json", "\"status\":\"placed\"", "\"status\":\"gc_done\""),
           "fixture edited");
     loader.reload(false);
-    CHECK(waitFinished(*h, 4), "the reload after gc");
+    CHECK(waitFinished(*h, 3), "the reload after gc");
     std::shared_ptr<const IntakeView> afterGc = h->lastPublished().view;
     CHECK(afterGc->library().rootCount() == 2, "the collected root stays in the index");
-    const IntakeRecord *collectedRec = afterGc->libraryRecordFor(
-        "/Volumes/fixture-lib/music.hq/Test Collection A/Fixture Artist/Fixture Artist - 2026 - Placed Album/01 - Test "
-        "Track One.wav",
-        scratch);
+    const IntakeRecord *collectedRec = afterGc->libraryRecordFor(library + "/01 - Test Track One.wav", scratch);
     CHECK(collectedRec && collectedRec->id == "itk_00000012" && collectedRec->status == IntakeStatus::GcDone,
           "a gc_done root's library rows map to it");
     CHECK(files.readsOf(placedDir + "/.intake.json") == 1, "placed -> gc_done reuses the files read before");

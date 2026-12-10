@@ -4,9 +4,9 @@
 //
 //  Unit tests for IntakeSwapPlanner (B9): the sidecar files[] parse
 //  (quality_shadow, unsafe paths), the sidecar read (named first, then
-//  .intake.json, the id check, the retry, a share that is gone), the prefix
-//  pair (whole components, trailing slash, empty or unusable pairs, a target
-//  outside the pair), row planning for whole-folder and virtual roots
+//  .intake.json, the id check, the retry, a share that is gone), the library
+//  path (target_path + files[].path, lexically cleaned, its bytes kept),
+//  row planning for whole-folder and virtual roots
 //  (NFC/NFD, smbfs alias keys, shadows, files not in files[]), the mount
 //  alias paths for I/O, the Unicode form switch, the canonical volume
 //  prefix, the choice of the mount foobar2000 gets (the playlist's volume
@@ -202,83 +202,52 @@ static void testRead() {
           "no sidecar at all");
 }
 
-static void testPrefix() {
-    g_context = "prefix";
+static void testLibraryPath() {
+    g_context = "library-path";
     std::string out;
-    const LibraryPrefix pair = makeLibraryPrefix("/nas/music", "/Volumes/music");
-    CHECK(pair.active(), "a usable pair");
-    CHECK(rewriteLibraryPrefix(pair, "/nas/music/music.hq/A/x.wav", out) == PrefixRewrite::Rewritten &&
-              out == "/Volumes/music/music.hq/A/x.wav",
-          "the prefix is replaced");
-    CHECK(rewriteLibraryPrefix(pair, "/nas/music", out) == PrefixRewrite::Rewritten && out == "/Volumes/music",
-          "the prefix itself");
-    CHECK(rewriteLibraryPrefix(pair, "/nas/music2/A/x.wav", out) == PrefixRewrite::OutsidePair &&
-              out == "/nas/music2/A/x.wav",
-          "whole components only: /nas/music does not match /nas/music2; the path is kept");
-    CHECK(rewriteLibraryPrefix(pair, "/Volumes/music/A/x.wav", out) == PrefixRewrite::OutsidePair &&
-              out == "/Volumes/music/A/x.wav",
-          "a target outside the pair (already a Mac path) is used as is");
-    CHECK(rewriteLibraryPrefix(pair, "/NAS/music/A/x.wav", out) == PrefixRewrite::OutsidePair,
-          "case-sensitive (NAS paths are)");
-
-    const LibraryPrefix slashes = makeLibraryPrefix("  /nas/music/ ", "/Volumes/music//");
-    CHECK(slashes.active() && slashes.from == "/nas/music" && slashes.to == "/Volumes/music",
-          "trailing slashes and spaces are cleaned off the pair");
-    CHECK(rewriteLibraryPrefix(slashes, "/nas/music/A/x.wav", out) == PrefixRewrite::Rewritten &&
-              out == "/Volumes/music/A/x.wav",
-          "and it still maps");
-
-    CHECK(!makeLibraryPrefix("", "").active() &&
-              rewriteLibraryPrefix(makeLibraryPrefix("", ""), "/nas/music/x.wav", out) == PrefixRewrite::NoMapping &&
-              out == "/nas/music/x.wav",
-          "an empty pair rewrites nothing");
-    CHECK(rewriteLibraryPrefix(makeLibraryPrefix("/nas/music", ""), "/nas/music/x.wav", out) ==
-                  PrefixRewrite::NoMapping &&
-              out == "/nas/music/x.wav",
-          "a half-filled pair is not usable");
-    CHECK(rewriteLibraryPrefix(makeLibraryPrefix("nas/music", "/Volumes/music"), "/nas/music/x.wav", out) ==
-              PrefixRewrite::NoMapping,
-          "a relative prefix is not usable");
-    CHECK(rewriteLibraryPrefix(makeLibraryPrefix("/", "/Volumes/music"), "/nas/x.wav", out) == PrefixRewrite::NoMapping,
-          "the root folder is not usable");
-    CHECK(makeLibraryPrefix("/a", "/b") == makeLibraryPrefix("/a/", "/b") &&
-              makeLibraryPrefix("/a", "/b") != makeLibraryPrefix("/a", "/c"),
-          "equality compares the cleaned pair");
+    PlacedRootFiles r = root("/income/a", "/Volumes/music/music.hq/A/Album", {{"CD1/01.wav", false}, {kNfd + ".wav", true}});
+    CHECK(libraryPathFor(r, 0, out) && out == "/Volumes/music/music.hq/A/Album/CD1/01.wav",
+          "target_path + / + files[].path");
+    CHECK(libraryPathFor(r, 1, out) && out == "/Volumes/music/music.hq/A/Album/" + kNfd + ".wav",
+          "the sidecar's bytes kept (no NFC); a shadow is not skipped here");
+    CHECK(!libraryPathFor(r, 2, out) && out.empty(), "past the end of files[]");
+    r.targetPath = "/Volumes/music//music.hq/./A/x/../Album//";
+    CHECK(libraryPathFor(r, 0, out) && out == "/Volumes/music/music.hq/A/Album/CD1/01.wav", "lexically cleaned");
+    r.targetPath = "/Volumes/MUSIC-1/music.hq/A";
+    CHECK(libraryPathFor(r, 0, out) && out == "/Volumes/MUSIC-1/music.hq/A/CD1/01.wav",
+          "the target as the CLI spells it, whichever mount");
+    r.targetPath = "music.hq/A";
+    CHECK(!libraryPathFor(r, 0, out) && out.empty(), "a relative target path is none");
+    r.targetPath.clear();
+    CHECK(!libraryPathFor(r, 0, out) && out.empty(), "no target path");
 }
 
 static void testPlanWholeFolder() {
     g_context = "plan-whole-folder";
     const std::string dir = "/Volumes/income/dump/Fixture Artist - Placed Album";
-    PlacedRootFiles r = root(dir, "/nas/music/music.hq/Test Collection A/Fixture Artist/Placed Album",
+    PlacedRootFiles r = root(dir, "/Volumes/music/music.hq/Test Collection A/Fixture Artist/Placed Album",
                              {{"01 - One.wav", false}, {"CD2/01 - One.wav", false}, {"02 - Two.wav", true}});
-    const LibraryPrefix pair = makeLibraryPrefix("/nas/music", "/Volumes/music");
 
-    SwapPlan p = planSwap(r, key(dir + "/01 - One.wav"), pair);
+    SwapPlan p = planSwap(r, key(dir + "/01 - One.wav"));
     CHECK(p.skip == SwapSkip::None && p.relativePath == "01 - One.wav" &&
-              p.libraryPath == "/Volumes/music/music.hq/Test Collection A/Fixture Artist/Placed Album/01 - One.wav" &&
-              p.rewrite == PrefixRewrite::Rewritten,
-          "target_path + / + files[].path, then the prefix pair");
-    p = planSwap(r, key(dir + "/CD2/01 - One.wav"), pair);
+              p.libraryPath == "/Volumes/music/music.hq/Test Collection A/Fixture Artist/Placed Album/01 - One.wav",
+          "target_path + / + files[].path");
+    p = planSwap(r, key(dir + "/CD2/01 - One.wav"));
     CHECK(p.skip == SwapSkip::None &&
               p.libraryPath == "/Volumes/music/music.hq/Test Collection A/Fixture Artist/Placed Album/CD2/01 - One.wav",
           "disc subfolders are kept (doc 03 layout)");
-    CHECK(planSwap(r, key(dir + "/02 - Two.wav"), pair).skip == SwapSkip::Shadow, "a shadow is skipped");
-    CHECK(planSwap(r, key(dir + "/cover.jpg"), pair).skip == SwapSkip::NotInSidecar,
+    CHECK(planSwap(r, key(dir + "/02 - Two.wav")).skip == SwapSkip::Shadow, "a shadow is skipped");
+    CHECK(planSwap(r, key(dir + "/cover.jpg")).skip == SwapSkip::NotInSidecar,
           "a file of the folder that files[] does not list is skipped");
-    CHECK(planSwap(r, key("/Volumes/income/dump/Other/01 - One.wav"), pair).skip == SwapSkip::NotInSidecar,
+    CHECK(planSwap(r, key("/Volumes/income/dump/Other/01 - One.wav")).skip == SwapSkip::NotInSidecar,
           "a path outside the root");
-    p = planSwap(r, key(dir + "/01 - One.wav"), makeLibraryPrefix("", ""));
-    CHECK(p.skip == SwapSkip::None && p.rewrite == PrefixRewrite::NoMapping &&
-              p.libraryPath == "/nas/music/music.hq/Test Collection A/Fixture Artist/Placed Album/01 - One.wav",
-          "no pair: the target path as the CLI reports it");
     PlacedRootFiles trailing = r;
-    trailing.targetPath = "/nas/music/music.hq/A/Album/";
-    CHECK(planSwap(trailing, key(dir + "/01 - One.wav"), pair).libraryPath ==
-              "/Volumes/music/music.hq/A/Album/01 - One.wav",
+    trailing.targetPath = "/Volumes/music/music.hq/A/Album/";
+    CHECK(planSwap(trailing, key(dir + "/01 - One.wav")).libraryPath == "/Volumes/music/music.hq/A/Album/01 - One.wav",
           "a trailing slash on the target path");
     PlacedRootFiles noTarget = r;
     noTarget.targetPath.clear();
-    CHECK(planSwap(noTarget, key(dir + "/01 - One.wav"), pair).skip == SwapSkip::NoTarget, "no target path");
+    CHECK(planSwap(noTarget, key(dir + "/01 - One.wav")).skip == SwapSkip::NoTarget, "no target path");
 }
 
 static void testPlanVirtualAndKeys() {
@@ -287,20 +256,20 @@ static void testPlanVirtualAndKeys() {
     const std::string loose = "/income/shop/Loose Tracks";
     PlacedRootFiles b = root(loose, "/library/B/Loose", {{"Fixture Artist B - Loose One.wav", false}});
     PlacedRootFiles c = root(loose, "/library/C/Other", {{"Fixture Artist C - Other One.wav", false}});
-    CHECK(planSwap(b, key(loose + "/Fixture Artist B - Loose One.wav"), LibraryPrefix()).libraryPath ==
+    CHECK(planSwap(b, key(loose + "/Fixture Artist B - Loose One.wav")).libraryPath ==
               "/library/B/Loose/Fixture Artist B - Loose One.wav",
           "a virtual root's member: its own target");
-    CHECK(planSwap(c, key(loose + "/Fixture Artist B - Loose One.wav"), LibraryPrefix()).skip == SwapSkip::NotInSidecar,
+    CHECK(planSwap(c, key(loose + "/Fixture Artist B - Loose One.wav")).skip == SwapSkip::NotInSidecar,
           "the other virtual root in the folder does not claim it");
 
     // NFC/NFD: the row is NFD (SMB), the sidecar NFC; the library path keeps
     // the sidecar's spelling.
     PlacedRootFiles nfc = root("/income/dump/" + kNfc, "/library/" + kNfc, {{kNfc + " 01.wav", false}});
-    SwapPlan p = planSwap(nfc, key("/income/dump/" + kNfd + "/" + kNfd + " 01.wav"), LibraryPrefix());
+    SwapPlan p = planSwap(nfc, key("/income/dump/" + kNfd + "/" + kNfd + " 01.wav"));
     CHECK(p.skip == SwapSkip::None && p.libraryPath == "/library/" + kNfc + "/" + kNfc + " 01.wav",
           "an NFD row matches an NFC sidecar entry");
     PlacedRootFiles nfd = root("/income/dump/" + kNfd, "/library/x", {{kNfd + " 01.wav", false}});
-    CHECK(planSwap(nfd, key("/income/dump/" + kNfc + "/" + kNfc + " 01.wav"), LibraryPrefix()).skip == SwapSkip::None,
+    CHECK(planSwap(nfd, key("/income/dump/" + kNfc + "/" + kNfc + " 01.wav")).skip == SwapSkip::None,
           "and an NFC row an NFD sidecar");
 
     // smbfs alias keys: the root reported under /Volumes/share, the row on
@@ -311,7 +280,7 @@ static void testPlanVirtualAndKeys() {
     auto aliases = MountAliases::build(mounts);
     PlacedRootFiles aliased = root(aliases->rewritten(key("/Volumes/share/income/Album")), "/library/A/Album",
                                    {{"01.wav", false}});
-    CHECK(planSwap(aliased, aliases->rewritten(key("/Volumes/share-1/income/Album/01.wav")), LibraryPrefix()).skip ==
+    CHECK(planSwap(aliased, aliases->rewritten(key("/Volumes/share-1/income/Album/01.wav"))).skip ==
               SwapSkip::None,
           "a row on the other mount of the share matches through the alias key");
     CHECK(matchSidecarFile(aliased, aliases->rewritten(key("/Volumes/share-1/income/Album/02.wav"))) == -1,
@@ -605,7 +574,7 @@ static void testLinkForm() {
     CHECK(f.candidateIndex == 0 && f.path == linkForm, "a raw link or target with a trailing slash is cleaned here too");
 
     g_context = "link-spelled-through";
-    // The prefix pair may already lead into the link (swap_prefix_to = the link).
+    // The CLI may report a target folder spelled through the link.
     const std::string through = kLink + "/library/Fixture Artist - Album/01.wav";
     f = linkFormFor({through}, lan->links(), mixed.links);
     CHECK(f.candidateIndex == 0 && f.path == "file://" + through, "a candidate spelled through the link itself");
@@ -704,7 +673,7 @@ int main() {
     @autoreleasepool {
         testParse();
         testRead();
-        testPrefix();
+        testLibraryPath();
         testPlanWholeFolder();
         testPlanVirtualAndKeys();
         testAliasPaths();

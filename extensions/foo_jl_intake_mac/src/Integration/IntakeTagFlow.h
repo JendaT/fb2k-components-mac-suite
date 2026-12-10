@@ -11,9 +11,8 @@
 //     window closes and the new one opens; the same album brings it to the
 //     front;
 //   - Find intake record for this folder…: the folder goes to the CLI's
-//     namespace (IntakeTagAddress releaseDirForCli: the prefix pair, the
-//     share's canonical mount, a share link, NFC), refused at or under an
-//     income folder;
+//     namespace (IntakeTagAddress releaseDirForCli: a share link, the
+//     share's first mount, NFC), refused at or under an income folder;
 //   - a write (Apply, Clear, Undo, Finish): the mutation lane
 //     (LaneHolder::TagWrite, held to the exit), its run file
 //     (IntakeTagWriteRun), the status bar entry with its 30 min deadline

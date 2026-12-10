@@ -2413,14 +2413,13 @@ GcIncomeRows countIncomeRows(const IntakeView &view, const std::unordered_set<st
     out.playlists = c.playlists.size();
     out.unchecked = c.unchecked;
     if (files != nullptr && !c.rows.empty()) {
-        const LibraryPrefix prefix = serviceActionInfo().libraryPrefix;
         ViewScratch scratch;
         std::string key;
         for (size_t i = 0; i < c.rows.size(); i++) {
             auto f = files->find(c.rows[i].rootId);
             if (f == files->end()) continue;
             SwapSkip skip = SwapSkip::NotInSidecar;
-            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key, prefix).skip;
+            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key).skip;
             if (skip == SwapSkip::Shadow || skip == SwapSkip::NotInSidecar || skip == SwapSkip::NoTarget) {
                 out.noLibraryCopy += c.entries[i];
             }
@@ -2556,7 +2555,7 @@ void swapChainNext(std::shared_ptr<SwapChain> chain, size_t next) {
         if (rows.empty()) continue;
         std::string why;
         const bool started = swapStart(
-            playlist, std::move(rows), view, serviceActionInfo().libraryPrefix,
+            playlist, std::move(rows), view,
             [chain, next](const SwapResult &) {
                 if (actionsState().stopped) return;
                 swapChainNext(chain, next);
@@ -3213,9 +3212,7 @@ std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handle
     std::string why;
     const size_t count = rows.size();
     const bool started = swapStart(
-        activePlaylist(), std::move(rows), view, serviceActionInfo().libraryPrefix,
-        [](const SwapResult &) {},
-        why);
+        activePlaylist(), std::move(rows), view, [](const SwapResult &) {}, why);
     if (!started) return notRun(entry.action, why);
     return "swapping " + std::to_string(count) + " row(s)";
 }
@@ -3524,7 +3521,7 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     std::string recordFolder;
     if (folderRows && rootCount == 0 && !unmatched.empty() && view && !context.inert) {
         const std::string folder = tagAlbumFolder(unmatched);
-        if (!folder.empty() && findRecordOffered(folder, info.libraryPrefix, info.incomeFolders, &view->aliases())) {
+        if (!folder.empty() && findRecordOffered(folder, info.incomeFolders, &view->aliases())) {
             recordFolder = folder;
         }
     }

@@ -36,24 +36,17 @@
 //      like its share ("music-1" for //host/music-1) is not a second mount.
 //      The mount point part is matched ignoring ASCII case, as volume names
 //      are;
-//   4. the library prefix pair backwards: under swap_prefix_to (the Mac
-//      side, put through step 3 too) it becomes swap_prefix_from (the
-//      NAS side) plus the rest; outside the pair it stays as it is (the CLI
-//      may report Mac paths itself);
-//   5. refused when it is at or under an income folder (whole components),
+//   4. refused when it is at or under an income folder (whole components),
 //      or when it is the root folder. Both sides are compared before and
-//      after steps 2-4 (an income folder on the share may be spelled on
-//      either side of the pair), so a folder the CLI would refuse with
-//      E_BAD_ARGS is never sent.
+//      after steps 2 and 3, so a folder the CLI would refuse with E_BAD_ARGS
+//      is never sent.
 //  The income folders go to CliRequest::incomeFolders in the same forms
 //  (incomeGuardFolders), so IntakeCommandArgs checks them again before
 //  anything is spawned.
 //
-//  Find intake record for this folder… (findRecordOffered): offered for a
-//  folder outside every income folder; with a usable prefix pair only
-//  under its library side (swap_prefix_to), so it does not show on every
-//  folder of the Mac. One helper, so a later change can switch the rule to
-//  tier roots or share links (the prefix pair may go away).
+//  Find intake record for this folder… (findRecordOffered): offered for
+//  every folder outside the income folders. One helper, so a later change
+//  can switch the rule to tier roots or share links.
 //
 //  Thread-safety: pure functions.
 //
@@ -68,7 +61,6 @@
 #include "IntakeCommandArgs.h"
 #include "IntakeMountAliases.h"
 #include "IntakeProcess.h"
-#include "IntakeSwapPlanner.h"  // LibraryPrefix
 
 namespace intake {
 
@@ -95,7 +87,6 @@ double tagReportSeconds(const CliRequest &request, bool idListedByStatus);
 // What maps a Mac folder into the CLI's namespace (see the top of this
 // file).
 struct CliPathMapping {
-    LibraryPrefix prefix;                          // swap_prefix_from (CLI) / swap_prefix_to (Mac)
     std::vector<MountEntry> mounts;                // the mount table
     std::vector<MountAliases::LinkEntry> links;    // the share links the alias table maps
 };
@@ -112,13 +103,13 @@ struct ReleaseDirResult {
     std::string why;  // otherwise: one line for the log
 };
 
-// Steps 1-5 above. `incomeFolders` as incomeGuardFolders returns them.
+// Steps 1-4 above. `incomeFolders` as incomeGuardFolders returns them.
 ReleaseDirResult releaseDirForCli(std::string_view localDir, const CliPathMapping &mapping,
                                   const std::vector<std::string> &incomeFolders);
 
 // The income folders (from `income --json`, and any the caller adds) in
 // the forms CliRequest::incomeFolders takes: each lexically clean and NFC,
-// then also put through steps 2-4, each form once; entries that are not
+// then also put through steps 2 and 3, each form once; entries that are not
 // absolute paths are dropped.
 std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &folders, const CliPathMapping &mapping);
 
@@ -126,11 +117,11 @@ std::vector<std::string> incomeGuardFolders(const std::vector<std::string> &fold
 
 // See the top of this file. `folder` is a native path (or file://);
 // `incomeFolders` the income folders as the CLI or the preferences spell
-// them; `aliases` (optional) rewrites every side through the mount aliases
+// them; `aliases` (optional) rewrites both sides through the mount aliases
 // before comparing, so a second mount of the share counts as the same
 // place.
-bool findRecordOffered(std::string_view folder, const LibraryPrefix &prefix,
-                       const std::vector<std::string> &incomeFolders, const MountAliases *aliases = nullptr);
+bool findRecordOffered(std::string_view folder, const std::vector<std::string> &incomeFolders,
+                       const MountAliases *aliases = nullptr);
 
 // The album folder of the selected files (native paths): their common
 // folder when every file sits in it, or in a disc folder of it ("CD1",

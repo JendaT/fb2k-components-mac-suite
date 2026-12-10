@@ -91,7 +91,6 @@ std::string lastComponent(std::string path) {
 
 CliPathMapping currentMapping(const IntakeView *view) {
     CliPathMapping mapping;
-    mapping.prefix = serviceActionInfo().libraryPrefix;
     mapping.mounts = readMountTable();
     if (view) mapping.links = view->aliases().links();
     return mapping;
@@ -129,8 +128,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     const std::string releaseDir = end.releaseDir.empty() ? writeDir : end.releaseDir;
     const bool all = end.reread == TagReread::AllFiles;
     const std::vector<std::string> &paths = all ? trackPaths : end.rereadPaths;
-    const TagRereadTarget target =
-        tagRereadTarget(releaseDir, paths, all, serviceActionInfo().libraryPrefix, viewKey(view));
+    const TagRereadTarget target = tagRereadTarget(releaseDir, paths, all, viewKey(view));
     if (!target.usable()) {
         logDebug("tag-apply: no files to re-read in foobar2000" + (target.why.empty() ? "" : ": " + target.why));
         return;
@@ -404,8 +402,7 @@ bool playingInWriteSet(const TagWriteJob &job) {
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     if (!view) return false;
     const TagRereadTarget target =
-        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), serviceActionInfo().libraryPrefix,
-                        viewKey(view));
+        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), viewKey(view));
     if (!target.usable()) return false;
     pfc::string8 scratch;
     const char *native = intakeNativePath(playing->get_path(), scratch);

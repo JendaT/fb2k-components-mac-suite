@@ -36,12 +36,10 @@
 //  queue, no CLI call, the last load's keys republished when a link maps
 //  differently; no vnode watch: a link re-pointed later is read at the next
 //  load start, Refresh or mount event); a new log
-//  level applies at once; a new library mapping goes to
-//  IntakeLoader::setLibraryPrefix (B9: the library index is rebuilt) and to
-//  the next Swap (serviceActionInfo); new row colours (B10, the tint_*
-//  keys) go to IntakeLoader::setPalette (the last load rebuilt in them, at
-//  most one invalidate-all); confirm_reject and confirm_gc reach the next
-//  menu (serviceActionInfo: the ellipsis and the confirmation); auto_scan
+//  level applies at once; new row colours (B10, the tint_* keys) go to
+//  IntakeLoader::setPalette (the last load rebuilt in them, at most one
+//  invalidate-all); confirm_reject and confirm_gc reach the next menu
+//  (serviceActionInfo: the ellipsis and the confirmation); auto_scan
 //  (B12) goes to autoScanSetEnabled, with one Info line.
 //  After every loader status change it posts
 //  IntakeStatusDidChangeNotification on the main thread, so the page
@@ -94,7 +92,6 @@
 #include <string>
 
 #include "../Core/IntakeLoadPolicy.h"
-#include "../Core/IntakeSwapPlanner.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.
 FOUNDATION_EXPORT NSNotificationName const IntakeSettingsDidChangeNotification;
@@ -150,7 +147,6 @@ struct ServiceActionInfo {
     CliVersionInfo cli;          // the last passing `version` (LoaderStatus::cliInfo)
     bool confirmReject = true;   // confirm_reject
     bool confirmGc = true;       // confirm_gc (B9)
-    LibraryPrefix libraryPrefix; // swap_prefix_from / swap_prefix_to (B9)
     // The tag review flow: the income folders of the last `income` call and
     // the preferences' watch folders, each spelling once (a --release-dir
     // at or under one is refused; Find intake record is not offered there).

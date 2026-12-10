@@ -12,7 +12,7 @@
 namespace intake {
 
 std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<PlacedRootFiles> &roots,
-                                                        const LibraryPrefix &prefix, const MountAliases &aliases) {
+                                                        const MountAliases &aliases) {
     auto index = std::make_shared<LibraryIndex>(Token{});
     // The tie rule needs each id's kind: a placed root beats a tombstone,
     // then the lowest id.
@@ -33,7 +33,7 @@ std::shared_ptr<const LibraryIndex> LibraryIndex::build(const std::vector<Placed
         bool any = false;
         for (size_t i = 0; i < root.files.size(); i++) {
             if (root.files[i].shadow) continue;  // not placed: no library copy
-            if (!libraryPathFor(root, i, prefix, libraryPath)) continue;
+            if (!libraryPathFor(root, i, libraryPath)) continue;
             if (normalizePath(libraryPath, normalized) != PathStatus::Ok) continue;
             const std::string_view key = aliases.rewrite(normalized, aliased);
             index->byPath_.insert(key, root.id, wins);

@@ -4,7 +4,7 @@
 //
 //  Unit tests for IntakeLibraryIndex and the view's library lookup (B9):
 //  every non-shadow file of a placed root under its library path (the same
-//  rule as Swap, the prefix pair included), NFC/NFD and smbfs alias keys,
+//  rule as Swap), NFC/NFD and smbfs alias keys,
 //  ties (a placed root over a gc_done tombstone, tag plan step 7, then the
 //  lowest id), the reverse lookup through IntakeView (a swapped row maps
 //  to its root; a gc_done root with a placed block too; roots placed
@@ -75,29 +75,22 @@ IntakeRecord record(const std::string &id, const std::string &rootPath, IntakeSt
 
 static void testBuild() {
     g_context = "build";
-    const LibraryPrefix pair = makeLibraryPrefix("/nas/music", "/Volumes/music");
     std::vector<PlacedRootFiles> roots = {
-        placed("itk_00000012", "/income/dump/Placed Album", "/nas/music/hq/A/Placed Album",
+        placed("itk_00000012", "/income/dump/Placed Album", "/Volumes/music/hq/A/Placed Album",
                {{"01 - One.wav", false}, {"02 - Two.wav", false}, {"03 - Shadow.wav", true}}),
-        placed("itk_00000016", "/income/shop/Loose Tracks", "/nas/music/hq/B/Loose", {{"B - One.wav", false}}),
+        placed("itk_00000016", "/income/shop/Loose Tracks", "/Volumes/music/hq/B/Loose", {{"B - One.wav", false}}),
     };
-    auto index = LibraryIndex::build(roots, pair, *MountAliases::none());
+    auto index = LibraryIndex::build(roots, *MountAliases::none());
     CHECK(index->size() == 3 && index->rootCount() == 2, "three library paths of two roots (the shadow left out)");
     const std::string *hit = index->rootForKey(key("/Volumes/music/hq/A/Placed Album/01 - One.wav"));
-    CHECK(hit && *hit == "itk_00000012", "a library path (after the prefix pair) maps to its root");
+    CHECK(hit && *hit == "itk_00000012", "a library path maps to its root");
     hit = index->rootForKey(key("/Volumes/music/hq/B/Loose/B - One.wav"));
     CHECK(hit && *hit == "itk_00000016", "a virtual root's file");
     CHECK(index->rootForKey(key("/Volumes/music/hq/A/Placed Album/03 - Shadow.wav")) == nullptr,
           "a shadow has no library copy");
-    CHECK(index->rootForKey(key("/nas/music/hq/A/Placed Album/01 - One.wav")) == nullptr,
-          "the NAS spelling is not a row path once the pair maps it");
     CHECK(index->rootForKey(key("/income/dump/Placed Album/01 - One.wav")) == nullptr,
           "income paths are not in the library index");
     CHECK(index->rootForKey(key("/Volumes/music/hq/A/Placed Album")) == nullptr, "the folder itself is not a row");
-
-    auto noPair = LibraryIndex::build(roots, LibraryPrefix(), *MountAliases::none());
-    hit = noPair->rootForKey(key("/nas/music/hq/A/Placed Album/02 - Two.wav"));
-    CHECK(hit && *hit == "itk_00000012", "no pair: the target path as reported");
 
     // Ties: two roots claim one library path; the lowest id wins, whatever
     // the order.
@@ -105,11 +98,11 @@ static void testBuild() {
         placed("itk_00000020", "/income/a", "/lib/X", {{"x.wav", false}}),
         placed("itk_0000001f", "/income/b", "/lib/X", {{"x.wav", false}}),
     };
-    auto tieIndex = LibraryIndex::build(tie, LibraryPrefix(), *MountAliases::none());
+    auto tieIndex = LibraryIndex::build(tie, *MountAliases::none());
     hit = tieIndex->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_0000001f", "a tie goes to the lowest id");
     std::reverse(tie.begin(), tie.end());
-    auto reversed = LibraryIndex::build(tie, LibraryPrefix(), *MountAliases::none());
+    auto reversed = LibraryIndex::build(tie, *MountAliases::none());
     hit = reversed->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_0000001f", "in either order");
 
@@ -119,27 +112,27 @@ static void testBuild() {
     PlacedRootFiles tomb = placed("itk_00000001", "/income/old", "/lib/X", {{"x.wav", false}});
     tomb.tombstone = true;
     std::vector<PlacedRootFiles> overTomb = {tomb, placed("itk_00000099", "/income/new", "/lib/X", {{"x.wav", false}})};
-    auto idx1 = LibraryIndex::build(overTomb, LibraryPrefix(), *MountAliases::none());
+    auto idx1 = LibraryIndex::build(overTomb, *MountAliases::none());
     hit = idx1->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_00000099", "a placed root beats a tombstone with a lower id");
     std::reverse(overTomb.begin(), overTomb.end());
-    auto idx2 = LibraryIndex::build(overTomb, LibraryPrefix(), *MountAliases::none());
+    auto idx2 = LibraryIndex::build(overTomb, *MountAliases::none());
     hit = idx2->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_00000099", "in either order");
     PlacedRootFiles tomb2 = placed("itk_00000000", "/income/older", "/lib/X", {{"x.wav", false}});
     tomb2.tombstone = true;
     std::vector<PlacedRootFiles> tombs = {tomb, tomb2};
-    auto idx3 = LibraryIndex::build(tombs, LibraryPrefix(), *MountAliases::none());
+    auto idx3 = LibraryIndex::build(tombs, *MountAliases::none());
     hit = idx3->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_00000000", "two tombstones: the lowest id");
     std::vector<PlacedRootFiles> tombOnly = {tomb};
-    auto idx4 = LibraryIndex::build(tombOnly, LibraryPrefix(), *MountAliases::none());
+    auto idx4 = LibraryIndex::build(tombOnly, *MountAliases::none());
     hit = idx4->rootForKey(key("/lib/X/x.wav"));
     CHECK(hit && *hit == "itk_00000001", "a tombstone alone is in the index");
 
     CHECK(LibraryIndex::empty()->isEmpty() && LibraryIndex::empty()->rootForKey("/x") == nullptr, "the empty index");
     std::vector<PlacedRootFiles> noTarget = {placed("itk_00000030", "/income/c", "", {{"a.wav", false}})};
-    CHECK(LibraryIndex::build(noTarget, LibraryPrefix(), *MountAliases::none())->isEmpty(),
+    CHECK(LibraryIndex::build(noTarget, *MountAliases::none())->isEmpty(),
           "a root without a target path adds nothing");
 }
 
@@ -149,7 +142,7 @@ static void testKeys() {
     std::vector<PlacedRootFiles> roots = {
         placed("itk_00000012", "/income/" + kNfc, "/lib/" + kNfc, {{kNfc + ".wav", false}}),
     };
-    auto index = LibraryIndex::build(roots, LibraryPrefix(), *MountAliases::none());
+    auto index = LibraryIndex::build(roots, *MountAliases::none());
     const std::string *hit = index->rootForKey(key("/lib/" + kNfd + "/" + kNfd + ".wav"));
     CHECK(hit && *hit == "itk_00000012", "an NFD row finds an NFC library path");
 
@@ -159,9 +152,9 @@ static void testKeys() {
                                       {"/Volumes/music-1", "//user@vpn-host/music", "smbfs", false}};
     auto aliases = MountAliases::build(mounts);
     std::vector<PlacedRootFiles> share = {
-        placed("itk_00000012", "/income/a", "/nas/music/hq/A/Album", {{"01.wav", false}}),
+        placed("itk_00000012", "/income/a", "/Volumes/music/hq/A/Album", {{"01.wav", false}}),
     };
-    auto shared = LibraryIndex::build(share, makeLibraryPrefix("/nas/music", "/Volumes/music"), *aliases);
+    auto shared = LibraryIndex::build(share, *aliases);
     hit = shared->rootForKey(aliases->rewritten(key("/Volumes/music-1/hq/A/Album/01.wav")));
     CHECK(hit && *hit == "itk_00000012", "a row on /Volumes/music-1 finds a library path under /Volumes/music");
     hit = shared->rootForKey(aliases->rewritten(key("/Volumes/music/hq/A/Album/01.wav")));
@@ -188,7 +181,7 @@ static void testViewLookup() {
         placed("itk_00000014", "/income/dump/Approved", "/lib/hq/D/Approved", {{"01.wav", false}}),
     };
     files[2].tombstone = true;
-    auto index = LibraryIndex::build(files, LibraryPrefix(), *MountAliases::none());
+    auto index = LibraryIndex::build(files, *MountAliases::none());
     auto view = IntakeView::make(IntakeSnapshot::build(records, MemberTable()), MountAliases::none(), std::string(), index);
     ViewScratch scratch;
 

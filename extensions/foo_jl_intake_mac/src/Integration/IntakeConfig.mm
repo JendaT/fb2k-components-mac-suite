@@ -99,8 +99,6 @@ IntakeSettings load() {
     ShareLinkList links = parseShareLinks(getString(kShareLinks, ""));
     s.shareLinks = std::move(links.links);
     s.ignoredShareLinks = std::move(links.ignored);
-    s.swapPrefixFrom = normalizedPrefix(getString(kSwapPrefixFrom, ""));
-    s.swapPrefixTo = normalizedPrefix(getString(kSwapPrefixTo, ""));
     s.confirmReject = confirmSetting(getInt(kConfirmReject, kConfirmSettingDefault));
     s.confirmGc = confirmSetting(getInt(kConfirmGc, kConfirmSettingDefault));
     s.autoScan = autoScanSetting(getInt(kAutoScan, kAutoScanSettingDefault));
