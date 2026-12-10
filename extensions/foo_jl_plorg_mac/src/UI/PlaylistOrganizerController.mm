@@ -4,6 +4,9 @@
 //
 
 #import "PlaylistOrganizerController.h"
+#import "LinkPickerController.h"
+#import "LinkReviewController.h"
+#import "PlorgNameCellView.h"
 #import "PlorgOutlineView.h"
 #import "PathMappingWindowController.h"
 #import "StrawberryImportPreviewController.h"
@@ -13,6 +16,7 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/PlorgVolumeSyncLogic.h"
 #import "../Core/ConfigHelper.h"
+#import "../Integration/LinkService.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <sqlite3.h>
@@ -441,7 +445,7 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
 }
 
 
-@interface PlaylistOrganizerController () <NSTextFieldDelegate, NSMenuItemValidation, PathMappingWindowDelegate, StrawberryImportPreviewDelegate, UUIDRemappingWindowDelegate>
+@interface PlaylistOrganizerController () <NSTextFieldDelegate, NSMenuDelegate, NSMenuItemValidation, PathMappingWindowDelegate, StrawberryImportPreviewDelegate, UUIDRemappingWindowDelegate>
 @property (nonatomic, strong) NSOutlineView *outlineView;
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) TreeModel *treeModel;
@@ -502,6 +506,13 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
     // outlineViewSelectionDidChange: then must not activate it back: that resolves by
     // name, so with two playlists of the same name it would switch to the other one.
     BOOL _followingActivePlaylist;
+
+    // The linked playlists, by foobar2000's name; nil when there are none.
+    NSDictionary<NSString *, PlorgLinkInfo *> *_links;
+
+    // Context menu items for playlist links, and the row the menu is for (nil = empty area)
+    NSMenuItem *_newFromTraktorItem, *_linkItem, *_linkSeparator, *_pickTraktorItem;
+    __weak TreeNode *_menuNode;
 }
 
 #pragma mark - Helpers
@@ -652,6 +663,13 @@ static NSString *leafNameForNode(TreeNode *node) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(playlistContentsDidChange:)
                                                  name:@"PlorgPlaylistContentsChanged"
+                                               object:nil];
+
+    // Badges of linked playlists
+    _links = [self currentLinks];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(linksDidChange:)
+                                                 name:PlorgLinksChangedNotification
                                                object:nil];
 
     // Check for corrupted playlists on startup if enabled
@@ -808,6 +826,36 @@ static NSString *leafNameForNode(TreeNode *node) {
     }
 }
 
+- (NSDictionary<NSString *, PlorgLinkInfo *> *)currentLinks {
+    NSArray<PlorgLinkInfo *> *links = [PlorgLinkService shared].links;
+    if (links.count == 0) return nil;
+    NSMutableDictionary<NSString *, PlorgLinkInfo *> *byName = [NSMutableDictionary dictionary];
+    for (PlorgLinkInfo *link in links) byName[link.playlistName] = link;
+    return byName;
+}
+
+static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
+    if (!a || !b) return a == b;
+    return a.state == b.state && [a.sentence isEqualToString:b.sentence] && [a.remotePath isEqualToString:b.remotePath];
+}
+
+// Changes only the badges: a row that is being renamed must not be reloaded.
+- (void)linksDidChange:(NSNotification *)notification {
+    NSDictionary<NSString *, PlorgLinkInfo *> *before = _links;
+    _links = [self currentLinks];
+    if ((!before && !_links) || self.isImporting) return;
+
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    [self.outlineView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+        if (!node || node.isFolder) return;
+        NSString *name = [self.treeModel foobarNameForNode:node];
+        if (!name || sameBadge(before[name], self->_links[name])) return;
+        PlorgNameCellView *cell = [rowView viewAtColumn:column];
+        if ([cell isKindOfClass:[PlorgNameCellView class]]) cell.link = self->_links[name];
+    }];
+}
+
 - (void)dealloc {
     [self cancelHoverTimer];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -826,10 +874,25 @@ static NSString *leafNameForNode(TreeNode *node) {
 
     [menu addItemWithTitle:@"New Folder" action:@selector(createFolder:) keyEquivalent:@""];
     [menu addItemWithTitle:@"New Playlist" action:@selector(createPlaylist:) keyEquivalent:@""];
+    _newFromTraktorItem = [menu addItemWithTitle:@"New Playlist from Traktor..." action:@selector(importFromTraktor:) keyEquivalent:@""];
+    _newFromTraktorItem.target = self;
     [menu addItem:[NSMenuItem separatorItem]];
     [menu addItemWithTitle:@"Rename" action:@selector(renameItem:) keyEquivalent:@""];
     [menu addItemWithTitle:@"Delete" action:@selector(deleteItem:) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
+
+    // Link submenu (see menuNeedsUpdate:)
+    _linkItem = [menu addItemWithTitle:@"Link" action:nil keyEquivalent:@""];
+    NSMenu *linkMenu = [[NSMenu alloc] initWithTitle:@"Link"];
+    _pickTraktorItem = [linkMenu addItemWithTitle:@"Link to Traktor Playlist..." action:@selector(linkToTraktor:) keyEquivalent:@""];
+    [linkMenu addItem:[NSMenuItem separatorItem]];
+    [linkMenu addItemWithTitle:@"Review Changes..." action:@selector(reviewLink:) keyEquivalent:@""];
+    [linkMenu addItemWithTitle:@"Unlink from Traktor" action:@selector(unlinkFromTraktor:) keyEquivalent:@""];
+    for (NSMenuItem *item in linkMenu.itemArray) item.target = self;
+    _linkItem.submenu = linkMenu;
+    _linkSeparator = [NSMenuItem separatorItem];
+    [menu addItem:_linkSeparator];
+
     [menu addItemWithTitle:@"Sort A-Z" action:@selector(sortAscending:) keyEquivalent:@""];
     [menu addItemWithTitle:@"Sort Z-A" action:@selector(sortDescending:) keyEquivalent:@""];
     [menu addItem:[NSMenuItem separatorItem]];
@@ -859,7 +922,45 @@ static NSString *leafNameForNode(TreeNode *node) {
     toolsItem.submenu = toolsMenu;
     [menu addItem:toolsItem];
 
+    menu.delegate = self;
     self.outlineView.menu = menu;
+}
+
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    NSInteger row = self.outlineView.clickedRow;
+    TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+    _menuNode = node;
+
+    BOOL on = plorg_config::getConfigBool(plorg_config::kTraktorEnabled, plorg_config::kDefaultTraktorEnabled);
+    BOOL isPlaylist = node && !node.isFolder;
+    _newFromTraktorItem.hidden = !on || isPlaylist;
+    _linkItem.hidden = _linkSeparator.hidden = !on || !isPlaylist;
+    if (!on) return;
+    BOOL broken = [self menuLink].state == PlorgLinkStateBroken;
+    _pickTraktorItem.title = broken ? @"Relink..." : @"Link to Traktor Playlist...";
+}
+
+// The link of the playlist the context menu is for
+- (PlorgLinkInfo *)menuLink {
+    TreeNode *node = _menuNode;
+    if (!node || node.isFolder) return nil;
+    return [[PlorgLinkService shared] linkForPlaylist:[self.treeModel foobarNameForNode:node] ?: @""];
+}
+
+// Why a menu item for playlist links can't be used; nil = it can
+- (NSString *)whyNotLinkAction:(SEL)action {
+    PlorgLinkService *service = [PlorgLinkService shared];
+    if (!service.active) return service.problem ?: @"Linking with Traktor is off in the preferences.";
+    if (action == @selector(importFromTraktor:)) return nil;
+    PlorgLinkInfo *link = [self menuLink];
+    if (action == @selector(linkToTraktor:)) {
+        if (link.state == PlorgLinkStateBroken) return nil;
+        TreeNode *node = _menuNode;
+        return [service whyNotLinkable:(node ? [self.treeModel foobarNameForNode:node] : nil) ?: @""];
+    }
+    if (!link) return @"The playlist is not linked.";
+    if (action == @selector(reviewLink:) && link.state == PlorgLinkStateBroken) return link.sentence;
+    return nil;
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem {
@@ -872,7 +973,56 @@ static NSString *leafNameForNode(TreeNode *node) {
         return self.outlineView.selectedRow >= 0;
     }
 
+    if (action == @selector(importFromTraktor:) || action == @selector(linkToTraktor:) ||
+        action == @selector(reviewLink:) || action == @selector(unlinkFromTraktor:)) {
+        NSString *why = [self whyNotLinkAction:action];
+        menuItem.toolTip = why;
+        return why == nil;
+    }
+
     return YES;
+}
+
+#pragma mark - Playlist Links
+
+- (IBAction)linkToTraktor:(id)sender {
+    TreeNode *node = _menuNode;
+    if (!node || node.isFolder || !self.view.window) return;
+    NSString *name = [self.treeModel foobarNameForNode:node];
+    if (!name) return;
+    [PlorgLinkPickerController linkPlaylist:name title:leafNameForNode(node) relinking:[self menuLink].linkId
+                                   inWindow:self.view.window];
+}
+
+- (IBAction)reviewLink:(id)sender {
+    [PlorgLinkReviewController showForLink:[self menuLink].linkId];
+}
+
+- (IBAction)unlinkFromTraktor:(id)sender {
+    PlorgLinkInfo *link = [self menuLink];
+    TreeNode *node = _menuNode;
+    if (!link || !node || !self.view.window) return;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = [NSString stringWithFormat:@"Unlink \u201C%@\u201D from Traktor?", leafNameForNode(node)];
+    alert.informativeText = @"Neither playlist is changed.";
+    [alert addButtonWithTitle:@"Unlink"];
+    [alert addButtonWithTitle:@"Cancel"];
+    NSString *linkId = link.linkId;
+    [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertFirstButtonReturn) [[PlorgLinkService shared] unlink:linkId];
+    }];
+}
+
+// A new playlist in the right-clicked folder, or at the top
+- (IBAction)importFromTraktor:(id)sender {
+    if (!self.view.window) return;
+    NSMutableArray<NSString *> *folder = [NSMutableArray array];
+    for (TreeNode *node = _menuNode; node; node = node.parent) [folder insertObject:node.name atIndex:0];
+    __weak typeof(self) weakSelf = self;
+    [PlorgLinkPickerController importToFolder:folder inWindow:self.view.window completion:^(NSString *newName) {
+        TreeNode *node = [weakSelf.treeModel findPlaylistForFoobarName:newName];
+        if (node) [weakSelf revealNode:node];
+    }];
 }
 
 #pragma mark - Actions
@@ -1366,10 +1516,10 @@ static NSString *leafNameForNode(TreeNode *node) {
     // Name column
     BOOL showIcons = plorg_config::getConfigBool(plorg_config::kShowIcons, plorg_config::kDefaultShowIcons);
     NSString *cellId = showIcons ? @"IconCell" : @"TextCell";
-    NSTableCellView *cellView = [outlineView makeViewWithIdentifier:cellId owner:self];
+    PlorgNameCellView *cellView = [outlineView makeViewWithIdentifier:cellId owner:self];
 
     if (!cellView) {
-        cellView = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 17)];
+        cellView = [[PlorgNameCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 17)];
         cellView.identifier = cellId;
 
         CGFloat textLeading = showIcons ? 17 : 0;  // Icon 13px + 4px gap
@@ -1403,9 +1553,10 @@ static NSString *leafNameForNode(TreeNode *node) {
         cellView.textField = textField;
 
         // Auto Layout - center text vertically, fill width
+        cellView.textTrailing = [textField.trailingAnchor constraintEqualToAnchor:cellView.trailingAnchor];
         [NSLayoutConstraint activateConstraints:@[
             [textField.leadingAnchor constraintEqualToAnchor:cellView.leadingAnchor constant:textLeading],
-            [textField.trailingAnchor constraintEqualToAnchor:cellView.trailingAnchor],
+            cellView.textTrailing,
             [textField.centerYAnchor constraintEqualToAnchor:cellView.centerYAnchor]
         ]];
     }
@@ -1438,6 +1589,8 @@ static NSString *leafNameForNode(TreeNode *node) {
     } else {
         cellView.textField.font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     }
+
+    cellView.link = _links && !node.isFolder ? _links[[self.treeModel foobarNameForNode:node] ?: @""] : nil;
 
     return cellView;
 }
