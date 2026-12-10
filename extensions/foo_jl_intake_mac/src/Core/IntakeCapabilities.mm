@@ -66,4 +66,20 @@ bool cliSupportsCommand(const CliVersionInfo &info, CliCommand command) {
     return false;
 }
 
+bool cliListsGcPaths(const CliVersionInfo &info) {
+    return semverAtLeast(info.cli, 0, 5, 0);
+}
+
+bool cliReportsBlockers(const CliVersionInfo &info) {
+    return semverAtLeast(info.cli, 0, 5, 0);
+}
+
+bool cliDefersScans(const CliVersionInfo &info) {
+    return semverAtLeast(info.cli, 0, 5, 0);
+}
+
+bool cliRebuildsGrownRoots(const CliVersionInfo &info) {
+    return semverAtLeast(info.cli, 0, 5, 0);
+}
+
 } // namespace intake

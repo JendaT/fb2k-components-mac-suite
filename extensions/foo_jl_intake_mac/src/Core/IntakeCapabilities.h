@@ -20,6 +20,13 @@
 //  A `commands` member that is not an array counts as absent; entries that
 //  are not strings are ignored.
 //
+//  What CLI 0.5.0 changes in the replies and the behaviour of commands that
+//  were there before (amendment 004, its component items) adds no command,
+//  so the `cli` semver decides alone, whatever `commands` lists: from 0.5.0,
+//  a pre-release of it not included (IntakeSemver). One check per item, so
+//  a later change of the contract moves only one. A reply without the new
+//  field still means "not given" (doc 03: new fields are optional).
+//
 //  The version gate (`schema == 1`) is a separate check (B2); this module
 //  reads only `cli` and `commands`.
 //
@@ -50,5 +57,18 @@ CliVersionInfo parseCliVersionInfo(id _Nullable data);
 
 // Whether the CLI described by `info` accepts `command` (see above).
 bool cliSupportsCommand(const CliVersionInfo &info, CliCommand command);
+
+// --- CLI 0.5.0 (amendment 004) ---
+
+// `gc --dry-run` lists the files it would dispose of (`paths`, 004.16).
+bool cliListsGcPaths(const CliVersionInfo &info);
+// `status` says why a root has no target and why it needs review
+// (`placement_blocker`, `review_signals`; 004.20).
+bool cliReportsBlockers(const CliVersionInfo &info);
+// `scan` leaves archives for the next scan (`deferred`, 004.15).
+bool cliDefersScans(const CliVersionInfo &info);
+// `scan` rebuilds a `new` root whose files changed and lists it in
+// `written` under its old id (004.18).
+bool cliRebuildsGrownRoots(const CliVersionInfo &info);
 
 } // namespace intake

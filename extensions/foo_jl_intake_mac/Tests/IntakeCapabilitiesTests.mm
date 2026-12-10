@@ -4,8 +4,9 @@
 //
 //  Unit tests for IntakeCapabilities: parsing `intake version --json` data,
 //  and command support from a v1.2 `commands` array or, without one, from
-//  the `cli` semver (CLI 0.2.1 and older). The version data mirrors the
-//  mock's `default` (CLI 0.3.0) and `cli-0.2.1` scenarios.
+//  the `cli` semver (CLI 0.2.1 and older); the CLI 0.5.0 checks, by the
+//  semver alone. The version data mirrors the mock's `default` (CLI 0.3.0)
+//  and `cli-0.2.1` scenarios.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
@@ -133,6 +134,34 @@ int main(void) {
         CHECK(!supports(garbage, CliCommand::Reject) && !supports(garbage, CliCommand::Resume),
               "an unparseable cli turns the version-gated commands off");
         CHECK(supports(garbage, CliCommand::Status), "and leaves the always-present ones on");
+
+        // --- CLI 0.5.0 (amendment 004): the semver decides, for each item ---
+        g_context = "0.5.0";
+        struct Check05 {
+            const char *name;
+            bool (*on)(const CliVersionInfo &);
+        };
+        const Check05 checks[] = {{"gc paths", intake::cliListsGcPaths},
+                                  {"blockers", intake::cliReportsBlockers},
+                                  {"deferred scans", intake::cliDefersScans},
+                                  {"grown roots", intake::cliRebuildsGrownRoots}};
+        for (const Check05 &c : checks) {
+            auto on = [&c](const char *cli) {
+                CliVersionInfo vi;
+                vi.cli = cli;
+                return c.on(vi);
+            };
+            CHECK(on("0.5.0") && on("0.5.1") && on("0.10.0") && on("1.0.0"), c.name);
+            CHECK(!on("0.4.0") && !on("0.4.9") && !on("0.2.1"), c.name);
+            CHECK(!on("0.5.0-rc.1") && !on("0.5") && !on(""), c.name);
+            CliVersionInfo listed = intake::parseCliVersionInfo(
+                json(R"({"cli":"0.4.0","schema":1,"commands":["status","gc","scan","tags","tag-apply"]})"));
+            CHECK(!c.on(listed), "the commands list does not turn it on");
+            listed.cli = "0.5.0";
+            listed.hasCommands = false;
+            listed.commands.clear();
+            CHECK(c.on(listed), "nor does its absence turn it off");
+        }
 
         // --- the argv builder accepts Resume exactly where it is offered ---
         // Integration sets CliConfig::cliVersion and cliListsCommands from
