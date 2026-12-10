@@ -41,6 +41,13 @@ static const char* const kMirrorVolumeName = "mirror_volume_name";     // last s
 static const char* const kMirrorSubfolder = "mirror_subfolder";        // folder on the SSD, relative; "" = disk root
 static const char* const kMirrorShareFolder = "mirror_share_folder";   // folder foobar2000's share paths start with
 
+// Playlist links with Traktor. Setup, not taste, like Mirror SSD.
+static const char* const kTraktorEnabled = "traktor_enabled";          // off: nothing runs, nothing is read
+static const char* const kTraktorCollection = "traktor_collection";    // path of collection.nml; "" = found automatically
+static const char* const kTraktorWrite = "traktor_write";              // plorg may change the collection
+static const char* const kTraktorSuggest = "traktor_suggest";          // open the review when Traktor was closed
+static const char* const kTraktorRules = "traktor_rules";              // JSON, see rulesToJSON(); "" = suggested ones
+
 // Default values.
 //
 // The Network Volumes group defaults to OFF: automatic volume-UUID repair
@@ -60,6 +67,9 @@ static const bool kDefaultCheckCorruptedOnStartup = false;
 static const bool kDefaultAutoVolumeSync = false;
 static const bool kDefaultAutoRestartAfterVolumeSync = false;
 static const bool kDefaultVolumeSelfHeal = false;
+static const bool kDefaultTraktorEnabled = false;
+static const bool kDefaultTraktorWrite = false;
+static const bool kDefaultTraktorSuggest = true;
 
 // Integer config
 inline int64_t getConfigInt(const char* key, int64_t defaultVal) {

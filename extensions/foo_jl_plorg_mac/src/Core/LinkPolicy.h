@@ -83,8 +83,9 @@ LinkItems trimmedBase(const LinkItems &base, const std::vector<std::string> &nat
 // The hub may have come back with an older list: foobar2000 was not quit properly.
 void distrustHub(LinkRecord &link, const std::vector<std::string> &hubNatives);
 
-// Items of the hub replaced in place: each (old native, new native) is one item.
+// Items replaced in place: each (old native, new native) is one item.
 typedef std::vector<std::pair<std::string, std::string>> Replacements;
+void replaceItems(LinkItems &base, const Replacements &replaced);
 void replaceHubItems(LinkRecord &link, const Replacements &replaced);
 
 // Before the remote is written: what it holds now, and the bases.
@@ -96,6 +97,9 @@ bool writeWasLost(const LinkRecord &link, const std::vector<std::string> &remote
 void revertWrite(LinkRecord &link);
 // The remote changed since: that write is history.
 void forgetWrite(LinkRecord &link);
+// If the remote's playlist is gone, that is because the write that made it was
+// undone.
+bool creationWasLost(const LinkRecord &link);
 
 // A track that left the base while one of the same file name came that has no
 // match: probably the same track, moved to a place the link knows nothing

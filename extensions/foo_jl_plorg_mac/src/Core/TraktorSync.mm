@@ -44,7 +44,10 @@ std::string fileName(const std::string &path) {
 }
 
 std::string trackLabel(const std::string &artist, const std::string &title, const std::string &file) {
-    if (title.empty()) return fileName(file);
+    if (title.empty()) {
+        const std::string name = fileName(file);
+        return name.empty() ? file : name;
+    }
     return artist.empty() ? title : artist + " - " + title;
 }
 

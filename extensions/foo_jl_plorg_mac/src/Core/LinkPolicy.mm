@@ -44,21 +44,6 @@ std::string fileName(const std::string &native) {
     return native.substr(from);
 }
 
-void applyReplacements(LinkItems &base, const Replacements &replaced) {
-    if (base.empty() || replaced.empty()) return;
-    std::unordered_map<std::string, std::vector<size_t>> places;  // native -> in base, last first
-    for (size_t i = base.size(); i-- > 0;) places[base[i].native].push_back(i);
-    for (const auto &change : replaced) {
-        if (change.first == change.second) continue;
-        auto found = places.find(change.first);
-        if (found == places.end() || found->second.empty()) continue;
-        size_t at = found->second.back();
-        found->second.pop_back();
-        base[at].native = change.second;
-        places[change.second].push_back(at);
-    }
-}
-
 } // namespace
 
 LinkItems linkItems(const StringList &ids, const StringList &natives) {
@@ -183,9 +168,24 @@ void distrustHub(LinkRecord &link, const StringList &hubNatives) {
     link.preWriteBaseHub = trimmedBase(link.preWriteBaseHub, hubNatives);
 }
 
+void replaceItems(LinkItems &base, const Replacements &replaced) {
+    if (base.empty() || replaced.empty()) return;
+    std::unordered_map<std::string, std::vector<size_t>> places;  // native -> in base, last first
+    for (size_t i = base.size(); i-- > 0;) places[base[i].native].push_back(i);
+    for (const auto &change : replaced) {
+        if (change.first == change.second) continue;
+        auto found = places.find(change.first);
+        if (found == places.end() || found->second.empty()) continue;
+        size_t at = found->second.back();
+        found->second.pop_back();
+        base[at].native = change.second;
+        places[change.second].push_back(at);
+    }
+}
+
 void replaceHubItems(LinkRecord &link, const Replacements &replaced) {
-    applyReplacements(link.baseHub, replaced);
-    applyReplacements(link.preWriteBaseHub, replaced);
+    replaceItems(link.baseHub, replaced);
+    replaceItems(link.preWriteBaseHub, replaced);
 }
 
 void rememberWrite(LinkRecord &link, const StringList &remoteNatives, int64_t now) {
@@ -215,6 +215,11 @@ void forgetWrite(LinkRecord &link) {
     link.preWriteRemote.clear();
     link.preWriteBaseHub.clear();
     link.preWriteBaseRemote.clear();
+}
+
+bool creationWasLost(const LinkRecord &link) {
+    return link.preWriteValid && link.preWriteRemote.empty() && link.preWriteBaseRemote.empty() &&
+           !link.remoteName.empty();
 }
 
 bool looksMoved(const LinkItems &now, const LinkItems &base, const StringList &other) {

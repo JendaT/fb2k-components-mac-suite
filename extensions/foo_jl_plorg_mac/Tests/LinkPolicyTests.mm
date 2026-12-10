@@ -263,10 +263,16 @@ static void testLostWrite(void) {
     rememberWrite(link, L("r:a"), 1234);
     link.baseRemote = items("a y", "r:");
     CHECK(link.preWriteTime == 1234 && writeWasLost(link, L("r:a")), "remembered");
+    link.remoteName = "List";
+    CHECK(!creationWasLost(link), "the playlist was there before");
     revertWrite(link);
     CHECK(link.lostWrite && !link.preWriteValid && link.preWriteRemote.empty(), "reverted");
     CHECK_LIST(idsOf(link.baseRemote), "a", "to the bases before");
     CHECK_LIST(idsOf(link.baseHub), "a y", "to the bases before");
+    CHECK(!creationWasLost(link), "no write on record");
+    link.baseRemote.clear();
+    rememberWrite(link, {}, 1);
+    CHECK(creationWasLost(link), "it was made by that write");
 
     // y must not leave the hub (case 9 of the spec review).
     LinkPlan plan = planFor("a y", "a", "a y", "a");

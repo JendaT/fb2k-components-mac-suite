@@ -316,6 +316,7 @@ static void testPlace(void) {
     CHECK_STR(reason(link.labels, base + "new.mp3"), "Art\nist - Title", "label from the tags");
     CHECK_STR(reason(link.labels, base + "gone.mp3"), "gone.mp3", "label from the file name");
     CHECK(!link.labels.count("/users/me/three.mp3"), "no label for what both have");
+    CHECK_STR(reason(link.labels, "hub:https://radio.example/"), "https://radio.example/", "label from the address");
 
     g_context = "the analysed entry";
     auto twins = collection({{"SSD", "/:A/:", "T.mp3", "", ""}, {"SSD", "/:A/:", "t.mp3", "", "", true}, {"SSD", "/:a/:", "T.MP3", "", ""}},
