@@ -10,6 +10,8 @@ import { RulesError } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
 import { cmdAssign, cmdBootstrap, cmdCollections, cmdIdentify } from "./commands-p2.ts";
 import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
+import { cmdTagApply } from "./commands-tagapply.ts";
+import { cmdTags } from "./commands-tags.ts";
 import type { TreeSpec } from "./bootstrap.ts";
 import type { Envelope, JsonError } from "./types.ts";
 
@@ -38,6 +40,13 @@ commands:
                                                  tier (alias tier_eligible) virtual singles albumartist
                                                  album root_path
   version                                        {cli, schema, engine, commands}
+  tags       (<root...>|--release-dir <abs>) [--offline|--refresh] [--mb <mbid>] [--discogs <id>]
+                                                 compare tags with MusicBrainz, Discogs, spelling list
+  tag-apply  (<root>|--release-dir <abs>) (--choices <file>
+             | --all-better [--fields F,...] [--mb <mbid>] [--discogs <id>] [--files-from income|library]
+             | --clear | --undo <undo_id> | --recover) [--remember-artist] [--offline]
+                                                 store tag choices before placement; in the library,
+                                                 write them (with undo), undo a write, or recover
 
 options:
   --json      machine output (single JSON envelope on stdout)
@@ -58,7 +67,31 @@ interface AllOpts extends CommonOpts {
   resume: boolean;
   age: number | null;
   relocateDj: boolean;
+  offline: boolean;
+  refresh: boolean;
+  mb: string | null;
+  discogs: string | null;
+  releaseDir: string | null;
+  choices: string | null;
+  allBetter: boolean;
+  fields: string | null;
+  clear: boolean;
+  rememberArtist: boolean;
+  undo: string | null;
+  recover: boolean;
+  filesFrom: string | null;
 }
+
+/** The options of `tags` and `tag-apply` that take one value, given once. */
+const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" | "fields" | "undo" | "filesFrom"> = {
+  "--mb": "mb",
+  "--discogs": "discogs",
+  "--release-dir": "releaseDir",
+  "--choices": "choices",
+  "--fields": "fields",
+  "--undo": "undo",
+  "--files-from": "filesFrom",
+};
 
 /** Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before dispatch). */
 function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts; errors: JsonError[] } {
@@ -79,6 +112,19 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     resume: false,
     age: null,
     relocateDj: false,
+    offline: false,
+    refresh: false,
+    mb: null,
+    discogs: null,
+    releaseDir: null,
+    choices: null,
+    allBetter: false,
+    fields: null,
+    clear: false,
+    rememberArtist: false,
+    undo: null,
+    recover: false,
+    filesFrom: null,
   };
   const args: string[] = [];
   const errors: JsonError[] = [];
@@ -124,7 +170,24 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
       const days = parseFloat(argv[++i] ?? "");
       if (!Number.isNaN(days)) opts.age = days;
     } else if (a === "--relocate-dj") opts.relocateDj = true;
-    else if (!cmd) cmd = a;
+    else if (a === "--offline") opts.offline = true;
+    else if (a === "--refresh") opts.refresh = true;
+    else if (a === "--all-better") opts.allBetter = true;
+    else if (a === "--clear") opts.clear = true;
+    else if (a === "--remember-artist") opts.rememberArtist = true;
+    else if (a === "--recover") opts.recover = true;
+    else if (Object.hasOwn(VALUE_OPTIONS, a)) {
+      // `tags`, `tag-apply`: one value each, given once. An option after it
+      // is not its value, so `--mb --json` still answers with an envelope.
+      const key = VALUE_OPTIONS[a]!;
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) badArgs(`${a} needs an argument`);
+      else {
+        i++;
+        if (opts[key] !== null) badArgs(`${a} given twice`);
+        else opts[key] = v;
+      }
+    } else if (!cmd) cmd = a;
     else args.push(a);
   }
   return { cmd, args, opts, errors };
@@ -132,7 +195,9 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
 
 function printStatus(rows: SidecarSummary[]): void {
   for (const s of rows) {
-    const flags = s.needs_review ? " [needs_review]" : "";
+    const signals = s.review_signals.length > 0 ? `: ${s.review_signals.join(", ")}` : "";
+    const flags = (s.needs_review ? ` [needs_review${signals}]` : "") +
+      (s.placement_blocker ? ` [cannot be placed: ${s.placement_blocker}]` : "");
     console.log(
       `${s.id}  ${s.status}${flags}  ${s.cluster.albumartist ?? "?"} — ${s.cluster.album ?? "?"}  (${s.root_path})`,
     );
@@ -161,6 +226,9 @@ function printBlocks(blocks: (ScanBlock | ResolveData)[]): void {
       );
     }
     for (const k of b.kept) console.log(`  kept: ${k}`);
+    if ("deferred" in b) {
+      for (const d of b.deferred) console.log(`  deferred (scan budget used up; the next scan unpacks it): ${d}`);
+    }
     if (b.dry_run) console.log("  (dry run: nothing written)");
   }
 }
@@ -186,9 +254,12 @@ function printHuman(cmd: string, result: CommandResult): void {
 type Handler = (args: string[], opts: AllOpts) => CommandResult | Promise<CommandResult>;
 
 /**
- * The dispatch table: every command this CLI accepts. `version` reports its
- * keys as `commands` (doc 03 Versioning), so the list cannot drift from what
- * is dispatched.
+ * The dispatch table: every command this CLI accepts (doc 03 command
+ * surface; `tags` and `tag-apply` since CLI 0.4.0, amendment 004).
+ * `version` reports its keys as `commands` (doc 03 Versioning), so the list
+ * cannot drift from what is dispatched. The developer switch
+ * INTAKE_DEV_COMMANDS that gated the tag commands before 004 is gone: the
+ * variable is no longer read.
  */
 const COMMANDS: Record<string, Handler> = {
   scan: (args, opts) => cmdScan(args, opts),
@@ -205,6 +276,8 @@ const COMMANDS: Record<string, Handler> = {
   income: () => cmdIncome(),
   version: () => cmdVersion(Object.keys(COMMANDS)),
   bootstrap: (_args, opts) => cmdBootstrap(opts),
+  tags: (args, opts) => cmdTags(args, opts),
+  "tag-apply": (args, opts) => cmdTagApply(args, opts),
 };
 
 async function main(): Promise<number> {

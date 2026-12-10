@@ -31,7 +31,7 @@ test("version --json returns {cli, schema, engine, commands} in an envelope", ()
   const env = JSON.parse(r.stdout);
   expect(env).toEqual({
     ok: true,
-    data: { cli: "0.3.0", schema: 1, engine: "0.2.0", commands: expect.any(Array) },
+    data: { cli: "0.5.0", schema: 1, engine: "0.2.0", commands: expect.any(Array) },
     errors: [],
   });
 });
@@ -72,7 +72,14 @@ test("scan + status --json round trip with doc 03 summary shape", () => {
   expect(Array.isArray(env.data)).toBe(true);
   expect(env.data.length).toBe(22);
   for (const s of env.data) {
-    expect(Object.keys(s).sort()).toEqual(["cluster", "id", "needs_review", "placed", "proposal", "root_path", "status"]);
+    // No `tags` key: it appears only on a root with stored tag choices (tag plan, developer switch).
+    // Amendment 004 item 20 adds identification, quality and review_signals, and
+    // placement_blocker only on a root that cannot be placed.
+    const keys = Object.keys(s).filter((k) => k !== "placement_blocker").sort();
+    expect(keys).toEqual([
+      "cluster", "id", "identification", "needs_review", "placed", "proposal", "quality", "review_signals", "root_path",
+      "status",
+    ]);
     expect(s.id).toMatch(/^itk_[0-9a-f]{8}$/);
     expect(s.proposal).toBeNull(); // P1: no propose stage yet
     expect(s.placed).toBeNull();

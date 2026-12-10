@@ -23,7 +23,7 @@ bun install
 # fails the command that loads it with E_BAD_RULES:
 export INTAKE_RULES_DIR=/path/to/music-rules   # or ~/.config/intake/config.toml
 
-bun run src/cli.ts scan --all          # discover, unpack archives, resolve
+bun run src/cli.ts scan --all          # discover, unpack archives (10 min budget), resolve
 bun run src/cli.ts resolve <dir>       # (re)detect roots, write sidecars
 bun run src/cli.ts identify <root>     # establish what a release is
 bun run src/cli.ts assign <root>       # rank genre-collection folders
@@ -40,6 +40,8 @@ bun run src/cli.ts bootstrap --tree <path> --out <dir>          # build maps
 bun run src/cli.ts status --json       # sidecar inventory
 bun run src/cli.ts status --filter status=placed --filter id=itk_0a1b2c3d
 bun run src/cli.ts version --json      # {cli, schema, engine, commands}
+bun run src/cli.ts tags <root> --json  # compare tags with MusicBrainz, Discogs, spelling list
+bun run src/cli.ts tag-apply <root> --choices <file> --json   # store or write tag choices
 ```
 
 All commands accept `--json` (single envelope on stdout) and `--dry-run`.
@@ -58,6 +60,30 @@ a malformed genre-map.yaml or label-map.yaml entry, a bad
 with `E_BAD_RULES`, exit 2, `path`
 the file, the message naming the file and, where known, the key.
 
+Concurrent runs (the per-album lock, `src/lock.ts`): every command that
+writes a sidecar (scan, resolve, identify, assign, propose, approve, reject,
+execute including `--resume`, gc), and `tag-apply` (below, also for a
+library write), first takes that root's lock, one file per
+album in `<cache dir>/locks/` (`INTAKE_CACHE_DIR`, default `~/.cache/intake`;
+never in an income folder or a library dir). It is named by the sidecar id,
+or, for a root that has no sidecar yet, by a hash of its real path, so two
+scans cannot both create one. Under the lock the command re-reads the
+sidecar, so another intake process's write in between is kept, and it
+releases the lock after that root's last write; a batch holds one root's
+lock at a time. A second writer waits up to 5 s, then that root gets
+`E_LOCKED` (`path` the root dir, the message naming the holder's command, pid
+and host) and the batch goes on with the other roots, as with
+`E_BAD_STATUS`. `status`, `version`, `income`, `collections`, `tags` and
+every `--dry-run` take no lock. A lock whose process is gone (killed or crashed)
+is taken over by the next writer; so is one whose pid now belongs to a
+process with another start time. A lock written on another machine is never
+taken over: remove its file by hand if that machine's run is gone. The
+machine is judged by its hardware UUID (`IOPlatformUUID`, from `ioreg`),
+which the lock records next to the hostname, so a hostname change (DHCP, a
+Bonjour rename to `-2`) does not strand a lock; when either side has no
+UUID (ioreg missing or failed), the hostname decides. The lock covers
+intake processes on one machine.
+
 genre-map.yaml and label-map.yaml are rewritten whole by assign (user
 feedback, learned aliases), execute (placement counts) and bootstrap; hand
 comments do not survive. So their entries are checked on load, and anything
@@ -69,10 +95,107 @@ nothing. A rewrite keeps top-level keys the CLI does not know, in place, and
 keeps zero counts and empty distributions, which carry no evidence.
 
 Identify/assign run fully offline by default; network evidence is opt-in via
-`DISCOGS_TOKEN` and `LASTFM_API_KEY` (similar-artist cache under
+a Discogs token (below) and `LASTFM_API_KEY` (similar-artist cache under
 `INTAKE_CACHE_DIR`, default `~/.cache/intake`). The exception is the beets
 hard path below: once the shim finds beets, it queries MusicBrainz. Without
 beets, identification degrades to `unconfirmed` and flags review.
+
+### Scan
+
+`scan` unpacks each archive into `<name>.unpacked.partial/` beside it and
+renames that to `<name>.unpacked/` only after a clean extraction. A partial
+dir is never resolved; the next scan removes it before retrying. A scan
+starts no new unpack once it has run for 10 minutes (`SCAN_UNPACK_BUDGET_MS`
+in `src/commands.ts`), counted from the start of the run and across every
+income folder of `--all`, `--dry-run` included. The archives it did not
+start are listed in the block's `deferred` (`[]` when none; in human output
+`deferred (scan budget used up; the next scan unpacks it): <path>`), their
+roots are not resolved in this run, and the next scan takes them up. An
+archive already unpacked is never deferred.
+
+An income folder is never a root: `scan` and `resolve` never write a
+sidecar into an income folder itself, and loose audio files or a disc image
+at its top level are not resolved. Give such a release a dir of its own.
+The check compares real paths, so a symlinked income path is covered too.
+
+Existing sidecars are kept, with one exception (doc 03, "A `new` root that
+grew"): a whole-dir root in status `new` whose audio files, by path
+relative to the root, no longer match its `files[]` (a file added, removed
+or renamed). Plain `scan` handles it; `resolve` without `--force` does not.
+- With no `identification` and no `proposal`, scan rebuilds it as `resolve
+  --force` would, keeping its id and history (a `re-resolved` event), and
+  lists it in `written`.
+- Otherwise, and also when the dir would now split into virtual roots,
+  scan keeps it, sets `needs_review` and records `files_changed: {at,
+  added, removed}` with a `files_changed` history event (doc 01). `status`
+  reports it as the review signal `files_changed`. A later scan updates the
+  record, and removes it once the files match again; `needs_review` stays.
+  A busy lock is `E_LOCKED` for that root, and the next scan records it.
+
+### Status summary
+
+`status --json` summaries also carry these fields (amendment 004 item 20,
+all additive; doc 03):
+- `cluster.confidence`, `proposal.margin` and `proposal.structure_slot`
+  (null without a target, except `singles`), as in the sidecar.
+- `quality: {tier_eligible, issues, summary}`. `summary` is one line over
+  the primary files, for example `FLAC 16-bit/44.1 kHz`, `FLAC
+  16–24-bit/44.1–96 kHz + MP3 320 kbps`, `MP3 128 kbps, below the lossy
+  tolerance` or `FLAC 16-bit/44.1 kHz, 3 lower-quality copies`; `disc
+  image, needs a manual unpack` or `no audio files` for a root without
+  audio.
+- `identification: {status, source, artist, album, year, label, distance,
+  issues}`, or null.
+- `placement_blocker`, only on a root in `new`, `resolved`, `proposed` or
+  `approved` that cannot be placed: `singles_slot` (the singles slot is
+  still pending), `tier_reject`, `tier_unconfigured` (no `music.<tier>` in
+  structure.yaml), `no_collection` (no proposal, and the last `assign`, or
+  `propose` running it, found no assignment evidence) or `naming_failed` (a
+  proposal without a target because the folder name has no artist or
+  album). For `no_collection`, an engine run that finds no evidence for a
+  root without a proposal records `no_evidence: {at, by}` in the sidecar,
+  once, with a `no_evidence` history event (doc 01); the next proposal
+  written removes it. `E_NO_EVIDENCE` is reported as before, and
+  `needs_review` is not changed.
+- `review_signals`: why the root needs review now, derived at `status`
+  time (the vocabulary is in doc 02). It is `[]` when `needs_review` is
+  false, and also when it is set but none of its reasons holds any more.
+
+status reads structure.yaml once per run for the resolver thresholds, the
+assign review limits and the tiers. A structure.yaml it cannot use (it does
+not parse, holds a refused value, or cannot be read) does not fail status:
+the defaults apply and `tier_unconfigured` is not given. Human
+output shows the signals as `[needs_review: <signals>]` and the blocker as
+`[cannot be placed: <blocker>]`.
+
+### Discogs
+
+The token is `DISCOGS_TOKEN` if set, else the first line of
+`~/.config/intake/discogs_token` (a personal access token from the Discogs
+settings), so a foobar2000 started from the Finder needs no wrapper.
+`INTAKE_DISCOGS_TOKEN_FILE` names another file. Create the file readable by
+you only (`chmod 600 ~/.config/intake/discogs_token`): a token file group or
+others can read is refused, Discogs is not used, and every root identify
+works on gets the issue `discogs_token_file_mode` (reported where
+`discogs_unreachable` is). No token, or an empty file, means no Discogs and
+no issue. The token is sent in the Authorization header only; it never
+reaches a URL, a cache file, a log or the JSON output.
+
+Requests (`src/discogs.ts`) go through a rate limiter whose state,
+`<cache dir>/discogs/limiter.json`, is shared by every intake process, since
+Discogs counts per IP (60 requests a minute with a token, over a moving 60 s
+window; these figures are from memory and unverified against Discogs' docs).
+It starts at 1 request/s and slows down when Discogs'
+`X-Discogs-Ratelimit-Remaining` drops below 5. After an HTTP 429 every intake
+process waits out `Retry-After` (else 60 s); a lookup waits at most 2 minutes
+in total, then counts as `discogs_unreachable`.
+
+Responses are cached in `<cache dir>/discogs/{release,search,artist}/`: a
+release for 30 days, an artist for 90, a search for 7, and a real empty
+result (a search with no hits, a 404) for 1 day. A failed request is never
+cached. Entries are written to a temp file and renamed, so a killed run
+leaves the old entry or none. identify's search, assign's artist aliases and
+`tags` go through the cache; delete the dir to start over.
 
 ### Archive entry names
 
@@ -126,15 +249,23 @@ and a virtual root's neighbours are not. The shim never lists the dir. It
 refuses a file that is absolute, has a `..` component, resolves outside the
 root dir or is not a regular file. Candidates' `track_mapping` is keyed by
 that relative path. The shim must run on the Python interpreter beets is
-installed in. By default it follows `beet`'s interpreter: the CLI finds `beet`
-on PATH and reads its shebang (`head -1 "$(which beet)"`). An absolute
-`#!/path/to/python3.10` runs the shim under that path; `#!/usr/bin/env
-[-S] python3.10` runs it under that name, looked up on PATH. With no `beet`
-on PATH, an unreadable or binary `beet`, or a non-Python shebang (such as a
-shell wrapper), the default is `python3 shim/beets_identify.py`, and if that
-`python3` has no beets the shim reports `beets_unavailable`.
+installed in. The CLI picks it (as for `shim/tag_io.py`), first match wins:
 
-`INTAKE_BEETS_SHIM` overrides the default with the full command:
+1. `INTAKE_PYTHON`;
+2. `python = "/path/to/python3.10"` in `~/.config/intake/config.toml`
+   (`INTAKE_CONFIG_FILE` names another file);
+3. `beet`'s interpreter: the CLI finds `beet` on PATH, then in
+   `/opt/homebrew/bin` and `/usr/local/bin` (a foobar2000 started from the
+   Finder has neither on its PATH), and reads its shebang
+   (`head -1 "$(which beet)"`). An absolute `#!/path/to/python3.10` gives
+   that path; `#!/usr/bin/env [-S] python3.10` gives that name, looked up in
+   the same dirs. An unreadable or binary `beet`, or a non-Python shebang
+   (such as a shell wrapper), gives nothing;
+4. `python3`. If that `python3` has no beets the shim reports
+   `beets_unavailable`.
+
+`INTAKE_BEETS_SHIM` overrides the shim's default with the full command (the
+tag helper `shim/tag_io.py` always uses the rule above):
 
 ```bash
 # Homebrew python@3.10 with beets 1.6:
@@ -217,7 +348,11 @@ read-write and the journal must open for append (never chmodded or
 unflagged). If either fails nothing is disposed, the root stays `placed`
 with no journal line, and the root gets `E_VERIFY` (sidecar) or
 `E_NO_JOURNAL` (journal). A stage dir left by a gc that died is never
-walked or resolved; a gc rerun deletes it. For an
+walked or resolved; a gc rerun deletes it. `gc --dry-run --json` rows
+carry `paths: [{path, kind, to}]` (doc 03): every file gc would dispose of
+now, in sidecar order, files already missing left out; `kind` is `audio`,
+`shadow` or `artifact`, and `to` is the absolute dj destination with
+`--relocate-dj`, else null. A `too_young` row has none. For an
 archive-sourced root gc removes the root's files inside `<name>.unpacked/`;
 the archive and the `.unpacked` dir stay. Each copy gets u+w (a 0444
 original copies as 0444 and could not be tagged) and loses uchg
@@ -256,6 +391,282 @@ journal or deletion; rejected roots stay in `status`, are never picked up by
 propose/approve/execute/gc, and their local files are disposed of by hand.
 `rejected` is terminal; `resolve --force` rebuilds the sidecar from scratch.
 
+### Tag commands: `tags` and `tag-apply`
+
+In the command surface since CLI 0.4.0 (amendment 004); `version --json`
+lists both in `commands`. The developer switch `INTAKE_DEV_COMMANDS` that
+gated them before is no longer read. The rules behind them (sources, fields
+and aliases, hints, apply-all, working defaults, library writes) are in doc
+02, "Tag comparison and merge".
+
+```bash
+bun run src/cli.ts tags <id|root>... --json         # income or placed releases, by sidecar ref
+bun run src/cli.ts tags --release-dir <abs> --json  # a library folder intake placed
+#   [--offline] [--refresh] [--mb <mbid>] [--discogs <release id>]
+```
+
+`tags` lists a release's current tags next to MusicBrainz (the beets shim's
+release mode), Discogs (with a token) and `artist-spelling.yaml` (ARTIST and
+ALBUMARTIST only), every v1 field for the album and each file, each
+difference with a hint (`better`, `worse`, `neutral`, `different`). `data`
+has one entry per release: `{id, root_path, release_dir, status,
+files_from, sources, alignment, album, tracks, not_writable, choices, undo,
+issues}`; `choices` is the sidecar's stored `tag_choices` (before
+placement), `undo` a library release's undo records, newest first. It is
+read-only: no lock, no sidecar or journal write, nothing written in the
+release or root dir; only the caches are written. `--offline` uses the
+caches only and skips the hash lookup below; `--refresh` skips reading them
+(the two exclude each other); `--mb` and `--discogs` switch the release and
+take exactly one release. MusicBrainz results are cached in
+`<cache dir>/mb/release/` for 30 days. Positional refs are sidecar ids or
+root dirs; an id whose sidecar is gone is looked up in the journal.
+`--release-dir` never reads sidecars: it is refused at or under an income
+folder, and looked up in the journal by path, else (not with `--offline`,
+and only under a tier root) by its audio files' hashes, for a folder moved
+by hand. With `--offline`, a dir under a tier root that the path lookup
+does not find is `E_NOT_FOUND_OFFLINE`: only the hash lookup could still
+find it, so run again without `--offline`. Outside every tier root it is
+`E_NOT_FOUND` (no hash lookup there), and a tier root that cannot be used
+is `E_NO_TARGET`. A release found through the journal (an id whose sidecar is gone,
+every `--release-dir`) gets its files' keys by hashing them, also with
+`--offline`: every audio file is read, which is slow over SMB. Only files
+keyed `flacmd5:`, `mp3sha1:` or `pcmsha1:` are writable by `tag-apply`; the
+others are listed in `not_writable`. A source that gives nothing leaves an
+issue on the release: `beets_unavailable`, `mb_release_not_found` (not
+found or unreachable: beets does not tell them apart), `shim_timeout`,
+`mb_offline_miss`, `mb_weak_match` (the search's best candidate is above
+distance 0.25: listed as an alternative, not used), any other shim error as
+named (`shim_bad_output`, `shim_exit_<n>`, `beets_error: <text>`),
+`discogs_token_missing`, `discogs_token_file_mode`, `discogs_unreachable`,
+`discogs_offline_miss`, `discogs_release_not_found`, `discogs_weak_match`
+(no search hit's artist and title match the album's: the hits are listed as
+alternatives, not used). A library release with an interrupted tag write
+gets `recovery_pending`; `tags` never repairs it. While a `tag-apply` is
+still writing the release (the album lock, read without taking it, has a
+live `tag-apply` holder) it gets `write_in_progress` instead: nothing to
+recover, try again when the write ends. A tag I/O helper that
+cannot run is `E_TAG_WRITER` for that release; the others are still listed
+(exit 1). A MusicBrainz search hit between `assign.shim_accept_distance`
+(0.15) and 0.25 is shown with its rows, but `tag-apply --all-better` takes
+none of them: they are listed as skipped `weak_match`.
+
+#### `tag-apply`
+
+```bash
+bun run src/cli.ts tag-apply <id|root> --choices <file> --json
+bun run src/cli.ts tag-apply <id|root> --all-better [--fields TITLE,ALBUM] [--mb <mbid>] [--discogs <id>] [--files-from income|library] --json
+bun run src/cli.ts tag-apply <id|root> --clear --json            # before placement only
+bun run src/cli.ts tag-apply <id|root> --undo <undo_id> --json   # in the library only
+bun run src/cli.ts tag-apply <id|root> --recover --json
+#   --release-dir <abs> in place of <id|root>; [--remember-artist] with --choices
+#   or --all-better; [--dry-run] and [--offline] with any form
+```
+
+`--offline` works as for `tags`: the `--all-better` comparison reads only
+the MB and Discogs caches (no request; a cold cache gives the `*_offline_miss`
+issues and takes nothing from that source), and `--release-dir` skips the
+hash lookup. With it, `--all-better --dry-run` is a fast, offline preview.
+
+One release per call (one sidecar ref, or `--release-dir`, addressed as
+`tags` addresses it) and exactly one of the five forms. `E_BAD_ARGS`
+otherwise, and for `--fields`, `--mb`, `--discogs` or `--files-from`
+without `--all-better`, a `--files-from` other than `income` or `library`,
+`--remember-artist` without `--choices` or `--all-better`, an unknown
+`--fields` name, an undo id that is not `u_` and 12 hex digits.
+
+The choices file (`--choices`) is JSON. A malformed one (not JSON, a
+missing or mistyped key, an unknown `source`, an empty `changes`, one file
+and field named twice) is `E_BAD_ARGS`; an unreadable one `E_NOT_FOUND`.
+
+```
+{ "files_from": "income" or "library",
+  "releases": {"mb": "<mbid>" or null, "discogs": "<id>" or null},
+  "changes": [
+    {"path": "cd1/01 Example Track.flac", "field": "TITLE", "source": "discogs",
+     "value": ["Don't Stop"], "expect": ["Dont Stop"]},
+    {"path": null, "field": "ALBUMARTIST", "source": "user", "value": ["Example Artist"],
+     "expect": [{"value": ["EXAMPLE ARTIST"], "paths": ["cd1/01 Example Track.flac"]},
+                {"value": [], "paths": ["cd1/02 Other Track.flac"]}]} ] }
+```
+
+- `source`: `mb`, `discogs`, `canonical`, or `user` for a typed value.
+  `value` and a track `expect` are lists of strings, `[]` an absent field.
+- A track change names one of the release's non-shadow files and a track
+  field (TITLE, ARTIST, TRACKNUMBER, DISCNUMBER, MUSICBRAINZ_TRACKID);
+  `expect` is the value the dialog showed.
+- An album change (`path: null`) names an album field (ALBUM, ALBUMARTIST,
+  DATE, LABEL, CATALOGNUMBER, MUSICBRAINZ_ALBUMID, DISCOGS_RELEASE_ID);
+  `expect` is the album's `current` list from `tags`, whose paths must
+  cover every non-shadow file exactly once. Each file is checked against
+  its own entry. An album ID (the last two fields) from `mb`, `discogs` or
+  `canonical` fills only the files without one, and the others keep theirs
+  with no row; `user` overwrites, `value: []` removes.
+- `releases` (optional) are the releases the dialog showed; they are
+  stored with the choices.
+- `files_from` (optional): the `files_from` of the `tags` reply the dialog
+  showed. See "Stale comparisons" below.
+
+**Stale comparisons** (amendment 004, Q10): a caller that showed a
+comparison states which files it showed, `files_from` in the choices file
+or `--files-from` with `--all-better`, copied from the `tags` reply or the
+dry-run preview. When that is not where the release's files are now (the
+album was placed after the window compared its income copy), the call is
+`E_BAD_STATUS` ("reopen the comparison") and nothing is stored or written;
+a library form has run its recovery first. Without it, `tag-apply` acts on
+the release's current state. A status change between addressing and the
+album lock within one call (an execute that placed the root while
+`--all-better` compared) is always `E_BAD_STATUS`: the library copy is
+never written in its place.
+
+**Before placement** (`resolved`, `proposed`, `approved`): `--choices` and
+`--all-better` check the changes against the files' current tags and store
+them in the sidecar as `tag_choices` (doc 01), under the album lock; execute
+writes them to the library copies, never to the income files. A second
+apply replaces them, `--clear` removes them (`mode` `stored`, `cleared`).
+Status and `needs_review` are untouched. `tags` shows the stored choices in
+`choices`, and `status --json` gets `tags: {chosen, stale, applied_at}` for
+a root that has them. When album choices change the folder name of a root
+with a proposal, the proposal's target is rebuilt and `target_path` is
+`{before, after}`. `--recover` answers `mode: "recovered"`, `recovered:
+null`; `--undo` is `E_BAD_STATUS`.
+
+**After placement** (a `placed` or `gc_done` sidecar, an id found through
+the journal, or `--release-dir`): `--choices` and `--all-better` write the
+library files now, in two phases (`mode: "written"`, `undo_id` the new undo
+record, null when no value changed); `--undo <undo_id>` writes back each
+field still equal to what that write left (`mode: "undone"`, rows `source:
+"undo"`, `undo_id` the undo's own record, so it can be undone too);
+`--recover` only recovers (`mode: "recovered"`). Every form but `--dry-run`
+first takes the album lock and recovers an interrupted write of the
+release; `recovered` says what that did: `finished`, `rolled_back` or null.
+Nothing is stored in the sidecar; `--clear` is `E_BAD_STATUS`.
+
+`new`, `placing` and `rejected` are `E_BAD_STATUS` in every form.
+
+`--all-better` takes the better rows of the comparison `tags` builds (doc
+02, "Apply-all"); its lookups run with no album lock held, and the lock is
+taken for the checks and the write. `--remember-artist` remembers every
+applied ARTIST/ALBUMARTIST value in `artist-spelling.yaml` (`E_NO_RULES`
+without a rules dir). `--dry-run` gives the same reply with `mode` set to
+what would happen. It writes nothing (no sidecar, library file, undo record,
+journal line or spelling file), takes no lock, never recovers, and adds
+`recovery_pending` to `issues` for a library release owed recovery
+(`write_in_progress` when that write is one a live `tag-apply` is still
+running, as for `tags`); it still runs `--all-better`'s lookups.
+
+Reply (`data`, one object):
+
+```
+{id, root_path, release_dir, mode, recovered,
+ applied: [{path, field, scope: "album" | "track", before, after, source}],
+ skipped: [{path, field, scope, reason}],
+ target_path: {before, after} | null,
+ replaced_spellings: [...], undo_id, issues: [...]}
+```
+
+Rows are per file; `scope: "album"` marks the rows of an album change, an
+album change skipped as a whole (`unknown_field`, `bad_expect`) is one row
+with `path: null`. `replaced_spellings` lists every spelling
+`--remember-artist` replaced, in order (there is no singular
+`replaced_spelling`). Skip reasons:
+
+- `conflict`: the file's value is no longer `expect` (at store time, or
+  found by the helper's compare-and-set at write time);
+- `changed_since`: `--undo`, the field no longer has the value the undone
+  write left, or the file's audio_hash key changed;
+- `not_writable`: the file's key is not writable, or the helper refuses or
+  cannot read it;
+- `bad_path`: not one of the release's non-shadow files;
+- `bad_expect`: an album change whose `expect` paths do not cover every
+  non-shadow file exactly once;
+- `unknown_field`: not a v1 field at that scope;
+- `ambiguous`, `weak_match`: `--all-better` only (doc 02, "Apply-all").
+
+Exit codes: 0, also with `skipped` rows (a partial apply). 2 when nothing
+can be applied, nothing stored or written (only the recovery a library form
+runs first may have changed files):
+
+- `E_TAG_CONFLICT` (`E_UNDO_CONFLICT` for `--undo`): at least one skipped
+  row is `conflict` or `changed_since` (also found by the helper at write
+  time);
+- `E_NO_CHANGES`: any other case: `--all-better` found no better row ("the
+  comparison has no better rows"), or every change was skipped for another
+  reason (`ambiguous`, `weak_match`, `not_writable`, `bad_path`,
+  `unknown_field`, `bad_expect`).
+
+Exit 2 carries `data: null` (doc 03), so the skipped rows are listed in the
+error's message (`<path|album> <FIELD>: <reason>; ...`), for display only:
+to show why, re-read `tags --offline`.
+
+The other exit 2 errors: `E_LOCKED` (another intake process holds the
+album, past 5 s), `E_TAG_WRITER` (the helper or mutagen missing, or the
+write failed before anything changed), `E_TAG_CONFLICT` (`E_UNDO_CONFLICT`
+for `--undo`) when a file's size or mtime changed between its copy and the
+swap (nothing changed), `E_VERIFY` (a copy's
+audio_hash, a failed swap or recovery; when the journal line was written,
+run `--recover`), `E_NOT_FOUND` (an unknown undo id or another album's, a
+dir not in the journal, a missing file, the choices file),
+`E_NOT_FOUND_OFFLINE` (as for `tags`), `E_NO_TARGET`
+(the tier root is missing or not mounted), `E_NO_JOURNAL`, `E_BAD_STATUS`,
+`E_BAD_ARGS`, `E_NO_RULES`, `E_BAD_RULES` (a malformed
+`artist-spelling.yaml`).
+
+mtime kept on a library write: the files keep their modification time (to
+the nanosecond), so foobar2000's file monitor and media library do not
+notice the new tags. Tell foobar2000 to reload info for those files.
+
+A library write copies each changed file over SMB, writes and verifies it,
+then swaps it in: expect minutes per album (about 3 minutes for 5 FLAC
+tracks in the first test-share round), and slower reads on that share
+meanwhile.
+
+Time limits (amendment 004; doc 02, "Timeout classes"): `tags` and
+`tag-apply --dry-run` are read-only and may be killed at the caller's
+budget (60 s with `--offline` for a release addressed by its sidecar, 5
+minutes otherwise). `tag-apply` without `--dry-run` must not be killed: an
+interrupted library write waits for the next non-dry `tag-apply` to
+recover it.
+
+## Compiled build
+
+```bash
+bun run scripts/compile.ts <outfile> [arm64|x64]        # default arm64
+scripts/smoke_compiled.sh <exe> <shim dir>              # needs neither bun nor Python
+INTAKE_COMPILE_TEST=1 bun test test/compiled.test.ts    # both, in a temp dir
+```
+
+`compile.ts` puts the CLI and bun's runtime into one program that needs no
+bun and no checkout. With bun 1.4.2 for arm64 it is 63.0 MB, needs macOS 13
+or later (`minos` in `otool -l <exe>`) and is signed ad hoc. It reads no
+`.env` or `bunfig.toml` from the directory it runs in. bun must have
+`Bun.isStandaloneExecutable` (1.4.2 does); x64 downloads that target's bun.
+Write the outfile to a `build/` dir, which git ignores. While compiling, bun
+keeps a 62 MB `.<hash>.bun-build` file in the working directory; a killed
+compile leaves it behind (ignored by git too).
+
+The Python helper scripts cannot be inside the program, because Python has
+to open them. Ship `shim/beets_identify.py` and `shim/tag_io.py` of the same
+checkout as files. A compiled CLI takes both from one folder, the first of
+(`src/shimdir.ts`):
+
+1. `INTAKE_SHIM_DIR`, when set (a run from source does not read it);
+2. `<exe dir>/../Resources/intake/shim`: a component bundle, the program in
+   `Contents/Helpers`;
+3. `<exe dir>/shim`.
+
+A script that is missing is not started: identify records `shim_unavailable`,
+tag reads and writes fail with `E_TAG_WRITER` (`tag_io_unavailable`). In a
+compiled build the messages point at the requirements, not at
+`INTAKE_BEETS_SHIM`. Those are the same as from source: Python with beets
+(`brew install beets`; interpreter rule above) and the external tools named
+at the top.
+
+`smoke_compiled.sh` runs `version`, `resolve` (tags of a FLAC and an MP3
+fixture), `identify` and `tags --offline` on copies in a temp dir, with a
+fake Python that records the scripts it is given. It fails unless both came
+from `<shim dir>`, which it does not pass to the program, and unless
+`tag_io.py` speaks the program's protocol.
+
 ## Development
 
 ```bash
@@ -264,6 +675,14 @@ bun run scripts/gen-fixtures.ts        # regenerate fixture corpus (ffmpeg)
 bun run scripts/gen-fixtures.ts --only=todo/Foo   # add/refresh one fixture in place
 bun run scripts/bless-golden.ts        # re-bless golden expectations
 ```
+
+`bun test` preloads `test/preload.ts` (`bunfig.toml`): `INTAKE_CACHE_DIR`,
+`INTAKE_DISCOGS_TOKEN_FILE` and `INTAKE_CONFIG_FILE` point into a fresh temp
+dir, removed after the run, so no test touches `~/.cache/intake` or reads a
+real token or config.toml. A test
+that builds a CLI child's environment by hand adds `isolatedEnv()` from
+`test/helpers.ts`. Discogs tests use a stub fetch or a fake server on
+127.0.0.1; nothing in the suite reaches the network.
 
 `--only=<relpath prefix>` skips the wipe and generates just the matching
 fixtures, so previously committed audio bytes — and the goldens keyed to their

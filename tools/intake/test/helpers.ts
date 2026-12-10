@@ -38,6 +38,20 @@ export function setupCorpus(): Corpus {
 }
 
 /**
+ * The test-run isolation variables (test/preload.ts) for a CLI child whose
+ * environment is built by hand rather than from `...process.env`: without
+ * them the child would use ~/.cache/intake, ~/.config/intake/discogs_token and
+ * ~/.config/intake/config.toml.
+ */
+export function isolatedEnv(): Record<string, string> {
+  const cache = process.env.INTAKE_CACHE_DIR;
+  const token = process.env.INTAKE_DISCOGS_TOKEN_FILE;
+  const config = process.env.INTAKE_CONFIG_FILE;
+  if (!cache || !token || !config) throw new Error("test isolation env is not set: run the tests from tools/intake (bunfig.toml preload)");
+  return { INTAKE_CACHE_DIR: cache, INTAKE_DISCOGS_TOKEN_FILE: token, INTAKE_CONFIG_FILE: config };
+}
+
+/**
  * Create every tier root named in `rules`/structure.yaml: propose and execute
  * refuse a tier root that does not exist. Temp paths only: a root outside the
  * OS temp dir (e.g. the fixture's synthetic /library roots) throws.

@@ -1,47 +1,4 @@
 {
-  "downloads/.intake.itk_ee6416c9.json": {
-    "schema": 1,
-    "id": "itk_ee6416c9",
-    "resolver_version": "0.2.0",
-    "resolved_at": "<ts>",
-    "source": {
-      "income_folder": "downloads",
-      "source_type": "web",
-      "archive": "Ambient Collection (1997).iso"
-    },
-    "virtual": true,
-    "files": [],
-    "discs": null,
-    "cluster": {
-      "albumartist": null,
-      "album": null,
-      "confidence": 0,
-      "needs_review": true,
-      "signals": {
-        "purity": 0,
-        "seq": 0,
-        "artifacts": 0,
-        "name_parse": 0,
-        "quality_homog": 0
-      }
-    },
-    "quality": {
-      "tier_eligible": "reject",
-      "issues": [
-        "iso_needs_manual_unpack"
-      ]
-    },
-    "identification": null,
-    "proposal": null,
-    "status": "new",
-    "history": [
-      {
-        "ts": "<ts>",
-        "event": "discovered",
-        "by": "intake@<cli>"
-      }
-    ]
-  },
   "downloads/Aes Dana [2012] Pollen (Ultimae Records; inre042)/.intake.json": {
     "schema": 1,
     "id": "itk_5828a580",
@@ -156,6 +113,49 @@
       {
         "ts": "<ts>",
         "event": "resolved",
+        "by": "intake@<cli>"
+      }
+    ]
+  },
+  "downloads/Ambient Collection (1997)/.intake.itk_2675d76c.json": {
+    "schema": 1,
+    "id": "itk_2675d76c",
+    "resolver_version": "0.2.0",
+    "resolved_at": "<ts>",
+    "source": {
+      "income_folder": "downloads",
+      "source_type": "web",
+      "archive": "Ambient Collection (1997).iso"
+    },
+    "virtual": true,
+    "files": [],
+    "discs": null,
+    "cluster": {
+      "albumartist": null,
+      "album": null,
+      "confidence": 0,
+      "needs_review": true,
+      "signals": {
+        "purity": 0,
+        "seq": 0,
+        "artifacts": 0,
+        "name_parse": 0,
+        "quality_homog": 0
+      }
+    },
+    "quality": {
+      "tier_eligible": "reject",
+      "issues": [
+        "iso_needs_manual_unpack"
+      ]
+    },
+    "identification": null,
+    "proposal": null,
+    "status": "new",
+    "history": [
+      {
+        "ts": "<ts>",
+        "event": "discovered",
         "by": "intake@<cli>"
       }
     ]

@@ -19,6 +19,7 @@ const OFFLINE: { providers: Providers } = { providers: { discogs: null, similar:
 const SURFACE = [
   "scan", "resolve", "identify", "assign", "propose", "approve", "reject", "execute", "gc",
   "status", "collections", "income", "version", "bootstrap",
+  "tags", "tag-apply", // amendment 004, CLI 0.4.0
 ];
 
 let corpus: Corpus;

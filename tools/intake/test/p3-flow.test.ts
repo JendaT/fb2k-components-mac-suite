@@ -12,7 +12,7 @@ import { cmdApprove, cmdExecute, cmdGc, cmdPropose } from "../src/commands-p3.ts
 import { readJournal } from "../src/journal.ts";
 import { loadGenreMap } from "../src/rules.ts";
 import { readSidecar, serializeSidecar } from "../src/sidecar.ts";
-import type { Sidecar } from "../src/types.ts";
+import { CLI_VERSION, type Sidecar } from "../src/types.ts";
 import { makeTierRoots, setupCorpus, treeHash, type Corpus } from "./helpers.ts";
 
 const OPTS = {
@@ -150,7 +150,7 @@ test("execute: copy, tag, verify, atomic place, journal, genre-map count", async
   const journal = readJournal(journalPath);
   expect(journal.length).toBe(1);
   expect(journal[0]).toMatchObject({
-    seq: 1, event: "placed", sidecar_id: doc.id, target_path: target, cli_version: "0.3.0",
+    seq: 1, event: "placed", sidecar_id: doc.id, target_path: target, cli_version: CLI_VERSION,
   });
   expect(journal[0]!.audio_hashes).toEqual(doc.files.map((f) => f.audio_hash));
   expect(loadGenreMap(corpus.rules).artists["Aes Dana"]![PCP]).toBe(before + 1);

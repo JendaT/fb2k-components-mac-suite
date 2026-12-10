@@ -129,7 +129,7 @@ test("ambiguous Discogs results fall through to candidates/needs_review", async 
 });
 
 test("iso stub (no files): unidentified, needs_review", async () => {
-  const isoSidecarPath = join(corpus.income, "downloads");
+  const isoSidecarPath = join(corpus.income, "downloads", "Ambient Collection (1997)");
   const names = readdirSync(isoSidecarPath).filter((n) => /^\.intake\..*\.json$/.test(n));
   const iso = readSidecar(join(isoSidecarPath, names[0]!))!;
   const out = await identifyRoot(isoSidecarPath, iso, deps({ discogs: discogsReturning([POLLEN_HIT]) }));
