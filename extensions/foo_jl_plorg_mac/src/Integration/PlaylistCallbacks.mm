@@ -5,6 +5,7 @@
 
 #include "PlaylistCallbacks.h"
 #import "../Core/TreeModel.h"
+#import "LinkService.h"
 // [plorg activate selftest] begin (temporary, revert before merge)
 #include "ActivateSelfTest.h"
 // [plorg activate selftest] end
@@ -123,7 +124,11 @@ public:
         return flag_on_playlist_activate |
                flag_on_playlist_created |
                flag_on_playlist_renamed |
-               flag_on_playlists_removed;
+               flag_on_playlists_removed |
+               flag_on_items_added |
+               flag_on_items_reordered |
+               flag_on_items_removed |
+               flag_on_items_replaced;
     }
 
     // Any activation, whatever its source (foobar2000's playlist list, Playback
@@ -174,6 +179,7 @@ public:
                                                          length:p_new_name_len
                                                        encoding:NSUTF8StringEncoding];
             if (!newName) return;
+            PlorgLinksPlaylistRenamed(p_index, p_new_name, p_new_name_len);
 
             // Read the previous name and store the new one now. A deferred block
             // cannot do it: p_index can point at another playlist by then (a sync
@@ -210,6 +216,7 @@ public:
 
     void on_playlists_removed(const pfc::bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         @try {
+            PlorgLinksPlaylistsRemoved();
             dispatch_async(dispatch_get_main_queue(), ^{
                 FB2K_console_formatter() << "[Plorg] Playlists removed, count changed from "
                     << p_old_count << " to " << p_new_count;
@@ -219,16 +226,26 @@ public:
         }
     }
 
+    // Playlist links follow the playlist's content
+    void on_items_added(t_size p_playlist, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const pfc::bit_array&) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_reordered(t_size p_playlist, const t_size*, t_size) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_removed(t_size p_playlist, const pfc::bit_array&, t_size, t_size) override {
+        PlorgLinksPlaylistEdited(p_playlist);
+    }
+    void on_items_replaced(t_size p_playlist, const pfc::bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
+        PlorgLinksItemsReplaced(p_playlist, p_data);
+    }
+
     // Unused callbacks - required by interface
-    void on_items_added(t_size, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const pfc::bit_array&) override {}
-    void on_items_reordered(t_size, const t_size*, t_size) override {}
     void on_items_removing(t_size, const pfc::bit_array&, t_size, t_size) override {}
-    void on_items_removed(t_size, const pfc::bit_array&, t_size, t_size) override {}
     void on_items_selection_change(t_size, const pfc::bit_array&, const pfc::bit_array&) override {}
     void on_item_focus_change(t_size, t_size, t_size) override {}
     void on_items_modified(t_size, const pfc::bit_array&) override {}
     void on_items_modified_fromplayback(t_size, const pfc::bit_array&, play_control::t_display_level) override {}
-    void on_items_replaced(t_size, const pfc::bit_array&, const pfc::list_base_const_t<t_on_items_replaced_entry>&) override {}
     void on_item_ensure_visible(t_size, t_size) override {}
     void on_playlist_locked(t_size, bool) override {}
     void on_default_format_changed() override {}
@@ -248,10 +265,12 @@ public:
         // Here rather than on first use: inside a rename callback fb2k already
         // reports the new name, so the old one would be lost
         rebuildPlaylistNameCache();
+        [[PlorgLinkService shared] start];
         console::info("[Plorg] Playlist Organizer initialized");
     }
 
     void on_quit() override {
+        [[PlorgLinkService shared] stop];
         [[TreeModel shared] saveToConfig];
     }
 };
