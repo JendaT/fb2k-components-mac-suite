@@ -25,7 +25,13 @@
 //  open-file hold and its 30-minute cap, one at a time, a busy lane, oldest
 //  first, coalescing, events during a run (exactly one more run), startup,
 //  every exit, turning auto-scan off while Checking and Running, a removed
-//  or moved income, stale snapshots, and nextWakeup. Synthetic names only.
+//  or moved income, stale snapshots, and nextWakeup. The rescan for the
+//  archives a scan left (CLI 0.5.0): due 5 s after the exit, also when that
+//  comes only after a chunked propose, never before; the earlier of it and
+//  the quiet period of events during the run; held by an open file and a
+//  busy lane; no progress (the same set again, per income, also next to
+//  events); what clears the remembered list; off, removed, disabled; and
+//  the list as a set of keys. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeWatchSet.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm
@@ -930,6 +936,263 @@ void testWakeup() {
     CHECK(!s.nextWakeup(at(100), true), "off: none");
 }
 
+// --- the rescan for archives left (CLI 0.5.0, doc 03 v1.3 "Scan budget") ---
+
+const std::vector<std::string> kTwoLeft = {"/Users/x/Music/fixture-income/One.zip",
+                                           "/Users/x/Music/fixture-income/Two.zip"};
+const std::vector<std::string> kOneLeft = {"/Users/x/Music/fixture-income/Two.zip"};
+
+// A scan of "local" from an event at `t`: next() at t + 60, running.
+AutoScanJob runningJob(Sched &s, double t) {
+    s.noteHits(hit({0}), incomes(), at(t));
+    std::optional<AutoScanJob> job = s.next(at(t + 60), true);
+    if (!job || !s.started(job->token)) return AutoScanJob();
+    return *job;
+}
+
+void testDeferredKeys() {
+    g_context = "deferred-keys";
+    CHECK(autoScanDeferredKeys({}).empty(), "none");
+    CHECK(autoScanDeferredKeys({kTwoLeft[1], kTwoLeft[0], kTwoLeft[1]}) == kTwoLeft, "sorted, each once");
+    CHECK(autoScanDeferredKeys({"/Volumes/music/fixture-income/Pr\xCC\x8C.zip"}) ==
+              autoScanDeferredKeys({"/Volumes/music/fixture-income/P\xC5\x99.zip"}),
+          "compared as IntakePath keys: NFD and NFC are one path");
+    CHECK(autoScanDeferredKeys({"odd", "odd"}) == std::vector<std::string>({"odd"}), "a path without a key as given");
+}
+
+void testRescanAfterDeferred() {
+    g_context = "rescan";
+    const auto L = incomes();
+    Sched s = fresh();
+    AutoScanJob job = runningJob(s, 0);
+    CHECK(job.token != 0 && !job.rescan && job.deferredBefore.empty(), "a new-files scan, nothing remembered");
+    CHECK(s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan &&
+              s.state("local") == Sched::State::Pending,
+          "archives left: pending by itself");
+    CHECK(s.nextWakeup(at(660), true) == at(665), "the wakeup is 5 s after the exit, not 60 s");
+    CHECK(!s.next(at(664.999), true), "not before");
+    std::optional<AutoScanJob> again = s.next(at(665), true);
+    CHECK(again && again->rescan && !again->startup && again->income.name == "local" &&
+              again->deferredBefore == kTwoLeft,
+          "due exactly at 5 s: a rescan, with the list of the scan before it");
+    s.started(again->token);
+    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1300), kOneLeft) == AutoScanResult::Rescan, "one left: again");
+    again = s.next(at(1305), true);
+    CHECK(again && again->deferredBefore == kOneLeft, "the latest list is the one remembered");
+    s.started(again->token);
+    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1400), {}) == AutoScanResult::Idle &&
+              s.state("local") == Sched::State::Idle && !s.nextWakeup(at(1400), true),
+          "none left: idle, no more scans");
+
+    // Cleared by it: the same archives later are not "no progress".
+    job = runningJob(s, 2000);
+    CHECK(job.deferredBefore.empty(), "nothing remembered after a run that returned none");
+    CHECK(s.exit(job.token, AutoScanExit::Finished, at(2100), kOneLeft) == AutoScanResult::Rescan, "a rescan again");
+
+    // Only a Finished exit carries a list.
+    for (AutoScanExit how : {AutoScanExit::Missing, AutoScanExit::Refused}) {
+        Sched o = fresh();
+        job = runningJob(o, 0);
+        CHECK(o.exit(job.token, how, at(100), kTwoLeft) == AutoScanResult::Idle, "another exit: idle");
+    }
+
+    // A startup scan too.
+    Sched u = fresh();
+    u.noteStartup({"local"}, at(0));
+    std::optional<AutoScanJob> first = u.next(at(0), true);
+    u.started(first->token);
+    CHECK(u.exit(first->token, AutoScanExit::Finished, at(600), kTwoLeft) == AutoScanResult::Rescan &&
+              !u.next(at(604), true),
+          "after a startup scan: 5 s as well");
+    again = u.next(at(605), true);
+    CHECK(again && again->rescan && !again->startup, "the rescan is no startup scan");
+}
+
+void testRescanAfterChunks() {
+    g_context = "rescan-after-chunks";
+    const auto L = incomes();
+    // The scan ended at 660 and left archives; its six roots are proposed
+    // in two chunks until 900. Integration calls exit() then.
+    Sched s = fresh();
+    const AutoScanJob job = runningJob(s, 0);
+    s.noteHits(hit({1}), L, at(100));  // another income has new files meanwhile
+    int early = 0;
+    for (double t = 660; t < 900; t += 5) {
+        if (s.next(at(t), true) || s.nextWakeup(at(t), true)) early++;
+    }
+    CHECK_EQ(early, 0, "until the last chunk nothing is due, the other income's scan neither");
+    CHECK(s.exit(job.token, AutoScanExit::Finished, at(900), kTwoLeft) == AutoScanResult::Rescan, "the run's end");
+    std::optional<AutoScanJob> next = s.next(at(900), true);
+    CHECK(next && next->income.name == "share" && !next->rescan, "the other income is due and waited longer: it goes first");
+    s.started(next->token);
+    CHECK(!s.next(at(905), true), "one scan at a time");
+    s.exit(next->token, AutoScanExit::Finished, at(950));
+    next = s.next(at(950), true);
+    CHECK(next && next->income.name == "local" && next->rescan, "then the rescan");
+
+    Sched alone = fresh();
+    const AutoScanJob only = runningJob(alone, 0);
+    alone.exit(only.token, AutoScanExit::Finished, at(900), kTwoLeft);
+    CHECK(!alone.next(at(904.9), true) && alone.next(at(905), true).has_value(), "5 s after the last chunk");
+
+    // A chain the user started holds the lane (laneFree false) as any call.
+    Sched busy = fresh();
+    const AutoScanJob held = runningJob(busy, 0);
+    busy.exit(held.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    CHECK(!busy.next(at(665), false) && busy.nextWakeup(at(665), false) == at(670), "a busy lane: retried every 5 s");
+    CHECK(busy.next(at(670), true).has_value(), "and started once it is free");
+}
+
+void testRescanAndEvents() {
+    g_context = "rescan-and-events";
+    const auto L = incomes();
+    // Events during the run: the earlier of the two due times.
+    Sched late = fresh();
+    AutoScanJob job = runningJob(late, 0);
+    late.noteHits(hit({0}), L, at(640));
+    CHECK(late.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan, "both: pending");
+    CHECK(late.nextWakeup(at(660), true) == at(665), "an event 20 s before the end: the 5 s come first");
+    Sched early = fresh();
+    job = runningJob(early, 0);
+    early.noteHits(hit({0}), L, at(602));
+    early.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    CHECK(early.nextWakeup(at(660), true) == at(662), "an event 58 s before it: its quiet period comes first");
+
+    // An event while the rescan waits does not postpone it.
+    Sched wait = fresh();
+    job = runningJob(wait, 0);
+    wait.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    wait.noteHits(hit({0}), L, at(662));
+    std::optional<AutoScanJob> again = wait.next(at(665), true);
+    CHECK(again && again->rescan, "an event in the 5 s: still due at 5 s");
+    // ... and the lane taken by a click meanwhile: retried, still a rescan.
+    CHECK(wait.exit(again->token, AutoScanExit::LaneTaken, at(665)) == AutoScanResult::Pending, "lane taken");
+    again = wait.next(at(670), true);
+    CHECK(again && again->rescan && again->deferredBefore == kTwoLeft, "retried as it was");
+
+    // A file still being written holds it.
+    Sched open = fresh();
+    job = runningJob(open, 0);
+    const std::string path = "/Users/x/Music/fixture-income/big.zip";
+    open.noteHits(openHit(0, path, true), L, at(600));
+    open.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    CHECK(!open.next(at(700), true), "an open file holds it");
+    open.noteHits(openHit(0, path, false), L, at(710));
+    CHECK(open.next(at(710), true).has_value(), "closed: due at once");
+}
+
+void testRescanNoProgress() {
+    g_context = "rescan-no-progress";
+    const auto L = incomes();
+    Sched s = fresh();
+    AutoScanJob job = runningJob(s, 0);
+    s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    std::optional<AutoScanJob> again = s.next(at(665), true);
+    s.started(again->token);
+    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1300), {kTwoLeft[1], kTwoLeft[0]}) ==
+              AutoScanResult::NoProgress &&
+              s.state("local") == Sched::State::Idle,
+          "the same archives in another order: no progress, idle");
+    CHECK(!s.nextWakeup(at(1300), true) && !s.next(at(9000), true), "no third scan");
+    // The next event scans it again, as if for the first time.
+    job = runningJob(s, 10000);
+    CHECK(job.token != 0 && !job.rescan && job.deferredBefore.empty(), "a new event scans; the list is forgotten");
+    CHECK(s.exit(job.token, AutoScanExit::Finished, at(10700), kTwoLeft) == AutoScanResult::Rescan, "and rescans once");
+
+    // Events during the run without progress: their own quiet period only.
+    Sched e = fresh();
+    job = runningJob(e, 0);
+    e.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    again = e.next(at(665), true);
+    e.started(again->token);
+    e.noteHits(hit({0}), L, at(1290));
+    CHECK(e.exit(again->token, AutoScanExit::Finished, at(1300), kTwoLeft) == AutoScanResult::Pending, "events: pending");
+    CHECK(e.nextWakeup(at(1300), true) == at(1350), "60 s after them, no 5 s");
+    again = e.next(at(1350), true);
+    CHECK(again && !again->rescan && again->deferredBefore == kTwoLeft, "a new-files scan; the list still remembered");
+    e.started(again->token);
+    CHECK(e.exit(again->token, AutoScanExit::Finished, at(2000), kTwoLeft) == AutoScanResult::NoProgress,
+          "the same list once more: idle");
+
+    // Per income: another one's list is its own.
+    Sched two = fresh();
+    job = runningJob(two, 0);
+    two.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    two.noteHits(hit({1}), L, at(500));
+    again = two.next(at(661), true);
+    CHECK(again && again->income.name == "share" && again->deferredBefore.empty(), "the other income starts clean");
+    two.started(again->token);
+    CHECK(two.exit(again->token, AutoScanExit::Finished, at(700), kTwoLeft) == AutoScanResult::Rescan, "its first list");
+}
+
+void testRescanStops() {
+    g_context = "rescan-stops";
+    // Turned off while it waits.
+    Sched off = fresh();
+    AutoScanJob job = runningJob(off, 0);
+    off.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    off.setEnabled(false);
+    CHECK(off.state("local") == Sched::State::Idle, "off: the rescan is dropped");
+    off.setEnabled(true);
+    CHECK(!off.next(at(700), true), "on again: not scanned");
+    job = runningJob(off, 800);
+    CHECK(!job.rescan && job.deferredBefore.empty(), "and nothing remembered");
+
+    // Turned off during the run.
+    Sched run = fresh();
+    job = runningJob(run, 0);
+    run.setEnabled(false);
+    CHECK(run.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Dropped &&
+              run.state("local") == Sched::State::Idle,
+          "off during the run: dropped");
+
+    // Off and on during a rescan, with new events: a plain new-files scan.
+    Sched on = fresh();
+    job = runningJob(on, 0);
+    on.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    std::optional<AutoScanJob> again = on.next(at(665), true);
+    on.started(again->token);
+    on.setEnabled(false);
+    on.setEnabled(true);
+    on.noteHits(hit({0}), incomes(), at(700));
+    CHECK(on.exit(again->token, AutoScanExit::Finished, at(720), kOneLeft) == AutoScanResult::Dropped &&
+              on.nextWakeup(at(720), true) == at(760),
+          "the dropped run's list does not count");
+    again = on.next(at(760), true);
+    CHECK(again && !again->rescan && again->deferredBefore.empty(), "a new-files scan");
+
+    // The incomes go (removed, or the provider inert) while it waits; a
+    // reload that keeps the income keeps the rescan.
+    Sched gone = fresh();
+    job = runningJob(gone, 0);
+    gone.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    gone.setIncomes(incomes());
+    CHECK(gone.nextWakeup(at(661), true) == at(665), "a reload keeps it");
+    gone.setIncomes({});
+    CHECK(!gone.nextWakeup(at(661), true), "no incomes: nothing pending");
+    gone.setIncomes(incomes());
+    CHECK(!gone.next(at(700), true), "and none when they come back");
+
+    // Killed at the cap during a rescan: disabled, as any scan.
+    Sched cap = fresh();
+    job = runningJob(cap, 0);
+    cap.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    again = cap.next(at(665), true);
+    cap.started(again->token);
+    CHECK(cap.exit(again->token, AutoScanExit::CapKilled, at(1565)) == AutoScanResult::Disabled &&
+              !cap.nextWakeup(at(1600), true),
+          "killed at the cap: no more scans");
+
+    // The folder went away before the rescan: idle, the list forgotten.
+    Sched miss = fresh();
+    job = runningJob(miss, 0);
+    miss.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    again = miss.next(at(665), true);
+    CHECK(miss.exit(again->token, AutoScanExit::Missing, at(665)) == AutoScanResult::Idle, "missing: idle");
+    job = runningJob(miss, 900);
+    CHECK(job.deferredBefore.empty(), "the list is forgotten");
+}
+
 } // anonymous namespace
 
 int main(void) {
@@ -955,6 +1218,12 @@ int main(void) {
         testTurnedOff();
         testIncomesChange();
         testWakeup();
+        testDeferredKeys();
+        testRescanAfterDeferred();
+        testRescanAfterChunks();
+        testRescanAndEvents();
+        testRescanNoProgress();
+        testRescanStops();
     }
     TEST_MAIN_END();
 }

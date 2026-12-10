@@ -310,6 +310,18 @@ const char *incomePresenceText(IncomePresence presence) {
     return "";
 }
 
+std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths) {
+    std::vector<std::string> keys;
+    keys.reserve(paths.size());
+    for (const std::string &path : paths) {
+        std::string key = keyFor(path);
+        keys.push_back(key.empty() ? path : std::move(key));
+    }
+    std::sort(keys.begin(), keys.end());
+    keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+    return keys;
+}
+
 // --- AutoScanScheduler ---
 
 AutoScanScheduler::Entry *AutoScanScheduler::find(const std::string &name) {
@@ -330,10 +342,14 @@ void AutoScanScheduler::makeIdle(Entry &e) {
     e.state = State::Idle;
     e.startup = false;
     e.eventsDuringRun = false;
+    e.rescanAt.reset();
+    e.deferred.clear();
 }
 
-bool AutoScanScheduler::due(const Entry &e, TimePoint now) const {
-    return e.startup || now - e.lastEvent >= kQuietPeriod;
+AutoScanScheduler::TimePoint AutoScanScheduler::dueAt(const Entry &e) {
+    if (e.startup) return e.pendingSince;
+    if (e.rescanAt) return *e.rescanAt;
+    return e.lastEvent + kQuietPeriod;
 }
 
 bool AutoScanScheduler::held(const Entry &e, TimePoint now) const {
@@ -421,7 +437,8 @@ void AutoScanScheduler::noteHits(const AutoScanHits &hits, const std::vector<Aut
                 break;
         }
         // Later events postpone the scan, a startup entry's too (a copy in
-        // progress at startup is not scanned halfway).
+        // progress at startup is not scanned halfway), but not a rescan
+        // for archives left (dueAt).
         e->lastEvent = now;
         e->startup = false;
     }
@@ -456,7 +473,7 @@ std::optional<AutoScanJob> AutoScanScheduler::next(TimePoint now, bool laneFree)
     for (Entry &e : entries_) {
         if (e.state != State::Pending || e.disabled) continue;
         pruneOpenPaths(e, now);
-        if (!due(e, now) || held(e, now)) continue;
+        if (now < dueAt(e) || held(e, now)) continue;
         if (best == nullptr || e.pendingSince < best->pendingSince) best = &e;
     }
     if (best == nullptr) return std::nullopt;
@@ -471,6 +488,8 @@ std::optional<AutoScanJob> AutoScanScheduler::next(TimePoint now, bool laneFree)
     out.token = job.token;
     out.income = best->income;
     out.startup = job.startup;
+    out.rescan = best->rescanAt.has_value();
+    out.deferredBefore = best->deferred;
     return out;
 }
 
@@ -486,7 +505,8 @@ bool AutoScanScheduler::started(uint64_t token) {
     return true;
 }
 
-AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoint now) {
+AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoint now,
+                                       const std::vector<std::string> &deferred) {
     if (token == 0 || !job_ || job_->token != token) return AutoScanResult::Stale;
     const Job job = *job_;
     job_.reset();
@@ -498,13 +518,11 @@ AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoi
         if (own) {
             // Turned off and on again during the job: events since then
             // still get their scan.
-            if (enabled_ && e->eventsDuringRun) {
+            const bool again = enabled_ && e->eventsDuringRun;
+            makeIdle(*e);
+            if (again) {
                 e->state = State::Pending;
-                e->startup = false;
-                e->eventsDuringRun = false;
                 e->pendingSince = now;
-            } else {
-                makeIdle(*e);
             }
         }
         return AutoScanResult::Dropped;
@@ -514,7 +532,7 @@ AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoi
             // Retried as it was: still due, a startup entry still at once,
             // unless events came during the check (noteHits made it wait
             // for their quiet period, so a copy in progress is not scanned
-            // halfway).
+            // halfway). A rescan stays due whatever came.
             e->state = State::Pending;
             e->startup = job.startup && !e->eventsDuringRun;
             return AutoScanResult::Pending;
@@ -528,16 +546,28 @@ AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoi
         case AutoScanExit::Finished:
             break;
     }
-    if (e->eventsDuringRun) {
-        // One more run, 60 s after the latest event (lastEvent).
-        e->state = State::Pending;
-        e->startup = false;
-        e->eventsDuringRun = false;
-        e->pendingSince = now;
-        return AutoScanResult::Pending;
+    const bool events = e->eventsDuringRun;
+    const std::vector<std::string> left =
+        how == AutoScanExit::Finished ? autoScanDeferredKeys(deferred) : std::vector<std::string>();
+    const bool noProgress = !left.empty() && left == e->deferred;
+    const bool rescan = !left.empty() && !noProgress;
+    if (!events && !rescan) {
+        makeIdle(*e);
+        return noProgress ? AutoScanResult::NoProgress : AutoScanResult::Idle;
     }
-    makeIdle(*e);
-    return AutoScanResult::Idle;
+    // One more run: 60 s after the latest event (lastEvent), or 5 s from
+    // now for the archives left, whichever comes first.
+    e->state = State::Pending;
+    e->startup = false;
+    e->eventsDuringRun = false;
+    e->pendingSince = now;
+    e->deferred = left;
+    e->rescanAt.reset();
+    if (rescan) {
+        const TimePoint at = now + kRescanDelay;
+        e->rescanAt = events ? std::min<TimePoint>(at, e->lastEvent + kQuietPeriod) : at;
+    }
+    return rescan ? AutoScanResult::Rescan : AutoScanResult::Pending;
 }
 
 std::optional<AutoScanScheduler::TimePoint> AutoScanScheduler::nextWakeup(TimePoint now, bool laneFree) const {
@@ -545,7 +575,7 @@ std::optional<AutoScanScheduler::TimePoint> AutoScanScheduler::nextWakeup(TimePo
     std::optional<TimePoint> earliest;
     for (const Entry &e : entries_) {
         if (e.state != State::Pending || e.disabled) continue;
-        TimePoint at = e.startup ? e.pendingSince : e.lastEvent + kQuietPeriod;
+        TimePoint at = dueAt(e);
         for (const auto &open : e.openPaths) {
             if (now - open.second < kOpenFileCap) at = std::max(at, open.second + kOpenFileCap);
         }

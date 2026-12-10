@@ -96,6 +96,20 @@
 //     Missing, Refused and Finished go to Pending instead when events came
 //     during the job (exactly one more run, 60 s after the latest event).
 //     started(token) moves Checking to Running.
+//   - Rescan (CLI 0.5.0, doc 03 v1.3 "Scan budget"): a Finished exit carries
+//     the archives the scan left for the next one (`deferred`; Integration
+//     gives none for an older CLI). No file event comes for those, so the
+//     income goes Pending by itself and is due kRescanDelay (5 s) after the
+//     exit, time for a click to take the lane first; with events during the
+//     run the earlier of that and their quiet period, and events after the
+//     exit no longer postpone it. Integration calls exit() when the run
+//     ends, which is after the propose that follows the scan, its last
+//     chunk included: until then the job is in flight and nothing is due.
+//     An open file and a busy lane hold it like any scan. The list is
+//     remembered (as a set, autoScanDeferredKeys) until a run returns none
+//     or the income goes Idle; a run that returns the same one made no
+//     progress: the income goes Idle until its next event or the next
+//     start, or waits for the events that came during that run.
 //   - setEnabled(false) (the auto_scan setting off): Pending incomes go
 //     Idle, their open paths forgotten, and hits are ignored until it is on
 //     again; a job Checking or Running is dropped when its exit arrives
@@ -237,7 +251,16 @@ struct AutoScanJob {
     uint64_t token = 0;
     AutoScanIncome income;
     bool startup = false;  // the startup scan (for the log line), else new files
+    bool rescan = false;   // for the archives the scan before left (CLI 0.5.0), else new files
+    // What the income's scan before this one left (autoScanDeferredKeys):
+    // the same list again is no progress. Empty: nothing.
+    std::vector<std::string> deferredBefore;
 };
+
+// The archives a scan left for the next one (`deferred`) as a set: their
+// IntakePath keys, sorted, each once (a path that has none counts as
+// given).
+std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths);
 
 enum class AutoScanExit {
     Missing,   // the presence check found the folder missing or unmounted
@@ -251,8 +274,10 @@ enum class AutoScanResult {
     Stale,    // not the job in flight: nothing changed
     Dropped,  // the income was removed, or auto-scan turned off, meanwhile: forgotten
     Idle,
-    Pending,  // retried (LaneTaken), or events came during the job
-    Disabled, // CapKilled: no more scans of this income this session
+    Pending,    // retried (LaneTaken), or events came during the job
+    Rescan,     // Pending, due 5 s from now: the scan left archives for the next one
+    NoProgress, // Idle: it left the same archives as the scan before it
+    Disabled,   // CapKilled: no more scans of this income this session
 };
 
 class AutoScanScheduler {
@@ -263,6 +288,7 @@ public:
     static constexpr std::chrono::seconds kQuietPeriod{60};
     static constexpr std::chrono::minutes kOpenFileCap{30};
     static constexpr std::chrono::seconds kLaneRetry{5};
+    static constexpr std::chrono::seconds kRescanDelay{5};
 
     enum class State : uint8_t { Idle, Pending, Checking, Running };
 
@@ -282,7 +308,9 @@ public:
     // Checking -> Running. False when `token` is not a wanted job Checking:
     // do not start it, end it with exit() (Dropped or Stale).
     bool started(uint64_t token);
-    AutoScanResult exit(uint64_t token, AutoScanExit how, TimePoint now);
+    // `deferred`: the archives a Finished scan left for the next one.
+    AutoScanResult exit(uint64_t token, AutoScanExit how, TimePoint now,
+                        const std::vector<std::string> &deferred = {});
 
     std::optional<TimePoint> nextWakeup(TimePoint now, bool laneFree) const;
 
@@ -302,6 +330,8 @@ private:
         bool disabled = false;         // CapKilled
         TimePoint pendingSince{};
         TimePoint lastEvent{};
+        std::optional<TimePoint> rescanAt;  // Pending for the archives a scan left: due then, not after lastEvent
+        std::vector<std::string> deferred;  // what the latest scan left (autoScanDeferredKeys)
         std::unordered_map<std::string, TimePoint> openPaths;  // key -> when it opened
     };
     struct Job {
@@ -313,7 +343,8 @@ private:
 
     Entry *find(const std::string &name);
     const Entry *find(const std::string &name) const;
-    bool due(const Entry &e, TimePoint now) const;
+    // When a Pending entry's wait ends (open files aside).
+    static TimePoint dueAt(const Entry &e);
     bool held(const Entry &e, TimePoint now) const;
     void pruneOpenPaths(Entry &e, TimePoint now);
     void makeIdle(Entry &e);
