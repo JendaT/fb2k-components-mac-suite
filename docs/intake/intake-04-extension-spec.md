@@ -1244,11 +1244,12 @@ pages); the pattern and its gotchas are in
   (other preference changes load nothing, see Reload).
 - **Everything else is per command:** console line + per-root tooltip; never
   modal, never inert. A per-root tooltip stays until the root's status
-  changes. One from `E_CLI_TIMEOUT` (a mutating call's 10 s report, or a
-  call terminated at the 15-minute cap) says nothing about the root, so
-  Refresh also clears it (the menu item; the page's Reload now does not),
-  with one Info line `refresh: cleared N timeout tooltips`. A failed
-  refresh keeps the last data. The automatic
+  changes or a command succeeds for the root (a tag write too). One from
+  `E_CLI_TIMEOUT` (a mutating call's 10 s report, or a call terminated at
+  the 15-minute cap) says nothing about the root, so Refresh also clears it
+  (the menu item; the page's Reload now does not), with one Info line
+  `refresh: cleared N timeout tooltips`. A failed refresh keeps the last
+  data. The automatic
   scan names no roots, so its errors are an Info line and its status bar
   result only (the propose after it sets tooltips as usual).
 - **Timeouts** (doc 03 v1.3), classified by command whatever its flags,

@@ -19,8 +19,8 @@
 //     (IntakeTagWriteRun), the status bar entry with its 30 min deadline
 //     (then the menus say "(tag write running 30+ min, pid N)" and one Info
 //     line names the process), the 10 s Info line, the console line and the
-//     root's tooltip at the end, the status reload, and the re-read of the
-//     written files in foobar2000 (below);
+//     root's tooltip at the end (exit 0 clears an earlier one), the status
+//     reload, and the re-read of the written files in foobar2000 (below);
 //   - the re-read (tag plan "Re-reading the written files", step 6): every
 //     playlist entry through intakeNativePath (NativePathMenuBudget) and the
 //     view's match key, matched against the applied files (or every file

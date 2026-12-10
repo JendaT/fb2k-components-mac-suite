@@ -186,6 +186,7 @@ struct TagWriteEnd {
     std::string consoleLine;
     bool consoleError = false;
     std::string rootTooltip;   // "" for none (E_NO_CHANGES, E_BAD_STATUS: see tagBadStatusPlan)
+    bool clearsRootError = false; // exit 0, any form: the root's earlier error goes (IntakeRootErrors.h)
     TagReread reread = TagReread::None;
     std::vector<std::string> rereadPaths;  // Applied: the applied rows' paths, relative to releaseDir
     // AllFiles after exit 0 too when the reply says a recovery ran first

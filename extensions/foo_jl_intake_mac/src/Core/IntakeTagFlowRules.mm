@@ -334,6 +334,7 @@ TagWriteEnd tagWriteEnd(TagWriteForm form, const EnvelopeResult &given, const st
     const bool library = tagFormIsLibrary(form);
     if (envelope.outcome == CliOutcome::Ok) {
         const TagApplyReply reply = parseTagApplyReply(envelope.data);
+        end.clearsRootError = true;
         end.count = reply.applied.size();
         end.activity.skipped = reply.skipped.size();
         end.releaseDir = reply.releaseDir;

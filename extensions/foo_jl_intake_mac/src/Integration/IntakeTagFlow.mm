@@ -247,6 +247,13 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
         // No window saw it end (adopted, or found ended at startup): where
         // to look next.
         if (end.noReply && !w->done && tagFormIsLibrary(w->form)) logInfo(tagWriteNoReplyLine(w->label));
+        if (end.clearsRootError) {
+            // As for any command that succeeded (the reload below takes the
+            // tooltip off the rows): the id called, and the one the reply
+            // names for a call by folder.
+            actionsErrorStore().clear(w->id);
+            actionsErrorStore().clear(outcome.reply.id);
+        }
         if (!end.rootTooltip.empty() && !w->id.empty()) {
             actionsSetRootTooltip(w->id, end.rootTooltip, baselineOf(w->id));
         }

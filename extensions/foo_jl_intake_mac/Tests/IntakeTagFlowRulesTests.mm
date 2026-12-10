@@ -14,7 +14,8 @@
 //     re-read (stale, placing, other), E_NOT_FOUND_OFFLINE's audio offer,
 //     a timeout and a write without a usable envelope;
 //   - the end of a write: the status bar result and count, the re-read
-//     set, the console line, the tooltip, the first-write switch;
+//     set, the console line, the tooltip (exit 0 clears the root's), the
+//     first-write switch;
 //   - the note after an exit 0 (skipped rows, replaced spellings, the
 //     target folder change);
 //   - Apply blocked by status, the choices file name, write and sweep.
@@ -430,6 +431,18 @@ static void testWriteEnd() {
           "no envelope: failed, every file re-read");
     e = tagWriteEnd(TagWriteForm::Store, noCli(), "A");
     CHECK(e.noReply && e.reread == TagReread::None && e.rereadTags, "a store without an envelope re-reads only tags");
+
+    // The root's earlier error: gone after exit 0 of every form, and only then.
+    for (TagWriteForm form : {TagWriteForm::Store, TagWriteForm::Write, TagWriteForm::Undo, TagWriteForm::Clear,
+                              TagWriteForm::Recover}) {
+        e = tagWriteEnd(form, ok(json(form == TagWriteForm::Recover ? kRecovered : kWritten)), "A");
+        CHECK(e.clearsRootError && e.rootTooltip.empty(), "exit 0 clears the root's error");
+        for (const char *code : {"E_NO_CHANGES", "E_BAD_STATUS", "E_LOCKED", "E_TAG_WRITER"}) {
+            CHECK(!tagWriteEnd(form, failed(code), "A").clearsRootError, "a failure doesn't");
+        }
+        CHECK(!tagWriteEnd(form, noCli(), "A").clearsRootError && !tagWriteEnd(form, ok(@{}), "A").clearsRootError,
+              "nor does an end without a reply");
+    }
 
     // Exit 0 with data that is no tag-apply reply: files may be written.
     for (id data in @[ @{}, @[], @"x", @{@"id" : @"itk_000a0009", @"applied" : @[]} ]) {
