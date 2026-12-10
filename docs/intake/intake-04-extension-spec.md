@@ -2,15 +2,21 @@
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
 **Owner:** extension worker · **Depends on:** doc 3 v1.3 (contract, normative), schema 1
-**Status:** v1.6 — 2026-12-09 (Part A implemented and review-hardened; Part B
+**Status:** v1.7 — 2026-12-10 (Part A implemented and review-hardened; Part B
 built and accepted in-app on the mock, user acceptance pending; share links
 built, in-app run pending; automatic income scan built, untested in the app;
-tag review built and unit-tested on the mock, untested in the app).
-v1.6 adds the tag review window (Tag review: `tags`, `tag-apply`, CLI 0.4.0)
-and follows doc 03 v1.3 (amendment 004): `E_LOCKED`, `E_BAD_RULES`, the kill
-rule and the Timeouts table. v1.5 (2026-11-25) adds the automatic income
-scan (B12): `scan <income>` on new files in an income folder and at startup,
-the propose after it, the `auto_scan` preference, a propose of more than 4
+tag review and the CLI 0.5.0 items built and unit-tested on the mock,
+untested in the app).
+v1.7 (2026-12-10) adds what the component does with CLI 0.5.0 (doc 03 v1.3,
+amendment 004): gc's own file list in the Delete confirmation, the reasons
+why a root cannot be placed or needs review, a scan that goes on with the
+archives the one before left, and rebuilt roots counted as updated. With an
+older CLI everything stays as in v1.6. v1.6 (2026-12-09) adds the tag review
+window (Tag review: `tags`, `tag-apply`, CLI 0.4.0) and follows doc 03 v1.3
+(amendment 004): `E_LOCKED`, `E_BAD_RULES`, the kill rule and the Timeouts
+table. v1.5 (2026-11-25) adds the automatic income scan (B12):
+`scan <income>` on new files in an income folder and at startup, the
+propose after it, the `auto_scan` preference, a propose of more than 4
 roots in chunks of 4 (Chunked propose), and Refresh clearing tooltips left by `E_CLI_TIMEOUT`. v1.4 (2026-11-20) adds share links (B11, the plorg shadow
 link, `docs/shadow-link.md`): path matching, preferences page, Swap, Delete
 local copy. v1.3 (2026-11-16) applies CR-EXT-002 (`docs/intake/CR-EXT-002-doc04.md`):
@@ -156,6 +162,12 @@ the roots it resolved (B12, see Automatic income scan).
   listed; the automatic scan only when `scan` is listed (no semver
   fallback) and income folders are known; the tag review items only when
   `tags` and `tag-apply` are both listed (no semver fallback).
+  What CLI 0.5.0 changed adds no command, so the `cli` semver alone decides
+  (≥ 0.5.0; a pre-release counts as older), with one check each for gc's
+  list in the Delete confirmation, the `tier_reject` rule of the menu and
+  the automatic propose, the scan after `deferred`, and rebuilt roots. The
+  new summary fields (`placement_blocker`, `quality`, `review_signals`) are
+  used wherever a row has them; a reply without a field reads as before.
   `proposal.ranked`,
   `assigned_by`, `target_path` by presence. When a
   CLI before 0.3.0 omits the last two they are unknown: no "· yours" mark
@@ -330,20 +342,26 @@ resolved or proposed and is sticky until `approve`.
   left out when it has nothing to say:
   1. `Intake: <Status>` (New, Resolved, Proposed, Approved, Placing,
      Placed, Rejected), plus ` · needs review` when `needs_review` is set
-     on a new, resolved or proposed root. `status --json` carries only the
-     flag, so no reasons are shown; reasons need a contract change (doc 03).
+     on a new, resolved or proposed root. With CLI 0.5.0 the reasons
+     follow, in the CLI's order: ` · needs review: files changed after the
+     first scan, release not identified` (`review_signals`, see Words for
+     the CLI's reasons). An empty list (a sticky flag whose reason is gone)
+     or an older CLI: the flag alone.
   2. `placing — see intake status` on placing.
   3. The target: `Target: <tier>/<collection>/<rest>` from
      `proposal.target_path`, relative to the tier root's parent (e.g.
      `music.hq/[Psytrance & Goa]/Logic Bomb/Logic Bomb [2000] Headware`). The
      collection folder is found by `target_collection` (the folder name,
      bracketed or not; also the CLI's sanitized spelling), NFC on both
-     sides; when it is not in the path, the last four components. A null
-     `target_path` on new, resolved, proposed or approved: on a singles
-     root `Target: <collection> · slot pending`; on any other root
-     `Target: none, cannot be placed (see intake status)`, whoever assigned
-     it (tier `reject`, no album name: a target that can never be built).
-     No `target_path` member (CLI 0.2.1): `Target: <collection>`. A resolved root with no proposal:
+     sides; when it is not in the path, the last four components. No
+     target on new, resolved, proposed or approved: the CLI's reason when
+     it gives one (`placement_blocker`, CLI 0.5.0, see Words for the CLI's
+     reasons), with or without a proposal. Without that word, for a null
+     `target_path`: on a singles root `Target: <collection> · slot
+     pending`; on any other root `Target: none, cannot be placed (see
+     intake status)`, whoever assigned it (tier `reject`, no album name: a
+     target that can never be built). No `target_path` member (CLI 0.2.1):
+     `Target: <collection>`. A resolved root with no proposal:
      `No target yet: Propose (or Assign to a collection first)`.
   4. With a proposal: `Assigned by you` (`assigned_by` user), `Assigned by
      the engine (confidence 0.91)`, or `Confidence 0.91` when `assigned_by`
@@ -354,6 +372,39 @@ resolved or proposed and is sticky until `approve`.
   A root whose status renders nothing (placed unverified, gc_done,
   unknown) gets only its last error as a tooltip-only visual, if it has
   one; the inert state keeps its single line (see Failure behavior).
+- **Words for the CLI's reasons** (CLI 0.5.0; doc 02 lists both
+  vocabularies, which are open). The target line for a `placement_blocker`:
+
+  | `placement_blocker` | Tooltip line |
+  |---|---|
+  | `no_collection` | `Target: none, no matching collection (assign one)` |
+  | `singles_slot` | `Target: <collection> · slot pending`; without a proposal `Target: slot pending` |
+  | `tier_reject` | `Target: none, quality too low for the library`, then `: <quality.summary>` when given |
+  | `tier_unconfigured` | `Target: none, no library folder configured for music.<quality.tier_eligible>` (`… for its quality` without that field) |
+  | `naming_failed` | `Target: none, no folder name can be built (artist or album missing)` |
+  | anything else | `Target: none, cannot be placed (<value>)` |
+
+  The words for `review_signals`:
+
+  | Signal | Words |
+  |---|---|
+  | `files_changed` | files changed after the first scan |
+  | `low_confidence` | low confidence in the album |
+  | `tier_reject` | quality too low |
+  | `singles` | loose tracks, not identified |
+  | `iso_needs_manual_unpack` | disc image to unpack by hand |
+  | `flac_decoder_missing` | no FLAC decoder to check the audio |
+  | `flac_decode_failed` | a FLAC file does not decode |
+  | `archive_name_code_page_guessed` | file names in the archive may be garbled |
+  | `identification_unconfirmed` | release not confirmed |
+  | `unidentified` | release not identified |
+  | `assign_low_confidence` | low confidence in the collection |
+  | `assign_low_margin` | another collection fits almost as well |
+  | anything else | as given, a space for each `_` |
+
+  A root that has a target path shows it, whatever the blocker. The CLI
+  gives no blocker for a null target that `propose` would build now (a tier
+  added since); such a root still reads `cannot be placed`.
 - `gc_done` renders nothing: the local copy is gone, and rows swapped to
   library paths match no income root (library rows are not intake rows).
 
@@ -366,19 +417,18 @@ belongs to one `proposed` or `approved` root:
   `→ [Collection A] · 0.61 (alt: [Collection B])`; no hint without `ranked`.
   The amber badge uses the review colour at full opacity at any tint alpha
   (the group header is not tinted); `tint_review` 0 gives the host's colour.
-- Null `target_path`: on a singles root `→ [Collection A] · slot pending`,
+- Null `target_path`: on a singles root (with CLI 0.5.0: blocker
+  `singles_slot`) `→ [Collection A] · slot pending`,
   on any other root `→ [Collection A] · cannot be placed`; amber, no hint,
   whoever assigned it. From CLI 0.3.0 compilations get a target (amendment
   003), leaving the singles slot; tier `reject`, a missing album name and
   an unconfigured tier are null for good.
-- **Root kind is the only signal:** `status --json` carries no tier,
-  `structure_slot` or reason for a null target. A singles root is one whose
-  named sidecar (`.intake.<id>.json`, read for its `files[]` anyway) has
-  `"singles": true` (doc 01); a lone root whose sidecar is not read counts
-  as singles when its `cluster.album` is null (singles always have none).
-  The coordinator is requesting summary fields for amendment 004
-  (`target_null_reason`, `quality.*`) through the overseer; with them the
-  wording can name the reason.
+- **Singles or not:** a `placement_blocker` (CLI 0.5.0) decides, `singles_slot`
+  or another word. Without one the root's kind is the only signal: a singles
+  root is one whose named sidecar (`.intake.<id>.json`, read for its
+  `files[]` anyway) has `"singles": true` (doc 01); a lone root whose
+  sidecar is not read counts as singles when its `cluster.album` is null
+  (singles always have none).
 
 ### Title-formatting fields (B13)
 Three global fields, usable in any title-formatting script (SimPlaylist
@@ -458,19 +508,23 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
 
 | Action | Enabled on roots in | Runs |
 |---|---|---|
-| Propose | `resolved` | `propose <ids>`; more than 4 roots in chunks (see below) |
-| Assign to X (≤ 4 alternates) | one root: `new`, `resolved`, `proposed`, `approved`; non-empty `ranked` | `assign <id> --collection X --by user`, then `propose` (see below) |
-| Assign to other collection… | `new`, `resolved`, `proposed`, `approved` | picker, then `assign`, then `propose` (see below) |
+| Propose | `resolved`; not `tier_reject` (see below) | `propose <ids>`; more than 4 roots in chunks (see below) |
+| Assign to X (≤ 4 alternates) | one root: `new`, `resolved`, `proposed`, `approved`; non-empty `ranked`; not `tier_reject` | `assign <id> --collection X --by user`, then `propose` (see below) |
+| Assign to other collection… | `new`, `resolved`, `proposed`, `approved`; not `tier_reject` | picker, then `assign`, then `propose` (see below) |
 | Approve | `proposed`, non-null `target_path` | `approve <ids>` |
 | Reject… | `new`, `resolved`, `proposed`, `approved`; if detected | `reject <ids> [--reason]` |
 | Execute placement… | `approved`, non-null `target_path` | dry run, sheet, `execute <ids>` |
 | Resume placement | `placing`, CLI ≥ 0.2.1, no live run on the root | `execute <ids> --resume` |
 | Swap to library paths | `placed` with `placed.verified` | playlist operation |
-| Delete local copy… | `placed` with `placed.verified` | `gc <ids>` |
+| Delete local copy… | `placed` with `placed.verified` | sheet (with CLI 0.5.0 after `gc <ids> --dry-run`), `gc <ids>` |
 | Review tags… | one root: `resolved`, `proposed`, `approved` | the tag review window |
 | Edit library tags… | one root: `placed` with `placed.verified`, or `gc_done` (see below) | the tag review window |
 | Find intake record for this folder… | rows of one album folder that no root owns (see below) | `tags --release-dir <dir>`, then the window |
 
+- **Quality too low (CLI 0.5.0):** a root whose `placement_blocker` is
+  `tier_reject` qualifies for neither Propose nor an Assign. Neither can
+  place it: the CLI targets `music.<tier_eligible>`, and no tier takes the
+  album, whatever the collection. "(n of m)" leaves it out; Reject… stays.
 - **Assign, then propose:** after a successful assign (either item),
   `propose <ids>` runs in the same lane run for the roots that were
   `resolved` at menu time and that the assign did not fail; new, proposed
@@ -509,10 +563,11 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   that does not succeed stops the chain (the view kept is the old one).
   Each chunk holds the lane until it exits, so the menu's mutating items
   stay disabled while it runs; the lane is free only between chunks,
-  during the reload, when a click or an automatic scan may take it. The
-  chain then waits for it (retried every 2 s, one Info line per wait,
-  never a queued call), and also while an execute run's swap and delete
-  are still to run. A chunk's root errors
+  during the reload, when a click may take it, and with a CLI before 0.5.0
+  an automatic scan too (from 0.5.0 a running chain keeps every automatic
+  scan waiting, see there: Lane). The chain then waits for it (retried every
+  2 s, one Info line per wait, never a queued call), and also while an
+  execute run's swap and delete are still to run. A chunk's root errors
   become tooltips like any propose's (baseline `resolved`); its result line
   is Info, Error only when the whole chunk failed. The chain stops when a
   chunk was killed at the 15-minute cap or ended with `E_NO_CLI`, when a
@@ -556,7 +611,8 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   finished. Confirm first leaves out roots that changed while the sheet was
   open (no longer `approved`, another target, or a null `target_path` now:
   "slot pending" on a singles root, "cannot be placed" on any other, the
-  tooltip's rule), one Error line each.
+  tooltip's rule, or with CLI 0.5.0 the tooltip's reason), one Error line
+  each.
 - **Execute follow-ups** (user request 2026-11-21): the sheet has two
   checkboxes, "Swap playlist rows to the library copies when done" (default
   on) and "Then delete the local copies" (enabled only while the first is
@@ -646,13 +702,12 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   library index (library path → root) adds rows already swapped, for Delete
   and Edit library tags… only. With `confirm_gc` on (default) the roots' sidecars are read afresh
   (no answer in 10 s: one Error line, nothing deleted) and the confirmation
-  lists the local files from each sidecar's `files[]` as
-  `root_path/<files[].path>`, shadows included, up to 10 then "and N more",
-  notes that a whole-folder root's other files go too, and names roots whose
-  sidecar could not be read (user decision 2026-11-16: the list comes from
-  `files[]`, not `gc --dry-run`, for which doc 03 v1.2 pins no reply; a
-  `gc --dry-run` reply is proposed separately in amendment 004, and the
-  sheet may switch to it only after 004 lands). It counts the entries in
+  lists the local files: gc's own list with CLI 0.5.0 (see the next item),
+  else each sidecar's `files[]` as `root_path/<files[].path>`, shadows
+  included, up to 10 then "and N more". It then notes that a whole-folder
+  root's other files go too, and names roots whose sidecar could not be
+  read (user decision 2026-11-16: from `files[]`, as doc 03 pinned no
+  `gc --dry-run` reply before v1.3). It counts the entries in
   every playlist that still play these files; a mac-volume entry whose path
   could not be converted counts as unchecked, never as clear. **Swap, then
   delete** is offered only when such entries exist and every one has a
@@ -677,6 +732,34 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   current snapshot (still `placed` and verified). `confirm_gc` 0 skips the
   sheet: gc at once. The Execute follow-up's delete (above) has no sheet
   either: its checkbox confirms.
+- **gc's own list in the Delete confirmation** (CLI 0.5.0):
+  `gc <ids> --dry-run --json` runs on the lane next to the sidecar reads,
+  which the count of playlist entries needs either way. The sheet waits for
+  both, at most 10 s; without the sidecars by then there is no sheet, as
+  above.
+  - **The list:** each root's `paths` as given (absolute, the CLI's
+    namespace), up to 10 over all roots, then "and N more". A `shadow` ends
+    in "(lower-quality copy)", an `artifact` in "(other file)", a path with
+    a `to` in "(moved to …)" (never, as `--relocate-dj` is not passed). The
+    note about a whole-folder root's other files goes: they are listed. An
+    empty list reads "Intake finds no local files left to delete."
+  - **No list:** the records' `files[]` as above, with one line why:
+    "Intake's exact list did not come within 10 s; this list comes from the
+    album's record.", or "… could not be read: <error>; …". A root in
+    `errors[]`, missing from the reply or without usable `paths` gets its
+    record's list and a line of its own.
+  - **A late reply** replaces the list while the sheet is open, and is
+    dropped once it has closed. No other late dry-run result is used. It
+    changes the text only: what is deleted is decided by the recheck on
+    confirm, the guard above and gc's own verification.
+  - **One dry run at a time:** like every mutating call it is not killed
+    before the 15-minute cap. A later Delete whose roots it all names waits
+    for it, 10 s again; for any other root none is started: "Intake is
+    still checking another album; this list comes from the album's record."
+  - **Cost:** the dry run verifies the library copy first, so it reads every
+    placed file over the network, and the confirmed gc verifies it again. A
+    big album often misses the 10 s. Where no sheet appears (`confirm_gc` 0,
+    the Execute follow-up) there is no dry run.
 
 - **Reject…** (with `confirm_reject` on) confirms in a sheet listing the
   albums, with a reason pop-up above the free-text field: "Already in
@@ -875,10 +958,11 @@ are CLI commands on the mutation lane.
   content change after it; it is complete when it appears and holds
   nothing. One scan at a time, the income pending longest first, and at
   most one pending scan per income; events during an income's scan give it
-  exactly one more, 60 s after the latest. Only that income: `scan <name> --json`, never `--all` (a name
-  starting with `-` is sent as the income's absolute path from `income
-  --json`, which the CLI also matches, since it would parse the name as a
-  flag).
+  exactly one more, 60 s after the latest (5 s after the run when it left
+  archives, see Archives left). Only that income: `scan <name> --json`,
+  never `--all` (a name starting with `-` is sent as the income's absolute
+  path from `income --json`, which the CLI also matches, since it would
+  parse the name as a flag).
 - **Startup** (once per session): after the session's first successful
   load, with `auto_scan` on then, once the leftover execute-run check is
   done, each income folder on a local disk is due for one scan at once
@@ -897,10 +981,13 @@ are CLI commands on the mutation lane.
   its reload or running), checked every 5 s while it is busy; a user
   command that takes the lane first goes first. The lane is free between
   an execute run's end and its follow-up's delete step, which refuses
-  while a scan holds the lane, so a scan never starts in that gap. The
-  scan holds the lane from its start until its exit, and on through the
-  propose after it (a chunked one takes the lane per chunk). Meanwhile the menu's mutating items read
-  "(scan running)", and a click that finds the lane taken logs "a
+  while a scan holds the lane, so a scan never starts in that gap. With
+  CLI 0.5.0 a running chunked propose, whoever started it, counts as busy
+  from its start to its end: a scan that takes the lane between two chunks
+  would hold up the rest for 10 minutes or more. The scan holds the lane
+  from its start until its exit, and on through the propose after it (a
+  chunked one takes the lane per chunk). Meanwhile the menu's mutating items
+  read "(scan running)", and a click that finds the lane taken logs "a
   background scan is running".
 - **Timeouts:** class mutating. At 10 s one Info line (`E_CLI_TIMEOUT`,
   the scan goes on), with no tooltip and no reload. At the 15-minute cap
@@ -912,15 +999,17 @@ are CLI commands on the mutation lane.
   lists as newly written (`data[].written`) with `status` `resolved`, in
   the scan's order, each once. Never a `new` root, a row with another
   status or none, a root the scan kept (`kept`: without `--force` the CLI
-  never rewrites a folder that has a sidecar, so `written` holds only new
-  roots), or a root that is the income folder itself (see Income-folder
-  guard); those skipped get one Debug line. A resolved root that needs
-  review (resolver confidence 0.50-0.79) is proposed too, by id, unlike
-  the CLI's own `propose --all-resolved`: the user's choice (2026-11-25),
-  so its target shows early; propose approves nothing and the flag stays.
-  Doc 03 pins no `data` for `scan`, so the reply is read leniently; a
-  missing or mistyped member adds nothing. The propose's root errors
-  become tooltips like any propose's; an `E_NO_TARGET` root stays
+  rewrites no folder that has a sidecar, except with CLI 0.5.0 a `new` root
+  it rebuilds, see Rebuilt roots), a root that is the income folder itself
+  (see Income-folder guard), or with CLI 0.5.0 a row whose `tier_eligible`
+  is `reject` ("quality too low": it can get no target); those skipped get
+  one Debug line. A resolved root that needs review (resolver confidence
+  0.50-0.79) is proposed too, by id, unlike the CLI's own
+  `propose --all-resolved`: the user's choice (2026-11-25), so its target
+  shows early; propose approves nothing and the flag stays.
+  The reply (doc 03 v1.3 pins its shape, older CLIs vary) is read
+  leniently: a missing or mistyped member adds nothing. The propose's root
+  errors become tooltips like any propose's; an `E_NO_TARGET` root stays
   resolved. Its 10 s report is one
   Info line like the scan's, and a cap kill of the propose disables
   nothing. Nothing to propose, no CLI configuration or an inert provider
@@ -928,11 +1017,40 @@ are CLI commands on the mutation lane.
   (see Context actions): the scan's run ends with the scan's own result, as
   when nothing is proposed, and the chain's first reload, before its first
   chunk, is the run's one reload.
+- **Archives left (CLI 0.5.0):** a scan that has run for 10 minutes starts
+  no new unpack and lists the archives it left in `deferred` (doc 03 v1.3
+  "Scan budget"). No file event comes for those, so the component scans
+  that income again by itself:
+  - **When:** 5 s after the run ends, so that a click can take the lane
+    first. The run ends with the propose after the scan: its one call, or
+    the last chunk of the chunked propose; nothing is scanned between its
+    chunks. New files during the run count only where their own 60 s end
+    sooner; later ones don't postpone it. A file still being written and a
+    busy lane hold it like any scan.
+  - **It stops** when a scan leaves no archive or fails; when one leaves
+    the same archives as the scan before it, in any order (no progress: one Info
+    line, and the income waits for its next new file); when `auto_scan` is
+    turned off; when the income goes away or the provider becomes inert; at
+    the 15-minute cap, which one long unpack can still reach; and at quit.
+    New files during a run without progress get their scan 60 s later, then
+    without that line.
+- **Rebuilt roots (CLI 0.5.0):** scan rebuilds a `new` whole-folder root
+  whose files changed and that has no identification and no proposal, under
+  its old id, and lists it in `written` (doc 03 v1.3). A written root that
+  the view had when the scan started counts as updated, not as new (not the
+  view at its end: the scan's own sidecars reload it meanwhile). It is
+  proposed like any written root, if it is resolved now. A `new` root that
+  has either is kept and flagged: its tooltip reads "needs review: files
+  changed after the first scan", and only `intake resolve --force <id>` in
+  Terminal takes the new files in.
 - **End:** every path releases the lane once; a run in which a process
   ran is followed by one reload. Errors never open a sheet or alert.
 - **Log,** all Info, never an Error line: `auto-scan: scanning income
-  <name> (startup|new files)`; `auto-scan: <name> done in 12.3 s: 2 new
-  roots, 1 kept` (no counts when the reply has none), `… done in 12.3 s
+  <name> (startup|new files|archives left)`; `auto-scan: <name> done in
+  12.3 s: 2 new roots, 1 kept` (no counts when the reply has none; with CLI
+  0.5.0 `2 new roots, 1 updated, 4 kept, 2 deferred; scanning again`, each
+  part only when there is something to say), `auto-scan: <name>: 2 archives
+  left after a scan that made no progress; scan it by hand`, `… done in 12.3 s
   with errors: …; <errors>`, `auto-scan: <name> failed: <errors>`,
   `auto-scan: <name> cancelled`, `auto-scan: <name> not started (…)`;
   `propose: starting after auto-scan of <name> for 2 roots: <ids>`, then
@@ -961,8 +1079,10 @@ are CLI commands on the mutation lane.
   - The CLI keeps a folder's existing sidecar (doc 03). A scan in a gap
     between two slow downloads (a downloader that fetches the next track
     into memory, so no file is open meanwhile) writes the sidecar for half
-    an album, and the later tracks are never scanned. Only a CLI change can
-    fix it (amendment 004 candidate).
+    an album, and the later tracks are never scanned. With CLI 0.5.0 a root
+    still `new` is rebuilt or flagged at the next scan (see Rebuilt roots);
+    one the first scan resolved, or that was proposed since, keeps its half
+    file list, and only a CLI change can fix it.
   - A file created and never written or closed (an empty `touch`) holds
     its income for the full 30 min.
   - The CLI locks one album at a time (doc 03 `E_LOCKED`; a root held by
@@ -997,34 +1117,38 @@ keeps its line up to date.
   | Resume placement | "Resuming placement of 5 albums…", then "Resuming placement 2/5" | "Resumed placement of 5 albums" |
   | Delete local copy… (`gc`, the Execute follow-up's too) | "Deleting local copies of 3 albums…" | "Deleted local copies of 3 albums" |
   | Delete local copy…'s sidecar reads (`confirm_gc` on) | "Counting playlist rows for 3 albums…" | "Counted playlist rows for 3 albums" |
+  | The same with gc's own list on its way (CLI 0.5.0) | "Checking what Delete removes for 3 albums…" | "Checked what Delete removes for 3 albums" |
   | Swap to library paths (the Execute follow-up's too) | "Swapping 12 playlist rows…" | "Swapped 12 playlist rows" |
   | Tag review: Apply before placement | "Storing tag picks for Artist – Album…" | "Stored 12 tag picks for Artist – Album" |
   | Apply after placement | "Writing tags of Artist – Album…" | "Wrote 12 tag changes to Artist – Album" |
   | Undo | "Undoing tag changes on Artist – Album…" | "Undid 12 tag changes on Artist – Album" |
   | Clear stored picks | "Clearing tag picks for Artist – Album…" | "Cleared tag picks for Artist – Album" |
   | Finish the interrupted write | "Finishing the interrupted tag write on Artist – Album…" | "Finished the interrupted tag write on Artist – Album", "Rolled back …", "Nothing to finish on …" |
-  | Automatic scan (B12) | "Scanning income local…" (the income's name, never a count), then "Proposing 2 albums…" for the propose after it (always the count) | "Scanned local", "Scanned local: 3 new albums" (the roots the scan wrote, `new` ones included), "Scanned local, proposed 2 albums" |
+  | Automatic scan (B12) | "Scanning income local…" (the income's name, never a count), then "Proposing 2 albums…" for the propose after it (always the count) | "Scanned local", "Scanned local: 3 new albums" (the roots the scan wrote, `new` ones included), "Scanned local, proposed 2 albums"; with CLI 0.5.0 also what it rebuilt and left, "Scanned local: 1 new album, 1 updated, 2 archives left", "Scanned local: 1 album updated" (nothing new), "Scanned local, proposed 2 albums, 1 updated, 2 archives left" |
 
   A failure shows "Propose failed: <reason>" (Assign, Approve, Reject
   alike), "Placement check failed: …", "Execute failed: …", "Resume failed:
-  …", "Delete failed: …", "Row count failed: …", "Swap failed: …", "Scan
-  failed: …", "Tag store failed: …", "Tag write failed: …", "Tag undo
-  failed: …", "Clear failed: …" or "Recovery failed: …". The reason is the
-  first root's error without its
-  "<command>: " prefix when no root succeeded, "<k> of <n> albums" when
-  some did. A call killed at the 15-minute cap (propose of up to 4 roots,
-  assign, approve, reject, gc; also after an assign or a scan) reads
+  …", "Delete failed: …", "Row count failed: …", "Delete check failed: …",
+  "Swap failed: …", "Scan failed: …", "Tag store failed: …", "Tag write
+  failed: …", "Tag undo failed: …", "Clear failed: …" or "Recovery failed:
+  …". The reason is the first root's error without its "<command>: " prefix
+  when no root succeeded, "<k> of <n> albums" when some did. A call killed
+  at the 15-minute cap (propose of up to 4 roots, assign, approve, reject, gc; also after an assign or a scan) reads
   "<X> failed: hit the 15-min limit" ("Assign failed: hit the 15-min
   limit", gc "Delete failed: …"), short for the narrow pill and decided by
   the call's outcome (Timeout), never its text; its tooltips, console line
   and detail keep the full `E_CLI_TIMEOUT` text. An assign that failed
   for some roots ends its entry as "Assign failed: <k> of <n> albums" even
   when the propose after it succeeded; the Delete flow's sidecar reads end
-  as "Row count failed: …" when a file list could not be read. A scan names
+  as "Row count failed: …" when a file list could not be read, and with gc's
+  own list asked for as "Delete check failed: …" when an album's files came
+  neither from gc nor from its record. A scan names
   no roots: its reason is its first error as "CODE: msg", "hit the 15-min
   limit" (killed at the cap: "Scan failed: hit the 15-min limit", short for
   the narrow pill; its console line and detail keep the full error),
-  "cancelled" or "not started". A scan that exited 1 ends
+  "cancelled" or "not started"; one that left the same archives as the scan
+  before it, without errors, reads "Scan failed: 2 archives left, no
+  progress". A scan that exited 1 ends
   its entry as "Scan failed: …" even when the propose after it succeeded
   (that propose's failure, if any, goes into the detail); a propose after a
   clean scan that fails shows "Propose failed: …". A result
@@ -1054,11 +1178,14 @@ keeps its line up to date.
   never kills a dry run, so an answer may never come (a hung share): the
   entry ends at the latest at the mutating calls' 15-minute cap, as
   "Placement check failed: no answer within 15 min", and an answer after
-  that is ignored. The sidecar reads end with their replies or after 10 s
-  ("Row count failed: no answer within 10 s"). The automatic scan's entry
-  begins when the scan holds the lane and ends when the lane is released
-  after it and the propose after it; the 10 s reports do not end it. The
-  chunked propose has one entry for the whole chain: it begins with the
+  that is ignored. The Delete flow's entry ends when its sheet opens, or
+  after 10 s when the sidecars are not read by then ("Row count failed: no
+  answer within 10 s", with gc's own list asked for "Delete check failed:
+  …"); a dry run that runs on after that has no entry. The automatic scan's
+  entry begins when the scan holds the lane and ends when the lane is released
+  after it and the propose after it; the 10 s reports do not end it. A scan
+  for archives left is an entry of its own, begun when it holds the lane.
+  The chunked propose has one entry for the whole chain: it begins with the
   chain, its total grows when roots join, each chunk's end moves its n/m,
   and it ends with the chain's end (all chunks together: a partial failure
   shows the cross) or stop (failed, with the stop's reason). The automatic
@@ -1121,12 +1248,15 @@ keeps its line up to date.
   report the lane is released, the late result is discarded (the
   confirmation says the check did not finish in 10 s; an execute dry run
   raises no `E_CLI_TIMEOUT`, per doc 03) and the process runs on, unkilled.
+  One late result is used: the Delete confirmation's `gc --dry-run` (CLI
+  0.5.0) still fills its list in while the sheet is open.
   `tags` and `tag-apply --dry-run` are read-only and don't take the lane; a
   real `tag-apply` holds it as its own holder until it exits, with no cap.
   The automatic scan (B12) holds it as its own holder from the scan's
   start until its exit and the propose after it. The chunked propose takes
   it per chunk and releases it after each one; a busy lane, or an execute
-  run's swap and delete still to run, is retried every 2 s. Mutating actions are
+  run's swap and delete still to run, is retried every 2 s. Its gaps are
+  closed to the automatic scan with CLI 0.5.0. Mutating actions are
   disabled while busy ("(execute running)" while an execute holds it,
   "(scan running)" while the automatic scan does, "(tag write running)"
   while a tag write does; a click that finds it taken by the scan logs "a
@@ -1271,7 +1401,9 @@ pages); the pattern and its gotchas are in
   SIGKILL is reported as abandoned.
 
   A dry run that outlives its 10 s report releases the mutation lane (see
-  CLI invocation). The automatic scan's report, and that of the propose
+  CLI invocation); the report of the Delete confirmation's `gc --dry-run`
+  is one Info line, with no tooltip, and its exit brings no reload. The
+  automatic scan's report, and that of the propose
   after it, is one Info line with no tooltip and no reload (the run
   reloads once, at its end); a scan terminated at the cap is not run
   automatically again for its income this session (see Automatic income
@@ -1336,3 +1468,12 @@ and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
   Find intake record; a busy lane. Re-reads under `mac-volume://`, share
   links and decomposed names, SMB timings and the 30 min report are covered
   by unit tests only; the first real `tag-apply` is run on the test share.
+- CLI 0.5.0 items, in the app on the mock CLI (scenario `cli-0.5`), pending:
+  the Delete sheet with gc's list, the same when the list comes after the
+  sheet has opened, and while another album's dry run is running; the
+  tooltip of each `placement_blocker` and of `files_changed`; a
+  `tier_reject` root in the menu and after a scan; two archives left, then
+  none, then no progress; a click in the 5 s before such a scan; a chunked
+  propose before it; a rebuilt root; none of it with CLI 0.4.0. With the
+  real CLI only the Delete sheet and the tooltips can be checked cheaply: a
+  scan leaves archives only after 10 minutes of unpacking.
