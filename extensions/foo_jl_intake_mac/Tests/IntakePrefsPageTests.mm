@@ -22,6 +22,10 @@
 //  asks for no further pass. The page has no constraints to the clip view
 //  or the scroll view. The Test CLI result line, hidden while empty, leaves
 //  no gap under the buttons, and showing or hiding it re-measures the card.
+//  Card 1's disclosure ("Use another CLI") closed and open at 1, 2 and 3
+//  columns: every card where the layout puts it, the cards under card 1
+//  moving by what it grows; closing it under a field being edited ends that
+//  edit with its text, and Tab skips what is hidden.
 //  The key view loop in a window that recalculates its loop by itself (as
 //  foobar2000's Preferences window, autorecalculatesKeyViewLoop): after a
 //  geometric recalculation (recalculateKeyViewLoop, the first show's) and
@@ -73,6 +77,17 @@ using namespace intake::prefs_layout;
 }
 @end
 
+// Counts ended edits, as the page's controller saves at each.
+@interface PageTestDelegate : NSObject <NSTextFieldDelegate>
+@property (nonatomic) int ended;
+@end
+
+@implementation PageTestDelegate
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    _ended++;
+}
+@end
+
 // A host window that counts what the hold does to it: the flag turned on and
 // off, and the loop recalculated (AppKit's own recalculation at a Tab counts
 // too, so a count is read around one call).
@@ -120,7 +135,10 @@ NSString *const kLongError = @"intake version failed: the CLI at /synthetic/tool
 struct Page {
     IntakePrefsPageView *page = nil;
     IntakePrefsScrollView *scroll = nil;
+    NSButton *bundledCheckbox = nil;
+    IntakePrefsDisclosure *ownCli = nil;
     NSTextField *cliField = nil;
+    NSTextField *bunField = nil;
     NSTextView *linksText = nil;
     IntakePrefsCardLabel *errorValue = nil;
     IntakePrefsCardLabel *shareHint = nil;
@@ -170,23 +188,37 @@ IntakePrefsCard *pathCard(NSString *title, NSString *heading, NSTextField **outF
     return card;
 }
 
-Page buildPage() {
+// ownCliOpen: card 1's disclosure, open as for a user with a CLI path.
+Page buildPage(bool ownCliOpen = true) {
     Page p;
     NSMutableArray<NSView *> *keys = [NSMutableArray array];
     NSMutableArray<IntakePrefsCard *> *cards = [NSMutableArray array];
 
-    // 1. Command-line tool: two path settings.
-    NSTextField *cli = nil;
-    IntakePrefsCard *tool = pathCard(@"Command-line tool", @"CLI path", &cli, keys);
+    // 1. Command-line tool: the bundled CLI, and two path settings behind a
+    // disclosure.
+    NSTextField *cli = field(@"/synthetic/path");
+    NSButton *cliBrowse = button(@"Browse…");
+    IntakePrefsCard *tool = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [tool addTitle:@"Command-line tool"];
+    p.bundledCheckbox = [tool addCheckbox:@"Use the bundled CLI"
+                                     hint:@"Bundled CLI 0.5.0. Not turned on: nothing runs and no row is tinted."
+                                   target:nil
+                                   action:nil];
+    p.ownCli = [tool addDisclosure:@"Use another CLI (advanced)" open:ownCliOpen];
+    [tool addHeading:@"CLI path" trailingView:cliBrowse];
+    [tool addView:cli indent:0 fullWidth:YES gap:4];
+    [tool addHint:@"Leave empty to use the CLI that comes with Intake."];
     [tool addRowGap];
     NSTextField *bun = field(@"Automatic");
     NSButton *bunBrowse = button(@"Browse…");
     [tool addHeading:@"bun" trailingView:bunBrowse];
     [tool addView:bun indent:0 fullWidth:YES gap:4];
     [tool addHint:@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."];
-    [keys addObjectsFromArray:@[ bun, bunBrowse ]];
+    [tool endDisclosure];
+    [keys addObjectsFromArray:@[ p.bundledCheckbox, p.ownCli.button, cli, cliBrowse, bun, bunBrowse ]];
     [cards addObject:tool];
     p.cliField = cli;
+    p.bunField = bun;
 
     // 2. Rules.
     [cards addObject:pathCard(@"Rules", @"Rules folder", nullptr, keys)];
@@ -815,6 +847,44 @@ void testEmptyResultLine() {
     CHECK(p.page.needsLayout, "showing it marks the page");
     layOut(p);
     CHECK_FLOAT_EQ(NSHeight(box.frame), shownHeight, "and the card grows");
+}
+
+// Card 1's disclosure, closed and open, at 1, 2 and 3 columns.
+void testDisclosureReflow() {
+    for (size_t k = 0; k < 3; k++) {
+        g_context = "disclosure: " + std::to_string(kPaneColumns[k]) + " columns";
+        Page p = buildPage(false);
+        setPane(p, kPanes[k]);
+        checkPlacement(p, kPaneColumns[k], g_context + ", closed");
+        const CGFloat closedHeight = NSHeight(p.page.cards[0].box.frame);
+        const CGFloat rulesTop = NSMinY(p.page.cards[1].box.frame);
+        const bool below = cardColumn(1, kPaneColumns[k]) == cardColumn(0, kPaneColumns[k]);
+
+        p.ownCli.open = YES;
+        CHECK(p.page.needsLayout, "opening marks the page");
+        layOut(p);
+        checkPlacement(p, kPaneColumns[k], g_context + ", open");
+        const CGFloat openHeight = NSHeight(p.page.cards[0].box.frame);
+        CHECK(openHeight > closedHeight + 80, "the card grows");
+        CHECK_FLOAT_EQ(NSMinY(p.page.cards[1].box.frame), rulesTop + (below ? openHeight - closedHeight : 0),
+                       "card 2 moves down when it is under it");
+
+        p.ownCli.open = NO;
+        CHECK(p.page.needsLayout, "closing marks the page");
+        layOut(p);
+        checkPlacement(p, kPaneColumns[k], g_context + ", closed again");
+        CHECK_FLOAT_EQ(NSHeight(p.page.cards[0].box.frame), closedHeight, "the card back to its height");
+        CHECK_FLOAT_EQ(NSMinY(p.page.cards[1].box.frame), rulesTop, "card 2 back");
+    }
+
+    // Closed under the column switch, then opened.
+    g_context = "disclosure: switched while closed";
+    Page p = buildPage(false);
+    setPane(p, kPanes[0]);
+    setPane(p, kPanes[2]);
+    p.ownCli.open = YES;
+    layOut(p);
+    checkPlacement(p, 3, g_context);
 }
 
 #pragma mark - Key view loop in a window
@@ -1549,6 +1619,39 @@ void testKeyLoopJoinWhileHidden() {
 
 }  // namespace
 
+// Closing card 1's disclosure under the field being edited, and the Tab
+// order with it closed.
+void testDisclosureInTheWindow() {
+    g_context = "disclosure in a window";
+    Page p = buildPage(true);
+    Host h = hostWindow(p, kPanes[1], true);
+    PageTestDelegate *delegate = [[PageTestDelegate alloc] init];
+    p.cliField.delegate = delegate;
+    CHECK([h.window makeFirstResponder:p.cliField], "the field takes the focus");
+    [p.cliField.currentEditor insertText:@"/synthetic/tools/intake"];
+    p.ownCli.open = NO;
+    [h.window layoutIfNeeded];
+    CHECK_EQ(delegate.ended, 1, "closing ends the edit once");
+    CHECK([p.cliField.stringValue isEqualToString:@"/synthetic/tools/intake"], "with its text");
+    CHECK(p.cliField.currentEditor == nil, "no editor left in it");
+    NSView *focused = focusedView(h.window);
+    CHECK(focused == nil || !focused.isHiddenOrHasHiddenAncestor, "the focus is on nothing hidden");
+
+    [h.window recalculateKeyViewLoop];
+    [p.scroll joinWindowKeyViewLoop];
+    CHECK(![validOrder(p) containsObject:p.cliField] && ![validOrder(p) containsObject:p.bunField],
+          "hidden fields are no stops");
+    checkLoop(p, h, "disclosure closed");
+    p.ownCli.open = YES;
+    [h.window layoutIfNeeded];
+    CHECK([validOrder(p) containsObject:p.cliField] && [validOrder(p) containsObject:p.bunField],
+          "open: they are again");
+    checkLoop(p, h, "disclosure open");
+    p.cliField.delegate = nil;
+    [p.scroll removeFromSuperview];
+    [h.window close];
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -1561,7 +1664,9 @@ int main() {
         testKeyViewChain();
         testNoConstraintsToTheScrollView();
         testEmptyResultLine();
+        testDisclosureReflow();
         testKeyLoopInTheWindow();
+        testDisclosureInTheWindow();
         testKeyLoopFallbacks();
         testKeyLoopHiddenContainer();
         testKeyLoopHiddenScrollView();

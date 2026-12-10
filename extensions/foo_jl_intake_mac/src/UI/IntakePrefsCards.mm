@@ -27,6 +27,7 @@ constexpr CGFloat kAfterControl = 4.0;   // its pop-up 26 / 30, SimPlaylist's te
 constexpr CGFloat kAfterCheckbox = 3.0;  // its checkbox: 18 high, advances 21
 constexpr CGFloat kNilHintGap = 8.0;     // what a checkbox with no hint adds instead of the hint and row gap
 constexpr CGFloat kRowSpacing = 8.0;     // between the views of a row
+constexpr CGFloat kTriangleSpacing = 2.0; // between a disclosure's triangle and its title
 
 // A view the card keeps as wide as its content less `indent`: a label by its
 // wrap width, any other view by its width constraint.
@@ -38,6 +39,16 @@ struct FullWidthView {
 
 CGFloat widthLess(CGFloat width, CGFloat indent) {
     return std::max<CGFloat>(0, width - indent);
+}
+
+// Tells the nearest reflowing ancestor of `view` (IntakePrefsReflowing).
+void tellReflowingAncestor(NSView *view, NSTextField *label) {
+    for (view = view.superview; view != nil; view = view.superview) {
+        if ([view conformsToProtocol:@protocol(IntakePrefsReflowing)]) {
+            [(id<IntakePrefsReflowing>)view prefsCardLabelDidChange:label];
+            return;
+        }
+    }
 }
 
 }  // namespace
@@ -87,7 +98,7 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
 // Text, attributed text, font and wrap width changes all come through here.
 - (void)invalidateIntrinsicContentSize {
     [super invalidateIntrinsicContentSize];
-    [self tellReflowingAncestor];
+    tellReflowingAncestor(self, self);
 }
 
 // Hidden, the card's stack detaches the label (and its spacing): the card's
@@ -95,16 +106,7 @@ CGFloat widthLess(CGFloat width, CGFloat indent) {
 - (void)setHidden:(BOOL)hidden {
     const BOOL changed = hidden != self.isHidden;
     [super setHidden:hidden];
-    if (changed) [self tellReflowingAncestor];
-}
-
-- (void)tellReflowingAncestor {
-    for (NSView *view = self.superview; view != nil; view = view.superview) {
-        if ([view conformsToProtocol:@protocol(IntakePrefsReflowing)]) {
-            [(id<IntakePrefsReflowing>)view prefsCardLabelDidChange:self];
-            return;
-        }
-    }
+    if (changed) tellReflowingAncestor(self, self);
 }
 
 - (void)setHidesWhenEmpty:(BOOL)hides {
@@ -144,12 +146,73 @@ NSString *IntakePrefsPlainText(NSString *text) {
     return [text stringByReplacingOccurrencesOfString:@"\u2060" withString:@""];
 }
 
+@implementation IntakePrefsDisclosure {
+    NSButton *_button;
+    NSButton *_title;
+    NSMutableArray<NSView *> *_views;
+    BOOL _open;
+}
+
+- (instancetype)initWithTitle:(NSString *)title open:(BOOL)open {
+    self = [super init];
+    if (self) {
+        _open = open;
+        _views = [NSMutableArray array];
+        _button = [NSButton buttonWithTitle:@"" target:self action:@selector(toggle:)];
+        _button.bezelStyle = NSBezelStyleDisclosure;
+        [_button setButtonType:NSButtonTypePushOnPushOff];
+        _button.title = @"";
+        _button.accessibilityLabel = title;
+        _button.state = open ? NSControlStateValueOn : NSControlStateValueOff;
+        // For the mouse only: the triangle is the control.
+        _title = [NSButton buttonWithTitle:title target:self action:@selector(toggle:)];
+        _title.bordered = NO;
+        _title.font = [NSFont systemFontOfSize:13];
+        _title.refusesFirstResponder = YES;
+        _title.accessibilityElement = NO;
+    }
+    return self;
+}
+
+- (NSButton *)button {
+    return _button;
+}
+
+- (NSArray<NSView *> *)rowViews {
+    return @[ _button, _title ];
+}
+
+- (void)adopt:(NSView *)view {
+    [_views addObject:view];
+    view.hidden = !_open;
+}
+
+- (BOOL)isOpen {
+    return _open;
+}
+
+- (void)setOpen:(BOOL)open {
+    _open = open;
+    _button.state = open ? NSControlStateValueOn : NSControlStateValueOff;
+    // Hiding the field being edited ends its editing, which saves it.
+    for (NSView *view in _views) view.hidden = !open;
+    tellReflowingAncestor(_button, nil);
+}
+
+- (void)toggle:(id)sender {
+    self.open = !_open;
+}
+
+@end
+
 @implementation IntakePrefsCard {
     NSBox *_box;
     NSStackView *_stack;
     NSLayoutConstraint *_stackWidth;
     CGFloat _width;
     NSView *_last;  // the last view added
+    NSMutableArray<IntakePrefsDisclosure *> *_disclosures;  // their buttons' targets
+    IntakePrefsDisclosure *_filling;                        // the one views are added to
     std::vector<FullWidthView> _fullWidth;
 }
 
@@ -251,7 +314,23 @@ NSString *IntakePrefsPlainText(NSString *text) {
         [view.trailingAnchor constraintLessThanOrEqualToAnchor:_stack.trailingAnchor].active = YES;
     }
     [_stack setCustomSpacing:gap afterView:view];
+    [_filling adopt:view];
     _last = view;
+}
+
+- (IntakePrefsDisclosure *)addDisclosure:(NSString *)title open:(BOOL)open {
+    _filling = nil;
+    IntakePrefsDisclosure *disclosure = [[IntakePrefsDisclosure alloc] initWithTitle:title open:open];
+    NSStackView *row = [self addRowWithLeading:disclosure.rowViews trailing:@[] alignment:NSLayoutAttributeCenterY];
+    row.spacing = kTriangleSpacing;
+    if (_disclosures == nil) _disclosures = [NSMutableArray array];
+    [_disclosures addObject:disclosure];
+    _filling = disclosure;
+    return disclosure;
+}
+
+- (void)endDisclosure {
+    _filling = nil;
 }
 
 - (NSStackView *)addRowWithLeading:(NSArray<NSView *> *)leading

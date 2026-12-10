@@ -193,8 +193,9 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
     _placing = NO;
 }
 
-// The one reflow trigger: a card label's text, font or wrap width changed.
-- (void)prefsCardLabelDidChange:(NSTextField *)label {
+// The one reflow trigger: a card label's text, font or wrap width changed,
+// or a disclosure opened or closed.
+- (void)prefsCardLabelDidChange:(nullable NSTextField *)label {
     if (_placing || _inLayout) return;
     self.needsLayout = YES;
 }

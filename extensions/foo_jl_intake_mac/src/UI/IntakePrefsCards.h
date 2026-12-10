@@ -40,7 +40,8 @@
 //  is hidden or shown, so the page re-measures without a list of the places
 //  that set a text. A label that is empty in normal use (the Test CLI result)
 //  sets hidesWhenEmpty: hidden, the card's stack detaches it, so it leaves no
-//  empty line under the view above it.
+//  empty line under the view above it. A disclosure (addDisclosure:) tells
+//  the page the same way when it opens or closes.
 //
 //  Paths in a hint: AppKit may break a line after any "/", so a path list
 //  ("~/.bun/bin, /opt/homebrew/bin and /usr/local/bin") can end a line with
@@ -71,10 +72,10 @@ NS_ASSUME_NONNULL_BEGIN
 // The page (or any view) that re-measures its cards when a card label's size
 // may have changed.
 @protocol IntakePrefsReflowing <NSObject>
-// `label` changed its text, font or wrap width, or was hidden or shown.
-// Called for each change, so the receiver coalesces (needsLayout) and ignores
-// calls during its own layout pass.
-- (void)prefsCardLabelDidChange:(NSTextField *)label;
+// `label` changed its text, font or wrap width, or was hidden or shown; nil:
+// a disclosure opened or closed. Called for each change, so the receiver
+// coalesces (needsLayout) and ignores calls during its own layout pass.
+- (void)prefsCardLabelDidChange:(nullable NSTextField *)label;
 @end
 
 // A wrapping label whose wrap width is fixed, never taken from its frame
@@ -97,6 +98,15 @@ NS_ASSUME_NONNULL_BEGIN
 NSString *IntakePrefsUnbrokenPaths(NSString *text);
 // `text` without word joiners: for a tooltip or accessibility text.
 NSString *IntakePrefsPlainText(NSString *text);
+
+// A part of a card that shows only while it is open (addDisclosure:open:).
+@interface IntakePrefsDisclosure : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+// The triangle, for the Tab order.
+@property (nonatomic, readonly) NSButton *button;
+// Also set by a click on the triangle or its title.
+@property (nonatomic, getter=isOpen) BOOL open;
+@end
 
 // A card: an NSBox with one vertical stack, filled top to bottom by the add
 // methods below. The box's origin is the page's to set; its size is
@@ -178,6 +188,13 @@ NSString *IntakePrefsPlainText(NSString *text);
 - (void)addGap:(CGFloat)gap;
 // addGap:kRowGap: between two settings.
 - (void)addRowGap;
+
+// A row with a triangle and `title` (13 pt), 4 below. The views added from
+// here to endDisclosure belong to it: hidden while it is closed, and then
+// they take no room. None of them may hide itself (hidesWhenEmpty). Not
+// nested.
+- (IntakePrefsDisclosure *)addDisclosure:(NSString *)title open:(BOOL)open;
+- (void)endDisclosure;
 
 #pragma mark Controls not added to a card
 

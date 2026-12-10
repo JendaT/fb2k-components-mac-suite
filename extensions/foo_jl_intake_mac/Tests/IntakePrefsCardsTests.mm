@@ -25,7 +25,9 @@
 //  it and with it, hiding and showing reaching the page. The bun hint's paths
 //  with word joiners never break inside a path at any width from 160 to
 //  330 pt (the plain text does, after a "/", at 274), and the plain text
-//  comes back without them. Only NSApplication is started.
+//  comes back without them. A disclosure closed takes no more room than its
+//  row, opened the card grows by its views; opening, closing and clicking its
+//  triangle or title reach the page. Only NSApplication is started.
 //
 // TEST_DEPS: src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
 // TEST_FRAMEWORKS: AppKit
@@ -53,7 +55,7 @@ using namespace intake::prefs_layout;
 - (BOOL)isFlipped {
     return YES;
 }
-- (void)prefsCardLabelDidChange:(NSTextField *)label {
+- (void)prefsCardLabelDidChange:(nullable NSTextField *)label {
     _calls++;
     _lastLabel = label;
 }
@@ -613,6 +615,83 @@ void testHidesWhenEmpty() {
     CHECK(result.isHidden, "turned off: left as it is");
 }
 
+void testDisclosure() {
+    g_context = "disclosure";
+    // The same card without the disclosure's views.
+    IntakePrefsCard *bare = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [bare addTitle:@"Tool"];
+    [bare addDisclosure:@"Use another" open:NO];
+    const CGFloat rowOnly = measureAndLayOut(bare);
+
+    CardsTestPage *page = [[CardsTestPage alloc] initWithFrame:NSMakeRect(0, 0, 660, 600)];
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    [card addTitle:@"Tool"];
+    IntakePrefsDisclosure *part = [card addDisclosure:@"Use another" open:NO];
+    NSButton *triangle = part.button;
+    NSView *row = card.stack.arrangedSubviews.lastObject;
+    NSButton *title = (NSButton *)((NSStackView *)row).views.lastObject;
+    [card addHeading:@"Path" trailingView:[NSButton buttonWithTitle:@"Browse…" target:nil action:nil]];
+    NSTextField *f = field();
+    [card addView:f indent:0 fullWidth:YES gap:4];
+    IntakePrefsCardLabel *hint = [card addHint:kRejectHint];
+    [card endDisclosure];
+    [page addSubview:card.box];
+
+    CHECK(!part.isOpen && triangle.state == NSControlStateValueOff, "closed");
+    CHECK(f.isHiddenOrHasHiddenAncestor && hint.isHidden, "its views are hidden");
+    CHECK(!row.isHidden && !triangle.isHidden, "its row is not");
+    CHECK_FLOAT_EQ(measureAndLayOut(card), rowOnly, "the card measured without them");
+    CHECK([triangle.accessibilityLabel isEqualToString:@"Use another"], "the triangle has the title");
+
+    page.calls = 0;
+    part.open = YES;
+    CHECK(page.calls >= 1, "opening reaches the page");
+    CHECK(triangle.state == NSControlStateValueOn && !f.isHiddenOrHasHiddenAncestor && !hint.isHidden, "open: shown");
+    const CGFloat open = measureAndLayOut(card);
+    CHECK(open > rowOnly + 60, "the card measured with them");
+    CHECK_EQ(clippedLabels(card), 0, "drawn whole");
+    CHECK_EQ(widthViolations(card), 0, "nothing past the card");
+    checkPadding(card, "open");
+
+    int calls = page.calls;
+    part.open = NO;
+    CHECK(page.calls > calls, "closing reaches the page");
+    CHECK_FLOAT_EQ(measureAndLayOut(card), rowOnly, "measured without them again");
+    checkPadding(card, "closed");
+
+    // A width change while closed: the views have the new width once open.
+    [card setWidth:wideCardWidth(2)];
+    measureAndLayOut(card);
+    part.open = YES;
+    measureAndLayOut(card);
+    CHECK_FLOAT_EQ(NSWidth([f alignmentRectForFrame:f.frame]), card.contentWidth, "the field follows the card");
+    CHECK_FLOAT_EQ(hint.wrapWidth, card.contentWidth, "the hint too");
+    [card setWidth:kColumnWidth];
+    CHECK_FLOAT_EQ(measureAndLayOut(card), open, "and back");
+
+    // Clicks.
+    calls = page.calls;
+    [triangle performClick:nil];
+    CHECK(!part.isOpen && triangle.state == NSControlStateValueOff && hint.isHidden, "the triangle closes it");
+    CHECK(page.calls > calls, "and reaches the page");
+    [title performClick:nil];
+    CHECK(part.isOpen && triangle.state == NSControlStateValueOn && !hint.isHidden, "its title opens it");
+    CHECK(!title.acceptsFirstResponder || title.refusesFirstResponder, "the title is no stop for Tab");
+
+    // What comes after it is not part of it.
+    IntakePrefsCardLabel *after = [card addHint:@"After."];
+    part.open = NO;
+    CHECK(!after.isHidden, "a later view stays");
+    measureAndLayOut(card);
+    CHECK(NSMaxY(inBox(card.box, after)) <= NSMinY(inBox(card.box, row)) + kTol, "under the row");
+
+    // Open from the start.
+    IntakePrefsCard *other = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
+    IntakePrefsDisclosure *shown = [other addDisclosure:@"Use another" open:YES];
+    IntakePrefsCardLabel *inside = [other addHint:@"Inside."];
+    CHECK(shown.isOpen && shown.button.state == NSControlStateValueOn && !inside.isHidden, "open from the start");
+}
+
 // Where `text` breaks into lines at `width` (11 pt, as a hint): each line's
 // end, as a character index.
 std::vector<NSUInteger> lineEnds(NSString *text, CGFloat width) {
@@ -711,6 +790,7 @@ int main() {
         testValueRow();
         testColumnsAtCoordinatorPanes();
         testHidesWhenEmpty();
+        testDisclosure();
         testUnbrokenPaths();
     }
     TEST_MAIN_END();
