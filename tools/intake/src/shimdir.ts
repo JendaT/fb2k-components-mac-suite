@@ -42,6 +42,12 @@ export function shimScript(name: "beets_identify.py" | "tag_io.py"): string {
   return join(shimDir(), name);
 }
 
+/** The path of a helper script; null when it is missing. */
+export function existingScript(name: "beets_identify.py" | "tag_io.py"): string | null {
+  const path = shimScript(name);
+  return kind(path) === "file" ? path : null;
+}
+
 /**
  * `cmd` runs `script`, which is missing. Checked before Python is started:
  * Python's own answer to a missing script is exit 2 and no JSON, which says
