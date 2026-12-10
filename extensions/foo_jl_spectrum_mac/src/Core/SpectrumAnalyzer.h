@@ -24,8 +24,9 @@ public:
         int    barCount   = 48;
         int    fftSize    = 4096;    // power of 2
         int    window     = 0;       // spectrum_config::WindowType
-        int    minHz      = 40;
-        int    maxHz      = 18000;
+        double minHz      = 40.0;
+        double maxHz      = 18000.0;
+        bool   exactEdges = false;   // minHz..maxHz used as given, not limited to Nyquist (ISO bands)
         int    smoothing  = 60;      // attack/decay: 0-100, higher = smoother
         int    smoothingMode = 0;    // spectrum_config::SmoothingMode
         int    rmsMs      = 125;     // RMS: power averaging time constant (ms)
@@ -34,6 +35,7 @@ public:
         float  slopeDbPerOct = 0.0f; // level tilt around 1 kHz (0 = flat)
         int    freqScale  = 0;       // spectrum_config::FreqScale
         bool   peakHold    = true;
+        bool   peakHoldForever = false;  // peaks stay at the highest level until resetPeaks()
         float  topDb      = 0.0f;    // level at bar height 1
         float  rangeDb    = 80.0f;   // dB from bar height 1 down to 0
 
@@ -42,6 +44,7 @@ public:
         float  shadowFall    = 0.012f;   // shadow band linear fall per frame
         float  peakFall      = 0.0025f;  // peak line linear fall per frame, after its hold
         float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
+        float  releaseFall   = 0.0037f;  // Peak smoothing: bar linear fall per frame
     };
 
     SpectrumAnalyzer();
@@ -70,7 +73,10 @@ public:
     // needs. Never throws. tick() calls it too, so a failed attempt is retried.
     void ensureStream();
     // Clear levels, RMS power, peaks and peak history; keep the stream.
-    void reset();
+    // With `keepHeldPeaks`, peaks held until reset (peakHoldForever) stay.
+    void reset(bool keepHeldPeaks = false);
+    // Let the peaks start again from the current levels.
+    void resetPeaks();
     // reset() and release the stream (the view left its window, or quit).
     void suspend();
 
@@ -86,7 +92,8 @@ public:
     // Side-channel level (0..1) per bar in Mid + side mode, else empty.
     const std::vector<float>& side() const { return _sideBars; }
 
-    // True while any bar or peak is still above zero (view keeps redrawing).
+    // True while any level is still above zero or a peak still falling (view
+    // keeps redrawing). Peaks held until reset do not move, so do not count.
     bool isActive() const { return _active; }
 
     // Sample rate the bands are laid out for (44.1 kHz until audio is read).
@@ -100,13 +107,16 @@ private:
     void releaseStream();
     // The "stream ready" line's timing, after each read attempt until logged.
     void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
-    // Fill _mid (and _side) with fftSize samples around stream time `t`.
+    // Fill _mid (and _side) with fftSize samples around stream time `t`:
+    // _mid with what the spectrum is of, _side with the side signal (Mid +
+    // side) or the right channel (Louder of L / R).
     bool readAudio(double t);
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
     // Advance one bar layer (bars or side) from its bin magnitudes.
+    // `release` is the Peak smoothing fall for this step.
     void updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
-                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep);
+                     bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep, float release);
     void updatePeaks(double dtSec);
     void clearPeakHistory();
 
@@ -128,6 +138,7 @@ private:
     std::vector<float> _windowed;    // scratch, fftSize
     std::vector<float> _re, _im;     // split-complex scratch, fftSize/2
     std::vector<float> _mid, _side;  // PCM for one FFT frame
+    bool _haveRight = false;         // Louder of L / R: _side holds the right channel
 
     // Per-bar frequency bin ranges into the FFT magnitude array.
     std::vector<int> _binLo;   // inclusive
