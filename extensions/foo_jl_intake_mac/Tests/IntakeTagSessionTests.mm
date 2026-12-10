@@ -117,6 +117,7 @@ struct Host {
     int writesEnded = 0;
     std::vector<TagWriteJob> jobs;
     std::vector<TagWriteOutcome> outcomes;
+    std::vector<bool> seen;  // per outcome: an open window took it
     std::vector<std::pair<std::string, std::string>> rootErrors;
     std::vector<std::string> incomeFolders;
 };
@@ -133,7 +134,7 @@ TagSessionHost makeHost(std::shared_ptr<Host> h) {
     host.incomeFolders = [h] { return h->incomeFolders; };
     host.idListed = [](const std::string &) { return true; };
     host.outputDirectory = h->out;
-    host.startWrite = [h](const TagWriteJob &job, std::function<void(const TagWriteOutcome &)> done) -> std::string {
+    host.startWrite = [h](const TagWriteJob &job, std::function<bool(const TagWriteOutcome &)> done) -> std::string {
         if (!h->laneBusy.empty()) return h->laneBusy;
         h->jobs.push_back(job);
         CliConfig config;
@@ -150,7 +151,7 @@ TagSessionHost makeHost(std::shared_ptr<Host> h) {
         spec.file.releaseDir = job.releaseDir;
         spec.file.label = job.label;
         spec.limits = tagCallLimits(job.request);
-        auto shared = std::make_shared<std::function<void(const TagWriteOutcome &)>>(std::move(done));
+        auto shared = std::make_shared<std::function<bool(const TagWriteOutcome &)>>(std::move(done));
         const TagWriteJob copy = job;
         const std::string dir = h->out;
         const std::string stem = spec.stem;
@@ -165,7 +166,7 @@ TagSessionHost makeHost(std::shared_ptr<Host> h) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 h->writesEnded++;
                 h->outcomes.push_back(*outcome);
-                (*shared)(*outcome);
+                h->seen.push_back((*shared)(*outcome));
             });
         };
         std::string refusal;
@@ -888,6 +889,23 @@ static void testLaneStatusClose() {
     [c.window() requestClose];
     CHECK(c.closed && c.session.closed && g_prompts.empty(), "closed during the write without asking: it writes the pick");
     CHECK(spinUntil([&] { return c.host->writesEnded == 1; }, 10), "the host's end still comes");
+    CHECK(c.host->seen.size() == 1 && !c.host->seen[0], "and hears that no window took it");
+
+    g_context = "close while E_BAD_STATUS waits for its re-read";
+    Fixture b;
+    b.open(kResolved, "resolved");
+    CHECK(b.idle(), "open");
+    pickSomething(b);
+    mock::writeFile(b.host->state + "/tag-apply.mode", "exit2 E_BAD_STATUS\n");
+    mock::writeFile(b.host->state + "/tags.offline.mode", "slow 5\n");
+    b.request(IntakeTagRequestApply);
+    CHECK(spinUntil([&] { return b.host->writesEnded == 1; }, 10), "refused");
+    CHECK(b.host->seen.size() == 1 && b.host->seen[0] && b.host->rootErrors.empty(), "the window waits for its re-read");
+    g_answer = 0;
+    b.close();
+    CHECK(b.closed && b.host->rootErrors.size() == 1 && b.host->rootErrors[0].first == kResolved &&
+              b.host->rootErrors[0].second.find("tag-apply: ") == 0,
+          "closed before it came: the tooltip tells");
 
     g_context = "close during a clear";
     Fixture k;

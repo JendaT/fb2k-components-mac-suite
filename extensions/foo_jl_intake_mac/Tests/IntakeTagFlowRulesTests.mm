@@ -424,6 +424,10 @@ static void testWriteEnd() {
     CHECK(e.reread == TagReread::None && !e.rereadTags, "E_LOCKED: no re-read");
     e = tagWriteEnd(TagWriteForm::Store, failed("E_BAD_STATUS"), "A");
     CHECK(e.rootTooltip.empty(), "E_BAD_STATUS waits for the re-read");
+    CHECK(e.unseenTooltip.find("tag-apply: ") == 0, "its tooltip when no window is there to re-read");
+    CHECK(tagWriteEnd(TagWriteForm::Store, failed("E_LOCKED"), "A").unseenTooltip.empty() &&
+              tagWriteEnd(TagWriteForm::Store, failed("E_NO_CHANGES"), "A").unseenTooltip.empty(),
+          "no other code has one");
     e = tagWriteEnd(TagWriteForm::Write, noCli("cut-off output"), "Fixture \xE2\x80\x93 A");
     CHECK(e.noReply && !e.activity.succeeded && e.activity.reason == "the CLI ended without a reply" &&
               e.reread == TagReread::AllFiles && e.rootTooltip == "tag-apply: the CLI ended without a reply" &&

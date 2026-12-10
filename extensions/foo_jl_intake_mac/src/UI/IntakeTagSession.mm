@@ -678,7 +678,10 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
     __weak IntakeTagSession *weakSelf = self;
     const std::string refusal =
         _host.startWrite ? _host.startWrite(*job, [weakSelf, call, form, sent](const TagWriteOutcome &outcome) {
-            [weakSelf writeEnded:outcome call:call form:form sent:sent];
+            IntakeTagSession *session = weakSelf;
+            if (!session || session.closed) return false;
+            [session writeEnded:outcome call:call form:form sent:sent];
+            return true;
         })
                          : std::string("no host");
     if (!refusal.empty()) {
@@ -825,6 +828,7 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 }
 
 - (void)closeForQuit {
+    _pendingBadStatus = PendingBadStatus();  // no tooltip at quit
     if (!_closed) [_window closeWithoutAsking];
     _readRunner->closeReadLane();
     _lookupRunner->closeReadLane();
@@ -899,6 +903,12 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 - (void)tagReviewWindowDidClose:(IntakeTagReviewWindow *)window {
     if (_closed) return;
     _closed = YES;
+    if (_pendingBadStatus.active && tagCallIsWrite(_pendingBadStatus.call) && _host.rootError && !_addr.id.empty()) {
+        // The re-read that would tell what it meant is killed below.
+        const std::string text = tagWriteEnd(_writeForm, _pendingBadStatus.original, std::string()).unseenTooltip;
+        if (!text.empty()) _host.rootError(_addr.id, text);
+    }
+    _pendingBadStatus = PendingBadStatus();
     // Closed for good: what runs is killed, what waits never starts.
     _readRunner->closeReadLane();
     _lookupRunner->closeReadLane();

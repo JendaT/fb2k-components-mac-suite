@@ -394,7 +394,11 @@ TagWriteEnd tagWriteEnd(TagWriteForm form, const EnvelopeResult &given, const st
     end.activity.detail = what + " failed: " + rendered;
     end.consoleLine = end.activity.detail;
     end.consoleError = code != "E_NO_CHANGES";
-    if (code != "E_NO_CHANGES" && code != "E_BAD_STATUS") end.rootTooltip = "tag-apply: " + rendered;
+    if (code == "E_BAD_STATUS") {
+        end.unseenTooltip = "tag-apply: " + rendered;
+    } else if (code != "E_NO_CHANGES") {
+        end.rootTooltip = "tag-apply: " + rendered;
+    }
     end.rereadTags = code != "E_LOCKED";
     end.reread = library && code != "E_BAD_ARGS" && code != "E_LOCKED" ? TagReread::AllFiles : TagReread::None;
     return end;

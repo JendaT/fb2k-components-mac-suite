@@ -121,14 +121,16 @@ struct TagSessionHost {
     // Where choices files go (0600, deleted after the call).
     std::string outputDirectory;
     // Starts the write: "" when it started (then `done` runs once on the
-    // main thread with its outcome), else the line why not.
-    std::function<std::string(const TagWriteJob &job, std::function<void(const TagWriteOutcome &outcome)> done)>
+    // main thread with its outcome and says whether an open window took it),
+    // else the line why not.
+    std::function<std::string(const TagWriteJob &job, std::function<bool(const TagWriteOutcome &outcome)> done)>
         startWrite;
     // The playing track is one of `job.writePaths` (optional: none plays).
     std::function<bool(const TagWriteJob &job)> playing;
     std::function<void()> stopPlayback;
-    // A write's E_BAD_STATUS turned out not to be the stale case: its
-    // tooltip on the root (optional).
+    // A write's E_BAD_STATUS turned out not to be the stale case, or the
+    // window closed before its re-read told: its tooltip on the root
+    // (optional).
     std::function<void(const std::string &id, const std::string &text)> rootError;
 };
 

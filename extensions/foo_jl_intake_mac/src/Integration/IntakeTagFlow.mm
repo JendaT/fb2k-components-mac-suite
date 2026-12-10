@@ -65,7 +65,7 @@ struct RunningWrite {
     pid_t pid = 0;
     bool stuck = false;  // past its 30 min deadline
     std::shared_ptr<ProcessExitWatch> watch;  // adopted runs
-    std::function<void(const TagWriteOutcome &)> done;  // own writes: the session's
+    std::function<bool(const TagWriteOutcome &)> done;  // own writes: the session's
 };
 
 struct FlowState {
@@ -270,8 +270,11 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
     if (w->lane != 0) actionsReleaseLane(w->lane);
     deleteFilesLater(w->stem, w->choicesPath);
     if (outcome.notStarted.empty() && end.refreshStatus) serviceRefreshAfterCommand();
-    std::function<void(const TagWriteOutcome &)> done = std::move(w->done);
-    if (done) done(outcome);
+    std::function<bool(const TagWriteOutcome &)> done = std::move(w->done);
+    const bool seen = done && done(outcome);
+    if (!seen && !end.unseenTooltip.empty() && !w->id.empty()) {
+        actionsSetRootTooltip(w->id, end.unseenTooltip, baselineOf(w->id));
+    }
 }
 
 TagWriteOutcome outcomeFor(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label) {
@@ -308,7 +311,7 @@ void beginEntry(const RunningWrite &w) {
 
 // --- the host ---
 
-std::string startWrite(const TagWriteJob &job, std::function<void(const TagWriteOutcome &)> done) {
+std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWriteOutcome &)> done) {
     FlowState &f = flow();
     if (f.stopped) return "Intake is not running.";
     const std::string why = actionsWhyNotStartable();

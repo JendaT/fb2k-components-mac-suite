@@ -186,6 +186,9 @@ struct TagWriteEnd {
     std::string consoleLine;
     bool consoleError = false;
     std::string rootTooltip;   // "" for none (E_NO_CHANGES, E_BAD_STATUS: see tagBadStatusPlan)
+    // E_BAD_STATUS: the tooltip when no open window's re-read decides it (an
+    // adopted run, a window closed meanwhile).
+    std::string unseenTooltip;
     bool clearsRootError = false; // exit 0, any form: the root's earlier error goes (IntakeRootErrors.h)
     TagReread reread = TagReread::None;
     std::vector<std::string> rereadPaths;  // Applied: the applied rows' paths, relative to releaseDir
