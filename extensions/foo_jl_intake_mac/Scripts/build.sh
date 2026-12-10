@@ -26,7 +26,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/../../../shared/scripts/lib.sh"
 
 show_help() {
-    head -18 "$0" | tail -14
+    head -17 "$0" | tail -13
     exit 0
 }
 
