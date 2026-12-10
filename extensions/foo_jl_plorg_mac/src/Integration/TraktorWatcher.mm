@@ -23,13 +23,14 @@ namespace {
 NSString *const kBundleID = @"com.native-instruments.Traktor";
 
 // Its processes, whether or not they are known as an application (yet, or
-// still). openedAt: when the oldest one started.
+// still). openedAt: when the oldest one started. Also true, with openedAt left
+// alone, when the processes can't be listed: then nothing may be written.
 bool findTraktorProcess(int64_t *openedAt) {
     int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
     std::vector<struct kinfo_proc> list;
     for (int attempt = 0; attempt < 4; attempt++) {
         size_t size = 0;
-        if (sysctl(name, 3, nullptr, &size, nullptr, 0) != 0) return false;
+        if (sysctl(name, 3, nullptr, &size, nullptr, 0) != 0) return true;
         list.resize(size / sizeof(struct kinfo_proc) + 32);
         size = list.size() * sizeof(struct kinfo_proc);
         if (sysctl(name, 3, list.data(), &size, nullptr, 0) == 0) {
@@ -37,9 +38,10 @@ bool findTraktorProcess(int64_t *openedAt) {
             break;
         }
         list.clear();
-        if (errno != ENOMEM) return false;
+        if (errno != ENOMEM) return true;
     }
 
+    if (list.empty()) return true;
     bool found = false;
     char path[PROC_PIDPATHINFO_MAXSIZE];
     for (const struct kinfo_proc &p : list) {

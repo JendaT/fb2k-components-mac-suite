@@ -431,6 +431,8 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         _problem = @"This version of foobar2000 is too old for linked playlists.";
         return;
     }
+    // What was saved when links were switched off must be there first.
+    dispatch_sync(_storeQueue, ^{});
     std::string err;
     switch (loadLinks(_storePath, _profile, _store, err)) {
         case LinkLoad::Ok:
