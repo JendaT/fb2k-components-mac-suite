@@ -796,7 +796,9 @@ describe("album ids fill only", () => {
     delete process.env.INTAKE_RULES_DIR;
     try {
       const r = await apply([id], { choices: file, rememberArtist: true }, { tagIo });
-      expect(r.errors).toEqual([{ code: "E_NO_RULES", msg: expect.stringContaining("spelling list"), path: null }]);
+      expect(r.errors as unknown[]).toEqual([
+        { code: "E_NO_RULES", msg: expect.stringContaining("spelling list"), path: null, path_exists: false, found: [] },
+      ]);
       expect(tagIo.reads).toEqual([]);
     } finally {
       process.env.INTAKE_RULES_DIR = w.rules;
@@ -923,7 +925,7 @@ describe.skipIf(PYTHON === null)("through the CLI (real tag_io)", () => {
     expect(r.doc.data).toMatchObject({ id, mode: "stored", applied: [{ path: "01 Example.flac", before: ["Example"], after: ["Example (Typed)"] }] });
     expect(doc(sidecarPath).tag_choices!.changes).toHaveLength(1);
     expect(readFileSync(flac).equals(before)).toBe(true); // income files are never written
-    expect(run(["version", "--json"]).doc.data.commands.slice(-2)).toEqual(["tags", "tag-apply"]);
+    expect(run(["version", "--json"]).doc.data.commands).toEqual(expect.arrayContaining(["tags", "tag-apply"]));
     expect(run(["tag-apply", id, "--choices", "--json"]).doc.errors).toEqual([{ code: "E_BAD_ARGS", msg: "--choices needs an argument", path: null }]);
   }, 30_000);
 });

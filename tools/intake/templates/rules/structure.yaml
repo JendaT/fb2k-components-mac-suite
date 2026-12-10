@@ -1,0 +1,58 @@
+# Intake's library settings, written by `intake init`. Intake never changes
+# this file; edit it freely. A commented-out setting shows its default: remove
+# the "#" to change it.
+
+# Library folders. A lossless release goes to music.hq; one with a file above
+# 16 bit or 48 kHz goes to music.uhq. Both may be the same folder.
+tiers:
+  music.hq:
+    root: {{library}}
+  music.uhq:
+    root: {{hires_library}}
+
+# The journal: the record of everything Intake placed in the library. Keep it.
+journal:
+  path: {{journal_path}}
+
+# Names of new release folders.
+#naming:
+#  release: "{artist} [{year}] {album} ({label}; {catno})"
+#  release_no_label: "{artist} [{year}] {album}"
+
+# How a release's folder in the library is picked.
+#assign:
+#  weights:
+#    artist: 0.5
+#    label: 0.25
+#    similar: 0.15
+#    style: 0.1
+#  short_circuit:
+#    min_releases: 2
+#    confidence: 0.95
+#  needs_review:
+#    confidence: 0.6
+#    margin: 0.2
+#  shim_accept_distance: 0.15
+#  shim_timeout_s: 180
+
+# How releases are found in the income folders, and what counts as hi-res.
+#resolver:
+#  weights:
+#    purity: 0.35
+#    seq: 0.25
+#    artifacts: 0.15
+#    name_parse: 0.15
+#    quality_homog: 0.1
+#  thresholds:
+#    resolved: 0.8
+#    review: 0.5
+#  lossy_tolerance_kbps: 256
+#  hires:
+#    bit_depth_over: 16
+#    sample_rate_over: 48000
+
+# gc --relocate-dj: the folder it moves local copies to, and the library
+# folders whose releases it moves.
+#gc:
+#  dj_zone: null
+#  dj_collections: []

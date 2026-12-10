@@ -8,11 +8,14 @@ import {
 } from "./commands.ts";
 import { RulesError } from "./config.ts";
 import type { SidecarSummary } from "./sidecar.ts";
-import { cmdAssign, cmdBootstrap, cmdCollections, cmdIdentify } from "./commands-p2.ts";
+import { cmdAssign, cmdCollections, cmdIdentify } from "./commands-p2.ts";
 import { cmdApprove, cmdExecute, cmdGc, cmdPropose, cmdReject } from "./commands-p3.ts";
+import { cmdBootstrap, cmdInit } from "./commands-setup.ts";
 import { cmdTagApply } from "./commands-tagapply.ts";
 import { cmdTags } from "./commands-tags.ts";
 import type { TreeSpec } from "./bootstrap.ts";
+import { cmdDoctor } from "./doctor.ts";
+import { isSetupCommand, parseSetupArgs } from "./setupargs.ts";
 import type { Envelope, JsonError } from "./types.ts";
 
 const USAGE = `usage: intake <command> [options]
@@ -34,12 +37,14 @@ commands:
   collections                                    genre map folder list (picker)
   income                                         income folders from income.yaml {name, path, exists}
   bootstrap  --tree <path> [--prior-weight <w>] [--tree ...] [--out <dir>] [--force]
-                                                 build genre/label maps from a tree
+                                                 build genre/label maps from library trees
+  init       --rules-dir <abs> --spec <file>     write a new rules folder from a spec file (JSON)
+  doctor                                         what the CLI needs: Python, beets, tools, Discogs token
   status     [--filter k=v ...]                  sidecar inventory; filters on different keys all match
                                                  keys: id status needs_review income_folder source_type
                                                  tier (alias tier_eligible) virtual singles albumartist
                                                  album root_path
-  version                                        {cli, schema, engine, commands}
+  version                                        {cli, schema, engine, commands, features}
   tags       (<root...>|--release-dir <abs>) [--offline|--refresh] [--mb <mbid>] [--discogs <id>]
                                                  compare tags with MusicBrainz, Discogs, spelling list
   tag-apply  (<root>|--release-dir <abs>) (--choices <file>
@@ -52,6 +57,7 @@ options:
   --json      machine output (single JSON envelope on stdout)
   --dry-run   compute without writing anything
   --force     redo work that already has output (sidecars/identification/proposal/maps)
+  init, bootstrap and doctor accept only their own options.
 `;
 
 interface AllOpts extends CommonOpts {
@@ -80,6 +86,8 @@ interface AllOpts extends CommonOpts {
   undo: string | null;
   recover: boolean;
   filesFrom: string | null;
+  rulesDir: string | null;
+  spec: string | null;
 }
 
 /** The options of `tags` and `tag-apply` that take one value, given once. */
@@ -93,8 +101,21 @@ const VALUE_OPTIONS: Record<string, "mb" | "discogs" | "releaseDir" | "choices" 
   "--files-from": "filesFrom",
 };
 
-/** Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before dispatch). */
+/**
+ * Parse argv; `errors` holds malformed options (E_BAD_ARGS, reported before
+ * dispatch). The setup commands have their own, strict arguments
+ * (src/setupargs.ts).
+ */
 function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts; errors: JsonError[] } {
+  const parsed = parseCommonArgs(argv);
+  const { cmd, cmdAt, opts } = parsed;
+  if (!isSetupCommand(cmd)) return parsed;
+  const setup = parseSetupArgs(cmd, argv.toSpliced(cmdAt, 1));
+  return { cmd, args: [], opts: { ...opts, ...setup.opts }, errors: setup.errors };
+}
+
+/** Every other command's arguments. `cmdAt`: where in argv the command is, -1 without one. */
+function parseCommonArgs(argv: string[]): { cmd: string; cmdAt: number; args: string[]; opts: AllOpts; errors: JsonError[] } {
   const opts: AllOpts = {
     json: false,
     dryRun: false,
@@ -125,11 +146,14 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
     undo: null,
     recover: false,
     filesFrom: null,
+    rulesDir: null,
+    spec: null,
   };
   const args: string[] = [];
   const errors: JsonError[] = [];
   const badArgs = (msg: string) => errors.push({ code: "E_BAD_ARGS", msg, path: null });
   let cmd = "";
+  let cmdAt = -1;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "--json") opts.json = true;
@@ -187,10 +211,12 @@ function parseArgs(argv: string[]): { cmd: string; args: string[]; opts: AllOpts
         if (opts[key] !== null) badArgs(`${a} given twice`);
         else opts[key] = v;
       }
-    } else if (!cmd) cmd = a;
-    else args.push(a);
+    } else if (!cmd) {
+      cmd = a;
+      cmdAt = i;
+    } else args.push(a);
   }
-  return { cmd, args, opts, errors };
+  return { cmd, cmdAt, args, opts, errors };
 }
 
 function printStatus(rows: SidecarSummary[]): void {
@@ -255,7 +281,8 @@ type Handler = (args: string[], opts: AllOpts) => CommandResult | Promise<Comman
 
 /**
  * The dispatch table: every command this CLI accepts (doc 03 command
- * surface; `tags` and `tag-apply` since CLI 0.4.0, amendment 004).
+ * surface; `tags` and `tag-apply` since CLI 0.4.0, amendment 004; `init` and
+ * `doctor` since CLI 0.6.0, amendment 005).
  * `version` reports its keys as `commands` (doc 03 Versioning), so the list
  * cannot drift from what is dispatched. The developer switch
  * INTAKE_DEV_COMMANDS that gated the tag commands before 004 is gone: the
@@ -274,11 +301,19 @@ const COMMANDS: Record<string, Handler> = {
   status: (args, opts) => cmdStatus(args, opts),
   collections: () => cmdCollections(),
   income: () => cmdIncome(),
-  version: () => cmdVersion(Object.keys(COMMANDS)),
+  version: () => cmdVersion(Object.keys(COMMANDS), FEATURES),
   bootstrap: (_args, opts) => cmdBootstrap(opts),
   tags: (args, opts) => cmdTags(args, opts),
   "tag-apply": (args, opts) => cmdTagApply(args, opts),
+  init: (_args, opts) => cmdInit(opts),
+  doctor: () => cmdDoctor(),
 };
+
+/**
+ * `version`'s `features` (doc 03 Versioning): behaviours that `commands`
+ * cannot show. `bootstrap-safe`: `bootstrap` as amendment 005 defines it.
+ */
+const FEATURES: readonly string[] = ["bootstrap-safe"];
 
 async function main(): Promise<number> {
   const { cmd, args, opts, errors: argErrors } = parseArgs(process.argv.slice(2));

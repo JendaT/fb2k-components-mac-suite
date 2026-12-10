@@ -83,25 +83,36 @@ export function findBeet(
   return path ? Bun.which("beet", { PATH: path }) : null;
 }
 
+/** Which step of the interpreter rule named the interpreter (doc 03 `doctor` data, `python.source`). */
+export type InterpreterSource = "env" | "config" | "beet" | "default";
+
 /**
- * The interpreter (see the file header). A bare name from an env shebang
+ * The interpreter (see the file header), and which step named it. A bare name from an env shebang
  * (`#!/usr/bin/env python3.10`) is resolved in the same dirs as `beet`, so a
  * bare PATH does not pick another Python; unresolved, it stays bare and is
  * looked up on PATH at spawn. `env` and `opts` are parameters so tests use
  * temp files only.
  */
+export function findInterpreter(
+  env: Record<string, string | undefined> = process.env,
+  opts: InterpreterOptions = {},
+): { python: string; source: InterpreterSource } {
+  const fromEnv = env.INTAKE_PYTHON?.trim();
+  if (fromEnv) return { python: fromEnv, source: "env" };
+  const fromConfig = configPython(opts.configFile ?? configFile(env));
+  if (fromConfig) return { python: fromConfig, source: "config" };
+  const extraDirs = opts.extraDirs ?? BEET_EXTRA_DIRS;
+  const beet = findBeet(env, extraDirs);
+  const fromBeet = beet ? shebangPython((opts.readLine ?? readFirstLine)(beet)) : null;
+  if (fromBeet === null) return { python: "python3", source: "default" };
+  const python = isAbsolute(fromBeet) ? fromBeet : (Bun.which(fromBeet, { PATH: searchPath(env, extraDirs) }) ?? fromBeet);
+  return { python, source: "beet" };
+}
+
+/** findInterpreter's interpreter. */
 export function pythonInterpreter(
   env: Record<string, string | undefined> = process.env,
   opts: InterpreterOptions = {},
 ): string {
-  const fromEnv = env.INTAKE_PYTHON?.trim();
-  if (fromEnv) return fromEnv;
-  const fromConfig = configPython(opts.configFile ?? configFile(env));
-  if (fromConfig) return fromConfig;
-  const extraDirs = opts.extraDirs ?? BEET_EXTRA_DIRS;
-  const beet = findBeet(env, extraDirs);
-  const fromBeet = beet ? shebangPython((opts.readLine ?? readFirstLine)(beet)) : null;
-  if (fromBeet === null) return "python3";
-  if (isAbsolute(fromBeet)) return fromBeet;
-  return Bun.which(fromBeet, { PATH: searchPath(env, extraDirs) }) ?? fromBeet;
+  return findInterpreter(env, opts).python;
 }

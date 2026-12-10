@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type { AssignConfig, IncomeFolder, P3Config, ResolverConfig, TierDef } from "./types.ts";
@@ -51,6 +51,33 @@ export function rulesDir(): string | null {
   const dir = readConfigToml()?.["rules_dir"];
   if (typeof dir === "string") return resolve(dir.replace(/^~(?=\/)/, homedir()));
   return null;
+}
+
+/** The rules files a first setup is about, in the order doc 03 lists them (`found`). */
+export const SETUP_RULES_FILES = ["income.yaml", "structure.yaml", "styles.yaml", "genre-map.yaml", "label-map.yaml"] as const;
+
+/** A file system entry of any kind is at `path`: a dangling symlink counts. */
+export function entryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** An existing directory (symlinks followed). */
+export function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Which of SETUP_RULES_FILES exist in `dir` (doc 03 `found`, of E_NO_RULES and `init`). */
+export function rulesFilesIn(dir: string | null): string[] {
+  return dir === null ? [] : SETUP_RULES_FILES.filter((name) => entryExists(join(dir, name)));
 }
 
 /**

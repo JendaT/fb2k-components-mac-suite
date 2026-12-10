@@ -19,7 +19,8 @@ bun install
 
 # Rules dir (income.yaml, structure.yaml, genre-map.yaml, label-map.yaml,
 # styles.yaml) — real maps live in the private music-rules repo; this repo
-# ships only schema docs and fixtures. A rules file with a YAML syntax error
+# ships only schema docs, fixtures and the templates `init` fills ("Setup
+# commands" below). A rules file with a YAML syntax error
 # fails the command that loads it with E_BAD_RULES:
 export INTAKE_RULES_DIR=/path/to/music-rules   # or ~/.config/intake/config.toml
 
@@ -36,10 +37,12 @@ bun run src/cli.ts execute --resume    # crash recovery for `placing` roots
 bun run src/cli.ts gc --all [--age 30] [--relocate-dj]   # or gc <root...>; verified local cleanup
 bun run src/cli.ts collections         # genre map folder list (picker)
 bun run src/cli.ts income              # income folders from income.yaml
+bun run src/cli.ts doctor              # what the CLI needs from the system
+bun run src/cli.ts init --rules-dir <abs> --spec <file>         # new rules folder
 bun run src/cli.ts bootstrap --tree <path> --out <dir>          # build maps
 bun run src/cli.ts status --json       # sidecar inventory
 bun run src/cli.ts status --filter status=placed --filter id=itk_0a1b2c3d
-bun run src/cli.ts version --json      # {cli, schema, engine, commands}
+bun run src/cli.ts version --json      # {cli, schema, engine, commands, features}
 bun run src/cli.ts tags <root> --json  # compare tags with MusicBrainz, Discogs, spelling list
 bun run src/cli.ts tag-apply <root> --choices <file> --json   # store or write tag choices
 ```
@@ -73,8 +76,8 @@ releases the lock after that root's last write; a batch holds one root's
 lock at a time. A second writer waits up to 5 s, then that root gets
 `E_LOCKED` (`path` the root dir, the message naming the holder's command, pid
 and host) and the batch goes on with the other roots, as with
-`E_BAD_STATUS`. `status`, `version`, `income`, `collections`, `tags` and
-every `--dry-run` take no lock. A lock whose process is gone (killed or crashed)
+`E_BAD_STATUS`. `status`, `version`, `income`, `collections`, `tags`,
+`doctor`, `init`, `bootstrap` and every `--dry-run` take no lock. A lock whose process is gone (killed or crashed)
 is taken over by the next writer; so is one whose pid now belongs to a
 process with another start time. A lock written on another machine is never
 taken over: remove its file by hand if that machine's run is gone. The
@@ -99,6 +102,53 @@ a Discogs token (below) and `LASTFM_API_KEY` (similar-artist cache under
 `INTAKE_CACHE_DIR`, default `~/.cache/intake`). The exception is the beets
 hard path below: once the shim finds beets, it queries MusicBrainz. Without
 beets, identification degrades to `unconfirmed` and flags review.
+
+### Setup commands
+
+`doctor`, `init` and `bootstrap` make a first setup possible without editing
+a file by hand. Doc 03 "Setup commands" and "Setup command data" are
+normative. The three accept only their own options and `--json`; anything
+else (a positional argument, an unknown option, another command's option, a
+value missing or given twice) is `E_BAD_ARGS`.
+
+`doctor` reports the Python interpreter (path, what named it, version, or
+why it could not be read), its beets and mutagen versions, the two helper
+scripts, the external tools on `PATH`, and whether a usable Discogs token
+exists. It exits 0 whatever it finds, starts the interpreter once (5 s at
+most) and never prints the token.
+
+`init` writes `structure.yaml`, `styles.yaml` and `income.yaml` into
+`--rules-dir`, which it creates. It never overwrites: a file that exists is
+`E_EXISTS` and nothing is written. It does not write `config.toml`; point
+`INTAKE_RULES_DIR` or `rules_dir` at the folder yourself. The spec file:
+
+```json
+{ "income": [{ "name": "downloads", "path": "/Users/x/Music/fixture-income", "source_type": "web" }],
+  "library": "/Volumes/music/fixture-library/music.hq",
+  "hires_library": null,
+  "journal_path": "/Volumes/music/fixture-library/music.meta/intake-journal.ndjson" }
+```
+
+The income folders and library roots must exist and must not overlap;
+`hires_library` may be left out, and hi-res releases then go to `library`.
+Every broken rule is reported, one `E_BAD_ARGS` each.
+
+`bootstrap` walks library trees laid out as
+`<tree>/<Collection>/<Artist>/<release>` and writes `genre-map.yaml`,
+`label-map.yaml` and `docs/naming-variants-report.md` to `--out` (default:
+the rules dir). It refuses existing maps before the walk (`E_EXISTS`), and
+publishes both maps or neither, so a stopped run leaves nothing. A library
+folder it cannot list, or a share that goes away, is `E_IO`; other unreadable
+entries are skipped and counted (`read_errors`). `--force` replaces existing
+maps, `--dry-run` only counts.
+
+`init` and `bootstrap` use nothing under a `/Volumes/<name>` that is not
+mounted (`E_NOT_FOUND`), so a leftover local folder is never mistaken for the
+share.
+
+A command that finds no usable rules answers `E_NO_RULES`; its error entry
+adds `path` (the rules folder in use, or null), `path_exists`, and `found`
+(which rules files are in it).
 
 ### Scan
 
@@ -662,7 +712,8 @@ compiled build the messages point at the requirements, not at
 at the top.
 
 `smoke_compiled.sh` runs `version`, `resolve` (tags of a FLAC and an MP3
-fixture), `identify` and `tags --offline` on copies in a temp dir, with a
+fixture), `identify`, `tags --offline`, `init` (its templates are inside the
+program) and `doctor` on copies in a temp dir, with a
 fake Python that records the scripts it is given. It fails unless both came
 from `<shim dir>`, which it does not pass to the program, and unless
 `tag_io.py` speaks the program's protocol.

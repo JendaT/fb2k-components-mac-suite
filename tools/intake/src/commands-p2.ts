@@ -1,10 +1,9 @@
-// P2 commands: identify, assign, collections, bootstrap (doc 02).
+// P2 commands: identify, assign, collections (doc 02).
 
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { assign, assignInputOf, buildTargetPath, noTargetReason, type AssignInput, type AssignProviders } from "./assign.ts";
-import { bootstrapTrees, type TreeSpec } from "./bootstrap.ts";
-import { finish, type CommandResult, type CommonOpts } from "./commands.ts";
+import { finish, noRules, type CommandResult, type CommonOpts } from "./commands.ts";
 import { loadAssignConfig, loadIncome, rulesDir } from "./config.ts";
 import { identifyRoot } from "./identify.ts";
 import type { LibraryProbe } from "./layout.ts";
@@ -13,7 +12,7 @@ import type { MountFs } from "./tierroot.ts";
 import { buildProviders, type Providers } from "./providers.ts";
 import {
   appendOverride, loadGenreMap, loadLabelMap, loadStyleMap, recordFeedback,
-  saveGenreMap, saveLabelMap,
+  saveGenreMap,
 } from "./rules.ts";
 import { IS_COMPILED, requirementsHint } from "./shimdir.ts";
 import { readSidecar, serializeSidecar } from "./sidecar.ts";
@@ -501,7 +500,7 @@ export async function assignRoots(
 export async function cmdAssign(args: string[], opts: AssignOpts, deps: P2Deps = {}): Promise<CommandResult<AssignRow[] | null>> {
   if (args.length === 0) return fail("E_BAD_ARGS", "usage: intake assign <root...> [--collection <name>] [--by user|engine]");
   const rdir = rulesDir();
-  if (!rdir) return fail("E_NO_RULES", "rules dir not found (INTAKE_RULES_DIR or ~/.config/intake/config.toml)");
+  if (!rdir) return noRules("cannot assign");
   if (opts.collection && opts.by === "engine")
     return fail("E_BAD_ARGS", "--collection implies --by user");
 
@@ -519,7 +518,7 @@ export async function cmdAssign(args: string[], opts: AssignOpts, deps: P2Deps =
 
 export function cmdCollections(): CommandResult {
   const rdir = rulesDir();
-  if (!rdir) return fail("E_NO_RULES", "rules dir not found");
+  if (!rdir) return noRules("no genre map");
   const genre = loadGenreMap(rdir);
   const agg = new Map<string, { artists: number; releases: number }>();
   for (const source of [genre.artists, genre.feedback]) {
@@ -536,46 +535,4 @@ export function cmdCollections(): CommandResult {
     .sort((a, b) => (a[0] < b[0] ? -1 : 1))
     .map(([collection, v]) => ({ collection, artists: v.artists, releases: round2(v.releases) }));
   return { data, errors: [], exitCode: 0 };
-}
-
-// ---- bootstrap ----------------------------------------------------------------
-
-export interface BootstrapOpts extends CommonOpts {
-  trees: TreeSpec[];
-  out: string | null;
-}
-
-export function cmdBootstrap(opts: BootstrapOpts): CommandResult {
-  if (opts.trees.length === 0)
-    return fail("E_BAD_ARGS", "usage: intake bootstrap --tree <path> [--prior-weight <w>] [--tree ...] [--out <dir>]");
-  for (const t of opts.trees) {
-    if (!existsSync(t.path) || !statSync(t.path).isDirectory())
-      return fail("E_NOT_FOUND", "tree is not a directory", t.path);
-    // A negative or infinite weight would write counts the map loader refuses.
-    if (!Number.isFinite(t.weight) || t.weight <= 0)
-      return fail("E_BAD_ARGS", `--prior-weight must be a number above 0, got ${t.weight}`, t.path);
-  }
-  const out = opts.out ?? rulesDir();
-  if (!out) return fail("E_NO_RULES", "no output dir (--out or rules dir)");
-
-  const result = bootstrapTrees(opts.trees);
-  const genrePath = join(out, "genre-map.yaml");
-  const labelPath = join(out, "label-map.yaml");
-  if (!opts.force && (existsSync(genrePath) || existsSync(labelPath)))
-    return fail("E_EXISTS", "genre-map.yaml/label-map.yaml already exist (use --force to overwrite)", out);
-
-  if (!opts.dryRun) {
-    mkdirSync(out, { recursive: true });
-    saveGenreMap(out, result.genre);
-    saveLabelMap(out, result.labels);
-    // The rules repo keeps reports under docs/, next to the structure notes.
-    const docsDir = join(out, "docs");
-    mkdirSync(docsDir, { recursive: true });
-    writeFileSync(join(docsDir, "naming-variants-report.md"), result.report);
-  }
-  return {
-    data: { out, dry_run: opts.dryRun, ...result.stats, trees: opts.trees.map((t) => ({ ...t, path: resolve(t.path) })) },
-    errors: [],
-    exitCode: 0,
-  };
 }

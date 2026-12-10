@@ -6,7 +6,7 @@ import type { TagField } from "./tagio.ts";
 export const SCHEMA_VERSION = 1;
 export const RESOLVER_VERSION = "0.2.0";
 /** CLI semver (doc 03 Versioning): `intake version` and journal records. */
-export const CLI_VERSION = "0.5.0";
+export const CLI_VERSION = "0.6.0";
 
 export type Status =
   | "new"
@@ -392,6 +392,15 @@ export interface JsonError {
   code: string;
   msg: string;
   path: string | null;
+}
+
+/** `E_NO_RULES` (doc 03 "Error surfaces", amendment 005): which rules folder was looked at, and what is in it. */
+export interface NoRulesError extends JsonError {
+  code: "E_NO_RULES";
+  /** `path`, the rules folder in use, is an existing directory. */
+  path_exists: boolean;
+  /** The rules files in it (config.ts rulesFilesIn). */
+  found: string[];
 }
 
 export interface Envelope {

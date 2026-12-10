@@ -150,8 +150,11 @@ priors sharpen with use.
 
 ## Bootstrap (one-off command)
 
-`intake bootstrap --tree /volume1/music/music.hq [--tree …uhq]` — read-only
-scan producing: `genre-map.yaml` (artist → per-collection release counts, from
+Doc 03 "Setup commands" pins `bootstrap`'s options, safety rules and data
+(amendment 005).
+
+`intake bootstrap --tree /volume1/music/music.hq [--tree …uhq]` — a scan
+that only reads the trees, producing: `genre-map.yaml` (artist → per-collection release counts, from
 artist dirs and parsed release-folder names in `[Releases]`/flat dirs),
 `label-map.yaml` (from `(Label; Cat#)`/`[Label, Cat#]` parses, label-block
 rules under Implementation notes), and
@@ -159,6 +162,26 @@ rules under Implementation notes), and
 Optional `--tree /volume1/music/music --prior-weight 0.3`: the legacy mp3
 tree can contribute artist priors at reduced weight (hoarding-era assignments
 are less curated) — **pending the user's decision**.
+
+## Setup: the rules folder `init` writes (amendment 005)
+
+`intake init` (doc 03 "Setup commands") writes the three files a first
+setup needs, from a spec file and the templates in
+`tools/intake/templates/rules/`:
+
+- **`structure.yaml`**: `tiers.music.hq.root`, `tiers.music.uhq.root` and
+  `journal.path`, the spec's values. Every other setting of that file is
+  there as a comment with its default: `naming`, `assign`, `resolver` and
+  `gc`. A test compares those comments with the defaults in the code.
+- **`styles.yaml`**: empty `styles` and `genres`. The style tier then votes
+  for nothing.
+- **`income.yaml`**: one `income` entry per folder (`name`, `path`,
+  `source_type`), in spec order.
+
+The maps (`genre-map.yaml`, `label-map.yaml`) come from `bootstrap`, or grow
+from use; `artist-spelling.yaml` and `overrides.log.yaml` are created when
+first needed. The templates name no collection and no artist: which folders
+a library has is the user's.
 
 ## Rules repo layout — Appendix A (private, Forgejo)
 
@@ -646,6 +669,9 @@ first match wins:
    looked up in the same dirs;
 4. `python3`.
 
+`intake doctor` (doc 03 "Setup commands") reports the interpreter this rule
+picks, the versions it finds there, and which step named it.
+
 `INTAKE_BEETS_SHIM` (a full command) still overrides the shim's command;
 the tag helper never uses it. No `-I` is added. mutagen comes with beets.
 In a compiled build both scripts come from `INTAKE_SHIM_DIR` when set, else
@@ -957,21 +983,22 @@ Decisions made during implementation; normative for schema v1 consumers.
   (similar-artist cache in `INTAKE_CACHE_DIR`, default `~/.cache/intake`,
   TTL 90 d), shim command override via `INTAKE_BEETS_SHIM`. Without
   credentials the engine runs fully offline on priors alone.
-- **Bootstrap**: `--tree <path>` repeatable, `--prior-weight <w>` applies to
-  the most recent `--tree` (a number above 0, else `E_BAD_ARGS`),
-  `--out <dir>` (default: rules dir), refuses to
-  overwrite existing maps without `--force`. Collection dirs are the tree
-  root's children; inside them, release-grammar dirs are flat releases,
+- **Bootstrap** (options and refusals: doc 03 "Setup commands"). Collection
+  dirs are the tree root's children; hidden dirs, `@eaDir` and the other
+  junk dirs, `#recycle` and `#snapshot` are skipped at any level. Inside
+  a collection, release-grammar dirs are flat releases,
   `[Slot]`-style dirs hold flat releases, a dir whose subdirs are mostly disc
   dirs (doc 1 pass 2 pattern, e.g. `Title/CD1`…`CD8`, extras such as `Scans`
   tolerated) is one release with no artist level, and anything else is an
   artist dir (its subdirs are releases; disc dirs inside those are not
   looked at). A release with no artist level gets its artist only from a name
   parse, never from its dir name; unparsed, it counts as a release with no
-  artist and is listed in the report. `releases` in the stats counts every
-  release dir, with or without an artist. VA-like names are never recorded as
+  artist and is listed in the report (the first 30). `releases` in the data counts
+  every release dir, with or without an artist. VA-like names are never recorded as
   artists and no-label credits never as labels (amendment 003 section). The
-  maps go to `--out`, the naming report to `<out>/docs/`.
+  maps go to `--out`, the naming report to `<out>/docs/`. The walk lists
+  every tree root and collection dir before it reads further, so one that
+  cannot be listed ends the run within seconds.
 - **Folder-name grammars**, tried in order, first match wins (score = the
   resolver's `name_parse` signal):
   `bracket_year_paren_label` `Artist [YYYY] Title (Label; Cat#)` 1.0;
@@ -1004,5 +1031,6 @@ Decisions made during implementation; normative for schema v1 consumers.
   single-field block (`[LABEL CD 97]`) is not split (label and catno cannot be
   told apart safely); the name parses as `bracket_year` with the block kept
   in the title.
-- `intake bootstrap` is in the doc 03 command surface, marked human-only
-  (CR-001.2, amendment 002); the component never calls it.
+- `intake bootstrap` is component-facing since CLI 0.6.0 (amendment 005,
+  which replaces amendment 002's "human-only"): a consumer runs it when
+  `version` lists the feature `bootstrap-safe`.

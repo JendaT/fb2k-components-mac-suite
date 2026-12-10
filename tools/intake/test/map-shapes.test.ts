@@ -14,7 +14,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { ENGINE_VERSION } from "../src/assign.ts";
 import { cmdScan } from "../src/commands.ts";
-import { cmdAssign, cmdBootstrap, cmdCollections } from "../src/commands-p2.ts";
+import { cmdAssign, cmdCollections } from "../src/commands-p2.ts";
+import { cmdBootstrap } from "../src/commands-setup.ts";
 import { cmdExecute, cmdPropose } from "../src/commands-p3.ts";
 import { RulesError } from "../src/config.ts";
 import { loadGenreMap, loadLabelMap, recordFeedback, recordPlacement, saveGenreMap, saveLabelMap } from "../src/rules.ts";

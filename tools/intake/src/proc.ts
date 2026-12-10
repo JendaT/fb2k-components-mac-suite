@@ -5,6 +5,21 @@
 /** Signals that end intake while a tool runs; the tool's group goes first. */
 const STOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 
+/**
+ * Run `fn` (synchronous) with the stop signals held: one that arrives
+ * meanwhile does not end intake, and is forgotten. For a short write phase
+ * that must finish (doc 03 "Setup commands", Stop signals).
+ */
+export function holdStopSignals<T>(fn: () => T): T {
+  const hold = () => {};
+  for (const s of STOP_SIGNALS) process.on(s, hold);
+  try {
+    return fn();
+  } finally {
+    for (const s of STOP_SIGNALS) process.off(s, hold);
+  }
+}
+
 /** How long a signalled intake waits for the killed tool before it cleans up and ends anyway. */
 const STOP_GRACE_MS = 5000;
 

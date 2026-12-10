@@ -162,6 +162,11 @@ export function loadGenreMap(rulesDir: string): GenreMap {
 }
 
 export function saveGenreMap(rulesDir: string, map: GenreMap): void {
+  writeFileSync(join(rulesDir, "genre-map.yaml"), genreMapText(map));
+}
+
+/** genre-map.yaml's text for `map`. */
+export function genreMapText(map: GenreMap): string {
   const loaded = loadedDocs.get(map) ?? {};
   const doc = docToWrite(map, {
     artists: withInert(loaded.artists, map.artists),
@@ -169,7 +174,7 @@ export function saveGenreMap(rulesDir: string, map: GenreMap): void {
     aliases: map.aliases,
     exceptions: map.exceptions,
   });
-  writeFileSync(join(rulesDir, "genre-map.yaml"), Bun.YAML.stringify(doc, null, 2) + "\n");
+  return Bun.YAML.stringify(doc, null, 2) + "\n";
 }
 
 export function loadLabelMap(rulesDir: string): LabelMap {
@@ -181,8 +186,13 @@ export function loadLabelMap(rulesDir: string): LabelMap {
 }
 
 export function saveLabelMap(rulesDir: string, map: LabelMap): void {
+  writeFileSync(join(rulesDir, "label-map.yaml"), labelMapText(map));
+}
+
+/** label-map.yaml's text for `map`. */
+export function labelMapText(map: LabelMap): string {
   const doc = docToWrite(map, { labels: withInert(loadedDocs.get(map)?.labels, map.labels) });
-  writeFileSync(join(rulesDir, "label-map.yaml"), Bun.YAML.stringify(doc, null, 2) + "\n");
+  return Bun.YAML.stringify(doc, null, 2) + "\n";
 }
 
 // ---- artist-spelling.yaml ---------------------------------------------------------

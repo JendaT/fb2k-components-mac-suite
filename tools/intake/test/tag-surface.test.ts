@@ -1,6 +1,6 @@
 // The tag commands in the command surface (amendment 004, CLI 0.4.0):
 // `tags` and `tag-apply` are dispatched and listed in `version`'s
-// `commands` (last, after the doc 03 v1.2 commands), and the former
+// `commands` (after the doc 03 v1.2 commands), and the former
 // developer switch INTAKE_DEV_COMMANDS changes nothing: it is not read.
 // Through the real entrypoint; no rules dir is needed (nothing here gets
 // past argument checks).
@@ -29,10 +29,10 @@ function runCli(args: string[], env: Record<string, string>) {
 const versionCommands = (env: Record<string, string>) => JSON.parse(runCli(["version", "--json"], env).stdout).data.commands as string[];
 
 describe("tags and tag-apply in the command surface", () => {
-  test("listed last in version.commands, whatever INTAKE_DEV_COMMANDS says", () => {
+  test("listed in version.commands, whatever INTAKE_DEV_COMMANDS says", () => {
     const switches: Record<string, string>[] = [{}, { INTAKE_DEV_COMMANDS: "" }, { INTAKE_DEV_COMMANDS: "tags" }, { INTAKE_DEV_COMMANDS: "other" }];
     for (const extra of switches) {
-      expect(versionCommands(cliEnv(extra))).toEqual([...V12, "tags", "tag-apply"]);
+      expect(versionCommands(cliEnv(extra))).toEqual([...V12, "tags", "tag-apply", "init", "doctor"]);
     }
   });
 

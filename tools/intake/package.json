@@ -1,6 +1,6 @@
 {
   "name": "@jl/intake",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Intake CLI: release-root resolver, sidecars, scan/resolve/status",
   "type": "module",
   "private": true,
