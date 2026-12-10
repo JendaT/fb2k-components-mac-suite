@@ -44,9 +44,11 @@
 //   - run stem: startDetachedRun and onRunScan's adopted runs begin
 //     (activityBeginRun); finishRun (at tracker.remove) and onRunRefused end.
 //   - swap serial: swapStart begins, its finish ends.
-//   - census serial: actionsDeleteLocal's sidecar reads begin;
-//     onDeleteFilesRead (activityReadsResult: failed when a file list
-//     could not be read) or its 10 s timeout end.
+//   - census serial: actionsDeleteLocal's sidecar reads begin (kind
+//     DeleteCheck when a gc dry run goes with them, CLI 0.5.0);
+//     openDeleteSheet (activityReadsResult: failed when an album has no
+//     list, neither gc's nor its record's) or the 10 s timeout of the
+//     reads end. A dry run that outlives its sheet has no entry.
 //   - quit: actionsShutdown calls activityClear(), which drops everything
 //     and fires the change handler once; later hooks do nothing.
 //  Loads and Refresh are not entries.

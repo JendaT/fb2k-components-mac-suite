@@ -45,6 +45,9 @@ Words wordsFor(ActivityKind kind) {
         case ActivityKind::DeleteCensus:
             return {"Counting playlist rows for", "Counting playlist rows", "Counted playlist rows for",
                     "Row count failed"};
+        case ActivityKind::DeleteCheck:
+            return {"Checking what Delete removes for", "Checking what Delete removes", "Checked what Delete removes for",
+                    "Delete check failed"};
         case ActivityKind::Swap: return {"Swapping", "Swapping playlist rows", "Swapped", "Swap failed"};
         case ActivityKind::Scan: return {"Scanning income", "Scanning income", "Scanned", "Scan failed"};
         // Its result has a text of its own (lineText).

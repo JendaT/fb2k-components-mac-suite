@@ -6,7 +6,8 @@
 //  (root_path + files[].path, shadows included), the confirmation's title
 //  and text (at most 10 paths, then "and N more"; the whole-folder note;
 //  unreadable roots; "Swap, then delete" while income rows remain), the
-//  log summary, and the recheck of the captured roots on confirm
+//  log summary, gc's own list (CLI 0.5.0 gc --dry-run: the reply put into
+//  the roots, its texts, when a dry run is started), and the recheck of the captured roots on confirm
 //  (placed with placed.verified kept; gone, gc_done, rejected and
 //  unverified roots dropped with a reason). Synthetic paths only.
 //
@@ -15,7 +16,7 @@
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
 // TEST_DEPS: src/Core/IntakeLog.mm src/Core/IntakeErrorMap.mm src/Core/IntakeDecorationMap.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeTargetPath.mm
+// TEST_DEPS: src/Core/IntakeTargetPath.mm src/Core/IntakeMutationResult.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -143,7 +144,7 @@ static void testText() {
               none.find("The file list of Fixture Artist \xE2\x80\x93 Placed Album could not be read: no sidecar for "
                         "itk_00000012.") != std::string::npos,
           "an unreadable root is named with the reason");
-    CHECK(gcConfirmText(roots, inActive(0), 3).find("\nand 9 more") != std::string::npos, "the cap is a parameter");
+    CHECK(gcConfirmText(roots, inActive(0), GcListState(), 3).find("\nand 9 more") != std::string::npos, "the cap is a parameter");
 
     // Rows in other playlists too: counted and named, the swap still offered.
     GcIncomeRows spread = inActive(2);
@@ -220,6 +221,174 @@ static void testSummary() {
           "unchecked rows are counted");
 }
 
+// A reply of `gc <ids> --dry-run --json`.
+static EnvelopeResult reply(const char *text, int exitCode) {
+    return parseEnvelope(text, exitCode);
+}
+
+static std::vector<MutationRoot> namedRoots(const std::vector<ActionRoot> &roots) {
+    std::vector<MutationRoot> out;
+    for (const ActionRoot &r : roots) out.push_back({r.id, r.rootPath, r.status, r.placedTargetPath});
+    return out;
+}
+
+static bool has(const std::string &text, const std::string &needle) {
+    return text.find(needle) != std::string::npos;
+}
+
+// gc's own list (CLI 0.5.0). The rows mirror the CLI's: audio and shadows
+// first, then the artifacts.
+static void testDryRunList() {
+    g_context = "gc-list";
+    const ActionRoot a = actionRoot("itk_00000012", "Placed Album");
+    const ActionRoot b = actionRoot("itk_00000016", "Loose");
+    const PlacedRootFiles fa = filesOf(a, 3);
+    const PlacedRootFiles fb = filesOf(b, 2, false);
+    const std::vector<GcConfirmRoot> records = {gcConfirmRoot(a, &fa, ""), gcConfirmRoot(b, &fb, "")};
+    const std::vector<MutationRoot> named = namedRoots({a, b});
+
+    std::vector<GcConfirmRoot> roots = records;
+    GcListState state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[
+        {"id":"itk_00000012","root_path":"/income/dump/Fixture Artist - Placed Album","dry_run":true,"action":"delete","files":2,
+         "paths":[{"path":"/other/mount/01 - Track.wav","kind":"audio","to":null},
+                  {"path":"/other/mount/01 - Track.mp3","kind":"shadow","to":null},
+                  {"path":"/other/mount/cover.jpg","kind":"artifact","to":null}]},
+        {"id":"itk_00000016","root_path":"/income/dump/Fixture Artist - Loose","dry_run":true,"action":"relocate_dj","files":1,
+         "paths":[{"path":"/other/mount/02 - Track.wav","kind":"audio","to":"/dj/02 - Track.wav"},
+                  {"path":"/other/mount/02.mp3","kind":"shadow","to":"/dj/02.mp3"},
+                  {"path":"/other/mount/x.bin","kind":"something_new","to":null}]}],"errors":[]})", 0));
+    CHECK(state.list == GcList::Replied && state.error.empty() && roots[0].listed && roots[1].listed, "both listed");
+    CHECK(gcAllPaths(roots) == std::vector<std::string>({"/other/mount/01 - Track.wav",
+                                                         "/other/mount/01 - Track.mp3 (lower-quality copy)",
+                                                         "/other/mount/cover.jpg (other file)",
+                                                         "/other/mount/02 - Track.wav (moved to /dj/02 - Track.wav)",
+                                                         "/other/mount/02.mp3 (lower-quality copy, moved to /dj/02.mp3)",
+                                                         "/other/mount/x.bin"}),
+          "the paths as given, with their marks; an unknown kind has none");
+    std::string text = gcConfirmText(roots, inActive(0), state);
+    CHECK(has(text, "/other/mount/cover.jpg (other file)\n") && !has(text, "covers, cues") && !has(text, "exact list"),
+          "no whole-folder note any more: the other files are listed");
+    CHECK(has(gcConfirmText(roots, inActive(0), state, 4), "\nand 2 more"), "the cap spans the roots");
+    CHECK(has(gcConfirmSummary(roots, inActive(0), state), "6 path(s): /other/mount/01 - Track.wav | ") &&
+              has(gcConfirmSummary(roots, inActive(0), state), "; gc's list for 2 of 2 root(s); Swap"),
+          "the log summary says whose list it is");
+
+    // A root in errors[], one left out, one without `paths`: each on its
+    // record, with the reason.
+    g_context = "gc-list-partial";
+    roots = records;
+    state = applyGcDryRun(roots, named, reply(R"({"ok":false,"data":[
+        {"id":"itk_00000012","paths":[{"path":"/m/01.wav","kind":"audio","to":null}]}],
+        "errors":[{"code":"E_VERIFY","msg":"target re-verification failed: missing: 01 - Track.wav","path":"/library/A/Loose"}]})", 1));
+    CHECK(state.list == GcList::Replied && roots[0].listed && !roots[1].listed, "one of two");
+    text = gcConfirmText(roots, inActive(0), state);
+    CHECK(text.find("/m/01.wav\n" + b.rootPath + "/01 - Track.wav\n" + b.rootPath + "/02 - Track.wav\n\n") == 0,
+          "gc's list for one, the record's for the other");
+    CHECK(has(text, "Intake's exact list for Fixture Artist \xE2\x80\x93 Loose could not be read: ") &&
+              has(text, "target re-verification failed: missing: 01 - Track.wav") &&
+              has(text, "; its files are listed from its record."),
+          "with the reason");
+    CHECK(!has(text, "gc dry run"), "without the command's name in it");
+    CHECK(has(gcConfirmSummary(roots, inActive(0), state), "; gc's list for 1 of 2 root(s)"), "1 of 2 in the log");
+
+    roots = records;
+    state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[
+        {"id":"itk_00000012","skipped":"too_young"},{"id":"itk_00000016","paths":[]}],"errors":[]})", 0));
+    CHECK(!roots[0].listed && roots[0].listError == "it lists no files for this album", "a row without paths");
+    CHECK(roots[1].listed && roots[1].gcFiles.empty(), "an empty list is gc's answer: nothing left");
+    CHECK(has(gcConfirmText(roots, inActive(0), state), "covers, cues"),
+          "a whole-folder root on its record keeps the note");
+    roots = {gcConfirmRoot(b, &fb, "")};
+    state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[{"id":"itk_00000016","paths":[]}],"errors":[]})", 0));
+    CHECK(gcConfirmText(roots, inActive(0), state).find("Intake finds no local files left to delete.\n\n") == 0,
+          "nothing left at all");
+
+    // A list with an entry that names no path is no list.
+    for (const char *bad : {R"([{"kind":"audio"}])", R"(["/m/01.wav"])", R"([{"path":""}])", R"({"path":"/m"})", "null"}) {
+        roots = {gcConfirmRoot(a, &fa, "")};
+        const std::string body = std::string(R"({"ok":true,"data":[{"id":"itk_00000012","paths":)") + bad + R"(}],"errors":[]})";
+        state = applyGcDryRun(roots, named, reply(body.c_str(), 0));
+        CHECK(!roots[0].listed && gcAllPaths(roots).size() == 3, bad);
+    }
+
+    // The whole call failed: one line.
+    g_context = "gc-list-failed";
+    roots = records;
+    state = applyGcDryRun(roots, named, reply(R"({"ok":false,"data":null,"errors":[{"code":"E_BAD_RULES","msg":"structure.yaml does not parse","path":null}]})", 2));
+    CHECK(state.list == GcList::Failed && has(state.error, "structure.yaml does not parse"), "one reason for all");
+    text = gcConfirmText(roots, inActive(0), state);
+    CHECK(has(text, "\n\nIntake's exact list could not be read: ") &&
+              has(text, "; this list comes from the albums' records.") && countOf(text, "could not be read") == 1,
+          "one line, not one per album");
+    CHECK(has(gcConfirmSummary(roots, inActive(0), state), "; from the records: gc's list failed: "), "in the log");
+    roots = records;
+    state = applyGcDryRun(roots, named, hostNoCli("no output"));
+    CHECK(state.list == GcList::Failed && !state.error.empty(), "no usable reply");
+    roots = {gcConfirmRoot(a, &fa, "")};
+    state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[],"errors":[]})", 0));
+    CHECK(state.list == GcList::Failed && state.error == "it leaves this album out", "an empty reply");
+    CHECK(has(gcConfirmText(roots, inActive(0), state), "; this list comes from the album's record."), "one album");
+    // Two albums, two reasons: each with its own.
+    roots = records;
+    state = applyGcDryRun(roots, named, reply(R"({"ok":false,"data":null,"errors":[
+        {"code":"E_NO_JOURNAL","msg":"journal record missing","path":"/income/dump/Fixture Artist - Placed Album"},
+        {"code":"E_VERIFY","msg":"target re-verification failed","path":"/library/A/Loose"}]})", 2));
+    CHECK(state.list == GcList::Replied && has(roots[0].listError, "journal record missing") &&
+              has(roots[1].listError, "target re-verification failed"),
+          "two reasons stay apart");
+
+    // Late, and another album's dry run.
+    g_context = "gc-list-none";
+    roots = {gcConfirmRoot(a, &fa, "")};
+    state.list = GcList::Late;
+    text = gcConfirmText(roots, inActive(0), state);
+    CHECK(has(text, "\n\nIntake's exact list did not come within 10 s; this list comes from the album's record.\n\n"), "late");
+    CHECK(text.find(a.rootPath + "/01 - Track.wav\n") == 0 && has(text, "covers, cues"), "the record's list, as before");
+    CHECK(has(gcConfirmSummary(roots, inActive(0), state), "; from the records: gc's list is late"), "in the log");
+    state.list = GcList::OtherAlbum;
+    CHECK(has(gcConfirmText(roots, inActive(0), state),
+              "Intake is still checking another album; this list comes from the album's record."),
+          "another album's dry run");
+    state.list = GcList::Late;
+    std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar")};
+    text = gcConfirmText(unreadable, inActive(0), state);
+    CHECK(has(text, "did not come within 10 s.\n") && has(text, "could not be read: no sidecar."),
+          "no record either: no claim about where a list comes from");
+    CHECK(gcUnreadErrors(unreadable) == std::vector<std::string>({"no sidecar"}), "a root with neither list");
+
+    // gc's list makes up for a sidecar that could not be read.
+    state = applyGcDryRun(unreadable, named, reply(R"({"ok":true,"data":[{"id":"itk_00000012","paths":[
+        {"path":"/m/01.wav","kind":"audio","to":null}]}],"errors":[]})", 0));
+    text = gcConfirmText(unreadable, inActive(0), state);
+    CHECK(text.find("/m/01.wav\n\n") == 0 && !has(text, "could not be read") && gcUnreadErrors(unreadable).empty(),
+          "listed, and no error left to name");
+    CHECK(!has(gcConfirmSummary(unreadable, inActive(0), state), "without a file list"), "nor in the log");
+
+    // A late reply replaces what an earlier one left.
+    roots = records;
+    applyGcDryRun(roots, named, hostNoCli("no output"));
+    state = applyGcDryRun(roots, named, reply(R"({"ok":true,"data":[{"id":"itk_00000012","paths":[]},{"id":"itk_00000016","paths":[]}],"errors":[]})", 0));
+    CHECK(state.list == GcList::Replied && roots[0].listError.empty() && roots[1].listed, "the later one counts");
+
+    // The reply of a dry run that named more albums than these: the other
+    // album's error is not theirs.
+    roots = {gcConfirmRoot(b, &fb, "")};
+    state = applyGcDryRun(roots, named, reply(R"({"ok":false,"data":null,"errors":[
+        {"code":"E_VERIFY","msg":"target re-verification failed","path":"/library/A/Placed Album"}]})", 2));
+    CHECK(!has(state.error, "re-verification"), "an error of an album not asked about");
+}
+
+static void testDryRunUse() {
+    g_context = "gc-dry-run-use";
+    const std::vector<std::string> one = {"itk_00000012"};
+    const std::vector<std::string> two = {"itk_00000012", "itk_00000016"};
+    CHECK(gcDryRunUse(one, {}) == GcDryRunUse::Start, "none running: start one");
+    CHECK(gcDryRunUse(one, one) == GcDryRunUse::Wait, "one for the same album running: wait for it");
+    CHECK(gcDryRunUse(one, two) == GcDryRunUse::Wait, "it covers the album");
+    CHECK(gcDryRunUse(two, one) == GcDryRunUse::Without, "it covers only one of the two");
+    CHECK(gcDryRunUse({"itk_00000016"}, one) == GcDryRunUse::Without, "it is for another album");
+}
+
 static void testRecheck() {
     g_context = "recheck";
     std::map<std::string, IntakeRecord> now = {
@@ -256,6 +425,8 @@ int main() {
         testPaths();
         testText();
         testSummary();
+        testDryRunList();
+        testDryRunUse();
         testRecheck();
     }
     TEST_MAIN_END();

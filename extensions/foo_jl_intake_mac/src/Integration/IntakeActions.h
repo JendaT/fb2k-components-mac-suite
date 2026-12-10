@@ -144,16 +144,22 @@
 //     and the active playlist are captured at the click; the roots'
 //     sidecars are read afresh off the main thread (IntakeSwap
 //     swapReadPlacedFiles; no answer within 10 s ends the flow with one
-//     Error line); then the entries of every playlist that still point at
+//     Error line); with CLI 0.5.0 (cliListsGcPaths) `gc <ids> --dry-run`
+//     runs next to them, on the lane (released at its 10 s report), and
+//     the sheet waits for both, at most 10 s; then the entries of every playlist that still point at
 //     income paths of these roots are counted (fail closed: a mac-volume
 //     row whose path was not converted counts as unchecked), with those
 //     Swap never moves (shadows, files files[] does not list); then an
-//     NSAlert (IntakeGcPlan: up to 10 local paths, shadows included, "and N
-//     more"; the whole-folder note; unreadable roots; the income rows) as a
+//     NSAlert (IntakeGcPlan: up to 10 local paths, gc's own list or the
+//     sidecars' files, shadows included, "and N more"; why a list is not
+//     gc's; the whole-folder note; unreadable roots; the income rows) as a
 //     sheet on that window (or the main, key or foobar2000 main window,
 //     else app-modal from a run-loop callout), buttons Delete, Cancel and,
 //     while income rows remain and Swap can move every one,
-//     "Swap, then delete". Delete rechecks the captured roots against the
+//     "Swap, then delete". A dry run's reply after the 10 s replaces the
+//     list while the sheet is open (the one late dry-run result that is
+//     used: it changes only the text); one dry run at a time, so a Delete
+//     of other roots meanwhile goes without. Delete rechecks the captured roots against the
 //     current snapshot (placed with placed.verified; one Error line per
 //     root dropped), then the lane and the configuration, then runs gc.
 //     "Swap, then delete" swaps those rows first (IntakeSwap), in the
@@ -326,7 +332,7 @@
 //
 //  Status bar (B14, IntakeActivityHub): every mutating call, the execute dry
 //  run, each detached run (own or adopted), each swap, the Delete flow's
-//  sidecar reads and the auto-scan (B12: "Scanning income <name>…") is an
+//  reads before its sheet and the auto-scan (B12: "Scanning income <name>…") is an
 //  entry from the moment it holds its lane token, run stem or serial until
 //  every path that lets go of it (result, refusal, timeout) calls
 //  activityEnd; the propose after an assign renames the assign's entry and

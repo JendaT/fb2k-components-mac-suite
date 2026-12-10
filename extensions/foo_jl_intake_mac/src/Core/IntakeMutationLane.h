@@ -14,7 +14,8 @@
 //     it exits or until its 10 s report, whichever comes first. A dry run
 //     writes nothing, so after the report the lane is released, the late
 //     result is discarded (finish() says so) and the process runs on,
-//     unkilled.
+//     unkilled. One exception: the Delete confirmation's `gc --dry-run`
+//     (CLI 0.5.0) shows its late list while its sheet is open.
 //   - execute and resume (detached) hold it until they exit, and are
 //     reported as "execute running" so menus can say why they are disabled.
 //   - B12's background scan (`scan <income>`, class Mutating) holds it like

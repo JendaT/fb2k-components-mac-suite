@@ -16,7 +16,8 @@
 //     B12's background scan and the propose after it too);
 //   - activityRunKey(stem): an execute or resume run, by its run stem;
 //   - activitySwapKey(serial): one swap of playlist rows;
-//   - activityCensusKey(serial): the Delete flow's sidecar reads;
+//   - activityCensusKey(serial): the Delete flow's sidecar reads, and the
+//     gc dry run its confirmation waits for;
 //   - activityChainKey(serial): B12's chunked propose (IntakeProposeChain),
 //     one entry for the whole chain, whose chunks each hold their own lane
 //     token.
@@ -70,6 +71,8 @@
 //     Resume              "Resuming placement of 5 albums…", then "Resuming placement 2/5"
 //     Gc                  "Deleting local copies of 3 albums…"
 //     DeleteCensus        "Counting playlist rows for 3 albums…"
+//     DeleteCheck         "Checking what Delete removes for 3 albums…" (the same, with
+//                         CLI 0.5.0's gc dry run next to the reads)
 //     Swap                "Swapping 12 playlist rows…" (a count of rows, never a label)
 //     Scan                "Scanning income local…" (B12: the label is the income's
 //                         name, never a count)
@@ -82,13 +85,15 @@
 //  Results: "Proposed 3 albums", "Assigned 3 albums", "Assigned and proposed
 //  2 albums", "Approved …", "Rejected …", "Checked placement of …", "Placed
 //  …", "Resumed placement of …", "Deleted local copies of …", "Counted
-//  playlist rows for …", "Swapped 12 playlist rows", "Scanned local" or
+//  playlist rows for …", "Checked what Delete removes for …", "Swapped 12
+//  playlist rows", "Scanned local" or
 //  "Scanned local: 3 new albums" (the count is end()'s: the roots the scan
 //  newly wrote, 0 when none or unknown), "Scanned local, proposed 2 albums"
 //  (state succeeded, icon check);
 //  failed: "<Propose|Assign|Approve|Reject> failed: <reason>", "Placement
 //  check failed: …", "Execute failed: …", "Resume failed: …", "Delete
-//  failed: …", "Row count failed: …", "Swap failed: …", "Scan failed: …"
+//  failed: …", "Row count failed: …", "Delete check failed: …" (an
+//  album's list came neither from gc nor from its record), "Swap failed: …", "Scan failed: …"
 //  (state failed, icon cross); the propose after a scan fails as "Propose
 //  failed: …". Results carry no done/total. A scan's list item, and that of
 //  the propose after it, has no album detail (its label is an income, not
@@ -155,8 +160,8 @@
 //  the kind the propose's result names, if any (a propose that could not
 //  start before the rename: kind Propose).
 //
-//  activityReadsResult ends the Delete flow's census (its sidecar reads):
-//  succeeded when every root's file list was read; else failed with the
+//  activityReadsResult ends the Delete flow's census (its sidecar reads, or
+//  gc's own list): succeeded when every root's file list was read; else failed with the
 //  first error when none was, "<k> of <n> albums" when some were, the
 //  detail "no file list for <k> of <n> albums: <first error>". A share that
 //  fails at once and one that hangs (the 10 s timeout, "no answer within
@@ -189,6 +194,7 @@ enum class ActivityKind {
     Resume,
     Gc,
     DeleteCensus,
+    DeleteCheck,  // the same with CLI 0.5.0's gc dry run
     Swap,
     Scan,  // B12's background scan of one income folder (the label: its name)
     ScanThenPropose,  // the propose after a scan (rename() from Scan; the label stays the income)

@@ -487,6 +487,12 @@ struct ActionsState {
     // sheet open, or its swap running), or null: at most one.
     std::shared_ptr<DeleteFlow> deleteFlow;
     uint64_t deleteSerial = 0;
+    // CLI 0.5.0: the confirmation's `gc --dry-run` that is running (its
+    // lane token, 0: none) and the roots it names, until it exits: it can
+    // outlive its flow (it is released at its 10 s report, killed only at
+    // the 15-minute cap). At most one (gcDryRunUse).
+    uint64_t gcDryRunToken = 0;
+    std::shared_ptr<const std::vector<MutationRoot>> gcDryRunRoots;
     // B8: the leftover-run scan (actionsStartRunScan). No mutating call
     // starts before it is done.
     bool runScanStarted = false;
@@ -2326,8 +2332,8 @@ t_size activePlaylist() {
     return active < pm->get_playlist_count() ? active : SIZE_MAX;
 }
 
-// How long the Delete confirmation waits for the sidecar reads (as the
-// execute dry run's 10 s report).
+// How long the Delete confirmation waits for the sidecar reads, and with
+// CLI 0.5.0 for gc's own list (as the execute dry run's 10 s report).
 constexpr double kDeleteReadSeconds = 10.0;
 
 // The entries of every playlist that still point at an income path of
@@ -2391,6 +2397,15 @@ struct DeleteFlow {
     std::unordered_map<std::string, PlacedRootFiles> files;  // by root id, the roots that were read
     std::vector<GcConfirmRoot> confirm;
     GcIncomeRows income;
+    // CLI 0.5.0: the `gc --dry-run` whose reply this flow waits for (its
+    // lane token, 0: none, or it has come), that reply and the roots it
+    // names, and where gc's list stands in what the sheet shows.
+    uint64_t dryRun = 0;
+    std::optional<EnvelopeResult> dryRunReply;
+    std::shared_ptr<const std::vector<MutationRoot>> dryRunRoots;
+    GcListState list;
+    bool sheetOpened = false;
+    bool sheetClosed = false;
     // While the sheet is up (released on a later main-queue turn).
     NSAlert *alert = nil;
 };
@@ -2539,7 +2554,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     NSAlert *alert = [[NSAlert alloc] init];
     alert.alertStyle = NSAlertStyleWarning;
     alert.messageText = NSStr(gcConfirmTitle(flow->entry.roots.size()));
-    alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income));
+    alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
     NSButton *deleteButton = [alert addButtonWithTitle:@"Delete"];
     if ([deleteButton respondsToSelector:@selector(setHasDestructiveAction:)]) deleteButton.hasDestructiveAction = YES;
     [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
@@ -2548,6 +2563,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
 
     std::shared_ptr<DeleteFlow> current = flow;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
+        current->sheetClosed = true;
         if (actionsState().stopped) {  // quit started: drop it
             endDeleteFlow(current);
             return;
@@ -2581,11 +2597,174 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
+// The sidecars are read, and gc's own list is in, not asked for, or late:
+// counts the rows and opens the sheet. B14: the census entry ends here,
+// failed when an album has no list (activityReadsResult).
+void openDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
+    flow->sheetOpened = true;
+    activityEnd(activityCensusKey(flow->serial),
+                activityReadsResult(flow->entry.roots.size(), gcUnreadErrors(flow->confirm)));
+    const std::shared_ptr<const IntakeView> view = providerCurrentView();
+    flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
+                        : GcIncomeRows();
+    logDebug("delete-local: confirmation: " + gcConfirmSummary(flow->confirm, flow->income, flow->list));
+    showDeleteSheet(flow);
+}
+
+// --- gc's own list for the confirmation (CLI 0.5.0) ---
+//
+// `gc <ids> --dry-run --json` runs on the lane next to the sidecar reads
+// (which the rows' census needs anyway) and lists every file gc would
+// dispose of. It verifies the library copies first, so it reads every
+// placed file over the network and often misses the 10 s: the lane is then
+// released (as for every dry run), the sheet opens on the albums' records,
+// and the reply replaces that list if it comes while the sheet is open.
+// This is the one late dry-run result that is used: it changes only what
+// the sheet says; what is deleted is still decided by recheckGcRoots, the
+// gc guard and gc itself. The call is never stopped before the 15-minute
+// cap, so one runs at a time: a new Delete waits for it when it covers the
+// same roots, and otherwise goes without (gcDryRunUse).
+
+// The dry run on `token` lets go of the lane, when it still holds it: at
+// its 10 s report, or when the sheet opens without it.
+void releaseGcDryRun(uint64_t token) {
+    if (token == 0 || !actionsState().lane.reportBudget(token)) return;
+    logInfo(std::string(kGcDryRunName) +
+            ": no answer within 10 s; the lane is free again, and its list is shown if it comes while the "
+            "confirmation is open");
+}
+
+// The dry run on `token` has ended with `reply` (`roots`: those it named):
+// its list goes to the flow that waits for it, if there still is one.
+void onGcList(uint64_t token, std::shared_ptr<const std::vector<MutationRoot>> roots, const EnvelopeResult &reply) {
+    ActionsState &st = actionsState();
+    std::shared_ptr<DeleteFlow> flow = st.deleteFlow;
+    if (!flow || flow->dryRun != token || !roots) {
+        logDebug(std::string(kGcDryRunName) + ": ended; no confirmation waits for its list");
+        return;
+    }
+    flow->dryRun = 0;
+    if (!flow->filesRead) {  // onDeleteFilesRead goes on with it
+        flow->dryRunReply = reply;
+        flow->dryRunRoots = std::move(roots);
+        return;
+    }
+    flow->list = applyGcDryRun(flow->confirm, *roots, reply);
+    if (!flow->sheetOpened) {
+        openDeleteSheet(flow);
+        return;
+    }
+    if (flow->sheetClosed || flow->alert == nil) return;
+    flow->alert.informativeText = NSStr(gcConfirmText(flow->confirm, flow->income, flow->list));
+    [flow->alert layout];
+    logDebug("delete-local: the confirmation's list is replaced: " +
+             gcConfirmSummary(flow->confirm, flow->income, flow->list));
+}
+
+// The running dry run `token` is over: the lane, and the roots it named
+// (null when it is not the one running).
+std::shared_ptr<const std::vector<MutationRoot>> endGcDryRun(uint64_t token) {
+    ActionsState &st = actionsState();
+    st.lane.finish(token);
+    if (st.gcDryRunToken != token) return nullptr;
+    st.gcDryRunToken = 0;
+    return std::move(st.gcDryRunRoots);
+}
+
+// Queue: builds and starts `gc <ids> --dry-run --json`.
+void startGcDryRunOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config,
+                          std::shared_ptr<const CliRequest> request) {
+    ActionsState &st = actionsState();
+    CliRunOptions options;  // Mutating: output files, a report at the budget, killed at the hard cap
+    options.outputDirectory = st.outputDirectory;
+    std::string refusal;
+    const bool started = startCliCommand(
+        st.runner, *config, *request, options, st.queue,
+        [token](CliBudgetEvent) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                // No E_CLI_TIMEOUT on its roots: nothing is waiting but a sheet.
+                if (!actionsState().stopped) releaseGcDryRun(token);
+            });
+        },
+        [token](CliResult &&result) {
+            auto shared = std::make_shared<CliResult>(std::move(result));
+            dispatch_async(dispatch_get_main_queue(), ^{
+                auto roots = endGcDryRun(token);
+                if (actionsState().stopped) return;
+                logCliResult(*shared);
+                onGcList(token, std::move(roots), shared->envelope);
+            });
+        },
+        &refusal);
+    if (started) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        auto roots = endGcDryRun(token);
+        if (actionsState().stopped) return;
+        // A caller bug, as in onRefused; the sheet opens on the records.
+        logError(std::string(kGcDryRunName) + ": not started (" + refusal + ")");
+        EnvelopeResult failed;
+        failed.outcome = CliOutcome::Failed;
+        failed.errors.push_back({"E_NOT_STARTED", "not started (" + refusal + ")", std::string(), false});
+        onGcList(token, std::move(roots), failed);
+    });
+}
+
+// Asks gc for its list for `flow` (a 0.5.0 CLI, the lane free).
+void startGcDryRun(const std::shared_ptr<DeleteFlow> &flow) {
+    ActionsState &st = actionsState();
+    CliRequest request;
+    CliConfig config;
+    std::string refusal;
+    if (!requestForEntry(flow->entry, std::string(), request, &refusal) || !serviceMutationConfig(config)) {
+        flow->list.list = GcList::Failed;
+        flow->list.error = refusal.empty() ? "intake is not running or has no CLI path" : refusal;
+        return;
+    }
+    request.dryRun = true;
+    std::vector<std::string> running;
+    if (st.gcDryRunToken != 0 && st.gcDryRunRoots) {
+        for (const MutationRoot &r : *st.gcDryRunRoots) running.push_back(r.id);
+    }
+    switch (gcDryRunUse(request.ids, running)) {
+        case GcDryRunUse::Wait:
+            logDebug(std::string(kGcDryRunName) + ": the one still running covers " + idList(request.ids) +
+                     "; waiting for it");
+            flow->dryRun = st.gcDryRunToken;
+            return;
+        case GcDryRunUse::Without:
+            logDebug(std::string(kGcDryRunName) + ": one for " + idList(running) + " is still running; none started for " +
+                     idList(request.ids));
+            flow->list.list = GcList::OtherAlbum;
+            return;
+        case GcDryRunUse::Start: break;
+    }
+    const uint64_t token = st.lane.acquire(laneHolderFor(request));
+    if (token == 0) {  // checked by the caller (whyNotStartable)
+        flow->list.list = GcList::Failed;
+        flow->list.error = "another intake command is still running";
+        return;
+    }
+    auto roots = std::make_shared<std::vector<MutationRoot>>();
+    for (const ActionRoot &r : flow->entry.roots) {
+        // As gc's own call: E_VERIFY names placed.target_path (rule 1c).
+        roots->push_back({r.id, r.rootPath, r.status, r.placedTargetPath.empty() ? r.targetPath : r.placedTargetPath});
+    }
+    st.gcDryRunToken = token;
+    st.gcDryRunRoots = roots;
+    flow->dryRun = token;
+    logInfo(std::string(kGcDryRunName) + ": starting for " + rootCountText(request.ids.size()) + ": " +
+            idList(request.ids));
+    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
+    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
+    dispatch_async(st.queue, ^{
+        startGcDryRunOnQueue(token, sharedConfig, sharedRequest);
+    });
+}
+
 void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) {
     ActionsState &st = actionsState();
-    // B14: the census entry ends with the reads, failed when a file list
-    // could not be read (activityReadsResult; a reply after the 10 s timeout
-    // finds it ended already).
+    // B14: a reply after the 10 s timeout, or the quit, finds its entry
+    // ended already.
     if (st.stopped || !st.deleteFlow || st.deleteFlow->serial != serial) {
         std::vector<std::string> unread;
         for (const PlacedFilesReply &r : replies) {
@@ -2598,7 +2777,6 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
     flow->filesRead = true;
     flow->confirm.clear();
     flow->files.clear();
-    std::vector<std::string> unread;
     for (const ActionRoot &root : flow->entry.roots) {
         const PlacedFilesReply *reply = nullptr;
         for (const PlacedFilesReply &r : replies) {
@@ -2611,15 +2789,11 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
             const std::string error = reply != nullptr ? reply->error : std::string("no longer listed by intake status");
             logDebug("delete-local: no file list for " + root.id + ": " + error);
             flow->confirm.push_back(gcConfirmRoot(root, nullptr, error));
-            unread.push_back(error);
         }
     }
-    activityEnd(activityCensusKey(serial), activityReadsResult(flow->entry.roots.size(), unread));
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
-                        : GcIncomeRows();
-    logDebug("delete-local: confirmation: " + gcConfirmSummary(flow->confirm, flow->income));
-    showDeleteSheet(flow);
+    if (flow->dryRun != 0) return;  // gc's list is on its way: onGcList or the 10 s limit go on
+    if (flow->dryRunReply) flow->list = applyGcDryRun(flow->confirm, *flow->dryRunRoots, *flow->dryRunReply);
+    openDeleteSheet(flow);
 }
 
 // --- Execute follow-ups (main) ---
@@ -3037,21 +3211,31 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
     flow->playlist = playlistRefFor(activePlaylist());
     st.deleteFlow = flow;
     const uint64_t serial = flow->serial;
-    // B14: the census entry, until the reads come back or the 10 s below.
-    activityBegin(activityCensusKey(serial), ActivityKind::DeleteCensus, eligible.roots.size(),
-                  albumLabel(eligible.roots.front()));
+    // CLI 0.5.0: gc's own list, next to the reads.
+    if (cliListsGcPaths(serviceActionInfo().cli)) startGcDryRun(flow);
+    const bool dryRun = flow->dryRun != 0;
+    // B14: the census entry, until the sheet opens or the 10 s below.
+    activityBegin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
+                  eligible.roots.size(), albumLabel(eligible.roots.front()));
     swapReadPlacedFiles(std::move(records), [serial](std::vector<PlacedFilesReply> replies) {
         onDeleteFilesRead(serial, replies);
     });
     // A share that stops answering must not hold the flow (and every later
     // click) forever: after 10 s the flow ends, and the late reply finds no
-    // flow with its serial.
+    // flow with its serial. A dry run still on its way only leaves the
+    // sheet on the albums' records.
     std::weak_ptr<DeleteFlow> weakFlow = flow;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(kDeleteReadSeconds * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
                        std::shared_ptr<DeleteFlow> late = weakFlow.lock();
                        ActionsState &now = actionsState();
-                       if (!late || now.stopped || now.deleteFlow != late || late->filesRead) return;
+                       if (!late || now.stopped || now.deleteFlow != late || late->sheetOpened) return;
+                       releaseGcDryRun(late->dryRun);
+                       if (late->filesRead) {
+                           late->list.list = GcList::Late;
+                           openDeleteSheet(late);
+                           return;
+                       }
                        const std::string why =
                            "the sidecars could not be read within 10 s (the share is not answering)";
                        notRun(IntakeAction::DeleteLocal, why + "; no confirmation, nothing deleted");
@@ -3062,7 +3246,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
                        activityEnd(activityCensusKey(serial), timedOut);
                        endDeleteFlow(late);
                    });
-    return "reading the file lists of " + rootCountText(eligible.roots.size());
+    return "reading the file lists of " + rootCountText(eligible.roots.size()) + (dryRun ? ", with a gc dry run" : "");
 }
 
 // Main thread: runs `entry` as a click on its menu item does. Returns what

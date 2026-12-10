@@ -110,6 +110,9 @@ static void testRunningTexts() {
     CHECK(runningText(ActivityKind::Gc, 3, album) == "Deleting local copies of 3 albums" + kDots, "gc");
     CHECK(runningText(ActivityKind::DeleteCensus, 2, album) == "Counting playlist rows for 2 albums" + kDots,
           "delete census");
+    CHECK(runningText(ActivityKind::DeleteCheck, 3, album) == "Checking what Delete removes for 3 albums" + kDots &&
+              runningText(ActivityKind::DeleteCheck, 1, album) == "Checking what Delete removes for " + album + kDots,
+          "delete check (CLI 0.5.0)");
     CHECK(runningText(ActivityKind::Swap, 12, "") == "Swapping 12 playlist rows" + kDots, "swap counts rows");
     CHECK(runningText(ActivityKind::Swap, 1, album) == "Swapping 1 playlist row" + kDots,
           "swap of one row: never a label");
@@ -147,6 +150,8 @@ static void testResultTexts() {
     CHECK(resultText(ActivityKind::Resume, 2, album, ok) == "Resumed placement of 2 albums", "resumed");
     CHECK(resultText(ActivityKind::Gc, 3, album, ok) == "Deleted local copies of 3 albums", "deleted");
     CHECK(resultText(ActivityKind::DeleteCensus, 3, album, ok) == "Counted playlist rows for 3 albums", "counted");
+    CHECK(resultText(ActivityKind::DeleteCheck, 3, album, ok) == "Checked what Delete removes for 3 albums",
+          "delete checked");
     CHECK(resultText(ActivityKind::Swap, 12, "", ok) == "Swapped 12 playlist rows", "swapped");
     CHECK(resultText(ActivityKind::Scan, 0, "local", ok) == "Scanned local", "scanned, nothing new (or unknown)");
     CHECK(resultText(ActivityKind::ScanThenPropose, 2, "local", ok) == "Scanned local, proposed 2 albums",
@@ -166,6 +171,8 @@ static void testResultTexts() {
     CHECK(resultText(ActivityKind::Resume, 2, album, failed("x")) == "Resume failed: x", "resume failed");
     CHECK(resultText(ActivityKind::Gc, 2, album, failed("x")) == "Delete failed: x", "delete failed");
     CHECK(resultText(ActivityKind::DeleteCensus, 2, album, failed("x")) == "Row count failed: x", "count failed");
+    CHECK(resultText(ActivityKind::DeleteCheck, 2, album, failed("x")) == "Delete check failed: x",
+          "delete check failed");
     CHECK(resultText(ActivityKind::Swap, 2, "", failed("")) == "Swap failed", "failed without a reason");
     CHECK(resultText(ActivityKind::Scan, 0, "local", failed("E_NOT_FOUND: income path missing: local")) ==
               "Scan failed: E_NOT_FOUND: income path missing: local",
