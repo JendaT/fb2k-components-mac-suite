@@ -1295,7 +1295,8 @@ void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optiona
 // start, the run ends here. Either way one refresh, at the end.
 void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOutcome scanOutcome) {
     ActionsState &st = actionsState();
-    const ScanFollowUp next = proposeAfterScan(st.autoScanIncome, st.autoScanIncomePath, scanOutcome, outcome.reply);
+    const ScanFollowUp next = proposeAfterScan(st.autoScanIncome, st.autoScanIncomePath, scanOutcome, outcome.reply,
+                                               cliReportsBlockers(serviceActionInfo().cli));
     if (!next.skippedLine.empty()) logDebug(next.skippedLine);
     if (next.propose.empty()) {
         endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, true);

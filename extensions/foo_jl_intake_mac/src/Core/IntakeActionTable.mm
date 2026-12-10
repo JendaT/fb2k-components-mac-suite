@@ -179,14 +179,20 @@ const std::vector<IntakeAction> &b6Actions() {
     return actions;
 }
 
+// CLI 0.5.0: no library folder takes an album of this quality, whatever the
+// collection (assign targets music.<tier_eligible>).
+static bool qualityTooLow(const IntakeRecord &r, const ActionContext &c) {
+    return r.placementBlocker == kBlockerTierReject && cliReportsBlockers(c.cli);
+}
+
 bool rootQualifies(IntakeAction action, const IntakeRecord &r, const ActionContext &c) {
     switch (action) {
         case IntakeAction::Propose:
-            return r.status == IntakeStatus::Resolved;
+            return r.status == IntakeStatus::Resolved && !qualityTooLow(r, c);
         case IntakeAction::AssignTo:
-            return assignable(r.status) && !assignAlternates(r, 1).empty();
+            return assignable(r.status) && !qualityTooLow(r, c) && !assignAlternates(r, 1).empty();
         case IntakeAction::AssignOther:
-            return assignable(r.status);
+            return assignable(r.status) && !qualityTooLow(r, c);
         case IntakeAction::Approve:
             return r.status == IntakeStatus::Proposed && targetNotNull(r);
         case IntakeAction::Reject:

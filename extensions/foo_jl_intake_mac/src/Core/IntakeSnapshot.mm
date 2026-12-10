@@ -29,6 +29,7 @@ void addAncestors(std::string_view key, PathMap<char> &out) {
 } // anonymous namespace
 
 bool singlesRootFor(const IntakeRecord &record, const RootMembers *members) {
+    if (!record.placementBlocker.empty()) return record.placementBlocker == kBlockerSinglesSlot;
     if (members != nullptr) {
         switch (members->kind) {
             case MemberKind::Members:

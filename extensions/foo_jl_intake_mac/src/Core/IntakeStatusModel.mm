@@ -214,6 +214,20 @@ StatusParseResult parseStatusRows(id data) {
                 r.placedTargetPath = stringValue(((NSDictionary *)placed)[@"target_path"]);
             }
 
+            r.placementBlocker = stringValue(dict[@"placement_blocker"]);
+            id quality = dict[@"quality"];
+            if ([quality isKindOfClass:[NSDictionary class]]) {
+                r.tierEligible = stringValue(((NSDictionary *)quality)[@"tier_eligible"]);
+                r.qualitySummary = stringValue(((NSDictionary *)quality)[@"summary"]);
+            }
+            id signals = dict[@"review_signals"];
+            if ([signals isKindOfClass:[NSArray class]]) {
+                for (id signal in (NSArray *)signals) {
+                    std::string word = stringValue(signal);
+                    if (!word.empty()) r.reviewSignals.push_back(std::move(word));
+                }
+            }
+
             result.records.push_back(std::move(r));
         }
         drops.summary();

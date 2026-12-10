@@ -11,7 +11,8 @@
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeLog.mm src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm src/Core/IntakeCliRunner.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeDecorationMap.mm src/Core/IntakeTargetPath.mm
+// TEST_DEPS: src/Core/IntakeGroupBadge.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -266,6 +267,25 @@ static void testRecheck() {
     CHECK(single.dropped.size() == 3 && single.dropped[2].first == "itk_0000000d" &&
               single.dropped[2].second == "it has no target any more (slot pending)",
           "a singles root whose target went away waits for a slot");
+    records[3].singlesRoot = false;
+
+    // CLI 0.5.0 says why.
+    auto lookup = [&records](const std::string &id) -> const IntakeRecord * {
+        for (const IntakeRecord &r : records) {
+            if (r.id == id) return &r;
+        }
+        return nullptr;
+    };
+    records[3].placementBlocker = kBlockerTierReject;
+    ExecuteRecheck quality = recheckPlaceable(plan, lookup);
+    CHECK(quality.dropped.size() == 3 &&
+              quality.dropped[2].second == "it has no target any more: quality too low for the library",
+          "the CLI's reason, in the tooltip's words");
+    records[3].placementBlocker = kBlockerSinglesSlot;
+    records[3].singlesRoot = true;  // as IntakeSnapshot sets it
+    CHECK(recheckPlaceable(plan, lookup).dropped.back().second == "it has no target any more (slot pending)",
+          "singles_slot: as before");
+    records[3].placementBlocker.clear();
     records[3].singlesRoot = false;
 
     ExecuteRecheck none = recheckPlaceable(plan, nullptr);

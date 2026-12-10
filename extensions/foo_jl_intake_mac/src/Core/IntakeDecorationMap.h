@@ -31,10 +31,18 @@
 //  this order, a line left out when it has nothing to say:
 //   1. "Intake: <status>" (intakeStatusLabel), plus " \u00B7 needs review"
 //      when needs_review is set on a new, resolved or proposed root (so on
-//      every amber row and on new + needs_review, doc 04 v1.2). Reasons are
-//      not in `status --json` (doc 03 v1.2): only the flag.
+//      every amber row and on new + needs_review, doc 04 v1.2). With CLI
+//      0.5.0 the reasons follow (IntakeRecord::reviewSignals in words,
+//      reviewSignalText): ": files changed after the first scan, release
+//      not identified". No reasons when the CLI gives none (an older CLI,
+//      or a flag whose reason is gone).
 //   2. "placing \u2014 see intake status" on placing (an em dash, U+2014).
 //   3. The target, from the proposal:
+//      - no target_path, and the CLI says why (placement_blocker, CLI
+//        0.5.0; on new, resolved, proposed or approved, with or without a
+//        proposal): on `singles_slot` the slot pending text below, else
+//        "Target: none, " + placementBlockerText. The rest is for a root
+//        with a target, or without that word:
 //      - target_path set: "Target: " + displayTargetPath (IntakeTargetPath:
 //        from the tier folder on, "music.hq/[Collection]/Artist/Release");
 //      - target_path null, on new, resolved, proposed or approved: on a
@@ -44,8 +52,9 @@
 //        none, cannot be placed (see intake status)", whoever assigned it.
 //        From CLI 0.3.0 null means the singles slot, or a target that can
 //        never be built (tier `reject`, no album name, a tier not
-//        configured); status --json carries no tier or slot, so the root
-//        kind is the only signal (compilations get a target, amendment 003);
+//        configured); before CLI 0.5.0 status --json carries no reason, so
+//        the root kind is the only signal (compilations get a target,
+//        amendment 003);
 //      - target_path absent (CLI 0.2.1): "Target: <collection>";
 //      - no proposal on a resolved root: kTooltipNoTarget.
 //   4. Who assigned, when there is a proposal: "Assigned by you"
@@ -132,6 +141,23 @@ extern const char *_Nonnull const kTooltipTargetPrefix;  // "Target: "
 extern const char *_Nonnull const kTooltipNoTarget;
 // "Target: none, cannot be placed (see intake status)"
 extern const char *_Nonnull const kTooltipCannotBePlaced;
+
+// Why a root whose CLI gives a placement_blocker cannot be placed, in
+// words, for "Target: none, …" and the Execute recheck:
+//   no_collection      "no matching collection (assign one)"
+//   singles_slot       "slot pending"
+//   tier_reject        "quality too low for the library", then ": " and
+//                      quality.summary when given
+//   tier_unconfigured  "no library folder configured for music.<tier>"
+//                      ("... for its quality" without quality.tier_eligible)
+//   naming_failed      "no folder name can be built (artist or album missing)"
+//   anything else      "cannot be placed (<value>)"
+// "" without one.
+std::string placementBlockerText(const IntakeRecord &record);
+
+// A review signal in words (doc 02 lists them); an unknown one as given,
+// with spaces for "_".
+std::string reviewSignalText(const std::string &signal);
 
 enum class IntakeStatus;
 

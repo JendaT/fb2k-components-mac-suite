@@ -10,6 +10,8 @@
 #include "IntakeStatusModel.h"
 #include "IntakeTargetPath.h"
 
+#include <algorithm>
+
 namespace intake {
 
 const char *const kTooltipNeedsReview = "needs review";
@@ -44,7 +46,18 @@ bool canBeSlotPending(IntakeStatus status) {
            status == IntakeStatus::Approved;
 }
 
+std::string slotPendingLine(const std::string &collection) {
+    if (collection.empty()) return std::string(kTooltipTargetPrefix) + kTooltipSlotPending;
+    return std::string(kTooltipTargetPrefix) + collection + kDot + kTooltipSlotPending;
+}
+
 std::string targetLine(const IntakeRecord &record) {
+    // CLI 0.5.0 says why there is no target, with or without a proposal.
+    const bool hasTarget = record.hasProposal && record.proposal.targetPathState == TargetPathState::Set;
+    if (!record.placementBlocker.empty() && !hasTarget && canBeSlotPending(record.status)) {
+        if (record.placementBlocker == kBlockerSinglesSlot) return slotPendingLine(record.proposal.targetCollection);
+        return std::string(kTooltipTargetPrefix) + "none, " + placementBlockerText(record);
+    }
     if (!record.hasProposal) {
         return record.status == IntakeStatus::Resolved ? std::string(kTooltipNoTarget) : std::string();
     }
@@ -59,8 +72,7 @@ std::string targetLine(const IntakeRecord &record) {
             // Only a singles root waits for a slot; any other null target
             // (tier reject, no album name, a tier not configured) is final.
             if (!record.singlesRoot) return std::string(kTooltipCannotBePlaced);
-            if (p.targetCollection.empty()) return std::string(kTooltipTargetPrefix) + kTooltipSlotPending;
-            return std::string(kTooltipTargetPrefix) + p.targetCollection + kDot + kTooltipSlotPending;
+            return slotPendingLine(p.targetCollection);
         case TargetPathState::Unknown:
             // CLI 0.2.1 sends no target_path: the collection is all there is.
             if (p.targetCollection.empty()) return std::string();
@@ -88,12 +100,23 @@ std::string assignedLine(const IntakeRecord &record) {
     return std::string();
 }
 
+// "needs review", with the CLI's reasons when it gives any.
+std::string reviewText(const IntakeRecord &record) {
+    std::string out = kTooltipNeedsReview;
+    const char *separator = ": ";
+    for (const std::string &signal : record.reviewSignals) {
+        out += separator + reviewSignalText(signal);
+        separator = ", ";
+    }
+    return out;
+}
+
 // The tooltip of a row whose status renders (statusHasVisual), one line
 // each: status, placing note, target, who assigned, last error.
 std::string tooltipFor(const IntakeRecord &record) {
     std::string tooltip;
     std::string status = std::string(kTooltipStatusPrefix) + intakeStatusLabel(record.status);
-    if (showsNeedsReview(record)) status += std::string(kDot) + kTooltipNeedsReview;
+    if (showsNeedsReview(record)) status += kDot + reviewText(record);
     appendLine(tooltip, status);
     if (record.status == IntakeStatus::Placing) appendLine(tooltip, kTooltipPlacing);
     appendLine(tooltip, targetLine(record));
@@ -103,6 +126,49 @@ std::string tooltipFor(const IntakeRecord &record) {
 }
 
 } // anonymous namespace
+
+std::string placementBlockerText(const IntakeRecord &record) {
+    const std::string &blocker = record.placementBlocker;
+    if (blocker.empty()) return std::string();
+    if (blocker == kBlockerNoCollection) return "no matching collection (assign one)";
+    if (blocker == kBlockerSinglesSlot) return kTooltipSlotPending;
+    if (blocker == kBlockerTierReject) {
+        return "quality too low for the library" +
+               (record.qualitySummary.empty() ? std::string() : ": " + record.qualitySummary);
+    }
+    if (blocker == kBlockerTierUnconfigured) {
+        return "no library folder configured for " +
+               (record.tierEligible.empty() ? std::string("its quality") : "music." + record.tierEligible);
+    }
+    if (blocker == kBlockerNamingFailed) return "no folder name can be built (artist or album missing)";
+    return "cannot be placed (" + blocker + ")";
+}
+
+std::string reviewSignalText(const std::string &signal) {
+    static const struct {
+        const char *signal;
+        const char *text;
+    } kTexts[] = {
+        {"files_changed", "files changed after the first scan"},
+        {"low_confidence", "low confidence in the album"},
+        {"tier_reject", "quality too low"},
+        {"singles", "loose tracks, not identified"},
+        {"iso_needs_manual_unpack", "disc image to unpack by hand"},
+        {"flac_decoder_missing", "no FLAC decoder to check the audio"},
+        {"flac_decode_failed", "a FLAC file does not decode"},
+        {"archive_name_code_page_guessed", "file names in the archive may be garbled"},
+        {"identification_unconfirmed", "release not confirmed"},
+        {"unidentified", "release not identified"},
+        {"assign_low_confidence", "low confidence in the collection"},
+        {"assign_low_margin", "another collection fits almost as well"},
+    };
+    for (const auto &t : kTexts) {
+        if (signal == t.signal) return t.text;
+    }
+    std::string out = signal;
+    std::replace(out.begin(), out.end(), '_', ' ');
+    return out;
+}
 
 const char *intakeStatusLabel(IntakeStatus status) {
     switch (status) {

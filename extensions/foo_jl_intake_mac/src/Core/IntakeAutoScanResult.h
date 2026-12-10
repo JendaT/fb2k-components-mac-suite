@@ -10,7 +10,7 @@
 //  The reply (readScanReply). Doc 03 does not pin scan's `data`, so it is
 //  read leniently: an array of blocks, one per income scanned, each an
 //  object whose `written` array holds the roots the scan wrote (objects with
-//  `id`, `root_path`, `status`) and whose `kept` array the roots it left as
+//  `id`, `root_path`, `status`, `tier_eligible`) and whose `kept` array the roots it left as
 //  they were (CLI 0.3.0 commands.ts ScanBlock). Anything else (no array, a
 //  block that is no object, a missing or mistyped member) adds nothing; the
 //  counts are known once some block has a `written` or `kept` array. A row
@@ -55,7 +55,9 @@
 //  is the income folder itself (loose files at its top: the loader ignores
 //  such a root, IntakeLoadPolicy dropIncomeFolderRoots, so nothing acts on
 //  it; compared as IntakePath keys, as both paths are the CLI's spelling of
-//  one income). Any other outcome (exit 2, E_NO_CLI, E_CLI_TIMEOUT,
+//  one income). With CLI 0.5.0 (`skipLowQuality`) also a resolved row whose
+//  `tier_eligible` is "reject" (doc 01: never auto-proposed): it can get no
+//  target, and the menu does not propose it either. Any other outcome (exit 2, E_NO_CLI, E_CLI_TIMEOUT,
 //  cancelled) proposes nothing. The scan's errors do not filter: they name
 //  an archive that failed to unpack or an income path that is missing,
 //  never a root it wrote. Ids keep the scan's order; a repeated id counts
@@ -91,6 +93,7 @@ struct ScanWrittenRoot {
     std::string id;
     std::string rootPath;  // root_path; "" when absent
     std::string status;    // the status written ("new", "resolved", ...); "" when absent
+    std::string tierEligible;  // tier_eligible; "" when absent
 };
 
 struct ScanReply {
@@ -132,7 +135,8 @@ struct ScanFollowUp {
     std::vector<std::string> propose;  // ids for `propose`, the scan's order
     std::vector<MutationRoot> roots;   // the same roots: root_path, status Resolved, no target
     // Written but not proposed, in order: "itk_... (new)", "itk_... (no
-    // status)", "itk_... (the income folder itself)".
+    // status)", "itk_... (the income folder itself)", "itk_... (quality too
+    // low)".
     std::vector<std::string> skipped;
     // "auto-scan: local: no propose for 2 roots: itk_a (new), itk_b (new)";
     // empty when nothing was skipped.
@@ -141,9 +145,10 @@ struct ScanFollowUp {
 
 // `income`: its name, for the line; `incomePath`: its path from `income
 // --json`; `scanOutcome`: the scan's envelope outcome; `reply`: its reply
-// (AutoScanOutcome::reply).
+// (AutoScanOutcome::reply); `skipLowQuality`: the CLI is 0.5.0 or later
+// (IntakeCapabilities cliReportsBlockers).
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply);
+                              const ScanReply &reply, bool skipLowQuality = false);
 
 // "propose: starting after auto-scan of local for 2 roots: itk_a itk_b".
 std::string autoScanProposeStartLine(const std::string &income, const std::vector<std::string> &ids);

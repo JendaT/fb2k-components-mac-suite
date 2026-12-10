@@ -3,7 +3,8 @@
 //  foo_jl_intake_mac
 //
 //  Unit tests for IntakeDecorationMap: every row of doc 04 v1.2's "Row
-//  decorations" table, the B13 tooltip (per status, per missing field),
+//  decorations" table, the B13 tooltip (per status, per missing field, and
+//  with CLI 0.5.0's placement_blocker and review_signals),
 //  palette overrides and the mirrored icon enum. Synthetic records only.
 //
 // TEST_DEPS: src/Core/IntakeReviewRule.mm
@@ -302,6 +303,103 @@ static void testTooltips() {
           "status labels");
 }
 
+// CLI 0.5.0: why a root has no target.
+static void testBlockers() {
+    g_context = "blockers";
+    const std::string none = "Target: none, ";
+    struct Case {
+        const char *blocker;
+        std::string line;
+    };
+    const Case cases[] = {
+        {kBlockerNoCollection, none + "no matching collection (assign one)"},
+        {kBlockerTierReject, none + "quality too low for the library: MP3 128 kbps"},
+        {kBlockerTierUnconfigured, none + "no library folder configured for music.uhq"},
+        {kBlockerNamingFailed, none + "no folder name can be built (artist or album missing)"},
+        {"a_later_one", none + "cannot be placed (a_later_one)"},
+    };
+    for (const Case &c : cases) {
+        IntakeRecord r = record(IntakeStatus::Resolved);
+        r.placementBlocker = c.blocker;
+        r.qualitySummary = "MP3 128 kbps";
+        r.tierEligible = "uhq";
+        CHECK(rowVisualFor(r).tooltip == lines({"Intake: Resolved", c.line}), c.blocker);
+        r.status = IntakeStatus::New;
+        CHECK(rowVisualFor(r).tooltip == lines({"Intake: New", c.line}), "a new root too, without a proposal");
+        IntakeRecord p = proposed(IntakeStatus::Proposed, false, AssignedBy::User, TargetPathState::Null);
+        p.placementBlocker = c.blocker;
+        p.qualitySummary = "MP3 128 kbps";
+        p.tierEligible = "uhq";
+        p.singlesRoot = true;
+        CHECK(rowVisualFor(p).tooltip == lines({"Intake: Proposed", c.line, kUser}),
+              "a proposal without a target: the CLI's word, not the guess");
+        p.status = IntakeStatus::Approved;
+        CHECK(rowVisualFor(p).tooltip == lines({"Intake: Approved", c.line, kUser}), "approved");
+    }
+    IntakeRecord bare = record(IntakeStatus::Resolved);
+    bare.placementBlocker = kBlockerTierReject;
+    CHECK(rowVisualFor(bare).tooltip == lines({"Intake: Resolved", none + "quality too low for the library"}),
+          "no summary");
+    bare.placementBlocker = kBlockerTierUnconfigured;
+    CHECK(rowVisualFor(bare).tooltip ==
+              lines({"Intake: Resolved", none + "no library folder configured for its quality"}),
+          "no tier");
+
+    IntakeRecord slot = proposed(IntakeStatus::Proposed, false, AssignedBy::Engine, TargetPathState::Null);
+    slot.placementBlocker = kBlockerSinglesSlot;
+    CHECK(rowVisualFor(slot).tooltip == lines({"Intake: Proposed", kPending, kEngine}),
+          "singles_slot: slot pending, whatever singlesRoot says");
+    IntakeRecord slotBare = record(IntakeStatus::Resolved);
+    slotBare.placementBlocker = kBlockerSinglesSlot;
+    CHECK(rowVisualFor(slotBare).tooltip == lines({"Intake: Resolved", "Target: slot pending"}),
+          "singles_slot without a proposal");
+
+    IntakeRecord withTarget = proposed(IntakeStatus::Proposed, false, AssignedBy::Engine);
+    withTarget.placementBlocker = kBlockerTierReject;
+    CHECK(rowVisualFor(withTarget).tooltip == lines({"Intake: Proposed", kTarget, kEngine}),
+          "a target that is there is shown");
+    IntakeRecord rejected = proposed(IntakeStatus::Rejected, false, AssignedBy::Engine, TargetPathState::Null);
+    rejected.placementBlocker = kBlockerTierReject;
+    CHECK(rowVisualFor(rejected).tooltip == lines({"Intake: Rejected", kEngine}), "rejected: no target line either way");
+    IntakeRecord gone = record(IntakeStatus::GcDone);
+    gone.placementBlocker = kBlockerNamingFailed;
+    CHECK(rowVisualFor(gone).isNone(), "a status that renders nothing gains no tooltip");
+    CHECK(placementBlockerText(record(IntakeStatus::Resolved)).empty(), "no blocker, no text");
+}
+
+// CLI 0.5.0: why it needs review.
+static void testReviewSignals() {
+    g_context = "review-signals";
+    IntakeRecord r = record(IntakeStatus::New, true);
+    r.reviewSignals = {"files_changed"};
+    CHECK(rowVisualFor(r).tooltip == "Intake: New" + kReview + ": files changed after the first scan", "one");
+    r.status = IntakeStatus::Resolved;
+    r.reviewSignals = {"identification_unconfirmed", "assign_low_margin", "a_later_one"};
+    CHECK(rowVisualFor(r).tooltip == lines({"Intake: Resolved" + kReview + ": release not confirmed, another collection "
+                                            "fits almost as well, a later one", kNoTarget}),
+          "several, the CLI's order, an unknown one with spaces");
+    r.reviewSignals.clear();
+    CHECK(rowVisualFor(r).tooltip == lines({"Intake: Resolved" + kReview, kNoTarget}),
+          "a flag whose reason is gone, or an older CLI: the flag alone");
+    r.needsReview = false;
+    r.reviewSignals = {"files_changed"};
+    CHECK(rowVisualFor(r).tooltip == lines({"Intake: Resolved", kNoTarget}), "no flag: no reasons");
+    IntakeRecord approved = proposed(IntakeStatus::Approved, true, AssignedBy::Engine);
+    approved.reviewSignals = {"files_changed"};
+    CHECK(rowVisualFor(approved).tooltip == lines({"Intake: Approved", kTarget, kEngine}), "approved: a stray flag");
+
+    int known = 0;
+    for (const char *signal : {"files_changed", "low_confidence", "tier_reject", "singles", "iso_needs_manual_unpack",
+                               "flac_decoder_missing", "flac_decode_failed", "archive_name_code_page_guessed",
+                               "identification_unconfirmed", "unidentified", "assign_low_confidence",
+                               "assign_low_margin"}) {
+        std::string spaced = signal;
+        for (char &c : spaced) c = c == '_' ? ' ' : c;
+        if (reviewSignalText(signal) != spaced && !reviewSignalText(signal).empty()) known++;
+    }
+    CHECK_EQ(known, 12, "every signal doc 02 lists has words of its own");
+}
+
 static void testPalette() {
     g_context = "palette";
     IntakePalette defaults;
@@ -424,6 +522,8 @@ int main(void) {
     @autoreleasepool {
         testTable();
         testTooltips();
+        testBlockers();
+        testReviewSignals();
         testPalette();
         testIconOnOpaqueTint();
         testConsistency();

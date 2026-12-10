@@ -39,6 +39,9 @@
 //                                  path or through the library index (never
 //                                  rejected, never a root that is not placed)
 //
+//  With CLI 0.5.0 (cliReportsBlockers) Propose and both Assigns leave out a
+//  root whose placement_blocker is `tier_reject`: no collection can take an
+//  album of that quality. Reject stays.
 //  An unknown target_path (CLI before 0.3.0) does not block Approve or
 //  Execute: the CLI's own refusal is shown instead (doc 04 v1.2).
 //

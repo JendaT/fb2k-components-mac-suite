@@ -13,7 +13,8 @@
 //  (proposeAfterScan, PLAN-B12 scope addition 1): only resolved written
 //  roots (new, other and missing statuses skipped with one line), never a
 //  kept root, never the income folder itself, per scan outcome, order and
-//  repeats, the roots it hands on, and its start and 10 s lines. Envelopes
+//  repeats, the albums of too low a quality with CLI 0.5.0, the roots it
+//  hands on, and its start and 10 s lines. Envelopes
 //  from CLI-shaped JSON through parseEnvelope. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeActivity.mm src/Core/IntakePath.mm
@@ -409,6 +410,41 @@ void testProposeThroughOutcome() {
           "exit 2: nothing");
 }
 
+// CLI 0.5.0: an album no library folder takes is not proposed.
+void testProposeQuality() {
+    g_context = "propose-quality";
+    auto tier = [](ScanWrittenRoot w, const char *t) {
+        w.tierEligible = t;
+        return w;
+    };
+    const ScanReply reply =
+        replyOf({tier(written("itk_00000001", "resolved"), "hq"), tier(written("itk_00000002", "resolved"), "reject"),
+                 tier(written("itk_00000003", "new"), "reject"), written("itk_00000004", "resolved")});
+    const ScanFollowUp next = proposeAfterScan("local", kIncome, CliOutcome::Ok, reply, true);
+    CHECK(idsAre(next.propose, {"itk_00000001", "itk_00000004"}) && next.roots.size() == 2,
+          "not the rejected one; a row that does not say is proposed");
+    CHECK(next.skippedLine ==
+              "auto-scan: local: no propose for 2 roots: itk_00000002 (quality too low), itk_00000003 (new)",
+          "named in the skipped line");
+    CHECK(idsAre(proposeAfterScan("local", kIncome, CliOutcome::Ok, reply).propose,
+                 {"itk_00000001", "itk_00000002", "itk_00000004"}),
+          "an older CLI: all resolved ones");
+
+    std::string low = row("itk_00000002", "resolved", "Fixture Artist - Second Album");
+    const std::string hq = "\"tier_eligible\":\"hq\"";
+    low.replace(low.find(hq), hq.size(), "\"tier_eligible\":\"reject\"");
+    const std::string json = "{\"ok\":true,\"data\":[" +
+                             block("[" + row("itk_00000001", "resolved", "Fixture Artist - Fixture Album") + "," + low + "]",
+                                   "[]") +
+                             "],\"errors\":[]}";
+    const AutoScanOutcome o = autoScanOutcome("local", result(json, 0));
+    CHECK(o.reply.written.size() == 2 && o.reply.written[0].tierEligible == "hq" &&
+              o.reply.written[1].tierEligible == "reject",
+          "tier_eligible is read from the row");
+    CHECK(idsAre(proposeAfterScan("local", kIncome, CliOutcome::Ok, o.reply, true).propose, {"itk_00000001"}),
+          "from the CLI's reply");
+}
+
 void testProposeTexts() {
     g_context = "propose-texts";
     CHECK(autoScanProposeStartLine("local", {"itk_00000001", "itk_00000003"}) ==
@@ -436,6 +472,7 @@ int main(void) {
         testProposeIncomeFolder();
         testProposeOrder();
         testProposeThroughOutcome();
+        testProposeQuality();
         testProposeTexts();
     }
     TEST_MAIN_END();

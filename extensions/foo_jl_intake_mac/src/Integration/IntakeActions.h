@@ -269,7 +269,8 @@
 //  same lane run proposes the roots it newly wrote that are resolved
 //  (PLAN-B12 scope addition 1; IntakeAutoScanResult proposeAfterScan: never
 //  a new root, never one that needs review, never one it kept, never the
-//  income folder itself; nothing while the provider is inert): one Info
+//  income folder itself, with CLI 0.5.0 never one whose quality is too low
+//  for the library; nothing while the provider is inert): one Info
 //  line "propose: starting after auto-scan of <name> for N roots: <ids>",
 //  then `propose <ids>` on the scan's lane token. The lane stays
 //  LaneHolder::Scan until that propose ends, so the menu keeps reading

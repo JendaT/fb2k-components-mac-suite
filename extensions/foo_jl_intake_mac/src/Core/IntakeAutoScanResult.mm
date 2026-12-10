@@ -69,6 +69,7 @@ ScanReply readScanReply(id data) {
                 if (root.id.empty()) continue;
                 root.rootPath = utf8(fields[@"root_path"]);
                 root.status = utf8(fields[@"status"]);
+                root.tierEligible = utf8(fields[@"tier_eligible"]);
                 reply.written.push_back(std::move(root));
             }
         }
@@ -92,7 +93,7 @@ std::string autoScanErrorsText(const std::vector<CliError> &errors) {
 }
 
 ScanFollowUp proposeAfterScan(const std::string &income, const std::string &incomePath, CliOutcome scanOutcome,
-                              const ScanReply &reply) {
+                              const ScanReply &reply, bool skipLowQuality) {
     ScanFollowUp out;
     if (scanOutcome != CliOutcome::Ok && scanOutcome != CliOutcome::Partial) return out;
 
@@ -108,6 +109,10 @@ ScanFollowUp proposeAfterScan(const std::string &income, const std::string &inco
         }
         if (haveIncomeKey && normalizePath(w.rootPath, rootKey) == PathStatus::Ok && rootKey == incomeKey) {
             out.skipped.push_back(w.id + " (the income folder itself)");
+            continue;
+        }
+        if (skipLowQuality && w.tierEligible == "reject") {
+            out.skipped.push_back(w.id + " (quality too low)");
             continue;
         }
         out.propose.push_back(w.id);

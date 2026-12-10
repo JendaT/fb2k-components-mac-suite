@@ -162,6 +162,14 @@ static void testSinglesKind() {
     none.kind = MemberKind::None;
     CHECK(!singlesRootFor(named, &none), "None: false");
 
+    // CLI 0.5.0 says why a root cannot be placed: its word, not the guess.
+    IntakeRecord slot = album;
+    slot.placementBlocker = kBlockerSinglesSlot;
+    IntakeRecord quality = named;
+    quality.placementBlocker = kBlockerTierReject;
+    CHECK(singlesRootFor(slot, &listedWhole) && singlesRootFor(slot, nullptr), "singles_slot: singles");
+    CHECK(!singlesRootFor(quality, &singlesSidecar) && !singlesRootFor(quality, nullptr), "another reason: not");
+
     g_context = "singles-kind-build";
     auto nullTarget = [](IntakeRecord r, AssignedBy by) {
         r.hasProposal = true;
@@ -589,6 +597,39 @@ static void testMockOld() {
     CHECK(s->recordForId("itk_00000019") == nullptr, "0.2.1: no single (a 0.3.0 fixture)");
 }
 
+// The tooltips of the mock's CLI 0.5.0 roots, from its status reply on.
+static void testMock05() {
+    g_context = "mock-cli-0.5";
+    Pipeline p = mockPipeline("cli-0.5");
+    CHECK(p.ok && p.gate.passed() && cliReportsBlockers(p.gate.info), "cli-0.5: gate passes");
+    MemberTable table = loadMembers(p.status.records, posixSidecarFileAccess(), nullptr, statusHasVisual);
+    auto s = IntakeSnapshot::build(p.status.records, table);
+    auto tooltip = [&s](const char *id) {
+        const IntakeRecord *r = s->recordForId(id);
+        return r == nullptr ? std::string("<no root>") : r->visual.tooltip;
+    };
+    const std::string resolved = "Intake: Resolved\n";
+    const std::string review = "Intake: Resolved \xC2\xB7 needs review: ";
+    const std::string engine = "\nAssigned by the engine (confidence ";
+    CHECK(tooltip("itk_000a0020") == resolved + "Target: none, no matching collection (assign one)", "no_collection");
+    CHECK(tooltip("itk_000a0021") == review + "loose tracks, not identified\nTarget: Test Collection B \xC2\xB7 slot pending" + engine + "0.64)",
+          "singles_slot");
+    CHECK(tooltip("itk_000a0022") ==
+              review + "quality too low\nTarget: none, quality too low for the library: MP3 128 kbps, below the lossy "
+                       "tolerance",
+          "tier_reject");
+    CHECK(tooltip("itk_000a0023") == resolved + "Target: none, no library folder configured for music.uhq" + engine + "0.86)",
+          "tier_unconfigured");
+    CHECK(tooltip("itk_000a0024") == review + "low confidence in the album, release not identified\nTarget: none, no "
+                                              "folder name can be built (artist or album missing)" + engine + "0.86)",
+          "naming_failed");
+    CHECK(tooltip("itk_000a0025") ==
+              "Intake: New \xC2\xB7 needs review: files changed after the first scan, low confidence in the album",
+          "files_changed");
+    CHECK(tooltip("itk_000a0026") == "Intake: New", "a new root with nothing to say");
+    CHECK(tooltip("itk_000a0004").find(" needs review\n") != std::string::npos, "a flag whose reason is gone");
+}
+
 int main(void) {
     atexit(mock::removeTempRoot);
     @autoreleasepool {
@@ -605,6 +646,7 @@ int main(void) {
         testTiming();
         testMockDefault();
         testMockOld();
+        testMock05();
     }
     mock::removeTempRoot();
     TEST_MAIN_END();

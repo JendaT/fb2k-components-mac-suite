@@ -293,6 +293,55 @@ static void testMixed() {
     CHECK(selectionRoots({&p, &pCopy}).size() == 1, "deduplicated by id");
 }
 
+// CLI 0.5.0: an album no library folder takes (placement_blocker
+// tier_reject) is neither proposed nor assigned; Reject stays.
+static void testTierReject() {
+    g_context = "tier-reject";
+    CliVersionInfo v05 = cli030();
+    v05.cli = "0.5.0";
+    const ActionContext c = ctx(v05);
+    IntakeRecord low = rec("itk_0000000b", IntakeStatus::Resolved);
+    low.placementBlocker = kBlockerTierReject;
+    IntakeRecord lowProposed = withProposal(rec("itk_0000000c", IntakeStatus::Proposed), TargetPathState::Null);
+    lowProposed.placementBlocker = kBlockerTierReject;
+    IntakeRecord fine = rec("itk_0000000d", IntakeStatus::Resolved);
+
+    CHECK(!rootQualifies(IntakeAction::Propose, low, c) && !rootQualifies(IntakeAction::AssignOther, low, c) &&
+              rootQualifies(IntakeAction::Reject, low, c),
+          "resolved: Reject only");
+    CHECK(!rootQualifies(IntakeAction::AssignTo, lowProposed, c) &&
+              !rootQualifies(IntakeAction::AssignOther, lowProposed, c) &&
+              !rootQualifies(IntakeAction::Approve, lowProposed, c) && rootQualifies(IntakeAction::Reject, lowProposed, c),
+          "proposed: Reject only");
+    const ActionContext old = ctx(cli030());
+    CHECK(rootQualifies(IntakeAction::Propose, low, old) && rootQualifies(IntakeAction::AssignOther, low, old) &&
+              rootQualifies(IntakeAction::AssignTo, lowProposed, old),
+          "an older CLI: as before");
+    for (const char *other : {kBlockerNoCollection, kBlockerSinglesSlot, kBlockerTierUnconfigured, kBlockerNamingFailed,
+                              "a_later_one"}) {
+        IntakeRecord r = fine;
+        r.placementBlocker = other;
+        CHECK(rootQualifies(IntakeAction::Propose, r, c) && rootQualifies(IntakeAction::AssignOther, r, c), other);
+    }
+
+    const std::vector<IntakeAction> exposed = {IntakeAction::Propose, IntakeAction::AssignTo, IntakeAction::AssignOther,
+                                               IntakeAction::Reject};
+    ActionTable one = buildActionTable({&low}, c, exposed);
+    CHECK(titles(one) == v({"Propose", "Assign to other collection" + kEllipsis, kReject, "Refresh intake status"}),
+          "one album: the items stay listed");
+    CHECK(!one.entries[0].enabled && !one.entries[1].enabled && one.entries[2].enabled, "Propose and Assign disabled");
+    ActionTable mixed = buildActionTable({&low, &fine}, c, exposed);
+    CHECK(titles(mixed) == v({"Propose (1 of 2)", "Assign to other collection (1 of 2)" + kEllipsis, kReject,
+                              "Refresh intake status"}),
+          "a mixed selection counts it out");
+    CHECK(ids(mixed.entries[0]) == v({"itk_0000000d"}) && ids(mixed.entries[1]) == v({"itk_0000000d"}),
+          "and runs on the other one only");
+    low.needsReview = true;
+    ActionTable amber = buildActionTable({&low}, c, exposed);
+    CHECK(amber.entries[0].title == "Propose", "amber: an Assign that cannot run does not come first");
+    CHECK(!findEntry(buildActionTable({&lowProposed}, c, exposed), IntakeAction::AssignTo), "no quick assign");
+}
+
 static void testLane() {
     g_context = "lane";
     IntakeRecord r = rec("itk_0000000b", IntakeStatus::Resolved);
@@ -1166,6 +1215,7 @@ int main() {
         testAlternates();
         testTableRules();
         testMixed();
+        testTierReject();
         testLane();
         testScanRunning();
         testTagReviewItems();
