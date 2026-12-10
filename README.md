@@ -20,7 +20,6 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | – |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | – |
-| [Intake](extensions/foo_jl_intake_mac/README.md) | Music intake status on SimPlaylist rows, with its own command-line tool | 0.1.0 | – |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | – |
 
 ---
@@ -263,7 +262,7 @@ Double-clicking a `.fb2k-component` file does not install it, and copying it int
 ## Requirements
 
 - foobar2000 v2 for macOS (tested on 2.25 and 2.26)
-- macOS 12 "Monterey" or newer (Intake: macOS 13 "Ventura")
+- macOS 12 "Monterey" or newer
 - Intel or Apple Silicon processor
 
 ## Building from Source
