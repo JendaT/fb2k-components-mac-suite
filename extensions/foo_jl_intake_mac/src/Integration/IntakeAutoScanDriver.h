@@ -50,7 +50,12 @@
 //  refused request, CapKilled at the 15-minute cap, after which the income
 //  is not scanned again this session: one Info line). Every path ends with
 //  the scheduler's exit and the next wakeup. The scan's own lines, status
-//  bar entry and refresh are IntakeActions'.
+//  bar entry and refresh are IntakeActions'. With CLI 0.5.0 the exit also
+//  carries the archives the scan left (`deferred`): the scheduler makes
+//  the income due again 5 s later, or, when they are the ones the scan
+//  before it left, logs one Info line and waits for new files. Such an
+//  exit comes only once the propose after the scan has ended, a chunked
+//  one included, so nothing is scanned between its chunks.
 //
 //  gc mutes (PLAN-B12 step 6): gc renames a root's files into its staging
 //  folder, and those renames at the old paths would look like arrivals.
@@ -102,6 +107,10 @@ void autoScanAfterLoad(const LoaderStatus &status);
 // Main thread: the auto_scan setting, from on_init (before the service
 // starts) and on every change.
 void autoScanSetEnabled(bool enabled);
+
+// Main thread (IntakeActions): the job on `token` (AutoScanJob) is in flight
+// and not dropped, so the archives its scan left bring a rescan.
+bool autoScanWanted(uint64_t token);
 
 // Main thread (IntakeActions runMutation): a gc on `rootPaths` (the CLI's
 // spelling) is about to be dispatched; its renames under those folders are

@@ -14,22 +14,33 @@
 //     rebuilds a known `new` root (listed in `written`, its id unchanged)
 //     next to a new one; six resolved roots for a chunked propose; a root
 //     whose tier is reject; a bad state is refused;
+//   - those scans as the component reads them (IntakeAutoScanResult, the
+//     scheduler): the rescan after archives left, no progress, the rebuilt
+//     root counted as updated and proposed, nothing of it on CLI 0.4.0;
 //   - scenario `tags` (CLI 0.4.0): no `deferred`, unless a state gives it
 //     (the component must ignore it there); no paths in gc --dry-run.
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
+// TEST_DEPS: src/Core/IntakeActivity.mm src/Core/IntakeEnvelope.mm src/Core/IntakeMountAliases.mm
+// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeWatchSet.mm
+// TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
 
+#include "../src/Core/IntakeAutoScan.h"
+#include "../src/Core/IntakeAutoScanResult.h"
 #include "../src/Core/IntakeCapabilities.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
+#include <chrono>
 #include <map>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -292,6 +303,112 @@ static void testScanGrownAndReject() {
     CHECK(!mock::fileExists(bad + "/responses/status.d/itk_000a0030.json"), "nothing of the state is applied");
 }
 
+// What Integration gives autoScanOutcome: the CLI's own version, and the
+// roots `status` lists before the scan.
+static intake::AutoScanContext contextBefore(const std::string &state) {
+    std::string out;
+    runMock(state, {"version", "--json"}, out);
+    const intake::CliVersionInfo cli = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    intake::AutoScanContext context;
+    context.defersScans = intake::cliDefersScans(cli);
+    if (intake::cliRebuildsGrownRoots(cli)) {
+        auto before = std::make_shared<const std::map<std::string, NSDictionary *>>(statusById(state));
+        context.knownRoot = [before](const std::string &id) { return before->count(id) != 0; };
+    }
+    return context;
+}
+
+static intake::CliResult scanResult(const std::string &state) {
+    intake::CliResult r;
+    r.command = intake::CliCommand::Scan;
+    std::string out;
+    const int code = runMock(state, {"scan", "uat", "--json"}, out);
+    r.envelope = intake::parseEnvelope(out, code);
+    r.process.elapsedSeconds = 1.0;
+    return r;
+}
+
+// The propose that follows a scan, as Integration picks it.
+static std::vector<std::string> proposedIds(const std::string &state, const intake::CliResult &scan,
+                                            const intake::AutoScanOutcome &outcome) {
+    const std::string path = state + "/root/income/uat";
+    return intake::proposeAfterScan("uat", path, scan.envelope.outcome, outcome.reply, true).propose;
+}
+
+static void testComponentReadsScans() {
+    using intake::AutoScanExit;
+    using intake::AutoScanResult;
+    using Sched = intake::AutoScanScheduler;
+    const Sched::TimePoint t0 = Sched::TimePoint() + std::chrono::hours(1);
+    const auto at = [t0](int s) { return t0 + std::chrono::seconds(s); };
+
+    // Two archives left, then none.
+    g_context = "component-deferred";
+    const std::string state = mock::setupState("cli-0.5");
+    intake::AutoScanIncome income;
+    income.name = "uat";
+    income.path = income.fsPath = income.fsKey = state + "/root/income/uat";
+    Sched scheduler;
+    scheduler.setIncomes({income});
+    scheduler.noteStartup({"uat"}, at(0));
+    std::optional<intake::AutoScanJob> job = scheduler.next(at(0), true);
+    CHECK(job && scheduler.started(job->token), "a scan starts");
+    CHECK(mock::writeFile(state + "/scan.next", "scan-deferred-one\nscan-rest\n"), "scan.next written");
+    intake::AutoScanContext context = contextBefore(state);
+    intake::CliResult scan = scanResult(state);
+    intake::AutoScanOutcome o = intake::autoScanOutcome("uat", scan, context);
+    CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 22 kept, 2 deferred; scanning again", o.line.c_str());
+    CHECK(proposedIds(state, scan, o) == std::vector<std::string>({"itk_000a0030"}), "the new root is proposed");
+    CHECK(scheduler.exit(job->token, o.exit, at(20), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    job = scheduler.next(at(25), true);
+    CHECK(job && job->rescan && scheduler.started(job->token), "5 s after the run");
+    context = contextBefore(state);
+    context.deferredBefore = job->deferredBefore;
+    scan = scanResult(state);
+    o = intake::autoScanOutcome("uat", scan, context);
+    CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 23 kept" && o.deferred.empty(), o.line.c_str());
+    CHECK(scheduler.exit(job->token, o.exit, at(40), o.deferred) == AutoScanResult::Idle, "then no more");
+
+    // The same two archives twice.
+    g_context = "component-no-progress";
+    CHECK(mock::writeFile(state + "/scan.next", "scan-deferred\nscan-deferred\n"), "scan.next written");
+    scheduler.noteStartup({"uat"}, at(100));
+    job = scheduler.next(at(100), true);
+    scheduler.started(job->token);
+    o = intake::autoScanOutcome("uat", scanResult(state), contextBefore(state));
+    CHECK(o.activity.succeeded && o.activity.archivesLeft == 2, "the first time: two archives left");
+    CHECK(scheduler.exit(job->token, o.exit, at(110), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    job = scheduler.next(at(115), true);
+    scheduler.started(job->token);
+    context = contextBefore(state);
+    context.deferredBefore = job->deferredBefore;
+    o = intake::autoScanOutcome("uat", scanResult(state), context);
+    CHECK(!o.activity.succeeded && o.activity.reason == "2 archives left, no progress", "the second time: no progress");
+    CHECK(scheduler.exit(job->token, o.exit, at(120), o.deferred) == AutoScanResult::NoProgress, "and the scans stop");
+    CHECK(!scheduler.nextWakeup(at(120), true), "for good");
+
+    // A rebuilt root and a new one.
+    g_context = "component-grown";
+    const std::string grown = mock::setupState("cli-0.5");
+    CHECK(mock::writeFile(grown + "/scan.next", "scan-grown\n"), "scan.next written");
+    context = contextBefore(grown);
+    scan = scanResult(grown);
+    o = intake::autoScanOutcome("uat", scan, context);
+    CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 1 updated, 21 kept", o.line.c_str());
+    CHECK(o.newRoots == 1 && o.activity.updated == 1, "counted apart");
+    CHECK(proposedIds(grown, scan, o) == std::vector<std::string>({"itk_000a0026", "itk_000a0030"}),
+          "both are proposed: the rebuilt one is resolved now");
+
+    // CLI 0.4.0 with `deferred` in its reply.
+    g_context = "component-old";
+    const std::string old = mock::setupState("tags");
+    CHECK(mock::writeFile(old + "/scan.next", "scan-deferred\n"), "scan.next written");
+    o = intake::autoScanOutcome("uat", scanResult(old), contextBefore(old));
+    CHECK(o.reply.deferred.size() == 2 && o.deferred.empty() && o.line.find("deferred") == std::string::npos &&
+              o.activity.archivesLeft == 0,
+          "ignored: no rescan");
+}
+
 int main(void) {
     @autoreleasepool {
         mock::trackedMutex();
@@ -302,6 +419,7 @@ int main(void) {
         testGcDryRun();
         testScanDeferred();
         testScanGrownAndReject();
+        testComponentReadsScans();
         mock::killLeftovers();
         mock::removeTempRoot();
     }

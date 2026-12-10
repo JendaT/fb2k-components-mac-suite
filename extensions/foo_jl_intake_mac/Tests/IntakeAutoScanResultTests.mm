@@ -14,10 +14,16 @@
 //  roots (new, other and missing statuses skipped with one line), never a
 //  kept root, never the income folder itself, per scan outcome, order and
 //  repeats, the albums of too low a quality with CLI 0.5.0, the roots it
-//  hands on, and its start and 10 s lines. Envelopes
+//  hands on, and its start and 10 s lines. CLI 0.5.0's archives left
+//  (`deferred`: read leniently; counted, rescanned or no progress, with
+//  errors, without counts) and roots rebuilt (the updated count; proposed
+//  like a new one), and an older CLI's reply with either. Envelopes
 //  from CLI-shaped JSON through parseEnvelope. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeActivity.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeAutoScan.mm src/Core/IntakeWatchSet.mm src/Core/IntakeMountAliases.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm
+// TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
@@ -261,6 +267,12 @@ void testTexts() {
     g_context = "texts";
     CHECK(autoScanStartLine("local", true) == "auto-scan: scanning income local (startup)", "startup");
     CHECK(autoScanStartLine("share", false) == "auto-scan: scanning income share (new files)", "new files");
+    CHECK(autoScanStartLine("share", false, true) == "auto-scan: scanning income share (archives left)", "a rescan");
+    CHECK(autoScanNoProgressLine("uat", 2) ==
+                  "auto-scan: uat: 2 archives left after a scan that made no progress; scan it by hand" &&
+              autoScanNoProgressLine("uat", 1) ==
+                  "auto-scan: uat: 1 archive left after a scan that made no progress; scan it by hand",
+          "the no-progress line");
     CHECK(autoScanBudgetLine("share") ==
               "auto-scan: share still running (E_CLI_TIMEOUT: no reply after 10 s; the scan continues)",
           "the 10 s line");
@@ -458,6 +470,179 @@ void testProposeTexts() {
           "the 10 s line");
 }
 
+// --- CLI 0.5.0: archives left, roots rebuilt ---
+
+// One `scan --json` block as CLI 0.5.0 prints it; `deferred`: the JSON
+// array.
+std::string block05(const std::string &written, const std::string &kept, const std::string &deferred) {
+    const std::string b = block(written, kept);
+    return b.substr(0, b.size() - 1) + ",\"deferred\":" + deferred + "}";
+}
+
+std::string okReply(const std::string &blocks) {
+    return "{\"ok\":true,\"data\":[" + blocks + "],\"errors\":[]}";
+}
+
+// The status bar's line for a scan of "local" ended with `outcome` and a
+// propose of two albums after it that succeeded.
+std::string proposedLine(const AutoScanOutcome &outcome) {
+    ActivityModel m;
+    m.begin("k", ActivityKind::Scan, 0, "local", 0);
+    m.rename("k", ActivityKind::ScanThenPropose, 2, "local");
+    m.end("k", activityAfterScan(outcome.activity, ActivityResult()), 1);
+    const std::optional<ActivityLine> line = m.line(1);
+    return line ? line->text : std::string();
+}
+
+const std::string kOne = std::string(kIncome) + "/One.zip";
+const std::string kTwo = std::string(kIncome) + "/Two.zip";
+const std::string kTwoZips = "[\"" + kOne + "\",\"" + kTwo + "\"]";
+
+void testDeferredReply() {
+    g_context = "deferred-reply";
+    CHECK(readScanReply(@[ @{@"written" : @[], @"kept" : @[]} ]).deferred.empty(), "absent: none");
+    CHECK(readScanReply(@[ @{@"deferred" : @"x"}, @{@"deferred" : @{}}, @{@"deferred" : [NSNull null]} ]).deferred.empty(),
+          "mistyped: none");
+    ScanReply r = readScanReply(@[
+        @{@"deferred" : @[ @"/Users/x/Music/fixture-income/One.zip", @3, @"" ]},
+        @{@"written" : @[], @"deferred" : @[ @"/Volumes/music/fixture-income/Two.zip" ]},
+    ]);
+    CHECK(idsAre(r.deferred, {"/Users/x/Music/fixture-income/One.zip", "/Volumes/music/fixture-income/Two.zip"}),
+          "the strings of every block, in order");
+    CHECK(r.counted && readScanReply(@[ @{@"deferred" : @[ @"/x.zip" ]} ]).counted == false,
+          "the counts are still written's and kept's");
+}
+
+void testDeferredOutcome() {
+    g_context = "deferred-outcome";
+    const std::string three = "[" + row("itk_00000001", "resolved", "A") + "," + row("itk_00000002", "new", "B") + "," +
+                              row("itk_00000003", "new", "C") + "]";
+    const std::string kept = "[\"" + std::string(kIncome) + "/Old\"]";
+    const CliResult left = result(okReply(block05(three, kept, kTwoZips)), 0, 600.2);
+    AutoScanContext cli05;
+    cli05.defersScans = true;
+
+    AutoScanOutcome o = autoScanOutcome("uat", left, cli05);
+    CHECK(o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept, 2 deferred; scanning again", "the done line");
+    CHECK(o.exit == AutoScanExit::Finished && o.deferred == std::vector<std::string>({kOne, kTwo}),
+          "Finished, with the list for the scheduler");
+    CHECK(o.activity.succeeded && resultLine(o) == "Scanned local: 3 new albums, 2 archives left", "status bar: the check");
+    CHECK(proposedLine(o) == "Scanned local, proposed 2 albums, 2 archives left", "after the propose too");
+
+    // Less left than the scan before: progress.
+    AutoScanContext progress = cli05;
+    progress.deferredBefore = autoScanDeferredKeys({kOne, kTwo, std::string(kIncome) + "/Zero.zip"});
+    o = autoScanOutcome("uat", left, progress);
+    CHECK(o.activity.succeeded && o.line.find("; scanning again") != std::string::npos, "another list: progress");
+
+    // The same: none.
+    AutoScanContext same = cli05;
+    same.deferredBefore = autoScanDeferredKeys({kTwo, kOne});
+    o = autoScanOutcome("uat", left, same);
+    CHECK(o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept, 2 deferred", "no progress: not scanned again");
+    CHECK(!o.activity.succeeded && resultLine(o) == "Scan failed: 2 archives left, no progress" &&
+              o.activity.detail == o.line,
+          "status bar: the cross");
+    CHECK(proposedLine(o) == "Scan failed: 2 archives left, no progress", "whatever its propose did");
+    CHECK(o.deferred.size() == 2 && o.newRoots == 3, "the scheduler sees the list too; the roots are real");
+
+    // Auto-scan was turned off meanwhile: nothing scans again.
+    AutoScanContext off = cli05;
+    off.rescans = false;
+    o = autoScanOutcome("uat", left, off);
+    CHECK(o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept, 2 deferred" && o.activity.succeeded,
+          "turned off: the count alone");
+
+    // One archive, nothing written; no counts at all.
+    o = autoScanOutcome("uat", result(okReply(block05("[]", "[]", "[\"" + kOne + "\",\"" + kOne + "\"]")), 0), cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 0 new roots, 0 kept, 1 deferred; scanning again" &&
+              resultLine(o) == "Scanned local: 1 archive left",
+          "one archive (named twice), nothing new");
+    CHECK(proposedLine(o) == "Scanned local, proposed 2 albums, 1 archive left", "singular after a propose");
+    o = autoScanOutcome("uat", result(okReply("{\"deferred\":" + kTwoZips + "}"), 0), cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 2 deferred; scanning again", "no counts");
+
+    // With errors: its first error stays the status bar's reason.
+    const std::string partial = "{\"ok\":false,\"data\":[" + block05("[]", "[]", kTwoZips) +
+                                "],\"errors\":[{\"code\":\"E_ARCHIVE\",\"msg\":\"unpack failed\",\"path\":\"" + kOne +
+                                "\"}]}";
+    o = autoScanOutcome("uat", result(partial, 1), cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s with errors: 0 new roots, 0 kept, 2 deferred; scanning again; "
+                    "E_ARCHIVE: unpack failed (" + kOne + ")",
+          "exit 1: scanned again as well");
+    CHECK(o.deferred.size() == 2 && resultLine(o) == "Scan failed: E_ARCHIVE: unpack failed", "the cross");
+    o = autoScanOutcome("uat", result(partial, 1), same);
+    CHECK(resultLine(o) == "Scan failed: E_ARCHIVE: unpack failed" &&
+              o.line.find("scanning again") == std::string::npos,
+          "no progress with errors: the error");
+
+    // Nothing left, and the exits that carry no list.
+    o = autoScanOutcome("uat", result(okReply(block05("[]", "[]", "[]")), 0), cli05);
+    CHECK(o.deferred.empty() && o.line == "auto-scan: uat done in 12.3 s: 0 new roots, 0 kept", "none left: as today");
+    o = autoScanOutcome("uat",
+                        result("{\"ok\":false,\"data\":null,\"errors\":[{\"code\":\"E_NO_RULES\",\"msg\":\"no income "
+                               "folders configured\",\"path\":null}]}",
+                               2),
+                        same);
+    CHECK(o.deferred.empty() && o.exit == AutoScanExit::Finished, "exit 2: none");
+
+    // An older CLI whose reply has the member: as if it had not.
+    o = autoScanOutcome("uat", left);
+    CHECK(o.deferred.empty() && o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept" &&
+              resultLine(o) == "Scanned local: 3 new albums" && proposedLine(o) == "Scanned local, proposed 2 albums",
+          "an older CLI: not counted, not rescanned");
+}
+
+void testUpdatedRoots() {
+    g_context = "updated-roots";
+    const std::string both = "[" + row("itk_00000001", "resolved", "Grown") + "," + row("itk_00000002", "new", "B") + "]";
+    const std::string kept = "[\"/x/1\",\"/x/2\",\"/x/3\",\"/x/4\"]";
+    const CliResult scan = result(okReply(block05(both, kept, "[]")), 0);
+    AutoScanContext cli05;
+    cli05.defersScans = true;
+    cli05.knownRoot = [](const std::string &id) { return id == "itk_00000001"; };
+
+    AutoScanOutcome o = autoScanOutcome("uat", scan, cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 1 new root, 1 updated, 4 kept", "counted apart");
+    CHECK(o.newRoots == 1 && resultLine(o) == "Scanned local: 1 new album, 1 updated", "status bar");
+    CHECK(proposedLine(o) == "Scanned local, proposed 2 albums, 1 updated", "after the propose too");
+
+    // The rebuilt root is resolved now: proposed like a new one.
+    const ScanFollowUp next = proposeAfterScan("uat", kIncome, CliOutcome::Ok, o.reply, true);
+    CHECK(idsAre(next.propose, {"itk_00000001"}) && idsAre(next.skipped, {"itk_00000002 (new)"}),
+          "a rebuilt root that is resolved is proposed");
+
+    // A rebuilt root that is still new is not.
+    o = autoScanOutcome("uat", result(okReply(block05("[" + row("itk_00000001", "new", "Grown") + "]", kept, "[]")), 0),
+                        cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 0 new roots, 1 updated, 4 kept" &&
+              resultLine(o) == "Scanned local: 1 album updated" && o.newRoots == 0,
+          "only an updated one");
+    CHECK(proposeAfterScan("uat", kIncome, CliOutcome::Ok, o.reply, true).propose.empty(), "still new: not proposed");
+
+    // Next to archives left, all of them known, a row without an id.
+    o = autoScanOutcome("uat", result(okReply(block05(both, kept, kTwoZips)), 0), cli05);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 1 new root, 1 updated, 4 kept, 2 deferred; scanning again" &&
+              resultLine(o) == "Scanned local: 1 new album, 1 updated, 2 archives left" &&
+              proposedLine(o) == "Scanned local, proposed 2 albums, 1 updated, 2 archives left",
+          "both");
+    AutoScanContext all = cli05;
+    all.knownRoot = [](const std::string &) { return true; };
+    o = autoScanOutcome("uat", result(okReply(block05("[" + row("itk_00000001", "new", "A") + "," +
+                                                          row("itk_00000002", "new", "B") + ",{\"status\":\"new\"}]",
+                                                      "[]", "[]")),
+                                      0),
+                        all);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 1 new root, 2 updated, 0 kept" &&
+              resultLine(o) == "Scanned local: 1 new album, 2 updated",
+          "a row without an id counts as new");
+
+    // An older CLI: every written root is new.
+    o = autoScanOutcome("uat", scan);
+    CHECK(o.line == "auto-scan: uat done in 12.3 s: 2 new roots, 4 kept" && resultLine(o) == "Scanned local: 2 new albums",
+          "an older CLI: as today");
+}
+
 } // anonymous namespace
 
 int main(void) {
@@ -474,6 +659,9 @@ int main(void) {
         testProposeThroughOutcome();
         testProposeQuality();
         testProposeTexts();
+        testDeferredReply();
+        testDeferredOutcome();
+        testUpdatedRoots();
     }
     TEST_MAIN_END();
 }

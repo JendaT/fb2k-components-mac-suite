@@ -460,7 +460,14 @@ struct ActionsState {
     uint64_t autoScanToken = 0;
     std::string autoScanIncome;
     std::string autoScanIncomePath;
-    std::function<void(AutoScanExit)> autoScanDone;
+    AutoScanDone autoScanDone;
+    // CLI 0.5.0: that run's job (the driver's token, and what the scan
+    // before it left), the view when it started (a written root it holds
+    // was rebuilt), and the archives the scan left, for autoScanDone.
+    uint64_t autoScanJob = 0;
+    std::vector<std::string> autoScanDeferredBefore;
+    std::shared_ptr<const IntakeView> autoScanView;
+    std::vector<std::string> autoScanDeferred;
     // B12: the scan's status-bar result while the propose after it runs on
     // autoScanToken; that propose's end folds it in (activityAfterScan), so
     // a scan with errors never ends with the check icon.
@@ -527,6 +534,10 @@ struct ActionsState {
     uint64_t chainLaneMark = 0;
     bool chainWaitLogged = false;
     bool chainRetryArmed = false;
+    // CLI 0.5.0: the end of the auto-scan's run the chain proposes for,
+    // when that scan left archives for the next one; called when the chain
+    // ends (clearChain), not after on_quit.
+    std::function<void()> chainDone;
 
     // Set once above, then read on the queue.
     dispatch_queue_t queue = nil;
@@ -932,10 +943,10 @@ void startOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config, std::
 // finishes without the lane. The status bar has one entry for the whole
 // chain (activityChainKey).
 
-// The lane as the chain may take it: as actionsLaneFree (the caller checks
-// st.stopped): between an execute run's end and its follow-up's gc the
-// lane is free, and a chunk taking it then would make the delete step
-// refuse and keep the local copies.
+// The lane as the chain may take it: actionsLaneFree without the chain
+// itself (the caller checks st.stopped): between an execute run's end and
+// its follow-up's gc the lane is free, and a chunk taking it then would
+// make the delete step refuse and keep the local copies.
 bool chainLaneFree() {
     const ActionsState &st = actionsState();
     return st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
@@ -982,6 +993,9 @@ void clearChain() {
     st.chainRefresh = 0;  // a refresh still on its way does nothing
     st.chainWaitLogged = false;
     // chainRetryArmed stays: the timer on its way clears it.
+    std::function<void()> done = std::move(st.chainDone);
+    st.chainDone = nullptr;
+    if (done && !st.stopped) done();
 }
 
 // Stops the chain: one Info line (the tally so far and the roots not
@@ -1272,16 +1286,21 @@ void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optiona
     ActionsState &st = actionsState();
     st.lane.finish(token);
     if (token == 0 || token != st.autoScanToken) return;
-    std::function<void(AutoScanExit)> done = std::move(st.autoScanDone);
+    const AutoScanDone done = std::move(st.autoScanDone);
+    const std::vector<std::string> deferred = std::move(st.autoScanDeferred);
     st.autoScanToken = 0;
     st.autoScanIncome.clear();
     st.autoScanIncomePath.clear();
     st.autoScanDone = nullptr;
+    st.autoScanJob = 0;
+    st.autoScanDeferredBefore.clear();
+    st.autoScanView.reset();
+    st.autoScanDeferred.clear();
     st.autoScanResult = ActivityResult();
     activityEnd(activityLaneKey(token), activity, count);
     if (st.stopped) return;
     if (refresh) serviceRefreshAfterCommand();
-    if (done) done(how);
+    if (done) done(how, deferred);
 }
 
 // The scan on `token` finished (exit Finished: any envelope outcome but
@@ -1325,10 +1344,19 @@ void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOu
         // ends with the scan's own result, as when nothing is proposed (the
         // driver's exit included), but without a refresh of its own: the
         // chain's refresh is the run's one refresh, and its end starts the
-        // first chunk with the roots the scan wrote in the view.
+        // first chunk with the roots the scan wrote in the view. With
+        // archives left (CLI 0.5.0) the driver's exit waits for the
+        // chain's end: the rescan is due 5 s after the last chunk.
         const std::string origin = " after auto-scan of " + st.autoScanIncome;
+        if (!st.autoScanDeferred.empty() && st.autoScanDone) {
+            st.chainDone = [done = std::move(st.autoScanDone), how = outcome.exit,
+                            deferred = std::move(st.autoScanDeferred)] { done(how, deferred); };
+            st.autoScanDone = nullptr;
+        }
         endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, false);
         chainJoin(next.roots, origin);
+        // Not expected: no chain, so nothing to wait for.
+        if (st.chainSerial == 0) clearChain();
         return;
     }
     st.autoScanResult = outcome.activity;
@@ -1362,7 +1390,18 @@ void onAutoScanFinished(uint64_t token, const CliResult &result) {
         return;
     }
     logCliResult(result);
-    const AutoScanOutcome outcome = autoScanOutcome(st.autoScanIncome, result);
+    AutoScanContext context;
+    const CliVersionInfo cli = serviceActionInfo().cli;
+    context.defersScans = cliDefersScans(cli);
+    context.deferredBefore = st.autoScanDeferredBefore;
+    context.rescans = autoScanWanted(st.autoScanJob);
+    if (cliRebuildsGrownRoots(cli) && st.autoScanView) {
+        context.knownRoot = [view = st.autoScanView](const std::string &id) {
+            return view->snapshot().recordForId(id) != nullptr;
+        };
+    }
+    const AutoScanOutcome outcome = autoScanOutcome(st.autoScanIncome, result, context);
+    st.autoScanDeferred = outcome.deferred;
     logInfo(outcome.line);
     if (outcome.exit != AutoScanExit::Finished) {
         // E_NO_CLI or the cap kill: nothing to propose.
@@ -3374,10 +3413,16 @@ bool actionsLaneFree() {
     // end and its follow-up's gc the lane is free (the reload, then the
     // swap), and a scan taking it then would make the delete step refuse
     // and keep the local copies.
-    return !st.stopped && st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
+    if (st.stopped || !st.runScanDone || st.lane.busy() || !st.followUpsUnfinished.empty() || st.followUpActive) {
+        return false;
+    }
+    // So does a chunked propose, with CLI 0.5.0: a scan taking the lane
+    // between two chunks would hold up the rest for up to 10 minutes, and
+    // scans that leave archives follow each other.
+    return st.chainSerial == 0 || !cliDefersScans(serviceActionInfo().cli);
 }
 
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(AutoScanExit how)> done) {
+AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
     ActionsState &st = actionsState();
     if (!actionsLaneFree()) return AutoScanStart::LaneTaken;
     const std::string &name = job.income.name;
@@ -3403,7 +3448,10 @@ AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(Au
     st.autoScanIncome = name;
     st.autoScanIncomePath = job.income.path;
     st.autoScanDone = std::move(done);
-    logInfo(autoScanStartLine(name, job.startup));
+    st.autoScanJob = job.token;
+    st.autoScanDeferredBefore = job.deferredBefore;
+    st.autoScanView = view;
+    logInfo(autoScanStartLine(name, job.startup, job.rescan));
     // B14: from here to every path that releases the lane (endAutoScanRun).
     // The count stays 0: the result's count is the roots the scan wrote.
     activityBegin(activityLaneKey(token), ActivityKind::Scan, 0, name);

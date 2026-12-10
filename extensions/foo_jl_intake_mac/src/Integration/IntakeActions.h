@@ -285,6 +285,12 @@
 //  kProposeChunkSize (4) roots to propose go to the chunked propose
 //  (below): the run ends with the scan's own result, as when nothing is
 //  proposed, and the chain's refresh is its one refresh.
+//  With CLI 0.5.0 (IntakeAutoScanResult AutoScanContext) the written roots
+//  the view had when the scan started count as updated, and the archives
+//  the scan left go to the driver with the exit, which scans the income
+//  again 5 s later. The exit of such a scan waits for the end of the whole
+//  chunked propose, and a chunked propose, whoever started it, counts as a
+//  busy lane for every auto-scan (actionsLaneFree).
 //
 //  Chunked propose (B12, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
@@ -304,10 +310,10 @@
 //  every pending root's status re-checked: a root no longer resolved, or
 //  not in the view, is skipped (one Debug line); a refresh that did not
 //  succeed stops the chain. Between chunks the lane is free (a user's
-//  mutating click or an auto-scan may take it; while a chunk runs a click
-//  is refused as today); a busy lane, or an Execute follow-up still to run
-//  (as actionsLaneFree), is waited for with a 2 s retry (one Info line per
-//  wait, one timer at most). After the last chunk the chain ends at once,
+//  mutating click may take it, and up to CLI 0.4.0 an auto-scan; while a
+//  chunk runs a click is refused as today); a busy lane, or an Execute
+//  follow-up still to run, is waited for with a 2 s retry (one Info line
+//  per wait, one timer at most). After the last chunk the chain ends at once,
 //  without the lane. Lines, Info unless a whole chunk failed: "propose:
 //  starting for 49 roots, in chunks of 4: <ids>", "propose: chunk 2 of 13
 //  starting for 4 roots: <ids>", its 10 s report "propose: chunk 2 of 13
@@ -394,7 +400,10 @@ bool actionsLaneBusy();
 // the lane now: on_quit has not run, the leftover-run scan is done, no call
 // holds the lane, and no Execute follow-up (swap, then delete) is waiting
 // for its reload or running: the lane is free between those steps, and the
-// delete step refuses while a scan holds it.
+// delete step refuses while a scan holds it. With CLI 0.5.0 a chunked
+// propose counts as busy too, from its start to its end: a scan may run for
+// 10 minutes, and taking the lane between two chunks it would hold up the
+// rest of them.
 bool actionsLaneFree();
 
 // B12: how actionsStartAutoScan went.
@@ -410,8 +419,11 @@ enum class AutoScanStart {
 // `done` runs once on the main thread with the exit, after the lane is
 // released at the end of the run (the propose after the scan included) and
 // the refresh asked for when the scan ran, never after
-// on_quit; it never runs when this returns anything but Started.
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, std::function<void(AutoScanExit how)> done);
+// on_quit; it never runs when this returns anything but Started. Its
+// `deferred`: the archives the scan left for the next one (CLI 0.5.0). With
+// some, the run ends only with the chunked propose after the scan, if any.
+using AutoScanDone = std::function<void(AutoScanExit how, const std::vector<std::string> &deferred)>;
+AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done);
 
 // Main thread (on_quit): later results are dropped; nothing is killed
 // (detached runs and their files stay for the next session).
