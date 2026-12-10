@@ -773,6 +773,35 @@ static void testAfterScan() {
     CHECK(lineText(n, 10) == "Propose failed: not started", "the propose's words, not the scan's");
 }
 
+// CLI 0.5.0: what a scan rebuilt, and the archives it left.
+static void testScanFound() {
+    g_context = "scan-found";
+    auto scanned = [](ActivityKind kind, size_t count, size_t updated, size_t left) {
+        ActivityResult r;
+        r.updated = updated;
+        r.archivesLeft = left;
+        return resultText(kind, count, "uat", r);
+    };
+    CHECK(scanned(ActivityKind::Scan, 3, 0, 2) == "Scanned uat: 3 new albums, 2 archives left", "new and left");
+    CHECK(scanned(ActivityKind::Scan, 1, 1, 0) == "Scanned uat: 1 new album, 1 updated", "new and updated");
+    CHECK(scanned(ActivityKind::Scan, 0, 2, 0) == "Scanned uat: 2 albums updated", "only updated: with a noun");
+    CHECK(scanned(ActivityKind::Scan, 0, 0, 1) == "Scanned uat: 1 archive left", "only left");
+    CHECK(scanned(ActivityKind::Scan, 1, 2, 3) == "Scanned uat: 1 new album, 2 updated, 3 archives left", "all three");
+    CHECK(scanned(ActivityKind::ScanThenPropose, 2, 1, 2) == "Scanned uat, proposed 2 albums, 1 updated, 2 archives left",
+          "after the propose");
+    CHECK(scanned(ActivityKind::Propose, 2, 1, 2) == "Proposed 2 albums", "no other kind shows them");
+
+    ActivityResult scan;
+    scan.updated = 1;
+    scan.archivesLeft = 2;
+    ActivityResult r = activityAfterScan(scan, ActivityResult());
+    CHECK(r.succeeded && r.updated == 1 && r.archivesLeft == 2, "folded into the propose's result");
+    const ActivityResult fail = failed("1 of 2 albums");
+    CHECK(resultText(ActivityKind::ScanThenPropose, 2, "uat", activityAfterScan(scan, fail)) ==
+              "Propose failed: 1 of 2 albums",
+          "a failed propose: its reason alone");
+}
+
 // The Delete flow's census (review finding: it always ended succeeded).
 static void testReadsResult() {
     g_context = "reads-result";
@@ -883,6 +912,7 @@ int main() {
         testDeadline();
         testAfterAssign();
         testAfterScan();
+        testScanFound();
         testReadsResult();
     }
     TEST_MAIN_END();

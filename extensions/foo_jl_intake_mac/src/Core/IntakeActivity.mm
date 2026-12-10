@@ -100,6 +100,20 @@ std::string tagDoneText(ActivityKind kind, size_t count, const std::string &labe
     return text;
 }
 
+// What a scan found: "3 new albums, 1 updated, 2 archives left", without
+// the parts that are zero. `afterAlbums`: an album count comes before
+// `updated`, which then needs no noun.
+std::string scanFoundText(size_t fresh, size_t updated, size_t archivesLeft, bool afterAlbums) {
+    std::string text;
+    auto add = [&text](const std::string &part) { text += (text.empty() ? "" : ", ") + part; };
+    if (fresh > 0) add(plural(fresh, "new album", "new albums"));
+    if (updated > 0) {
+        add(afterAlbums ? std::to_string(updated) + " updated" : plural(updated, "album updated", "albums updated"));
+    }
+    if (archivesLeft > 0) add(plural(archivesLeft, "archive left", "archives left"));
+    return text;
+}
+
 bool hasProgressFromStart(ActivityKind kind) {
     return kind == ActivityKind::Execute || kind == ActivityKind::Resume;
 }
@@ -296,7 +310,12 @@ ActivityResult activityAfterAssign(const ActivityResult &assign, const ActivityR
 ActivityResult activityAfterScan(const ActivityResult &scan, const ActivityResult &propose) {
     // The propose's kind stays when it names one (a propose that could not
     // start before the entry became ScanThenPropose).
-    if (scan.succeeded) return propose;
+    if (scan.succeeded) {
+        ActivityResult r = propose;
+        r.updated = scan.updated;
+        r.archivesLeft = scan.archivesLeft;
+        return r;
+    }
     ActivityResult r = scan;
     r.kind = ActivityKind::Scan;
     if (!propose.succeeded) {
@@ -387,6 +406,8 @@ void ActivityModel::finish(Entry &e, const ActivityResult &result, int64_t at, s
     if (result.kind) e.kind = *result.kind;
     if (count) e.count = *count;
     e.skipped = result.succeeded ? result.skipped : 0;
+    e.updated = result.succeeded ? result.updated : 0;
+    e.archivesLeft = result.succeeded ? result.archivesLeft : 0;
     e.current.clear();
     e.endedMs = at;
     e.endSeq = nextEndSeq_++;
@@ -471,12 +492,17 @@ std::string ActivityModel::lineText(const Entry &e) {
         case ActivityState::Succeeded: {
             // "Scanned local, proposed 2 albums": the income, then the count.
             if (e.kind == ActivityKind::ScanThenPropose) {
-                return std::string(w.done) + " " + e.label + ", proposed " + plural(e.count, "album", "albums");
+                const std::string more = scanFoundText(0, e.updated, e.archivesLeft, true);
+                return std::string(w.done) + " " + e.label + ", proposed " + plural(e.count, "album", "albums") +
+                       (more.empty() ? std::string() : ", " + more);
             }
             if (isTagKind(e.kind)) return tagDoneText(e.kind, e.count, e.label, e.skipped);
             std::string text = std::string(w.done) + " " + objectText(e.kind, e.count, e.label);
             // A scan names what it found only when it found something.
-            if (e.kind == ActivityKind::Scan && e.count > 0) text += ": " + plural(e.count, "new album", "new albums");
+            if (e.kind == ActivityKind::Scan) {
+                const std::string found = scanFoundText(e.count, e.updated, e.archivesLeft, e.count > 0);
+                if (!found.empty()) text += ": " + found;
+            }
             return text;
         }
         case ActivityState::Failed:

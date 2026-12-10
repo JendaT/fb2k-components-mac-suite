@@ -89,7 +89,10 @@
 //  playlist rows", "Scanned local" or
 //  "Scanned local: 3 new albums" (the count is end()'s: the roots the scan
 //  newly wrote, 0 when none or unknown), "Scanned local, proposed 2 albums"
-//  (state succeeded, icon check);
+//  (state succeeded, icon check). With CLI 0.5.0 both scan results also
+//  name the roots the scan rebuilt and the archives it left: "Scanned local:
+//  3 new albums, 1 updated, 2 archives left", "Scanned local: 1 album
+//  updated" (nothing new), "Scanned local, proposed 2 albums, 1 updated";
 //  failed: "<Propose|Assign|Approve|Reject> failed: <reason>", "Placement
 //  check failed: …", "Execute failed: …", "Resume failed: …", "Delete
 //  failed: …", "Row count failed: …", "Delete check failed: …" (an
@@ -158,7 +161,8 @@
 //  Scan), the propose's failure in the detail; otherwise the propose's own
 //  result ("Scanned local, proposed 2 albums", "Propose failed: …"), with
 //  the kind the propose's result names, if any (a propose that could not
-//  start before the rename: kind Propose).
+//  start before the rename: kind Propose), and with what the scan rebuilt
+//  and left (a scan that left the same archives again has failed).
 //
 //  activityReadsResult ends the Delete flow's census (its sidecar reads, or
 //  gc's own list): succeeded when every root's file list was read; else failed with the
@@ -264,6 +268,10 @@ struct ActivityResult {
     // Tag kinds, succeeded: rows the CLI skipped (a partial apply), shown
     // as " (2 skipped)".
     size_t skipped = 0;
+    // A scan and the propose after it, succeeded (CLI 0.5.0): roots the
+    // scan rebuilt, and archives it left for the next one.
+    size_t updated = 0;
+    size_t archivesLeft = 0;
 };
 
 // The keys (see the top of this file).
@@ -357,6 +365,8 @@ private:
         std::string reason;   // failed, shortened
         std::string detail;   // failed, one line
         size_t skipped = 0;   // tag kinds, succeeded: ActivityResult::skipped
+        size_t updated = 0;   // scan kinds, succeeded: ActivityResult::updated
+        size_t archivesLeft = 0;  // the same: ActivityResult::archivesLeft
         int64_t startedMs = 0;
         int64_t endedMs = 0;
         uint64_t endSeq = 0;  // order of the ends
