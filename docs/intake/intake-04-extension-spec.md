@@ -1481,6 +1481,11 @@ and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
   `tier_reject` root in the menu and after a scan; two archives left, then
   none, then no progress; a click in the 5 s before such a scan; a Delete
   sheet open when such a scan is due; a chunked propose before it; a rebuilt
-  root; none of it with CLI 0.4.0. With the real CLI only the Delete sheet
-  and the tooltips can be checked cheaply: a scan leaves archives only after
-  10 minutes of unpacking.
+  root; none of it with CLI 0.4.0. Two of these are required before the
+  merge, as no unit test covers how `IntakeActions` runs them: the Delete
+  sheet with `gc.mode` `slow-dry-run 15` (the dry run, the sidecar reads and
+  the 10 s limit), and the chunked propose with `scan.next`
+  `scan-deferred-six` and `propose.mode` `slow 5` (a rescan only after the
+  last chunk). With the real CLI only the Delete sheet and the tooltips can
+  be checked cheaply: a scan leaves archives only after 10 minutes of
+  unpacking.
