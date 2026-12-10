@@ -5,6 +5,8 @@
 # Usage:
 #   ./Scripts/build.sh [OPTIONS]
 #
+# Needs bun: the component ships the intake CLI (Scripts/build_cli.sh).
+#
 # Options:
 #   --debug       Build Debug configuration (default: Release)
 #   --release     Build Release configuration
@@ -24,7 +26,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/../../../shared/scripts/lib.sh"
 
 show_help() {
-    head -16 "$0" | tail -12
+    head -18 "$0" | tail -14
     exit 0
 }
 
@@ -33,10 +35,14 @@ if ! parse_build_args "$@"; then
     show_help
 fi
 
-# Build options
+# Build options. Not --clean: do_build would delete the compiled CLI with the
+# rest of build/ (see below).
 BUILD_OPTS=""
-[ "$CLEAN_FIRST" = true ] && BUILD_OPTS="$BUILD_OPTS --clean"
 [ "$REGENERATE" = true ] && BUILD_OPTS="$BUILD_OPTS --regenerate"
+
+# The component ships the intake CLI, which bun compiles. Without bun this
+# fails here, not after the minutes of unit tests.
+"$SCRIPT_DIR/build_cli.sh" --check || exit 1
 
 # Unit tests gate the build: pure-logic Core models must pass before compiling
 # the component. Fast (~1s) — no SDK, no Xcode.
@@ -47,6 +53,13 @@ if ! "$SCRIPT_DIR/run_tests.sh"; then
     echo "==> ========================================="
     exit 1
 fi
+
+# Clean, then the bundled CLI (build/cli), which Xcode copies into the bundle.
+if [ "$CLEAN_FIRST" = true ]; then
+    print_status "Cleaning build directory..."
+    rm -rf "${BUILD_DIR:?}"
+fi
+"$SCRIPT_DIR/build_cli.sh" || exit 1
 
 # Run build
 if do_build $BUILD_OPTS; then
