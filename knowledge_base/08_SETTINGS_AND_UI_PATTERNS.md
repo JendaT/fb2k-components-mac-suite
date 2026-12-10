@@ -266,7 +266,7 @@ check is pending.
   one-line width falls within those 4 pt is measured as one line and drawn
   as two, and the frame hides the second. macOS avoids leaving one word
   alone on the last line, so the visible cut can fall a word or two early
-  (Intake's Library mapping hint stopped at "...the target paths the").
+  (a hint on Intake's page stopped at "...the target paths the").
   Fix: set the wrap width and a required width constraint on the label
   (`widthAnchor` is the alignment rect's) together, never from a frame.
 - **A row that hugs at its views' compression resistance squeezes them.**

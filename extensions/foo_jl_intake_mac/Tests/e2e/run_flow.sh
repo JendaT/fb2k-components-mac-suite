@@ -102,7 +102,7 @@ WRAPPER=$(e2e_write_wrapper "$DEST" "$BUN" "$CLI") || e2e_die "cannot write the 
 # written here: saved once per corpus (a second --cli-wrapper run would
 # otherwise save the e2e values), with a SQL file that puts them back.
 CONFIG_DB="$HOME/Library/foobar2000-v2/config.sqlite"
-PREFS_KEYS="cli_path bun_path rules_dir watch_folders swap_prefix_from swap_prefix_to"
+PREFS_KEYS="cli_path bun_path rules_dir watch_folders"
 PREFS_BEFORE="$DEST/logs/prefs-before.txt"
 PREFS_RESTORE="$DEST/logs/prefs-restore.sql"
 
@@ -169,7 +169,6 @@ config.sqlite:
   foo_jl_intake.cli_path       $WRAPPER
   foo_jl_intake.rules_dir      leave empty (the wrapper always uses $DEST/rules)
   foo_jl_intake.watch_folders  $DEST/income
-  swap prefixes                leave empty (library copies are local, under $DEST/library)
 
 Afterwards (foobar2000 quit again, before <dest> is removed), put the saved
 settings back:

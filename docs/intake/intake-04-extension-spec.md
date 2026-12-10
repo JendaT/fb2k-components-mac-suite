@@ -2,11 +2,15 @@
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
 **Owner:** extension worker · **Depends on:** doc 3 v1.3 (contract, normative), schema 1
-**Status:** v1.7 — 2026-12-10 (Part A implemented and review-hardened; Part B
+**Status:** v1.8 — 2026-12-10 (Part A implemented and review-hardened; Part B
 built and accepted in-app on the mock, user acceptance pending; share links
 built, in-app run pending; automatic income scan built, untested in the app;
 tag review and the CLI 0.5.0 items built and unit-tested on the mock,
 untested in the app).
+v1.8 (2026-12-10) drops the library prefix pair (`swap_prefix_from`,
+`swap_prefix_to`, Library mapping on the preferences page): the CLI runs on
+this Mac and reports Mac paths, so a library path is `placed.target_path` +
+`/` + `files[].path`.
 v1.7 (2026-12-10) adds what the component does with CLI 0.5.0 (doc 03 v1.3,
 amendment 004): gc's own file list in the Delete confirmation, the reasons
 why a root cannot be placed or needs review, a scan that goes on with the
@@ -287,9 +291,9 @@ the roots it resolved (B12, see Automatic income scan).
   triggers one coalesced full `status --json` load, never a filtered one
   (doc 03 gives `--filter` no cost guarantee). Other preference changes
   load nothing: watched folders rebuild the watch set, share links are
-  read again (see Share links and Invalidation), the library mapping
-  rebuilds the library index, colours rebuild from the last load (see
-  Invalidation), the log level and the confirmations apply at once.
+  read again (see Share links and Invalidation), colours rebuild from the
+  last load (see Invalidation), the log level and the confirmations apply
+  at once.
   FSEvents sees only changes made through this Mac (Terminal runs
   included); changes made on the NAS need Refresh. No polling.
 - **Invalidation:** per-root fingerprints (match key, members, row visual,
@@ -306,8 +310,7 @@ the roots it resolved (B12, see Automatic income scan).
   decorate differently (the same diff as a mount change); an unchanged
   table publishes nothing.
   A CLI, bun or rules change clears the view first (one invalidate-all when
-  rows were shown); a library mapping change never invalidates (library
-  rows decorate nothing).
+  rows were shown).
 
 ### Row decorations (status → visual)
 Covers the doc 03 lifecycle (new → resolved → proposed → approved → placing
@@ -660,11 +663,8 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   a `files[]` entry that is not a `quality_shadow` and has a library copy;
   shadow rows and rows the sidecar does not list (a whole-folder root's
   covers, cues, logs) are left alone. Library path = `placed.target_path` +
-  `/` + `files[].path` (doc 03 layout), then the library prefix pair
-  (`swap_prefix_from` → `swap_prefix_to`) rewrites it when it lies under
-  `swap_prefix_from`, whole components only. A `target_path` outside a
-  usable pair is used unchanged, logged at Debug (user decision 2026-11-16:
-  the CLI may already report Mac paths). The copy must exist as a regular
+  `/` + `files[].path` (doc 03 layout), lexically cleaned; the CLI runs on
+  this Mac, so it is a Mac path. The copy must exist as a regular
   file: the sidecar's spelling, then the other Unicode form, under each
   mount of the share. It is converted with `filesystem::g_get_canonical_path`
   on a mount whose volume form an item of the playlist already uses, else on
@@ -786,9 +786,8 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
     moved by hand, or one whose sidecar is gone. It is offered when no
     selected row belongs to a root, all rows lie in one album folder (or in
     its CD, Disc or Disk n subfolders), and that folder is outside every
-    income folder (`income --json` and the watched folders). With the
-    library prefix pair set it must also lie under the pair's Mac side. It
-    is not offered while intake is inert or knows no root at all.
+    income folder (`income --json` and the watched folders). It is not
+    offered while intake is inert or knows no root at all.
 - While a tag write holds the lane, the mutating items end in " (tag write
   running)", and after 30 min in " (tag write running 30+ min, pid N)".
 
@@ -899,8 +898,7 @@ and the rules of what may be written are the CLI's.
   covered." A window opened by audio stays with `--release-dir` (without
   `--offline`) until its first write has recorded the folder. The folder is
   sent in the CLI's namespace: a share link as its target, a second mount
-  (`-1`) as the first, the library prefix pair backwards; NFC, absolute,
-  never at or under an income folder.
+  (`-1`) as the first; NFC, absolute, never at or under an income folder.
 - **Not in v1:** a menu item that re-resolves a grown download (user
   decision); editing several albums at once; changing the
   download files' own tags.
@@ -1290,8 +1288,7 @@ per line, up to 6 then "… and N more": `→ <target> (share <name>)` or
 `→ <target> (not on a share)`, or
 why the line is not used, such as "not a symlink", "missing" or "on a
 network volume: ignored"; read off the main thread with the loader's rules
-when the page loads or appears and after each edit), library prefix mapping
-(one pair, for Swap), log level,
+when the page loads or appears and after each edit), log level,
 row colours: six configInts `tint_new` (new, resolved), `tint_review`
 (amber), `tint_proposed`, `tint_approved` (approved, placing), `tint_placed`
 (placed and verified) and `tint_rejected`, each a packed sRGB `0xRRGGBBAA`
@@ -1320,11 +1317,11 @@ pages); the pattern and its gotchas are in
   field (Browse… right-aligned on the name's row), hints and check results
   under it: 1 Command-line tool (CLI path, bun), 2 Rules (rules folder),
   3 Status (the four values, Test CLI with its spinner, Reload now, the
-  result line), 4 Watched folders, 5 Share and library (sections Share
-  links, Library mapping), 6 Row colours, 7 Behaviour (sections
-  Confirmations, Logging), 8 Income folders (the checkbox and its hint, the
-  table, the note). Cards 1 and 2 are each built by one method, so a
-  bundled CLI or a rules wizard replaces one card.
+  result line), 4 Watched folders, 5 Share links, 6 Row colours,
+  7 Behaviour (sections Confirmations, Logging), 8 Income folders (the
+  checkbox and its hint, the table, the note). Cards 1 and 2 are each
+  built by one method, so a bundled CLI or a rules wizard replaces one
+  card.
 - **Columns:** 1 to 3; pageWidth(n) = 40 + 302n + 16(n − 1): 342, 660,
   978. From the scroll view's width less a legacy vertical scroller: one
   more column once it reaches pageWidth(n + 1) + 16, one fewer once it is
@@ -1333,8 +1330,8 @@ pages); the pattern and its gotchas are in
   Card 8 under the tallest column, 620 pt wide at 2 and 3 columns and 302
   at 1 (its table then scrolls sideways).
 - **Changes in place:** a column switch moves whole cards, so a field being
-  edited keeps its text; a text that changes height (path checks, the
-  library mapping hint, folder problems, share-link flags, status values,
+  edited keeps its text; a text that changes height (path checks, folder
+  problems, share-link flags, status values,
   the result line, hidden while empty, the income note) re-measures its
   card and moves the cards under it. Tab order by card, 1 to 8, built once
   (the info button first, the income table last) and kept in the

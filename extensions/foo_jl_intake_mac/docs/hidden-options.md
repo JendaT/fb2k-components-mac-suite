@@ -24,9 +24,9 @@ writes it back when it quits, so an edit made while it runs is overwritten.
 The component reads every key at startup.
 
 **On the preferences page (Tools > Intake, B5):** `cli_path`, `bun_path`,
-`rules_dir`, `watch_folders`, `share_links` (B11), `swap_prefix_from`,
-`swap_prefix_to`, the row colours `tint_new`, `tint_review`,
-`tint_proposed`, `tint_approved`, `tint_placed` and `tint_rejected` (B10),
+`rules_dir`, `watch_folders`, `share_links` (B11), the row colours
+`tint_new`, `tint_review`, `tint_proposed`, `tint_approved`, `tint_placed`
+and `tint_rejected` (B10),
 `confirm_gc` (B9, on the page since B10), `confirm_reject` (B6),
 `auto_scan` (B12) and `log_level`. These are no longer hidden: the page
 writes them and they apply at once, with no restart (a CLI, bun or rules
@@ -175,25 +175,6 @@ The other reasons a link is ignored are `missing`, `on a network volume`,
 `a symlink loop` and `a mount point`. The `mount aliases changed` line
 comes with every change of the table after the first read (a mount, an
 unmount, a link added, removed or re-pointed).
-
-## foo_jl_intake.swap_prefix_from and swap_prefix_to
-
-`configStrings`. The library mapping for "Swap to library paths" (B9): one
-prefix pair, the library's path prefix as the intake CLI reports it on the
-NAS (`swap_prefix_from`) and the same folder as this Mac mounts it
-(`swap_prefix_to`), e.g. `/share/library` and `/Volumes/library`. Both must be
-absolute paths, or both empty (the default: no mapping). The page flags a
-half-filled or relative pair.
-
-How it is used: a placed file's library path is `placed.target_path` + `/` +
-its sidecar `files[].path`; when that path is `swap_prefix_from` or lies under
-it (whole path components: `/share/library` does not match
-`/share/library2`), that part is replaced by `swap_prefix_to`. A pair that is
-empty or not usable maps nothing, and a target path outside a usable pair is
-used as it is (the CLI may already report Mac paths); either way only library
-files that exist are swapped. The same rule builds the library index that lets
-**Delete local copy…** find rows already swapped. A change applies at once:
-the index is rebuilt (no reload), and the next Swap uses the new pair.
 
 ## foo_jl_intake.tint_new, tint_review, tint_proposed, tint_approved, tint_placed, tint_rejected
 

@@ -56,6 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Archives left**: An income folder is scanned again by itself when a scan leaves archives to unpack (CLI 0.5.0).
 - **Updated releases**: The status bar and the console count releases a scan updated apart from new ones (CLI 0.5.0).
 - **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
+- **Library mapping**: Removed; the CLI reports Mac paths, so the prefix pair never applied.
 
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.

@@ -53,8 +53,7 @@ the field.
 | Rules | Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
 | Status | | The state, the CLI version, the number of releases and the last error. **Test CLI** runs `intake version`, and **Reload now** reloads everything. |
 | Watched folders | | Extra folders to watch for sidecar changes, one absolute path per line. The income folders and the folders of known releases are always watched. |
-| Share and library | Share links | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |
-| | Library mapping | One prefix pair, NAS path prefix to Mac path prefix, for Swap to library paths when the CLI reports library paths as the NAS sees them. |
+| Share links | | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |
 | Row colours | | One colour per status, with opacity, a "No tint" switch for each, and Reset colours. |
 | Behaviour | Confirmations | Ask before Delete local copy, Ask before Reject (both on by default). Execute placement always asks. |
 | | Logging | The log level: Error, Info or Debug. Lines appear in View > Console with an `[intake]` prefix. |
