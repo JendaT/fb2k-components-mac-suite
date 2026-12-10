@@ -58,6 +58,8 @@ typeset -A COMPONENT_MAP=(
     ["jl_shell"]="foo_jl_shell_mac"
     ["playback_controls"]="foo_jl_playback_controls_ext"
     ["playback-controls"]="foo_jl_playback_controls_ext"
+    ["intake"]="foo_jl_intake_mac"
+    ["jl_intake"]="foo_jl_intake_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -95,6 +97,8 @@ typeset -A VERSION_MAP=(
     ["jl_shell"]="SHELL_VERSION"
     ["playback_controls"]="PLAYBACK_CONTROLS_VERSION"
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
+    ["intake"]="INTAKE_VERSION"
+    ["jl_intake"]="INTAKE_VERSION"
 )
 
 # Display names for release titles
@@ -132,6 +136,8 @@ typeset -A DISPLAY_NAME_MAP=(
     ["jl_shell"]="JL Shell"
     ["playback_controls"]="Playback Controls"
     ["playback-controls"]="Playback Controls"
+    ["intake"]="Intake"
+    ["jl_intake"]="Intake"
 )
 
 show_help() {
@@ -152,6 +158,7 @@ show_help() {
     echo "  levelmeter    - Level Meter (peak / RMS / loudness / VU)"
     echo "  shell         - JL Shell (experimental; never marked Latest)"
     echo "  playback-controls - Playback Controls (transport, volume and track info)"
+    echo "  intake        - Intake (music intake status, with its command-line tool)"
     echo ""
     echo "Options:"
     echo "  --draft       Create as draft release (not published)"
@@ -308,6 +315,11 @@ fi
 if [ "$COMPONENT" = "playback_controls" ] || [ "$COMPONENT" = "playback-controls" ]; then
     COMPONENT_FILE="foo_jl_playback_controls.fb2k-component"
     TAG_NAME="playback-controls-v${VERSION}"
+fi
+
+if [ "$COMPONENT" = "intake" ] || [ "$COMPONENT" = "jl_intake" ]; then
+    COMPONENT_FILE="foo_jl_intake.fb2k-component"
+    TAG_NAME="intake-v${VERSION}"
 fi
 
 if [ "$COMPONENT" = "shell" ] || [ "$COMPONENT" = "jl_shell" ]; then
