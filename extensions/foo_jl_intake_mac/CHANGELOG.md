@@ -50,12 +50,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tag writes in the status bar**: "Writing tags of Artist – Album…" and its result; a write that hangs shows its pid in the menu after 30 minutes.
 - **Gentler stops**: A command that is stopped gets 10 seconds to finish its helpers (was 2).
 - **Rules file unusable**: A broken rules file (`E_BAD_RULES`) reads "Rules file unusable", and at startup makes intake inactive with the reason in the tooltip.
+- **Delete local copy**: The sheet lists the files intake would delete, other files included; when that takes over 10 s, it shows the album record's list until then (CLI 0.5.0).
+- **Tooltip reasons**: The row tooltip says why a release needs review, and why it can't be placed (CLI 0.5.0).
+- **Too low quality**: Propose and Assign are off for a release no library folder takes, and an automatic scan does not propose it (CLI 0.5.0).
+- **Archives left**: An income folder is scanned again by itself when a scan leaves archives to unpack (CLI 0.5.0).
+- **Updated releases**: The status bar and the console count releases a scan updated apart from new ones (CLI 0.5.0).
+- **Scans during a propose**: An automatic scan waits until a propose in chunks has ended (CLI 0.5.0).
 
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
-- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1; tag review needs CLI 0.4.0.
+- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1; tag review needs CLI 0.4.0, the items marked CLI 0.5.0 need that.
 - **Tag review**: Not yet checked in the app.
+- **CLI 0.5.0 items**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Items in no playlist (library viewers) are not refreshed when a field value changes; `mac-volume://` rows need a volume foobar2000 resolves, and an older volume id gets values once SimPlaylist has shown one of its rows, also before a field was used.
 - **Placement count on shares**: Moves only when file events report the sidecar changes; on a share without them (SMB untested) it stays at 0/n until Refresh or the run ends.
-- **Automatic scan limits**: Files written into a network income folder by another machine start no scan; the CLI keeps a folder's sidecar once written, so tracks arriving after its scan are not added; a scan stopped at the 15-minute cap is not repeated for that folder until restart.
+- **Automatic scan limits**: Files written into a network income folder by another machine start no scan; the CLI keeps a folder's sidecar once written, so tracks arriving after its scan are not added (CLI 0.5.0: except to a release still new); a scan stopped at the 15-minute cap is not repeated for that folder until restart.

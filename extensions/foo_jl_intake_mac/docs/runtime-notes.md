@@ -85,7 +85,10 @@ at most one mutating call at a time [`src/Core/IntakeMutationLane.h`]:
 - A real mutating call holds the lane until it exits (or the 15-minute cap
   ends it).
 - A dry run holds it until it exits or until its 10 s report, whichever
-  comes first. After the report its late result is discarded.
+  comes first. After the report its late result is discarded, except the
+  Delete confirmation's `gc --dry-run` (CLI 0.5.0): a late list still
+  replaces the one shown while the sheet is open. Only one such dry run
+  runs at a time (`gcDryRunUse`).
 - `execute` and resume hold it until they exit.
 - A tag write (`LaneHolder::TagWrite`) holds it until it exits, however long
   that takes. `tags` and `tag-apply --dry-run` don't take it.
@@ -114,9 +117,9 @@ at most one mutating call at a time [`src/Core/IntakeMutationLane.h`]:
   the gap), may have written after the load read its roots: the reload's
   end compares `MutationLane::acquisitions()` with the count taken at the
   request (a holder then counts as one more) and, when the lane is free
-  again, runs one more reload before the chunk. A busy lane (a click or
-  an automatic scan took it between chunks), or an Execute follow-up still
-  to run (the same rule as `actionsLaneFree`, so the follow-up's gc finds
+  again, runs one more reload before the chunk. A busy lane (a click took
+  it between chunks, or before CLI 0.5.0 an automatic scan), or an Execute
+  follow-up still to run (the same rule as `actionsLaneFree`, so the follow-up's gc finds
   the lane free), is retried with one `dispatch_after` of 2 s on the main queue,
   never two at once, never after quit, with one Info line per wait; no CLI
   call is queued. When the wait ends, a reload runs before the chunk. After
@@ -356,6 +359,12 @@ never scanned.
   (presence check or scan); the income pending longest first; one pending
   entry per income. Events during an income's job give it exactly one more
   scan, 60 s after the latest.
+- **Archives left** (CLI 0.5.0, `kRescanDelay`). A run whose reply lists
+  `deferred` archives leaves its income pending, due 5 s after the run's
+  end, or when new files are due if that is sooner; events after the run
+  don't postpone it. With a chunked propose the run's exit comes only when
+  the chain ends or stops (`chainDone`). The same archives as in that
+  income's run before: no progress, so it waits for the next counted event.
 - **Wakeups.** One `dispatch_after` on the wall clock (a Mac that slept
   past it fires on waking), at the scheduler's next due time, replaced only
   by an earlier one. While the lane is busy a due income is retried every
@@ -380,7 +389,8 @@ share, a symlink loop): no scan, one Debug line.
 - It starts only when the lane is free (not after quit, the leftover-run
   scan done, nothing holding the lane, no Execute follow-up waiting for its
   reload or running: the lane is free between those steps, and the
-  follow-up's delete refuses while a scan holds it), the CLI is configured
+  follow-up's delete refuses while a scan holds it; with CLI 0.5.0 no
+  propose chain running either, `actionsLaneFree`), the CLI is configured
   and the provider is not inert. It takes the lane as `LaneHolder::Scan`,
   begins its status-bar entry and starts `scan <name> --json` (class
   Mutating: output files in the cache folder, reported at 10 s, killed at
@@ -392,7 +402,8 @@ share, a symlink loop): no scan, one Debug line.
 - **The propose after it** (`proposeAfterScan`): after exit 0 or 1, the
   rows of the reply's `data[].written` with a string id and `status`
   exactly `resolved`, each once, in the scan's order, except a root that is
-  the income folder itself, go to `propose <ids>` on the same lane token
+  the income folder itself and (CLI 0.5.0) a row with `tier_eligible`
+  `reject`, go to `propose <ids>` on the same lane token
   (`LaneRun::ProposeAfterScan`). `data` is not pinned by doc 03 and is
   read leniently. The lane stays `LaneHolder::Scan`, so the menu keeps
   "(scan running)". The propose's root errors become tooltips (baseline
@@ -433,8 +444,11 @@ checks the stopped flag.
 ```
 [intake] auto-scan: scanning income local (startup)
 [intake] auto-scan: scanning income local (new files)
+[intake] auto-scan: scanning income local (archives left)
 [intake] auto-scan: local still running (E_CLI_TIMEOUT: no reply after 10 s; the scan continues)
 [intake] auto-scan: local done in 12.3 s: 2 new roots, 1 kept
+[intake] auto-scan: local done in 600.2 s: 2 new roots, 1 updated, 1 kept, 2 deferred; scanning again
+[intake] auto-scan: local: 2 archives left after a scan that made no progress; scan it by hand
 [intake] auto-scan: local done in 12.3 s with errors: 2 new roots, 1 kept; <errors>
 [intake] auto-scan: local failed: <errors>
 [intake] auto-scan: local cancelled
@@ -471,7 +485,8 @@ user's choice, 2026-11-25; `--all-resolved` would skip it).
   there.
 - The CLI keeps a folder's existing sidecar, so tracks that arrive in a
   folder after it was scanned are not added (a slow download with a gap
-  between tracks). Only a CLI change can fix that.
+  between tracks). With CLI 0.5.0 the next scan rebuilds or flags a root
+  still `new`; for the rest only a CLI change can fix that.
 - A file created and never closed holds its income for the full 30 min.
 - A CLI before 0.4.0 has no locking: a scan run by hand in Terminal can
   race the component's.

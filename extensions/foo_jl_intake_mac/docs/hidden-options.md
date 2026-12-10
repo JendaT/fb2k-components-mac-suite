@@ -249,7 +249,9 @@ copy" checkbox (Confirmations). With `1`, the
 context menu's **Delete local copy…** first shows a confirmation (a sheet on
 the window the menu was opened in) that lists the local files it deletes (the
 sidecar's `files[]` under `root_path`, shadows included: up to 10, then "and
-N more"), notes that a whole-folder root's other files go too, and offers
+N more"; with CLI 0.5.0 the list from `gc <ids> --dry-run`, other files
+included, when it comes within 10 s or while the sheet is open), notes that
+a whole-folder root's other files go too, and offers
 **Swap, then delete** while rows of those releases in any playlist still
 point at their income files and Swap can move every one of them (rows that
 play a quality shadow or a file the sidecar does not list have no library
@@ -288,7 +290,8 @@ With `1`, the component runs `intake scan <income> --json` by itself for
 one income folder 60 s after new files stop arriving there (later files
 postpone it; a file still being written holds it, at most 30 minutes), one
 scan at a time on the mutation lane, and then `propose` for the releases
-that scan wrote as resolved. After the first successful load of a session
+that scan wrote as resolved. With CLI 0.5.0 a scan that leaves archives is
+followed by another, 5 s after that propose. After the first successful load of a session
 each income folder on this Mac's disks is scanned once; folders on a
 network share only when files arrive through this Mac. It needs a CLI
 whose `version` lists `scan` and the income folders from `intake income`.

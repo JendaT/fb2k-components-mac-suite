@@ -30,7 +30,8 @@ to library paths edits playlist entries, not files.
   newer features by command. For example, Resume placement needs 0.2.1 or
   later, the income folder list needs a CLI that offers `income`, the
   automatic scan one that offers `scan` and `income`, and the tag review
-  one that offers `tags` and `tag-apply` (0.4.0).
+  one that offers `tags` and `tag-apply` (0.4.0). What needs CLI 0.5.0 is
+  marked so below; with an older CLI those parts work as before.
 - bun, when the CLI path is the CLI's `cli.ts`.
 
 ## Setup
@@ -86,8 +87,10 @@ Rows are matched to intake releases (roots) by their file path.
   release with no proposal, `No target yet: Propose (or Assign to a
   collection first)`;
   then who assigned it (`Assigned by you`, `Assigned by the engine
-  (confidence 0.91)`). The CLI reports only that a release needs review,
-  not why.
+  (confidence 0.91)`). With CLI 0.5.0 it also says why a release needs
+  review (`Intake: New · needs review: files changed after the first scan`)
+  or can't be placed (`Target: none, quality too low for the library: MP3
+  128 kbps`).
 - A failed command adds its error to the release's tooltip until the
   release's status changes. An error from a timeout (a command still
   running after 10 seconds, or stopped at the 15-minute limit) says
@@ -160,15 +163,15 @@ qualify. "(2 of 3)" in a title means it runs on only some of them.
 
 | Item | Runs | Enabled on |
 |---|---|---|
-| Propose | `propose` (more than 4 releases: in chunks of 4, see below) | resolved |
-| Assign to *X* | `assign --collection X --by user` | one release that has other candidates (up to 4 shown) |
-| Assign to other collection… | `collections`, then `assign` with the collection picked | new, resolved, proposed, approved |
+| Propose | `propose` (more than 4 releases: in chunks of 4, see below) | resolved, not of too low quality (CLI 0.5.0) |
+| Assign to *X* | `assign --collection X --by user` | one release that has other candidates (up to 4 shown), not of too low quality (CLI 0.5.0) |
+| Assign to other collection… | `collections`, then `assign` with the collection picked | new, resolved, proposed, approved, not of too low quality (CLI 0.5.0) |
 | Approve | `approve` | proposed with a target |
 | Reject… | `reject`, with a reason picked from presets (Already in library, Lower quality than library copy, Not wanted) or typed under Other… | new, resolved, proposed, approved |
 | Execute placement… | `execute --dry-run`, then a sheet, then `execute` in the background; when it ends, Swap to library paths and, if ticked in the sheet, `gc` | approved with a target |
 | Resume placement | `execute --resume` in the background | placing, when no run is going on it |
 | Swap to library paths | no CLI call: points the playlist rows at the library copies | placed and verified |
-| Delete local copy… | `gc` | placed and verified |
+| Delete local copy… | a sheet listing the files (with CLI 0.5.0 from `gc --dry-run`), then `gc` | placed and verified |
 | Review tags… | `tags`, then the [tag review](#tag-review) window | one release: resolved, proposed, approved |
 | Edit library tags… | the same, on the library files | one release: placed and verified, or cleaned up after placing |
 | Find intake record for this folder… | `tags --release-dir`, then the same window | rows of one album folder outside the income folders that no release owns |
@@ -181,6 +184,12 @@ qualify. "(2 of 3)" in a title means it runs on only some of them.
   during an automatic scan "(scan running)", during a tag write "(tag
   write running)". Swap to library paths, the tag items and Refresh stay
   available.
+- **The files Delete local copy removes.** With CLI 0.5.0 the sheet lists
+  what intake would delete: the tracks, lower-quality copies and other
+  files, up to 10, then "and N more". For that the CLI reads the library
+  copies first. If that takes more than 10 seconds, the sheet opens with
+  the list from the album's record and changes to intake's own when it
+  arrives.
 - The three tag items show only where they apply, and only with a CLI that
   has the tag commands. They take one album at a time.
 - An Execute keeps running when foobar2000 quits. The next start picks it
@@ -190,10 +199,10 @@ qualify. "(2 of 3)" in a title means it runs on only some of them.
   other, because each release can take the CLI a minute or two. A batch
   killed at the 15-minute limit loses only its 4 releases. While a batch
   runs, the menu's other commands stay disabled, as for any command; a
-  click or an automatic scan gets in only in the short gap between two
-  batches, and the next batch then waits for it. A Propose on more than 4
-  releases in such a gap joins the batches; releases that already failed
-  in them do not (the console says so: propose them again afterwards).
+  click (before CLI 0.5.0 also an automatic scan) gets in only in the short
+  gap between two batches, and the next batch then waits for it. A Propose
+  on more than 4 releases in such a gap joins the batches; releases that
+  already failed in them do not (the console says so: propose them again afterwards).
   A Propose on 4 or fewer runs at once on its own, also for releases that
   failed in the batches. A batch stopped at the 15-minute limit, or a
   missing CLI, stops the rest (one console line lists the releases not
@@ -249,8 +258,12 @@ income folder is scanned without a menu item:
   only when files arrive in them through this Mac.
 - **Then propose.** Releases the scan wrote as resolved are proposed in the
   same run, also those that need review (the flag stays until you
-  approve). Releases it left as new are not. More than 4 are proposed 4 at
-  a time, as for the menu's Propose.
+  approve). Releases it left as new are not, nor, with CLI 0.5.0, those of
+  too low quality. More than 4 are proposed 4 at a time, as for the menu's
+  Propose.
+- **Archives left (CLI 0.5.0).** A scan starts no new archive after 10
+  minutes. When it leaves some, the folder is scanned again 5 seconds after
+  the propose ends, until none is left or a scan gets no further.
 - **Ignored.** Sidecars, partial downloads (`.part`, `.download`, ...),
   Finder files such as `.DS_Store`, removals, and the files a scan or a
   Delete local copy moves around itself.
@@ -262,10 +275,14 @@ income folder is scanned without a menu item:
   foobar2000 restarts. A missing folder or an unmounted share is skipped.
 - **Limits.** Files put on the NAS by another computer start no scan: run
   `intake scan` by hand. The CLI keeps a folder's sidecar once written, so
-  tracks that reach a folder after its scan are not added to it.
+  tracks that reach a folder after its scan are not added to it. With CLI
+  0.5.0 the next scan adds them to a release that is still new, or marks it
+  as needing review if it has an identification or a proposal (then run
+  `intake resolve --force <id>` in Terminal).
 
 The status bar shows the scan ("Scanning income local…") and its result
-("Scanned local: 3 new albums", "Scanned local, proposed 2 albums").
+("Scanned local: 3 new albums", "Scanned local, proposed 2 albums", with
+CLI 0.5.0 also "Scanned local: 1 new album, 1 updated, 2 archives left").
 
 ## Status bar
 

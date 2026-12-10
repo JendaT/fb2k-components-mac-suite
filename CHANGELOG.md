@@ -1171,14 +1171,20 @@ First release, contributed by @Scannou (#56).
 - **Tag writes in the status bar**: "Writing tags of Artist – Album…" and its result.
 - **Gentler stops**: A command that is stopped gets 10 seconds to finish its helpers (was 2).
 - **Rules file unusable**: A broken rules file (`E_BAD_RULES`) reads "Rules file unusable", and at startup makes intake inactive with the reason in the tooltip.
+- **Delete local copy**: The sheet lists the files intake would delete (CLI 0.5.0).
+- **Tooltip reasons**: Why a release needs review or can't be placed (CLI 0.5.0).
+- **Too low quality**: Such releases are not proposed or assigned (CLI 0.5.0).
+- **Archives left**: A scan that leaves archives is followed by another (CLI 0.5.0).
+- **Updated releases**: A scan counts them apart from new ones (CLI 0.5.0).
+- **Scans during a propose**: An automatic scan waits for a propose in chunks (CLI 0.5.0).
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
 - **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1; tag review needs CLI 0.4.0.
-- **Tag review**: Not yet checked in the app.
+- **Tag review, CLI 0.5.0 items**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
-- **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
+- **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added (CLI 0.5.0: except to a release still new).
 ## JL Shell
 
 ### [0.2.1] - 2026-12-08
