@@ -117,8 +117,8 @@ describe("the files", () => {
   test("values YAML could read as something else, or that look like the templates, load back unchanged", () => {
     const odd = [
       "a: b", "# x", "x -", "'q'", "\"dq\"", "a\\b", " lead", "trail ", "null", "~", "true", "123", "1e3", "0x10", "12:30",
-      "[x]", "{x}", "&a", "*a", "!t", "%d", "@x", "`x`", "x #y", "x:", "é", "😀", " ", " ", "﻿", "<<", "=", "? x", "|", ">",
-      "{{library}}", "$&", "$1", "...", "2026-01-01", "no", "​",
+      "[x]", "{x}", "&a", "*a", "!t", "%d", "@x", "`x`", "x #y", "x:", "e\u0301", "😀", "\u2028", "\u00a0", "\ufeff", "<<", "=", "? x", "|", ">",
+      "{{library}}", "$&", "$1", "...", "2026-01-01", "no", "\u200b",
     ];
     const income = odd.map((name, i) => ({ name, path: w.mkdir("odd", `${i} ${name}`), source_type: "x_1" }));
     const library = w.mkdir("lib: #1 {{hires_library}} $& 'q'");
@@ -131,7 +131,7 @@ describe("the files", () => {
   });
 
   test("paths are written as given, not normalized to NFC", () => {
-    const library = w.mkdir("libré"); // NFD
+    const library = w.mkdir("libre\u0301"); // NFD
     init({ ...spec, library, hires_library: null });
     expect(loadAssignConfig(rules).tiers["music.hq"]!.root).toBe(library);
   });
@@ -495,7 +495,7 @@ describe("the spec file", () => {
     for (const doc of [[], "x", 1, null, true]) bad(JSON.stringify(doc), /must be a JSON object/);
     writeFileSync(join(w.dir, "latin1.json"), Buffer.from([0x7b, 0x22, 0xe9, 0x22, 0x3a, 0x31, 0x7d]));
     refused(cmdInit({ rulesDir: rules, spec: join(w.dir, "latin1.json"), dryRun: false }), "E_BAD_ARGS", /not JSON/);
-    expect(init("﻿" + JSON.stringify(spec)).errors).toEqual([]); // a byte order mark is fine
+    expect(init("\ufeff" + JSON.stringify(spec)).errors).toEqual([]); // a byte order mark is fine
   });
 
   test("a key missing, mistyped or unknown", () => {
@@ -527,7 +527,7 @@ describe("the spec file", () => {
     for (const c of ["a\tb", "a\nb", "\u007f", "\u0085"]) bad(income({ name: c }), /control character/);
     bad(names("-x"), /must not start with "-"/);
     bad({ ...spec, income: [spec.income, spec.income].flat().slice(1, 3).map((f) => ({ ...(f as object), name: "same" })) }, /income\[1\]\.name: "same" is already the name of income\[0\]/);
-    bad({ ...spec, income: (spec.income as object[]).map((f, i) => ({ ...f, name: ["é", "é"][i] })) }, /already the name/);
+    bad({ ...spec, income: (spec.income as object[]).map((f, i) => ({ ...f, name: ["\u00e9", "e\u0301"][i] })) }, /already the name/);
     // 64 code points, not UTF-16 units; and a name with "-" elsewhere.
     expect(init(names("😀".repeat(64))).errors).toEqual([]);
     rmSync(rules, { recursive: true });
@@ -535,7 +535,7 @@ describe("the spec file", () => {
   });
 
   test("source types", () => {
-    for (const t of ["", "Web", "1x", "_x", "a-b", "a b", "é", "web\n"]) bad(income({ source_type: t }), /income\[0\]\.source_type: must be/);
+    for (const t of ["", "Web", "1x", "_x", "a-b", "a b", "\u00e9", "web\n"]) bad(income({ source_type: t }), /income\[0\]\.source_type: must be/);
     expect(init(income({ source_type: "a_1" })).errors).toEqual([]);
   });
 
@@ -590,8 +590,8 @@ describe("the spec file", () => {
   });
 
   test("equal after NFC counts as equal", () => {
-    const nfc = w.mkdir("libé");
-    const nfd = w.mkdir("libé"); // the same folder on APFS
+    const nfc = w.mkdir("lib\u00e9");
+    const nfd = w.mkdir("libe\u0301"); // the same folder on APFS
     bad({ ...spec, library: nfc, hires_library: nfd }, /library and hires_library: must not be/);
   });
 
