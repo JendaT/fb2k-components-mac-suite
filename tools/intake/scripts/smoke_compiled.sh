@@ -89,4 +89,18 @@ for name in beets_identify.py tag_io.py; do
   [ "$script" -ef "$shim/$name" ] || fail "$name: ran $script, expected the one in $shim"
 done
 
+# init writes templates that are inside the program; doctor sees the scripts
+# outside it. pwd: no "//" in the paths, which init refuses.
+dir="$(cd "$tmp" && pwd)"
+mkdir "$dir/income" "$dir/library" || fail "no folders for init"
+cat > "$dir/spec.json" <<EOF
+{"income": [{"name": "downloads", "path": "$dir/income", "source_type": "web"}],
+ "library": "$dir/library", "journal_path": "$dir/intake-journal.ndjson"}
+EOF
+run init --rules-dir "$dir/rules" --spec "$dir/spec.json"
+expect init "\"files\":[\"$dir/rules/structure.yaml\",\"$dir/rules/styles.yaml\",\"$dir/rules/income.yaml\"]"
+grep -qF "$dir/income" "$dir/rules/income.yaml" || fail "init: income.yaml does not name $dir/income"
+run doctor
+expect doctor "/tag_io.py\""
+
 echo "smoke: OK (intake $version, scripts in $shim)"
