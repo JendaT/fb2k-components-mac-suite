@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Too low quality**: Propose and Assign are off for a release no library folder takes, and an automatic scan does not propose it (CLI 0.5.0).
 - **Archives left**: An income folder is scanned again by itself when a scan leaves archives to unpack (CLI 0.5.0).
 - **Updated releases**: The status bar and the console count releases a scan updated apart from new ones (CLI 0.5.0).
-- **Scans during a propose**: An automatic scan waits until a propose in chunks has ended (CLI 0.5.0).
+- **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
 
 ### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.

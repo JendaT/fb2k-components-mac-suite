@@ -485,6 +485,9 @@ struct ActionsState {
     // open), or null: at most one.
     std::shared_ptr<ExecuteFlow> executeFlow;
     uint64_t executeSerial = 0;
+    // The Reject… confirmations open now (the other actions that ask first
+    // have a flow: picker, executeFlow, deleteFlow).
+    size_t rejectSheets = 0;
     // B8: the detached runs (own and adopted) and the lane token they hold
     // together (0: none); taken with the first run, released with the last.
     ExecuteTracker tracker;
@@ -944,9 +947,10 @@ void startOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config, std::
 // chain (activityChainKey).
 
 // The lane as the chain may take it: actionsLaneFree without the chain
-// itself (the caller checks st.stopped): between an execute run's end and
-// its follow-up's gc the lane is free, and a chunk taking it then would
-// make the delete step refuse and keep the local copies.
+// itself and without the open confirmations (the caller checks
+// st.stopped): between an execute run's end and its follow-up's gc the lane
+// is free, and a chunk taking it then would make the delete step refuse and
+// keep the local copies.
 bool chainLaneFree() {
     const ActionsState &st = actionsState();
     return st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
@@ -1633,6 +1637,7 @@ void confirmReject(const ActionEntry &entry) {
 
     const ActionEntry captured = entry;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
+        actionsState().rejectSheets--;
         if (response != NSAlertFirstButtonReturn) {
             logDebug("reject: cancelled in the confirmation");
             return;
@@ -1643,6 +1648,7 @@ void confirmReject(const ActionEntry &entry) {
         const std::string what = runMutation(captured, [reason reason]);
         logDebug("reject: " + what);
     };
+    actionsState().rejectSheets++;
     if (NSWindow *host = sheetHostWindow()) {
         [alert beginSheetModalForWindow:host completionHandler:finish];
     } else {
@@ -3409,17 +3415,16 @@ bool actionsLaneBusy() {
 
 bool actionsLaneFree() {
     const ActionsState &st = actionsState();
-    // Execute follow-ups pending or running count as busy: between a run's
-    // end and its follow-up's gc the lane is free (the reload, then the
-    // swap), and a scan taking it then would make the delete step refuse
-    // and keep the local copies.
-    if (st.stopped || !st.runScanDone || st.lane.busy() || !st.followUpsUnfinished.empty() || st.followUpActive) {
-        return false;
-    }
-    // So does a chunked propose, with CLI 0.5.0: a scan taking the lane
-    // between two chunks would hold up the rest for up to 10 minutes, and
-    // scans that leave archives follow each other.
-    return st.chainSerial == 0 || !cliDefersScans(serviceActionInfo().cli);
+    AutoScanLane lane;
+    lane.ready = !st.stopped && st.runScanDone;
+    lane.busy = st.lane.busy();
+    lane.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
+    lane.proposeChain = st.chainSerial != 0;
+    // From the click to the answer; the Delete flow also during the swap of
+    // "Swap, then delete".
+    lane.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
+    lane.defersScans = cliDefersScans(serviceActionInfo().cli);
+    return autoScanLaneFree(lane);
 }
 
 AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {

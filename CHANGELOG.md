@@ -1176,7 +1176,7 @@ First release, contributed by @Scannou (#56).
 - **Too low quality**: Such releases are not proposed or assigned (CLI 0.5.0).
 - **Archives left**: A scan that leaves archives is followed by another (CLI 0.5.0).
 - **Updated releases**: A scan counts them apart from new ones (CLI 0.5.0).
-- **Scans during a propose**: An automatic scan waits for a propose in chunks (CLI 0.5.0).
+- **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.

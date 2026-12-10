@@ -984,8 +984,12 @@ are CLI commands on the mutation lane.
   while a scan holds the lane, so a scan never starts in that gap. With
   CLI 0.5.0 a running chunked propose, whoever started it, counts as busy
   from its start to its end: a scan that takes the lane between two chunks
-  would hold up the rest for 10 minutes or more. The scan holds the lane
-  from its start until its exit, and on through the propose after it (a
+  would hold up the rest for 10 minutes or more. So does an action that
+  asks first (Delete local copy…, Execute placement…, Reject…, Assign to
+  other collection…), from the click to the answer: the lane is free while
+  its sheet is open, and a scan started then would refuse the confirmed
+  action. A sheet left open holds every automatic scan. The scan holds the
+  lane from its start until its exit, and on through the propose after it (a
   chunked one takes the lane per chunk). Meanwhile the menu's mutating items
   read "(scan running)", and a click that finds the lane taken logs "a
   background scan is running".
@@ -1022,11 +1026,12 @@ are CLI commands on the mutation lane.
   "Scan budget"). No file event comes for those, so the component scans
   that income again by itself:
   - **When:** 5 s after the run ends, so that a click can take the lane
-    first. The run ends with the propose after the scan: its one call, or
-    the last chunk of the chunked propose; nothing is scanned between its
-    chunks. New files during the run count only where their own 60 s end
-    sooner; later ones don't postpone it. A file still being written and a
-    busy lane hold it like any scan.
+    first (an action that asks first keeps the scan waiting until it is
+    answered, see Lane). The run ends with the propose after the scan: its
+    one call, or the last chunk of the chunked propose; nothing is scanned
+    between its chunks. New files during the run count only where their own
+    60 s end sooner; later ones don't postpone it. A file still being written
+    and a busy lane hold it like any scan.
   - **It stops** when a scan leaves no archive or fails; when one leaves
     the same archives as the scan before it, in any order (no progress: one Info
     line, and the income waits for its next new file); when `auto_scan` is
@@ -1255,8 +1260,9 @@ keeps its line up to date.
   The automatic scan (B12) holds it as its own holder from the scan's
   start until its exit and the propose after it. The chunked propose takes
   it per chunk and releases it after each one; a busy lane, or an execute
-  run's swap and delete still to run, is retried every 2 s. Its gaps are
-  closed to the automatic scan with CLI 0.5.0. Mutating actions are
+  run's swap and delete still to run, is retried every 2 s. With CLI 0.5.0
+  its gaps, and an open confirmation, are closed to the automatic scan (see
+  Automatic income scan, Lane). Mutating actions are
   disabled while busy ("(execute running)" while an execute holds it,
   "(scan running)" while the automatic scan does, "(tag write running)"
   while a tag write does; a click that finds it taken by the scan logs "a
@@ -1473,7 +1479,8 @@ and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
   sheet has opened, and while another album's dry run is running; the
   tooltip of each `placement_blocker` and of `files_changed`; a
   `tier_reject` root in the menu and after a scan; two archives left, then
-  none, then no progress; a click in the 5 s before such a scan; a chunked
-  propose before it; a rebuilt root; none of it with CLI 0.4.0. With the
-  real CLI only the Delete sheet and the tooltips can be checked cheaply: a
-  scan leaves archives only after 10 minutes of unpacking.
+  none, then no progress; a click in the 5 s before such a scan; a Delete
+  sheet open when such a scan is due; a chunked propose before it; a rebuilt
+  root; none of it with CLI 0.4.0. With the real CLI only the Delete sheet
+  and the tooltips can be checked cheaply: a scan leaves archives only after
+  10 minutes of unpacking.

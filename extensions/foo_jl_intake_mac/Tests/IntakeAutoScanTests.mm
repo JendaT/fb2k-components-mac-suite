@@ -31,7 +31,11 @@
 //  the quiet period of events during the run; held by an open file and a
 //  busy lane; no progress (the same set again, per income, also next to
 //  events); what clears the remembered list; off, removed, disabled; and
-//  the list as a set of keys. Synthetic names only.
+//  the list as a set of keys. The lane (autoScanLaneFree): what keeps a
+//  scan off it, and that a chunked propose and an open confirmation do
+//  only with CLI 0.5.0. Not covered here: that IntakeActions fills it in
+//  and calls exit() only at the end of a chunked propose (checked in the
+//  app). Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeWatchSet.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm
@@ -630,6 +634,40 @@ void testLaneBusy() {
     CHECK(s.next(at(65), true).has_value(), "starts once the lane is free");
 }
 
+// The lane with nothing on it, CLI 0.5.0.
+AutoScanLane idleLane() {
+    AutoScanLane lane;
+    lane.ready = true;
+    lane.defersScans = true;
+    return lane;
+}
+
+void testLaneFree() {
+    g_context = "lane-free";
+    CHECK(!autoScanLaneFree(AutoScanLane()), "before the leftover-run scan, and after quit: not free");
+    for (bool newCli : {false, true}) {
+        g_context = newCli ? "lane-free, CLI 0.5.0" : "lane-free, older CLI";
+        AutoScanLane lane = idleLane();
+        lane.defersScans = newCli;
+        CHECK(autoScanLaneFree(lane), "nothing on it: free");
+        AutoScanLane busy = lane;
+        busy.busy = true;
+        CHECK(!autoScanLaneFree(busy), "a call holds it");
+        AutoScanLane followUps = lane;
+        followUps.followUps = true;
+        CHECK(!autoScanLaneFree(followUps), "an Execute follow-up waits or runs");
+        AutoScanLane chain = lane;
+        chain.proposeChain = true;
+        CHECK(autoScanLaneFree(chain) == !newCli, "between two chunks of a propose");
+        AutoScanLane confirmation = lane;
+        confirmation.confirmation = true;
+        CHECK(autoScanLaneFree(confirmation) == !newCli, "a confirmation open or being prepared");
+        AutoScanLane quit = lane;
+        quit.ready = false;
+        CHECK(!autoScanLaneFree(quit), "not ready");
+    }
+}
+
 void testCoalescing() {
     g_context = "coalescing";
     const auto L = incomes();
@@ -1035,12 +1073,49 @@ void testRescanAfterChunks() {
     alone.exit(only.token, AutoScanExit::Finished, at(900), kTwoLeft);
     CHECK(!alone.next(at(904.9), true) && alone.next(at(905), true).has_value(), "5 s after the last chunk");
 
-    // A chain the user started holds the lane (laneFree false) as any call.
+    // A chain the user started: the lane is not free, in its gaps neither.
     Sched busy = fresh();
     const AutoScanJob held = runningJob(busy, 0);
     busy.exit(held.token, AutoScanExit::Finished, at(660), kTwoLeft);
-    CHECK(!busy.next(at(665), false) && busy.nextWakeup(at(665), false) == at(670), "a busy lane: retried every 5 s");
-    CHECK(busy.next(at(670), true).has_value(), "and started once it is free");
+    AutoScanLane lane = idleLane();
+    lane.proposeChain = true;
+    const bool gap = autoScanLaneFree(lane);
+    CHECK(!busy.next(at(665), gap) && busy.nextWakeup(at(665), gap) == at(670),
+          "between two chunks: retried every 5 s");
+    CHECK(busy.next(at(670), autoScanLaneFree(idleLane())).has_value(), "and started once it has ended");
+}
+
+void testRescanAndConfirmation() {
+    g_context = "rescan-and-confirmation";
+    // Delete, clicked in the 5 s: its dry run holds the lane, then its
+    // sheet stays open until 700.
+    Sched s = fresh();
+    const AutoScanJob job = runningJob(s, 0);
+    s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    int early = 0;
+    for (double t = 663; t < 700; t += 1) {
+        AutoScanLane lane = idleLane();
+        lane.confirmation = true;
+        lane.busy = t < 673;
+        if (s.next(at(t), autoScanLaneFree(lane))) early++;
+        if (t >= 665 && s.nextWakeup(at(t), autoScanLaneFree(lane)) != at(t + 5)) early++;
+    }
+    CHECK_EQ(early, 0, "no scan before the sheet is answered, a retry every 5 s");
+    // Delete was confirmed: gc holds the lane until 720.
+    AutoScanLane gc = idleLane();
+    gc.busy = true;
+    CHECK(!s.next(at(700), autoScanLaneFree(gc)), "the confirmed command has the lane");
+    std::optional<AutoScanJob> again = s.next(at(720), autoScanLaneFree(idleLane()));
+    CHECK(again && again->rescan, "then the rescan, still due");
+
+    // Clicked while the folder is checked: the scan finds the lane taken.
+    AutoScanLane asked = idleLane();
+    asked.confirmation = true;
+    CHECK(!autoScanLaneFree(asked) &&
+              s.exit(again->token, AutoScanExit::LaneTaken, at(720)) == AutoScanResult::Pending,
+          "asked during the check: put back");
+    again = s.next(at(725), autoScanLaneFree(idleLane()));
+    CHECK(again && again->rescan && again->deferredBefore == kTwoLeft, "cancelled: the rescan as it was");
 }
 
 void testRescanAndEvents() {
@@ -1211,6 +1286,7 @@ int main(void) {
         testOpenFiles();
         testOneAtATime();
         testLaneBusy();
+        testLaneFree();
         testCoalescing();
         testEventsDuringRun();
         testStartup();
@@ -1221,6 +1297,7 @@ int main(void) {
         testDeferredKeys();
         testRescanAfterDeferred();
         testRescanAfterChunks();
+        testRescanAndConfirmation();
         testRescanAndEvents();
         testRescanNoProgress();
         testRescanStops();

@@ -289,8 +289,11 @@
 //  the view had when the scan started count as updated, and the archives
 //  the scan left go to the driver with the exit, which scans the income
 //  again 5 s later. The exit of such a scan waits for the end of the whole
-//  chunked propose, and a chunked propose, whoever started it, counts as a
-//  busy lane for every auto-scan (actionsLaneFree).
+//  chunked propose. A chunked propose, whoever started it, counts as a busy
+//  lane for every auto-scan, and so does an action that asks first (Delete
+//  local copy…, Execute placement…, Reject…, Assign to other collection…)
+//  from its click until its question is answered: a scan that took the lane
+//  meanwhile would refuse the confirmed action (actionsLaneFree).
 //
 //  Chunked propose (B12, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
@@ -401,9 +404,10 @@ bool actionsLaneBusy();
 // holds the lane, and no Execute follow-up (swap, then delete) is waiting
 // for its reload or running: the lane is free between those steps, and the
 // delete step refuses while a scan holds it. With CLI 0.5.0 a chunked
-// propose counts as busy too, from its start to its end: a scan may run for
-// 10 minutes, and taking the lane between two chunks it would hold up the
-// rest of them.
+// propose counts as busy too, from its start to its end, and so does an
+// action that asks first, until it is answered (Core autoScanLaneFree): a
+// scan may run for 10 minutes, and taking the lane between two chunks it
+// would hold up the rest of them, and during a question refuse the answer.
 bool actionsLaneFree();
 
 // B12: how actionsStartAutoScan went.

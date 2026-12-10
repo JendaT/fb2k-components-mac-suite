@@ -389,12 +389,14 @@ share, a symlink loop): no scan, one Debug line.
 - It starts only when the lane is free (not after quit, the leftover-run
   scan done, nothing holding the lane, no Execute follow-up waiting for its
   reload or running: the lane is free between those steps, and the
-  follow-up's delete refuses while a scan holds it; with CLI 0.5.0 no
-  propose chain running either, `actionsLaneFree`), the CLI is configured
-  and the provider is not inert. It takes the lane as `LaneHolder::Scan`,
-  begins its status-bar entry and starts `scan <name> --json` (class
-  Mutating: output files in the cache folder, reported at 10 s, killed at
-  the 15-minute cap).
+  follow-up's delete refuses while a scan holds it; with CLI 0.5.0 also no
+  propose chain running, and no confirmation open or being prepared, as the
+  scan would refuse the confirmed command: the Delete, Execute and picker
+  flows and the Reject sheet; `actionsLaneFree`, `autoScanLaneFree`), the
+  CLI is configured and the provider is not inert. It takes the lane as
+  `LaneHolder::Scan`, begins its status-bar entry and starts
+  `scan <name> --json` (class Mutating: output files in the cache folder,
+  reported at 10 s, killed at the 15-minute cap).
 - At 10 s: one Info line, no tooltip, no reload; the entry stays.
 - Its exit (`autoScanOutcome`): `E_NO_CLI` ends the run; the cap kill ends
   it and the income is not scanned automatically again this session (one

@@ -322,6 +322,13 @@ std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &pa
     return keys;
 }
 
+// --- the lane ---
+
+bool autoScanLaneFree(const AutoScanLane &lane) {
+    if (!lane.ready || lane.busy || lane.followUps) return false;
+    return !lane.defersScans || (!lane.proposeChain && !lane.confirmation);
+}
+
 // --- AutoScanScheduler ---
 
 AutoScanScheduler::Entry *AutoScanScheduler::find(const std::string &name) {

@@ -83,9 +83,9 @@
 //   - next(now, laneFree): the oldest Pending income (by when it became
 //     Pending, then income order) that is due (60 s quiet, or a startup
 //     entry), has no open file younger than 30 min, and is not disabled,
-//     while no income is Checking or Running and the lane is free (lane
-//     not busy, the leftover-run scan done, no Execute follow-up pending;
-//     Integration decides). It moves to Checking under a new token.
+//     while no income is Checking or Running and the lane is free
+//     (autoScanLaneFree, on what Integration says). It moves to Checking
+//     under a new token.
 //   - Exits (exit(token, how, now)), every one of them ends the job:
 //       Missing (presence check)        -> Idle
 //       LaneTaken (after the check)     -> Pending, retried
@@ -279,6 +279,27 @@ enum class AutoScanResult {
     NoProgress, // Idle: it left the same archives as the scan before it
     Disabled,   // CapKilled: no more scans of this income this session
 };
+
+// What can keep an auto-scan off the mutation lane; Integration fills it in
+// (IntakeActions actionsLaneFree).
+struct AutoScanLane {
+    bool ready = false;         // the leftover-run scan is done, on_quit has not run
+    bool busy = false;          // a call holds the lane
+    bool followUps = false;     // an Execute follow-up (swap, then delete) waits for its reload or runs
+    bool proposeChain = false;  // a chunked propose runs, the gaps between its chunks included
+    bool confirmation = false;  // an action that asks first (Delete, Execute, Reject, the collection picker)
+                                // prepares its question or shows it
+    bool defersScans = false;   // CLI 0.5.0 (cliDefersScans)
+};
+
+// An auto-scan may take the lane now. The follow-ups count because the
+// lane is free between their steps and the delete step refuses while a scan
+// holds it. With CLI 0.5.0, whose scans run for up to 10 minutes and follow
+// each other while archives are left, the chain counts too (a scan between
+// two chunks would hold up the rest), and so does an open question (a scan
+// that starts meanwhile would refuse the answer). Older CLIs: neither, as
+// before.
+bool autoScanLaneFree(const AutoScanLane &lane);
 
 class AutoScanScheduler {
 public:

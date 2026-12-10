@@ -269,7 +269,8 @@ income folder is scanned without a menu item:
   Delete local copy moves around itself.
 - **One at a time.** A scan waits for a running command (and for the swap
   and delete after an Execute) and blocks the other command items while it
-  runs. The reload follows when it ends.
+  runs. With CLI 0.5.0 it also waits while a command's confirmation is open.
+  The reload follows when it ends.
 - **Errors** go to the console only, never a dialog. A scan stopped at the
   15-minute limit is not run automatically again for that folder until
   foobar2000 restarts. A missing folder or an unmounted share is skipped.
