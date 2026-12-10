@@ -2,11 +2,15 @@
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
 **Owner:** extension worker · **Depends on:** doc 3 v1.3 (contract, normative), schema 1
-**Status:** v1.8 — 2026-12-10 (Part A implemented and review-hardened; Part B
+**Status:** v1.9 — 2026-12-10 (Part A implemented and review-hardened; Part B
 built and accepted in-app on the mock, user acceptance pending; share links
 built, in-app run pending; automatic income scan built, untested in the app;
-tag review and the CLI 0.5.0 items built and unit-tested on the mock,
+tag review, the CLI 0.5.0 items and the bundled CLI built and unit-tested,
 untested in the app).
+v1.9 (2026-12-10) adds the bundled CLI: the component ships the intake
+command-line tool and runs it when `use_bundled_cli` is on and no CLI path
+is set (CLI invocation, Preferences page, Build/layout). The component needs
+macOS 13.
 v1.8 (2026-12-10) drops the library prefix pair (`swap_prefix_from`,
 `swap_prefix_to`, Library mapping on the preferences page): the CLI runs on
 this Mac and reports Mac paths, so a library path is `placed.target_path` +
@@ -286,8 +290,8 @@ the roots it resolved (B12, see Automatic income scan).
   component started (an automatic scan: once, after the propose that
   follows it; with more than 4 roots to propose, the chunked propose's
   first reload, before its first chunk, then one after each chunk), a
-  change of the CLI path, bun path or rules folder
-  (with `version` first), a mount event, Refresh or the page's Reload now
+  change of the CLI that runs (CLI path, `use_bundled_cli`), bun path or
+  rules folder (with `version` first), a mount event, Refresh or the page's Reload now
   triggers one coalesced full `status --json` load, never a filtered one
   (doc 03 gives `--filter` no cost guarantee). Other preference changes
   load nothing: watched folders rebuild the watch set, share links are
@@ -505,7 +509,7 @@ A flat `jl_context_action` list (API v1: no submenus, no tooltip);
   roots only, and shows "(n of m)" on a mixed selection. Roots go by `id`; no
   mutating command is spawned with zero ids or in an all-roots form
   (`--all-resolved`, `--approved`, `--all`).
-- No items without a CLI path, else **Refresh intake status** is always there.
+- No items without a CLI to run, else **Refresh intake status** is always there.
   `resolve` and `identify` are not offered. `scan` has no item: it runs by
   itself (see Automatic income scan).
 
@@ -1236,7 +1240,18 @@ keeps its line up to date.
   sees the mock's sidecar writes when its state folder is on a local disk.
 
 ### CLI invocation
-- **Executable:** the CLI path preference (a `.ts` path runs as
+- **Which CLI** (`src/Core/IntakeCliChoice.h`), one rule for every call:
+  the CLI path preference (`cli_path`) when it is set; else, with
+  `use_bundled_cli` on (a configInt, default 0), the one in the component's
+  own bundle, `Contents/Helpers/intake`; else none: nothing is spawned,
+  nothing renders, and the reason shows as the state ("Not set up: …"). The
+  bundled CLI is arm64 only, needs no bun or checkout, and finds its Python
+  scripts in the bundle (`docs/intake-bundled-cli.md`); no environment
+  variable is passed for it. When it is chosen and has lost its execute bit,
+  the component sets that bit and logs one line. Started on an Intel Mac
+  (`EBADARCH`), or stopped while quarantined, its `E_NO_CLI` says so;
+  quarantine is never removed.
+- **Executable:** that CLI (a CLI path ending in `.ts` runs as
   `<bun> <path>`); argv array, no shell; inherited environment plus bun and
   system bin directories on `PATH` and `INTAKE_RULES_DIR` from preferences.
   No API tokens are passed in v1. Own process group, only fds 0–2 inherited.
@@ -1280,8 +1295,9 @@ keeps its line up to date.
   else is `E_NO_CLI`.
 
 ### Preferences page
-CLI path (empty by default: inert; a `.ts` path runs through bun), bun path
-(auto-detected), rules folder, watched income folders (added to those from
+Use the bundled CLI (`use_bundled_cli`, off by default), CLI path (empty by
+default; set, it wins over the bundled CLI; a `.ts` path runs through bun),
+bun path (auto-detected), rules folder, watched income folders (added to those from
 `intake income`), share links (`share_links`, B11: one absolute symlink
 path per line, see State acquisition; under the field a hint, then one flag
 per line, up to 6 then "… and N more": `→ <target> (share <name>)` or
@@ -1299,7 +1315,8 @@ default and one Debug line, confirmations: "Ask before Delete local copy"
 unless 0, default on. Off runs the command at once with no sheet (Reject
 then without a reason) and drops the item's ellipsis from the next menu.
 Execute placement always asks (dry run, then its sheet). A Status card
-(state, CLI version, root count, last error) with Test CLI and Reload now,
+(state, CLI version with "(bundled)" or "(your CLI)", root count, last
+error) with Test CLI and Reload now,
 and the income folders in use (a table, a note under it), headed by the
 checkbox "Scan income folders automatically" (`auto_scan`, B12, a
 configInt, on unless 0, default on;
@@ -1315,12 +1332,14 @@ pages); the pattern and its gotchas are in
   page's top right at every width, the intro line under the title.
 - **Cards,** 302 pt wide (274 pt of content), each setting's name above its
   field (Browse… right-aligned on the name's row), hints and check results
-  under it: 1 Command-line tool (CLI path, bun), 2 Rules (rules folder),
+  under it: 1 Command-line tool (the bundled CLI's checkbox with its
+  version; behind the disclosure "Use another CLI (advanced)" the CLI path
+  and bun, open at first when one of them is set), 2 Rules (rules folder),
   3 Status (the four values, Test CLI with its spinner, Reload now, the
   result line), 4 Watched folders, 5 Share links, 6 Row colours,
   7 Behaviour (sections Confirmations, Logging), 8 Income folders (the
   checkbox and its hint, the table, the note). Cards 1 and 2 are each
-  built by one method, so a bundled CLI or a rules wizard replaces one
+  built by one method, so a setup sheet or a rules wizard replaces one
   card.
 - **Columns:** 1 to 3; pageWidth(n) = 40 + 302n + 16(n − 1): 342, 660,
   978. From the scroll view's width less a legacy vertical scroller: one
@@ -1332,8 +1351,10 @@ pages); the pattern and its gotchas are in
 - **Changes in place:** a column switch moves whole cards, so a field being
   edited keeps its text; a text that changes height (path checks, folder
   problems, share-link flags, status values,
-  the result line, hidden while empty, the income note) re-measures its
-  card and moves the cards under it. Tab order by card, 1 to 8, built once
+  the result line, hidden while empty, the income note), and the disclosure
+  opened or closed, re-measures its
+  card and moves the cards under it. Closing the disclosure ends and saves
+  an edit in it. Tab order by card, 1 to 8, built once
   (the info button first, the income table last) and kept in the
   Preferences window's key view loop while the page is shown (the window
   would otherwise replace it with a geometric order). The window's own
@@ -1375,7 +1396,7 @@ pages); the pattern and its gotchas are in
   last-known roots or
   watched folders get a tooltip naming the error, else a console line and the
   preferences page's Status card explain. Retried on Refresh, Reload now, a
-  change of the CLI path, bun path or rules folder, an FSEvents batch or a mount
+  change of the CLI that runs, bun path or rules folder, an FSEvents batch or a mount
   (other preference changes load nothing, see Reload).
 - **Everything else is per command:** console line + per-root tooltip; never
   modal, never inert. A per-root tooltip stays until the root's status
@@ -1421,7 +1442,13 @@ pages); the pattern and its gotchas are in
 
 ### Build/layout
 New `extensions/foo_jl_intake_mac/` following suite conventions
-(generate_xcode_project.rb, Scripts/build.sh, knowledge_base patterns). No
+(generate_xcode_project.rb, Scripts/build.sh, knowledge_base patterns).
+macOS 13, as the bundled CLI needs; the component is universal, that CLI
+arm64. `Scripts/build.sh` compiles the CLI from `tools/intake` with bun
+(`Scripts/build_cli.sh`; not again while its inputs are unchanged); without
+bun the build fails. In the bundle: `Contents/Helpers/intake`, and in
+`Contents/Resources/intake/` the Python scripts (`shim/`), `cli-version` and
+`THIRD-PARTY-NOTICES` (`docs/intake-bundled-cli.md`). No
 layout element of its own in v1: it exists through SimPlaylist decorations
 and the context menu. (v2 idea, out of scope: a dedicated intake queue panel.)
 

@@ -256,6 +256,12 @@ check is pending.
    the pane scrolls sideways. Everything that depends on the page's width
    (the info button at the top right, the intro's wrap width, the wide
    card) follows every width change.
+8. **Disclosure.** Advanced settings sit behind a triangle row
+   (`addDisclosure:open:` ... `endDisclosure`): the views added between the
+   two are hidden while it is closed, which makes the card's stack detach
+   them, and toggling calls the same reflow trigger. Hiding a field that is
+   being edited ends its editing, so the usual end-of-edit save still runs;
+   Tab skips hidden views, so the chained order stays as it is.
 
 **Gotchas:**
 

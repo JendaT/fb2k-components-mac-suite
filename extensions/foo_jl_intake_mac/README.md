@@ -22,17 +22,28 @@ to library paths edits playlist entries, not files.
 
 ## Requirements
 
-- foobar2000 for macOS, on macOS 12 or later.
+- foobar2000 for macOS, on macOS 13 or later.
 - A SimPlaylist build that hosts row decorators (doc 04 Part A). Without
   it the component loads but shows no tints and adds no menu items.
-- The intake command-line tool, answering `version --json` with
-  `"schema": 1`. The component is written against CLI 0.3.0 and detects
-  newer features by command. For example, Resume placement needs 0.2.1 or
-  later, the income folder list needs a CLI that offers `income`, the
-  automatic scan one that offers `scan` and `income`, and the tag review
-  one that offers `tags` and `tag-apply` (0.4.0). What needs CLI 0.5.0 is
-  marked so below; with an older CLI those parts work as before.
-- bun, when the CLI path is the CLI's `cli.ts`.
+- For the intake command-line tool that comes with Intake: an Apple silicon
+  Mac. It needs no bun and no checkout, and has every feature below. Without
+  one, see [Using your own CLI](#using-your-own-cli).
+- beets, to identify albums and write tags (`brew install beets`), and flac
+  (`brew install flac`).
+  [`tools/intake/README.md`](../../tools/intake/README.md) lists every
+  program the CLI can use.
+
+### Using your own CLI
+
+Set its path under "Use another CLI (advanced)" (see [Setup](#setup)); it
+then runs instead of the bundled one, also on an Intel Mac. It must answer
+`version --json` with `"schema": 1`. The component is written against CLI
+0.3.0 and detects newer features by command. For example, Resume placement
+needs 0.2.1 or later, the income folder list needs a CLI that offers
+`income`, the automatic scan one that offers `scan` and `income`, and the
+tag review one that offers `tags` and `tag-apply` (0.4.0). What needs CLI
+0.5.0 is marked so below; with an older CLI those parts work as before. A
+CLI path that names the CLI's `cli.ts` also needs bun.
 
 ## Setup
 
@@ -48,10 +59,11 @@ the field.
 
 | Card | Setting | What it does |
 |---|---|---|
-| Command-line tool | CLI path | The intake CLI: an executable, or its `cli.ts` (run through bun). Empty: nothing runs and no row is tinted. |
-| | bun | The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
+| Command-line tool | Use the bundled CLI | Runs the CLI that comes with Intake. Off by default: with no CLI path set, nothing runs and no row is tinted. |
+| | CLI path | Under "Use another CLI (advanced)". Your own intake CLI: an executable, or its `cli.ts` (run through bun). Set, it runs instead of the bundled one. |
+| | bun | In the same place. The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
 | Rules | Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
-| Status | | The state, the CLI version, the number of releases and the last error. **Test CLI** runs `intake version`, and **Reload now** reloads everything. |
+| Status | | The state, the CLI version and which CLI it is, the number of releases and the last error. **Test CLI** runs `intake version`, and **Reload now** reloads everything. |
 | Watched folders | | Extra folders to watch for sidecar changes, one absolute path per line. The income folders and the folders of known releases are always watched. |
 | Share links | | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |
 | Row colours | | One colour per status, with opacity, a "No tint" switch for each, and Reset colours. |
@@ -324,6 +336,9 @@ From this folder:
 ./Scripts/run_tests.sh            # Core unit tests only (ASan and UBSan)
 ```
 
+The build compiles the bundled CLI from `tools/intake`, so it needs
+[bun](https://bun.sh); see [`docs/intake-bundled-cli.md`](../../docs/intake-bundled-cli.md).
+
 Never call `xcodebuild` directly: it builds into DerivedData, and
 `--install` would then copy a stale binary.
 
@@ -334,7 +349,10 @@ Never call `xcodebuild` directly: it builds into DerivedData, and
 - `knowledge_base/14_INTAKE_SYSTEM_OVERVIEW.md`: the system map.
 - [`docs/intake-mac-paths.md`](../../docs/intake-mac-paths.md): how
   foobar2000 stores paths on network shares.
+- [`docs/intake-bundled-cli.md`](../../docs/intake-bundled-cli.md): how the
+  CLI gets into the bundle.
 
 ## License
 
-MIT.
+MIT. The bundled CLI contains Bun and other software under their own
+licences: [Resources/THIRD-PARTY-NOTICES](Resources/THIRD-PARTY-NOTICES).

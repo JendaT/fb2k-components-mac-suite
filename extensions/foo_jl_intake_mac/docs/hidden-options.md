@@ -23,7 +23,8 @@ A key with no row uses its default.
 writes it back when it quits, so an edit made while it runs is overwritten.
 The component reads every key at startup.
 
-**On the preferences page (Tools > Intake, B5):** `cli_path`, `bun_path`,
+**On the preferences page (Tools > Intake, B5):** `use_bundled_cli`,
+`cli_path`, `bun_path`,
 `rules_dir`, `watch_folders`, `share_links` (B11), the row colours
 `tint_new`, `tint_review`, `tint_proposed`, `tint_approved`, `tint_placed`
 and `tint_rejected` (B10),
@@ -46,12 +47,19 @@ while foobar2000 is quit.
 
 # Keys on the preferences page
 
+## foo_jl_intake.use_bundled_cli
+
+`configInts`. `1` runs the intake CLI in the component's own bundle
+(`Contents/Helpers/intake`) while `cli_path` is empty. Default: `0`.
+
 ## foo_jl_intake.cli_path
 
-`configStrings`. The absolute path of the intake CLI. A path ending in `.ts`
-runs through bun (`bun_path`). Default: empty.
+`configStrings`. The absolute path of your own intake CLI; set, it wins over
+the bundled one. A path ending in `.ts` runs through bun (`bun_path`).
+Default: empty.
 
-While it is empty the component is **not configured**. It starts no process,
+While it is empty and `use_bundled_cli` is off, the component is
+**not configured**. It starts no process,
 writes one console line (`[intake] not configured: ...`, at `log_level` 1 or
 higher) and decorates no row. This is not an error state.
 

@@ -1157,6 +1157,7 @@ First release, contributed by @Scannou (#56).
 - **Share links**: Rows kept under a local symlink to the music share (`file://<link>/...`, the plorg shadow link) match the share's releases; the link is read without touching the share.
 - **Swap with share links**: A playlist that uses a share link gets library rows in the link form; a row whose link does not lead to the library copy is skipped.
 - **Delete with share links**: Rows under a link that does not point at the mounted share count as unchecked, so "Swap, then delete" deletes nothing.
+- **Bundled CLI**: Intake ships its command-line tool; no checkout or bun needed.
 - **Preferences**: Tools > Intake sets the CLI, bun, rules folder, watched folders, share links, row colours, confirmations, automatic scan and log level, with a Status card, Test CLI and Reload now.
 - **Preferences in cards**: Tools > Intake groups its settings in cards, in one to three columns as the window's width allows, each setting's name above its field.
 - **Preferences hints**: Wrapping hints show every line; the bun hint keeps each path on one line.
@@ -1181,7 +1182,8 @@ First release, contributed by @Scannou (#56).
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.
-- **Requirements**: A SimPlaylist build with the row decorator API, and an intake CLI that reports schema 1; tag review needs CLI 0.4.0.
+- **Requirements**: macOS 13 and a SimPlaylist build with the row decorator API; the bundled CLI needs Apple silicon. Your own CLI must report schema 1; tag review needs CLI 0.4.0.
+- **Bundled CLI**: Off until you turn it on in the preferences; not yet checked in the app.
 - **Tag review, CLI 0.5.0 items**: Not yet checked in the app.
 - **Changes made on the NAS**: Need Refresh; FSEvents sees only changes made through this Mac.
 - **Fields outside playlists**: Library viewers do not update when a field value changes.
