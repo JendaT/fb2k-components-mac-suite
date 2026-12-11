@@ -2031,6 +2031,24 @@ static const CGFloat kAlbumGlowScale = 4.5;
         return;
     }
 
+    // An album's header row, and the blank spacing rows after its tracks (right of the group column), have no track of
+    // their own, so a click on one stands for the album's first track: from here on the press is that track's, as if
+    // its row had been clicked, with the same Cmd and Shift rules, drag, and a double-click that plays it. (Header
+    // style 3 has no header rows; the group column's cover beside the tracks and spacing still selects the whole
+    // album, below.)
+    BOOL retargetedToFirstTrack = NO;
+    const BOOL rightOfGroupColumn = !(location.x < _groupColumnWidth && _groupColumnWidth > 0);
+    if ([self isRowGroupHeader:row] || (rightOfGroupColumn && [self isRowPaddingRow:row])) {
+        const NSRange headerGroup = [self playlistIndexRangeForGroup:[self groupIndexForRow:row]];
+        if (headerGroup.location != NSNotFound && headerGroup.length > 0) {
+            const NSInteger firstTrackRow = [self rowForPlaylistIndex:(NSInteger)headerGroup.location];
+            if (firstTrackRow >= 0) {
+                row = firstTrackRow;
+                retargetedToFirstTrack = YES;
+            }
+        }
+    }
+
     // Any track row, a group column's included: what a double-click plays when this press is its second, by the
     // track and not the row.
     NSInteger playlistIndex = [self playlistIndexForRow:row];
@@ -2043,7 +2061,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     BOOL isGroupHeader = [self isRowGroupHeader:row];
     BOOL isInGroupColumn = (location.x < _groupColumnWidth && _groupColumnWidth > 0 && _layout.groupStarts.count > 0);
 
-    if (isGroupHeader || isInGroupColumn) {
+    if (!retargetedToFirstTrack && (isGroupHeader || isInGroupColumn)) {
         // Select all items in the group (cmd toggles, shift extends from anchor). An estimated group
         // isn't one to select: this falls through to the normal click, which takes a track and ignores
         // any other row.
