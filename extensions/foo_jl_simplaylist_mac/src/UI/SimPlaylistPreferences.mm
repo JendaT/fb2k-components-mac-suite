@@ -88,6 +88,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled in Rows only
+@property (nonatomic, strong) NSButton *rowsShowRatingCheckbox;      // enabled in Rows only
 @property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled in Grid only
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
@@ -193,6 +194,7 @@ static std::string shellDateText(int64_t seconds) {
     _artCacheSizeLabel = c.artCacheSizeLabel;
     _displayStylePopup = c.displayStylePopup;
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
+    _rowsShowRatingCheckbox = c.rowsShowRatingCheckbox;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
     _albumColorsCheckbox = c.albumColorsCheckbox;
@@ -352,6 +354,11 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     const bool albumColors = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
                                                                simplaylist_config::kDefaultAlbumColors);
     _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
+
+    // Load the rating stars of Rows' Three Lines
+    const bool rowsShowRating = simplaylist_config::getConfigBool(simplaylist_config::kRowsShowRating,
+                                                                  simplaylist_config::kDefaultRowsShowRating);
+    _rowsShowRatingCheckbox.state = rowsShowRating ? NSControlStateValueOn : NSControlStateValueOff;
 
     // Load debug rendering
     bool debugRendering = simplaylist_config::getConfigBool(
@@ -977,6 +984,14 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)albumColorsChanged:(id)sender {
     const bool enabled = (_albumColorsCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                        object:nil];
+}
+
+// Applied by every panel's -handleSettingsChanged:, a redraw of Rows' Three Lines.
+- (void)rowsShowRatingChanged:(id)sender {
+    const bool enabled = (_rowsShowRatingCheckbox.state == NSControlStateValueOn);
+    simplaylist_config::setConfigBool(simplaylist_config::kRowsShowRating, enabled);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }

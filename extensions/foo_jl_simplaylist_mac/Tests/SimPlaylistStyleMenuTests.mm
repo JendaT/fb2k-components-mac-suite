@@ -125,7 +125,7 @@ std::string titlesOf(NSMenu *menu) {
 
 const char *const kExpectedTitles =
     "List (Classic SimPlaylist) | Above tracks | Album art aligned | Inline (no header row) | Under album art | - | "
-    "Rows (Experimental) | With Group Headers | Without Group Headers | - | "
+    "Rows (Experimental) | With Group Headers | Without Group Headers | Three Lines | - | "
     "Grid (Prototype) | Small Tiles | Medium Tiles | Large Tiles | - | "
     "Album Colors (Experimental)";
 
@@ -388,11 +388,11 @@ void testCloseAndRevert() {
     [styleMenu menuWillOpen:menu];
     [styleMenu menu:menu willHighlightItem:options[3]];
     [styleMenu menuDidClose:menu];
-    [menu performActionForItemAtIndex:[menu indexOfItem:options[6]]];
+    [menu performActionForItemAtIndex:[menu indexOfItem:options[7]]];
     spin(0.2);
     CHECK_STR(joined(host->_preview), "begin", "no revert and no preview after an action");
     CHECK_EQ(host->_commits.size(), 1, "the choice committed");
-    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 6, "Small Tiles");
+    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 7, "Small Tiles");
 }
 
 void testEndAfterReturn() {
@@ -453,7 +453,7 @@ void testLayoutStyle() {
         const char *enabled;
     } layouts[] = {
         {kDisplayStyleList, "Above tracks | Album art aligned | Inline (no header row) | Under album art"},
-        {kDisplayStyleRows, "With Group Headers | Without Group Headers"},
+        {kDisplayStyleRows, "With Group Headers | Without Group Headers | Three Lines"},
         {kDisplayStyleGrid, "Small Tiles | Medium Tiles | Large Tiles"},
     };
     for (const auto &layout : layouts) {
@@ -491,10 +491,10 @@ void testLayoutStyle() {
     host->_layoutStyle = kDisplayStyleGrid;
     host->_commits.clear();
     NSMenu *menu = [styleMenu standaloneMenu];
-    NSMenuItem *small = optionsOf(menu)[6];
+    NSMenuItem *small = optionsOf(menu)[7];
     [menu performActionForItemAtIndex:[menu indexOfItem:small]];
     CHECK_EQ(host->_commits.size(), 1, "the host told once");
-    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 6, "Small Tiles");
+    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], 7, "Small Tiles");
 
     g_context = "layout style: no live preview";
     host->_preview.clear();

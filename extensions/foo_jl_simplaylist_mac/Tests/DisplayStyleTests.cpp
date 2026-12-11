@@ -55,8 +55,9 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
         {"debugRendering", got.debugRendering == want.debugRendering},
         {"dragToFinderMove", got.dragToFinderMove == want.dragToFinderMove},
         {"albumColors", got.albumColors == want.albumColors},
+        {"rowsShowRating", got.rowsShowRating == want.rowsShowRating},
     };
-    static_assert(sizeof(fields) / sizeof(fields[0]) == 25, "a line per field");
+    static_assert(sizeof(fields) / sizeof(fields[0]) == 26, "a line per field");
     for (const Mismatch &field : fields) {
         g_checks++;
         if (!field.same) FAIL_AT(file, line, "%s differs", field.field);
@@ -93,6 +94,7 @@ SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, dou
     s.debugRendering = true;
     s.dragToFinderMove = true;
     s.albumColors = true;
+    s.rowsShowRating = false;
     return s;
 }
 
@@ -203,10 +205,10 @@ int main() {
         } kOptions[] = {
             {0, 0, 0, "none, small"},
             {1, 1, 1, "light, medium"},
-            {2, 1, 2, "light, large"},
-            {3, 1, 2, "above both"},
+            {2, 2, 2, "three lines, large"},
+            {3, 2, 2, "above both"},
             {-1, 0, 0, "below both"},
-            {LLONG_MAX, 1, 2, "far above"},
+            {LLONG_MAX, 2, 2, "far above"},
             {LLONG_MIN, 0, 0, "far below"},
         };
         for (const auto &row : kOptions) {
@@ -230,6 +232,18 @@ int main() {
             CHECK(rowsHeaderHeight(size) < rowsTrackHeight(size), "a header shorter than a row");
         }
         CHECK_DOUBLE_EQ(rowsTrackHeight(7), 48, "an unknown size is normal");
+
+        // Three Lines: three text lines to a row, so a taller row and cover at every size, and the same header.
+        g_context = "Rows' Three Lines metrics";
+        const double kThree[] = {52, 60, 68};
+        for (long size = 0; size <= 2; size++) {
+            CHECK_DOUBLE_EQ(rowsTrackHeight(size, true), kThree[size], "three lines' track row");
+            CHECK_DOUBLE_EQ(rowsArtSide(size, true), kThree[size] - 8, "its cover, 4 points in from the row's top and bottom");
+            CHECK(rowsTrackHeight(size, true) > rowsTrackHeight(size), "taller than two lines");
+            CHECK_DOUBLE_EQ(rowsTrackHeight(size, false), rowsTrackHeight(size), "two lines by default");
+        }
+        CHECK_DOUBLE_EQ(rowsTrackHeight(7, true), 60, "an unknown size is normal");
+        CHECK(rowsThreeLines(2) && !rowsThreeLines(0) && !rowsThreeLines(1), "only the value 2 is Three Lines");
         CHECK_DOUBLE_EQ(rowsHeaderHeight(-1), 28, "and below the range");
 
         // The probe's art rect (Y7): a cell is 4 points in from its row's top and bottom, as the draw puts it, so a view
@@ -294,6 +308,13 @@ int main() {
 
             rows.rowsGroupHeaders = 0;
             want.rowsGroupHeaders = 0;
+            want.headerStyle = 3;
+            CHECK_SAME_FIELDS(styledViewSettings(rows), want);
+
+            // Three Lines: no group headers, and its taller row.
+            rows.rowsGroupHeaders = kRowsLayoutThreeLines;
+            want.rowsGroupHeaders = kRowsLayoutThreeLines;
+            want.rowHeight = rowsTrackHeight(size, true);
             want.headerStyle = 3;
             CHECK_SAME_FIELDS(styledViewSettings(rows), want);
         }

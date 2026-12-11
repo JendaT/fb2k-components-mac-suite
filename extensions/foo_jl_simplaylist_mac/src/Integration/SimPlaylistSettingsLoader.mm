@@ -87,6 +87,7 @@ SimPlaylistSettings loadSettings() {
     s.debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
     s.dragToFinderMove = getConfigBool(kDragToFinderMove, kDefaultDragToFinderMove);
     s.albumColors = getConfigBool(kAlbumColors, kDefaultAlbumColors);
+    s.rowsShowRating = getConfigBool(kRowsShowRating, kDefaultRowsShowRating);
     return s;
 }
 

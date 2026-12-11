@@ -18,7 +18,7 @@ Three ways to show a playlist:
 | Style | What it shows |
 |-------|---------------|
 | **List (Classic SimPlaylist)** | The default: your columns, with the album art and a group header in one of four header styles (below) |
-| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers |
+| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers, or **Three Lines** (title, album and artist, with the rating stars, duration and last played date on the right) |
 | **Grid (Prototype)** | One tile per album, small, medium or large. A click opens the album's tracks under its row of tiles, a double-click plays it from its first track |
 
 Choose a style from the **Display Style** submenu of the track menu or the column header menu. Rows and Grid have no column header, so there a right-click on empty space opens the same menu. Resting on an option previews it in the panel around the right-clicked track; leaving the menu puts the panel back. The **Display Style** card in Preferences holds the same choices, and the welcome sheet offers them on the first launch of 2.0.
@@ -172,13 +172,14 @@ Custom columns have their own page, **Custom Columns**, beside it.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Display Style | List, Rows (with or without group headers) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
+| Display Style | List, Rows (with or without group headers, or Three Lines) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
 | Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
+| Show rating stars in Rows' Three Lines | Five clickable stars above the length: click the nth to rate the track, click its current rating to clear it. The rating is set through the Rating command of foobar2000's own track menu (Playback Statistics), and read from `%rating%`. The last played date is `%last_played%` without its time | On |
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
