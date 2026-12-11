@@ -2,6 +2,12 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Rows: Three Lines**: A third option of Rows' group headers (Preferences › Display Style, or the Display Style menu). Every track gets three lines of text: title, album and artist on the left, and on the right five rating stars, the length and the last played date (without its time), each beside the left line it shares a row with. It has no group headers, as the album is on every row, and its rows and covers are taller (52, 60 and 68 points at the three sizes).
+- **Rating stars**: Click the nth star to rate the track, or its current rating to clear it. The rating is set through the Rating command of foobar2000's own track menu, so it is stored wherever foobar2000 stores ratings; if the host's menu has no such command, the console lists the names it found. **Show rating stars in Rows' Three Lines** hides them (`rows_show_rating`).
+
 ## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

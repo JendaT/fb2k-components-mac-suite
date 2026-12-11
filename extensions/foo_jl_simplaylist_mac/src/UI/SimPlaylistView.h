@@ -321,9 +321,13 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
 @optional
 // The view's first draw has ended: once in its life, at the end of the first -drawRect:, an empty list's included, after
-// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. The one
+// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. An
 // optional method: a delegate without it is never asked.
 - (void)playlistViewDidFirstDraw:(SimPlaylistView *)view;
+
+// A click on a track's rating stars in Rows' Three Lines (rows_show_rating on): set this track's rating, 1-5, or 0 for
+// none. Asked only of a delegate that has it; a delegate without it leaves the stars unclickable.
+- (void)playlistView:(SimPlaylistView *)view setRating:(NSInteger)rating forIndex:(NSInteger)playlistIndex;
 
 @end
 

@@ -59,9 +59,14 @@ inline SimPlaylistSettings withLayoutStyle(const SimPlaylistSettings &settings, 
     return folded;
 }
 
-// rows_group_headers: 1 light (the default), 0 none. Out of range clamps.
+// rows_group_headers: 1 light (the default), 0 none, 2 Three Lines. Out of range clamps. Three Lines is a layout of the
+// track row, three lines of text each side, and has no group headers: the album is on every row.
+inline constexpr long kRowsLayoutThreeLines = 2;
 inline long acceptedRowsGroupHeaders(long long stored) {
-    return (long)std::clamp<long long>(stored, 0, 1);
+    return (long)std::clamp<long long>(stored, 0, kRowsLayoutThreeLines);
+}
+constexpr bool rowsThreeLines(long rowsGroupHeaders) {
+    return rowsGroupHeaders == kRowsLayoutThreeLines;
 }
 
 // grid_tile_size: 0 small, 1 medium (the default), 2 large. Out of range clamps.
@@ -72,11 +77,13 @@ inline long acceptedGridTileSize(long long stored) {
 // Rows (D171), by display size: compact, normal, large, and normal's for anything else. A track row has room for the title
 // over the artist beside the group's cover, which is 4 points in from the row's top and bottom. The light group header is
 // one line.
-constexpr double rowsTrackHeight(long displaySize) {
+// Three Lines (title, album and artist, and on the right the rating, length and last played) has three text lines to a row.
+constexpr double rowsTrackHeight(long displaySize, bool threeLines = false) {
+    if (threeLines) return displaySize == 0 ? 52 : displaySize == 2 ? 68 : 60;
     return displaySize == 0 ? 40 : displaySize == 2 ? 56 : 48;
 }
-constexpr double rowsArtSide(long displaySize) {
-    return rowsTrackHeight(displaySize) - 8;
+constexpr double rowsArtSide(long displaySize, bool threeLines = false) {
+    return rowsTrackHeight(displaySize, threeLines) - 8;
 }
 constexpr double rowsHeaderHeight(long displaySize) {
     return displaySize == 0 ? 25 : displaySize == 2 ? 32 : 28;
@@ -128,9 +135,9 @@ inline SimPlaylistSettings styledViewSettings(const SimPlaylistSettings &setting
     SimPlaylistSettings styled = settings;
     switch (settings.displayStyle) {
         case kDisplayStyleRows:
-            styled.rowHeight = rowsTrackHeight(settings.displaySize);
+            styled.rowHeight = rowsTrackHeight(settings.displaySize, rowsThreeLines(settings.rowsGroupHeaders));
             styled.headerHeight = rowsHeaderHeight(settings.displaySize);
-            styled.headerStyle = settings.rowsGroupHeaders ? 0 : 3;
+            styled.headerStyle = settings.rowsGroupHeaders == 1 ? 0 : 3;
             break;
         case kDisplayStyleGrid:
             styled.headerStyle = 3;

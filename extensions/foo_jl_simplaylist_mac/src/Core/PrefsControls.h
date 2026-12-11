@@ -96,6 +96,8 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings},
     {"album_colors", "album_colors", simplaylist_config::kDefaultAlbumColors, PrefsControl::Kind::Checkbox,
      PrefsControl::Notify::Settings},
+    {"rows_show_rating", "rows_show_rating", simplaylist_config::kDefaultRowsShowRating, PrefsControl::Kind::Checkbox,
+     PrefsControl::Notify::Settings},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);
 

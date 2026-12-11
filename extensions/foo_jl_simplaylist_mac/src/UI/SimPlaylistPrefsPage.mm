@@ -510,6 +510,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *displayStylePopup;
 @property (nonatomic, readwrite) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readwrite) NSPopUpButton *rowsGroupHeadersPopup;
+@property (nonatomic, readwrite) NSButton *rowsShowRatingCheckbox;
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readwrite) NSPopUpButton *gridTileSizePopup;
 @property (nonatomic, readwrite) NSButton *glassBackgroundCheckbox;
@@ -765,6 +766,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     const BOOL grid = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, displayStyle);
     const BOOL list = simplaylist::prefsListHeaderSettingsEnabled(displayStyle);
     enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, rows);
+    _rowsShowRatingCheckbox.enabled = rows;
     enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, grid);
     enableWithHeading(_headerStylePopup, _headerDisplayHeading, list);
     enableWithHeading(_groupHeaderSpacingPopup, _groupHeaderSpacingHeading, list);
@@ -1095,6 +1097,13 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                               y:&y
                                           width:w];
     _c.rowsGroupHeadersPopup.identifier = @"rows_group_headers";
+    y += kRowGap;
+    _c.rowsShowRatingCheckbox = [self addCheckbox:prefs_text::kRowsShowRatingCheckbox
+                                             hint:prefs_text::kRowsShowRatingHint
+                                                x:x
+                                                y:&y
+                                           action:@selector(rowsShowRatingChanged:)
+                                       identifier:@"rows_show_rating"];
     y += kRowGap;
     _c.gridTileSizeHeading = [self addHeading:prefs_text::kGridHeading x:x y:&y width:w];
     _c.gridTileSizePopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::GridTileSize)

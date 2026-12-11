@@ -107,8 +107,10 @@ static const char* const kInlineAlbumSpacing = "inline_album_spacing";
 
 // Display style (Core/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.
 static const char* const kDisplayStyle = "display_style";
-// Rows' group headers: 1 = light, 0 = none
+// Rows' group headers: 1 = light, 0 = none; 2 = the Three Lines layout (no group headers)
 static const char* const kRowsGroupHeaders = "rows_group_headers";
+// Rows' Three Lines layout: the clickable rating stars. 0 = hidden, 1 = shown
+static const char* const kRowsShowRating = "rows_show_rating";
 // Grid's tile size: 0 = small, 1 = medium, 2 = large
 static const char* const kGridTileSize = "grid_tile_size";
 

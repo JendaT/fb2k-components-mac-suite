@@ -81,6 +81,7 @@ inline constexpr const char *kGroupPatternCheckbox = "Use different pattern for 
 inline constexpr const char *kShowGroupDurationCheckbox = "Show album duration in group header";
 inline constexpr const char *kGlassBackgroundCheckbox = "Glass background";
 inline constexpr const char *kAlbumColorsCheckbox = "Album colors (experimental)";
+inline constexpr const char *kRowsShowRatingCheckbox = "Show rating stars in Rows' Three Lines";
 inline constexpr const char *kNowPlayingShadingCheckbox = "Highlight now playing row";
 inline constexpr const char *kDimParenthesesCheckbox = "Dim text in parentheses () and []";
 inline constexpr const char *kPreserveQueueCheckbox = "Double-click preserves playback queue";
@@ -108,6 +109,8 @@ inline constexpr const char *kCoverCacheHint =
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
 inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
+inline constexpr const char *kRowsShowRatingHint =
+    "Five clickable stars above the length: click the nth to rate, click the current rating to clear.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
@@ -398,6 +401,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kShowGroupDurationCheckbox", kShowGroupDurationCheckbox, false},
     {"kGlassBackgroundCheckbox", kGlassBackgroundCheckbox, false},
     {"kAlbumColorsCheckbox", kAlbumColorsCheckbox, false},
+    {"kRowsShowRatingCheckbox", kRowsShowRatingCheckbox, false},
     {"kNowPlayingShadingCheckbox", kNowPlayingShadingCheckbox, false},
     {"kDimParenthesesCheckbox", kDimParenthesesCheckbox, false},
     {"kPreserveQueueCheckbox", kPreserveQueueCheckbox, false},
@@ -417,6 +421,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kDisplayStyleHint", kDisplayStyleHint, false},
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
     {"kAlbumColorsHint", kAlbumColorsHint, false},
+    {"kRowsShowRatingHint", kRowsShowRatingHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},
     {"kLibrarySortNote", kLibrarySortNote, false},
     {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},

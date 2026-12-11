@@ -139,6 +139,7 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)clearArtCache:(id)sender;
 - (void)displayStyleChanged:(id)sender;
 - (void)rowsGroupHeadersChanged:(id)sender;
+- (void)rowsShowRatingChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
 - (void)albumColorsChanged:(id)sender;
@@ -235,6 +236,7 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
 @property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
+@property (nonatomic, readonly) NSButton *rowsShowRatingCheckbox;  // Rows' Three Lines: the rating stars
 @property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readonly) NSPopUpButton *gridTileSizePopup;
 // Display Style: Group headers

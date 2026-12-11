@@ -808,6 +808,21 @@
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
+// A click on the rating stars of Rows' Three Lines: the track's rating set through the host's own Rating command, so it is
+// stored as the host stores ratings (SimPlaylistContextMenu's -setRating:forHandles:). Only for a track of the playlist on
+// screen while it's the panel's.
+- (void)playlistView:(SimPlaylistView *)view setRating:(NSInteger)rating forIndex:(NSInteger)playlistIndex {
+    t_size activePlaylist;
+    if (![self resolvePanelPlaylist:&activePlaylist]) return;
+    auto pm = playlist_manager::get();
+    if (playlistIndex < 0 || (t_size)playlistIndex >= pm->playlist_get_item_count(activePlaylist)) return;
+    metadb_handle_ptr handle;
+    if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) return;
+    metadb_handle_list handles;
+    handles.add_item(handle);
+    [_contextMenu setRating:(int)rating forHandles:handles];
+}
+
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
     // The tracks only from the playlist on screen while it's the panel's (the active one, or a bound panel's).
     t_size activePlaylist;

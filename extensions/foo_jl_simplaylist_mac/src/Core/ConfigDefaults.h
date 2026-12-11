@@ -38,7 +38,8 @@ static const char* const kDefaultLibrarySelectionSortPattern =
     "%album artist% - %date% - %album% - %discnumber% - %tracknumber%";
 static const bool kDefaultShowGroupDuration = false;  // Default: don't show duration in group header
 static const int64_t kDefaultDisplayStyle = 0;      // 0=List, 1=Rows, 2=Grid (DisplayStyle.h)
-static const int64_t kDefaultRowsGroupHeaders = 1;  // Rows: 1=light, 0=none
+static const int64_t kDefaultRowsGroupHeaders = 1;  // Rows: 1=light, 0=none, 2=three lines
+static const bool kDefaultRowsShowRating = true;    // Rows, three lines: the rating stars
 static const int64_t kDefaultGridTileSize = 1;      // Grid: 0=small, 1=medium, 2=large
 static const int64_t kDefaultFinderOpenBehavior = 0;  // 0=replace (default fb2k), 1=append, 2=named
 static const char* const kDefaultFinderOpenTargetPlaylist = "Inbox";
