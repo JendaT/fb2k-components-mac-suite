@@ -293,7 +293,7 @@ int main() {
             CHECK(spec.hasGroupPattern(), "a group pattern");
             const std::string on = spec.key();
             CHECK(on != off, "differs with it on");
-            CHECK(on == off + std::string("\0g\0", 3) + "['['%date%']' ][%album%]", "the old key, then NUL g NUL and the pattern");
+            CHECK(on == off + std::string("\0g2\0", 4) + "['['%date%']' ][%album%]", "the old key, then NUL g2 NUL and the pattern");
             CHECK_EQ(std::count(on.begin(), on.end(), '\0'), 4, "four NULs");
 
             // A header that ends in what the suffix holds still has two NULs, so it can't be the same key.

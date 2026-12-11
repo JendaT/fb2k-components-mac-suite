@@ -202,8 +202,16 @@ one and the header otherwise, valid until the next call as `header`'s is. The pl
 Subgroups are unchanged: `SubgroupDetector` starts afresh at every group the key starts. Grid, Rows, estimated groups and art
 need nothing: there are only fewer groups, each named and covered by its first track (D174).
 
-**The spec key rule.** `GroupSpec::key()` is `header '\0' subgroup '\0' showFirst`, and appends `'\0' 'g' '\0'` and the group
-pattern only when one is in effect. So with the option off the key is byte for byte the one from before P9, and every layout file
+**Compilations.** A track tagged as a compilation (`%compilation%` or `%tcmp%` is `1`; `kCompilationFlagScript`) keeps its
+header's text in its key (`groupKeyFor`, `Core/CompilationGroupKey.h`): the group pattern's text, U+001F and the header. So
+under a group pattern, neighbouring tracks flagged as a compilation form one group only where their header text is the same, as
+it did before the group pattern, and a different artist starts a group of its own; they no longer all take the first track's
+artist. A flagged track never shares a key with an unflagged one. Tracks that aren't flagged are keyed as before, and with no
+group pattern nothing is read or changed.
+
+**The spec key rule.** `GroupSpec::key()` is `header '\0' subgroup '\0' showFirst`, and appends `'\0' 'g2' '\0'` and the group
+pattern only when one is in effect (`g` until the compilation rule, which changes the groups a key gives, so a layout file written
+before it isn't used). So with the option off the key is byte for byte the one from before P9, and every layout file
 written before still hits: the sandbox's hit rows read `cache=hit` on files that predate P9 (D301, D306). With it on, the key is
 longer, so each playlist misses once and writes a file under the new key; the background builder skips a playlist that has a file
 for any spec, as after a header edit. Patterns can't hold a NUL, so no key can be read as two specs. `GroupCacheCodec` stays
