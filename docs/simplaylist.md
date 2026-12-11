@@ -6,7 +6,7 @@ A streamlined playlist view with album grouping and cover art display for foobar
 
 ### Album Grouping with Cover Art
 
-SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album.
+SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album. Click an album's header row, or the blank space after its tracks, to select its first track; double-click to play from there.
 
 <!-- Screenshot: Overview showing album groups with artwork -->
 ![SimPlaylist Overview](images/simplaylist-overview.png)
