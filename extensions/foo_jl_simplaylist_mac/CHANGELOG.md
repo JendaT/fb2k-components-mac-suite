@@ -2,6 +2,11 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- **Compilations under a group pattern**: With **Use different pattern for the group** on, neighbouring tracks tagged as a compilation (`COMPILATION` or `TCMP` = 1) with different artists were all shown as one album under the first track's artist. They now group only where their header text is the same, so each artist's tracks form their own group. Playlists with a group pattern are grouped again once, as their saved layouts are not reused.
+
 ## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

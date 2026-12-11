@@ -72,6 +72,7 @@ The right fix is correct tags: give every track of the release the same Album Ar
 - Off by default. Clearing the field turns it off; unticking keeps the text for next time.
 - Only neighbouring tracks can form a group, so the playlist's order still matters.
 - A group pattern without the artist also joins neighbouring albums that share a title and year.
+- Tracks tagged as a compilation (`COMPILATION` or `TCMP` = 1) are the exception: they form a group only where their header text is the same, so tracks by different artists are not joined under the first one's name.
 - It works the same in List, Rows and Grid: Grid shows one tile per group.
 
 The idea and the default pattern come from PR #26 by Scannou.

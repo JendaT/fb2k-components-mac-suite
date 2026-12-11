@@ -11,6 +11,7 @@
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "../Core/BackgroundBuildPolicy.h"
+#include "../Core/CompilationGroupKey.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TitleFormatHelper.h"
@@ -57,6 +58,7 @@ struct CompiledSpec {
     titleformat_object::ptr header;
     titleformat_object::ptr subgroup;  // empty if the spec has none
     titleformat_object::ptr group;     // the group pattern (P9-D10), empty if the spec has none
+    titleformat_object::ptr compilation;  // "1" for a track tagged as a compilation; with a group pattern only
     metadb_v2::ptr metadb;             // empty on a host without it, which reads in a loop
 
     explicit CompiledSpec(const GroupSpec &spec) {
@@ -66,6 +68,7 @@ struct CompiledSpec {
         }
         if (spec.hasGroupPattern()) {
             group = TitleFormatHelper::compileWithFallback(spec.groupPattern.c_str(), nullptr);
+            compilation = TitleFormatHelper::compileWithFallback(kCompilationFlagScript, nullptr);
         }
         metadb_v2::tryGet(metadb);
     }
@@ -173,7 +176,13 @@ private:
         }
         if (m_compiled.group.is_valid()) {
             handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.group, nullptr);
-            m_keys[slot] = buffer.c_str();
+            const std::string groupText = buffer.c_str();
+            bool compilation = false;
+            if (m_compiled.compilation.is_valid()) {
+                handle->formatTitle_v2_(record, nullptr, buffer, m_compiled.compilation, nullptr);
+                compilation = *buffer.c_str() != '\0';
+            }
+            m_keys[slot] = groupKeyFor(groupText.c_str(), compilation, m_headers[slot].c_str());
         }
         m_lengths[slot] = record.info.is_valid() ? record.info->info().get_length() : 0;
 #if defined(DEBUG) || SIMPLAYLIST_PROBE
@@ -219,7 +228,13 @@ private:
             }
             if (m_compiled.group.is_valid()) {
                 handle->format_title(nullptr, buffer, m_compiled.group, nullptr);
-                m_keys[slot] = buffer.c_str();
+                const std::string groupText = buffer.c_str();
+                bool compilation = false;
+                if (m_compiled.compilation.is_valid()) {
+                    handle->format_title(nullptr, buffer, m_compiled.compilation, nullptr);
+                    compilation = *buffer.c_str() != '\0';
+                }
+                m_keys[slot] = groupKeyFor(groupText.c_str(), compilation, m_headers[slot].c_str());
             }
             m_lengths[slot] = handle->get_length();
 #if defined(DEBUG) || SIMPLAYLIST_PROBE

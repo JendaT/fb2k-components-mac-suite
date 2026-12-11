@@ -138,8 +138,8 @@ int main() {
             NSData *keyedData = encodeGroupCache(keyed);
             CHECK(keyedData != nil, "a group pattern's key encodes");
             NSString *keyedText = [[NSString alloc] initWithData:keyedData encoding:NSUTF8StringEncoding];
-            CHECK([keyedText containsString:@"\"spec\":\"[%artist% - ][%album%]\\u0000[Disc %discnumber%]\\u00000\\u0000g\\u0000['['%date%']' ][%album%]\""],
-                  "as the old key, then \\u0000g\\u0000 and the pattern");
+            CHECK([keyedText containsString:@"\"spec\":\"[%artist% - ][%album%]\\u0000[Disc %discnumber%]\\u00000\\u0000g2\\u0000['['%date%']' ][%album%]\""],
+                  "as the old key, then \\u0000g2\\u0000 and the pattern");
             GroupLayoutPtr keyedBack = decodeGroupCache(keyedData);
             CHECK(keyedBack != nullptr, "decodes");
             if (keyedBack) {
