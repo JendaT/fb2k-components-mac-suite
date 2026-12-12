@@ -38,10 +38,11 @@ constexpr int kColorRoleCount = (int)ColorRole::Count;
 
 // What a font size is for.
 enum class FontRole : int {
-    TrackText = 0,   // Track rows, in List and Rows
+    TrackText = 0,   // The track's own text: List's first column, Rows' title line (its artist line a point smaller)
     AlbumHeader,     // The album header's title (List, Rows); its duration and badge follow it
     SubgroupHeader,  // A subgroup (disc) header row
     ColumnHeader,    // The column header bar, and a bound panel's band
+    Details,         // List's other columns, and the right side of Rows' tracks (the length). Appended: stored sizes keep their roles
     Count
 };
 constexpr int kFontRoleCount = (int)FontRole::Count;
@@ -79,7 +80,6 @@ struct AppearanceOverrides {
     uint32_t dark[kColorRoleCount] = {};
     int32_t fontSize[kFontRoleCount] = {};
     int32_t colorMode = kColorModeSystem;
-    int32_t reserved_ = 0;  // Keeps sizeof at a multiple of 8.
 
     uint32_t color(ColorRole role, bool darkPair) const {
         return (darkPair ? dark : light)[(int)role];
@@ -105,11 +105,11 @@ struct AppearanceOverrides {
     bool operator!=(const AppearanceOverrides &other) const { return !(*this == other); }
 };
 static_assert(sizeof(AppearanceOverrides) % 8 == 0, "SimPlaylistSettings.h's size check counts on a multiple of 8");
-static_assert(sizeof(AppearanceOverrides) == (2 * kColorRoleCount + kFontRoleCount + 2) * 4, "no padding expected");
+static_assert(sizeof(AppearanceOverrides) == (2 * kColorRoleCount + kFontRoleCount + 1) * 4, "no padding expected");
 
-// The row height a track font size needs: the display size's own height, or this when the font is larger than the
-// size's text. The default 13 pt in 22 pt rows leaves 9, which the same rule keeps for any size. A font in 0
-// (automatic) asks for nothing.
+// The row height a font size needs: the display size's own height, or this when the font is larger than the size's
+// text. The default 13 pt in 22 pt rows leaves 9, which the same rule keeps for any size. A font in 0 (automatic)
+// asks for nothing. A track row holds both the track text and the details, so the larger of the two sets it.
 constexpr double rowHeightForFont(double baseRowHeight, int32_t trackFontSize) {
     if (trackFontSize <= 0) return baseRowHeight;
     const double wanted = trackFontSize + 9.0;

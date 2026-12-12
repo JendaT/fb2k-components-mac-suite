@@ -212,7 +212,7 @@ inline CGFloat fontSize(simplaylist::FontRole role, CGFloat automatic) {
     return set > 0 ? (CGFloat)set : automatic;
 }
 
-// Track rows, as fb2k_ui::rowFont and monospacedDigitFont, whose sizes the display size gives.
+// The track text, as fb2k_ui::rowFont, whose size the display size gives.
 inline CGFloat rowFontSize(fb2k_ui::SizeVariant size) {
     return fontSize(simplaylist::FontRole::TrackText, fb2k_ui::rowFontSize(size));
 }
@@ -221,8 +221,18 @@ inline NSFont *rowFont(fb2k_ui::SizeVariant size = fb2k_ui::SizeVariant::Normal)
     return [NSFont systemFontOfSize:simplaylist_ui::rowFontSize(size)];
 }
 
-inline NSFont *monospacedDigitFont(fb2k_ui::SizeVariant size = fb2k_ui::SizeVariant::Normal) {
-    return [NSFont monospacedDigitSystemFontOfSize:simplaylist_ui::rowFontSize(size) weight:NSFontWeightRegular];
+// The details: List's other columns and the right side of Rows' tracks (the length). Their automatic size is the
+// display size's, as the track text's is, so the two start equal.
+inline CGFloat detailsFontSize(fb2k_ui::SizeVariant size) {
+    return fontSize(simplaylist::FontRole::Details, fb2k_ui::rowFontSize(size));
+}
+
+inline NSFont *detailsFont(fb2k_ui::SizeVariant size = fb2k_ui::SizeVariant::Normal) {
+    return [NSFont systemFontOfSize:simplaylist_ui::detailsFontSize(size)];
+}
+
+inline NSFont *detailsMonospacedDigitFont(fb2k_ui::SizeVariant size = fb2k_ui::SizeVariant::Normal) {
+    return [NSFont monospacedDigitSystemFontOfSize:simplaylist_ui::detailsFontSize(size) weight:NSFontWeightRegular];
 }
 
 // The column header bar, and a bound panel's band (its automatic size is the header size's).

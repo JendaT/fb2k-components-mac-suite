@@ -49,6 +49,9 @@ int main() {
     CHECK_EQ(clampedFontSize(FontRole::TrackText, 99), kMaxFontSize, "cut to the most");
     CHECK_EQ(clampedFontSize(FontRole::AlbumHeader, 24), 24, "headers go to the most too");
     CHECK_EQ(clampedFontSize(FontRole::ColumnHeader, 24), kMaxColumnHeaderFontSize, "the column header bar's is lower");
+    CHECK_EQ(clampedFontSize(FontRole::Details, 24), 24, "the details go to the most too");
+    CHECK_EQ((int)FontRole::Details, kFontRoleCount - 1, "the details are the last role: stored indices keep their meaning");
+    CHECK_EQ((int)FontRole::TrackText, 0, "the track text is still the first");
 
     g_context = "colour mode clamp";
     CHECK_EQ(clampedColorMode(0), kColorModeSystem, "system");
@@ -63,6 +66,11 @@ int main() {
     CHECK_DOUBLE_EQ(rowHeightForFont(22, 8), 22, "a small font never shrinks it");
     CHECK_DOUBLE_EQ(rowHeightForFont(22, 20), 29, "a larger one grows it");
     CHECK_DOUBLE_EQ(rowHeightForFont(rowHeightForFont(22, 16), 20), 29, "the largest of two");
+    AppearanceOverrides both;
+    both.fontSize[(int)FontRole::TrackText] = 13;
+    both.fontSize[(int)FontRole::Details] = 22;
+    CHECK_DOUBLE_EQ(rowHeightForFont(rowHeightForFont(22, both.font(FontRole::TrackText)), both.font(FontRole::Details)), 31,
+                    "a larger detail font sets the row, the track text separate from it");
 
     TEST_MAIN_END();
 }

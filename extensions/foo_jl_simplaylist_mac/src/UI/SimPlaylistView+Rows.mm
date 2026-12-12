@@ -125,7 +125,7 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(displaySize);
     text.titleFont = simplaylist_ui::rowFont(size);
     NSFont *artistFont = [NSFont systemFontOfSize:text.titleFont.pointSize - 1];
-    NSFont *lengthFont = simplaylist_ui::monospacedDigitFont(size);
+    NSFont *lengthFont = simplaylist_ui::detailsMonospacedDigitFont(size);
     text.titleHeight = lineHeight(text.titleFont);
     text.artistHeight = lineHeight(artistFont);
     text.lengthHeight = lineHeight(lengthFont);
