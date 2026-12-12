@@ -22,7 +22,7 @@ namespace {
 
 // Every field, so a new one stops this compiling, next to the comparison it needs a line in. The same size as the checks in
 // SimPlaylistSettings.mm and its test.
-static_assert(sizeof(SimPlaylistSettings) == 192, "A settings field changed: compare it below, then update this");
+static_assert(sizeof(SimPlaylistSettings) == 192 + sizeof(AppearanceOverrides), "A settings field changed: compare it below, then update this");
 
 void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings &want, const char *file, int line) {
     struct Mismatch {

@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistRoleBand.h"
+#import "SimPlaylistAppearance.h"
 
 // The text's inset from the left edge, and the button's from the right; the gap between the text's end and the button.
 static const CGFloat kBandInset = 8;
@@ -105,14 +106,14 @@ static const CGFloat kBandInset = 8;
 // The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
 - (void)drawRect:(NSRect)dirtyRect {
     const NSRect bounds = self.bounds;
-    NSColor *background = _glassBackground ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-                                           : fb2k_ui::headerBackgroundColor(_accentMode);
+    NSColor *background = _glassBackground ? simplaylist_ui::headerBackgroundColorForGlass(_accentMode)
+                                           : simplaylist_ui::headerBackgroundColor(_accentMode);
     if (background) {
         [background setFill];
         NSRectFill(bounds);
     }
-    NSColor *highlight = _glassBackground ? fb2k_ui::headerTopHighlightColorForGlass(_accentMode)
-                                          : fb2k_ui::headerTopHighlightColor(_accentMode);
+    NSColor *highlight = _glassBackground ? simplaylist_ui::headerTopHighlightColorForGlass(_accentMode)
+                                          : simplaylist_ui::headerTopHighlightColor(_accentMode);
     if (highlight) {
         [highlight setFill];
         NSRectFill(NSMakeRect(0, 0, NSWidth(bounds), 1));
@@ -124,8 +125,8 @@ static const CGFloat kBandInset = 8;
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     style.lineBreakMode = NSLineBreakByTruncatingTail;
     NSDictionary *attributes = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:fb2k_ui::headerFontSize(_headerSize) weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: fb2k_ui::textColor(),
+        NSFontAttributeName: [NSFont systemFontOfSize:simplaylist_ui::headerFontSize(_headerSize) weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: simplaylist_ui::bandTextColor(),
         NSParagraphStyleAttributeName: style,
     };
     const CGFloat right = _button.hidden ? NSWidth(bounds) - kBandInset : NSMinX(_button.frame) - kBandInset;

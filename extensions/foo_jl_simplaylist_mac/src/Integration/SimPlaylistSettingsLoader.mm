@@ -49,6 +49,23 @@ void saveAlbumArtSize(long size, double baseColumnWidth) {
     }
 }
 
+AppearanceOverrides loadAppearanceOverrides() {
+    using namespace simplaylist_config;
+    AppearanceOverrides a;
+    for (int i = 0; i < kColorRoleCount; i++) {
+        // Stored as a 32-bit pattern in an int64; an alpha of 0 is "not set".
+        const uint32_t light = (uint32_t)getConfigInt(kAppearanceColorLight[i], 0);
+        const uint32_t dark = (uint32_t)getConfigInt(kAppearanceColorDark[i], 0);
+        a.light[i] = colorIsSet(light) ? light : 0;
+        a.dark[i] = colorIsSet(dark) ? dark : 0;
+    }
+    for (int i = 0; i < kFontRoleCount; i++) {
+        a.fontSize[i] = clampedFontSize((FontRole)i, getConfigInt(kAppearanceFontSize[i], kFontSizeAutomatic));
+    }
+    a.colorMode = clampedColorMode(getConfigInt(kAppearanceColorMode, kColorModeSystem));
+    return a;
+}
+
 SimPlaylistSettings loadSettings() {
     using namespace simplaylist_config;
     SimPlaylistSettings s;
@@ -67,8 +84,18 @@ SimPlaylistSettings loadSettings() {
     s.displaySize = getConfigInt(kDisplaySize, kDefaultDisplaySize);
     s.groupHeaderSpacing = getConfigInt(kGroupHeaderSpacing, kDefaultGroupHeaderSpacing);
     s.headerStyle = getConfigInt(kHeaderDisplayStyle, kDefaultHeaderDisplayStyle);
-    s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize));
+    s.appearance = loadAppearanceOverrides();
+    // A font larger than the display size's gives its row more height, so it isn't cut: the track text's, and the
+    // subgroup header's, whose rows are as tall as a track's.
+    s.rowHeight = rowHeightForFont(
+        rowHeightForFont(fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize)),
+                         s.appearance.font(FontRole::TrackText)),
+        s.appearance.font(FontRole::SubgroupHeader));
     s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
+    // The album header's own font, likewise. The Inline header is a plain row of rowHeight, which its font doesn't change.
+    if (s.headerStyle != 2) {
+        s.headerHeight = rowHeightForFont(s.headerHeight, s.appearance.font(FontRole::AlbumHeader));
+    }
     s.albumArtSize = getConfigInt(kAlbumArtSize, kDefaultAlbumArtSize);
     s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
     s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
