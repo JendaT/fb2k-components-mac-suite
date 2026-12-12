@@ -2,6 +2,11 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Appearance preferences page**: A new page under SimPlaylist (Preferences > Display > SimPlaylist > Appearance) sets colors and font sizes. As in the Vectorscope, each color has a light and a dark value and *Use* picks System, Light mode or Dark mode (the last two hold the panel in that appearance). Nine colors: background, text, dimmed text, selection, selected text, playing row, album header text, column header and column header text; each row has a Reset, and a color left alone stays the system color. Font sizes are independent for track text, album headers (with their duration and badge), disc headers and the column header bar, each Automatic (the Display Size and Column Header Size's own) or 8 to 24 pt (16 for the column header bar). Rows and album headers grow to fit a larger font. Grid captions keep the Display Size's font. Reset All clears the page. An install that sets nothing draws as before. 
+
 ## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

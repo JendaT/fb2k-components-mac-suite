@@ -97,6 +97,37 @@ static const char* const kGlassBackground = "glass_background";
 // Album colors (experimental, P13 S1): a tint per album group from its cover (Core/ArtWash.h). 0 = off, 1 = on.
 static const char* const kAlbumColors = "album_colors";
 
+// Appearance page: colours and font sizes the user set (Core/AppearanceOverrides.h). Colours are 0xAARRGGBB in Display
+// P3, one key per role and appearance, absent or 0 = the system colour. Font sizes are in points, absent or 0 = automatic.
+// Index order is ColorRole / FontRole.
+static const char* const kAppearanceColorMode = "appearance_color_mode";  // 0 = system, 1 = light, 2 = dark
+static const char* const kColorBackgroundLight = "color_background_light";
+static const char* const kColorTextLight = "color_text_light";
+static const char* const kColorDimmedTextLight = "color_dimmed_text_light";
+static const char* const kColorSelectionLight = "color_selection_light";
+static const char* const kColorSelectedTextLight = "color_selected_text_light";
+static const char* const kColorNowPlayingLight = "color_now_playing_light";
+static const char* const kColorAlbumHeaderTextLight = "color_album_header_text_light";
+static const char* const kColorColumnHeaderBackgroundLight = "color_column_header_background_light";
+static const char* const kColorColumnHeaderTextLight = "color_column_header_text_light";
+static const char* const kColorBackgroundDark = "color_background_dark";
+static const char* const kColorTextDark = "color_text_dark";
+static const char* const kColorDimmedTextDark = "color_dimmed_text_dark";
+static const char* const kColorSelectionDark = "color_selection_dark";
+static const char* const kColorSelectedTextDark = "color_selected_text_dark";
+static const char* const kColorNowPlayingDark = "color_now_playing_dark";
+static const char* const kColorAlbumHeaderTextDark = "color_album_header_text_dark";
+static const char* const kColorColumnHeaderBackgroundDark = "color_column_header_background_dark";
+static const char* const kColorColumnHeaderTextDark = "color_column_header_text_dark";
+static const char* const kFontSizeTrackText = "font_size_track_text";
+static const char* const kFontSizeAlbumHeader = "font_size_album_header";
+static const char* const kFontSizeSubgroupHeader = "font_size_subgroup_header";
+static const char* const kFontSizeColumnHeader = "font_size_column_header";
+// By role, in ColorRole / FontRole order.
+static const char* const kAppearanceColorLight[] = {kColorBackgroundLight, kColorTextLight, kColorDimmedTextLight, kColorSelectionLight, kColorSelectedTextLight, kColorNowPlayingLight, kColorAlbumHeaderTextLight, kColorColumnHeaderBackgroundLight, kColorColumnHeaderTextLight};
+static const char* const kAppearanceColorDark[] = {kColorBackgroundDark, kColorTextDark, kColorDimmedTextDark, kColorSelectionDark, kColorSelectedTextDark, kColorNowPlayingDark, kColorAlbumHeaderTextDark, kColorColumnHeaderBackgroundDark, kColorColumnHeaderTextDark};
+static const char* const kAppearanceFontSize[] = {kFontSizeTrackText, kFontSizeAlbumHeader, kFontSizeSubgroupHeader, kFontSizeColumnHeader};
+
 // Group header spacing: 0 = compact, 1 = normal, 2 = larger
 // (matches kDefaultGroupHeaderSpacing below and the preferences popup)
 static const char* const kGroupHeaderSpacing = "group_header_spacing";

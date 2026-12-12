@@ -1268,7 +1268,8 @@ cmd_manifest_diff() {
 # set), but welcome_seen, then schema (ConfigAnchorStore.mm), welcome_seen (the welcome sheet's, which ConfigHelper.h
 # names from Z5; kept where Z1 put it, so the census lines keep their order), and the two retired keys 1.6.x left behind
 # and nothing reads (subgroup_height, active_preset_index), so that the "other" family is only keys nobody names; then
-# the flag of the preset added once (P11-2), then album colors (P13 S1), last, so the lines before them keep their order too.
+# the flag of the preset added once (P11-2), then album colors (P13 S1), then the Appearance page's keys, last, so the lines
+# before them keep their order too.
 readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_columns columns.pre_ids columns.corrupt
     custom_columns.corrupt group_column_width album_art_size now_playing_shading header_display_style
     show_first_subgroup_header dim_parentheses hide_single_subgroup display_size column_header_size header_accent_color
@@ -1276,7 +1277,11 @@ readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_col
     debug_rendering drag_to_finder_move queue_display_style doubleclick_preserves_queue keep_playing_playlist
     sort_library_selection library_selection_sort_pattern show_group_duration finder_open_behavior
     finder_open_target_playlist last_sort_pattern
-    schema welcome_seen subgroup_height active_preset_index preset_album_artist_added album_colors"
+    schema welcome_seen subgroup_height active_preset_index preset_album_artist_added album_colors
+    appearance_color_mode color_background_light color_text_light color_dimmed_text_light color_selection_light color_selected_text_light
+    color_now_playing_light color_album_header_text_light color_column_header_background_light color_column_header_text_light color_background_dark color_text_dark
+    color_dimmed_text_dark color_selection_dark color_selected_text_dark color_now_playing_dark color_album_header_text_dark color_column_header_background_dark
+    color_column_header_text_dark font_size_track_text font_size_album_header font_size_subgroup_header font_size_column_header"
 
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
 # GUIDs, each playlist's props file, the config's jl.browsing.* rows and SimPlaylist's own keys (Z1) ("Census" in

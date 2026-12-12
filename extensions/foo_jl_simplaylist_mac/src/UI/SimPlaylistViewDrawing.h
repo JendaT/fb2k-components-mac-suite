@@ -13,16 +13,17 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "SimPlaylistAppearance.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <cstdint>
 
 namespace simplaylist::drawing {
 
-// The echo's fill (p7-design D225, W17): the playing row's, fb2k_ui::nowPlayingBackgroundColor(), at half its alpha. Local
+// The echo's fill (p7-design D225, W17): the playing row's, simplaylist_ui::nowPlayingBackgroundColor(), at half its alpha. Local
 // to SimPlaylist, as D225 has it: a colour in UIStyles.h would make every component a build target.
 inline NSColor *echoBackgroundColor() {
-    NSColor *playing = fb2k_ui::nowPlayingBackgroundColor();
+    NSColor *playing = simplaylist_ui::nowPlayingBackgroundColor();
     return [playing colorWithAlphaComponent:playing.alphaComponent / 2];
 }
 
