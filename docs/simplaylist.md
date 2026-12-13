@@ -51,6 +51,10 @@ With **Inline**, **Album Spacing** (Close / One row / Two rows) replaces Group H
 
 <!-- Screenshot: Comparison of header styles -->
 
+### Rating Stars
+
+The rating is editable in two places: Rows' **Three Lines** layout, and in List, any column whose pattern reads the rating (`%rating%`, `%upc_rating%` or `%2003_rating%`) or that is named *Rating*, which is drawn as five stars. Hovering a star fills the stars up to it as a preview, a click sets that rating, and a click on the current rating clears it. The rating goes to foo_playcount and to foo_ultimate_playcount, each if it is enabled, through their own Rating commands, never to a file's tags; it is read from foo_ultimate_playcount first.
+
 ### Now Playing Highlight
 
 Yellow shading highlights the currently playing track, making it easy to spot in large playlists. On by default; turn it off with **Highlight now playing row** under **Track Lines** in Preferences.
@@ -179,7 +183,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
-| Show rating stars in Rows' Three Lines | Five clickable stars below the length: click the nth to rate the track, click its current rating to clear it. The rating is set through the Rating command of foobar2000's own track menu (Playback Statistics), and read from `%rating%`. The last played date is `%last_played%` without its time | On |
+| Show rating stars in Rows' Three Lines | Five editable stars below the length: hovering one fills the stars up to it as a preview, a click sets that rating, and a click on the track's current rating clears it. The rating is sent to foo_playcount and to foo_ultimate_playcount, each if it is enabled, by running its own Rating command from the track menu ("Playback Statistics › Rating", "Ultimate Playcount › Rating"); a file's tags are never written. With neither enabled the stars only display. It is read from foo_ultimate_playcount when it is installed (`%upc_rating%`, or `%2003_rating%`), else from foo_playcount (`%rating%`); the last played date likewise, without its time | On |
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |

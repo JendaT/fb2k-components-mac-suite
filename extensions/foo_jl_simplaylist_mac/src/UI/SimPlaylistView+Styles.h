@@ -18,6 +18,7 @@
 #pragma once
 
 #import "SimPlaylistView.h"
+#import "../Core/ColumnDefinition.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/GridLayout.h"
 
@@ -150,6 +151,13 @@ struct GroupCovers {
 // whatever the style. And rows_show_rating: the stars of Three Lines.
 @property (nonatomic, assign) long rowsGroupHeaders;
 @property (nonatomic, assign) BOOL rowsShowRating;
+// Three Lines' stars under the pointer: the playlist index of the row and the star (1-5), 0 for none; and the tracking area
+// that delivers the pointer's moves while the stars can be edited.
+@property (nonatomic, assign) NSInteger ratingHoverIndex;
+@property (nonatomic, assign) int ratingHoverStar;
+@property (nonatomic, strong, nullable) NSTrackingArea *ratingTrackingArea;
+// List: which columns show the rating (isRatingColumn), drawn as stars that a hover previews and a press sets.
+@property (nonatomic, strong) NSIndexSet *ratingColumns;
 // Rows' text by playlist index, as the data source's -playlistView:rowsTextForIndex: gives it: filled lazily by the
 // Rows draw, never by List's. An NSCache with the column values' count limit (1000, made in commonInit), so it may drop
 // a row at any time; -clearFormattedValuesCache empties it with the column values.
@@ -176,6 +184,17 @@ struct GroupCovers {
 // A press in Rows' Three Lines on a track's rating stars (with the stars shown and a delegate that sets ratings): the
 // delegate sets the rating the click means, and the press is spent. NO for any other press, which List's code takes.
 - (BOOL)rows_mouseDown:(NSEvent *)event;
+// The pointer over Three Lines' stars: -rows_mouseMoved: and -rows_mouseExited are the view's mouseMoved: and mouseExited:, and
+// -rows_updateRatingTracking keeps the tracking area that delivers them.
+- (void)rows_mouseMoved:(NSEvent *)event;
+- (void)rows_mouseExited;
+// List's rating columns, in SimPlaylistView+Rows.mm: -list_updateRatingColumns when the columns change, -list_mouseDown: for a
+// press on their stars (NO for any other press), and -list_drawRatingInRect:... for a rating column's cell.
+- (void)list_updateRatingColumns;
+- (BOOL)list_mouseDown:(NSEvent *)event;
+- (void)list_drawRatingInRect:(NSRect)colRect playlistIndex:(NSInteger)index alignment:(ColumnAlignment)alignment
+                         font:(NSFont *)font selected:(BOOL)selected strikethrough:(BOOL)strike;
+- (void)rows_updateRatingTracking;
 - (void)rows_markArtColumnOutsideView;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected

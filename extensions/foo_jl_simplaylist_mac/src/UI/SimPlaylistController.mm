@@ -808,10 +808,37 @@
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-// A click on the rating stars of Rows' Three Lines: the track's rating set through the host's own Rating command, so it is
-// stored as the host stores ratings (SimPlaylistContextMenu's -setRating:forHandles:). Only for a track of the playlist on
-// screen while it's the panel's.
+// A click on the rating stars of Rows' Three Lines: the track's rating set in foo_playcount and in foo_ultimate_playcount,
+// whichever is enabled, through each one's own Rating command (SimPlaylistContextMenu's -setRating:forHandles:); never in
+// the file's tags. Only for a track of the playlist on screen while it's the panel's.
+- (void)playlistView:(SimPlaylistView *)view note:(NSString *)note {
+    FB2K_console_formatter() << "[SimPlaylist] " << (note.UTF8String ?: "");
+}
+
 - (void)playlistView:(SimPlaylistView *)view setRating:(NSInteger)rating forIndex:(NSInteger)playlistIndex {
+    FB2K_console_formatter() << "[SimPlaylist] Setting rating " << (int)rating << " on track " << (unsigned)(playlistIndex + 1);
+    t_size activePlaylist;
+    if (![self resolvePanelPlaylist:&activePlaylist]) {
+        FB2K_console_formatter() << "[SimPlaylist] Rating not set: this panel's playlist isn't the one on screen";
+        NSBeep();
+        return;
+    }
+    auto pm = playlist_manager::get();
+    metadb_handle_ptr handle;
+    if (playlistIndex < 0 || (t_size)playlistIndex >= pm->playlist_get_item_count(activePlaylist) ||
+        !pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) {
+        FB2K_console_formatter() << "[SimPlaylist] Rating not set: no track " << (unsigned)(playlistIndex + 1) << " in the playlist";
+        NSBeep();
+        return;
+    }
+    metadb_handle_list handles;
+    handles.add_item(handle);
+    // The console says what the menu held when no component took it; a beep says so too.
+    if ([_contextMenu setRating:(int)rating forHandles:handles] == 0) NSBeep();
+}
+
+// Love or unlove a track in foo_ultimate_playcount (SimPlaylistContextMenu's -setLoved:forHandles:); never in file tags.
+- (void)playlistView:(SimPlaylistView *)view setLoved:(BOOL)loved forIndex:(NSInteger)playlistIndex {
     t_size activePlaylist;
     if (![self resolvePanelPlaylist:&activePlaylist]) return;
     auto pm = playlist_manager::get();
@@ -820,7 +847,7 @@
     if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) return;
     metadb_handle_list handles;
     handles.add_item(handle);
-    [_contextMenu setRating:(int)rating forHandles:handles];
+    [_contextMenu setLoved:loved forHandles:handles];
 }
 
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {

@@ -7,7 +7,13 @@
 //  standalone (Tests/RowsRatingTests.cpp); the view draws and hit-tests with it, and SimPlaylistContextMenu.mm finds the
 //  command with it.
 //
-//  The rating itself is %rating% (playback statistics): 1 to 5, or none. A value above 5 is read as a 0-100 scale.
+//  The rating itself is read from foo_ultimate_playcount when it is installed (%upc_rating%, or %2003_rating% with its
+//  Playcount 2003 prefix), else from foo_playcount (%rating%): 1 to 5, or none. A value above 5 is read as a 0-100 scale.
+//
+//  It is written only through the Rating commands of those two components' own context menus, "Playback Statistics >
+//  Rating" and "Ultimate Playcount > Rating", for each that is enabled: neither has an API for it, and a file's tags are
+//  never written to from here. ratingTargets picks the menus, ratingMenuItem the command in each. Loved, which only
+//  Ultimate Playcount has, is its Love and Unlove commands (lovedMenuItem).
 //
 
 #pragma once
@@ -91,6 +97,19 @@ inline std::size_t occurrences(const std::string &text, std::string_view glyph) 
     return count;
 }
 
+// The one whole number in a name, or -1 when it has none or several.
+inline int singleNumber(const std::string &text) {
+    int found = -1, count = 0;
+    for (std::size_t i = 0; i < text.size();) {
+        if (!std::isdigit((unsigned char)text[i])) { i++; continue; }
+        long long value = 0;
+        for (; i < text.size() && std::isdigit((unsigned char)text[i]); i++) value = std::min<long long>(value * 10 + (text[i] - '0'), 100000);
+        found = (int)value;
+        count++;
+    }
+    return count == 1 ? found : -1;
+}
+
 }  // namespace rating_detail
 
 // Which of a Rating menu's commands sets this rating, by their names, or none. A command is named by its number ("4",
@@ -120,8 +139,79 @@ inline std::optional<std::size_t> ratingMenuItem(const std::vector<std::string> 
             return i;
         }
         if (solid == (std::size_t)rating && (hollow == 0 || solid + hollow == kMaxRating)) return i;
+        if (rating_detail::singleNumber(name) == rating) return i;  // "Set 4", "Rate 4 stars", "Rating: 4"
     }
     return std::nullopt;
+}
+
+// Which command of Ultimate Playcount's menu loves or unloves the tracks: named Love or Unlove. Its variants that act
+// elsewhere ("Love (this computer only)", Last.fm's and ListenBrainz's) are other names, and not matched.
+inline std::optional<std::size_t> lovedMenuItem(const std::vector<std::string> &names, bool loved) {
+    using namespace rating_detail;
+    for (std::size_t i = 0; i < names.size(); i++) {
+        if (trimmed(lowered(names[i])) == (loved ? "love" : "unlove")) return i;
+    }
+    return std::nullopt;
+}
+
+// Whether a submenu is a Rating menu: named Rating, as both components name theirs, or beginning so ("Rating (1-5)").
+inline bool isRatingMenuName(std::string_view name) {
+    const std::string text = rating_detail::trimmed(rating_detail::lowered(name));
+    return text == "rating" || (text.rfind("rating ", 0) == 0);
+}
+
+// Whose group a menu is, by the name of the submenu the commands sit under: foo_playcount's "Playback Statistics", and
+// foo_ultimate_playcount's "Ultimate Playcount". Any name with both words of the second, or "playback statistics" in it,
+// counts: the components word them a little differently from one version to the next. Another component's, "Playcount 2003"
+// among them, is none.
+enum class RatingProvider { None, Playcount, UltimatePlaycount };
+
+inline RatingProvider ratingProviderOfGroup(std::string_view group) {
+    const std::string name = rating_detail::trimmed(rating_detail::lowered(group));
+    if (name.find("ultimate") != std::string::npos && name.find("playcount") != std::string::npos) {
+        return RatingProvider::UltimatePlaycount;
+    }
+    if (name.find("playback statistics") != std::string::npos || name == "playback stats" || name == "foo_playcount") {
+        return RatingProvider::Playcount;
+    }
+    return RatingProvider::None;
+}
+
+// Whether a List column shows the rating, and so draws its stars and takes a click on them: its pattern reads the rating
+// field of either component (%rating%, %upc_rating% or %2003_rating%), or it is named Rating, as the playback statistics
+// components name theirs. A column that only mentions a rating in text it builds still reads the field, so is one.
+inline bool isRatingColumn(std::string_view name, std::string_view pattern) {
+    using namespace rating_detail;
+    const std::string text = lowered(pattern);
+    for (const char *field : {"%rating%", "%upc_rating%", "%2003_rating%"}) {
+        if (text.find(field) != std::string::npos) return true;
+    }
+    const std::string title = trimmed(lowered(name));
+    return title == "rating" || title == "ratings";
+}
+
+// Where a row of stars total wide starts in a cell, for a column's alignment: 0 left, 1 center, 2 right. Never left of the
+// cell, so a cell narrower than the stars shows their first ones.
+inline double starsLeft(double cellLeft, double cellWidth, double total, int alignment) {
+    double left = cellLeft;
+    if (alignment == 1) left = cellLeft + (cellWidth - total) / 2;
+    if (alignment == 2) left = cellLeft + cellWidth - total;
+    return std::max(left, cellLeft);
+}
+
+// Which of the Rating menus found to set the rating in: given each one's group name (empty when it sits at the top), the
+// first of each known component's, in the order found. A Rating menu whose group isn't one of the two, another
+// component's or one a person moved out of its group, is left alone: it can't be told whose it is.
+inline std::vector<std::size_t> ratingTargets(const std::vector<std::string> &groups) {
+    std::vector<std::size_t> targets;
+    bool seen[3] = {false, false, false};
+    for (std::size_t i = 0; i < groups.size(); i++) {
+        const RatingProvider provider = ratingProviderOfGroup(groups[i]);
+        if (provider == RatingProvider::None || seen[(int)provider]) continue;
+        seen[(int)provider] = true;
+        targets.push_back(i);
+    }
+    return targets;
 }
 
 }  // namespace simplaylist

@@ -96,85 +96,197 @@ struct ReloadOperation {
     });
 }
 
-// A Rating submenu's commands, found in a menu: the first submenu whose name has "rating" in it and which has commands,
-// as their names and command ids in menu order. Empty if there is none.
-struct RatingCommands {
+// The track menu as plain data, from either manager: a submenu or a command, its name and command id, and what's in it.
+struct MenuNode {
+    std::string name;
+    bool submenu = false;
+    unsigned id = 0;
+    std::vector<MenuNode> kids;
+};
+
+static void buildNodes(menu_tree_item::ptr item, MenuNode &out) {
+    for (size_t i = 0; i < item->childCount(); i++) {
+        menu_tree_item::ptr child = item->childAt(i);
+        MenuNode node;
+        node.name = child->name() ?: "";
+        if (child->type() == menu_tree_item::itemSubmenu) {
+            node.submenu = true;
+            buildNodes(child, node);
+        } else if (child->type() == menu_tree_item::itemCommand) {
+            node.id = child->commandID();
+        } else {
+            continue;  // a separator
+        }
+        out.kids.push_back(std::move(node));
+    }
+}
+
+static void buildNodesV1(contextmenu_node *parent, MenuNode &out) {
+    for (t_size i = 0; i < parent->get_num_children(); i++) {
+        contextmenu_node *child = parent->get_child(i);
+        MenuNode node;
+        node.name = child->get_name() ?: "";
+        if (child->get_type() == contextmenu_item_node::TYPE_POPUP) {
+            node.submenu = true;
+            buildNodesV1(child, node);
+        } else if (child->get_type() == contextmenu_item_node::TYPE_COMMAND) {
+            node.id = (unsigned)child->get_id();
+        } else {
+            continue;
+        }
+        out.kids.push_back(std::move(node));
+    }
+}
+
+// A Rating menu found: the group (the submenu of one of the two components it sits in, else empty), and its commands.
+struct RatingMenu {
+    std::string group;
     std::vector<std::string> names;
     std::vector<unsigned> ids;
 };
 
-static bool isRatingMenuName(const char *name) {
-    if (!name) return false;
-    std::string lowered;
-    for (const char *c = name; *c; c++) lowered += (char)std::tolower((unsigned char)*c);
-    return lowered.find("rating") != std::string::npos;
+static RatingMenu commandsOf(const MenuNode &submenu, const std::string &group) {
+    RatingMenu menu;
+    menu.group = group;
+    for (const MenuNode &kid : submenu.kids) {
+        if (kid.submenu) continue;
+        menu.names.push_back(kid.name);
+        menu.ids.push_back(kid.id);
+    }
+    return menu;
 }
 
-static bool findRatingCommands(menu_tree_item::ptr item, RatingCommands &out) {
-    for (size_t i = 0; i < item->childCount(); i++) {
-        menu_tree_item::ptr child = item->childAt(i);
-        if (child->type() != menu_tree_item::itemSubmenu) continue;
-        if (isRatingMenuName(child->name())) {
-            for (size_t k = 0; k < child->childCount(); k++) {
-                menu_tree_item::ptr command = child->childAt(k);
-                if (command->type() != menu_tree_item::itemCommand) continue;
-                out.names.push_back(command->name() ?: "");
-                out.ids.push_back(command->commandID());
-            }
-            if (!out.ids.empty()) return true;
+// Every Rating menu in the tree: a submenu named Rating (anywhere), with the group of the component it is in. A component's
+// group with no Rating submenu has its own commands taken as the rating's, for a version that lists them there ("Rate 4").
+static void collectRatingMenus(const MenuNode &node, const std::string &group, std::vector<RatingMenu> &out) {
+    for (const MenuNode &kid : node.kids) {
+        if (!kid.submenu) continue;
+        if (simplaylist::isRatingMenuName(kid.name)) {
+            RatingMenu menu = commandsOf(kid, group);
+            if (!menu.ids.empty()) out.push_back(std::move(menu));
+            continue;
         }
-        if (findRatingCommands(child, out)) return true;
+        const bool known = simplaylist::ratingProviderOfGroup(kid.name) != simplaylist::RatingProvider::None;
+        const size_t before = out.size();
+        collectRatingMenus(kid, known ? kid.name : group, out);
+        if (known && out.size() == before) {
+            RatingMenu menu = commandsOf(kid, kid.name);
+            if (!menu.ids.empty()) out.push_back(std::move(menu));
+        }
+    }
+}
+
+// The commands directly in foo_ultimate_playcount's group ("Love", "Unlove", ...).
+static bool findUltimateCommands(const MenuNode &node, RatingMenu &out) {
+    for (const MenuNode &kid : node.kids) {
+        if (!kid.submenu) continue;
+        if (simplaylist::ratingProviderOfGroup(kid.name) == simplaylist::RatingProvider::UltimatePlaycount) {
+            out = commandsOf(kid, kid.name);
+            return true;
+        }
+        if (findUltimateCommands(kid, out)) return true;
     }
     return false;
 }
 
-static bool findRatingCommandsV1(contextmenu_node *parent, RatingCommands &out) {
-    for (t_size i = 0; i < parent->get_num_children(); i++) {
-        contextmenu_node *child = parent->get_child(i);
-        if (child->get_type() != contextmenu_item_node::TYPE_POPUP) continue;
-        if (isRatingMenuName(child->get_name())) {
-            for (t_size k = 0; k < child->get_num_children(); k++) {
-                contextmenu_node *command = child->get_child(k);
-                if (command->get_type() != contextmenu_item_node::TYPE_COMMAND) continue;
-                out.names.push_back(command->get_name() ?: "");
-                out.ids.push_back((unsigned)command->get_id());
-            }
-            if (!out.ids.empty()) return true;
+// What the tree holds that bears on ratings, for the console when a rating can't be set: every submenu on the way to a
+// name with "rating", "playcount", "statistics", "ultimate" or "love" in it, with its commands. Paths read "A > B".
+static void logRatingRelevantMenu(const MenuNode &node, const std::string &path, int depth) {
+    for (const MenuNode &kid : node.kids) {
+        if (!kid.submenu) continue;
+        std::string lowered;
+        for (char c : kid.name) lowered += (char)std::tolower((unsigned char)c);
+        const bool relevant = lowered.find("rating") != std::string::npos || lowered.find("playcount") != std::string::npos ||
+                              lowered.find("statistics") != std::string::npos || lowered.find("ultimate") != std::string::npos ||
+                              lowered.find("love") != std::string::npos;
+        const std::string here = path.empty() ? kid.name : path + " > " + kid.name;
+        if (relevant) {
+            std::string names;
+            for (const MenuNode &sub : kid.kids) names += (names.empty() ? "" : " | ") + (sub.submenu ? "[" + sub.name + "]" : sub.name);
+            FB2K_console_formatter() << "[SimPlaylist]   menu \"" << here.c_str() << "\": " << names.c_str();
         }
-        if (findRatingCommandsV1(child, out)) return true;
+        if (depth < 4) logRatingRelevantMenu(kid, here, depth + 1);
     }
-    return false;
 }
 
-- (BOOL)setRating:(int)rating forHandles:(metadb_handle_list_cref)handles {
+// The track menu of these tracks as data, from whichever manager there is. The manager is kept for executing a command by id.
+struct TrackMenu {
+    contextmenu_manager_v2::ptr v2;
+    contextmenu_manager::ptr v1;
+    MenuNode root;
+    void execute(unsigned id) {
+        if (v2.is_valid()) {
+            v2->execute_by_id(id);
+        } else if (v1.is_valid()) {
+            v1->execute_by_id(id);
+        }
+    }
+};
+
+static void buildTrackMenu(metadb_handle_list_cref handles, TrackMenu &menu) {
+    menu.v2 = contextmenu_manager_v2::tryGet();
+    if (menu.v2.is_valid()) {
+        menu.v2->init_context(handles, 0);
+        menu_tree_item::ptr root = menu.v2->build_menu();
+        if (root.is_valid()) buildNodes(root, menu.root);
+    } else {
+        menu.v1 = contextmenu_manager::g_create();
+        menu.v1->init_context(handles, 0);
+        contextmenu_node *root = menu.v1->get_root();
+        if (root) buildNodesV1(root, menu.root);
+    }
+}
+
+// Finds the Rating menus of foo_playcount ("Playback Statistics") and foo_ultimate_playcount ("Ultimate Playcount") in the
+// track menu of these tracks, one each, and runs the command of each for this rating. Those components have no API for
+// ratings, and a file's tags are never written from here: their own commands are the way in, and a component that is not
+// enabled has no menu to find. Returns how many components were reached. When none was, the console says what the menu held.
+- (NSUInteger)setRating:(int)rating forHandles:(metadb_handle_list_cref)handles {
+    if (handles.get_count() == 0) return 0;
+    __block NSUInteger reached = 0;
+    simplaylist::runGuarded("Set rating", ^{
+        TrackMenu menu;
+        buildTrackMenu(handles, menu);
+        std::vector<RatingMenu> found;
+        collectRatingMenus(menu.root, std::string(), found);
+        std::vector<std::string> groups;
+        for (const RatingMenu &m : found) groups.push_back(m.group);
+        for (const size_t at : simplaylist::ratingTargets(groups)) {
+            const RatingMenu &m = found[at];
+            const std::optional<size_t> item = simplaylist::ratingMenuItem(m.names, rating);
+            if (!item) {
+                FB2K_console_formatter() << "[SimPlaylist] No \"" << m.group.c_str() << "\" command for rating " << rating << "; its items are:";
+                for (const std::string &name : m.names) FB2K_console_formatter() << "[SimPlaylist]   \"" << name.c_str() << "\"";
+                continue;
+            }
+            menu.execute(m.ids[*item]);
+            reached++;
+        }
+        if (reached == 0) {
+            FB2K_console_formatter() << "[SimPlaylist] Rating " << rating << " not set: no Rating command of foo_playcount (Playback Statistics) or foo_ultimate_playcount (Ultimate Playcount) in the track menu. Rating menus found: " << (unsigned)found.size();
+            for (const RatingMenu &m : found) FB2K_console_formatter() << "[SimPlaylist]   in group \"" << m.group.c_str() << "\": " << (unsigned)m.names.size() << " commands";
+            logRatingRelevantMenu(menu.root, std::string(), 0);
+        }
+    });
+    return reached;
+}
+
+- (BOOL)setLoved:(BOOL)loved forHandles:(metadb_handle_list_cref)handles {
     if (handles.get_count() == 0) return NO;
     __block BOOL done = NO;
-    simplaylist::runGuarded("Set rating", ^{
-        RatingCommands commands;
-        auto cmm = contextmenu_manager_v2::tryGet();
-        contextmenu_manager::ptr cmmV1;
-        if (cmm.is_valid()) {
-            cmm->init_context(handles, 0);
-            menu_tree_item::ptr root = cmm->build_menu();
-            if (root.is_valid()) findRatingCommands(root, commands);
-        } else {
-            cmmV1 = contextmenu_manager::g_create();
-            cmmV1->init_context(handles, 0);
-            contextmenu_node *root = cmmV1->get_root();
-            if (root) findRatingCommandsV1(root, commands);
-        }
-        const std::optional<size_t> item = simplaylist::ratingMenuItem(commands.names, rating);
+    simplaylist::runGuarded("Set loved", ^{
+        TrackMenu menu;
+        buildTrackMenu(handles, menu);
+        RatingMenu commands;
+        findUltimateCommands(menu.root, commands);
+        const std::optional<size_t> item = simplaylist::lovedMenuItem(commands.names, loved);
         if (!item) {
-            FB2K_console_formatter() << "[SimPlaylist] No Rating menu command for rating " << rating
-                                     << (commands.names.empty() ? ": the track menu has no Rating submenu" : ": its items are:");
-            for (const std::string &name : commands.names) FB2K_console_formatter() << "[SimPlaylist]   \"" << name.c_str() << "\"";
+            FB2K_console_formatter() << "[SimPlaylist] No Ultimate Playcount " << (loved ? "Love" : "Unlove") << " command in the track menu"
+                                     << (commands.names.empty() ? ": foo_ultimate_playcount isn't enabled" : "");
+            logRatingRelevantMenu(menu.root, std::string(), 0);
             return;
         }
-        if (cmm.is_valid()) {
-            cmm->execute_by_id(commands.ids[*item]);
-        } else {
-            cmmV1->execute_by_id(commands.ids[*item]);
-        }
+        menu.execute(commands.ids[*item]);
         done = YES;
     });
     return done;

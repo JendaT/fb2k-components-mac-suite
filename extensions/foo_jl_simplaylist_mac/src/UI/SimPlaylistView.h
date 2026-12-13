@@ -329,6 +329,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // none. Asked only of a delegate that has it; a delegate without it leaves the stars unclickable.
 - (void)playlistView:(SimPlaylistView *)view setRating:(NSInteger)rating forIndex:(NSInteger)playlistIndex;
 
+// A line for foobar2000's console from the view, which is SDK-free and has no console of its own: what a press on Three
+// Lines' stars found. Asked only of a delegate that has it.
+- (void)playlistView:(SimPlaylistView *)view note:(NSString *)note;
+
+// Love or unlove this track (a loved mark is foo_ultimate_playcount's alone). Nothing in the view calls it yet: Rows draws
+// no heart. A delegate without it is never asked.
+- (void)playlistView:(SimPlaylistView *)view setLoved:(BOOL)loved forIndex:(NSInteger)playlistIndex;
+
 @end
 
 #if SIMPLAYLIST_PROBE

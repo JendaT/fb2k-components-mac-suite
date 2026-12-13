@@ -98,6 +98,78 @@ int main() {
         CHECK(!ratingMenuItem({}, 1), "no items");
         const std::vector<std::string> tens = {"10", "1"};
         CHECK(ratingMenuItem(tens, 1) == 1u, "10 isn't 1");
+
+        // Ultimate Playcount's commands: set 1 to 5, clear, one up, one down.
+        const std::vector<std::string> ultimate = {"Set 1", "Set 2", "Set 3", "Set 4", "Set 5", "Clear", "One up", "One down"};
+        for (int r = 1; r <= 5; r++) {
+            const auto item = ratingMenuItem(ultimate, r);
+            CHECK(item && *item == (std::size_t)(r - 1), "Set N");
+        }
+        CHECK(ratingMenuItem(ultimate, 0) == 5u, "Clear");
+        const std::vector<std::string> phrased = {"Rating: 3 of 5", "Rate 4 stars"};
+        CHECK(!ratingMenuItem(phrased, 3), "two numbers name nothing");
+        CHECK(ratingMenuItem(phrased, 4) == 1u, "one number does");
+    }
+
+    {
+        g_context = "lovedMenuItem";
+        const std::vector<std::string> ultimate = {"Rating", "Love", "Unlove", "Love (this computer only)",
+                                                   "Unlove (this computer only)", "Update from Last.fm", "Forget Last.fm numbers"};
+        CHECK(lovedMenuItem(ultimate, true) == 1u, "Love");
+        CHECK(lovedMenuItem(ultimate, false) == 2u, "Unlove");
+        CHECK(lovedMenuItem({"&Love", "&Unlove"}, true) == 0u && lovedMenuItem({"&Love", "&Unlove"}, false) == 1u, "mnemonics");
+        CHECK(!lovedMenuItem({"Love (this computer only)", "Unlove (this computer only)"}, true), "the local-only variants are not it");
+        CHECK(!lovedMenuItem({}, true) && !lovedMenuItem({"Rating"}, false), "none");
+    }
+
+    {
+        g_context = "isRatingColumn";
+        CHECK(isRatingColumn("Rating", "$if(%rating%,x)"), "the field, and the name");
+        CHECK(isRatingColumn("Stars", "$repeat(\xE2\x98\x85,%RATING%)"), "the field in capitals");
+        CHECK(isRatingColumn("Stars", "$repeat(x,%upc_rating%)") && isRatingColumn("x", "%2003_rating%"), "either component's");
+        CHECK(isRatingColumn(" Rating ", "") && isRatingColumn("&rating", "something"), "the name alone");
+        CHECK(!isRatingColumn("Title", "%title%") && !isRatingColumn("Play count", "%play_count%"), "other columns");
+        CHECK(!isRatingColumn("Rated by", "%rated_by%") && !isRatingColumn("", ""), "near misses and none");
+    }
+
+    {
+        g_context = "starsLeft";
+        CHECK(starsLeft(100, 80, 50, 0) == 100.0, "left");
+        CHECK(starsLeft(100, 80, 50, 1) == 115.0, "centered");
+        CHECK(starsLeft(100, 80, 50, 2) == 130.0, "right");
+        CHECK(starsLeft(100, 30, 50, 1) == 100.0 && starsLeft(100, 30, 50, 2) == 100.0, "never left of the cell");
+    }
+
+    {
+        g_context = "isRatingMenuName";
+        CHECK(isRatingMenuName("Rating") && isRatingMenuName("&rating") && isRatingMenuName(" RATING "), "Rating");
+        CHECK(isRatingMenuName("Rating (1-5)"), "Rating and a note");
+        CHECK(!isRatingMenuName("Playback Statistics") && !isRatingMenuName("Ratings") && !isRatingMenuName(""), "others");
+    }
+
+    {
+        g_context = "ratingProviderOfGroup";
+        CHECK(ratingProviderOfGroup("Playback Statistics") == RatingProvider::Playcount, "foo_playcount's group");
+        CHECK(ratingProviderOfGroup("&Playback Statistics") == RatingProvider::Playcount, "with a mnemonic");
+        CHECK(ratingProviderOfGroup("ultimate playcount") == RatingProvider::UltimatePlaycount, "foo_ultimate_playcount's group");
+        CHECK(ratingProviderOfGroup("Ultimate Playcount (foo_ultimate_playcount)") == RatingProvider::UltimatePlaycount, "reworded");
+        CHECK(ratingProviderOfGroup("Foo Ultimate  Playcount") == RatingProvider::UltimatePlaycount, "reworded again");
+        CHECK(ratingProviderOfGroup("Playback Statistics (foo_playcount)") == RatingProvider::Playcount, "with a note");
+        CHECK(ratingProviderOfGroup("Playcount 2003") == RatingProvider::None, "another component's");
+        CHECK(ratingProviderOfGroup("Rating") == RatingProvider::None, "a Rating submenu isn't a group");
+        CHECK(ratingProviderOfGroup("") == RatingProvider::None, "no group");
+    }
+
+    {
+        g_context = "ratingTargets";
+        CHECK(ratingTargets({}).empty(), "no Rating menus");
+        CHECK(ratingTargets({"Playback Statistics"}) == std::vector<std::size_t>({0}), "foo_playcount alone");
+        CHECK(ratingTargets({"Ultimate Playcount"}) == std::vector<std::size_t>({0}), "foo_ultimate_playcount alone");
+        CHECK(ratingTargets({"Playback Statistics", "Ultimate Playcount"}) == std::vector<std::size_t>({0, 1}), "both, each");
+        CHECK(ratingTargets({"Ultimate Playcount", "Playback Statistics"}) == std::vector<std::size_t>({0, 1}), "in the order found");
+        CHECK(ratingTargets({"Playback Statistics", "Playback Statistics"}) == std::vector<std::size_t>({0}), "one each");
+        CHECK(ratingTargets({"", "Foo Rating", "Playback Statistics"}) == std::vector<std::size_t>({2}), "others are left alone");
+        CHECK(ratingTargets({"", "Foo Rating"}).empty(), "a Rating menu out of its group is nobody's");
     }
 
     TEST_MAIN_END();

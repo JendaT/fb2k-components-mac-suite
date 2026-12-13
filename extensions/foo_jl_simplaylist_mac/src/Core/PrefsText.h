@@ -110,7 +110,7 @@ inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
 inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
 inline constexpr const char *kRowsShowRatingHint =
-    "Five clickable stars below the length: click the nth to rate, click the current rating to clear.";
+    "Hover to preview a rating, click to set it, click the current one to clear it.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =

@@ -312,6 +312,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _gridTileSize = settings.gridTileSize;
     _rowsGroupHeaders = settings.rowsGroupHeaders;
     _rowsShowRating = settings.rowsShowRating;
+    [self updateTrackingAreas];  // the stars' hover follows what the stars are now
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
@@ -351,6 +352,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // everything in, and -applySettings:, which a layout follows.
 - (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
     _columns = columns;
+    [self list_updateRatingColumns];
     [self updateDocumentSize];
 }
 
@@ -369,6 +371,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
 
+    [self rows_updateRatingTracking];  // Rows' Three Lines stars: the pointer's moves
+
     // Decorator tooltips: one dynamic full-bounds tooltip rect; the string is
     // resolved per point in view:stringForToolTip:point:userData:. Registered
     // only when a provider exists (zero-provider guard).
@@ -376,6 +380,14 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (_decorationsEnabled) {
         [self addToolTipRect:self.bounds owner:self userData:NULL];
     }
+}
+
+- (void)mouseMoved:(NSEvent *)event {
+    [self rows_mouseMoved:event];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    [self rows_mouseExited];
 }
 
 // NSToolTipOwner: resolve the decoration tooltip for the row under the cursor.
@@ -505,6 +517,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [self rows_updateRatingTracking];  // the stars' hover needs the window to deliver mouse moves
     postRevealedIfShown(self);
 }
 
@@ -1343,6 +1356,14 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         NSRect colRect = NSMakeRect(x + 4, rect.origin.y + verticalPadding,
                                     col.width - 8, textHeight);
 
+        // A rating column: five stars, which a hover previews and a press sets (SimPlaylistView+Rows.mm)
+        if ([self.ratingColumns containsIndex:colIndex] && !(colIndex == 0 && (playing || echo))) {
+            [self list_drawRatingInRect:colRect playlistIndex:playlistIndex alignment:col.alignment font:font selected:selected
+                          strikethrough:decoration.strikethrough];
+            x += col.width;
+            continue;
+        }
+
         NSString *value = (colIndex < columnValues.count) ? columnValues[colIndex] : @"";
 
         // For first column, prepend play indicator if this is the playing track
@@ -2022,6 +2043,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
         return;
     }
     if (_displayStyle == simplaylist::kDisplayStyleRows && [self rows_mouseDown:event]) return;
+    if (_displayStyle == simplaylist::kDisplayStyleList && [self list_mouseDown:event]) return;
 
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];

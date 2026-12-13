@@ -20,7 +20,8 @@
 //  - Three Lines (rows_group_headers 2, no group headers): three lines of text on each side of every row, title, album and
 //    artist on the left, and on the right the length, the rating as five stars and the last played date, each beside the
 //    left line it shares a row with. The stars are clickable (-rows_mouseDown:): a click on the nth sets that rating, and on
-//    the track's own rating clears it. rows_show_rating hides them, and their line stays empty.
+//    the track's own rating clears it, and the pointer on one shows the rating a click would set, filled up to that star
+//    (-rows_mouseMoved:). rows_show_rating hides them, and their line stays empty.
 //  - A cover's arrival redraws the cell column (ArtColumnMarks.h's functions, the column rowsArtSide + 2 x
 //    kArtColumnGap wide), and a draw that stays inside it paints the rows' backgrounds, the headers and the covers, and
 //    lays out no track text, which starts right of it.
@@ -42,6 +43,7 @@
 #import "../Core/DecorationStore.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/RowsRating.h"
+#include "../Core/RowsStats.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
@@ -321,14 +323,15 @@ RowsThreeLines rowsThreeLines(NSRect rect, const RowsText &text) {
 // right. The title carries the playing mark, or the echo's, and List's dimmed parentheses; a decoration's strikethrough
 // strikes every line. With an icon slot (G1) the icon sits just left of the right column's gap, as in the other layout.
 void drawThreeLineText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect rect, BOOL selected, BOOL playing,
-                       BOOL echo, RowDecoration *decoration, const RowsText &text) {
+                       BOOL echo, RowDecoration *decoration, const RowsText &text, int hoverStar) {
     const int s = selected ? 1 : 0;
     NSString *title = values.count > 0 ? values[0] : @"";
     NSString *artist = values.count > 1 ? values[1] : @"";
     NSString *length = values.count > 2 ? values[2] : @"";
-    NSString *album = values.count > 3 ? values[3] : @"";
-    const int rating = simplaylist::parseRating(values.count > 4 ? values[4].UTF8String : "");
-    NSString *played = values.count > 5 ? values[5] : @"";
+    NSString *album = values.count > simplaylist::kRowsTextAlbum ? values[simplaylist::kRowsTextAlbum] : @"";
+    // The pointer on the nth star shows the rating a click would set, filled up to that star.
+    const int rating = hoverStar > 0 ? hoverStar : simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
+    NSString *played = values.count > simplaylist::kRowsTextLastPlayed ? values[simplaylist::kRowsTextLastPlayed] : @"";
     if (playing) {
         title = [@"▶ " stringByAppendingString:title];
     } else if (echo) {
@@ -398,33 +401,243 @@ void drawThreeLineText(SimPlaylistView *view, NSArray<NSString *> *values, NSRec
 
 @implementation SimPlaylistView (Rows)
 
-- (BOOL)rows_mouseDown:(NSEvent *)event {
+// Whether the stars are live: Three Lines with its stars shown, and a delegate that sets ratings. A click always tries, and
+// the console says what was found when no component took the rating, so a missing menu is never a silent click.
+- (BOOL)rows_ratingEditable {
     if (!simplaylist::rowsThreeLines(self.rowsGroupHeaders) || !self.rowsShowRating) return NO;
-    if (![self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]) return NO;
-    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    return [self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)];
+}
+
+// The star, 1-5, under a point in the stars' line of a track row, or 0, with that row and its playlist index.
+- (int)rows_starAtPoint:(NSPoint)point row:(NSInteger *)outRow playlistIndex:(NSInteger *)outIndex {
+    if (!simplaylist::rowsThreeLines(self.rowsGroupHeaders) || !self.rowsShowRating) return 0;
     const NSInteger row = [self rowAtPoint:point];
-    if (row < 0) return NO;
+    if (row < 0) return 0;
     const NSInteger index = [self playlistIndexForRow:row];
-    if (index < 0) return NO;
+    if (index < 0) return 0;
     const NSRect rect = [self rectForRow:row];
     const BOOL grouped = self.layout.groupStarts.count > 0;
     const RowsText text = makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, rowsSideOf(self)), NO);
     const RowsThreeLines g = rowsThreeLines(rect, text);
-    // The stars' line, a little taller than the stars so a click just above or below one still lands.
-    const NSRect hit = NSInsetRect(g.stars, 0, -2);
-    if (!NSPointInRect(point, hit)) return NO;
+    // The stars' line, a little taller than the stars so a point just above or below one still lands.
+    if (!NSPointInRect(point, NSInsetRect(g.stars, 0, -2))) return 0;
     const int star = simplaylist::starAtX(point.x, NSMinX(g.stars), text.starCell);
-    if (star == 0) return NO;
+    if (star == 0) return 0;
+    if (outRow) *outRow = row;
+    if (outIndex) *outIndex = index;
+    return star;
+}
+
+// A line for the console, through the delegate.
+- (void)rows_note:(NSString *)note {
+    if ([self.delegate respondsToSelector:@selector(playlistView:note:)]) [self.delegate playlistView:self note:note];
+}
+
+// A press on the stars: the delegate sets the rating the click means, and the press is spent. Anything else is List's.
+// While Three Lines is on, each press says in the console what it found, so a press that does nothing says why.
+- (BOOL)rows_mouseDown:(NSEvent *)event {
+    const BOOL threeLines = simplaylist::rowsThreeLines(self.rowsGroupHeaders);
+    if (!threeLines) return NO;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (![self rows_ratingEditable]) {
+        [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): the stars aren't editable here (show stars %d, delegate sets ratings %d)",
+                                                   point.x, point.y, (int)self.rowsShowRating,
+                                                   (int)[self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]]];
+        return NO;
+    }
+    NSInteger row = -1, index = -1;
+    const int star = [self rows_starAtPoint:point row:&row playlistIndex:&index];
+    if (star == 0) {
+        // Where the stars are on the row under the press, to see whether it missed them.
+        NSString *where = @"no row";
+        const NSInteger under = [self rowAtPoint:point];
+        if (under >= 0 && [self playlistIndexForRow:under] >= 0) {
+            const NSRect rect = [self rectForRow:under];
+            const BOOL grouped = self.layout.groupStarts.count > 0;
+            const RowsText text = makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, rowsSideOf(self)), NO);
+            const RowsThreeLines g = rowsThreeLines(rect, text);
+            where = [NSString stringWithFormat:@"row %ld, stars at x %.0f-%.0f, y %.0f-%.0f", (long)under, NSMinX(g.stars),
+                                               NSMaxX(g.stars), NSMinY(g.stars), NSMaxY(g.stars)];
+        }
+        [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): not on a star (%@)", point.x, point.y, where]];
+        return NO;
+    }
+    [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): star %d of track %ld", point.x, point.y, star, (long)(index + 1)]];
+    [self rating_commitStar:star row:row playlistIndex:index];
+    return YES;
+}
+
+// A press on star `star` of a track's rating, in Three Lines or in a List rating column: the delegate sets the rating the
+// press means (the star's number, or none on the track's own rating), and the press is spent.
+- (void)rating_commitStar:(int)star row:(NSInteger)row playlistIndex:(NSInteger)index {
     NSArray<NSString *> *values = rowsTextForIndex(self, index);
-    const int current = simplaylist::parseRating(values.count > 4 ? values[4].UTF8String : "");
+    const int current = simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
     const int next = simplaylist::ratingAfterClick(current, star);
     // The press is spent: no selection change, no drag, and no double-click from it.
     [self.selection dropPress];
     [self.delegate playlistView:self setRating:next forIndex:index];
-    // The text is formatted again at the next draw, by then with the new rating where the host has stored it.
+    // The text is formatted again at the next draw, by then with the new rating where the host has stored it. The hover
+    // stays, showing the star the click was on, until the pointer moves.
     [self.rowsTextCache removeObjectForKey:@(index)];
-    [self setNeedsDisplayInRect:rect];
+    [self setNeedsDisplayInRect:[self rectForRow:row]];
+    // The component may store it a moment later than the command returns: read the rating again then.
+    __weak SimPlaylistView *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SimPlaylistView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf.rowsTextCache removeObjectForKey:@(index)];
+        const NSInteger now = [strongSelf rowForPlaylistIndex:index];
+        if (now >= 0) [strongSelf setNeedsDisplayInRect:[strongSelf rectForRow:now]];
+    });
+}
+
+#pragma mark - List's rating columns
+
+// Which of List's columns show the rating (Core/RowsRating.h's isRatingColumn): drawn as five stars of their own, which a
+// hover previews and a press sets, as Three Lines' are. Worked out when the columns change.
+- (void)list_updateRatingColumns {
+    NSMutableIndexSet *set = [NSMutableIndexSet indexSet];
+    NSArray<ColumnDefinition *> *columns = self.columns;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        if (simplaylist::isRatingColumn(columns[i].name.UTF8String ?: "", columns[i].pattern.UTF8String ?: "")) [set addIndex:i];
+    }
+    self.ratingColumns = set;
+    [self rows_updateRatingTracking];
+    [self setNeedsDisplay:YES];
+}
+
+// The five stars in a rating column's cell: where they start and how wide one is, for the column's alignment.
+static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlignment alignment, CGFloat *outLeft, CGFloat *outCell) {
+    NSFont *font = fb2k_ui::rowFont(static_cast<fb2k_ui::SizeVariant>(view.displaySize));
+    const CGFloat cell = std::ceil([@"\u2605" sizeWithAttributes:@{NSFontAttributeName: font}].width) + 2;
+    const int align = alignment == ColumnAlignmentCenter ? 1 : alignment == ColumnAlignmentRight ? 2 : 0;
+    *outCell = cell;
+    *outLeft = simplaylist::starsLeft(NSMinX(colRect), NSWidth(colRect), cell * simplaylist::kMaxRating, align);
+}
+
+// A rating column's cell: the track's rating as five stars, or the pointer's star and those before it while it is over
+// them. The cell's rect is the one List draws its text in.
+- (void)list_drawRatingInRect:(NSRect)colRect playlistIndex:(NSInteger)index alignment:(ColumnAlignment)alignment
+                         font:(NSFont *)font selected:(BOOL)selected strikethrough:(BOOL)strike {
+    NSArray<NSString *> *values = rowsTextForIndex(self, index);
+    int rating = simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
+    if (self.ratingHoverStar > 0 && index == self.ratingHoverIndex) rating = self.ratingHoverStar;
+    CGFloat left = 0, cell = 0;
+    listStarsGeometry(self, colRect, alignment, &left, &cell);
+    NSColor *filled = selected ? fb2k_ui::selectedTextColor() : fb2k_ui::textColor();
+    NSColor *hollow = selected ? [fb2k_ui::selectedTextColor() colorWithAlphaComponent:0.55] : fb2k_ui::secondaryTextColor();
+    for (int star = 0; star < simplaylist::kMaxRating; star++) {
+        NSMutableDictionary *attrs = [@{NSFontAttributeName: font,
+                                        NSForegroundColorAttributeName: star < rating ? filled : hollow} mutableCopy];
+        if (strike) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+        [(star < rating ? @"\u2605" : @"\u2606") drawAtPoint:NSMakePoint(left + star * cell + 1, NSMinY(colRect)) withAttributes:attrs];
+    }
+}
+
+// The star, 1-5, under a point in a rating column of a track row, or 0, with the row and playlist index.
+- (int)list_starAtPoint:(NSPoint)point row:(NSInteger *)outRow playlistIndex:(NSInteger *)outIndex {
+    if (self.ratingColumns.count == 0) return 0;
+    const NSInteger row = [self rowAtPoint:point];
+    if (row < 0) return 0;
+    const NSInteger index = [self playlistIndexForRow:row];
+    if (index < 0) return 0;
+    CGFloat x = self.groupColumnWidth + self.decorationGutterWidth;
+    NSArray<ColumnDefinition *> *columns = self.columns;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        ColumnDefinition *col = columns[i];
+        if (point.x >= x && point.x < x + col.width) {
+            if (![self.ratingColumns containsIndex:i]) return 0;
+            CGFloat left = 0, cell = 0;
+            listStarsGeometry(self, NSMakeRect(x + 4, 0, col.width - 8, 0), col.alignment, &left, &cell);
+            const int star = simplaylist::starAtX(point.x, left, cell);
+            if (star == 0) return 0;
+            if (outRow) *outRow = row;
+            if (outIndex) *outIndex = index;
+            return star;
+        }
+        x += col.width;
+    }
+    return 0;
+}
+
+// A press on a rating column's stars in List: as on Three Lines' stars, the delegate sets the rating and the press is spent.
+// Anything else is List's own.
+- (BOOL)list_mouseDown:(NSEvent *)event {
+    if (self.ratingColumns.count == 0) return NO;
+    if (![self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]) return NO;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSInteger row = -1, index = -1;
+    const int star = [self list_starAtPoint:point row:&row playlistIndex:&index];
+    if (star == 0) return NO;
+    [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): star %d of track %ld in a rating column", point.x, point.y, star, (long)(index + 1)]];
+    [self rating_commitStar:star row:row playlistIndex:index];
     return YES;
+}
+
+// The pointer over the stars: the star it is on is the rating drawn for that row, filled up to it, until it moves off.
+- (void)rows_setRatingHoverStar:(int)star playlistIndex:(NSInteger)index {
+    if (star == self.ratingHoverStar && (star == 0 || index == self.ratingHoverIndex)) return;
+    if (self.ratingHoverStar > 0) {
+        const NSInteger old = [self rowForPlaylistIndex:self.ratingHoverIndex];
+        if (old >= 0) [self setNeedsDisplayInRect:[self rectForRow:old]];
+    }
+    self.ratingHoverStar = star;
+    self.ratingHoverIndex = star > 0 ? index : -1;
+    if (star > 0) {
+        const NSInteger now = [self rowForPlaylistIndex:index];
+        if (now >= 0) [self setNeedsDisplayInRect:[self rectForRow:now]];
+    }
+}
+
+- (void)rows_mouseMoved:(NSEvent *)event {
+    int star = 0;
+    NSInteger index = -1;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (self.displayStyle == simplaylist::kDisplayStyleList) {
+        if ([self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]) {
+            star = [self list_starAtPoint:point row:NULL playlistIndex:&index];
+        }
+    } else if ([self rows_ratingEditable]) {
+        star = [self rows_starAtPoint:point row:NULL playlistIndex:&index];
+    }
+    // Once, so the system log (Console.app, "SimPlaylist") says whether the pointer's moves arrive at all. The view is
+    // SDK-free, so not foobar2000's console.
+    static BOOL announced = NO;
+    if (star > 0 && !announced) {
+        announced = YES;
+        NSLog(@"[SimPlaylist] The pointer is over rating star %d: hover works", star);
+    }
+    [self rows_setRatingHoverStar:star playlistIndex:index];
+}
+
+- (void)rows_mouseExited {
+    [self rows_setRatingHoverStar:0 playlistIndex:-1];
+}
+
+// The tracking area that delivers the pointer's moves: only while the stars can be edited, so List and the rest of Rows
+// take no extra events.
+- (void)rows_updateRatingTracking {
+    if (self.ratingTrackingArea) {
+        [self removeTrackingArea:self.ratingTrackingArea];
+        self.ratingTrackingArea = nil;
+    }
+    const BOOL threeLines = self.displayStyle == simplaylist::kDisplayStyleRows && simplaylist::rowsThreeLines(self.rowsGroupHeaders) &&
+                            self.rowsShowRating;
+    const BOOL listColumn = self.displayStyle == simplaylist::kDisplayStyleList && self.ratingColumns.count > 0;
+    const BOOL on = threeLines || listColumn;
+    if (!on) {
+        [self rows_setRatingHoverStar:0 playlistIndex:-1];
+        return;
+    }
+    // In the active app, not only in the key window: a panel in a window that isn't key yet still shows the hover. And the
+    // window has to deliver mouse moves at all, which it doesn't by default.
+    self.ratingTrackingArea = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:self.ratingTrackingArea];
+    if (self.window && !self.window.acceptsMouseMovedEvents) self.window.acceptsMouseMovedEvents = YES;
 }
 
 - (void)rows_drawModelInRect:(NSRect)dirtyRect {
@@ -514,7 +727,8 @@ void drawThreeLineText(SimPlaylistView *view, NSArray<NSString *> *values, NSRec
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
         if (!values) continue;
         if (threeLines) {
-            drawThreeLineText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
+            drawThreeLineText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text,
+                              index == self.ratingHoverIndex ? self.ratingHoverStar : 0);
         } else {
             drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
         }
