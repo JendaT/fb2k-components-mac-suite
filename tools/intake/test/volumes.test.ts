@@ -25,8 +25,18 @@ afterAll(() => w.remove());
 
 const check = (path: string) => unmountedVolume(path, w.volumes);
 
-test("the real seam is /Volumes", () => {
+test("the real seam is /Volumes, also spelled /System/Volumes/Data/Volumes", () => {
   expect(DISK_VOLUMES.root).toBe("/Volumes");
+  expect(DISK_VOLUMES.aliases).toEqual(["/System/Volumes/Data/Volumes"]);
+});
+
+test("another spelling of the volumes root names the same volumes", () => {
+  const alias = join(w.dir, "data-volumes");
+  const volumes = { ...w.volumes, aliases: [alias] };
+  expect(unmountedVolume(join(alias, "gone", "music"), volumes)).toBe(gone);
+  expect(unmountedVolume(join(alias, "leftover"), volumes)).toBe(leftover);
+  expect(unmountedVolume(join(alias, "share", "music"), volumes)).toBeNull();
+  expect(unmountedVolume(join(alias, "gone"), w.volumes)).toBeNull(); // without the alias: a plain folder
 });
 
 test("a mounted volume and what is in it, existing or not", () => {

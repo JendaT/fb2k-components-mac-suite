@@ -12,11 +12,13 @@ import { DISK_MOUNT_FS } from "./tierroot.ts";
 export interface VolumeFs {
   /** Canonical path of the folder that holds the mount points. */
   root: string;
+  /** Other spellings of `root`: macOS also shows /Volumes as /System/Volumes/Data/Volumes. */
+  aliases?: readonly string[];
   /** st_dev of a path (symlinks followed); null when it cannot be stat'ed. */
   dev(path: string): number | null;
 }
 
-export const DISK_VOLUMES: VolumeFs = { root: "/Volumes", dev: DISK_MOUNT_FS.dev };
+export const DISK_VOLUMES: VolumeFs = { root: "/Volumes", aliases: ["/System/Volumes/Data/Volumes"], dev: DISK_MOUNT_FS.dev };
 
 /** A symlink chain longer than this is a loop (the kernel's own limit is 32). */
 const MAX_LINKS = 40;
@@ -41,7 +43,7 @@ export function unmountedVolume(path: string, volumes: VolumeFs = DISK_VOLUMES):
     }
     const next = join(dir, name);
     // The boot volume is case-insensitive by default, so /volumes is /Volumes.
-    if (dir.toLowerCase() === volumes.root.toLowerCase() && !isMounted(next, volumes)) return join(volumes.root, name);
+    if (isVolumesRoot(dir, volumes) && !isMounted(join(volumes.root, name), volumes)) return join(volumes.root, name);
     const target = linkTarget(next);
     if (target === null) {
       dir = next;
@@ -52,6 +54,11 @@ export function unmountedVolume(path: string, volumes: VolumeFs = DISK_VOLUMES):
     if (isAbsolute(target)) dir = "/";
   }
   return null;
+}
+
+function isVolumesRoot(dir: string, volumes: VolumeFs): boolean {
+  const d = dir.toLowerCase();
+  return [volumes.root, ...(volumes.aliases ?? [])].some((r) => r.toLowerCase() === d);
 }
 
 function isMounted(volume: string, volumes: VolumeFs): boolean {

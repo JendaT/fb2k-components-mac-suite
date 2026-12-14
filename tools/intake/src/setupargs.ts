@@ -3,6 +3,7 @@
 // and anything else is E_BAD_ARGS. Every other command keeps the one lenient
 // parser in src/cli.ts.
 
+import { round2 } from "./util.ts";
 import type { TreeSpec } from "./bootstrap.ts";
 import type { JsonError } from "./types.ts";
 
@@ -80,7 +81,9 @@ export function parseSetupArgs(cmd: SetupCommand, argv: readonly string[]): { op
       const weight = NUMBER_RE.test(v) ? Number(v) : NaN;
       if (tree === undefined) bad("--prior-weight must follow a --tree");
       else if (weighted.has(tree)) bad(`--prior-weight given twice for --tree ${tree.path}`);
-      else if (!Number.isFinite(weight) || weight <= 0) bad(`--prior-weight must be a number above 0, got ${v}`);
+      // Counts are kept to two decimals (round2): a weight that rounds to 0
+      // or overflows would publish maps the loader ignores or refuses.
+      else if (!Number.isFinite(round2(weight)) || round2(weight) <= 0) bad(`--prior-weight must be a number above 0, got ${v}`);
       else {
         tree.weight = weight;
         weighted.add(tree);

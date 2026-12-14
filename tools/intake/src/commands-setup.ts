@@ -12,6 +12,7 @@ import { holdStopSignals } from "./proc.ts";
 import { errorCode, existsError, ioError, publishNew, replaceFile, type NewFile, type PublishFs } from "./publish.ts";
 import { genreMapText, labelMapText } from "./rules.ts";
 import type { JsonError } from "./types.ts";
+import { round2 } from "./util.ts";
 import { unmountedVolume, type VolumeFs } from "./volumes.ts";
 
 /** Seams for the tests; each defaults to the real one. */
@@ -209,7 +210,7 @@ function treeArgErrors(trees: readonly TreeSpec[]): JsonError[] {
   const errors: JsonError[] = [];
   for (const [i, t] of trees.entries()) {
     // Any other weight would write counts the map loader refuses.
-    if (!Number.isFinite(t.weight) || t.weight <= 0) errors.push(badArgs(`--prior-weight must be a number above 0, got ${t.weight}`, t.path));
+    if (!Number.isFinite(round2(t.weight)) || round2(t.weight) <= 0) errors.push(badArgs(`--prior-weight must be a number above 0, got ${t.weight}`, t.path));
     for (const other of trees.slice(0, i)) {
       if (pathsOverlap(other.path, t.path)) errors.push(badArgs(`--tree ${other.path} and --tree ${t.path} are the same folder, or one inside the other`, t.path));
     }
