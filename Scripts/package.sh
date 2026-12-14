@@ -54,7 +54,6 @@ typeset -A DIR_MAP=(
     ["playback-controls"]="jl_playback_controls"
     ["playback_controls"]="jl_playback_controls"
     ["intake"]="jl_intake"
-    ["jl_intake"]="jl_intake"
 )
 
 if [ -z "$1" ]; then

@@ -59,7 +59,6 @@ typeset -A COMPONENT_MAP=(
     ["playback_controls"]="foo_jl_playback_controls_ext"
     ["playback-controls"]="foo_jl_playback_controls_ext"
     ["intake"]="foo_jl_intake_mac"
-    ["jl_intake"]="foo_jl_intake_mac"
 )
 
 # Version constant mapping in shared/version.h
@@ -98,7 +97,6 @@ typeset -A VERSION_MAP=(
     ["playback_controls"]="PLAYBACK_CONTROLS_VERSION"
     ["playback-controls"]="PLAYBACK_CONTROLS_VERSION"
     ["intake"]="INTAKE_VERSION"
-    ["jl_intake"]="INTAKE_VERSION"
 )
 
 # Display names for release titles
@@ -137,7 +135,6 @@ typeset -A DISPLAY_NAME_MAP=(
     ["playback_controls"]="Playback Controls"
     ["playback-controls"]="Playback Controls"
     ["intake"]="Intake"
-    ["jl_intake"]="Intake"
 )
 
 show_help() {
