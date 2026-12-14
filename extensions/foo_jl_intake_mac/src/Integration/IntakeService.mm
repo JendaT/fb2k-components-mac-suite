@@ -24,8 +24,11 @@
 #include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeCommandArgs.h"
+#include "../Core/IntakeDoctor.h"
+#include "../Core/IntakeErrorMap.h"
 #include "../Core/IntakeLoader.h"
 #include "../Core/IntakeLog.h"
+#include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeTint.h"
 #include "../Core/IntakeVersionGate.h"
 #include "../Core/IntakeWatcher.h"
@@ -36,6 +39,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <sys/stat.h>
 #include <sys/time.h>
 
 NSNotificationName const IntakeSettingsDidChangeNotification = @"JLIntakeSettingsDidChange";
@@ -398,6 +402,95 @@ public:
         });
     }
 
+    // Main thread (see serviceSetupConfig).
+    bool setupConfig(CliConfig &out, std::string &why) const {
+        CliConfig c = cliConfig();
+        if (settings_.cliPath.empty()) {
+            const BundledCli &bundled = serviceBundledCli();
+            struct stat st;
+            if (bundled.path.empty() || lstat(bundled.path.c_str(), &st) != 0) {
+                why = kSetupBundledMissingText;
+                return false;
+            }
+            const CliChoice choice = chooseCli(std::string(), true, bundled.path);
+            if (choice.path.empty()) {
+                why = choice.reason;
+                return false;
+            }
+            c.cliPath = choice.path;
+            c.cliSource = choice.source;
+            c.noCliReason.clear();
+        } else if (c.cliPath.empty()) {
+            why = c.noCliReason;
+            return false;
+        }
+        out = c;
+        return true;
+    }
+
+    // Main thread (see serviceDoctor).
+    void doctor(std::function<void(const ServiceDoctorResult &)> completion) {
+        ServiceDoctorResult notRun;
+        if (!loader_) {
+            notRun.error = "not running";
+            completion(notRun);
+            return;
+        }
+        if (cli_.path.empty()) {
+            notRun.notRun = kDoctorNoCliText;
+            completion(notRun);
+            return;
+        }
+        const CliVersionInfo info = loader_->status().cliInfo;
+        if (!cliSupportsCommand(info, CliCommand::Doctor)) {
+            notRun.notRun = kDoctorNotListedText;
+            completion(notRun);
+            return;
+        }
+        const bool overrideCli = cli_.source == CliSource::Override;
+        auto config = std::make_shared<CliConfig>(cliConfig());
+        std::shared_ptr<ProcessRunner> runner = testRunner_;
+        dispatch_queue_t queue = testQueue_;
+        dispatch_async(queue, ^{
+            auto report = [completion](const ServiceDoctorResult &result) {
+                std::function<void(const ServiceDoctorResult &)> done = completion;
+                auto shared = std::make_shared<ServiceDoctorResult>(result);
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    done(*shared);
+                });
+            };
+            CliRequest request;
+            request.command = CliCommand::Doctor;
+            CliRunOptions options;
+            std::string refusal;
+            const bool started = startCliCommand(
+                *runner, *config, request, options, queue, nullptr,
+                [report, overrideCli](CliResult &&result) {
+                    logCliResult(result);
+                    ServiceDoctorResult out;
+                    const EnvelopeResult &env = result.envelope;
+                    DoctorData data;
+                    std::string why;
+                    if (env.outcome == CliOutcome::Ok && parseDoctorData(env.data, data, why)) {
+                        out.findings = doctorFindings(data, overrideCli);
+                    } else if (env.outcome == CliOutcome::Ok) {
+                        out.error = why;
+                    } else if (!env.errors.empty()) {
+                        out.error = renderError(env.errors.front());
+                    } else {
+                        out.error = env.detail.empty() ? std::string("the CLI gave no answer") : env.detail;
+                    }
+                    report(out);
+                },
+                &refusal);
+            if (!started) {
+                ServiceDoctorResult out;
+                out.error = refusal;
+                report(out);
+            }
+        });
+    }
+
     // Main thread (serviceActionInfo).
     ServiceActionInfo actionInfo() const {
         ServiceActionInfo info;
@@ -589,6 +682,25 @@ const BundledCli &serviceBundledCli() {
         return bundledCliIn(dir != nullptr ? std::string(dir) : std::string());
     }();
     return cli;
+}
+
+bool serviceSetupConfig(CliConfig &out, std::string &why) {
+    if (g_service == nullptr) {
+        why = "Intake is not running.";
+        return false;
+    }
+    return g_service->setupConfig(out, why);
+}
+
+void serviceDoctor(std::function<void(const ServiceDoctorResult &result)> completion) {
+    if (!completion) return;
+    if (g_service == nullptr) {
+        ServiceDoctorResult out;
+        out.error = "not running";
+        completion(out);
+        return;
+    }
+    g_service->doctor(std::move(completion));
 }
 
 void serviceTestCli(std::function<void(bool ok, const std::string &text)> completion) {

@@ -97,6 +97,7 @@
 #include <string>
 
 #include "../Core/IntakeCliChoice.h"
+#include "../Core/IntakeDoctor.h"
 #include "../Core/IntakeLoadPolicy.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.
@@ -178,5 +179,28 @@ const BundledCli &serviceBundledCli();
 // one-line result (cliTestSummary). Before on_init and after on_quit it
 // runs at once with "not running".
 void serviceTestCli(std::function<void(bool ok, const std::string &text)> completion);
+
+// Main thread. The setup sheet's CLI (doc 04 "Setup", "CLI used"): the
+// service's configuration (the same environment snapshot, PATH, bun and
+// INTAKE_RULES_DIR as every other command), with the CLI path when one is
+// set, else the bundled CLI even while "Use the bundled CLI" is off. False
+// with `why` before on_init, after on_quit, and when the bundled CLI is
+// missing (kSetupBundledMissingText) or cannot run (chooseCli's reason).
+bool serviceSetupConfig(CliConfig &out, std::string &why);
+
+// Main thread. Card 1's requirements: one `doctor --json` with the CLI in
+// use, on the Test CLI runner and queue (a read-only call: killed at the
+// 10 s budget, and on quit). `completion` runs once on the main thread,
+// later: `findings` (doctorFindings, the CLI's own path counted as an
+// override when it is one) when it answered, else `error` (a line for
+// doctorFailedCardText). At once with `error` before on_init, after on_quit,
+// and with kDoctorNoCliText or kDoctorNotListedText in `notRun` (no call)
+// when no CLI is in use or its `version` does not list doctor.
+struct ServiceDoctorResult {
+    std::vector<DoctorFinding> findings;
+    std::string error;   // doctor failed or timed out
+    std::string notRun;  // no call: the card's line instead
+};
+void serviceDoctor(std::function<void(const ServiceDoctorResult &result)> completion);
 
 } // namespace intake
