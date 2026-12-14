@@ -2206,6 +2206,92 @@ void testFieldsTrial() {
           "the header names the field");
 }
 
+// The search trial (U1-0): the picks, what it types, the word for the bare-word check, the hash, the narrowing rule and the
+// quoting check's queries.
+void testSearchTrial() {
+    using spl_probe::SearchQuoteRule;
+    using Picks = std::vector<size_t>;
+    g_context = "search trial";
+    CHECK(spl_probe::searchPicks(0, 3, 1).empty(), "an empty list: no picks");
+    CHECK(spl_probe::searchPicks(10, 0, 1).empty(), "k 0: no picks");
+    CHECK(spl_probe::searchPicks(3, 5, 1) == Picks({0, 1, 2}), "k past the count: every index in order");
+    const Picks picks = spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed);
+    CHECK_EQ(picks.size(), 12, "k picks");
+    CHECK(picks == spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed), "the same seed: the same picks");
+    CHECK(picks != spl_probe::searchPicks(10000, 12, spl_probe::kSearchSeed + 1), "another seed: other picks");
+    bool distinct = true;
+    bool below = true;
+    for (size_t i = 0; i < picks.size(); i++) {
+        below = below && picks[i] < 10000;
+        for (size_t j = i + 1; j < picks.size(); j++) distinct = distinct && picks[i] != picks[j];
+    }
+    CHECK(distinct, "each index once");
+    CHECK(below, "each below the count");
+    CHECK_EQ(spl_probe::searchPicks(5, 4, 0).size(), 4, "a seed of 0 still picks");
+    CHECK(spl_probe::searchNextRandom(1) != 0 && spl_probe::searchNextRandom(1) != 1, "xorshift moves on");
+
+    using Prefixes = std::vector<std::string>;
+    CHECK(spl_probe::searchPrefixes("Abc", 12) == Prefixes({"A", "Ab", "Abc"}), "each prefix");
+    CHECK(spl_probe::searchPrefixes("  The Wall \t", 12) == Prefixes({"T", "Th", "The", "The ", "The W", "The Wa", "The Wal", "The Wall"}),
+          "trimmed at both ends, a space inside typed");
+    CHECK_EQ(spl_probe::searchPrefixes("abcdefghijklmnop", 12).size(), 12, "at most max");
+    CHECK(spl_probe::searchPrefixes("abcdefghijklmnop", 12).back() == "abcdefghijkl", "the last is max long");
+    CHECK(spl_probe::searchPrefixes("\xC3\xA9t\xC3\xA9", 12) == Prefixes({"\xC3\xA9", "\xC3\xA9t", "\xC3\xA9t\xC3\xA9"}),
+          "a prefix ends where a code point does");
+    CHECK(spl_probe::searchPrefixes("\xE6\x97\xA5\xE6\x9C\xAC", 1) == Prefixes({"\xE6\x97\xA5"}), "three-byte code points");
+    CHECK(spl_probe::searchPrefixes("   ", 12).empty(), "white space alone: nothing to type");
+    CHECK(spl_probe::searchPrefixes("", 12).empty(), "empty");
+    CHECK_EQ(spl_probe::searchTextLength("\xC3\xA9t\xC3\xA9"), 3, "length in code points");
+    CHECK_EQ(spl_probe::searchTextLength(""), 0, "empty: 0");
+
+    CHECK(spl_probe::searchFirstWord("The Wall", 12) == "The", "the first word");
+    CHECK(spl_probe::searchFirstWord("  \"(Live)\" set", 12) == "Live", "no quote, parenthesis or space");
+    CHECK(spl_probe::searchFirstWord("Supercalifragilistic", 5) == "Super", "cut to max");
+    CHECK(spl_probe::searchFirstWord("Bj\xC3\xB6rk", 12) == "Bj\xC3\xB6rk", "a word in any script stays whole");
+    CHECK(spl_probe::searchFirstWord("\xC3\xA9\xC3\xA9\xC3\xA9", 2) == "\xC3\xA9\xC3\xA9", "cut where a code point ends");
+    CHECK(spl_probe::searchFirstWord("100% pure", 12) == "100", "a percent sign ends it");
+    CHECK(spl_probe::searchFirstWord("--- !", 12).empty(), "no word");
+    CHECK(spl_probe::searchFieldsQuery("wall") == "\"%artist% %album% %title%\" HAS wall", "the fields form");
+
+    const std::string hash = spl_probe::searchQueryHash("abc", 7);
+    CHECK_EQ(hash.size(), 8, "8 hex digits");
+    CHECK(hash == spl_probe::searchQueryHash("abc", 7), "the same query and salt: the same hash");
+    CHECK(hash != spl_probe::searchQueryHash("abd", 7), "another query: another hash");
+    CHECK(hash != spl_probe::searchQueryHash("abc", 8), "another salt: another hash");
+    CHECK(spl_probe::searchQueryHash("", 0) == "4b95f515", "FNV-1a 32 of four zero bytes");
+
+    CHECK(spl_probe::searchNarrows("ab", "abc"), "more typed: narrows");
+    CHECK(!spl_probe::searchNarrows("ab", "ab"), "the same text: no");
+    CHECK(!spl_probe::searchNarrows("ab", "ac"), "another text: no");
+    CHECK(!spl_probe::searchNarrows("abc", "ab"), "shorter: no");
+    CHECK(!spl_probe::searchNarrows("", "a"), "nothing before: no");
+
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Doubled, "a \"b\"") == "\"a \"\"b\"\"\"", "doubled");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Backslash, "a \"b\" \\") == "\"a \\\"b\\\" \\\\\"", "backslash, a backslash too");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Bare, "a \"b\"") == "\"a \"b\"\"", "bare: left as it is");
+    CHECK(spl_probe::searchQuoteValue(SearchQuoteRule::Doubled, "") == "\"\"", "empty");
+    CHECK(spl_probe::searchAlbumQuery(SearchQuoteRule::Doubled, "x AND \"y\"", "z") ==
+              "%album artist% IS \"x AND \"\"y\"\"\" AND %album% IS \"z\"",
+          "the album query");
+    CHECK(std::string(spl_probe::searchQuoteRuleName(SearchQuoteRule::Backslash)) == "backslash", "named");
+    CHECK(std::string(spl_probe::kSearchQuoteAlbumArtist).find(" AND ") != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbumArtist).find('"') != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbum).find(" AND ") != std::string::npos &&
+              std::string(spl_probe::kSearchQuoteAlbum).find('"') != std::string::npos,
+          "the check's values hold an AND and a quote");
+    CHECK(std::string(spl_probe::kSearchTagBefore) != spl_probe::kSearchTagAfter, "the edit changes the title");
+    CHECK(std::string(spl_probe::kSearchQuotePlain).find_first_of("\"\\") == std::string::npos &&
+              std::string(spl_probe::kSearchQuotePlain).find(" AND ") == std::string::npos,
+          "the control's album needs no escaping");
+    CHECK(spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
+                                      spl_probe::kSearchQuotePlain) ==
+              "%album artist% IS \"zqsplprobe plain\" AND %album% IS \"zqsplprobe plain\"",
+          "the control's query");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(0), 1, "the first abort after 1 ms");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(4), 5, "up to 5");
+    CHECK_EQ(spl_probe::searchAbortDelayMs(5), 1, "and round again");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -2260,5 +2346,6 @@ int main() {
     testPrefsShellCases();
     testPrefsDepHashes();
     testFieldsTrial();
+    testSearchTrial();
     TEST_MAIN_END();
 }

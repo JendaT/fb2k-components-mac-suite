@@ -27,7 +27,9 @@
 //  Browser, Now Playing and copies of the Browser, which its second launch removes (W13), and the shell
 //  trial's UI-Layout.txt and simplaylist_shell/ in the run copy's profile, after a check that the profile is
 //  the one the interlock passed (P9-9), and the status trial's scratch playlist, which it removes (S6). The fields trial
-//  (P9S-F) edits no list: its metadb_io::dispatch_refresh opens no file and writes none. From W12 nothing
+//  (P9S-F) edits no list: its metadb_io::dispatch_refresh opens no file and writes none. The search trial (U1-0) edits
+//  no list either: custom indexes only, and two forced metadb hints for one location nowhere, in no playlist and never
+//  opened, for its tag-edit check. From W12 nothing
 //  here starts playback at all: the router's start, the panel's default action and its
 //  play/pause are recorders (K2).
 //
@@ -70,6 +72,7 @@
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/OpenPathProbeCore.h"
+#include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
 #include "../Core/TitleFormatHelper.h"
 #include "../Core/WelcomeSheetPolicy.h"
@@ -17280,6 +17283,1147 @@ void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     });
 }
 
+// --- Trial kind "search" (U1-0): the search census and what a keystroke costs. ---
+//
+// docs/design/2026-11-17-unified-search.md, section 5.2's census and section 6's U1-0; "Search trial" in
+// docs/OPEN_PATH_PROBE.md. On main, the census (which search services the core has, the library's state, and the union of
+// every playlist's tracks, pointer-deduplicated, and what it took). Then the corpora: Shape U's custom index over that union
+// with the library added, built off main (cold, then warm); each fixture's playlist index; the library index; Shape P, every
+// playlist's index searched in turn; and plan B, test_multi_ex over the union list in chunks. Then K seeded picks, each one
+// field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice per corpus:
+// a full search each time, then narrowed to the last hits while the text only grows. Then the fixed queries, flag_sort
+// against a sort by the library selection pattern at 10k and 50k hits, the bare-word rule, quoting through an album query,
+// whether a custom index sees a tag edit, and how soon an abort lands.
+//
+// Read-only on the profile but for one metadb row: custom indexes only, no playlist, property or config key written. The
+// tag-edit check needs a track whose title changes, so it gives a location nowhere (in the profile folder, never opened,
+// in no playlist, as the shadow check's) two forced hints. The quoting check needs no row: its info goes to the filter
+// directly. Only counts, times, a query's length and a salted short hash (OpenPathProbeCore.h's searchQueryHash) reach the
+// events file: never a field's text, a title, a path or a playlist name.
+
+constexpr int64_t kSearchPickGapMs = 200;   // the pause before the next pick is typed, after the last one's done
+constexpr int64_t kSearchHintSettleMs = 250;  // after a hint's on_done, before a search looks for it
+constexpr size_t kSearchCheckRealTracks = 100;  // real tracks beside the probe's own in the checks' custom indexes
+
+enum class SearchKind { Index, PerPlaylist, PlanB };
+
+struct SearchCorpus {
+    std::string name;
+    SearchKind kind = SearchKind::Index;
+    size_t n = 0;
+    search_index::ptr index;                   // Index
+    std::vector<search_index::ptr> playlists;  // PerPlaylist: one per playlist
+};
+
+// One search. Made on main; the worker fills in the rest, which main reads after the worker's hop.
+struct SearchTask {
+    size_t corpus = 0;
+    std::string text;            // never logged
+    const char *pass = "full";   // full, narrow, first, syntax or abort
+    const char *kind = "typed";  // typed or syntax
+    long pick = -1;
+    bool narrow = false;         // the narrowing pass: the last hits as the subset when searchNarrows says so
+    uint64_t queuedNs = 0;
+    abort_callback_impl abort;
+    bool started = false;
+    bool aborted = false;
+    bool error = false;
+    bool subset = false;
+    size_t hits = 0;
+    uint64_t parseNs = 0;
+    uint64_t searchNs = 0;
+    uint64_t endNs = 0;
+    // The abort storm's, on main.
+    int64_t delayMs = 0;
+    uint64_t abortNs = 0;
+    bool workerBack = false;
+    bool abortFired = false;
+};
+using SearchTaskPtr = std::shared_ptr<SearchTask>;
+
+// The bare-word check's result for one pick's word, made on the worker.
+struct SearchBare {
+    size_t qlen = 0;
+    std::string qhash;
+    std::string wordHits = "-";
+    std::string fieldsHits = "-";
+    int same = -1;
+};
+
+struct SearchQuote {
+    const char *rule = "bare";
+    bool parsed = false;
+    bool tested = false;
+    bool album = false;  // the album's track matched
+    bool decoy = false;  // the decoy matched
+    bool plain = false;  // the plain album's track matched
+    bool ok = false;
+};
+
+struct SearchSort {
+    std::string corpus;
+    size_t n = 0;
+    double plainMs = -1;
+    double flagsortMs = -1;
+    double implicitMs = -1;
+    double patternMs = -1;
+    int sameOrder = -1;
+    int sameKeys = -1;
+    int explicitSort = -1;
+    const char *implicit = "-";
+    const char *query = "all";
+    std::string error;
+};
+
+struct SearchRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;  // from searchFinish on: no step goes on and no line is written but trial_end
+    uint64_t startNs = 0;
+    std::string cold = "-";  // the plan's: os or app
+    BoundRefs refs;          // f10k and f50k
+    dispatch_queue_t queue = nil;
+    uint32_t salt = 0;
+    search_index_manager::ptr sim;
+    search_filter_manager_v2::ptr sfm;
+    search_index::ptr libraryIndex;
+    double libraryIndexMs = 0;
+    size_t libraryCount = 0;
+    double snapshotMs = 0;  // Shape U's snapshot on main: the playlists' union and the library added
+    size_t libraryAdded = 0;
+    metadb_handle_list unionList;
+    std::vector<SearchCorpus> corpora;
+    std::vector<std::vector<std::string>> prefixes;  // per pick, never logged
+    std::vector<std::string> words;                  // per pick, never logged
+    // The typing, on main.
+    size_t corpusAt = 0;
+    size_t passAt = 0;
+    size_t pickAt = 0;
+    size_t prefixAt = 0;
+    SearchTaskPtr current;
+    unsigned keys = 0;
+    unsigned keysAborted = 0;
+    unsigned keysErrors = 0;
+    // The worker's own: the narrowing pass's last completed keystroke.
+    std::string lastText;
+    fb2k::arrayRef lastArr;
+    metadb_handle_list lastList;
+    bool lastValid = false;
+    // What a worker block found, read on main after its hop.
+    bool workFailed = false;
+    double workMs = 0;
+    search_index::ptr built;
+    std::vector<SearchSort> sorts;
+    std::vector<SearchBare> bare;
+    std::vector<SearchQuote> quotes;
+    // The tag-edit check's.
+    metadb_handle_ptr tagTrack;
+    search_index::ptr tagIndex;
+    int tagBefore = -1;
+    int tagSeen = -1;
+    int tagStale = -1;
+    int tagFresh = -1;
+    int tagLive = -1;
+    // The abort storm's, on main.
+    std::vector<size_t> abortCorpora;
+    size_t abortCorpusAt = 0;
+    size_t abortSample = 0;
+    size_t syntaxCorpusAt = 0;
+    size_t syntaxAt = 0;
+};
+using SearchRunPtr = std::shared_ptr<SearchRun>;
+
+void searchFinish(const SearchRunPtr &run, const char *status);
+
+// As fieldsGuard: libdispatch isn't exception-transparent.
+void searchGuard(const SearchRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        searchFinish(run, "error");
+    }
+}
+
+double searchMs(uint64_t ns) {
+    return (double)ns / 1e6;
+}
+
+double searchUs(uint64_t ns) {
+    return (double)ns / 1e3;
+}
+
+// Work on the trial's queue, inside a place in the shutdown gate, then the next step on main. A throw on the worker marks
+// the run's workFailed; the next step decides what that means.
+void searchWork(const SearchRunPtr &run, void (^work)(SearchRun &), dispatch_block_t then) {
+    SearchRunPtr held = run;
+    dispatch_async(run->queue, ^{
+        {
+            simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
+            held->workFailed = !entry;
+            if (entry) {
+                try {
+                    work(*held);
+                } catch (const std::exception &) {
+                    held->workFailed = true;
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), then);
+    });
+}
+
+// Once everything queued before it has run and hopped back.
+void searchDrain(const SearchRunPtr &run, dispatch_block_t then) {
+    dispatch_async(run->queue, ^{
+        dispatch_async(dispatch_get_main_queue(), then);
+    });
+}
+
+bool searchSameOrder(const pfc::list_base_const_t<metadb_handle_ptr> &a, const pfc::list_base_const_t<metadb_handle_ptr> &b) {
+    const size_t count = a.get_count();
+    if (count != b.get_count()) return false;
+    for (size_t i = 0; i < count; i++) {
+        if (a.get_item(i) != b.get_item(i)) return false;
+    }
+    return true;
+}
+
+bool searchSameSet(metadb_handle_list a, metadb_handle_list b) {
+    metadb_handle_list_helper::sort_by_pointer(a);
+    metadb_handle_list_helper::sort_by_pointer(b);
+    return searchSameOrder(a, b);
+}
+
+// Whether two lists read the same, track by track, by a pattern: equal orders but for ties.
+bool searchSameKeys(const pfc::list_base_const_t<metadb_handle_ptr> &a, const pfc::list_base_const_t<metadb_handle_ptr> &b,
+                    const titleformat_object::ptr &script) {
+    const size_t count = a.get_count();
+    if (count != b.get_count()) return false;
+    pfc::string8 left;
+    pfc::string8 right;
+    for (size_t i = 0; i < count; i++) {
+        a.get_item(i)->format_title(nullptr, left, script, nullptr);
+        b.get_item(i)->format_title(nullptr, right, script, nullptr);
+        if (strcmp(left.c_str(), right.c_str()) != 0) return false;
+    }
+    return true;
+}
+
+// Plan B: test_multi_ex over the source kSearchPlanBChunk tracks at a time, the abort looked at between chunks.
+void searchPlanB(const search_filter_v2::ptr &filter, const metadb_handle_list &source, metadb_handle_list &out,
+                 abort_callback &abort) {
+    const size_t count = source.get_count();
+    pfc::array_t<bool> mask;
+    mask.set_size(spl_probe::kSearchPlanBChunk);
+    for (size_t start = 0; start < count; start += spl_probe::kSearchPlanBChunk) {
+        abort.check();
+        const size_t length = std::min(spl_probe::kSearchPlanBChunk, count - start);
+        const pfc::list_partial_ref_t<metadb_handle_ptr> chunk(source, start, length);
+        filter->test_multi_ex(chunk, mask.get_ptr(), abort);
+        for (size_t i = 0; i < length; i++) {
+            if (mask[i]) out.add_item(source[start + i]);
+        }
+    }
+}
+
+search_filter_v2::ptr searchFilter(SearchRun &run, const char *query) {
+    return run.sfm->create_ex(query, nullptr,
+                              search_filter_manager_v2::KFlagSuppressNotify | search_filter_manager_v2::KFlagAllowSort);
+}
+
+// One search on the worker: create_ex, then the corpus's own search, each timed. Throws nothing: the task says what
+// happened. In the narrowing pass it searches only the last completed keystroke's hits when searchNarrows says so, and
+// keeps its own as the next one's.
+void searchOnWorker(SearchRun &run, SearchTask &task) {
+    simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
+    task.started = true;
+    if (!entry || task.abort.is_aborting() || task.corpus >= run.corpora.size()) {
+        task.aborted = true;
+        task.endNs = nowNs();
+        return;
+    }
+    const SearchCorpus &corpus = run.corpora[task.corpus];
+    const uint64_t parseStart = nowNs();
+    search_filter_v2::ptr filter;
+    try {
+        filter = searchFilter(run, task.text.c_str());
+    } catch (const std::exception &) {
+        task.error = true;
+    }
+    const uint64_t searchStart = nowNs();
+    task.parseNs = searchStart - parseStart;
+    if (task.error || filter.is_empty()) {
+        task.error = true;
+        task.endNs = searchStart;
+        return;
+    }
+    try {
+        const bool useSubset = task.narrow && run.lastValid && spl_probe::searchNarrows(run.lastText, task.text);
+        task.subset = useSubset;
+        switch (corpus.kind) {
+            case SearchKind::Index: {
+                fb2k::arrayRef found = useSubset
+                                           ? corpus.index->search(filter, &run.lastArr->as_list_of<metadb_handle>(), 0, task.abort)
+                                           : corpus.index->search(filter, nullptr, 0, task.abort);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = found.is_valid() ? found->count() : 0;
+                if (task.narrow && found.is_valid()) {
+                    run.lastArr = found;
+                    run.lastText = task.text;
+                    run.lastValid = true;
+                }
+                break;
+            }
+            case SearchKind::PerPlaylist: {
+                metadb_handle_list merged;
+                for (const search_index::ptr &list : corpus.playlists) {
+                    fb2k::arrayRef found = list->search(filter, nullptr, 0, task.abort);
+                    if (found.is_valid()) merged.add_items(found->as_list_of<metadb_handle>());
+                }
+                metadb_handle_list_helper::sort_by_pointer_remove_duplicates(merged);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = merged.get_count();
+                break;
+            }
+            case SearchKind::PlanB: {
+                metadb_handle_list found;
+                searchPlanB(filter, useSubset ? run.lastList : run.unionList, found, task.abort);
+                task.searchNs = nowNs() - searchStart;
+                task.hits = found.get_count();
+                if (task.narrow) {
+                    run.lastList = found;
+                    run.lastText = task.text;
+                    run.lastValid = true;
+                }
+                break;
+            }
+        }
+    } catch (const exception_aborted &) {
+        task.aborted = true;
+    } catch (const std::exception &) {
+        task.error = true;
+    }
+    if (task.searchNs == 0) task.searchNs = nowNs() - searchStart;
+    task.endNs = nowNs();
+}
+
+SearchTaskPtr searchTask(size_t corpus, const std::string &text, const char *pass, const char *kind, long pick) {
+    auto task = std::make_shared<SearchTask>();
+    task->corpus = corpus;
+    task->text = text;
+    task->pass = pass;
+    task->kind = kind;
+    task->pick = pick;
+    task->queuedNs = nowNs();
+    return task;
+}
+
+// The task on the worker, then done with it on main.
+void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, void (^done)(SearchTaskPtr)) {
+    SearchRunPtr held = run;
+    SearchTaskPtr heldTask = task;
+    dispatch_async(run->queue, ^{
+        searchOnWorker(*held, *heldTask);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!held->finished) done(heldTask);
+        });
+    });
+}
+
+const SearchCorpus &searchCorpusOf(const SearchRun &run, const SearchTask &task) {
+    return run.corpora[task.corpus];
+}
+
+std::string searchHits(const SearchTask &task) {
+    return task.aborted || task.error ? std::string("-") : std::to_string(task.hits);
+}
+
+// One keystroke's line. Its text never: its length and its salted short hash.
+void searchKeyLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
+    const SearchCorpus &corpus = searchCorpusOf(*run, *task);
+    if (strcmp(task->kind, "typed") == 0) {
+        run->keys++;
+        if (task->aborted) run->keysAborted++;
+        if (task->error) run->keysErrors++;
+    }
+    note("search_key",
+         "index=%lu corpus=%s n=%zu pass=%s kind=%s pick=%ld qlen=%zu qhash=%s hits=%s parse_us=%.0f search_us=%.0f "
+         "total_us=%.0f sorted=0 subset=%d aborted=%d err=%d started=%d",
+         (unsigned long)run->index, corpus.name.c_str(), corpus.n, task->pass, task->kind, task->pick,
+         spl_probe::searchTextLength(task->text), spl_probe::searchQueryHash(task->text, run->salt).c_str(),
+         searchHits(*task).c_str(), searchUs(task->parseNs), searchUs(task->searchNs),
+         searchUs(task->endNs - task->queuedNs), task->subset ? 1 : 0, task->aborted ? 1 : 0, task->error ? 1 : 0,
+         task->started ? 1 : 0);
+}
+
+void searchBuildLine(const SearchRun &run, const char *corpus, size_t n, double buildMs, const char *cold, const char *where,
+                     const std::string &extra = "") {
+    note("search_build", "index=%lu corpus=%s n=%zu build_ms=%.2f cold=%s where=%s%s", (unsigned long)run.index, corpus, n,
+         buildMs, cold, where, extra.c_str());
+}
+
+// 1. On main: which services resolve, the library's state, the library index's first call and the union of every
+// playlist's tracks. tryGet only: get() crashes for an extension that fails.
+void searchCensus(SearchRun &run) {
+    const bool sim = search_index_manager::tryGet(run.sim);
+    const bool sfm2 = search_filter_manager_v2::tryGet(run.sfm);
+    search_filter_manager_v3::ptr sfm3;
+    const bool hasSfm3 = search_filter_manager_v3::tryGet(sfm3);
+    library_manager_v4::ptr library;
+    const bool lm4 = library_manager_v4::tryGet(library);
+    std::string libEnabled = "-";
+    std::string libInit = "-";
+    std::string libCount = "-";
+    metadb_handle_list libraryItems;
+    bool libraryReady = false;
+    if (lm4) {
+        libEnabled = library->is_library_enabled() ? "1" : "0";
+        libraryReady = library->is_initialized();
+        libInit = libraryReady ? "1" : "0";
+        library->get_all_items(libraryItems);
+        run.libraryCount = libraryItems.get_count();
+        libCount = std::to_string(run.libraryCount);
+    }
+    autoplaylist_manager_v2::ptr autoplaylists;
+    const bool apm2 = autoplaylist_manager_v2::tryGet(autoplaylists);
+    metadb_v2::ptr metadb2;
+    const bool mdb2 = metadb_v2::tryGet(metadb2);
+    std::string libidx = "-";
+    std::string libidxMs = "-";
+    if (sim) {
+        const uint64_t start = nowNs();
+        run.libraryIndex = run.sim->get_library_index();
+        run.libraryIndexMs = searchMs(nowNs() - start);
+        libidx = run.libraryIndex.is_valid() ? "1" : "0";
+        libidxMs = formatted("%.2f", run.libraryIndexMs);
+    }
+    // The union: every playlist's tracks, pointer-deduplicated, and its time on main. Then Shape U's snapshot adds the
+    // library once it has loaded (5.5); the probe pins Browsing off, so there's no role playlist to leave out.
+    auto manager = playlist_manager::get();
+    const size_t playlists = manager->get_playlist_count();
+    const uint64_t unionStart = nowNs();
+    metadb_handle_list items;
+    for (size_t p = 0; p < playlists; p++) {
+        manager->playlist_get_all_items(p, items);
+        run.unionList.add_items(items);
+    }
+    metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
+    const uint64_t unionNs = nowNs() - unionStart;
+    const size_t playlistUnion = run.unionList.get_count();
+    uint64_t addNs = 0;
+    if (libraryReady && libraryItems.get_count() > 0) {
+        const uint64_t addStart = nowNs();
+        run.unionList.add_items(libraryItems);
+        metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
+        addNs = nowNs() - addStart;
+    }
+    run.libraryAdded = run.unionList.get_count() - playlistUnion;
+    run.snapshotMs = searchMs(unionNs + addNs);
+    note("search_census",
+         "index=%lu sim=%d sfm2=%d sfm3=%d lm4=%d lib_enabled=%s lib_init=%s lib_count=%s apm2=%d mdb2=%d libidx=%s "
+         "libidx_ms=%s pl_union=%zu pl_union_ms=%.2f playlists=%zu",
+         (unsigned long)run.index, sim ? 1 : 0, sfm2 ? 1 : 0, hasSfm3 ? 1 : 0, lm4 ? 1 : 0, libEnabled.c_str(),
+         libInit.c_str(), libCount.c_str(), apm2 ? 1 : 0, mdb2 ? 1 : 0, libidx.c_str(), libidxMs.c_str(), playlistUnion,
+         searchMs(unionNs), playlists);
+}
+
+// 2. The picks: kSearchPicks tracks of the 10k fixture (the union's with none) by the fixed seed, each one's field text as
+// formatTitle_v2_ gives it, and what typing it gives. Kept in memory only.
+void searchPickTexts(SearchRun &run) {
+    metadb_handle_list source;
+    const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
+    if (f10k != SIZE_MAX) {
+        playlist_manager::get()->playlist_get_all_items(f10k, source);
+    } else {
+        source = run.unionList;
+    }
+    titleformat_object::ptr scripts[spl_probe::kSearchFieldCount];
+    for (size_t i = 0; i < spl_probe::kSearchFieldCount; i++) {
+        scripts[i] = simplaylist::TitleFormatHelper::compileWithFallback(spl_probe::kSearchFields[i], nullptr);
+    }
+    const std::vector<size_t> candidates =
+        spl_probe::searchPicks(source.get_count(), spl_probe::kSearchPicks * 4, spl_probe::kSearchSeed);
+    pfc::string8 text;
+    for (size_t candidate : candidates) {
+        if (run.prefixes.size() >= spl_probe::kSearchPicks) break;
+        const titleformat_object::ptr &script = scripts[run.prefixes.size() % spl_probe::kSearchFieldCount];
+        if (script.is_empty()) continue;
+        metadb_handle_ptr track = source[candidate];
+        track->formatTitle_v2_(track->query_v2_(), nullptr, text, script, nullptr);
+        std::vector<std::string> typed = spl_probe::searchPrefixes(text.c_str(), spl_probe::kSearchMaxPrefix);
+        if (typed.empty()) continue;
+        run.prefixes.push_back(std::move(typed));
+        run.words.push_back(spl_probe::searchFirstWord(text.c_str(), spl_probe::kSearchMaxPrefix));
+    }
+}
+
+std::string searchFirstText(const SearchRun &run) {
+    return run.prefixes.empty() ? std::string("a") : run.prefixes[0][0];
+}
+
+size_t searchCorpusNamed(const SearchRun &run, const char *name) {
+    for (size_t i = 0; i < run.corpora.size(); i++) {
+        if (run.corpora[i].name == name) return i;
+    }
+    return SIZE_MAX;
+}
+
+void searchSorts(SearchRunPtr run);
+void searchType(SearchRunPtr run);
+void searchSyntax(SearchRunPtr run);
+void searchBare(SearchRunPtr run);
+void searchQuote(SearchRunPtr run);
+void searchTagEdit(SearchRunPtr run);
+void searchAborts(SearchRunPtr run);
+
+// 4. The indexes made on main: each fixture's playlist index, the library index the census took, Shape P's, one per
+// playlist, and plan B's list, which needs none.
+void searchMainCorpora(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto manager = playlist_manager::get();
+        const char *coldText = run->cold.c_str();
+        if (run->sim.is_valid()) {
+            const std::pair<const char *, std::string> fixtures[] = {{"f10k", run->refs.f10k}, {"f50k", run->refs.f50k}};
+            for (const auto &fixture : fixtures) {
+                const size_t playlist = playlistIndexOfGuidText(fixture.second);
+                if (playlist == SIZE_MAX) {
+                    note("search_build", "index=%lu corpus=%s skipped=no_fixture", (unsigned long)run->index, fixture.first);
+                    continue;
+                }
+                SearchCorpus corpus;
+                corpus.name = fixture.first;
+                corpus.n = manager->playlist_get_item_count(playlist);
+                const uint64_t start = nowNs();
+                corpus.index = run->sim->create_playlist_index(pfc::GUID_from_text(fixture.second.c_str()));
+                const double ms = searchMs(nowNs() - start);
+                searchBuildLine(*run, corpus.name.c_str(), corpus.n, ms, coldText, "main");
+                if (corpus.index.is_valid()) run->corpora.push_back(std::move(corpus));
+            }
+            if (run->libraryIndex.is_valid()) {
+                SearchCorpus corpus;
+                corpus.name = "library";
+                corpus.n = run->libraryCount;
+                corpus.index = run->libraryIndex;
+                searchBuildLine(*run, "library", corpus.n, run->libraryIndexMs, coldText, "main");
+                run->corpora.push_back(std::move(corpus));
+            }
+            playlist_manager_v5::ptr manager5;
+            if (playlist_manager_v5::tryGet(manager5)) {
+                SearchCorpus corpus;
+                corpus.name = "perpl";
+                corpus.kind = SearchKind::PerPlaylist;
+                const size_t playlists = manager5->get_playlist_count();
+                const uint64_t start = nowNs();
+                for (size_t p = 0; p < playlists; p++) {
+                    search_index::ptr list = run->sim->create_playlist_index(manager5->playlist_get_guid(p));
+                    if (list.is_valid()) corpus.playlists.push_back(list);
+                    corpus.n += manager5->playlist_get_item_count(p);
+                }
+                const double ms = searchMs(nowNs() - start);
+                searchBuildLine(*run, "perpl", corpus.n, ms, coldText, "main",
+                                formatted(" playlists=%zu indexes=%zu", playlists, corpus.playlists.size()));
+                run->corpora.push_back(std::move(corpus));
+            }
+        }
+        SearchCorpus planB;
+        planB.name = "planb";
+        planB.kind = SearchKind::PlanB;
+        planB.n = run->unionList.get_count();
+        searchBuildLine(*run, "planb", planB.n, 0, coldText, "-");
+        run->corpora.push_back(std::move(planB));
+        searchSorts(run);
+    });
+}
+
+// 3. Shape U off main: its build from the snapshot, cold (os or app, the plan's), the launch's first search on it, and a
+// second build, warm.
+void searchUnion(SearchRunPtr run) {
+    if (run->sim.is_empty()) {
+        note("search_build", "index=%lu corpus=union skipped=no_sim", (unsigned long)run->index);
+        searchMainCorpora(run);
+        return;
+    }
+    searchWork(run, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        r.built = r.sim->create_index(r.unionList, nullptr);
+        r.workMs = searchMs(nowNs() - start);
+    }, ^{
+        searchGuard(run, ^{
+            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, run->cold.c_str(), "worker",
+                            formatted(" snap_ms=%.2f lib_added=%zu ok=%d", run->snapshotMs, run->libraryAdded,
+                                      run->workFailed || run->built.is_empty() ? 0 : 1));
+            if (run->workFailed || run->built.is_empty()) {
+                run->built.release();
+                searchMainCorpora(run);
+                return;
+            }
+            SearchCorpus corpus;
+            corpus.name = "union";
+            corpus.n = run->unionList.get_count();
+            corpus.index = run->built;
+            run->built.release();
+            run->corpora.push_back(std::move(corpus));
+            SearchTaskPtr first = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
+            searchRunTask(run, first, ^(SearchTaskPtr done) {
+                searchGuard(run, ^{
+                    note("search_first", "index=%lu corpus=union app_cold=1 os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f "
+                         "hits=%s qlen=%zu aborted=%d err=%d",
+                         (unsigned long)run->index, run->cold == "os" ? 1 : 0, searchMs(done->parseNs + done->searchNs),
+                         searchUs(done->parseNs), searchUs(done->searchNs), searchHits(*done).c_str(),
+                         spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0, done->error ? 1 : 0);
+                    searchWork(run, ^(SearchRun &r) {
+                        const uint64_t start = nowNs();
+                        search_index::ptr again = r.sim->create_index(r.unionList, nullptr);
+                        r.workMs = searchMs(nowNs() - start);
+                    }, ^{
+                        searchGuard(run, ^{
+                            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, "warm", "worker",
+                                            formatted(" ok=%d", run->workFailed ? 0 : 1));
+                            searchMainCorpora(run);
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// 5. flag_sort at 10k and 50k hits (each fixture's index, every track): ALL SORT BY the library selection pattern with
+// flag_sort, against ALL unsorted and then sort_by_format_v2 by the same pattern; and flag_sort on ALL alone, against the
+// unsorted order, the pattern's and the path's.
+void searchSortOne(SearchRunPtr run, size_t at) {
+    if (at >= 2) {
+        searchGuard(run, ^{
+            for (const SearchSort &sort : run->sorts) {
+                note("search_sort",
+                     "index=%lu corpus=%s n=%zu plain_ms=%.2f flagsort_ms=%.2f implicit_ms=%.2f pattern_ms=%.2f same_order=%d "
+                     "same_keys=%d explicit=%d implicit=%s query=%s cold=%s err=%s",
+                     (unsigned long)run->index, sort.corpus.c_str(), sort.n, sort.plainMs, sort.flagsortMs, sort.implicitMs,
+                     sort.patternMs, sort.sameOrder, sort.sameKeys, sort.explicitSort, sort.implicit, sort.query, run->cold.c_str(),
+                     sort.error.empty() ? "-" : sort.error.c_str());
+            }
+            searchType(run);
+        });
+        return;
+    }
+    const char *name = at == 0 ? "f10k" : "f50k";
+    const size_t corpus = searchCorpusNamed(*run, name);
+    if (corpus == SIZE_MAX) {
+        searchSortOne(run, at + 1);
+        return;
+    }
+    const std::string pattern = simplaylist_config::getConfigString(simplaylist_config::kLibrarySelectionSortPattern,
+                                                                    simplaylist_config::kDefaultLibrarySelectionSortPattern);
+    titleformat_object::ptr script = simplaylist::TitleFormatHelper::compile(pattern.c_str());
+    searchWork(run, ^(SearchRun &r) {
+        SearchSort sort;
+        sort.corpus = name;
+        const search_index::ptr &index = r.corpora[corpus].index;
+        abort_callback_impl abort;
+        search_filter_v2::ptr all;
+        search_filter_v2::ptr sorted;
+        try {
+            all = searchFilter(r, "ALL");
+        } catch (const std::exception &) {
+            sort.query = "tf";
+        }
+        // A core with no ALL: every track has a path.
+        if (all.is_empty()) all = searchFilter(r, "\"$len(%path%)\" GREATER 0");
+        const std::string sortedQuery = std::string(strcmp(sort.query, "all") == 0 ? "ALL" : "\"$len(%path%)\" GREATER 0") +
+                                        " SORT BY " + pattern;
+        sorted = searchFilter(r, sortedQuery.c_str());
+        search_filter_v3::ptr sorted3;
+        if (sorted->service_query_t(sorted3)) sort.explicitSort = sorted3->is_sort_explicit() ? 1 : 0;
+        uint64_t start = nowNs();
+        fb2k::arrayRef plain = index->search(all, nullptr, 0, abort);
+        sort.plainMs = searchMs(nowNs() - start);
+        sort.n = plain->count();
+        start = nowNs();
+        fb2k::arrayRef flagged = index->search(sorted, nullptr, search_index::flag_sort, abort);
+        sort.flagsortMs = searchMs(nowNs() - start);
+        metadb_handle_list byPattern;
+        byPattern.add_items(plain->as_list_of<metadb_handle>());
+        start = nowNs();
+        metadb_handle_list_helper::sort_by_format_v2(byPattern, script, nullptr, 1, abort);
+        sort.patternMs = searchMs(nowNs() - start);
+        const auto &flaggedList = flagged->as_list_of<metadb_handle>();
+        sort.sameOrder = searchSameOrder(flaggedList, byPattern) ? 1 : 0;
+        sort.sameKeys = sort.sameOrder == 1 ? 1 : (searchSameKeys(flaggedList, byPattern, script) ? 1 : 0);
+        start = nowNs();
+        fb2k::arrayRef implicitSorted = index->search(all, nullptr, search_index::flag_sort, abort);
+        sort.implicitMs = searchMs(nowNs() - start);
+        const auto &implicitList = implicitSorted->as_list_of<metadb_handle>();
+        metadb_handle_list byPath;
+        byPath.add_items(plain->as_list_of<metadb_handle>());
+        metadb_handle_list_helper::sort_by_path(byPath);
+        if (searchSameOrder(implicitList, plain->as_list_of<metadb_handle>())) {
+            sort.implicit = "input";
+        } else if (searchSameKeys(implicitList, byPattern, script)) {
+            sort.implicit = "pattern";
+        } else if (searchSameOrder(implicitList, byPath)) {
+            sort.implicit = "path";
+        } else {
+            sort.implicit = "other";
+        }
+        r.sorts.push_back(sort);
+    }, ^{
+        searchGuard(run, ^{
+            if (run->workFailed) {
+                SearchSort failed;
+                failed.corpus = name;
+                failed.error = "threw";
+                run->sorts.push_back(failed);
+            }
+            searchSortOne(run, at + 1);
+        });
+    });
+}
+
+void searchSorts(SearchRunPtr run) {
+    searchSortOne(run, 0);
+}
+
+// 6. The typing: for each corpus, the full pass and then the narrowing one (Shape P has only the full one), each pick typed
+// a character every kSearchKeyMs, each keystroke aborting the one before, and after a pick's last keystroke is done, a pause.
+void searchType(SearchRunPtr run) {
+    searchGuard(run, ^{
+        while (true) {
+            if (run->corpusAt >= run->corpora.size()) {
+                searchSyntax(run);
+                return;
+            }
+            const size_t passes = run->corpora[run->corpusAt].kind == SearchKind::PerPlaylist ? 1 : 2;
+            if (run->passAt >= passes) {
+                run->corpusAt++;
+                run->passAt = 0;
+                run->pickAt = 0;
+                run->prefixAt = 0;
+                continue;
+            }
+            if (run->pickAt >= run->prefixes.size()) {
+                run->passAt++;
+                run->pickAt = 0;
+                run->prefixAt = 0;
+                continue;
+            }
+            break;
+        }
+        const std::vector<std::string> &typed = run->prefixes[run->pickAt];
+        if (run->prefixAt >= typed.size()) {
+            searchDrain(run, ^{
+                run->current.reset();
+                run->pickAt++;
+                run->prefixAt = 0;
+                afterMs(kSearchPickGapMs, ^{
+                    searchType(run);
+                });
+            });
+            return;
+        }
+        if (run->prefixAt == 0) {
+            SearchRunPtr held = run;
+            dispatch_async(run->queue, ^{
+                held->lastValid = false;
+                held->lastText.clear();
+                held->lastArr.release();
+                held->lastList.remove_all();
+            });
+        }
+        SearchTaskPtr task = searchTask(run->corpusAt, typed[run->prefixAt], run->passAt == 0 ? "full" : "narrow", "typed",
+                                        (long)run->pickAt);
+        task->narrow = run->passAt == 1;
+        if (run->current) run->current->abort.abort();
+        run->current = task;
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchKeyLine(run, done);
+        });
+        run->prefixAt++;
+        afterMs(spl_probe::kSearchKeyMs, ^{
+            searchType(run);
+        });
+    });
+}
+
+// 7. The fixed queries, with no user text, on every corpus, one at a time.
+void searchSyntax(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->syntaxCorpusAt >= run->corpora.size()) {
+            searchBare(run);
+            return;
+        }
+        if (run->syntaxAt >= spl_probe::kSearchSyntaxCount) {
+            run->syntaxCorpusAt++;
+            run->syntaxAt = 0;
+            searchSyntax(run);
+            return;
+        }
+        SearchTaskPtr task = searchTask(run->syntaxCorpusAt, spl_probe::kSearchSyntaxQueries[run->syntaxAt], "full",
+                                        "syntax", -1);
+        run->syntaxAt++;
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchKeyLine(run, done);
+            searchSyntax(run);
+        });
+    });
+}
+
+// 8. The bare-word rule (open question 2), on Shape U, or plan B with no index: each pick's first word alone, against
+// "%artist% %album% %title%" HAS it, by the tracks each finds.
+void searchBare(SearchRunPtr run) {
+    size_t corpus = searchCorpusNamed(*run, "union");
+    if (corpus == SIZE_MAX) corpus = searchCorpusNamed(*run, "planb");
+    const size_t at = corpus;
+    searchWork(run, ^(SearchRun &r) {
+        abort_callback_impl abort;
+        const SearchCorpus &source = r.corpora[at];
+        const auto find = [&](const std::string &query, std::string &count, metadb_handle_list &out) {
+            search_filter_v2::ptr filter;
+            try {
+                filter = searchFilter(r, query.c_str());
+            } catch (const std::exception &) {
+                return false;
+            }
+            if (source.kind == SearchKind::Index) {
+                fb2k::arrayRef found = source.index->search(filter, nullptr, 0, abort);
+                out.add_items(found->as_list_of<metadb_handle>());
+            } else {
+                searchPlanB(filter, r.unionList, out, abort);
+            }
+            count = std::to_string(out.get_count());
+            return true;
+        };
+        for (const std::string &word : r.words) {
+            SearchBare bare;
+            if (word.empty()) continue;
+            bare.qlen = spl_probe::searchTextLength(word);
+            bare.qhash = spl_probe::searchQueryHash(word, r.salt);
+            metadb_handle_list byWord;
+            metadb_handle_list byFields;
+            const bool wordOk = find(word, bare.wordHits, byWord);
+            const bool fieldsOk = find(spl_probe::searchFieldsQuery(word), bare.fieldsHits, byFields);
+            if (wordOk && fieldsOk) bare.same = searchSameSet(byWord, byFields) ? 1 : 0;
+            r.bare.push_back(bare);
+        }
+    }, ^{
+        searchGuard(run, ^{
+            const char *name = at < run->corpora.size() ? run->corpora[at].name.c_str() : "-";
+            for (const SearchBare &bare : run->bare) {
+                note("search_bare", "index=%lu corpus=%s qlen=%zu qhash=%s word_hits=%s fields_hits=%s same=%s",
+                     (unsigned long)run->index, name, bare.qlen, bare.qhash.c_str(), bare.wordHits.c_str(),
+                     bare.fieldsHits.c_str(), bare.same < 0 ? "-" : (bare.same ? "1" : "0"));
+            }
+            if (run->workFailed) note("search_bare", "index=%lu corpus=%s status=threw", (unsigned long)run->index, name);
+            searchQuote(run);
+        });
+    });
+}
+
+// A location nowhere, as the shadow check's: in the profile folder, never opened, in no playlist.
+metadb_handle_ptr searchProbeTrack(const char *tag) {
+    const std::string path = "file://" + g_profilePath + "/simplaylist-search-probe-" + tag + ".flac";
+    return metadb::get()->handle_create(path.c_str(), 0);
+}
+
+// Forced hints, on main: what a tag editor's hint after its write does, with no file written. False with no v3 hint list.
+bool searchHint(const std::vector<std::pair<metadb_handle_ptr, std::vector<std::pair<const char *, const char *>>>> &tracks) {
+    metadb_hint_list::ptr hints = metadb_io_v2::get()->create_hint_list();
+    metadb_hint_list_v3::ptr hints3;
+    if (hints.is_empty() || !hints->service_query_t(hints3)) return false;
+    t_filestats stats;
+    stats.m_size = 4096;
+    stats.m_timestamp = pfc::fileTimeNow();
+    for (const auto &track : tracks) {
+        file_info_impl info;
+        info.set_length(60);
+        for (const auto &meta : track.second) info.meta_set(meta.first, meta.second);
+        hints3->add_hint_forced(track.first, info, stats, true);
+    }
+    hints->on_done();
+    return true;
+}
+
+// Whether the metadb holds this title for the track now: read here, never logged.
+bool searchTitleIs(const metadb_handle_ptr &track, const char *title) {
+    metadb_v2_rec_t rec = track->query_v2_();
+    if (rec.info.is_empty()) return false;
+    const char *value = rec.info->info().meta_get("title", 0);
+    return value != nullptr && strcmp(value, title) == 0;
+}
+
+// Up to kSearchCheckRealTracks of the union, beside the probe's own, so a check's custom index isn't the probe's alone.
+void searchAddReal(const SearchRun &run, metadb_handle_list &out) {
+    const size_t count = std::min(kSearchCheckRealTracks, run.unionList.get_count());
+    for (size_t i = 0; i < count; i++) out.add_item(run.unionList[i]);
+}
+
+// The quoting check's tracks' info, handed to the filter as a metadb callback hands a changed track's: the metadb is
+// neither read nor written for them.
+class SearchQuoteData : public metadb_io_callback_v2_data {
+public:
+    std::vector<metadb_v2_rec_t> recs;
+    metadb_v2_rec_t get(size_t index) override {
+        return index < recs.size() ? recs[index] : metadb_v2_rec_t();
+    }
+};
+
+metadb_v2_rec_t searchQuoteRec(const char *albumArtist, const char *album) {
+    auto container = fb2k::service_new<metadb_info_container_const_impl>();
+    file_info_impl info;
+    info.set_length(60);
+    info.meta_set("album artist", albumArtist);
+    info.meta_set("album", album);
+    info.meta_set("title", spl_probe::kSearchQuoteDecoy);
+    container->m_info = info;
+    metadb_v2_rec_t rec;
+    rec.info = container;
+    return rec;
+}
+
+// 9. Quoting through an album query (LocalQuery::albumQuery's form, U1-2's to come): three tracks at locations nowhere,
+// their info the probe's own, tested by search_filter_v4::test_v4 with no metadb behind them. The album's album artist and
+// album each hold an AND and a double quote; the decoy holds what a query cut at a quote or an AND would find; the plain
+// album has neither, and its query with no escaping is the control that says the test sees the info given. A rule passes
+// when its query parses and matches the album's track alone.
+void searchQuote(SearchRunPtr run) {
+    searchGuard(run, ^{
+        metadb_handle_list tracks;
+        tracks.add_item(searchProbeTrack("quote-album"));
+        tracks.add_item(searchProbeTrack("quote-decoy"));
+        tracks.add_item(searchProbeTrack("quote-plain"));
+        searchWork(run, ^(SearchRun &r) {
+            SearchQuoteData data;
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteAlbumArtist, spl_probe::kSearchQuoteAlbum));
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteDecoy, spl_probe::kSearchQuoteDecoy));
+            data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuotePlain, spl_probe::kSearchQuotePlain));
+            abort_callback_impl abort;
+            const auto test = [&](const char *rule, const std::string &query, bool control) {
+                SearchQuote quote;
+                quote.rule = rule;
+                search_filter_v2::ptr filter;
+                try {
+                    filter = searchFilter(r, query.c_str());
+                } catch (const std::exception &) {
+                }
+                quote.parsed = filter.is_valid();
+                search_filter_v4::ptr filter4;
+                if (quote.parsed && filter->service_query_t(filter4)) {
+                    bool out[3] = {false, false, false};
+                    filter4->test_v4(tracks, &data, out, abort);
+                    quote.tested = true;
+                    quote.album = out[0];
+                    quote.decoy = out[1];
+                    quote.plain = out[2];
+                    quote.ok = control ? (out[2] && !out[0] && !out[1]) : (out[0] && !out[1] && !out[2]);
+                }
+                r.quotes.push_back(quote);
+            };
+            test("control",
+                 spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
+                                             spl_probe::kSearchQuotePlain),
+                 true);
+            for (spl_probe::SearchQuoteRule rule : spl_probe::kSearchQuoteRules) {
+                test(spl_probe::searchQuoteRuleName(rule),
+                     spl_probe::searchAlbumQuery(rule, spl_probe::kSearchQuoteAlbumArtist, spl_probe::kSearchQuoteAlbum), false);
+            }
+        }, ^{
+            searchGuard(run, ^{
+                for (const SearchQuote &quote : run->quotes) {
+                    note("search_quote", "index=%lu rule=%s ok=%d parsed=%d tested=%d album=%d decoy=%d plain=%d via=test_v4",
+                         (unsigned long)run->index, quote.rule, quote.ok ? 1 : 0, quote.parsed ? 1 : 0, quote.tested ? 1 : 0,
+                         quote.album ? 1 : 0, quote.decoy ? 1 : 0, quote.plain ? 1 : 0);
+                }
+                if (run->workFailed) note("search_quote", "index=%lu status=threw", (unsigned long)run->index);
+                searchTagEdit(run);
+            });
+        });
+    });
+}
+
+// 10. Whether a custom index sees a tag edit: a location nowhere hinted with one title, a custom index over it and real
+// tracks, the title hinted again, and the same index searched for both titles, against a fresh index (the control) and the
+// metadb itself (live).
+void searchTagEdit(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->sim.is_empty()) {
+            note("search_tagedit", "index=%lu status=no_sim", (unsigned long)run->index);
+            searchAborts(run);
+            return;
+        }
+        run->tagTrack = searchProbeTrack("tagedit");
+        if (!searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagBefore}, {"artist", spl_probe::kSearchQuoteDecoy}}}})) {
+            note("search_tagedit", "index=%lu status=no_hint_list", (unsigned long)run->index);
+            searchAborts(run);
+            return;
+        }
+        afterMs(kSearchHintSettleMs, ^{
+            const std::string before = std::string("title IS ") + spl_probe::kSearchTagBefore;
+            const std::string after = std::string("title IS ") + spl_probe::kSearchTagAfter;
+            const auto count = [](SearchRun &r, const search_index::ptr &index, const std::string &query) {
+                abort_callback_impl abort;
+                fb2k::arrayRef found = index->search(searchFilter(r, query.c_str()), nullptr, 0, abort);
+                return found.is_valid() ? (int)found->count() : -1;
+            };
+            searchWork(run, ^(SearchRun &r) {
+                metadb_handle_list tracks;
+                tracks.add_item(r.tagTrack);
+                searchAddReal(r, tracks);
+                r.tagIndex = r.sim->create_index(tracks, nullptr);
+                r.tagBefore = count(r, r.tagIndex, before);
+            }, ^{
+                searchGuard(run, ^{
+                    if (run->workFailed || run->tagIndex.is_empty()) {
+                        note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
+                        searchAborts(run);
+                        return;
+                    }
+                    searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagAfter}, {"artist", spl_probe::kSearchQuoteDecoy}}}});
+                    afterMs(kSearchHintSettleMs, ^{
+                        run->tagLive = searchTitleIs(run->tagTrack, spl_probe::kSearchTagAfter) ? 1 : 0;
+                        searchWork(run, ^(SearchRun &r) {
+                            r.tagSeen = count(r, r.tagIndex, after);
+                            r.tagStale = count(r, r.tagIndex, before);
+                            metadb_handle_list one;
+                            one.add_item(r.tagTrack);
+                            r.tagFresh = count(r, r.sim->create_index(one, nullptr), after);
+                        }, ^{
+                            searchGuard(run, ^{
+                                note("search_tagedit", "index=%lu status=%s before=%d seen=%d stale=%d fresh=%d live=%d",
+                                     (unsigned long)run->index, run->workFailed ? "threw" : "ok", run->tagBefore,
+                                     run->tagSeen, run->tagStale, run->tagFresh, run->tagLive);
+                                searchAborts(run);
+                            });
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// 11. The abort storm: on Shape U and plan B, kSearchAbortSamples searches of the first pick's first character, each
+// aborted 1 to 5 ms after it was queued; the latency is from the abort to the search's end on the worker.
+void searchAbortNext(SearchRunPtr run);
+
+void searchAbortLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
+    if (run->finished || !task->workerBack || !task->abortFired) return;
+    const bool aborted = task->aborted && task->endNs >= task->abortNs;
+    note("search_abort", "index=%lu corpus=%s n=%zu delay_ms=%lld latency_us=%s ended=%s run_us=%.0f",
+         (unsigned long)run->index, searchCorpusOf(*run, *task).name.c_str(), searchCorpusOf(*run, *task).n,
+         (long long)task->delayMs, aborted ? formatted("%.0f", searchUs(task->endNs - task->abortNs)).c_str() : "-",
+         task->aborted ? "aborted" : (task->error ? "error" : "done"), searchUs(task->endNs - task->queuedNs));
+    run->abortSample++;
+    searchAbortNext(run);
+}
+
+void searchAbortNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->abortSample >= spl_probe::kSearchAbortSamples) {
+            run->abortCorpusAt++;
+            run->abortSample = 0;
+        }
+        if (run->abortCorpusAt >= run->abortCorpora.size()) {
+            searchFinish(run, "ok");
+            return;
+        }
+        SearchTaskPtr task = searchTask(run->abortCorpora[run->abortCorpusAt], searchFirstText(*run), "abort", "typed", 0);
+        task->delayMs = spl_probe::searchAbortDelayMs(run->abortSample);
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            done->workerBack = true;
+            searchAbortLine(run, done);
+        });
+        afterMs(task->delayMs, ^{
+            task->abortNs = nowNs();
+            task->abort.abort();
+            task->abortFired = true;
+            searchAbortLine(run, task);
+        });
+    });
+}
+
+void searchAborts(SearchRunPtr run) {
+    searchGuard(run, ^{
+        for (const char *name : {"union", "planb"}) {
+            const size_t corpus = searchCorpusNamed(*run, name);
+            if (corpus != SIZE_MAX) run->abortCorpora.push_back(corpus);
+        }
+        searchAbortNext(run);
+    });
+}
+
+// The end, once everything queued has run: the SDK objects let go on main, then trial_end.
+void searchFinish(const SearchRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string statusText = status;
+    SearchRunPtr held = run;
+    searchDrain(run, ^{
+        note("trial_end", "index=%lu kind=search status=%s elapsed_ms=%llu keys=%u key_aborted=%u key_errors=%u corpora=%zu "
+             "picks=%zu guard_stops=%u",
+             (unsigned long)held->index, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC, held->keys,
+             held->keysAborted, held->keysErrors, held->corpora.size(), held->prefixes.size(), g_guardStops);
+        held->current.reset();
+        held->corpora.clear();
+        held->libraryIndex.release();
+        held->tagIndex.release();
+        held->tagTrack.release();
+        held->built.release();
+        held->lastArr.release();
+        held->lastList.remove_all();
+        held->unionList.remove_all();
+        held->sfm.release();
+        held->sim.release();
+        flush(nullptr);
+        if (next) afterMs(kBetweenTrialsMs, next);
+    });
+}
+
+void startSearch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<SearchRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *cold = stringField(spec, @"cold");
+    if ([cold isEqualToString:@"os"] || [cold isEqualToString:@"app"]) run->cold = cold.UTF8String;
+    run->salt = arc4random();
+    run->queue = dispatch_queue_create(
+        "jl.search.probe", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    searchGuard(run, ^{
+        std::string resolvedBy;
+        id f10k = spec[@"f10k"];
+        id f50k = spec[@"f50k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
+        note("trial_begin", "index=%lu kind=search cold=%s playlists=%zu f10k=%d f50k=%d", (unsigned long)index,
+             run->cold.c_str(), playlist_manager::get()->get_playlist_count(), run->refs.f10k.empty() ? 0 : 1,
+             run->refs.f50k.empty() ? 0 : 1);
+        searchCensus(*run);
+        if (run->sfm.is_empty()) {
+            searchFinish(run, "no_filter");
+            return;
+        }
+        searchPickTexts(*run);
+        note("search_picks", "index=%lu picks=%zu keys=%zu", (unsigned long)index, run->prefixes.size(),
+             [&] {
+                 size_t keys = 0;
+                 for (const auto &typed : run->prefixes) keys += typed.size();
+                 return keys;
+             }());
+        searchUnion(run);
+    });
+}
+
+void runSearchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearch(index, spec, next);
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -17376,6 +18520,8 @@ void runNextTrial() {
         runDecoratedTrial(index, trial, next);
     } else if ([name isEqualToString:@"fields"]) {
         runFieldsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search"]) {
+        runSearchTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

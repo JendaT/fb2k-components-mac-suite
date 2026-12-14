@@ -40,8 +40,9 @@
 #       [--no-provider] [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status, --decorated and --fields also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status, --decorated, --fields and --search also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -476,6 +477,22 @@
 #                  judged. Nothing in it waits on a draw, a window capture or an animation, so the display may be off. The
 #                  copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
 #                  nothing else. See "Fields refresh" in docs/OPEN_PATH_PROBE.md.
+#   --search       U1-0, the search census and what a keystroke costs (docs/design/2026-11-17-unified-search.md,
+#                  sections 5.2 and 6): three launches on one copy with the 10k fixture active, as a cold-hit sample's. A
+#                  quiet first launch on a fresh copy, a fresh clone of it (reclone), the OS-cold search launch on the
+#                  clone, then the app-cold one. Each search launch takes the census (which search services the core has,
+#                  the library's state, the playlists' union and its time on main), builds Shape U's custom index over
+#                  that union off main, the launch's first search on it, then each fixture's playlist index, the library
+#                  index, every playlist's (Shape P) and plan B's test_multi over the union; types 12 seeded picks' text a
+#                  character every 80 ms into each, aborting the keystroke before, a full pass and a narrowing one; then
+#                  the fixed queries, flag_sort against a sort by the library selection pattern at 10k and 50k hits, the
+#                  bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and how soon an
+#                  abort lands. Custom indexes only, no playlist or config write; the tag-edit check hints one
+#                  location nowhere into the copy's metadb. Only lengths and salted hashes of the text typed reach
+#                  the events. The report is probe_report.py --search-report over the two search launches, written to
+#                  <label>.search.md beside the label's report, its exit verdicts printed. The copy is the label's: no
+#                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search
+#                  trial" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -681,6 +698,8 @@ DECORATED=0
 # --fields (P9S-F), and what the next launch takes for its provider.
 FIELDS=0
 FIELDS_PROVIDER=()
+# --search (U1-0).
+SEARCH=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -821,7 +840,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status or --fields): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1428,13 +1447,14 @@ set_run_owner() {
 # --group-pattern had (P9-5), the 10k and 50k fixtures' layout files under the invariant's B; one --sort had (P9-7), the
 # fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
-# and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header.
+# and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
+# --search had (U1-0), the metadb row of the location its tag-edit check hints.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent) return 0 ;;
     esac
     return 1
 }
@@ -3053,6 +3073,109 @@ run_fields() {
     [ "$code" = 0 ] || fail_exit "a check of the fields trial failed. See the report's \"Fields refresh\"."
 }
 
+# ---------------------------------------------------------------------------------- search
+
+# U1-0 (docs/design/2026-11-17-unified-search.md, section 6): a search launch's plan, os or app its cold. The trial reads both
+# fixtures; the 10k one is active.
+search_trials() {
+    local cold="$1"
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    TRIALS_JSON="{\"kind\": \"search\", \"cold\": \"$cold\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
+    TRIALS_TEXT="search, $cold-cold: the census, Shape U's union index off main and its first search, the fixtures', library's and every playlist's indexes and plan B, 12 picks typed at 80 ms a key (full and narrowing), the fixed queries, flag_sort, the bare word, quoting, a tag edit, aborts"
+}
+
+search_launch() {
+    local phase="$1" index
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    search_trials "$phase"
+    run_launch "$LABEL.search.r1.$phase" search 1 "$phase"
+}
+
+# The copy's first launch, quiet: the host's own first-launch work (its saves, the layout it writes) lands here, not in a
+# timed one.
+search_prime() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=0
+    TRIALS_JSON='{"kind": "quiet"}'
+    TRIALS_TEXT="quiet: the copy's first launch, nothing timed"
+    run_launch "$LABEL.search.r1.prime" search 1 prime || return $?
+    set_run_owner "$LABEL.search.primed"
+}
+
+# As run_cold_hit: a primed copy, a fresh clone of it for the OS-cold launch, the app-cold one on that clone. A failed OS-cold
+# launch may have hinted its locations, so its retry starts from a fresh copy and primes again.
+search_attempt() {
+    local tag="$LABEL.search.r1" status
+    if ! launch_done "$tag.os" || [ "$(run_owner)" != "$LABEL.search" ]; then
+        if [ "$(run_owner)" != "$LABEL.search.primed" ]; then
+            search_prime || return $?
+        fi
+        sandbox reclone || return $?
+        search_launch os
+        status=$?
+        if [ "$status" != 0 ]; then
+            set_run_owner "$LABEL.search.spent"
+            return "$status"
+        fi
+        set_run_owner "$LABEL.search"
+    fi
+    search_launch app
+}
+
+# Launches to go, by what search_attempt would do.
+search_launches_left() {
+    local tag="$LABEL.search.r1"
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        say 0
+    elif launch_done "$tag.os" && [ "$(run_owner)" = "$LABEL.search" ]; then
+        say 1
+    elif [ "$(run_owner)" = "$LABEL.search.primed" ]; then
+        say 2
+    else
+        say 3
+    fi
+}
+
+run_search() {
+    local os app code out
+    preflight
+    LAUNCHES_LEFT="$(search_launches_left)"
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if [ "$LAUNCHES_LEFT" = 0 ]; then
+        say "Nothing to run."
+    else
+        say "The search run: $LAUNCHES_LEFT launches on one run copy with the 10k fixture active, a quiet first one, then OS-cold and app-cold search launches on a fresh clone of it. Estimate: about 12 min, not measured yet."
+        with_retry search_attempt
+    fi
+    run_report
+    out="$OUTS/$LABEL.search.md"
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-report $OUTS/$LABEL.search.r1.os.a<n> $OUTS/$LABEL.search.r1.app.a<n> > $out"
+        return 0
+    fi
+    os="$(roles_latest "$LABEL.search.r1.os")"
+    app="$(roles_latest "$LABEL.search.r1.app")"
+    [ -n "$os" ] && [ -n "$app" ] || fail_exit "no finished search launches for $LABEL"
+    # Exit 0 when both launches' trials ended ok, 2 when one didn't: the report says which.
+    "$REPORT" --search-report "$os" "$app" > "$out"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $os and $app"
+    sed -n '/^## Exit/,$p' "$out"
+    say "The search report: $out"
+    [ "$code" = 0 ] || fail_exit "a search launch's trial didn't end ok. See $out."
+}
+
 # ---------------------------------------------------------------------------------- the group pattern
 
 # P9-5: the fixture's folder under the probe root, made once and never written after (make_group_fixture.py refuses a folder
@@ -3686,6 +3809,7 @@ main() {
             --no-provider) STATUS_NO_PROVIDER=1 ;;
             --decorated) DECORATED=1 ;;
             --fields) FIELDS=1 ;;
+            --search) SEARCH=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3741,6 +3865,26 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --search (U1-0) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search
+        run_search
+        return
+    fi
     # --fields (P9S-F) is a mode of its own: a label and nothing else.
     if [ "$FIELDS" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

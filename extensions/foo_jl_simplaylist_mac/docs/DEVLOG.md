@@ -5746,6 +5746,24 @@ Each is measured in its subsection below; in short:
   changes re-read only around them. Kept as it is: the cost is off main and small at this size. Several narrow spans would be
   the change if much larger lists with scattered refreshes ever show it.
 
+## 2026-12-14: The search census and keystroke-cost trial (U1-0)
+
+- **Why**: `docs/design/2026-11-17-unified-search.md` puts facts before any search UI. Nothing had checked whether the Mac
+  core resolves `search_index_manager` (master section 13 Q1), what a union index of every playlist costs to build, or what
+  a keystroke costs per corpus. The local corpus's shape (U, P or plan B), flag_sort, narrowing and the debounce wait on it.
+- **The trial**: `measure_open_path.sh --search`, probe only. A quiet first launch, a reclone, then an OS-cold and an
+  app-cold search launch. Each takes the census (5.2) and builds Shape U off main, cold then warm. Then each fixture's
+  playlist index, the library index, Shape P and plan B. 12 seeded picks are typed at 80 ms a key into each corpus, a full
+  pass and a narrowing one, each key aborting the one before. Then the fixed queries, flag_sort at 10k and 50k hits, the
+  bare word, quoting, a tag edit and an abort storm. `probe_report.py --search-report` gives the 100k figure as a linear fit
+  over the 10k fixture, the 50k fixture and the union, and the exit's verdicts. "Search trial" in OPEN_PATH_PROBE.md.
+- **Choices where the design is silent**: the fixtures are found by name, as every trial's are. Query text is logged only
+  as its length and an FNV-1a hash salted per launch. Quoting is tested with `search_filter_v4::test_v4` on info the probe
+  gives, with a plain-album control, so nothing is written for it. The tag edit hints one location nowhere twice, the
+  trial's only write (one metadb row). Shape U's cold build is judged as measured at N; the search p95 is judged at the fit.
+- **Not run yet.** S24's classic reference comes first. The numbers, the exit's verdicts and a knowledge_base entry for
+  `search_index` on the Mac core follow the first run.
+
 ## 2026-12-16 — Album spacing across List headers
 
 Under album art now reserves caption space before adding the selected gap. The One row

@@ -2939,7 +2939,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, the search trial's `# search_*` lines (see "Search trial"), and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -2958,6 +2958,7 @@ begin line:
 # trial_end    <t_ns>  index= kind=panels status=ok|timeout elapsed_ms= steps= timeouts= panels=
 # trial_end    <t_ns>  index= kind=styles status=ok|timeout|open_timeout|error elapsed_ms= steps= planned= timeouts= rebuilds= jobs= query_called= round_trip_equal= anchor_back= first_top= first_offset= last_top= last_offset= active_ok= anchor_ok= anchor_index= anchor_offset= round_trip_diff_px= round_trip_scroller_diff_px=
 # trial_end    <t_ns>  index= kind=fields status=ok|no_panel|no_provider|no_fixture|lost_fixture|error elapsed_ms= rounds= storm= guard_stops=
+# trial_end    <t_ns>  index= kind=search status=ok|no_filter|error elapsed_ms= keys= key_aborted= key_errors= corpora= picks= guard_stops=
 # shadow       <t_ns>  index= label= patterns=panel|wide compared= no_info= added_no_info= mismatches= header= subgroup= key= length= batch= unanswered= first=<index,index>|none
 # builder_at_switch  <t_ns>  index= reading=0|1 chunks= chunk_out=0|1
 ```
@@ -4642,6 +4643,139 @@ for 1 row, 64 for 50, 258 off main for 256, 2,001 for 2,000). Scattered ones re-
 nearly the whole list, off main: 9,806 to 10,000 tracks in 7 to 10 ms (`groupsChangedAt` merges the lookup's positions into
 one range). C10 passed: the switch back found its entry marked, validated the 10k list off main, and showed the new value
 after 22 ms. Not measured: lists far larger than 10k, where a scattered refresh's off-main re-read grows with the list.
+
+## Search trial
+
+U1-0 of `docs/design/2026-11-17-unified-search.md` (sections 5.2, 5.5, 6 and 7): before any search UI, the census of what the
+Mac core gives for search, and what a keystroke costs on each corpus the design weighs. It answers master section 13's Q1
+(does the Mac core have the index?) and picks the local corpus's shape. Probe only, as every trial here: none of it is in a
+normal build.
+
+`measure_open_path.sh --search --label <name>` runs it: three launches on one run copy with the 10k fixture active, as a
+cold-hit sample's. A quiet first launch on a fresh copy (`{"kind": "quiet"}`: the host's first-launch work lands there), a
+fresh clone of that copy (`reclone`, so every file is new to the OS cache), the OS-cold search launch on the clone, then the
+app-cold one on the same clone. Each search launch has a quit-check. The copy is the label's from the OS-cold launch on (no
+`--reuse-run` runs on it), and a failed OS-cold launch leaves it `<label>.search.spent`, so its retry starts from a fresh copy.
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. The search plan:
+
+```json
+{"kind": "search", "cold": "os", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}
+```
+
+The fixtures are found by name, as every trial's are (`target_fields`, from base's `index.txt`), not by GUID from
+`local.conf`; the design's text says the latter, and the result is the same playlists.
+
+**Read-only on the profile, but for one metadb row.** Custom indexes only; no playlist, playlist property or config key is
+written, so the census before and after is untouched as for any launch. The tag-edit check needs a track whose title changes:
+it gives one location nowhere (`<profile>/simplaylist-search-probe-tagedit.flac`, never opened, in no playlist, as the shadow
+check's no-info tracks) two forced metadb hints, so the run copy's metadb holds a row for it afterwards. The quoting check
+needs none: its tracks' info goes straight to the filter. **Privacy:** only counts, times, a query's length in characters and
+a short hash reach the events file. The hash is FNV-1a over a salt drawn at each launch and the text (`searchQueryHash`), so
+short prefixes can't be looked up and hashes compare only within one launch. No field text, title, path or playlist name.
+
+The trial (`search`), from the first draw and a settled launch (`# search_settle`):
+
+1. **Census** (5.2), on main: which services resolve (`tryGet` only: `get()` crashes an extension when one is missing), the
+   library's state, the library index's first `get_library_index()` and its time, and the union of every playlist's tracks,
+   pointer-deduplicated, and its time on main (`pl_union_ms`, the snapshot's cost that 5.5 gates). Shape U's snapshot is that
+   union with the library's tracks added once the library has loaded (Browsing is off in every probe launch, so there's no
+   role playlist to leave out). With no `search_filter_manager_v2` the trial ends there, `status=no_filter`.
+2. **Picks.** 12 tracks of the 10k fixture (the union's if it's missing) by a fixed seed (`kSearchSeed`, xorshift32), each
+   one field's text with `formatTitle_v2_`, `[%artist%]`, `[%album%]` and `[%title%]` in turn, a track with an empty field
+   skipped. Typing a pick is its prefixes of 1 to 12 characters, whole UTF-8 characters, surrounding blanks trimmed.
+3. **Shape U**, off main on the trial's serial queue, in a place in the shutdown gate: `create_index` over the snapshot,
+   cold (the plan's `os` or `app`), the launch's first search on it (the first pick's first character, `# search_first`), and
+   a second build, warm.
+4. **The other corpora**, on main where the SDK says so: `create_playlist_index` for each fixture; the library index from the
+   census; Shape P, every playlist's `create_playlist_index`, searched in turn with the hits merged and deduplicated; plan B,
+   `test_multi_ex` over the union list 4096 tracks a chunk, the abort looked at between chunks (the design's
+   `test_multi_here`, without its copy).
+5. **flag_sort**, at 10k and 50k hits (every track of each fixture's index): `ALL` plain; `ALL SORT BY` the library selection
+   pattern with `flag_sort`; `ALL` with `flag_sort` and no SORT BY; and the plain hits sorted by the pattern
+   (`sort_by_format_v2`). `same_order` holds flag_sort's order against the pattern sort's track for track, `same_keys` by the
+   pattern's text (ties aside), and `implicit` says what order flag_sort gives a query with no SORT BY: the input's, the
+   pattern's, the path's or another.
+6. **Typing.** Each corpus in turn (the fixtures', Shape U, the library, Shape P, plan B), each pick typed a character every
+   80 ms. Each keystroke aborts the one before, then on the serial worker `create_ex` with `KFlagSuppressNotify` (and
+   `KFlagAllowSort`) and the search, each timed; a keystroke whose abort came before it started ends at once. Two passes:
+   `full` searches the whole corpus at every keystroke; `narrow` searches only the last completed keystroke's hits while the
+   text only grows (`searchNarrows`). Shape P has only the full pass. A pause of 200 ms after each pick's last keystroke is
+   done.
+7. **Fixed queries** on every corpus, with no user text: `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
+8. **Bare words** (the design's open question 2): each pick's first word alone, against `"%artist% %album% %title%" HAS` it,
+   on Shape U (plan B with no index manager), by the tracks each finds.
+9. **Quoting** through an album query, the form U1-2's `LocalQuery::albumQuery` will build (`%album artist% IS "a" AND %album%
+   IS "b"`): an album artist and an album each holding an AND and a double quote, quoted three ways (the quote doubled, a
+   backslash before it, left as it is). Three tracks at locations nowhere, their info the probe's own, handed to
+   `search_filter_v4::test_v4` as a metadb callback's data: the album's, a decoy holding what a query cut at a quote or an
+   AND would match, and a plain album. A rule passes when its query parses and matches the album's track alone. The control,
+   the plain album's query with no escaping, must match the plain album's alone, or the check says nothing.
+10. **Tag edit**: the location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted
+    again; then whether that same index finds the new title (`seen`) or still the old (`stale`), against a fresh index
+    (`fresh`) and the metadb itself (`live`).
+11. **Aborts**: on Shape U and plan B, 10 searches each of one character, aborted 1 to 5 ms after they were queued; the
+    latency runs from the abort to the search's end on the worker.
+
+Then `trial_end`; the SDK objects are let go on main once the worker is idle.
+
+```
+# search_settle  <t_ns>  index= status=ok|timeout waited_ms= panels= work= changes= quiet=
+# trial_begin    <t_ns>  index= kind=search cold=os|app|- playlists= f10k=0|1 f50k=0|1
+# search_census  <t_ns>  index= sim= sfm2= sfm3= lm4= lib_enabled= lib_init= lib_count= apm2= mdb2= libidx= libidx_ms=
+                         pl_union= pl_union_ms= playlists=          (lib_* and libidx* - when what they need is missing)
+# search_picks   <t_ns>  index= picks= keys=
+# search_build   <t_ns>  index= corpus=union n= build_ms= cold=os|app|warm where=worker [snap_ms= lib_added=] ok=0|1
+# search_build   <t_ns>  index= corpus=f10k|f50k|library|perpl|planb n= build_ms= cold= where=main|- [playlists= indexes=]
+                         (or corpus= skipped=no_sim|no_fixture)
+# search_first   <t_ns>  index= corpus=union app_cold=1 os_cold=0|1 ms= parse_us= search_us= hits= qlen= aborted= err=
+# search_sort    <t_ns>  index= corpus=f10k|f50k n= plain_ms= flagsort_ms= implicit_ms= pattern_ms= same_order= same_keys=
+                         explicit= implicit=input|pattern|path|other query=all|tf cold= err=-|threw
+# search_key     <t_ns>  index= corpus= n= pass=full|narrow kind=typed|syntax pick= qlen= qhash= hits=<n>|- parse_us=
+                         search_us= total_us= sorted=0 subset=0|1 aborted=0|1 err=0|1 started=0|1
+# search_bare    <t_ns>  index= corpus= qlen= qhash= word_hits= fields_hits= same=0|1|-
+# search_quote   <t_ns>  index= rule=control|doubled|backslash|bare ok= parsed= tested= album= decoy= plain= via=test_v4
+# search_tagedit <t_ns>  index= status=ok|threw|no_sim|no_hint_list before= seen= stale= fresh= live=
+# search_abort   <t_ns>  index= corpus=union|planb n= delay_ms= latency_us=<us>|- ended=aborted|done|error run_us=
+# trial_end      <t_ns>  index= kind=search status=ok|no_filter|error elapsed_ms= keys= key_aborted= key_errors= corpora=
+                         picks= guard_stops=
+```
+
+`total_us` runs from the keystroke's queueing on main to its end on the worker, so it holds the wait behind the one before.
+`sorted` is 0: the typing passes no `flag_sort` (the sort lines measure it apart). `hits` is `-` for a search aborted or in
+error. A query that doesn't parse is `err=1`.
+
+**The report**, `probe_report.py --search-report <OS-cold folder> <app-cold folder>`, which the driver writes to
+`<label>.search.md` and whose exit table it prints; it exits 2 if a launch's trial didn't end `ok`, and the driver fails the
+run then. It holds the census, every build, the first search, p50 / p95 / max of parse and search by corpus and query length
+(the full pass, both launches pooled, only searches that ran to their end), aborted and errors by corpus, the narrowing pass
+against the full one (its counts held against the full pass's for the same pick and text), the 100k figure, flag_sort, the
+bare words, quoting, the tag edit and the aborts, then the exit's verdicts by the design's rules:
+
+| Exit item | Goes by |
+|---|---|
+| Q1 | `sim=1 sfm2=1 libidx=1` in every launch |
+| Corpus shape | Shape U if its cold build (the longer of the two launches', measured at N) is 1 s or less and the fitted p95 at 100k under 30 ms; else Shape P; plan B only with `sim=0` |
+| `pl_union_ms` | the longest over the launches, 16 ms or less; over that, slice the snapshot or keep the index (5.5) |
+| flag_sort | on only if its cost over the plain search, fitted to 100k over the 10k and 50k points, is under 5 ms and its order is the pattern's in every record |
+| Narrowing | on only if the picked shape's full search is over 30 ms p95 (at the fit for Shape U) and the narrowed p95 is lower with no count differing |
+| Debounce | 0, or 100-150 ms if the picked shape's p95 is over 30 ms |
+| Bare words, quoting, tag edit | what the lines show; quoting unanswered if the control missed |
+| Abort latency | p95 under 10 ms (section 7) |
+| Census | `census=untouched` in each launch's `measure.done` |
+
+The 100k figure is a linear least-squares fit, p95 = a + b n, over the 10k fixture, the 50k fixture and Shape U at N, stated
+as a fit; there's no synthetic metadb top-up. If it is over 25 ms a top-up trial is designed then. Shape U's cold build is also
+shown scaled to 100k in proportion, for scale only. The label's own report only says how each search launch ended, and flags
+one that didn't end ok.
+
+`Tests/probe_report_check.py` holds the report on a fixture (`searchok`, synthetic, both launches): each verdict, the fit, the
+percentiles, and a slow Shape U, a slow build, no index manager, a slow union, a cheap flag_sort, a missed control, a stale
+index, a changed census and a trial that didn't end ok. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run,
+the three plans, the quit-checks, the owned copy and a core with no filter manager failing the run.
+`Tests/OpenPathProbeCoreTests.cpp` holds the picks, the prefixes, the hash, the narrowing rule and the quoting.
+
+**Before it runs** (S24): the classic reference is recorded from the 8ebce19d probe archive on the current base. Not measured
+yet; the DEVLOG entry and a knowledge_base entry for `search_index` on the Mac core come with the first run's numbers.
 
 ## Census
 

@@ -25,6 +25,7 @@ Usage:
     probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --decorated-verdict <a launch's folder>
     probe_report.py --fields-verdict <a launch's folder>
+    probe_report.py --search-report <a launch's folder>...
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -149,6 +150,13 @@ which, and exits 2 on a fail: the provider registered, every planned round ran, 
 the new value within the cap, the switch back's too, nothing of SimPlaylist's main-thread work marked off main, a clean quit,
 no guard stop. The numbers (main-thread time by piece, the lookup off main, what was read again and how many tracks, the
 latency to the headers) are in the report's "Fields refresh" section and never judged.
+
+Search (U1-0; measure_open_path.sh --search): the search census and what a keystroke costs, over an OS-cold and an app-cold
+launch. --search-report prints the whole of it as markdown: the census, each corpus's build, the first search, p50/p95/max of
+parse and search by corpus and query length, narrowing against the full pass, the 100k figure as a linear fit over the 10k
+fixture, the 50k fixture and the union (stated as a fit), flag_sort, the bare word, quoting, the tag edit, the aborts, and the
+exit's verdicts by the design's rules (section 6). It exits 2 if a launch's search trial didn't end ok. A label's report only
+says how each search launch ended.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -628,6 +636,7 @@ class Launch:
         self.fields_c10 = {}          # each "# fields_c10" by its step: away, refresh, back
         self.fields_put_back = None   # of "# fields_put_back", None with none
         self.fields_errors = []       # of each "# fields_error", in order
+        self.search_lines = []        # each "# search_*" line as (tag, its fields), in order (U1-0)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -880,6 +889,8 @@ def read_events(launch):
                     launch.errors.append("the probe refused the plan's own_window, %s: the build's own was used" % parts[2])
                 elif tag == "welcome_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
+                elif tag.startswith("search_") and len(parts) > 2:
+                    launch.search_lines.append((tag, key_values(parts[2])))
                 elif tag.startswith("welcome_") and len(parts) > 2:
                     fields = key_values(parts[2])
                     fields["_text"] = parts[2]
@@ -8902,6 +8913,486 @@ def fields_flags(launches):
     return flags
 
 
+# The search census and what a keystroke costs (U1-0; measure_open_path.sh --search, "Search trial" in
+# docs/OPEN_PATH_PROBE.md, sections 5.2, 5.5, 6 and 7 of docs/design/2026-11-17-unified-search.md). Each corpus by its name
+# in the probe's lines; the thresholds the design's exit and section 7 name.
+SEARCH_CORPORA = ("f10k", "f50k", "union", "library", "perpl", "planb")
+SEARCH_CORPUS_TEXT = {
+    "f10k": "the 10k fixture's playlist index",
+    "f50k": "the 50k fixture's playlist index",
+    "union": "Shape U: a custom index over every playlist's tracks and the library's, deduplicated",
+    "library": "the library index (get_library_index)",
+    "perpl": "Shape P: every playlist's index searched in turn, the hits merged",
+    "planb": "plan B: test_multi over the union list, 4096 tracks a chunk",
+}
+SEARCH_FIT_N = 100000        # the size the design's targets are at
+SEARCH_KEY_MS = 30.0         # section 7: a keystroke's parse and search, p95 at the fit
+SEARCH_TOPUP_MS = 25.0       # section 6: a fitted p95 over this designs a top-up trial
+SEARCH_BUILD_MS = 1000.0     # the shape rule: Shape U's cold build off main
+SEARCH_PL_UNION_MS = 16.0    # 5.5: the playlists' union on main, at the largest corpus
+SEARCH_FLAGSORT_MS = 5.0     # flag_sort on only if it costs less than this at 100k
+SEARCH_ABORT_MS = 10.0       # section 7: an abort's latency, p95
+SEARCH_MAX_QLEN = 12
+
+
+def search_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search"), None)
+
+
+def search_records(launch, tag):
+    return [fields for name, fields in launch.search_lines if name == tag]
+
+
+def search_cold(launch):
+    trial = search_trial_of(launch)
+    return trial.fields.get("cold", "-") if trial else "-"
+
+
+def search_name(launch):
+    return "%s (%s-cold)" % (os.path.basename(launch.folder), search_cold(launch))
+
+
+def search_status(launch):
+    trial = search_trial_of(launch)
+    if trial is None:
+        return "no search trial"
+    return trial.end_fields.get("status") or "unfinished"
+
+
+def search_percentile(values, share):
+    """Nearest rank: the smallest value with at least share of the values at or below it."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[max(1, int(math.ceil(share * len(ordered)))) - 1]
+
+
+def search_key_ms(record):
+    """A completed search's parse and search together, in ms; None for one aborted or in error."""
+    if record.get("aborted") != "0" or record.get("err") != "0":
+        return None
+    parse, search = to_float(record.get("parse_us")), to_float(record.get("search_us"))
+    if parse is None or search is None:
+        return None
+    return (parse + search) / 1000.0
+
+
+def search_keys(launches, corpus=None, kind="typed", passes=("full",)):
+    return [r for launch in launches for r in search_records(launch, "search_key")
+            if r.get("kind") == kind and r.get("pass") in passes and (corpus is None or r.get("corpus") == corpus)]
+
+
+def search_ms_values(records, min_qlen=1, subset=None):
+    values = []
+    for record in records:
+        if to_int(record.get("qlen"), 0) < min_qlen or (subset is not None and record.get("subset") != subset):
+            continue
+        ms = search_key_ms(record)
+        if ms is not None:
+            values.append(ms)
+    return values
+
+
+def search_cell(values):
+    if not values:
+        return "-"
+    return "%.2f / %.2f / %.2f" % (search_percentile(values, 0.5), search_percentile(values, 0.95), max(values))
+
+
+def search_ms_text(value):
+    return "-" if value is None else "%.2f" % value
+
+
+def search_corpus_n(launches, corpus):
+    """A corpus's size: the largest its builds or keystrokes say."""
+    sizes = [to_int(r.get("n")) for launch in launches for tag in ("search_build", "search_key")
+             for r in search_records(launch, tag) if r.get("corpus") == corpus]
+    sizes = [n for n in sizes if n is not None]
+    return max(sizes) if sizes else None
+
+
+def search_fit(points):
+    """Least squares y = a + b n over (n, y) points: (a, b), or None with fewer than two sizes."""
+    points = [(n, y) for n, y in points if n is not None and y is not None]
+    if len(set(n for n, _ in points)) < 2:
+        return None
+    mean_n = sum(n for n, _ in points) / float(len(points))
+    mean_y = sum(y for _, y in points) / float(len(points))
+    spread = sum((n - mean_n) ** 2 for n, _ in points)
+    slope = sum((n - mean_n) * (y - mean_y) for n, y in points) / spread
+    return mean_y - slope * mean_n, slope
+
+
+def search_fit_at(points, at=SEARCH_FIT_N):
+    fit = search_fit(points)
+    return None if fit is None else fit[0] + fit[1] * at
+
+
+def search_key_points(launches):
+    """The fit's points: each index corpus's size and its full pass's p95, the fixtures' and Shape U's."""
+    points = []
+    for corpus in ("f10k", "f50k", "union"):
+        values = search_ms_values(search_keys(launches, corpus))
+        if values:
+            points.append((corpus, search_corpus_n(launches, corpus), search_percentile(values, 0.95)))
+    return points
+
+
+def search_narrow(launches, corpus):
+    """A corpus's narrowing pass against its full pass, each launch's keystrokes matched by pick and hash: how many narrowed
+    searches were held against a full one, and how many of those found another count."""
+    compared = differ = 0
+    for launch in launches:
+        full = {}
+        for r in search_records(launch, "search_key"):
+            if r.get("corpus") == corpus and r.get("kind") == "typed" and r.get("pass") == "full" and search_key_ms(r) is not None:
+                full[(r.get("pick"), r.get("qhash"))] = r.get("hits")
+        for r in search_records(launch, "search_key"):
+            if (r.get("corpus") != corpus or r.get("kind") != "typed" or r.get("pass") != "narrow" or r.get("subset") != "1" or
+                    search_key_ms(r) is None):
+                continue
+            key = (r.get("pick"), r.get("qhash"))
+            if key in full:
+                compared += 1
+                differ += full[key] != r.get("hits")
+    return compared, differ
+
+
+def search_union_builds(launches):
+    """Shape U's cold builds: (launch, its record), the warm ones left out."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union" and r.get("cold") in ("os", "app") and "build_ms" in r]
+
+
+def search_flagsort_points(launches):
+    """flag_sort's cost against the plain search, by hits: (n, flag_sort's ms less the plain search's)."""
+    points = []
+    for launch in launches:
+        for r in search_records(launch, "search_sort"):
+            n, flagged, plain = to_int(r.get("n")), to_float(r.get("flagsort_ms")), to_float(r.get("plain_ms"))
+            if n and flagged is not None and plain is not None and flagged >= 0 and plain >= 0:
+                points.append((n, flagged - plain))
+    return points
+
+
+def search_census_all(launches, key):
+    """A census field over the launches: the one value they agree on, else None."""
+    values = set(r.get(key) for launch in launches for r in search_records(launch, "search_census"))
+    return values.pop() if len(values) == 1 else None
+
+
+def search_exit(launches):
+    """The exit's verdicts (section 6's U1-0 exit), each (what, verdict, what it rests on)."""
+    out = []
+    sim, sfm2, libidx = (search_census_all(launches, k) for k in ("sim", "sfm2", "libidx"))
+    q1 = sim == "1" and sfm2 == "1" and libidx == "1"
+    out.append(("Q1: does the Mac core have the index?", "yes" if q1 else "no" if sim == "0" else "partly or mixed",
+                "sim=%s sfm2=%s libidx=%s in every launch" % (sim or "mixed", sfm2 or "mixed", libidx or "mixed")))
+
+    points = search_key_points(launches)
+    fitted = search_fit_at([(n, p95) for _, n, p95 in points])
+    builds = search_union_builds(launches)
+    build_ms = max((to_float(r.get("build_ms"), 0.0) for _, r in builds), default=None)
+    union_n = search_corpus_n(launches, "union")
+    perpl = search_ms_values(search_keys(launches, "perpl"))
+    perpl_p95 = search_percentile(perpl, 0.95)
+    if sim != "1":
+        shape, why = "plan B", "sim=%s: no search_index_manager" % (sim or "mixed")
+    elif build_ms is None or fitted is None:
+        shape, why = "undecided", "no cold build of Shape U or too few points to fit"
+    elif build_ms <= SEARCH_BUILD_MS and fitted < SEARCH_KEY_MS:
+        shape, why = "Shape U", "cold build %.0f ms off main at N=%s (<= %.0f ms), p95 %.2f ms at 100k by the fit (< %.0f ms)" % (
+            build_ms, union_n, SEARCH_BUILD_MS, fitted, SEARCH_KEY_MS)
+    else:
+        shape, why = "Shape P", "Shape U's cold build %.0f ms at N=%s and p95 %.2f ms at 100k by the fit: not both within %.0f ms " \
+            "and %.0f ms; Shape P's p95 %s ms at its N" % (build_ms, union_n, fitted, SEARCH_BUILD_MS, SEARCH_KEY_MS,
+                                                        search_ms_text(perpl_p95))
+    out.append(("Corpus shape", shape, why))
+
+    union_ms = [to_float(r.get("pl_union_ms")) for launch in launches for r in search_records(launch, "search_census")]
+    union_ms = [ms for ms in union_ms if ms is not None]
+    worst = max(union_ms) if union_ms else None
+    out.append(("pl_union_ms at the largest corpus", "-" if worst is None else
+                ("within" if worst <= SEARCH_PL_UNION_MS else "over: slice the snapshot across run-loop turns, or keep the "
+                 "index with add_tracks / remove_tracks (5.5)"),
+                "the longest %s ms over %d launches, %s tracks in the playlists' union (gate %.0f ms)" % (
+                    search_ms_text(worst), len(union_ms), search_census_all(launches, "pl_union") or "mixed",
+                    SEARCH_PL_UNION_MS)))
+
+    flag_points = search_flagsort_points(launches)
+    flag_cost = search_fit_at(flag_points)
+    sorts = [r for launch in launches for r in search_records(launch, "search_sort") if "n" in r]
+    keys_same = bool(sorts) and all(r.get("same_keys") == "1" for r in sorts)
+    if flag_cost is None:
+        flag, why = "off", "too few sort points to fit"
+    elif flag_cost < SEARCH_FLAGSORT_MS and keys_same:
+        flag, why = "on", "%.2f ms over the plain search at 100k by the fit, its order the pattern's" % flag_cost
+    else:
+        flag, why = "off", "%.2f ms over the plain search at 100k by the fit (on under %.0f ms)%s" % (
+            flag_cost, SEARCH_FLAGSORT_MS, "" if keys_same else "; its order isn't the pattern's in every record")
+    out.append(("flag_sort", flag, why))
+
+    corpus = "perpl" if shape == "Shape P" else "planb" if shape == "plan B" else "union"
+    full = search_ms_values(search_keys(launches, corpus), min_qlen=2)
+    narrowed = search_ms_values(search_keys(launches, corpus, passes=("narrow",)), min_qlen=2, subset="1")
+    compared, differ = search_narrow(launches, corpus)
+    full_p95, narrow_p95 = search_percentile(full, 0.95), search_percentile(narrowed, 0.95)
+    slow = (fitted if corpus == "union" else full_p95)
+    if corpus == "perpl":
+        narrowing, why = "off", "Shape P has no narrowing pass"
+    elif slow is None or full_p95 is None:
+        narrowing, why = "off", "no full pass to judge"
+    elif slow <= SEARCH_KEY_MS:
+        narrowing, why = "off", "the full search's p95 %.2f ms is within %.0f ms" % (slow, SEARCH_KEY_MS)
+    elif narrow_p95 is None or narrow_p95 >= full_p95 or differ:
+        narrowing, why = "off", "no gain: narrowed p95 %s ms against %.2f ms full, %d of %d narrowed counts differ" % (
+            search_ms_text(narrow_p95), full_p95, differ, compared)
+    else:
+        narrowing, why = "on", "the full search's p95 %.2f ms is over %.0f ms, narrowed %.2f ms against %.2f ms" % (
+            slow, SEARCH_KEY_MS, narrow_p95, full_p95)
+    out.append(("Narrowing (%s)" % corpus, narrowing, why))
+
+    debounce_ms = fitted if shape == "Shape U" else perpl_p95 if shape == "Shape P" else search_percentile(
+        search_ms_values(search_keys(launches, "planb")), 0.95)
+    out.append(("Debounce", "-" if debounce_ms is None else ("0" if debounce_ms <= SEARCH_KEY_MS else "100-150 ms"),
+                "the picked shape's p95 %s ms%s" % (search_ms_text(debounce_ms),
+                                                     " at 100k by the fit" if shape == "Shape U" else " at its N")))
+
+    bare = [r for launch in launches for r in search_records(launch, "search_bare") if "same" in r]
+    same = sum(1 for r in bare if r.get("same") == "1")
+    wider = sum(1 for r in bare if r.get("same") == "0" and to_int(r.get("word_hits"), 0) > to_int(r.get("fields_hits"), 0))
+    narrower = sum(1 for r in bare if r.get("same") == "0" and to_int(r.get("word_hits"), 0) < to_int(r.get("fields_hits"), 0))
+    unread = sum(1 for r in bare if r.get("same") not in ("0", "1"))
+    out.append(("Bare words", "-" if not bare else "same as the three fields' HAS" if same == len(bare) else
+                "not the three fields' HAS", "%d words: the same tracks in %d, more in %d, fewer in %d, unparsed in %d" % (
+                    len(bare), same, wider, narrower, unread)))
+
+    quotes = [r for launch in launches for r in search_records(launch, "search_quote") if "rule" in r]
+    control = [r for r in quotes if r.get("rule") == "control"]
+    rules = sorted(set(r.get("rule") for r in quotes if r.get("rule") != "control"))
+    passing = [rule for rule in rules if all(r.get("ok") == "1" for r in quotes if r.get("rule") == rule)]
+    if not control or not all(r.get("ok") == "1" for r in control):
+        quote, why = "unanswered", "the control didn't match its own album, so the test didn't see the info given"
+    else:
+        quote, why = ", ".join(passing) if passing else "none", "rules passing in every launch, of %s" % ", ".join(rules)
+    out.append(("Quoting through an album query", quote, why))
+
+    edits = [r for launch in launches for r in search_records(launch, "search_tagedit") if r.get("status") == "ok"]
+    if not edits:
+        tag, why = "unanswered", "no tag-edit check ended ok"
+    else:
+        seen = all(r.get("seen") == "1" and r.get("stale") == "0" for r in edits)
+        live = all(r.get("live") == "1" and r.get("fresh") == "1" for r in edits)
+        tag = "a custom index sees a tag edit" if seen else "a custom index keeps the old info"
+        why = "%d launches: seen %s, stale %s; the metadb and a fresh index had the edit: %s" % (
+            len(edits), ",".join(r.get("seen", "-") for r in edits), ",".join(r.get("stale", "-") for r in edits),
+            "yes" if live else "no, so the check says little")
+    out.append(("Tag edit", tag, why))
+
+    latencies = [to_float(r.get("latency_us")) / 1000.0 for launch in launches for r in search_records(launch, "search_abort")
+                 if r.get("ended") == "aborted" and to_float(r.get("latency_us")) is not None]
+    abort_p95 = search_percentile(latencies, 0.95)
+    out.append(("Abort latency", "-" if abort_p95 is None else "within" if abort_p95 < SEARCH_ABORT_MS else "over",
+                "p95 %s ms over %d aborted searches (target < %.0f ms)" % (search_ms_text(abort_p95), len(latencies),
+                                                                           SEARCH_ABORT_MS)))
+
+    census = [launch.done.get("census", "unknown") for launch in launches]
+    out.append(("Census", "untouched" if census and all(c == "untouched" for c in census) else "see the launches",
+                ", ".join("%s: %s" % (os.path.basename(l.folder), l.done.get("census", "unknown")) for l in launches)))
+    return out
+
+
+def search_report(folders):
+    """The search launches' report, markdown, and whether every launch's trial ended ok."""
+    launches = []
+    for folder in folders:
+        launch = verdict_launch(folder)
+        launch.done = read_done(folder)
+        launches.append(launch)
+    lines = ["# Search census and keystroke cost (U1-0)", "",
+             "Launches: %s. Times in ms. Only lengths and salted hashes of the text typed are in the events, and none here."
+             % ", ".join(search_name(l) for l in launches), ""]
+    ended = [(l, search_status(l)) for l in launches]
+    lines.extend(["Trials: %s." % ", ".join("%s %s" % (os.path.basename(l.folder), status) for l, status in ended), ""])
+
+    lines.extend(["## Census", "", "| Launch | sim | sfm2 | sfm3 | lm4 | lib enabled | lib init | lib count | apm2 | mdb2 | "
+                  "libidx | libidx ms | pl_union | pl_union ms | playlists |", "|---|" + "---|" * 14])
+    for launch in launches:
+        for r in search_records(launch, "search_census"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "sim", "sfm2", "sfm3", "lm4", "lib_enabled", "lib_init", "lib_count", "apm2", "mdb2", "libidx", "libidx_ms",
+                "pl_union", "pl_union_ms", "playlists"))))
+    lines.append("")
+
+    lines.extend(["## Builds", "", "| Launch | Corpus | n | Build ms | Cold | Where | Also |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_build"):
+            also = " ".join("%s=%s" % (k, v) for k, v in r.items()
+                            if k not in ("index", "corpus", "n", "build_ms", "cold", "where"))
+            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (search_name(launch), r.get("corpus", "-"), r.get("n", "-"),
+                                                                 r.get("build_ms", "-"), r.get("cold", "-"),
+                                                                 r.get("where", "-"), also or "-"))
+    lines.extend(["", "Corpora: " + "; ".join("%s, %s" % (c, SEARCH_CORPUS_TEXT[c]) for c in SEARCH_CORPORA) + ".", ""])
+
+    lines.extend(["## First search", "", "The launch's first search, on Shape U, its first pick's first character.", "",
+                  "| Launch | app_cold | os_cold | ms | parse us | search us | hits |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_first"):
+            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (search_name(launch), r.get("app_cold", "-"),
+                                                                 r.get("os_cold", "-"), r.get("ms", "-"),
+                                                                 r.get("parse_us", "-"), r.get("search_us", "-"),
+                                                                 r.get("hits", "-")))
+    lines.append("")
+
+    present = [c for c in SEARCH_CORPORA if search_keys(launches, c)]
+    lines.extend(["## Keystrokes", "",
+                  "The full pass: parse (create_ex) and search together, p50 / p95 / max, by query length in characters, "
+                  "the launches pooled. Only searches that ran to their end count: a keystroke aborted by the next one has none.",
+                  "", "| qlen | " + " | ".join(present) + " |", "|---|" + "---|" * len(present)])
+    for qlen in range(1, SEARCH_MAX_QLEN + 1):
+        cells = [search_cell(search_ms_values([r for r in search_keys(launches, c) if to_int(r.get("qlen")) == qlen]))
+                 for c in present]
+        if any(cell != "-" for cell in cells):
+            lines.append("| %d | %s |" % (qlen, " | ".join(cells)))
+    lines.append("| all | %s |" % " | ".join(search_cell(search_ms_values(search_keys(launches, c))) for c in present))
+    lines.extend(["", "| Corpus | n | Keys | Ran to the end | Aborted | Errors | p95 | p95 queued to done | Fixed queries p95 |",
+                  "|---|---|---|---|---|---|---|---|---|"])
+    for corpus in present:
+        records = search_keys(launches, corpus)
+        values = search_ms_values(records)
+        totals = [to_float(r.get("total_us"), 0.0) / 1000.0 for r in records if search_key_ms(r) is not None]
+        syntax = search_ms_values(search_keys(launches, corpus, kind="syntax"))
+        lines.append("| %s | %s | %d | %d | %d | %d | %s | %s | %s |" % (
+            corpus, search_corpus_n(launches, corpus), len(records), len(values),
+            sum(1 for r in records if r.get("aborted") == "1"), sum(1 for r in records if r.get("err") == "1"),
+            search_ms_text(search_percentile(values, 0.95)), search_ms_text(search_percentile(totals, 0.95)),
+            search_ms_text(search_percentile(syntax, 0.95))))
+    lines.append("")
+
+    lines.extend(["## Narrowing", "",
+                  "The narrowing pass searches only the last hits while the text only grows, from the second character on; "
+                  "its counts are held against the full pass's for the same pick and text.", "",
+                  "| Corpus | Full p95 (qlen 2+) | Narrowed p95 | Narrowed searches | Held against the full pass | Counts differ |",
+                  "|---|---|---|---|---|---|"])
+    for corpus in present:
+        if corpus == "perpl":
+            continue
+        full = search_ms_values(search_keys(launches, corpus), min_qlen=2)
+        narrowed = search_ms_values(search_keys(launches, corpus, passes=("narrow",)), min_qlen=2, subset="1")
+        compared, differ = search_narrow(launches, corpus)
+        lines.append("| %s | %s | %s | %d | %d | %d |" % (corpus, search_ms_text(search_percentile(full, 0.95)),
+                                                         search_ms_text(search_percentile(narrowed, 0.95)), len(narrowed),
+                                                         compared, differ))
+    lines.append("")
+
+    points = search_key_points(launches)
+    fit = search_fit([(n, p95) for _, n, p95 in points])
+    lines.extend(["## The 100k figure", ""])
+    if fit is None:
+        lines.extend(["Too few points to fit: %s." % (", ".join("%s n=%s p95 %.2f" % p for p in points) or "none"), ""])
+    else:
+        at = fit[0] + fit[1] * SEARCH_FIT_N
+        lines.extend(["A linear fit, not a measurement, and no synthetic metadb top-up: p95 = %.3f + %.6f n over %s. At 100k: "
+                      "%.2f ms%s." % (fit[0], fit[1], ", ".join("%s (n=%s, %.2f ms)" % p for p in points), at,
+                                      "; over %.0f ms, so a top-up trial is designed now (section 6)" % SEARCH_TOPUP_MS
+                                      if at > SEARCH_TOPUP_MS else ""), ""])
+    builds = search_union_builds(launches)
+    if builds:
+        lines.extend(["Shape U's cold builds off main: %s. Scaled to 100k in proportion, for scale only: %s." % (
+            ", ".join("%s %s ms at n=%s" % (r.get("cold"), r.get("build_ms"), r.get("n")) for _, r in builds),
+            ", ".join("%.0f ms" % (to_float(r.get("build_ms"), 0.0) * SEARCH_FIT_N / max(1, to_int(r.get("n"), 1)))
+                      for _, r in builds)), ""])
+
+    lines.extend(["## flag_sort", "",
+                  "Every track of each fixture's index: ALL plain; ALL SORT BY the library selection pattern with flag_sort; "
+                  "ALL with flag_sort and no SORT BY; the plain hits sorted by the pattern (sort_by_format_v2). Same order: "
+                  "flag_sort's against the pattern sort's, track for track; same keys: by the pattern's text, ties aside. "
+                  "No SORT BY: what order flag_sort gives a query with none.", "",
+                  "| Launch | Corpus | n | Plain | flag_sort, SORT BY | flag_sort, none | Pattern sort | Same order | Same keys | "
+                  "Explicit | No SORT BY's order | Error |", "|---|" + "---|" * 11])
+    for launch in launches:
+        for r in search_records(launch, "search_sort"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "corpus", "n", "plain_ms", "flagsort_ms", "implicit_ms", "pattern_ms", "same_order", "same_keys", "explicit",
+                "implicit", "err"))))
+    flag_points = search_flagsort_points(launches)
+    if flag_points:
+        lines.extend(["", "flag_sort's cost over the plain search: %s; at 100k by a linear fit: %s ms." % (
+            ", ".join("%.2f ms at n=%d" % (cost, n) for n, cost in flag_points),
+            search_ms_text(search_fit_at(flag_points)))])
+    lines.append("")
+
+    lines.extend(["## Bare words", "",
+                  "Each pick's first word alone, against \"%artist% %album% %title%\" HAS it, by the tracks each finds.", "",
+                  "| Launch | Corpus | qlen | qhash | Word's hits | The fields' hits | Same |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_bare"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "corpus", "qlen", "qhash", "word_hits", "fields_hits", "same"))))
+    lines.extend(["", "## Quoting", "",
+                  "The album query's form (album artist IS a AND album IS b), each value with an AND and a double quote, "
+                  "tested on three tracks' info the probe gives: the album's, a decoy's and a plain album's. A rule passes "
+                  "when it matches the album's alone; the control (the plain album, no escaping) shows the test sees the "
+                  "info given.", "", "| Launch | Rule | ok | Parsed | Tested | Album | Decoy | Plain |",
+                  "|---|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_quote"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "rule", "ok", "parsed", "tested", "album", "decoy", "plain"))))
+    lines.extend(["", "## Tag edit", "",
+                  "A location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted "
+                  "again: whether the same index finds the new title (seen) or still the old (stale), a fresh index the new "
+                  "(fresh), and the metadb has it (live).", "",
+                  "| Launch | Status | Before | Seen | Stale | Fresh | Live |", "|---|---|---|---|---|---|---|"])
+    for launch in launches:
+        for r in search_records(launch, "search_tagedit"):
+            lines.append("| %s | %s |" % (search_name(launch), " | ".join(r.get(k, "-") for k in (
+                "status", "before", "seen", "stale", "fresh", "live"))))
+    lines.extend(["", "## Aborts", "",
+                  "A search of one character aborted 1 to 5 ms after it was queued, from the abort to the search's end.", "",
+                  "| Corpus | Samples | Aborted | Done first | Latency p50 / p95 / max |", "|---|---|---|---|---|"])
+    for corpus in SEARCH_CORPORA:
+        records = [r for l in launches for r in search_records(l, "search_abort") if r.get("corpus") == corpus]
+        if not records:
+            continue
+        latencies = [to_float(r.get("latency_us")) / 1000.0 for r in records
+                     if r.get("ended") == "aborted" and to_float(r.get("latency_us")) is not None]
+        lines.append("| %s | %d | %d | %d | %s |" % (corpus, len(records), sum(1 for r in records if r.get("ended") == "aborted"),
+                                                    sum(1 for r in records if r.get("ended") == "done"), search_cell(latencies)))
+    lines.extend(["", "## Exit", "", "| What | Verdict | What it rests on |", "|---|---|---|"])
+    for what, verdict, evidence in search_exit(launches):
+        lines.append("| %s | %s | %s |" % (what, verdict, evidence))
+    lines.extend(["", "Section 9 item 2 is the user's, with N and these timings in hand."])
+    ok = bool(launches) and all(status == "ok" for _, status in ended)
+    return "\n".join(lines) + "\n", ok
+
+
+def search_launches(launches):
+    return [l for l in launches if search_trial_of(l) is not None]
+
+
+def search_lines(launches):
+    """The label report's word on its search launches: how each ended, and where the numbers are."""
+    taken = search_launches(launches)
+    if not taken:
+        return []
+    lines = ["## Search", "",
+             "The search census and keystroke cost (U1-0, \"Search trial\" in docs/OPEN_PATH_PROBE.md). Its numbers and exit "
+             "verdicts are probe_report.py --search-report over the OS-cold and app-cold launches.", ""]
+    for launch in taken:
+        census = search_records(launch, "search_census")
+        lines.append("- %s, %s-cold: the trial %s; %s." % (launch.describe(), search_cold(launch), search_status(launch),
+                     "sim=%s sfm2=%s libidx=%s pl_union=%s" % tuple(census[0].get(k, "-") for k in (
+                         "sim", "sfm2", "libidx", "pl_union")) if census else "no census line"))
+    lines.append("")
+    return lines
+
+
+def search_flags(launches):
+    return ["search, %s: the trial %s" % (l.describe(), search_status(l)) for l in search_launches(launches)
+            if search_status(l) != "ok"]
+
+
 # A group pattern (P9-5, N6; measure_open_path.sh --group-pattern, "Group pattern" in docs/OPEN_PATH_PROBE.md): launch 1's
 # group_pattern trial holds the fixture's split and next tracks to N6's gate with the option off and on, in List, Rows and
 # Grid, unless the fixture is unsupported, and the invariant on the 10k and 50k fixtures; launch 2 pins the invariant's B and
@@ -10766,6 +11257,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(status_lines_of(launches))
     lines.extend(decorated_lines(launches))
     lines.extend(fields_lines(launches))
+    lines.extend(search_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -10776,7 +11268,8 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_pinned_flags(launches) + bound_flags(launches) +
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
-             status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + group_flags(launches) +
+             status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + search_flags(launches) +
+             group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -10880,6 +11373,9 @@ def main():
                         "(p9s-design S7, C9): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--fields-verdict", metavar="FOLDER", help="prints what one --fields launch came to (P9S-F): pass, "
                         "or fail and which checks, correctness only; exits 2 on a fail")
+    parser.add_argument("--search-report", metavar="FOLDER", nargs="+", help="prints the search census and keystroke "
+                        "cost (U1-0) over a --search run's launches, the OS-cold and the app-cold, as markdown with its exit "
+                        "verdicts; exits 2 if a launch's search trial didn't end ok")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -10945,6 +11441,15 @@ def main():
         verdict = fields_verdict(args.fields_verdict)
         print(verdict)
         if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_report:
+        for folder in args.search_report:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        text, ok = search_report(args.search_report)
+        sys.stdout.write(text)
+        if not ok:
             sys.exit(2)
         return
     if args.group_pattern_verdict:

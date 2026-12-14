@@ -1,0 +1,1 @@
+{"matrix": "search", "label": "searchok", "row": "search", "rep": 1, "phase": "app", "reuse_run": false, "launch": 3, "trials": [{"kind": "search", "cold": "app", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}], "then": "quit"}

@@ -7380,6 +7380,114 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("fields: the round's row says FAIL", "| 4 | 256 | contiguous |" in "\n".join(report.fields_lines(launches_here)) and
                "| FAIL |" in "\n".join(report.fields_lines(launches_here)))
 
+# Search (U1-0; measure_open_path.sh --search): searchok's OS-cold and app-cold launches, the probe's lines as it writes them.
+# The report states the 100k figure as a fit and the exit's verdicts by the design's rules; each case is a copy with one thing
+# changed.
+SR_LAUNCHES = ("searchok.search.r1.os.a1", "searchok.search.r1.app.a1")
+
+
+def sr_case(*changes):
+    """The search report over copies of searchok's launches, each change (index, change) applied to that launch's copy:
+    (its text, whether every trial ended ok, its exit table's rows as {what: (verdict, evidence)})."""
+    with tempfile.TemporaryDirectory() as folder:
+        copies = []
+        for name in SR_LAUNCHES:
+            copied = os.path.join(folder, name)
+            shutil.copytree(os.path.join(FIXTURES, name), copied)
+            copies.append(copied)
+        for index, change in changes:
+            change(copies[index])
+        text, ok = report.search_report(copies)
+        launches = []
+        for copied in copies:
+            launch = report.verdict_launch(copied)
+            launch.done = report.read_done(copied)
+            launches.append(launch)
+        return text, ok, {what: (verdict, evidence) for what, verdict, evidence in report.search_exit(launches)}
+
+
+def sr_both(change):
+    return [(0, change), (1, change)]
+
+
+sr_text, sr_ok, sr_exit = sr_case()
+check("search: searchok's trials ended ok", sr_ok, True)
+check("search: the exit's rows", list(sr_exit), [
+    "Q1: does the Mac core have the index?", "Corpus shape", "pl_union_ms at the largest corpus", "flag_sort",
+    "Narrowing (union)", "Debounce", "Bare words", "Quoting through an album query", "Tag edit", "Abort latency", "Census"])
+check("search: Q1", sr_exit["Q1: does the Mac core have the index?"][0], "yes")
+check("search: the shape", sr_exit["Corpus shape"], ("Shape U", "cold build 420 ms off main at N=60115 (<= 1000 ms), p95 4.90 "
+                                                     "ms at 100k by the fit (< 30 ms)"))
+check("search: the playlists' union on main", sr_exit["pl_union_ms at the largest corpus"][0], "within")
+check("search: flag_sort off at 7.75 ms by the fit", sr_exit["flag_sort"],
+      ("off", "7.75 ms over the plain search at 100k by the fit (on under 5 ms)"))
+check("search: no narrowing under 30 ms", sr_exit["Narrowing (union)"][0], "off")
+check("search: no debounce", sr_exit["Debounce"][0], "0")
+check("search: a bare word that finds more", sr_exit["Bare words"],
+      ("not the three fields' HAS", "6 words: the same tracks in 4, more in 2, fewer in 0, unparsed in 0"))
+check("search: the doubled quote passes", sr_exit["Quoting through an album query"][0], "doubled")
+check("search: the tag edit", sr_exit["Tag edit"][0], "a custom index sees a tag edit")
+check("search: the aborts", sr_exit["Abort latency"], ("within", "p95 0.83 ms over 40 aborted searches (target < 10 ms)"))
+check("search: the census", sr_exit["Census"][0], "untouched")
+check("search: a fit through two points", round(report.search_fit_at([(10000, 1.0), (50000, 4.0)]), 6), 7.75)
+check("search: no fit through one size", report.search_fit([(10000, 1.0), (10000, 2.0)]), None)
+check("search: nearest rank", [report.search_percentile(list(range(1, 21)), share) for share in (0.5, 0.95)], [10, 19])
+check_true("search: the keystroke table by length, launches pooled",
+           "| 2 | 0.68 / 0.68 / 0.68 | 2.48 / 2.48 / 2.48 | 2.98 / 2.98 / 2.98 | 0.05 / 0.05 / 0.05 | 6.20 / 6.20 / 6.20 | - |"
+           in sr_text)
+check_true("search: aborted keys count as aborted, not in the times",
+           "| planb | 60115 | 24 | 18 | 6 | 0 | 45.00 | 45.30 | 60.08 |" in sr_text)
+check_true("search: narrowed counts held against the full pass", "| union | 3.10 | 1.65 | 18 | 18 | 0 |" in sr_text)
+check_true("search: the fit stated as one", "A linear fit, not a measurement, and no synthetic metadb top-up" in sr_text and
+           "At 100k: 4.90 ms." in sr_text)
+check_true("search: no strings in it", "SENTINEL" not in sr_text and "/Users/" not in sr_text and "zqsplprobe" not in sr_text)
+
+sr_slow = lambda folder: edit_file("events-1.tsv", lambda lines: [
+    re.sub(r"search_us=(\d+)", lambda m: "search_us=%d" % (int(m.group(1)) * 12), l)
+    if l.startswith("# search_key\t") and " corpus=union " in l and " pass=full " in l else l for l in lines])(folder)
+_, _, sr_exit_slow = sr_case(*sr_both(sr_slow))
+check("search: Shape U slow at the fit is P", sr_exit_slow["Corpus shape"][0], "Shape P")
+check("search: and a top-up note past 25 ms", "a top-up trial is designed now" in sr_case(*sr_both(sr_slow))[0], True)
+_, _, sr_exit_build = sr_case((0, pf_field("search_build", "build_ms", "1500.00", " corpus=union ")))
+check("search: a cold build over 1 s is P", sr_exit_build["Corpus shape"][0], "Shape P")
+_, _, sr_exit_nosim = sr_case(*sr_both(pf_field("search_census", "sim", "0")))
+check("search: no index manager is plan B", (sr_exit_nosim["Q1: does the Mac core have the index?"][0],
+                                             sr_exit_nosim["Corpus shape"][0]), ("no", "plan B"))
+_, _, sr_exit_union = sr_case((1, pf_field("search_census", "pl_union_ms", "16.50")))
+check("search: the union over 16 ms on main", sr_exit_union["pl_union_ms at the largest corpus"][0].split(":")[0], "over")
+sr_cheap = lambda folder: edit_file("events-1.tsv", lambda lines: [
+    l.replace("flagsort_ms=9.00", "flagsort_ms=6.00") for l in lines])(folder)
+_, _, sr_exit_cheap = sr_case(*sr_both(sr_cheap))
+check("search: flag_sort on when it's cheap at the fit", sr_exit_cheap["flag_sort"][0], "on")
+_, _, sr_exit_keys = sr_case(*sr_both(lambda folder: (sr_cheap(folder), pf_field("search_sort", "same_keys", "0")(folder))))
+check("search: but not in another order", sr_exit_keys["flag_sort"][0], "off")
+_, _, sr_exit_control = sr_case((0, pf_field("search_quote", "ok", "0", " rule=control ")))
+check("search: a control that missed leaves quoting unanswered", sr_exit_control["Quoting through an album query"][0],
+      "unanswered")
+_, _, sr_exit_stale = sr_case((1, pf_field("search_tagedit", "seen", "0")))
+check("search: an index that missed the edit", sr_exit_stale["Tag edit"][0], "a custom index keeps the old info")
+_, _, sr_exit_census = sr_case((1, edit_file("measure.done", lambda lines: [
+    "census=changed" if l == "census=untouched" else l for l in lines])))
+check("search: a changed census", sr_exit_census["Census"][0], "see the launches")
+_, sr_ok_error, _ = sr_case((1, pf_field("trial_end", "status", "error")))
+check("search: a trial that didn't end ok", sr_ok_error, False)
+with tempfile.TemporaryDirectory() as folder:
+    copies = []
+    for name in SR_LAUNCHES:
+        copies.append(os.path.join(folder, name))
+        shutil.copytree(os.path.join(FIXTURES, name), copies[-1])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
+    check("search: the report's exit on ok", (done.returncode, done.stdout.splitlines()[0]),
+          (0, "# Search census and keystroke cost (U1-0)"))
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report's section", report.search_lines(launches_here)[:1], ["## Search"])
+    check("search: nothing flagged on ok", report.search_flags(launches_here), [])
+    pf_field("trial_end", "status", "error")(copies[1])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
+    check("search: and 2 when a trial didn't end ok", done.returncode, 2)
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report flags it", report.search_flags(launches_here), ["search, search r1 app: the trial error"])
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

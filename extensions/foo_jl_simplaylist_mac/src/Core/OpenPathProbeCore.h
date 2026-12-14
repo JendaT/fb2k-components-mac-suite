@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdarg>
@@ -1923,5 +1924,173 @@ inline const char *fieldsCompletionName(int32_t completion) {
         default: return "-";
     }
 }
+
+// --- The search trial (U1-0, docs/design/2026-11-17-unified-search.md sections 5.2 and 6): what it types, and how its
+// lines name a query. Only a query's length and a salted short hash reach the events file, never its text. ---
+
+// K tracks picked by a fixed seed, each one's text taken from one field, and typed as its first kSearchMaxPrefix characters,
+// one more every kSearchKeyMs. Pick i's field is kSearchFields[i % kSearchFieldCount].
+inline constexpr uint32_t kSearchSeed = 0x5eed1210u;
+inline constexpr size_t kSearchPicks = 12;
+inline constexpr size_t kSearchMaxPrefix = 12;
+inline constexpr int64_t kSearchKeyMs = 80;
+inline constexpr const char *kSearchFields[] = {"[%artist%]", "[%album%]", "[%title%]"};
+inline constexpr size_t kSearchFieldCount = sizeof(kSearchFields) / sizeof(kSearchFields[0]);
+// Plan B's chunk: test_multi_ex over this many tracks at a time, the abort looked at between them.
+inline constexpr size_t kSearchPlanBChunk = 4096;
+// The fixed queries, with no user text.
+inline constexpr const char *kSearchSyntaxQueries[] = {"%codec% IS FLAC", "%length_seconds% GREATER 300"};
+inline constexpr size_t kSearchSyntaxCount = sizeof(kSearchSyntaxQueries) / sizeof(kSearchSyntaxQueries[0]);
+// The abort storm: this many searches per corpus, each aborted 1 to 5 ms after it was queued, in turn.
+inline constexpr size_t kSearchAbortSamples = 10;
+inline constexpr int64_t searchAbortDelayMs(size_t sample) { return 1 + (int64_t)(sample % 5); }
+
+// The bare-word check's other form (the design's open question 2): the word in artist, album and title.
+inline std::string searchFieldsQuery(const std::string &word) {
+    return "\"%artist% %album% %title%\" HAS " + word;
+}
+
+// xorshift32: the next state. Never 0 from a state that isn't.
+inline uint32_t searchNextRandom(uint32_t state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return state;
+}
+
+// Up to k distinct indexes below count, in the order the seed gives them; every index in order when count is k or less.
+inline std::vector<size_t> searchPicks(size_t count, size_t k, uint32_t seed) {
+    std::vector<size_t> picks;
+    if (count == 0 || k == 0) return picks;
+    if (count <= k) {
+        for (size_t i = 0; i < count; i++) picks.push_back(i);
+        return picks;
+    }
+    std::vector<bool> taken(count, false);
+    uint32_t state = seed != 0 ? seed : 1;
+    while (picks.size() < k) {
+        state = searchNextRandom(state);
+        const size_t index = (size_t)(state % (uint64_t)count);
+        if (taken[index]) continue;
+        taken[index] = true;
+        picks.push_back(index);
+    }
+    return picks;
+}
+
+// A UTF-8 text's length in code points: the bytes that aren't continuation bytes.
+inline size_t searchTextLength(const std::string &text) {
+    size_t length = 0;
+    for (unsigned char c : text) {
+        if ((c & 0xC0) != 0x80) length++;
+    }
+    return length;
+}
+
+inline bool searchIsAsciiSpace(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+// What the trial types for a text: the text trimmed of ASCII white space at both ends, and its prefixes of 1 to max code
+// points, a prefix ending wherever a code point does. None for a text that is empty once trimmed.
+inline std::vector<std::string> searchPrefixes(const std::string &text, size_t max) {
+    std::vector<std::string> prefixes;
+    size_t begin = 0;
+    size_t end = text.size();
+    while (begin < end && searchIsAsciiSpace((unsigned char)text[begin])) begin++;
+    while (end > begin && searchIsAsciiSpace((unsigned char)text[end - 1])) end--;
+    const std::string trimmed = text.substr(begin, end - begin);
+    for (size_t i = 1; i <= trimmed.size() && prefixes.size() < max; i++) {
+        if (i == trimmed.size() || ((unsigned char)trimmed[i] & 0xC0) != 0x80) prefixes.push_back(trimmed.substr(0, i));
+    }
+    return prefixes;
+}
+
+// The first word of a text, for the bare-word check: the first run of bytes that are neither ASCII white space nor ASCII
+// punctuation, cut to max code points. Bytes from 0x80 up are word bytes, so a word in any script stays whole, and the word
+// never holds a quote, a parenthesis or a percent sign.
+inline std::string searchFirstWord(const std::string &text, size_t max) {
+    const auto isWordByte = [](unsigned char c) { return c >= 0x80 || std::isalnum(c); };
+    size_t begin = 0;
+    while (begin < text.size() && !isWordByte((unsigned char)text[begin])) begin++;
+    size_t end = begin;
+    size_t points = 0;
+    while (end < text.size() && isWordByte((unsigned char)text[end])) {
+        if (((unsigned char)text[end] & 0xC0) != 0x80) {
+            if (points == max) break;
+            points++;
+        }
+        end++;
+    }
+    return text.substr(begin, end - begin);
+}
+
+// A query's short hash: FNV-1a 32 of the launch's salt (four bytes, low first) and then the text, as 8 hex digits. The same
+// query has the same hash within a launch and a different one in the next, so a short query can't be looked up from it.
+inline std::string searchQueryHash(const std::string &text, uint32_t salt) {
+    uint32_t hash = 0x811c9dc5u;
+    for (int i = 0; i < 4; i++) {
+        hash ^= (salt >> (8 * i)) & 0xffu;
+        hash *= 0x01000193u;
+    }
+    for (unsigned char c : text) {
+        hash ^= c;
+        hash *= 0x01000193u;
+    }
+    return formatted("%08x", hash);
+}
+
+// Whether the trial's narrowing pass searches only the last hits: next is prev with more typed after it. The report holds
+// each narrowed search against the full pass's, as an operator word typed in can make the rule wrong; U1-2's
+// LocalQuery::narrows decides it for real.
+inline bool searchNarrows(const std::string &prev, const std::string &next) {
+    return !prev.empty() && next.size() > prev.size() && next.compare(0, prev.size(), prev) == 0;
+}
+
+// The quoting check: a value in double quotes, each double quote inside it doubled, escaped with a backslash (a backslash
+// too), or left as it is. U1-2's LocalQuery::albumQuery takes the rule the check passes.
+enum class SearchQuoteRule { Doubled, Backslash, Bare };
+inline constexpr SearchQuoteRule kSearchQuoteRules[] = {SearchQuoteRule::Doubled, SearchQuoteRule::Backslash,
+                                                        SearchQuoteRule::Bare};
+
+inline const char *searchQuoteRuleName(SearchQuoteRule rule) {
+    switch (rule) {
+        case SearchQuoteRule::Doubled: return "doubled";
+        case SearchQuoteRule::Backslash: return "backslash";
+        case SearchQuoteRule::Bare: return "bare";
+    }
+    return "bare";
+}
+
+inline std::string searchQuoteValue(SearchQuoteRule rule, const std::string &value) {
+    std::string out = "\"";
+    for (char c : value) {
+        if (c == '"' && rule == SearchQuoteRule::Doubled) {
+            out += "\"\"";
+        } else if ((c == '"' || c == '\\') && rule == SearchQuoteRule::Backslash) {
+            out += '\\';
+            out += c;
+        } else {
+            out += c;
+        }
+    }
+    out += '"';
+    return out;
+}
+
+// An album's query as LocalQuery::albumQuery would build it: its album artist and its album, each IS its quoted value.
+inline std::string searchAlbumQuery(SearchQuoteRule rule, const std::string &albumArtist, const std::string &album) {
+    return "%album artist% IS " + searchQuoteValue(rule, albumArtist) + " AND %album% IS " + searchQuoteValue(rule, album);
+}
+
+// The probe's own values, which no real track holds: the quoting check's album (an AND and a double quote in each part), a
+// decoy a query cut at a quote or an AND would match, and a plain album for the control, its query needing no escaping;
+// and the tag-edit check's title before and after its edit.
+inline constexpr const char *kSearchQuoteAlbumArtist = "zqsplprobe AND \"quoted\"";
+inline constexpr const char *kSearchQuoteAlbum = "zqsplprobe \"album\" AND more";
+inline constexpr const char *kSearchQuoteDecoy = "zqsplprobe";
+inline constexpr const char *kSearchQuotePlain = "zqsplprobe plain";
+inline constexpr const char *kSearchTagBefore = "zqsplprobetagone";
+inline constexpr const char *kSearchTagAfter = "zqsplprobetagtwo";
 
 }  // namespace spl_probe
