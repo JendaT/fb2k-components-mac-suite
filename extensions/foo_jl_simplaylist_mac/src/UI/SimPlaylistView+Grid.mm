@@ -61,6 +61,7 @@
 //
 
 #import "SimPlaylistView.h"
+#import "SimPlaylistAppearance.h"
 #import "SimPlaylistView+Styles.h"
 #import "SimPlaylistView+ListParts.h"
 #include "../Core/DisplayStyle.h"
@@ -145,14 +146,18 @@ void strokeRect(NSRect rect, CGFloat width) {
     [path stroke];
 }
 
-// The open group's header text: List's header row's, bold 12 points in the text colour. Fixed, so once for the process
-// (the colour is dynamic, resolved at draw time).
+// The open group's header text: List's header row's, bold 12 points in the text colour, the album header's size and
+// colour when set. Fixed, so once per style token (the colour is dynamic, resolved at draw time).
 NSDictionary *openHeaderAttributes() {
     static NSDictionary *attributes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        attributes = @{NSFontAttributeName: [NSFont boldSystemFontOfSize:12], NSForegroundColorAttributeName: fb2k_ui::textColor()};
-    });
+    static unsigned long token = ~0UL;
+    if (!attributes || token != simplaylist_ui::styleToken()) {
+        attributes = @{
+            NSFontAttributeName: [NSFont boldSystemFontOfSize:simplaylist_ui::albumHeaderFontSize(12)],
+            NSForegroundColorAttributeName: simplaylist_ui::albumHeaderTextColor(simplaylist_ui::textColor())
+        };
+        token = simplaylist_ui::styleToken();
+    }
     return attributes;
 }
 
@@ -518,7 +523,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
         if (!captionAttributes) {
             captionAttributes = @{
                 NSFontAttributeName: captionFont(self.displaySize),
-                NSForegroundColorAttributeName: fb2k_ui::textColor(),
+                NSForegroundColorAttributeName: simplaylist_ui::albumHeaderTextColor(simplaylist_ui::textColor()),
                 NSParagraphStyleAttributeName: captionParagraphStyle()
             };
         }
@@ -581,7 +586,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const NSRect block = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.openBlockHeight());
     if (!NSIntersectsRect(block, dirtyRect)) return;
     if (!self.glassBackground) {
-        [fb2k_ui::alternateRowColor() setFill];
+        [simplaylist_ui::alternateRowColor() setFill];
         NSRectFill(NSIntersectionRect(block, dirtyRect));
     }
     // Album colors (experimental): the open group's wash from the block's top, over its band, or alone under glass, falling

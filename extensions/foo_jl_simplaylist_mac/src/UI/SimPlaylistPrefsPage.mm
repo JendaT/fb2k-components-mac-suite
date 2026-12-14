@@ -502,7 +502,6 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, readwrite) NSButton *showGroupDurationCheckbox;
 @property (nonatomic, readwrite) NSPopUpButton *headerSizePopup;
-@property (nonatomic, readwrite) NSPopUpButton *headerAccentPopup;
 @property (nonatomic, readwrite) NSSlider *albumArtSizeSlider;
 @property (nonatomic, readwrite) NSTextField *albumArtSizeLabel;
 @property (nonatomic, readwrite) NSTextField *artCacheSizeLabel;
@@ -512,8 +511,6 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readwrite) NSPopUpButton *gridTileSizePopup;
-@property (nonatomic, readwrite) NSButton *glassBackgroundCheckbox;
-@property (nonatomic, readwrite) NSButton *albumColorsCheckbox;
 @property (nonatomic, readwrite) NSButton *welcomeSheetButton;
 @property (nonatomic, readwrite) NSPopUpButton *displaySizePopup;
 @property (nonatomic, readwrite) NSButton *nowPlayingShadingCheckbox;
@@ -1073,7 +1070,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 // 2. Display Style (P10-1, D339): the style and Rows' and Grid's options; List's group headers; the column header; then the
-// glass background and the welcome sheet again. The controller enables each setting for the style selected
+// welcome sheet again. The controller enables each setting for the style selected
 // (-enableSettingsForDisplayStyle:).
 - (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
@@ -1147,31 +1144,10 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.headerSizePopup = [_cards addPopup:itemsOf(prefs_text::kSizeItems) action:@selector(headerSizeChanged:) x:x y:&y width:w];
     _c.headerSizePopup.identifier = @"column_header_size";
     y += kRowGap;
-    [self addHeading:prefs_text::kAccentHeading x:x y:&y width:w];
-    _c.headerAccentPopup = [_cards addPopup:itemsOf(prefs_text::kAccentItems)
-                                     action:@selector(headerAccentChanged:)
-                                          x:x
-                                          y:&y
-                                      width:w];
-    _c.headerAccentPopup.identifier = @"header_accent_color";
-    y += kRowGap;
     // P9-7 adds the sort hint here.
+    // (The column header's Accent, the glass background and album colors are on the Appearance page.)
 
-    // The panel: its glass background, album colors (experimental, P13 S1), and the welcome sheet at the card's end.
-    [self addSubsection:prefs_text::kPanelSubsection x:x y:&y];
-    _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
-                                              hint:prefs_text::kGlassBackgroundHint
-                                                 x:x
-                                                 y:&y
-                                            action:@selector(glassBackgroundChanged:)
-                                        identifier:@"glass_background"];
-    _c.albumColorsCheckbox = [self addCheckbox:prefs_text::kAlbumColorsCheckbox
-                                          hint:prefs_text::kAlbumColorsHint
-                                             x:x
-                                             y:&y
-                                        action:@selector(albumColorsChanged:)
-                                    identifier:@"album_colors"];
-
+    // The welcome sheet at the card's end.
     NSButton *welcome = [_cards addRightButton:ns(simplaylist::kWelcomeSheetButtonTitle)
                                         action:@selector(showWelcomeSheet:)
                                              x:x

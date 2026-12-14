@@ -15,6 +15,10 @@ struct DisplayStyleKeyWrite;  // Core/DisplayStyleOptions.h
 
 SimPlaylistSettings loadSettings();
 
+// The Appearance page's colours and font sizes as stored, held to what the page offers. Part of loadSettings(); the page
+// reads it to show what is set.
+AppearanceOverrides loadAppearanceOverrides();
+
 // The group column width, which isn't in the settings: see SimPlaylistSettings.h.
 double loadGroupColumnWidth();
 
