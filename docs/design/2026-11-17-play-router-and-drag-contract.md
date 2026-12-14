@@ -2,13 +2,13 @@
 
 **Created**: 2026-11-19 (SimPlaylist v2, step U0-2)
 **Status**: Handover doc for the TIDAL, Cloud Streamer and plorg sessions
-**Source**: dev/simplaylist at `<sha>` (the SimPlaylist orchestrator names the commit when it sends this)
+**Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Headers owned by**: dev/simplaylist. Never edit them in another branch; send change requests.
 **Related**: `shared/JLPlayRouterCore.h`, `shared/JLPlayRouter.h`, `shared/jl_pasteboard.h`; `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 4, 5 and 8)
 
 Written for a Claude session that has never seen SimPlaylist's code. Line numbers are hints (`~:N`); find code by name. `Dnnn` labels are SimPlaylist v2's decision numbers. Its decision log is not in the repo, so every rule is stated here in full.
 
-SimPlaylist's own use, as an example to read with `git show <sha>:<path>`:
+SimPlaylist's own use, in main at simplaylist-v2.0.0 (8ebce19d), as an example to read with `git show 8ebce19d:<path>`:
 - `extensions/foo_jl_simplaylist_mac/src/Integration/PlayRouterService.mm`: the one Instance (`makeHooks` ~:102, `instance` ~:147), a Show's origin (`showTracksAt` ~:277).
 - `extensions/foo_jl_simplaylist_mac/src/Integration/DragSourceBuilder.mm`: the entity writer (`dragEntitiesOf` ~:64).
 - `extensions/foo_jl_simplaylist_mac/src/UI/SimPlaylistDropPayload.mm`: the reader order (`payloadFromPasteboard:` ~:157).
@@ -35,8 +35,8 @@ SimPlaylist's own use, as an example to read with `git show <sha>:<path>`:
 
 **How:**
 1. Work on a branch of its own, `feature/<name>-router`, so your component's other work can still merge and release.
-2. The first commit holds only the header copies: `git show <sha>:shared/<file> > shared/<file>` for each one. The commit body says "copied byte for byte from dev/simplaylist <sha>".
-3. Merge to main only after SimPlaylist 2.0 is on main.
+2. Take the headers by rebasing onto main at or after 8ebce19d (simplaylist-v2.0.0), which has them, instead of copying them byte for byte.
+3. Merge to main only after SimPlaylist 2.0 is on main. SimPlaylist 2.0.0 is on main (8ebce19d), so this holds.
    - Rebase first. Identical add/add content merges cleanly.
    - Before `ff-merge.sh`, `git diff origin/main -- shared/JLPlayRouter.h shared/JLPlayRouterCore.h shared/jl_pasteboard.h` must be empty.
 4. If main's copy of a header differs from yours at rebase time, stop and ask your user. The SimPlaylist orchestrator supplies the new copy with the user's approval.
@@ -392,7 +392,7 @@ NSArray *plist = jl_pb::entitiesPlist(jl_pb::newDragId(), entities);
    - a row checking `std::string_view(jl_router::kModeKey) == "jl.browsing.enabled"` (or `strcmp(...) == 0`). `kModeKey` is a `const char *`, so a bare `==` against the literal compares pointers.
    - The tests that include a router header compile with `-std=c++20` (section 1).
 2. `nm -gU -C <binary> | grep -cE 'jl_router|jl_pb'` prints 0.
-3. The diff of the header copies against `<sha>` is empty.
+3. The diff of the header copies against main at simplaylist-v2.0.0 (8ebce19d) is empty.
 4. A hands-on check with your user in a release build (mode 0) shows nothing changed. First the console shows "router: Browsing off" (section 4's check). The appendices list each component's steps.
 5. **If your user can't test:** use a temporary in-app self-test in a debug build.
    - It is armed by an int config key of your own (default 0; never a `jl.*` key).
@@ -427,9 +427,9 @@ NSArray *plist = jl_pb::entitiesPlist(jl_pb::newDragId(), entities);
 - Its search is ready to become a `jl_source_provider` for SimPlaylist's search element.
 - With Browsing off, everything behaves exactly as today.
 
-**Read first:** `git show <sha>:docs/design/2026-11-17-play-router-and-drag-contract.md` from dev/simplaylist (this doc).
+**Read first:** this doc, `docs/design/2026-11-17-play-router-and-drag-contract.md`, from main at simplaylist-v2.0.0 (8ebce19d) or later.
 
-**Headers:** section 1 of this doc covers which headers, the check, the copy commit and the merge rule. Use `JLPlayRouterCore.h` and `JLPlayRouter.h` at `<sha>`, and `jl_pasteboard.h` at `<sha>`. Later come `jl_source_api.h` and `jl_source_contract.h`. TIDAL's generator is already gnu++20 with ARC.
+**Headers:** section 1 of this doc covers which headers, the check, the rebase and the merge rule. Use `JLPlayRouterCore.h`, `JLPlayRouter.h` and `jl_pasteboard.h` from main at simplaylist-v2.0.0 (8ebce19d). Later come `jl_source_api.h` and `jl_source_contract.h`. TIDAL's generator is already gnu++20 with ARC.
 
 ### A.1 Adopt now
 
@@ -512,7 +512,7 @@ Build the seams with tests now. Register no provider until U1-1, and then only i
 
 - `./Scripts/build.sh` prints `BUILD SUCCEEDED`. Tests pass, compiled with `-std=c++20`, including the plan, origin and mapper suites and the `kModeKey` row (a string compare, section 5).
 - `nm -gU -C <binary> | grep -cE 'jl_router|jl_pb'` prints 0.
-- The header diff against `<sha>` is empty.
+- The header diff against main at simplaylist-v2.0.0 (8ebce19d) is empty.
 - Hands-on with your user, in a release build, on a profile whose old `jl.browsing.mode` is 1 and whose console shows "router: Browsing off" from your router (section 4's check: a profile can hold `jl.browsing.enabled` at 1):
   - a double-click appends and plays as today;
   - album and playlist rows drill in;
@@ -550,7 +550,7 @@ These need SimPlaylist 2.1 with Browsing on, or the debug override on a throwawa
 - Search is ready as two providers.
 - With Browsing off, everything behaves as today, apart from the classic fixes.
 
-**Read first:** `git show <sha>:docs/design/2026-11-17-play-router-and-drag-contract.md` from dev/simplaylist (this doc).
+**Read first:** this doc, `docs/design/2026-11-17-play-router-and-drag-contract.md`, from main at simplaylist-v2.0.0 (8ebce19d) or later.
 
 **First step, done: the rebase onto main.**
 - The rebase skipped the branch's 3 commits, which were already on main as patch-equivalent commits (`git cherry` marked them `-`), and left the branch at main's tip, origin/main 5c7d7ff9. The search prep came after it.
@@ -627,7 +627,7 @@ The preliminary provider spec you already received has the details. These items 
 These checks must fail on today's code.
 
 - Rebased. `./Scripts/build.sh` prints `BUILD SUCCEEDED`. Tests pass: job and abort logic, mappers, plan.
-- nm prints 0 and the header diff against `<sha>` is empty.
+- nm prints 0 and the header diff against main at simplaylist-v2.0.0 (8ebce19d) is empty.
 - Hands-on with your user:
   - remove or reorder a playlist above the target before an add completes: the track still lands in the original target. Today the captured index points at another playlist;
   - add items to the target while an add runs: the new track lands at the end, and that track plays;
@@ -657,7 +657,7 @@ These checks must fail on today's code.
 **Where:** worktree plorg, branch dev/plorg. When this was written it sat at main's tip (0 ahead, 0 behind, clean), not 5 ahead and 86 behind as an earlier note had. plorg's own shadow-link work moves it, so check again before starting. Follow that worktree's CLAUDE.md.
 
 **Branch and headers:**
-- Work on `feature/plorg-router`, with the header copies as their own first commit (section 1).
+- Work on `feature/plorg-router`, rebased onto main at or after 8ebce19d for the headers (section 1).
 - plorg takes `jl_pasteboard.h` for the drop.
 - It takes `JLPlayRouter.h` and `JLPlayRouterCore.h` only for `jl_router::kRoleProperty`. It makes no Instance.
 - The nm gate applies.
