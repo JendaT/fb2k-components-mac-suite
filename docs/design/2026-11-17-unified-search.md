@@ -1,0 +1,1233 @@
+# Unified search (master design phase C): the design to build
+
+**Created**: 2026-11-17
+**Status**: Adopted design (D276); corrections S15-S28 after SimPlaylist 2.0.0
+**Source**: main at simplaylist-v2.0.0 (8ebce19d)
+**Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
+
+This design began as a read-only sketch, checked against dev/simplaylist at 1198573e on 2026-11-17. It took the best parts of three proposals and checked the SDK and the main code points again. Nothing was written, built or launched for it. Corrections S15-S28 checked it again against simplaylist-v2.0.0.
+
+`Dnnn` labels are SimPlaylist v2's decision numbers. Its decision log is not in the repo, so every decision cited here is stated in full in "Decisions this design rests on" below. `Sn` labels are this design's own corrections. Other labels (W, Z, K, N and R checks, P8-, P9- and U steps) are SimPlaylist v2's plan steps and checks; the text says what each one does where it matters.
+
+**Tags:**
+- **[verified]**: I read it in code or an SDK header (file:line).
+- **[map]**: read by a mapping agent and spot-checked.
+- **[measured]**: from DEVLOG or a probe report.
+- **[inference]**: my reasoning.
+- **[unverified]**: a sandbox step or a hands-on check still has to answer it.
+
+**Paths** are repo-relative:
+- SimPlaylist: `extensions/foo_jl_simplaylist_mac/`. Bare `src/...`, `Tests/...` and `Scripts/...` paths in SimPlaylist's sections are under it.
+- TIDAL: `extensions/foo_jl_tidal_mac/`, on branch dev/tidal-integration.
+- Cloud Streamer: `extensions/foo_jl_cloud_streamer_mac/`, on branch dev/cloud-streamer.
+- plorg: `extensions/foo_jl_plorg_mac/`, on branch dev/plorg.
+- SDK headers, named "SDK <file>" or by file name (`service.h`, `search_tools.h`, ...): `SDK-2026-10-01/foobar2000/SDK/`.
+
+Line numbers are hints. Find code by name.
+
+**Not on disk at 1198573e, when this was drafted** (all have landed by simplaylist-v2.0.0):
+- `shared/jl_pasteboard.h` (W9) and W10. The P8 run was building them.
+- W18's Browser measurement.
+- The adoption doc (W19, which the P8 run didn't include).
+- P9 (designed, not built).
+
+---
+
+## Corrections after 2.0.0 (S15-S28)
+
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end). Where S15-S28 amend the body, the body has not been rewritten: read these first.
+
+**S15 (wording): the base is simplaylist-v2.0.0.**
+- The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
+- 4315d1f5, 670da404 and f550382b are reachable from no branch after the D445 rebase. The router and pasteboard headers are byte-identical between f550382b and 8ebce19d.
+- Adopters take the shared headers by rebasing onto main at or after 8ebce19d, not by byte copies (amends S5, folded into section 8).
+- In the adoption doc each `<sha>` reads "main at simplaylist-v2.0.0". Its "merge only after 2.0 is on main" condition is met.
+- Section 7's rows "stale key never counts" and "router unchanged by the rename" were done in P9-1 (cf53b8df). `--browsing-hidden` stays in the classic set.
+
+**S16 (blocking U2): how `jl_search` reaches the shell.**
+- Since JL Shell 0.2.0 (D347), window mode ignores `pages=` and `sidebar=` unless the shell's Preferences preset is "From the layout line" (ShellPlan.cpp:86-100).
+- Try JL Shell writes a bare `jl_shell`. The Playlist page choice is simplaylist or playlist only (ShellSettings.h).
+- So section 2.4's "Nothing changes in the shell" no longer holds. `jl_search` reaches the shell:
+  - through the "From the layout line" preset plus `pages=`;
+  - through `jl_shell mode=tabs pages=jl_search`;
+  - or as `jl_search jl_host=shell jl_slot=page`.
+- The U2 exit's shell row uses `mode=tabs` (as Scripts/layouts/shell-tabs.txt) and the typed form (as shell-typed.txt).
+- Whether JL Shell offers `jl_search` as a Playlist page choice (a shell release; Try JL Shell's drawing and card text follow) is a new question for the user, section 9 item 13.
+
+**S17 (blocking U2, small): `get_name` is user-visible.**
+- The shell titles a page tab with the element's `get_name` when its own table has no entry (JLShellPages.mm, JLShellHost.mm). It uses `get_guid` as the element's identity for its one-of-each rule.
+- So `get_name` is user-visible: "Search" (amends section 2.1). The GUID is final from U2-1.
+
+**S18 (blocking U2): the embedded Browser keeps its band.**
+- `jl_chrome=none` hides a panel's band (PanelHostParams.mm, `showsBand`). Since P9-S it also takes the panel out of the status pill's candidates (StatusLineModel.h:349-357). The pill rule picks a role panel when no panel shows the active playlist.
+- `jl_search` forwards at most `minimal` to its embedded Browser (amends section 2.2's `jl_chrome` row), so the band's texts (Browsing isn't available yet, Browsing is off, Browser · text, Save) stay.
+- The U2 exit adds `--status --no-provider` (panel_hops 0) with search-browser.txt.
+
+**S19 (blocking U2): sizing in the shell.**
+- The shell pins every hosted root with Auto Layout at 999 (JLShellSlot.mm). A hosted child hugging above 500 can shrink the window (D381).
+- The `jl_search` root follows `knowledge_base/15_SHELL_READINESS.md` section 1: no intrinsic size, hugging 1. No child, the search field included, sets the root's size.
+- The U2 exit adds a shell resize check.
+
+**S20 (blocking U2): the Preferences card.**
+- Preferences is a fixed card table for 2, 3 and 4 columns (P10-D2; SimPlaylistPrefsPage.mm `kCardColumn`, `cardColumnsValid`). Try JL Shell is the last, wide card (P10-D4). Layout Lines is one playlist pop-up plus [Copy Line] for `guid:` binds, with no list of entries.
+- "Browsing and Search" is a seventh card with a fixed slot in each table, above Try JL Shell, carrying the three Copy buttons.
+- Section 4.4's Layout Lines entry is dropped (and U2-2's).
+- The prefs trial is re-run (3 and 4 columns, writes=0, cut=0).
+
+**S21 (blocking U2): Show without a Browser panel.**
+- Show still never activates the Browser (PlayRouterService.h:87-92). The hands-on finding behind D250 was that Show gives no visible feedback without a Browser panel.
+- With no live Browser panel or `jl_search` in the process, Show says so with section 2.4's text and [Copy Browser Panel Line].
+- Section 4.3's "come back on their own" is amended.
+
+**S22 (blocking U2): the 200k Show.**
+- W18 landed and missed item 3: the 200k Show blocked main for 33.1 ms median against 16 ms (D304). W18b is in the backlog for this release.
+- Section 9 item 10: U2 ships with the 50k cap and its strip text. W18b is built after U2's hands-on and before U3-3, and the cap goes only if W18b's 200k block is under 16 ms (D455).
+- The U2 exit's "W18's trial on the bound path if W18 hasn't landed" is replaced by that.
+
+**S23 (blocking U1): the badge's tooltip.**
+- D432 (2026-12-07) added the quality badge's tooltip to the master design's old struct as `pfc::string8 quality_note`.
+- Section 5.4 is the only draft: `jl_entity_view` gains `const char *badge_note; // the badge's tooltip, "" = none` (borrowed, as every view field).
+- The master design's section 7 and 12 C point to section 5.4 plus S14 (S14 is folded into section 5.4 here).
+- `shared/jl_status_api.h` (on main, hosted by 2.0) joins section 5.3's precedents.
+
+**S24 (blocking U1): the classic reference.**
+- The sandbox base moved to the shadow link, and labels recorded on the old base aren't references (D293). Reference shots are baseline plus p9s-ref-* (D357). Listops compare runs with the same launch count, as every launch adds a `file://YES` item (D292).
+- Before U1-0 the classic reference is recorded from the 8ebce19d probe archive on the current base:
+  - the classic, styles and roles sets;
+  - listops at the same launch count;
+  - the benchmark checksum, re-run (4419639474 expected);
+  - 2.0's added trials (status --no-provider, prefs, welcome, shell_trial, decorated, fields).
+- "Classic unchanged" in sections 6 and 7 means equal to that reference.
+
+**S25 (wording): U0-2 was the adoption doc alone.**
+- U0-2 is the adoption doc alone (120e0802).
+- W19's other items never landed: SHELL_HOSTING has no jl_style row and its role row says Browsing is off; KB 09 (`knowledge_base/09_DRAG_AND_DROP.md`) has no entities section; KB 15 says jl_slot and jl_bind act on nothing yet.
+- They join the backlog's "2.0 developer docs" and land by U2-4.
+
+**S26 (wording, U3 scope): ⇧Return.**
+- ⇧Return (Play Next) was deferred by K14 until TIDAL adopts the router. Return handles only ⌥ (SimPlaylistView.mm), and no Play Next exists.
+- In 2.1's first cut the Browser's keys are the fork on play, Q, ⌥Return and ⌘Z. ⇧Return comes in U3 with K14's check, or is dropped.
+
+**S27 (wording): the classic recipe's format.**
+- Section 2.4's classic recipe is written in the real layout format: indented lines under `splitter vertical style=thin`, as Scripts/layouts/role-pair.txt.
+
+**S28 (wording): sizes.**
+- The sandbox library is known: one small folder, 15 files (D293). Section 9 item 2 (as S12 left it) is amended.
+- The installed 2.0.0 binary is 8,333,776 bytes.
+
+**Open after the check:**
+- ⌘F with a hidden search page: in the shell a page switch hides the other pages (KB 15 section 3). U2's shell run settles whether the window registry also checks visibility.
+- Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
+- Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
+
+---
+
+## Decisions this design rests on
+
+One line each. The body cites them by number. P9-Dn labels are P9's decisions, logged as D(255+n), so P9-D2 is D257.
+
+- **D89:** The sandbox's Media Library has one watched folder, which holds a link to the share; a launch's library scan reads that one folder.
+- **D210:** One suite switch, a configStore int: absent or 0 means classic, 1 means Browsing on (plays go to Now Playing). One switch in one place, shown in SimPlaylist's Preferences. S1 renamed its key from `jl.browsing.mode` to `jl.browsing.enabled`.
+- **D211:** Role playlists (Browser, Now Playing) are created only in mode 1 and only at a need (a Play, a Show, the band's Create button, or a role-bound panel opening when no owner was ever recorded), at the end of the tab list, never activated, and found by their recorded owner GUID (`jl.browsing.owner.*`), never by name.
+- **D218:** Header hygiene: each shared header wraps its body in hidden visibility and an inline namespace (`v1`); no mutable inline or static-member state and no Objective-C classes; one router Instance per component, in one .mm; gate: `nm -gU` shows no `jl_router` or `jl_pb` symbol. Why: weak symbols coalesce across bundles and would mix versions.
+- **D219:** The drag contract: `com.foobar2000.jl.entities` holds an array of entity dictionaries, and a writer may put the whole list on one item (SimPlaylist: item 0, eagerly, no plain text). Reader order: the in-process capture; entities (all local: exact paths and subsongs; otherwise an ordered URL import); the archived rows; legacy TIDAL rows from item 0; everything else as before.
+- **D220:** A drag from a bound panel whose playlist isn't active archives `indices` as an empty array. plorg reads `indices` against the active playlist and would insert the wrong tracks; with an empty array it refuses the drop.
+- **D222:** Browsing's verbs and keys, mode 1 only: ⇧Return Play Next, ⌥Return Show in Browser, Space when stopped in a Browser panel plays the focused track, and a menu section with Play, Play Next, Add to Queue, Show in Browser, Add to Current Playlist and Save as New Playlist. Classic keys and menus are unchanged.
+- **D230:** The probe: its pin answers the switch key as 0 in every run unless the plan pins it; the router's start hook is a recorder in every probe build; SimPlaylist starts its router one main-queue hop after `on_init`, so the probe pins first. S1 moved the pin to the new key.
+- **D241:** The sandbox never loads plorg (it is in `EXCLUDED_COMPONENTS`); a component joins `ALLOWED_COMPONENTS` only after a grep shows it builds no path into the daily profile. The sandbox library's one watched folder (plorg's link test) stays.
+- **D247:** An origin's `source` is the file name of the component that filled the list (`foo_jl_simplaylist` for SimPlaylist). SimPlaylist's Show writes kind "playlist" with the source playlist's name as its label.
+- **D250:** Browsing is hidden in 2.0. The plumbing (router, role playlists, bands, echo, Show) stays, but no install can turn it on: no Preferences box, no Show in Browser, no ⌥Return, role bands with no Turn On. The old key `jl.browsing.mode` must stop counting, because the maintainer's daily profile holds 1 from testing. Browsing comes back with unified search, which is what fills the Browser.
+- **D251:** 2.0 is not released on its own: it ships together with a way to try JL Shell, whose release needs the user's approval.
+- **D276:** This design adopted for the user's review. Its fresh review (1 critical, 12 important, 24 minor findings) was accepted in full as corrections S1-S12; search itself (U1-U3) is 2.1.
+- **D292:** Every sandbox launch appends one `file://YES` item, so listops compare only runs with the same launch count.
+- **D293:** The sandbox base moved from the share's volume paths to the shadow link. Labels recorded on the old base aren't references for content-derived fields, so each later gate records its reference on the new base. The base's library stays one small folder of 15 files.
+- **D304:** W18 missed its item 3: the 200k Show's longest block on main was 33.1 ms median against 16 ms, which calls for W18b (the Browser list policy, built only on such a miss). Since Browsing is hidden in 2.0, W18b moved to the backlog for the release that brings Browsing back.
+- **D347:** JL Shell's layout precedence: in window mode the shell's own Preferences pick the layout, and the layout line's region parameters (sidebar, pages, inspector, controls, seekbar) count only under the preset "From the layout line"; `mode=tabs` reads parameters as before; SimPlaylist's trial card writes `jl_shell` alone.
+- **D357:** The probe keeps reference shots only as the baseline set plus the p9s-ref-* sets.
+- **D381:** The shell pins every hosted root with Auto Layout at priority 999; a hosted child hugging above 500 could shrink the window.
+- **D432:** The master design's old source struct gained `quality_note`, the quality badge's tooltip (empty = none), for TIDAL's Atmos badge note. S23 moves it into section 5.4 as `badge_note`.
+- **D445:** dev/simplaylist was rebased onto main on 2026-12-08, before 2.0.0. Commits from before that rebase, such as 4315d1f5, 670da404 and f550382b, are on no branch now.
+- **D451:** The 2.0 notes to the adopter sessions expired undelivered and were not resent. The adoption doc on main is the durable handover.
+- **D453:** Corrections S15-S28 adopted after a drift check against simplaylist-v2.0.0 (2026-12-14).
+- **D455:** U2 ships with the 50k Show cap and its strip text. W18b is built after U2's hands-on and before U3-3, and the cap goes only if W18b's 200k block is under 16 ms.
+- **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
+- **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
+- **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
+- **P10-D4:** Try JL Shell is the last card, wide, at the left under every column.
+
+---
+
+## 0. What will be done
+
+1. **A second layout element, `jl_search`, served from SimPlaylist's own binary.**
+   - It has its own name and GUID. It is not a `simplaylist` parameter.
+   - It is a search field, a results strip, and below them an embedded SimPlaylist panel bound to the Browser.
+   - It works in classic layouts, and in a shell page as the shell is today.
+2. **Typing only reads.**
+   - Each keystroke searches off the main thread and updates the strip: counts first, sections later.
+   - No keystroke ever writes a playlist.
+3. **Enter fills the Browser** through the existing `Router::show`: one undo point, origin `kind "search"`, label = the text as typed. From there the paths built in phase 7 do the rest:
+   - Return or double-click forks into Now Playing.
+   - Q queues and ⇧Return plays next.
+   - A drag carries entities (W10). plorg accepts it once it reads entities (brief 8.3).
+4. **The Browsing switch key is renamed in `shared/`**, from `jl.browsing.mode` to `jl.browsing.enabled`. P9-1 does it, before the handover goes out, and 2.0 ships it.
+   - The old test value then never counts again, in any component.
+   - No adopter needs a hook, and one switch serves the whole suite.
+5. **Browsing comes back in the release that ships `jl_search` (2.1).** Four things bring it back:
+   - P9's `kBrowsingOffered` flips;
+   - a "Browsing and Search" Preferences card;
+   - an inline prompt in `jl_search`;
+   - the role band's Turn On.
+
+   A user who never adds `jl_search` sees one unticked card and nothing else.
+6. **`shared/jl_source_api.h` v1**: a multi-provider service.
+   - Calls are made on the main thread, return at once, and give back a cancellable task.
+   - Delivery comes back on the main thread, with borrowed views.
+   - A Local provider in SimPlaylist is the reference implementation.
+   - TIDAL and Cloud Streamer become providers in their own branches.
+7. **Facts before UI.** A census and a keystroke-cost trial in the probe (U1-0) come first. They run as their own `--search` trial, outside the classic smoke trial, so they can't hold up 2.0. They answer master §13 Q1 (does the Mac core have the index?) and decide the local corpus.
+8. **Handover.** Two briefs, TIDAL and Cloud Streamer, plus a short plorg note. They go out once P9-1, W9 and U0-2 have landed.
+   - Adopt the router and the drag contract now.
+   - Build the search seams now.
+   - Register as providers once v1 freezes.
+
+---
+
+## 1. Placement
+
+**Decision: option B.** A second `ui_element_mac`, `jl_search`, registered by foo_jl_simplaylist. Not a separate foo_jl_search_mac, and not `simplaylist jl_view=search`.
+
+| | A: separate foo_jl_search_mac | **B: `jl_search` in SimPlaylist's binary** | C: `simplaylist jl_view=search` |
+|---|---|---|---|
+| Cost for classic users | None unless installed | Estimated +0.25-0.5 MB on the 6,472,720-byte Release binary [inference: about 2-4k lines on 51k]. One more static factory; a singleton made only when enumerated (SDK service.h:680-685, :759). No `on_init` work, no index and no callback until a layout names `jl_search` | As B, plus a branch in the instantiate and controller code every classic panel runs (Main.mm `simplaylist_ui_element::instantiate`) |
+| Shell slot | Works by name | Works by name (`JLShellInstantiateElement`: enumerate → `match_name` → `instantiate`, shell `JLShellHost.mm` ~:25-36) | **Fails**: a slot passes only `{jl_host, jl_slot}` (`JLShellSlot.mm:88`) [verified]. Needs per-slot parameters the shell doesn't have |
+| Router and Browsing gate | A second `jl_router::Instance` with its own gate to keep in step | SimPlaylist's one Instance (`PlayRouterService.mm` ~:140) and one gate | As B |
+| Embedding the Browser with SimPlaylist's view (Rows/Grid, band, echo, [Save], undo) | Only by instantiating SimPlaylist's element by name across binaries; breaks when SimPlaylist is missing or older | Direct child: `[[SimPlaylistController alloc] initWithParameters:@{@"jl_bind":@"role:browser", …}]` | One controller with two personalities |
+| SDK-free view boundary | Its own SDK-free UI | New SDK-free views listed in `check_sdk_free.sh`; `SimPlaylistView*` untouched | Search code enters `SimPlaylistController`'s init path |
+| Sandbox probe | Must pass K19's grep to join `ALLOWED_COMPONENTS` (`probe_sandbox.sh:132-136`); the probe lives in SimPlaylist, so it would drive search across binaries | The existing probe, pins, census and trial kinds | As B |
+| Release cadence | Independent; new pipeline, version.h, README, jl_dependency entry | Rides SimPlaylist's releases. This branch owns both anyway | As B |
+| Provider registry | API in shared/; host and Library provider in the new binary | API in shared/; host and Local provider in SimPlaylist | As B |
+| Moving out later | — | Cheap: layouts store names, not binaries (`ui_element_mac.h:11-12`) [verified]. The factory moves, the name stays (never register both at once) | Locks the name to `simplaylist …` |
+
+**The user's idea on its merits.** The idea was: "part of simplaylist, just allowed to be rendered as a standalone component using params (similar to the lines feature)".
+- **"Part of SimPlaylist": kept.** Same binary, branch, probe and releases.
+- **"Rendered standalone": kept.** It is its own layout line.
+- **"Using params": kept, with one change.** The element takes parameters like `jl_bind` does (`jl_browser`, `jl_style`, `jl_chrome`). The choice between list and search is the element's name, not a parameter on `simplaylist`, for three reasons:
+  1. a parameter-selected mode can't sit in a shell slot;
+  2. one name per personality keeps the classic controller free of a second mode;
+  3. a name survives a later move to its own binary.
+
+**Rejected:**
+- **A.** It buys an independent version number nobody asked for. In exchange it costs a second router Instance and gate, embedding the Browser across binaries, and a new sandbox component.
+- **C.** It fails the shell test.
+- **A `jl_view=search` alias next to B.** It gives two spellings, and the alias still can't go in a shell slot.
+
+**Master design changes to log as decisions:**
+- §7's provider table: Local lives in foo_jl_simplaylist.
+- §12 C: `jl_search` is built in SimPlaylist.
+- §13 Q1 is answered by U1-0.
+
+---
+
+## 2. The element
+
+### 2.1 Registration [inference; pattern verified in Main.mm and ui_element_mac.h:5-17]
+
+- **Where:** `jl_search_ui_element : ui_element_mac` in a new `extensions/foo_jl_simplaylist_mac/src/Integration/SearchElement.mm`, with its own `FB2K_SERVICE_FACTORY` (SDK service.h:759).
+- **GUID:** a new GUID, generated with uuidgen in U2-1.
+- **`match_name`:** a pure `searchElementMatches(name)` in Core: an exact `strcmp` against `jl_search`, the same compare `JLMatchesLayoutName` makes, with no aliases (an alias can never be dropped later). It never calls `JLMatchesLayoutName`, which matches SimPlaylist's own names.
+- **`get_name`:** returns "JL Search". `get_name` and `get_guid` are "Reserved for future use" (ui_element_mac.h:13-16) [verified]. The shell reads `get_guid` only to refuse hosting itself.
+- **`instantiate`:** unwraps the NSDictionary as `Main.mm` does. The constructor is empty: no SDK call.
+
+### 2.2 Parameters
+
+Parsed by `SearchHostParams` with `PanelHostParams`' rules: exact keys, ASCII case-insensitive values, unknown keys ignored.
+
+| Key | Values | Default | Effect |
+|---|---|---|---|
+| `jl_browser` | `embedded`, `none` | `embedded` | `embedded`: the lower part is a `SimPlaylistController` with `jl_bind=role:browser`. `none`: field and strip only, for layouts that already have a Browser panel |
+| `jl_style` | as W8 | the global style | Passed to the embedded Browser |
+| `jl_chrome` | `full`, `minimal`, `none` | `full` | The strip's border; passed to the embedded Browser |
+| `jl_host`, `jl_slot` | from the shell | — | Read as SimPlaylist reads them; passed to the embedded panel (`jl_host=shell` gives a transparent background) |
+
+### 2.3 Structure
+
+- **`JLSearchController`** (SDK side). It owns:
+  - its session with the source host;
+  - the embedded `SimPlaylistController`, which gets its own `instantiate` mark, so the probe counts it as a panel;
+  - the router calls, through new `PlayRouterService` functions whose signatures use only SimPlaylist and SDK types, so no `jl_router` symbol is exported.
+- **SDK-free views, added to `check_sdk_free.sh`:**
+  - `JLSearchBar`: an NSSearchField;
+  - `JLSearchStripView`: one status line per source in U2, sections in U3.
+- **Pure Core with table tests:**
+  - `SearchHostParams`;
+  - `LocalQuery`;
+  - `SearchSession`;
+  - `searchOrigin`;
+  - `searchElementMatches`;
+  - the ⌘F rule.
+- **Frame rule.** The search controller places the child controller's root view as any host does. `SimPlaylistView` stays the only writer of its document frame (VIEW_BOUNDARY "The frame").
+- **Layout.** A vertical stack: the field (fixed height), the strip (sized to its content), and the Browser (fills the rest).
+  - U2: the strip is 1-3 lines, so both stay visible.
+  - U3: while the field has focus and its text differs from the last Show, the sections cover the Browser. Enter, Esc or ↓ into the Browser uncovers it. This is the user's "swap to the browser view".
+
+### 2.4 Shell and recipes
+
+- **Shell, as it is today:** `jl_shell pages=jl_search,simplaylist sidebar=plorg`. The search page carries its own Browser; plorg in the sidebar is the drop target. Nothing changes in the shell.
+- **Classic layout:** `splitter vertical { jl_search ; plorg }`.
+- **Power layout:** `jl_search jl_browser=none` next to `simplaylist jl_bind=role:browser`.
+  - With `jl_browser=none` and no live Browser panel in the process (SimPlaylist's bound-panel tables already count them), Enter says: "Results went to the Browser playlist. This layout has no Browser panel. [Copy Browser Panel Line]".
+  - Show never activates the Browser (K12).
+
+### 2.5 ⌘F
+
+- When the window holds a live `jl_search`, ⌘F in any SimPlaylist panel, or inside the element, focuses its field with the text selected.
+- Otherwise ⌘F runs the core's search item, as it does today (`SimPlaylistMenuSearch.h`).
+- The rule is pure, `searchKeyAction(hasSearchInWindow)`, backed by a weak in-process registry of live search controllers keyed by window.
+
+### 2.6 Classic unchanged
+
+`simplaylist_ui_element` gets no new branch. `SimPlaylistController` gets one: its ⌘F asks the section 2.5 rule. The proof is the classic gate set (section 7).
+
+---
+
+## 3. The flow
+
+### 3.1 Decision: keystrokes never write the Browser
+
+What writes the Browser, one `router.show` and one undo point each:
+- Enter in the field;
+- Show All on a section (U3);
+- Return on an album, artist or playlist row (U3);
+- ⌥Return on a track row (U3).
+
+Play from a result row writes Now Playing. Typing writes nothing.
+
+| Step | When | Thread | Cost | Source |
+|---|---|---|---|---|
+| parse (`create_ex`) + `search_index::search` | each keystroke | provider worker | **unmeasured**; target p95 < 30 ms at 100k (master §12) | U1-0 |
+| deliver, update the strip | each keystroke | main | < 1 ms for counts or ≤ 30 rows [inference] | U2-1 trial |
+| sort the hits for the Browser | Enter | provider worker | **unmeasured**. Formatting alone, as a bound: 8.5 ms warm at 10k, 130 ms warm at 50k; cold 520-549 ms at 10k and 1,023-1,084 ms at 50k | [measured] knowledge_base/12 §10 |
+| `Router::show`: undo point, clear, add, order hash, origin | Enter | main | same shape as the measured fork: 1.9 / 2.1 / 1.8 ms and 1.6 ms at 10k; 8.1 and 7.9 ms at 50k | [measured] p7-bc-router.report.md :47, :71 |
+| Browser grouped draw | after Show | main | active-path full replace 10k→50k: first grouped draw 12.7 / 11.5 ms, whole list 30.3 / 29.4 ms; 50k→10k: 9.2 / 8.4 and 17.7 / 16.3 ms. Bound path **unmeasured** (W18) | [measured] p6-d-tip-edits.report.md :179 |
+
+**Why not per keystroke:**
+- Each Show adds an undo point, a property write, a playlist write that the core saves, and a playlist callback in every component.
+- Eight letters would be eight "Back" steps in the Browser's undo (each Show is one Back step: holds_after_undo=0 [measured]).
+- `Router::show` refuses an empty list (JLPlayRouterCore.h:882) [verified], so intermediate "no results" couldn't even be shown.
+- Master §9.2 already says Enter writes the Browser.
+
+### 3.2 Screens
+
+0. **No `jl_search` in the layout.** Nothing changes (section 4.4).
+1. **`jl_search` added, Browsing off.**
+   - The field works: searching only reads.
+   - The embedded Browser shows its band: "Browsing is off [Turn On…]" from 2.1, "Browsing isn't available yet" before.
+   - The first verb (Enter or Play) shows an inline prompt: "Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay untouched. A Browser playlist is added now, and a Now Playing playlist when you first play. [Turn On Browsing] [Not Now]".
+   - [Turn On Browsing] runs the Preferences card's own write of `jl.browsing.enabled = 1`.
+   - Nothing is written before that click.
+2. **Typing "coltr".**
+   - The strip updates per keystroke: "Local — 1,204 tracks ↵". The ↵ marks what Enter will show; ↑/↓ in the field move the mark between sources (U3).
+   - A syntax error shows on that source's line with the exception text, as the SDK advises (search_tools.h:62, :78) [verified].
+   - Nothing is written.
+3. **Enter.**
+   - The host calls the targeted source's `resolve({kind: query, id: text})`.
+   - Local returns all hits sorted (section 5.5). A spinner shows in the strip after 150 ms, and the next keystroke cancels the sort.
+   - Then `PlayRouterService::showFound(handles, origin)` runs: one undo point, the Browser cleared and filled, the origin written.
+   - Focus moves to the embedded Browser, and its first row gets focus.
+   - The band reads "Browser · coltrane [Save]".
+4. **Play.** Return or double-click in the Browser panel runs SimPlaylist's own fork, `forkFromBrowser`, not a lock path: Now Playing gets the list and plays from that row. Its band reads "Playing from coltrane", and the Browser shows the echo.
+5. **Drag.** Rows dragged from the embedded Browser carry `kEntities` on item 0 (W10).
+   - They drop in order into SimPlaylist today.
+   - Until plorg reads entities, plorg refuses them: D220 archives empty indices for a bound panel, and plorg returns NO (`PlaylistOrganizerController.mm` `handleSimPlaylistDrop` ~:1757) [map].
+6. **Refine and Enter again.**
+   - That is a second Show and a second undo point.
+   - ⌘Z in the Browser goes back to the previous Show; the band goes plain when the list differs (K18).
+   - [Save] makes an ordinary playlist (`router.save`).
+7. **No matches.** Enter writes nothing. The strip says "No matches in Local". The Browser keeps its previous list.
+
+**U3 additions (sections):**
+- Below the local line come sections with fixed slots: Tracks 4, Albums 3, Artists 3 (Mixes as Tracks), then "Show all (N)". The host asks each provider for at most 10 rows per kind; Show All goes through `resolve(query)`.
+- Placeholder rows hold the slots while a section waits. A drawn row never moves; later pages only fill empty slots.
+- TIDAL starts 400 ms after typing stops (its `debounce_ms`); Mixcloud the same.
+- SoundCloud reads "Press Return to search SoundCloud" (`jl_cap_enter_only`).
+- Section order is fixed: Local, then a table of known source GUIDs (TIDAL, Mixcloud, SoundCloud), then others by name. Enumeration order is unspecified.
+
+### 3.3 Keys
+
+| Where | Key | Does |
+|---|---|---|
+| window (SimPlaylist panel or element) | ⌘F | focus the field, text selected |
+| field | type | search; strip and sections update; nothing written |
+| field | Return | Show the marked source's full result; start Enter-only sources |
+| field | Esc | clear the text; if already empty, focus the Browser |
+| field | ↓ | U2: focus the Browser. U3: first result row |
+| result row (U3) | Return / double-click | track: Play its section's loaded tracks from this row, in natural context (List; Single for mixes). Album, artist, playlist: Show |
+| result row (U3) | ⌥Return / ⇧Return / Q | Show the section's tracks / Play Next / Add to Queue |
+| Browser | as SimPlaylist phase 7 (D222) | fork-on-play, Play Next, queue, ⌘Z = Back |
+
+### 3.4 What lands where
+
+| Action | Browser | Now Playing | Undo |
+|---|---|---|---|
+| typing | — | — | — |
+| Return in field (≥ 1 hit); Show All; Return on a container row; ⌥Return on a track row | replaced | — | 1 Browser point |
+| Return on a track row (U3) | — | replaced, plays | 1 Now Playing point |
+| Return in the Browser | — | fork (StartOnly on repeats) | 0-1 Now Playing point |
+| drag to plorg | — | — | plorg's own point (once it reads entities) |
+
+### 3.5 States in the strip
+
+| State | Text |
+|---|---|
+| empty field | "Type to search. Return shows everything in the Browser." |
+| Local corpus empty, or the library has no folders (if Library-only) | "No Media Library folders [Set Up…]" → `library_manager::show_preferences()` (library_manager.h:53) [verified] |
+| library still loading | "Library is loading…" until `library_manager_v4::is_initialized()` (library_manager.h:99-106) [verified] |
+| query syntax typed | Local runs it; remote sections read "Query syntax searches Local only" |
+| signed out | "Sign in to search TIDAL [Sign In…]" → `open_settings()` |
+| a search still running past 15 s (a provider that declares a longer deadline) | "still searching…" on that source's line |
+| offline / rate limited / timed out | "TIDAL is offline" / "TIDAL is busy" / "TIDAL isn't answering" |
+| yt-dlp missing | "SoundCloud needs yt-dlp [How…]" |
+| a provider threw | section hidden for the session; logged once |
+
+---
+
+## 4. How Browsing comes back
+
+### 4.1 The gate: rename the key in shared/ (amends P9-D2's "shared/ is untouched")
+
+[verified]:
+- The router's single mode read is `browsingOn()`, which returns `readInt(kModeKey, 0) == 1` (JLPlayRouterCore.h:747).
+- `kModeKey = "jl.browsing.mode"` (:91).
+- Without a hook, `SdkHost::readInt` reads configStore directly (JLPlayRouter.h:297-300).
+- P9-1 hides Browsing only inside SimPlaylist's hook, through `effectiveBrowsingMode(probe, kBrowsingOffered, stored)`.
+
+So TIDAL or Cloud Streamer, adopting the header as it is, would read the maintainer's stale 1 and turn Browsing on in that component.
+
+| | G1: P9 as designed, each adopter copies a gate hook | G2: `Hooks::offered = false` in shared/ | **G3: rename the key (chosen)** |
+|---|---|---|---|
+| Stale `jl.browsing.mode=1` | Counts again in SimPlaylist the moment the constant flips | Counts again in each component when it sets `offered` | Never counts again, anywhere |
+| One switch for the suite | Yes, if every adopter flips in lockstep | No: TIDAL stays off after the user turns Browsing on, until TIDAL ships `offered=true` | Yes: SimPlaylist's prompt writes the new key and every router copy reads it |
+| Adopter work | A hook plus a release to flip it | A field plus a release to flip it | None (default Hooks) |
+| Cost | Nothing in shared/ | `Hooks` layout change, so namespace v2 | One mechanical change over the literal key in src, Tests (fixtures included), Scripts and docs: about 68 literal and 19 `kModeKey` references [verified, grep] |
+
+**Details (P9-1):**
+- `kModeKey = "jl.browsing.enabled"` (int; 1 = on, anything else off). This amends D210's key and D230's pin.
+- `kRouterVersion` stays 1, so the lock name still says "router 1", and the "(router 1)" checks in JLPlayRouterCoreTests, OpenPathProbe and probe_report.py keep passing.
+- The inline namespace stays v1: no layout or signature change (the header's own rule, JLPlayRouterCore.h:19-20).
+- **Ordering:** the rename is part of P9-1, which already rewrites this exact code. So it lands before the handover goes out, and 2.0 ships it.
+- Nothing has shipped the old key outside SimPlaylist, and P9-D3 deletes every writer, so nothing writes the new key until 2.1's prompt or card.
+- **Consequence for the maintainer:** Browsing stays off on the daily profile after 2.1 until it is turned on again through the new card or prompt. Intended: the real first-use path then gets exercised.
+- **Why the rename beats deleting the stale key from the daily profile:**
+  - It needs no write to the user's profile and no restart.
+  - One switch serves the whole suite.
+  - P9-1 already rewrites this exact code.
+- Deleting the old key at a restart (with the user's yes) stays an alternative for the user to pick instead.
+
+### 4.2 Turn-on points (U2-2)
+
+1. `kBrowsingOffered = true` in `src/Core/BrowsingOffered.h`. The `CHECK(!kBrowsingOffered)` test row is flipped on purpose.
+2. The Preferences card "Browsing and Search", in P9's card style:
+   - D210's checkbox and wording, writing `jl.browsing.enabled` through a restored `storeBrowsingMode` (P9-D3 deleted it);
+   - [Copy Search Panel Line] (`jl_search`), [Copy Browser Panel Line], [Copy Now Playing Panel Line];
+   - a note.
+3. The role band's [Turn On…] (P9-1 already wires it behind `kBrowsingOffered`).
+4. `jl_search`'s inline prompt, at the first verb.
+
+Not used:
+- **Adding the element** turns nothing on. No implicit consent: it would also change TIDAL and Cloud double-click once they adopt the router.
+- **The welcome sheet** stays as P9 leaves it. It shows once per install, so updaters would never see a new row.
+
+### 4.3 What existing Show paths do
+
+Show in Browser and ⌥Return come back on their own once Browsing is on, because both ask `browsingOn()`.
+
+### 4.4 A user who never adds `jl_search`
+
+- **2.0:** nothing new.
+- **2.1:** one unticked card and one extra entry under Layout Lines.
+- **Unchanged:** no role playlist, lock, playlist callback, property read or key write (p7 3.12 still holds). Menus and Cmd+F behave as today.
+- **No search work:** providers are registered but never enumerated, so no index is obtained.
+- **Proof:** `# search_idle enumerated=0 index=0` at quit, census untouched, classic set identical.
+
+---
+
+## 5. `shared/jl_source_api.h` v1 and the Local provider
+
+### 5.1 SDK facts it rests on [verified]
+
+| Item | Rule | Where |
+|---|---|---|
+| Mac API level | non-Windows target 81 (2.0), so every "since 2.0" item is declared; whether the core implements it is a runtime question | foobar2000-versions.h:22-25 |
+| `search_index_manager` | `FB2K_MAKE_SERVICE_COREAPI`, so `tryGet()` exists | search_tools.h:133; service.h:265-270 |
+| `get_library_index()` | "Call from main thread to obtain index, then can use obtained object from any thread" | search_tools.h:144-146 |
+| `create_playlist_index(guid)` | same rule; a null GUID follows the active playlist | :139-142 |
+| `create_index(items, data)` | custom index; "OK to call from any thread" | :135-137 |
+| `search_index::search(filter, subset, flags, abort)` | any thread; `subset` optional (nullptr = whole index); returns `fb2k::arrayRef`, `as_list_of<metadb_handle>()` safe | :111-116 |
+| `search_index::flag_sort` | `1 << 0`; the header doesn't say which order | :107-108 |
+| `add_tracks` / `remove_tracks` | custom indexes only; illegal on library or playlist indexes | :121-128 |
+| `search_filter_manager_v2::create_ex(q, notify, flags)` | throws on a query error, and the header advises relaying the message (:78); self-refreshing queries off main only with `KFlagSuppressNotify` (:79-80) | :74-82 |
+| `KFlagAllowSort`, `KFlagSuppressNotify` | `1<<0`, `1<<1` | :75-76 |
+| `search_filter_manager_v3::combine` | INVALIDATES its inputs, so chips fold into one query string instead | :98-100 |
+| `search_filter_v2::test_multi_ex(list, out, abort)` | abortable; on abort the output is undefined and it throws `exception_aborted` | :27-28 |
+| `test_multi_here(list, abort)` | helper that removes non-matching items (plan B) | :31 |
+| `search_filter_v3::is_sort_explicit()` | whether SORT BY was given | :39-40 |
+| `exception_aborted` | — | abort_callback.h:16 |
+| `abort_callback_impl::abort()` | — | abort_callback_impl.h:13 |
+| `metadb::handle_create(path, subsong)` | O(log n); the header states no thread, so call it on main | metadb.h:303, :322 (class notes :286-299) |
+| `sort_by_pointer_remove_duplicates`, `sort_by_path_quick`, `sort_by_format_v2(…, abort)` | — | metadb_handle.h:204, :205, :226 |
+| `library_manager::get_all_items`, `is_library_enabled`, `show_preferences` | main thread | library_manager.h:48, :51, :53 |
+| `library_manager_v4::is_initialized` | 2.0 | library_manager.h:99-106 |
+| `autoplaylist_manager::add_client_simple` | core autoplaylists filter the Media Library only | autoplaylist.h:8, :115 |
+| `FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT` | gives `enumerate()` | service.h:245-249, :262 |
+| `std_api_try_get` | true only when exactly one factory is registered | service.h:655-665; service.cpp:55-63 |
+| `FB2K_SERVICE_FACTORY` | `service_factory_singleton_t`; instance made at `instance_create` | service.h:680-685, :759 |
+| `service_by_guid` | static per-type template data (`service_by_guid_data`) | service_by_guid.h:15-30 |
+| `process_locations_async` flags | `op_flag_no_filter` disables presort and duplicate removal; `op_flag_delay_ui` | playlist.h:846, :850, :860 |
+
+### 5.2 How the probe answers Q1 (U1-0)
+
+One line, logged once on main in the `--search` trial (not in the classic smoke trial):
+
+```
+# search_census sim= sfm2= sfm3= lm4= lib_enabled= lib_init= lib_count= apm2= mdb2= libidx= libidx_ms= pl_union= pl_union_ms=
+```
+
+| Field | What it records |
+|---|---|
+| `sim` | `search_index_manager::tryGet()` |
+| `sfm2`, `sfm3` | `search_filter_manager_v2::tryGet()`, `_v3::tryGet()` |
+| `lm4` | `library_manager_v4::tryGet()`; then `lib_enabled`, `lib_init` and `lib_count` (the `get_all_items` count), only when it resolved: `get()` crashes on failure |
+| `apm2` | `autoplaylist_manager_v2::tryGet()` |
+| `mdb2` | `metadb_v2::tryGet()` |
+| `libidx`, `libidx_ms` | whether `get_library_index()` is valid, and its first-call time |
+| `pl_union`, `pl_union_ms` | the pointer-deduplicated track count over all playlists, and its time |
+
+`tryGet` exists on every core API and extension (service.h:269-270, :276-277). For an extension it gets the entrypoint first, then queries it (service.h:660-663).
+
+### 5.3 Changes from master §7's sketch, and why
+
+- **Calls are made on main and return a task; delivery comes on main.**
+  - TIDAL and Cloud are callback- and queue-based, so a blocking off-main `search(…, abort_callback&)` would park a host thread per provider and query.
+  - An `abort_callback&` can't outlive the call.
+  - Main-thread delivery matches `jl_tidal_api.h` (its threading contract) and keeps the host simple.
+- **Borrowed `const char*` views instead of `pfc::string8` fields.** Pages arrive per keystroke, so this saves 6+ allocations per entity on each side. It also keeps the struct layout independent of each component's compiled pfc.
+  - Precedent differs: `jl_tidal_api.h` and `jl_decorator_api.h` use `pfc::string8` by value. That works while every component builds the same SDK, but carries the risk.
+- **`browse()` waits for a v2 interface.** v1's host has no drill-in; Open and Miller columns are phase D.
+- **`jl_kind_query` lets Show All go through `resolve()`** for every provider, so the host never makes handles itself.
+- **Every provider row resolves to handles inside the provider**, which seeds metadata first. A track view's location is also seeded at delivery, so drop targets never wait. TIDAL's info reader otherwise waits up to 5 s per track [map].
+- **Consumers enumerate.** Never `std_api_try_get`: it fails at two providers. Never `service_by_guid` in shared code: its static template data is the cross-bundle coalescing risk D218 guards against. Hosts map `get_guid()` themselves.
+
+### 5.4 The header (U1-1 draft; frozen in U3-3)
+
+```cpp
+#pragma once
+// jl_source_api.h -- search sources for SimPlaylist's jl_search element (unified search), v1.
+//
+// A component registers one jl_source_provider per source with FB2K_SERVICE_FACTORY (SDK service.h:759; a singleton
+// made at the first instance_create, :680-685). The host (foo_jl_simplaylist) enumerates them on the main thread:
+// for (auto p : jl_source_provider::enumerate()). Never fb2k::std_api_try_get: it fails unless exactly one factory
+// exists (service.cpp:55-63). Never service_by_guid in shared code (static template data): hosts map get_guid().
+//
+// Threads
+// - get_guid, get_name, get_capabilities, get_kinds, natural_context, debounce_ms, search_deadline_ms,
+//   resolve_deadline_ms: any thread, constant for the process, no I/O. get_name may change only between processes.
+// - get_state, open_settings, search, resolve: main thread. search and resolve return at once; the work runs on the
+//   provider's own threads, on queues of its own, never behind its browser UI's jobs.
+// - jl_search_sink and jl_resolve_notify methods: called by the provider on the main thread, never from inside the
+//   search()/resolve() call that started them (the first delivery is at least one hop later).
+// - jl_source_task::cancel(): main thread, idempotent, returns at once.
+// Completion
+// - on_done / on_resolved: exactly once per task, last, also after cancel (jl_status_cancelled) or an error, unless
+//   foobar2000 is quitting. After cancel() no on_page is delivered.
+// - A new task may start while a cancelled one still unwinds: no abort state is shared between tasks.
+// Deadlines: search_deadline_ms() and resolve_deadline_ms(), 0 = the host's default (15 s and 60 s). The host caps
+//   them at 60 s and 300 s. Past its deadline the host cancels a task and drops its late deliveries.
+// Data
+// - Every pointer in jl_entity_view, jl_entity_ref and jl_search_query is borrowed for the call: copy what you keep.
+//   Strings are UTF-8 and never null ("" = none). handle may be null; take a reference to keep it.
+// - A track view's location is playable and its metadata already seeded, so no info read waits on the network.
+//   A provider may seed every delivered row's metadata; it starts no thumbnail fetch at delivery.
+// - The host asks for at most 10 rows per kind. Show All goes through resolve() with a jl_kind_query ref.
+// - resolve() delivers handles in play order: track refs one to one, a container expanded, a query's result sorted.
+//   A track that can't be resolved is skipped and counted in on_resolved's message.
+// - resolve() of a jl_kind_query for the text of a search still running joins that search (never a second
+//   subprocess); for the text of the last finished search it returns that result.
+// Errors: no method throws or lets an Objective-C exception escape; hosts guard every call anyway.
+// Quit: providers cancel their own work in their initquit::on_quit; hosts cancel their tasks in theirs. Either order.
+//   Once a provider's on_quit begins it calls no sink: every main-queue hop checks a quitting flag. Host sinks stay
+//   valid after the host quits and do nothing.
+// Cost: a provider without jl_cap_enter_only must answer a keystroke without a subprocess. Debounce is the host's,
+//   never sooner than debounce_ms() after the last keystroke.
+// ABI: structs FROZEN per interface GUID (no adding, removing, reordering); enums and bit sets append-only, unknown
+//   values read as the default. Anything more is jl_source_provider_v2 : jl_source_provider with its own GUID, found
+//   with service_query_t (the search_filter_v2..v4 pattern, search_tools.h:23-56). Until SimPlaylist 2.1 freezes v1
+//   the layout may change with new GUIDs, earlier ones recorded below (jl_beatgrid_api.h precedent); providers
+//   outside SimPlaylist register in debug builds only until then.
+
+#include <foobar2000/SDK/foobar2000.h>
+#include <cstdint>
+
+enum jl_entity_kind : uint32_t {
+    jl_kind_track = 0, jl_kind_album, jl_kind_artist, jl_kind_playlist, jl_kind_mix,
+    jl_kind_query,                       // a container whose id is the search text: Show All
+};
+static inline constexpr uint32_t jl_kind_bit(jl_entity_kind k) { return 1u << (uint32_t)k; }
+static inline const char *jl_kind_name(jl_entity_kind k) {   // the text jl_pasteboard.h and origins use
+    switch (k) {
+        case jl_kind_track: return "track";       case jl_kind_album: return "album";
+        case jl_kind_artist: return "artist";     case jl_kind_playlist: return "playlist";
+        case jl_kind_mix: return "mix";           case jl_kind_query: return "query";
+    }
+    return "";
+}
+
+enum : uint32_t {                        // get_capabilities()
+    jl_cap_resolve      = 1u << 0,       // resolve() expands containers (album, artist, playlist, query)
+    jl_cap_enter_only   = 1u << 1,       // searched only on Return (SoundCloud: one yt-dlp per query)
+    jl_cap_query_syntax = 1u << 2,       // takes foobar2000 query syntax as typed (Local)
+    jl_cap_settings     = 1u << 3,       // open_settings() does something
+};
+enum jl_source_state : uint32_t { jl_state_ready = 0, jl_state_signed_out, jl_state_offline, jl_state_needs_setup,
+                                  jl_state_loading };
+enum jl_context : uint32_t { jl_context_list = 0, jl_context_single };       // jl_router::Context
+enum jl_status : uint32_t { jl_status_ok = 0, jl_status_cancelled, jl_status_failed, jl_status_query_error,
+                            jl_status_signed_out, jl_status_offline, jl_status_rate_limited, jl_status_timeout };
+enum : uint32_t { jl_entity_explicit = 1u << 0, jl_entity_unavailable = 1u << 1 };   // jl_entity_view::flags
+enum : uint32_t { jl_query_enter = 1u << 0 };                                        // jl_search_query::flags
+inline constexpr uint32_t jl_total_unknown = UINT32_MAX;
+
+struct jl_entity_view {                  // FROZEN v1; borrowed
+    jl_entity_kind kind; uint32_t flags;
+    const char *id;                      // provider id, stable across sessions
+    const char *location;                // tracks: playable fb2k path, metadata seeded; containers: ""
+    uint32_t subsong;
+    const char *title, *subtitle, *detail;   // subtitle: artist; detail: album, year or "12 tracks"
+    double duration;                     // seconds, 0 unknown
+    const char *isrc, *badge, *artwork;  // badge "MAX", "HI-RES", "320"; artwork: https URL or provider key
+    metadb_handle *handle;               // local tracks; null otherwise
+};
+struct jl_entity_ref { jl_entity_kind kind; const char *id; const char *location; uint32_t subsong; };  // FROZEN v1
+struct jl_search_query {                 // FROZEN v1
+    const char *text;                    // trimmed, non-empty
+    uint32_t kinds;                      // subset of get_kinds()
+    uint32_t limit;                      // rows wanted per kind across this task's pages; 0 = totals only
+    uint32_t flags;                      // jl_query_enter when the user pressed Return
+};
+
+class NOVTABLE jl_source_task : public service_base {          // provider-implemented
+public:
+    virtual void cancel() = 0;
+    FB2K_MAKE_SERVICE_INTERFACE(jl_source_task, service_base);
+};
+class NOVTABLE jl_search_sink : public service_base {           // host-implemented
+public:
+    // Rows of one kind, after that kind's earlier pages; count may be 0 with a total.
+    virtual void on_page(jl_entity_kind kind, const jl_entity_view *items, size_t count, uint32_t total) = 0;
+    virtual void on_done(jl_status status, const char *message) = 0;   // exactly once, last; message user-facing
+    FB2K_MAKE_SERVICE_INTERFACE(jl_search_sink, service_base);
+};
+class NOVTABLE jl_resolve_notify : public service_base {        // host-implemented
+public:
+    virtual void on_resolved(jl_status status, metadb_handle_list_cref tracks, const char *message) = 0;  // once
+    FB2K_MAKE_SERVICE_INTERFACE(jl_resolve_notify, service_base);
+};
+class NOVTABLE jl_source_provider : public service_base {
+public:
+    virtual GUID get_guid() = 0;                         // the source, forever: pasteboard src, origin entity
+    virtual void get_name(pfc::string_base &out) = 0;    // "Local", "TIDAL", "SoundCloud"
+    virtual uint32_t get_capabilities() = 0;
+    virtual uint32_t get_kinds() = 0;                    // jl_kind_bit mask search() can return
+    virtual jl_context natural_context(jl_entity_kind kind) = 0;
+    virtual uint32_t debounce_ms() = 0;
+    virtual uint32_t search_deadline_ms() = 0;           // 0 = the host's default, 15 s; capped at 60 s
+    virtual uint32_t resolve_deadline_ms() = 0;          // 0 = the host's default, 60 s; capped at 300 s
+    virtual jl_source_state get_state(pfc::string_base &reason) = 0;   // cheap; read before each query
+    virtual void open_settings() = 0;
+    virtual jl_source_task::ptr search(const jl_search_query &query, jl_search_sink::ptr sink) = 0;
+    virtual jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) = 0;
+    FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT(jl_source_provider);
+};
+// GUIDs: uuidgen at U1-1, as inline const GUID X::class_guid = {...} for all four classes (jl_tidal_api.h's form).
+```
+
+**Companion header `shared/jl_source_contract.h`** (U1-1):
+- Pure C++20, no SDK, hidden visibility, `inline namespace v1`, header-only. The new shared files add no .mm and no .cpp: Cloud Streamer compiles every top-level `shared/*.{cpp,mm}` (generate_xcode_project.rb ~:83) [map].
+- A provider's unit test records its sink calls as `Event{type: Page|Done|Resolved|Cancel|Quit, task, kind, count, status, onMain, insideCall}`.
+- `violations(events, Rules{kinds, limit})` returns the broken rules:
+  - one completion per task, and it comes last;
+  - no Page after Cancel;
+  - no sink call after Quit (the provider's `on_quit` has begun);
+  - every event on main;
+  - none inside the starting call;
+  - rows per kind ≤ limit;
+  - kinds within the declared mask.
+- TIDAL and Cloud prove their providers with it, since they can't run in the sandbox.
+
+### 5.5 The host and the Local provider (SimPlaylist)
+
+**Host** (`src/Integration/SourceHost.{h,mm}`; pure policy in `src/Core/SearchSession.h`):
+- **Discovery:** enumerates providers on main at the first `jl_search` instantiate (components can't appear at runtime) and builds its own GUID map.
+- **Guarding:** every call is wrapped in try/catch plus `@try`, as `DecorationCoordinator.mm` does with `runGuarded` (~:113-141). A throw disables that provider for the session, logged once.
+- **One task per provider:** it cancels the provider's previous task before a new search, and drops any delivery whose generation is stale.
+- **Rows:** it asks each provider for at most 10 rows per kind (`limit`); the sections show Tracks 4, Albums 3, Artists 3, and Mixes as Tracks. Show All goes through `resolve(query)`.
+- **Schedule:** live (debounce 0), debounced (`debounce_ms`) or Enter-only (`jl_cap_enter_only`), on a fake clock in tests.
+- **Deadline:** each task gets its provider's `search_deadline_ms()` or `resolve_deadline_ms()`. 0 means the default, 15 s for a search and 60 s for a resolve; the host caps them at 60 s and 300 s. Past 15 s a search's line reads "still searching…". At the deadline the section reads "isn't answering", the task is cancelled, and late deliveries are dropped.
+- **Pure tests:** schedule, generations, fixed slots and append-only merge, the Enter target, status texts, `searchOrigin`.
+
+**Origin of a search Show** (`searchOrigin`, pure):
+- `source` = `JL_COMPONENT_FILE` ("foo_jl_simplaylist"): the component that filled the list, as Show already writes (`PlayRouterService.mm` ~:272, D247).
+- `kind` = "search".
+- `label` = the text as typed (trimmed, whitespace collapsed; the router cuts at 256 bytes, JLPlayRouterCore.h:111).
+- `query` = the query actually run (left out if the origin would pass 4,096 bytes, :110).
+- `entity` = the provider GUID text. For a container Show from U3 it is `"{guid}/<kind>/<id>"` with `kind` = album, artist or playlist.
+- P9-1, with the key rename, fixes the core comment at JLPlayRouterCore.h:292 ("its GUID text, say") to "the component file name (D247)".
+
+**Local provider** (`src/Integration/LocalSourceProvider.mm`, `FB2K_SERVICE_FACTORY`):
+- **Identity:** `get_name` is "Local". If the user picks Library only, the strip shows "Library": that label is the host's display string, not `get_name`. Caps `resolve | query_syntax | settings`. Kinds: track in U1-U2; track, album, artist from U3. `natural_context` = list. `debounce_ms` = 0, or 100-150 if U1-0 shows p95 over 30 ms.
+- **Construction:** the constructor makes no SDK call.
+- **Corpus** (the user decides, section 9 item 2; built only while a `jl_search` exists):
+  - **Shape U, union (recommended):**
+    - On main, snapshot the Library (`get_all_items`, only when `library_manager_v4::tryGet()` is valid and `is_initialized()`) plus every playlist's items. In mode 1 the two live role playlists (router `findRole`) are left out. Deduplicate with `sort_by_pointer_remove_duplicates`.
+    - **Main-thread budget:** U1-0 gates `pl_union_ms` at 16 ms or less at the largest corpus. Over that, the snapshot is sliced across run-loop turns, or the index is kept with `add_tracks` / `remove_tracks` (search_tools.h:121-128).
+    - Off main, `create_index(snapshot, nullptr)`.
+    - Mark it dirty from a `playlist_callback` (items added, removed or replaced; playlists created or removed) and from `library_callback_v2_dynamic`. Both are registered only while an element exists. Role-playlist events never mark it dirty.
+    - Rebuild at the next search start once dirty and at least 2 s after the last build, searching the stale index meanwhile.
+  - **Shape L, Library only:** `get_library_index()`, obtained on main at the first search.
+  - **Shape P, per-playlist fallback** (if U1-0 shows Shape U's cold build too slow): `create_playlist_index(guid)` per playlist (obtained on main), searched in turn, results merged and deduplicated.
+  - **Plan B** (if `sim=0`): `test_multi_here` over the snapshot, in chunks of 4,096 with abort (search_tools.h:28, :31).
+- **`search()` (main):**
+  1. Make a task holding an `abort_callback_impl` and a place in SimPlaylist's `ShutdownGate`. Each job owns its abort, as P9's N3 sort jobs do; `on_quit` aborts all of them.
+  2. Queue the work on the serial queue "jl.search.local".
+  3. On the worker:
+     - build the query with `LocalQuery::build`;
+     - `create_ex(q, nullptr, KFlagSuppressNotify | KFlagAllowSort)`. A `pfc::exception` ends in `on_done(query_error, what)`;
+     - `index->search(filter, narrows ? lastHits : nullptr, flags, abort)`. `exception_aborted` ends in `on_done(cancelled)`. `flags` = `flag_sort` only if U1-0 shows it costs under 5 ms at 100k; subset narrowing only if U1-0 shows full search over 30 ms p95 and a gain;
+     - keep `lastText` and `lastHits`; both are reset when the index is rebuilt;
+     - hop to main once: `on_page(track, first limit rows, limit, total=N)`, the rows formatted on the worker with patterns compiled once (GroupDetectionService practice);
+     - U3: albums and artists grouped from the first 2,000 hits by `%album artist%|%album%`, checking abort every 256 rows, delivered after the tracks. Ids are `LocalQuery::albumQuery` / `artistQuery` strings, with quoting checked by U1-0;
+     - `on_done(ok)`.
+- **`resolve()`:**
+  - `jl_kind_query` with the same text returns `lastHits`; otherwise it re-runs.
+  - Order:
+    - with explicit SORT BY (`is_sort_explicit`), the search's `flag_sort` order;
+    - otherwise `sort_by_format_v2` with abort (metadb_handle.h:226) by the user's library selection sort pattern (`library_selection_sort_pattern`, default `ConfigDefaults.h:36`). That is the order SimPlaylist already gives the library viewer's selection.
+  - Delivered one hop later.
+  - Track refs return their own handles.
+- **`get_state`:**
+  - `needs_setup` when `search_index_manager::tryGet()` fails and plan B isn't built;
+  - `loading` until `is_initialized()`;
+  - `needs_setup` with "No Media Library folders" for Library-only with `is_library_enabled()` false.
+- **Cost:** per keystroke, the target is p95 < 30 ms at 100k (U1-0 measures). Formatting 4-50 rows warm is under 1 ms (re-reads 1-3 µs per track [measured], knowledge_base/12 §10).
+
+**Probe-only fake provider** (`src/Integration/SearchProbeFake.mm`, under `SIMPLAYLIST_PROBE`, registered only when the plan says `fake_source`):
+- Scripted pages (count, delay), errors, signed-out, hang, throw, flood, and Enter-only and Single modes.
+- `nm` shows no probe symbol in Release.
+
+---
+
+## 6. Phases and the exact commit sequence
+
+**Prerequisites:**
+- The P8 run (W8 jl_style, W9 `jl_pasteboard.h`, W10, W18, Z1-Z8) and the P9 run (P9-1..P9-11) are landed and gated.
+- P8-C (2.0's docs, changelog, version) has not run yet.
+- Commit ids are `Plan-Step: Un` ("U" is unused in the log).
+- Every user-visible commit adds entries to both changelogs (the extension's and the global one).
+
+### Batch U0: before 2.0 (ships in 2.0; nothing a user sees changes)
+
+U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run, after W9 has landed. The key rename runs inside P9-1 (below), and the census and keystroke trial is U1-0.
+
+2.0 also needs P9-10 (P9's second run, which started only once the shell trial's R2 measurement held, N15) and a JL Shell release, which needs the user's approval (D251).
+
+**The key rename, part of P9-1** (R)
+- **`shared/JLPlayRouterCore.h`:** `kModeKey`, the switch paragraph in the header comment, and `Origin::source`'s comment. `kRouterVersion` stays 1 and the inline namespace stays v1.
+- **Every literal of the old key in SimPlaylist's src, Tests, Scripts, fixtures and docs** moves to the new one:
+  - covers probe pins, `probe_report.py`, `probe_report_check.py`, `probe_sandbox_selftest.sh`, `measure_open_path.sh`, and the `probe_report_fixtures` `plan.json` / `events-1.tsv` files;
+  - except DEVLOG history and one probe constant `kLegacyModeKey`.
+- **`probe_sandbox.sh prepare-run`:** `--seed-browsing <v>` writes the new key; `--seed-legacy-browsing <v>` writes the old one. P9's `browsing_hidden` line logs `legacy=`.
+- **Tests:**
+  - `JLPlayRouterCoreTests`: a store holding only `jl.browsing.mode=1` → `browsingOn` false, every verb refused after one read; `jl.browsing.enabled=1` → on;
+  - `check_shared_versions` still loads two versions side by side.
+- **Sandbox:**
+  - `--router` r1 and r2, `--roles`, and the role steps, all pinned on the new key: pass as before;
+  - `--browsing-hidden` A, with only the legacy key at 1: read=0, on=0;
+  - `--browsing-hidden` B, with the new key at 1: read=0, because `kBrowsingOffered` is false;
+  - the negative-control pair, with the probe-only `browsing_offered: true` (P9's correction N11): the legacy key at 1 only → read=0; the new key at 1 → read=1. The second run is the control and must fail the verdict, so the pair can fail either way;
+  - census untouched in mode-0 runs; classic set unchanged; `nm -gU -C` shows 0 `jl_router`, `jl_pb`, `jl_dep::`.
+
+**U0-2 `docs: the play router and drag contract adoption doc`** (W19's doc, completed)
+- `docs/design/2026-11-17-play-router-and-drag-contract.md` contains:
+  - what an adopter does (one Instance, default Hooks, D218 hygiene and the nm gate, the verbs, origins, locks without bit 6, never writing a role playlist);
+  - `jl_pasteboard.h` writers and readers;
+  - the switch (SimPlaylist owns it; adopters show none);
+  - the three briefs from section 8 as appendices.
+- Also W19's other doc items:
+  - knowledge_base/09;
+  - SHELL_HOSTING's `jl_bind` and `jl_style` rows;
+  - V2_PLAN;
+  - OPEN_PATH_PROBE.
+- **After P9-1, W9 and U0-2 land, the orchestrator sends the briefs, naming the shas.** That is the "before 2.0" handover.
+
+### Batch U1: facts, the API and the Local provider (no UI)
+
+**U1-0 `test(simplaylist): search census and keystroke cost trial`** (probe only, compiled out of Release; outside the classic smoke trial, so it can't hold up 2.0)
+- `# search_census` (section 5.2) in the `--search` trial.
+- **New trial kind `search`, launched as `--search`:** custom indexes only, read-only on the profile. Corpora:
+  - (a) `create_playlist_index` on the 10k and 50k fixtures, found by GUID from the untracked `local.conf`, as the fixtures trial does;
+  - (b) Shape U, the union over all playlists: log N and build ms, app-cold, OS-cold (through `reclone`) and warm;
+  - (c) `get_library_index()`, with its count;
+  - (d) Shape P, all per-playlist indexes searched in turn;
+  - (e) plan B's `test_multi_here` over the union list.
+- **Queries:**
+  - seeded at run time: K tracks picked by a fixed seed, a field taken with `formatTitle_v2_`, and its prefixes of 1-12 characters typed at 80 ms intervals;
+  - plus fixed syntax queries with no user text (`%codec% IS FLAC`, `%length_seconds% GREATER 300`);
+  - only the query's length and a short hash are logged.
+- **Per keystroke on a serial worker:** abort the previous one, then `create_ex` with SuppressNotify, then `search`.
+  ```
+  # search_key corpus= n= qlen= qhash= hits= parse_us= search_us= total_us= sorted= subset= aborted=
+  ```
+- **Also logged:**
+  - `# search_build corpus= n= build_ms= cold=`;
+  - `# search_abort latency_us=` (abort storm: abort 1-5 ms after the start);
+  - `# search_first app_cold= os_cold= ms=`;
+  - `# search_sort n= pattern_ms= flagsort_ms= same_order= cold=` at 10k and 50k hits;
+  - `# search_bare word_hits= fields_hits= same=` (open question 2: bare word against `"%artist% %album% %title%" HAS w`);
+  - `# search_quote ok=` (a value containing AND and a quote, through `LocalQuery::albumQuery`).
+- **Also checked:** whether a custom index sees tag edits.
+- **Report:**
+  - p50/p95/max per corpus and query length;
+  - the 100k figure as a linear fit over 10k, 50k and N, stated as a fit, with no synthetic metadb top-up. If the fitted p95 is over 25 ms, a top-up trial is designed then;
+  - a DEVLOG section, and a knowledge_base entry for search_index on the Mac core.
+- **Exit:**
+  - Q1 answered;
+  - corpus shape picked by the rule "Shape U if its cold build is ≤ 1 s off main and search p95 < 30 ms at the fit; else P; plan B only if `sim=0`";
+  - `pl_union_ms` at 16 ms or less at the largest corpus; over that, the snapshot is sliced across run-loop turns or the index is kept with `add_tracks` / `remove_tracks` (5.5);
+  - `flag_sort` and narrowing on or off;
+  - bare-word rule fixed;
+  - census untouched apart from the trial's allowance;
+  - the user then answers section 9 item 2 with N and the timings in hand.
+
+**U1-1 `feat(shared): jl_source_api.h v1 draft and jl_source_contract.h`** (not R; no consumer)
+- The headers from 5.4, with GUIDs minted and marked as an unreleased layout.
+- `check_sdk_free` compiles the contract header.
+- `JLSourceContractTests.cpp` covers each rule with good and bad logs.
+
+**U1-2 `feat(simplaylist): LocalQuery and SearchSession`** (not R; pure, tested)
+- `LocalQuery`:
+  - syntax detection (operator tokens, `%field%`, SORT BY);
+  - prefixes `artist:` / `album:` / `title:` / `year:` become clauses;
+  - bare words follow U1-0's rule;
+  - `narrows(prev, next)`;
+  - album and artist queries;
+  - `searchLabel`.
+- `SearchSession`: schedule, generations, fixed slots, Enter target, texts.
+- `searchOrigin` and `searchElementMatches`.
+
+**U1-3 `feat(simplaylist): the source host and the Local provider`** (R: one more factory; never enumerated without `jl_search`)
+- `SourceHost` and `LocalSourceProvider` (5.5).
+- `PlayRouterService` gets `showFound`, plus `playFound`, `queueFound` and `playNextFound` for U3.
+- `on_quit` aborts every search job through the shutdown gate.
+- `# search_idle enumerated= index=` at quit.
+
+**U1-4 `test(simplaylist): fake source and the search-host trial`** (probe only)
+- Fake provider (5.5) and trial kind `search_host`, which drives enumerate → search → sink through the real host.
+- **Exit for U1:**
+  - `build.sh` prints BUILD SUCCEEDED with the new suites;
+  - a cancel storm leaves 0 late pages, and every task ends with exactly one `on_done`;
+  - hang → "isn't answering" at 15 s, with no main-thread block over 16 ms;
+  - throw → isolated, logged once;
+  - flood → capped at limit;
+  - Local through the host: p95 < 30 ms at the largest corpus and at the fit;
+  - classic set and census unchanged;
+  - `# search_idle enumerated=0` on every classic launch;
+  - nm gates 0.
+
+### Batch U2: the element and Browsing's return (the first hands-on build)
+
+**U2-1 `feat(simplaylist): jl_search, a search field over an embedded Browser`** (R)
+- Section 2: registration, `SearchHostParams`, `JLSearchController`, `JLSearchBar` and `JLSearchStripView` (status lines).
+- Enter → `resolve(query)` → `showFound` → focus the Browser.
+- Empty Enter writes nothing. The Browsing-off prompt reads "Browsing isn't available yet" with no button until U2-2.
+- **Probe:**
+  - layouts `search-browser.txt` (`jl_search`) and `search-split.txt` (`jl_search jl_browser=none` + `simplaylist jl_bind=role:browser`);
+  - trial kind `search_flow`, which types through the field editor's `insertText:` and presses Return through `insertNewline:`.
+
+**U2-2 `feat(simplaylist): Browsing comes back with search`** (R)
+- Section 4.2: the constant, the card, the band, the prompt button, and a Layout Lines entry for `jl_search`.
+- Opening Preferences writes nothing; ticking writes only `jl.browsing.enabled`.
+
+**U2-3 `feat(simplaylist): ⌘F focuses the window's search field`** (R)
+- The section 2.5 rule, with `SimPlaylistMenuSearchTests` rows.
+
+**U2-4 `docs(simplaylist): unified search, first cut`**
+- SHELL_HOSTING row, OPEN_PATH_PROBE sections, DEVLOG, changelog entries (marked "untested in the app" until hands-on).
+
+**Exit for U2 (sandbox; orchestrator only):**
+- **Mode 1 pinned, `search-browser.txt`:**
+  - typed keys give strip counts equal to the index's hits;
+  - typing writes nothing (playlist count, Browser count, undo depth unchanged);
+  - Return → Browser count = hits, origin kind=search, label, gen, exactly one undo point;
+  - a second Return then ⌘Z → list 1 (Back);
+  - empty Return leaves the Browser byte-identical;
+  - Return in the Browser hits the K2 fork recorder (nothing plays);
+  - a drag from the embedded panel gives `drag_entities` = N, in order, through `readEntities`;
+  - Return-to-first-grouped-draw p95 < 100 ms at 10k hits warm; 50k and 200k reported (W18's trial on the bound path if W18 hasn't landed).
+- **Mode 0 (new key absent, legacy key seeded at 1):**
+  - the run copy is first cleaned of owner keys and role tags (`prepare-run --clear-roles`, run copy only), so the first-use path is real;
+  - typing works;
+  - the prompt shows;
+  - nothing is written until the prompt's button, which writes only the key;
+  - the Browser appears when the button is clicked (the embedded role panel's plan creates it, RolePanelPlan.h, D211); Now Playing appears at the first Play;
+  - census untouched before the click.
+- **Mixed panels:** the mixed Properties check, because an embedded role panel switches Active panels into the bound-panel policy.
+- **Shell:** `prepare-run --add-component foo_jl_shell` with `jl_shell pages=jl_search sidebar=none` instantiates it and shows the band.
+- **Shots:** light and dark, × List, Rows and Grid.
+- **Classic set:** listops = p4-base, shots 29/29, styles 4/4, checksum 4419639474, census untouched, nm 0.
+- **Then hands-on with the user:** daily typing, Show, play.
+
+### Batch U3: sections and the freeze (completes 2.1)
+
+**U3-1 `feat(simplaylist): result sections with fixed slots, row verbs and track-row drags`** (R)
+- Sections and placeholders, the covering behaviour (2.3), and the ↵ mark.
+- Local Albums and Artists.
+- Row verbs through `resolve` and the `*Found` functions; natural context (Single → Now Playing holds 1 track).
+- Track rows drag `kEntities` plus `public.url` and plain text. An entity's `src` is the GUID text of whoever wrote it: the dragging component for drags, the provider for result rows.
+- Container rows don't drag in v1.
+
+**U3-2 `test(simplaylist): streaming, cancel and no-reflow on the fake source`** (probe only)
+- Pages at 50 ms, 200 ms and 1 s; a cancel mid-stream; errors; Enter-only; Single.
+- **Exit:**
+  - every drawn row's frame is unchanged across later pages;
+  - no page after cancel;
+  - `on_done` exactly once;
+  - Enter-only is never searched on keystrokes;
+  - resolve → Show with kind=album;
+  - nm shows no probe symbols in Release.
+
+**U3-3 `docs(shared): jl_source_api.h v1 frozen`**
+- GUIDs final; comment updated; `docs/design/<date>-source-api.md`; changelogs.
+- Release SimPlaylist 2.1 needs the user's explicit approval. So does every merge.
+
+### Batch U4: other branches, after their briefs
+
+| Branch | Work | Proof |
+|---|---|---|
+| TIDAL | adopt the router and drags now; provider after the freeze | `jl_source_contract.h`, its own tests, hands-on |
+| Cloud Streamer | rebase, classic fix, router, drags; two providers after the freeze | same |
+| plorg | entity drop | its own tests plus hands-on (excluded from the sandbox, `probe_sandbox.sh:136`) |
+
+**Releases:**
+
+| Release | Contents |
+|---|---|
+| 2.0 | P8, P9 (with P9-1's key rename) and U0-2, as D250 and D251 say: Browsing hidden, renamed key, adoption doc. It also needs P9-10 and a JL Shell release (D251) |
+| 2.1 | U1-U3: search, Browsing's return, frozen API |
+| Providers | ship in TIDAL's and Cloud Streamer's own releases after 2.1 |
+
+---
+
+## 7. Sandbox measurements that show it worked
+
+| Claim | Run | Pass when |
+|---|---|---|
+| Stale key never counts | P9-1's `--browsing-hidden` A/B plus the negative-control pair | A, B and the pair's legacy run: read=0, on=0, no `jl:` delta; the control (new key, offered) reads 1 and fails |
+| Router unchanged by the rename | `--router` r1/r2, `--roles`, role steps | the router verdicts pass as on 4315d1f5, and every fork is under 16 ms on main |
+| Mac core has the index (Q1) | `# search_census` (`--search`) | `sim=1 sfm2=1 libidx=1`, or plan B chosen |
+| Keystroke target | `--search` `# search_key` | p95(parse+search) < 30 ms at the 100k fit, per corpus |
+| Local snapshot stays off main's budget | `--search` `# search_census` `pl_union_ms` | ≤ 16 ms at the largest corpus, or slicing or `add_tracks` / `remove_tracks` chosen |
+| Abort is prompt | `# search_abort` | p95 latency < 10 ms [target, proposed] |
+| Host contract | `--search-host` | 0 late pages, 1 `on_done` per task, longest main block < 16 ms |
+| Typing writes nothing | `--search-flow` | Browser count, playlist count, undo depth unchanged; census untouched in mode 0 |
+| Enter = one Show | `--search-flow` | count = hits, kind=search, label, one undo point, ⌘Z → previous list |
+| Show is fast enough | `# search_enter n= sort_ms= show_ms= first_draw_ms=` | first draw p95 < 100 ms at 10k warm; 50k and 200k reported |
+| Play forks | K2 recorder | the fork is recorded and nothing plays |
+| Drag order | `drag_entities` round trip | n = rows, order equal |
+| No reflow | U3-2 | drawn row frames unchanged across pages |
+| Classic untouched | classic set | listops = p4-base, shots 29/29, styles 4/4, checksum 4419639474, census untouched, `search_idle enumerated=0`, nm 0 |
+| Shell hosts it | shell run copy | `pages=jl_search` instantiates and shows the band |
+
+**Hands-on only (needs the user):**
+- the whole flow on the daily profile;
+- a drag into plorg, once plorg reads entities;
+- TIDAL and Cloud providers with live accounts;
+- whether the library index stays current after a library change.
+
+---
+
+## 8. Handover briefs
+
+U0-2 sent these briefs, revised against the branches as they then stood, as Appendices A-C of `docs/design/2026-11-17-play-router-and-drag-contract.md`. Adopters read that version. Where the two differ, the adoption doc is the later text: for example its A.1 item 6 writes no entities for an album row whose track list isn't known (nothing in TIDAL resolves `tidal://album/<id>`), and its Appendix C keeps plorg's SimPlaylist branch first in `validateDrop`.
+
+### 8.1 TIDAL session
+
+**Where:** worktree tidal-integration, branch dev/tidal-integration (at 4e3c6f36, 0 ahead and 91 behind main, gnu++20). It fast-forwards to main before any work. Follow that worktree's CLAUDE.md.
+
+**Goal:**
+- TIDAL plays and queues through the suite's play router, so with Browsing on a double-click never writes a user playlist.
+- Its drags write the suite drag contract.
+- Its search is ready to become a `jl_source_provider` for SimPlaylist's `jl_search`.
+- With Browsing off, everything behaves exactly as today.
+
+**Read first:** `git show <sha>:docs/design/2026-11-17-play-router-and-drag-contract.md` from dev/simplaylist (U0-2). The SimPlaylist session names the sha.
+
+**Headers to take** (owned by dev/simplaylist; never edit them, send change requests instead):
+- `shared/JLPlayRouterCore.h` and `shared/JLPlayRouter.h` at or after P9-1. Check: `grep -c '"jl.browsing.enabled"' shared/JLPlayRouterCore.h` = 1. Never take a copy that reads `jl.browsing.mode`: it would turn Browsing on for anyone who tested phase 7.
+- `shared/jl_pasteboard.h` once W9 has landed.
+- Later, `shared/jl_source_api.h` and `shared/jl_source_contract.h` (U1-1 draft; frozen at U3-3).
+
+**How to get them:**
+- Router adoption goes on its own branch, `feature/<name>-router` (here `feature/tidal-router`), so the component's other work can still merge and release.
+- The header copies go in one commit of their own: `git show <sha>:shared/<file> > shared/<file>`, with "copied byte for byte from dev/simplaylist <sha>" in the commit body.
+- Merge to main only after SimPlaylist 2.0 is on main. Rebase first: identical add/add content merges cleanly. Before `ff-merge.sh`, `git diff origin/main -- shared/JLPlayRouter.h shared/JLPlayRouterCore.h shared/jl_pasteboard.h` must be empty.
+- When main's copy of a header differs at rebase time, the session stops and asks. The SimPlaylist orchestrator supplies the new copy with the user's approval.
+
+**Adopt now:**
+1. **One Instance.** In one new .mm (`src/Integration/TidalPlayRouter.mm`), heap-held and never freed. `start()` in `TidalInit::on_init` (Main.mm:68); `stop()` first in `on_quit` (Main.mm:93), before `cancelAllRequests` (:105).
+   - Default Hooks plus `log`. Release builds set no `readInt` hook.
+   - Debug builds only may install a `readInt` hook that returns 1 for `jl_router::kModeKey` when `TIDAL_ROUTER_FORCE_ON=1`, so you can test before SimPlaylist 2.1 exists. It is for a throwaway profile only, never the daily one, and it needs a terminal launch.
+2. **A source GUID.** Mint one (uuidgen) in a TIDAL header. It is the drag entities' `src` (GUID text) and later your provider's `get_guid()`.
+   - Origins use `source = "foo_jl_tidal"` (the component file name, D247), `kind` = search, album, playlist, artist or favorites, and `label`.
+3. **A pure plan function** `src/Core/TidalPlayPlan.h` with table tests: (browsingOn, row kind, context, selection count) → Classic | Play(List, row) | Show | Queue | PlayNext | AddToCurrent. Off = Classic everywhere.
+4. **Handles.** Seed metadata first, then `metadb::get()->handle_create(url, 0)` on main (SDK metadb.h:322).
+   - `addAlbum` (~:2490) doesn't seed today, and each info read can then wait up to 5 s.
+   - Web links still go through `process_locations_async`.
+5. **Mode-1 branches** (each method keeps today's code for mode 0):
+
+   | Method (TidalBrowserController.mm) | Mode 1 |
+   |---|---|
+   | `doubleClickRow` (~:2308), track rows | `router().play(handles of the shown list, row, origin, List)` |
+   | `contextMenuPlay` (~:2397) | the selection in view order if more than one row, else the shown list from the row (today plays only the first selected) |
+   | `contextMenuQueue` (~:2456), `addTracksToPlaylistAndQueue` | `addToQueue` by handle, never `queue_add_item_playlist` |
+   | new Play Next / Show in Browser (`setupContextMenu` ~:614, `validateMenuItem` ~:2730), mode 1 only | `playNext` / `show`; album, playlist and artist rows resolve tracks first |
+   | `contextMenuAddToPlaylist` (~:2418) | `addToCurrent` |
+   | `addAlbum`, `addPlaylist` (~:2490, :2533) | `addAlbum` seeds metadata as `addPlaylist` does, then calls the verbs. Neither waits: `waitForAlbumIDs` lives on the drag path (`draggedAlbumTrackURLList`, `kAlbumDropWait = 10.0`), not in `addAlbum` |
+   | `TidalPlayNotify::on_completion` (~:117-196) | calls the verbs instead of inserting |
+
+   Import as New Playlist stays. In mode 0 the menus stay identical.
+6. **Drags** (with `jl_pasteboard.h`). A drop never waits on the network.
+   - `pasteboardWriterForRow` (~:2126) adds `kEntities`: one drag id, ordinals, `src`, kind track, `loc`.
+   - Album rows (`pasteboardItemForAlbumRow` ~:2203, `provideDataForType` ~:2270) write container entities only from track lists already cached by selection prefetch. Otherwise the row writes album URLs only.
+   - Keep `public.url`, the legacy `com.foobar2000.tidal.browser.rows` and plain text until a SimPlaylist with W10 has shipped.
+   - Delete the dead `registerForDraggedTypes` (~:484).
+7. **Locks.** Sync locks keep a mask without bit 6 (`TidalPlaylistLock.mm` ~:84) and never go on a playlist that carries the router's role property.
+
+**Prepare for `jl_source_api.h`** (seams with tests; register no provider until U1-1, then in debug builds only until U3-3):
+1. Extract a UI-free `TidalSearchService` (src/Services) from `searchWithQuery` (~:1232): input (text, kinds, limit, generation), completion on main. Your browser keeps its own 400 ms debounce; the search host debounces separately (`debounce_ms` = 400).
+2. Give `requestWithURL` a cancellable handle (today it returns void, TidalAPI.h ~:233-266). A provider's `cancel()` then removes a request still queued behind the 4-slot gate, so it never runs, and aborts one in flight, freeing one of the 4 shared request slots. Tests cover both. Until then, cancel means dropping by generation.
+3. Pure mappers with tests:
+   - `JLTidalTrack` / `Album` / `Artist` / `Playlist` → view fields: id, location (`tidal://track/<id>`), title, subtitle, detail, duration, artwork (coverID), isrc, badge, explicit flag;
+   - the badge comes from `mediaTags` first (HIRES_LOSSLESS, DOLBY_ATMOS; `JLTidalTrack` parses it, TidalModels.h:61), then `audioQuality`, which often says LOSSLESS for hi-res tracks;
+   - auth state → `jl_source_state` (`hasSession` false = signed_out, with no network call);
+   - error codes → `jl_status`: 100/104/105 → signed_out; 200 → offline; 202 → rate_limited; 901 → cancelled; anything else, 201, 203, 204, 205, 206 and 900 included → failed with the message.
+4. `resolve()` plan:
+   - albums, playlists and artist top tracks are fetched asynchronously, seeded, and delivered in order;
+   - a track that can't be resolved is skipped and counted in the completion's message;
+   - `jl_kind_query` gives up to 300 tracks across pages;
+   - `natural_context` is list for every kind; `open_settings` opens TIDAL's Preferences.
+5. "All" is likely one `/v1/search?types=TRACKS,ALBUMS,ARTISTS,PLAYLISTS` request: the client already calls the generic `/v1/search?types=…` (TidalAPI.mm:480/512/542). That makes "All" one request per settled query instead of three under the shared 4-request gate. TIDAL confirms it in an in-app self-test.
+6. **Quit:** once the provider's `on_quit` begins, no sink is called; every main-queue hop checks a quitting flag (5.4).
+
+**Acceptance now:**
+- `./Scripts/build.sh` prints BUILD SUCCEEDED; tests pass, including the plan, origin and mapper suites and a `kModeKey == "jl.browsing.enabled"` row.
+- `nm -gU -C <binary> | grep -cE 'jl_router|jl_pb'` = 0.
+- The header diff against the source sha is empty.
+- Hands-on with the user, release build, on a profile whose old `jl.browsing.mode` is 1:
+  - double-click appends and plays as today;
+  - album and playlist rows drill in;
+  - the menu is unchanged;
+  - an album dragged into SimPlaylist keeps its order.
+- If the user can't test (they often can't): an in-app self-test armed by a config int, with its results read from the console log.
+
+**Acceptance later** (SimPlaylist U2-2 installed and Browsing on, or the debug override):
+- A search double-click replaces Now Playing and plays that row; no user playlist changes; ⌘Z in Now Playing restores it.
+- Q and Play Next queue handles (`queue_get_contents` shows handle items).
+- Show on an album fills the Browser in order.
+- With SimPlaylist installed there is exactly one Browser lock.
+- No 5 s info stall (log the time).
+- The provider passes `jl_source_contract.h`, and makes no request when signed out.
+
+**Stays TIDAL's:** the API client, auth, the request gate, caches, quality pins, sync and its locks, `jl_tidal_lookup`, the input and link resolver, prefetch, the browser UI and its debounce, id formats, releases and changelogs.
+
+### 8.2 Cloud Streamer session
+
+**Where:** worktree cloud-streamer, branch dev/cloud-streamer (at 7b4fd06a, 3 ahead and 440 behind main, before its rebase).
+
+**Goal:**
+- SoundCloud and Mixcloud play through the router and drag with entities.
+- The classic add path is fixed.
+- Search is ready as two providers.
+- Browsing off behaves as today, apart from the classic fixes.
+
+**First step: rebase onto main** with the Safe Worktree Rebase Procedure. Done (Cloud, 2026-11-19):
+- Its 3 extra commits were on main as patch-equivalent copies (different SHAs), so `git rebase origin/main` skipped all three with no conflicts. Not a fast-forward, same outcome: dev/cloud-streamer now equals origin/main 5c7d7ff9, SDK 2026-10-01, gnu++20, BUILD SUCCEEDED, 5 suites pass.
+- Before it the branch built with gnu++17 (`Scripts/generate_xcode_project.rb:477, :522`) [verified]. The router needs C++20 (defaulted `operator==`, JLPlayRouterCore.h:304), which main's generator has (gnu++20) [map].
+- The generator compiles every top-level `shared/*.{cpp,h,mm}` (~:83). The new headers add no compile unit.
+
+**Headers:** as in 8.1, by the same routes and with the same `kModeKey` check and merge rule.
+
+**Adopt now:**
+1. **Classic fix, every mode** (`CloudTrackImportNotify` ~:489-517, `addTrackToPlaylist` ~:519):
+   - pin the target by GUID (`playlist_manager_v5::playlist_get_guid` / `find_playlist_by_guid`);
+   - refuse when `playlist_lock_get_filter_mask & filter_add`;
+   - `playlist_undo_backup`;
+   - check the `playlist_insert_items` return (SIZE_MAX = refused) and play the returned base, not `m_insertAt`.
+2. **One Instance:** Main.mm `on_init` (:46), `stop()` first in `on_quit` (:69). `on_quit` also cancels `CloudSearchService` (it doesn't today). Debug override as in 8.1 (`CLOUD_ROUTER_FORCE_ON`): a throwaway profile only, never the daily one, launched from a terminal.
+3. **Two source GUIDs:** SoundCloud and Mixcloud. A drag entity's `src` is the GUID of the row's service. Origins use `source = "foo_jl_cloud_streamer"`, `kind` search, label = the query.
+4. **A pure plan function** `src/Core/CloudPlayPlan.h` with tests.
+5. **Mode 1:** double-click (~:464) and Cmd+Enter → `addAndPlaySelectedTrack` (~:478):
+   - `cacheMetadataForTrack` (~:699) first. A list play from a result list seeds every row's metadata without starting a thumbnail download for each row;
+   - then `handle_create(url, 0)` on main (the input takes both URL forms);
+   - then `router().play(…, Single for Mixcloud mixes, List for SoundCloud results)`.
+   - Enter keeps "add" through `addToCurrent`.
+6. **A context menu** (none today), mode 1 only: Play, Play Next, Add to Queue, Add to Current Playlist, Show in Browser, Copy URL.
+7. **Drags:** `pasteboardWriterForRow` (~:742) adds `kEntities`. Before enabling multi-select, fix `CloudBrowserTableView`'s last-write-wins merge (~:28-38), or put the whole list on item 0 (D219).
+8. **`loadView` (~:144-149):** stop re-running the last search when SoundCloud is selected. It spawns yt-dlp at layout load.
+
+**Prepare for `jl_source_api.h`:**
+1. **A job object per request**, with its own abort flag (`std::shared_ptr<std::atomic<bool>>`), replacing the shared `_abortFlag` (CloudSearchService.mm:22). `searchTracks` cancels and then resets that same flag (:69-72) [verified], so a running job may never see the cancel.
+2. **Queues:**
+   - one queue per service, so SoundCloud and Mixcloud run side by side (today one serial queue, :37);
+   - provider jobs run on queues of their own, not behind the browser UI's jobs, so an uncancelled browser search never delays a provider search (at most one subprocess per client at once).
+3. **SoundCloud:**
+   - `jl_cap_enter_only`, with no debounce search;
+   - it declares `search_deadline_ms` 35000 (35 s) and keeps yt-dlp's own 30 s timeout, so it reports the timeout itself first;
+   - `resolve(query)` for the text of a search still running joins that search, never a second subprocess; for the text of the last finished search it returns that result.
+4. **Mixcloud:** `debounce_ms` 400; `natural_context(mix)` = single.
+5. **Pure mapper** `CloudTrack` → view:
+   - id = `trackId`;
+   - location = `internalURL` (soundcloud:// or mixcloud://, the drag's form); SoundCloud uses `webURL` when `internalURL` is empty;
+   - title; subtitle = `artist` (CloudTrack has no uploader field); duration; artwork = `thumbnailURL`; kind track or mix;
+   - at most 10 rows per kind; a provider may seed every delivered row's metadata, with no thumbnail fetch at delivery.
+6. **Error mapping** with tests:
+   - 100 → ok with 0 rows; 101 → cancelled; 102 → timeout;
+   - 24 → rate_limited; 13 → failed with the message;
+   - 10, 11, 12 (yt-dlp not found, not executable, invalid path; CloudErrors.h:23-25), carried raw and not folded into 13 → the search ends failed with the message; `get_state` then returns `needs_setup` with "SoundCloud needs yt-dlp", from a file check (exists and executable), never a subprocess;
+   - Mixcloud: 20 → offline only when the network is known to be down (NSURLError -1009, -1005, -1020 and -1018), otherwise failed with the message; HTTP 429 → rate_limited; NSURLErrorTimedOut → timeout;
+   - anything else → failed with the message.
+7. **`resolve()`:** `cacheMetadataForTrack`, then `handle_create`. A track ref without seeded metadata is still created (it is playable), in ref order. A track that can't be resolved is skipped and counted in the completion's message.
+8. **Quit:** once the provider's `on_quit` begins, no sink is called; every main-queue hop checks a quitting flag (5.4).
+
+**Acceptance now:**
+- Rebased; BUILD SUCCEEDED; tests pass (job and abort logic, mappers, plan); nm 0; the header diff is empty.
+- Hands-on with the user. These checks must fail on today's code:
+  - a playlist above the target is removed or reordered before an add completes: the track still lands in the original target (today the captured index then points wrong);
+  - items are added to the target meanwhile: the new track lands at the end, and that track plays;
+  - ⌘Z after an add removes it;
+  - opening a layout with SoundCloud selected starts no yt-dlp;
+  - nothing completes after quit.
+- If the user can't test (they often can't): an in-app self-test armed by a config int, with its results read from the console log.
+
+**Acceptance later:**
+- As TIDAL's.
+- A Mixcloud mix played from search leaves exactly one item in Now Playing and doesn't roll on to the next hit.
+- Typing never spawns yt-dlp; Return does (one console line per spawn).
+- Two overlapping searches, the first cancelled, deliver only the second.
+- `jl_source_contract.h` passes.
+
+**Stays Cloud's:** `CloudSearchService` internals, `YtDlpWrapper`, `MixcloudAPI`, caches, the input and link resolver, the Cloud Browser UI and Preferences, releases.
+
+### 8.3 plorg note (needed for the user's "drag to plorg" step)
+
+**Where:** worktree plorg, branch dev/plorg: 5 ahead and 86 behind main, in the middle of shadow-link work.
+
+**Branch and headers:** as in 8.1: router work on its own branch (`feature/plorg-router`), the header copies in a commit of their own, the same merge rule, and a stop to ask when main's copy differs. plorg takes `jl_pasteboard.h`, and the router headers for `jl_router::kRoleProperty`.
+
+1. **Register `kEntities`** in `registerForDraggedTypes` (`PlaylistOrganizerController.mm` ~:551).
+2. **`validateDrop`** (~:1598): checks entities first. On a playlist node it accepts by type alone (`hoverHasOrderedTypes`, which reads no data) and returns Copy. It refuses a playlist that carries the router's role property.
+3. **`acceptDrop`** (~:1689), a new first branch:
+   - `readEntities` gives the locations in order;
+   - order is kept: if every location is local, `handle_create(location, subsong)` for each one, in order; otherwise all locations, local ones included, go through one `process_locations_async` with `op_flag_no_filter` (SDK playlist.h:846: no presort, no duplicate removal);
+   - on completion: target by GUID, refusal of a playlist with the role property, lock check (`filter_add`), undo point, append, check SIZE_MAX.
+4. **Older SimPlaylists:** the SimPlaylist-rows path stays for them; entities win when present. SimPlaylist keeps D220 (empty indices from a bound panel) until it can require a plorg that reads entities: an older plorg would otherwise append the wrong tracks. Since entities win when present, keeping D220 costs nothing.
+5. **Optional:** no 1 s hover-activation while a drag carries entities. Today it switches what Active-bound panels show.
+6. **Proof:** plorg's tests, plus hands-on: a drag from a bound Browser panel lands in order, and ⌘Z undoes it.
+
+---
+
+## 9. Decisions for the user (recommendation first)
+
+1. **Placement:** `jl_search` as a second element in SimPlaylist's binary. No standalone component, no `simplaylist jl_view=search` alias. **Yes.**
+2. **Local corpus:** Library plus every playlist, deduplicated, live role playlists left out, shown as one "Local" source. **Yes, confirmed after U1-0's numbers.**
+   - Why: the sandbox library (a clone of the daily profile) has one watched folder, which holds a link to the share (D89, D241). Its size is unknown, so Library-only might find almost nothing for you.
+   - The cost: "Save as autoplaylist" applies only to Library-only searches, so it moves to later.
+3. **When the Browser is written:** Return and explicit Show only, never per keystroke. **Yes.**
+4. **The gate:** rename the switch key in shared/ to `jl.browsing.enabled` in P9-1, so before the handover and in 2.0, amending P9-D2. **Yes.**
+   - Your own Browsing then stays off until you turn it on in 2.1's card or prompt.
+   - The alternative stays open for you to pick instead: delete the old key from the daily profile at a restart, with your yes.
+5. **How Browsing is turned on:** the inline prompt in `jl_search`, the Preferences card and the band's Turn On. No welcome-sheet row, and nothing turns on just because the element is added. **Yes.**
+6. **Embedded Browser by default** (`jl_browser=none` to opt out). **Yes.**
+7. **Releases:** 2.0 = P8 + P9 (with the key rename) + U0-2, with Browsing hidden and the briefs sent; it also needs P9-10 and a JL Shell release, which needs your approval. 2.1 = search, Browsing's return and the frozen API. **Yes.**
+8. **Send the plorg note with the two briefs.** **Yes.** Without it, the drag to plorg fails by design.
+9. **Labels as typed** ("Browser · coltrane", "Playing from coltrane", Save named "coltrane"). **Yes.**
+10. **Very large Shows** (a one-letter query hitting 100k): no cap if W18's 200k Show meets its targets. Otherwise cap at 50k, and the strip says "Showing the first 50,000 of N". **That rule.**
+11. **⌘F** focuses the window's `jl_search`, and otherwise runs the core search as today. **Yes.**
+12. **"Swap playlist to the browser view":** does it mean the sections cover the Browser while typing (as designed for U3, section 2.3), or something else? **Open.**
+13. **`jl_search` as a JL Shell Playlist page choice:** should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow (S16). **Open.**
+
+---
+
+## 10. Rejected from the proposals, and why
+
+**Placement and switching:**
+- **A separate foo_jl_search_mac** (master §7): see section 1.
+- **`simplaylist jl_view=search` and aliases for `jl_search`:** they don't work in a shell slot, and an alias can never be dropped.
+
+**The gate:**
+- **A default-off `Hooks::offered` in shared/** (Proposal 1): one switch would no longer serve the suite, and adopters would need lockstep releases.
+- **Each adopter copying P9's hook:** the same problem.
+- **Letting the maintainer's stale 1 bring Browsing on at 2.1:** D250 says it must stop counting.
+
+**The source API:**
+- **Off-main provider calls with sinks callable from any thread** (Proposal 2): more host complexity, and it breaks from `jl_tidal_api.h`'s rule.
+- **`browse()` in v1:** no v1 caller.
+- **`pfc::string8` fields in per-keystroke structs:** allocation per entity, and ABI coupling to each component's pfc.
+- **`service_by_guid` to resolve sources** (Proposal 3): static template data in a shared header, where an own map is trivial.
+
+**The flow and the UI:**
+- **A live Browser while typing,** with or without merged undo points: Back history is flooded, and a playlist write lands per key.
+- **⌘Return "play all hits":** not asked; one Return then Return covers it.
+- **Results drawn in SimPlaylistView through `EphemeralListHost`** (p7 3.13): the real Browser already gives grouping, Grid, echo, undo, [Save] and drags. Entity rows have no handles.
+- **A synthetic metadb top-up for a 100k corpus:** it writes a metadb, and whether hints stick is unproven. A stated linear fit comes first.
+- **Facet columns, focus chips, the In-library badge, prefer-local, Save as autoplaylist, search history, pinned searches,** dragging container rows, artwork in result rows, cross-source ranking (master §6.1 option S1), Spotify: phase D or E, or later by request. History and pins would be profile writes.
+
+---
+
+## 11. Known unknowns, and who answers them
+
+| Unknown | Answered by |
+|---|---|
+| Does `search_index_manager` resolve on the Mac core? | U1-0 census |
+| Do bare words search all fields? | U1-0 `# search_bare` |
+| What order does `flag_sort` produce? | U1-0 `# search_sort` |
+| Cold build cost of a union index | U1-0 `# search_build` |
+| Quoting of values in query syntax | U1-0 `# search_quote` |
+| Does a custom index see tag edits? | U1-0 |
+| Does the library index stay current after library changes? | hands-on |
+| Does TIDAL's `/v1/search` take several types in one request? | TIDAL session, in-app self-test |
+| Bound-path Show at 200k | W18, else U2-1's trial |
+
+Edge case left as is: if SimPlaylist is uninstalled while `jl.browsing.enabled` is 1, an adopter keeps routing plays to Now Playing, and no switch is left in the UI. Now Playing is an ordinary playlist, and reinstalling SimPlaylist gives the switch back. Noted in the adoption doc.
+
+---
+
+## Folded corrections (S1-S14)
+
+S1-S12 came from the fresh review behind D276 (1 critical, 12 important and 24 minor findings, all accepted). S13 and S14 came on 2026-11-18, from the TIDAL and Cloud Streamer sessions' checks of the preliminary provider spec. Each one won over the text it amended and is now folded into the sections listed, which read as the current rule.
+
+| S | Correction | Sections changed |
+|---|---|---|
+| S1 | The switch key rename moves into P9-1 (`kRouterVersion` stays 1, namespace v1), so U0-1 is gone; probe flags seed either key; a negative-control pair that can fail either way; D210 and D230 amended; why the rename beats deleting the stale key, and that alternative left to the user | 0, 4.1, 5.5, 6 (Batch U0), 7, 8.1, 9 item 4 |
+| S2 | D220 stays until SimPlaylist can require a plorg that reads entities; 8.3's "lets SimPlaylist drop D220" struck | 8.3 |
+| S3 | TIDAL drags never block: `addAlbum` seeds then calls the verbs (`waitForAlbumIDs` is on the drag path); album rows write container entities only from cached track lists, else album URLs | 8.1 |
+| S4 | Cloud's acceptance checks must fail on today's code: a playlist above the target moved or removed, and items added meanwhile, replace the locked-add and deactivated-target checks | 8.2 |
+| S5 | Adopters take headers in a commit of their own on `feature/<name>-router`, stop and ask when main's copy differs; TIDAL fast-forwards first; Cloud's rebase is done | 8.1, 8.2, 8.3 |
+| S6 | The plorg note: order kept (all local: `handle_create` in order; else one `process_locations_async` with `op_flag_no_filter`), entities first in `validateDrop` returning Copy, headers and merge per S5, branch position named, role-property refusal | 8.3 |
+| S7 | U2's mode-0 exit: the Browser appears at the prompt's click and Now Playing at the first Play; the run copy is cleaned of roles first; the prompt's text | 3.2, 6 (U2 exit) |
+| S8 | Quit is part of the provider contract: no sink call once `on_quit` begins; host sinks stay valid; a Quit event in the contract header | 5.4, 8.1, 8.2 |
+| S9 | The Local snapshot's main-thread budget: role-playlist events never mark it dirty; `pl_union_ms` ≤ 16 ms, else slicing or `add_tracks` / `remove_tracks` | 5.5, 6 (U1-0), 7 |
+| S10 | Acceptance without the user: an in-app self-test armed by a config int; the debug router override on a throwaway profile only, from a terminal | 8.1, 8.2 |
+| S11 | Batch order: U0 is only U0-2, at the end of the first P9 run; the census and keystroke trial (old U0-3) becomes U1-0, outside the smoke trial; 2.0 also needs P9-10 and a JL Shell release; the handover goes out after P9-1, W9 and U0-2 | 0, 1, 3.1, 5.2, 5.5, 6, 7, 9 items 2 and 7, 11 |
+| S12 | Minors: kind helpers `static inline`; `get_name` and Local's host label; resolve skips and counts, deadlines 15 s and 60 s; `lastHits` reset on rebuild; tag edits checked in U1-0; the embedded panel's `instantiate` mark and the mixed Properties check; ⌘F's one branch; `match_name` as an exact `strcmp`; Browser Return is SimPlaylist's own fork; the sandbox library's size unknown (D89); "H2" spelled out; TIDAL and Mixcloud error maps (its Cloud 11/12 → `needs_setup` item superseded by S14); no .mm or .cpp in shared/; entity `src`; Cloud list seeding; section 7's router row; question 12 | 2.1, 2.3, 2.6, 3.2, 5.4, 5.5, 6 (U1-0, U2 exit, U3-1), 7, 8.1, 8.2, 9 items 2 and 12, 11 |
+| S13 | The TIDAL session's check: badge from `mediaTags` first; "All" likely one `/v1/search` request; 204 and 900 → failed; a cancellable handle removes queued requests too; dev/tidal-integration 91 behind and fast-forwards first; Cloud mapper fields and codes 10-12 | 8.1, 8.2, 11 |
+| S14 | The Cloud Streamer session's answers: `search_deadline_ms` / `resolve_deadline_ms` in the header with caps and "still searching…"; at most 10 rows per kind; `resolve(query)` joins a running search; provider queues of their own; `needs_setup` from a file check; Mixcloud's offline rule; SoundCloud locations | 3.2, 3.5, 5.4, 5.5, 8.2 |
