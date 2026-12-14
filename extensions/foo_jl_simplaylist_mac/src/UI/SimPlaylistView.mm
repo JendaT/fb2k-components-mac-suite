@@ -14,6 +14,7 @@
 #import "IconGlyphs.h"
 #include "../Core/ArtColumnMarks.h"
 #include "../Core/ArtSize.h"
+#include "../Core/ColumnRoles.h"
 #import "../Core/ArtWash.h"
 #import "../Core/ColumnDefinition.h"
 #include "../Core/GroupPadding.h"
@@ -32,6 +33,7 @@
 #include "../../../../shared/jl_pasteboard.h"
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 // A cover is never drawn smaller than this, in points, however short its group.
@@ -349,6 +351,13 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // everything in, and -applySettings:, which a layout follows.
 - (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
     _columns = columns;
+    // Which columns take the track text's font size and which the details': the title's, not the first's (the default first
+    // column is the narrow Playing one).
+    std::vector<std::string> patterns;
+    for (ColumnDefinition *col in columns) patterns.push_back(col.pattern.UTF8String ?: "");
+    NSMutableIndexSet *trackFont = [NSMutableIndexSet indexSet];
+    for (const std::size_t i : simplaylist::trackFontColumns(patterns)) [trackFont addIndex:i];
+    self.trackFontColumns = trackFont;
     [self updateDocumentSize];
 }
 
@@ -1313,7 +1322,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }
     // Font size from shared UIStyles
     fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(_displaySize);
-    // The track text is the first column's; the other columns are the details, with a font size of their own
+    // The track text is the title column's (and the Playing column's); the other columns are the details, with a font size of
+    // their own
     NSFont *font = simplaylist_ui::rowFont(size);
     NSFont *detailsFont = simplaylist_ui::detailsFont(size);
 
@@ -1341,8 +1351,10 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     for (NSUInteger colIndex = 0; colIndex < _columns.count; colIndex++) {
         ColumnDefinition *col = _columns[colIndex];
 
-        // This column's font, centered vertically within the row by its own height
-        NSFont *colFont = colIndex == 0 ? font : detailsFont;
+        // This column's font, centered vertically within the row by its own height. The title's (and the Playing column's) is
+        // the track text's; the other columns' is the details'.
+        const BOOL trackText = self.trackFontColumns ? [self.trackFontColumns containsIndex:colIndex] : colIndex == 0;
+        NSFont *colFont = trackText ? font : detailsFont;
         const CGFloat colTextHeight = colFont.ascender - colFont.descender;
         const CGFloat colPadding = round((rect.size.height - colTextHeight) / 2.0);
         NSRect colRect = NSMakeRect(x + 4, rect.origin.y + colPadding,

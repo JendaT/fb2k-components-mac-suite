@@ -53,12 +53,12 @@ NSString *const kFontRoleNames[simplaylist::kFontRoleCount] = {
     @"Track text:", @"Album headers:", @"Disc headers:", @"Column headers:", @"Other columns:"};
 
 NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
-    @"Size of the track's own text: List's first column and the title line in Rows. Rows grow to fit a size larger "
+    @"Size of the track's own text: List's Title column (and the Playing column's mark) and the title line in Rows. Rows grow to fit a size larger "
      "than the Display Size's",
     @"Size of an album header's title; its duration and badge follow it. Header rows grow to fit",
     @"Size of a subgroup header row, such as Disc 2. Rows grow to fit",
     @"Size of the column header bar's text. The bar's height is the Column Header Size's",
-    @"Size of List's columns after the first, and of the right side of Rows (the length)"};
+    @"Size of List's other columns, all but the Title and Playing ones, and of the right side of Rows (the length)"};
 
 // The order the rows are shown in: the track's text and its details together, then the headers.
 constexpr FontRole kFontDisplayOrder[simplaylist::kFontRoleCount] = {
