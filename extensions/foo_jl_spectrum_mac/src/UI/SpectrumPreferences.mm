@@ -63,6 +63,7 @@ struct Row {
     std::function<bool()> visible;
     std::function<bool()> enabled;
     std::function<NSString *()> note;
+    std::function<NSString *()> aside;  // popup: grey note beside it while this returns non-nil
     const char *keyLight = nullptr, *keyDark = nullptr;    // color pair
 };
 
@@ -72,6 +73,7 @@ int configInt(const char *key, int def) { return (int)getConfigInt(key, def); }
 bool configBool(const char *key, bool def) { return getConfigBool(key, def); }
 
 bool curveMode() { return configInt(kKeyDrawMode, kDefaultDrawMode) == DrawModeCurve; }
+bool filterBank() { return getDisplaySettings().analysis == AnalysisFilterBank; }
 bool colorBarStyle() {
     const int style = configInt(kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode() && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
@@ -87,6 +89,8 @@ bool colorBarsOnly() {
 // is drawn) are left alone: they fit the panel to its window, not part of the
 // analyzer's look the presets describe.
 void writeDefaults() {
+    setConfigInt(kKeyAnalysis, kDefaultAnalysis);
+    setConfigInt(kKeyFilterBankFraction, kDefaultFilterBankFraction);
     setConfigInt(kKeyDrawMode, kDefaultDrawMode);
     setConfigInt(kKeyCurveStyle, kDefaultCurveStyle);
     setConfigInt(kKeyCurveOctaveFraction, kDefaultCurveOctaveFraction);
@@ -145,6 +149,15 @@ const Preset kPresets[] = {
         setConfigInt(kKeyFreqScale, FreqScaleLog);
         setConfigInt(kKeyFftSize, 8192);
         setConfigInt(kKeyRmsMs, 500);
+    }},
+    {@"Filter bank, 1/3 octave", [] {
+        setConfigInt(kKeyAnalysis, AnalysisFilterBank);
+        setConfigInt(kKeyFilterBankFraction, 3);
+        setConfigInt(kKeyDrawMode, DrawModeBars);
+        setConfigInt(kKeySmoothingMode, SmoothingRms);
+        setConfigInt(kKeyRmsMs, 250);
+        setConfigInt(kKeySlopeTenths, 0);
+        setConfigBool(kKeyPeakHold, true);
     }},
     {@"Fine detail", [] {
         setConfigInt(kKeyCurveStyle, CurveStyleLine);
@@ -382,7 +395,7 @@ const Preset kPresets[] = {
                         get:[] { return getCurveOctaveFraction(); }
                         set:[](int v) { setConfigInt(kKeyCurveOctaveFraction, v); }
                     tooltip:@"Full draws every FFT bin; an octave fraction averages the power around each point for a smoother curve"];
-        r.visible = curve;
+        r.visible = [] { return curveMode() && !filterBank(); };
         [self addRow:std::move(r)];
     }
     {
@@ -400,7 +413,7 @@ const Preset kPresets[] = {
         auto [g, s] = intKey(kKeyBarCount, kDefaultBarCount);
         Row r = [self popup:@"Bars" choices:counts width:100 get:g set:s
                     tooltip:@"Auto draws one bar per 2 points of panel width"];
-        r.visible = bars;
+        r.visible = [] { return !curveMode() && !filterBank(); };
         [self addRow:std::move(r)];
     }
     {
@@ -465,16 +478,39 @@ const Preset kPresets[] = {
 
     // --- Analysis ---
     [self section:@"Analysis"];
+    [self addRow:[self popup:@"Analysis" choices:{{@"FFT", AnalysisFft}, {@"Filter bank", AnalysisFilterBank}}
+                       width:130 get:[] { return getAnalysis(); } set:[](int v) { setConfigInt(kKeyAnalysis, v); }
+                     tooltip:@"Filter bank measures each band with its own band-pass filter, as hardware real-time analyzers do"]];
+    {
+        std::vector<Choice> fractions;
+        for (int f : kFilterBankFractions) {
+            fractions.push_back({f == 1 ? @"1 octave" : fmt(@"1/%d octave", f), f});
+        }
+        Row r = [self popup:@"Bands" choices:fractions width:120
+                        get:[] { return getFilterBankFraction(); }
+                        set:[](int v) { setConfigInt(kKeyFilterBankFraction, v); }
+                    tooltip:@"Band width: over 20 Hz-20 kHz, 1 octave gives 10 bands and 1/12 octave 120"];
+        r.visible = [] { return filterBank(); };
+        r.value = [self labelWithText:@""];
+        r.aside = [] { return getFilterBankFraction() >= 6 ? @"More CPU on hi-res audio" : nil; };
+        [self addRow:std::move(r)];
+    }
     {
         std::vector<Choice> sizes;
         for (int n : kFftSizes) sizes.push_back({fmt(@"%d", n), n});
         auto [g, s] = intKey(kKeyFftSize, kDefaultFftSize);
-        [self addRow:[self popup:@"FFT size" choices:sizes width:100 get:g set:s
-                         tooltip:@"Larger sizes resolve low frequencies better but react more slowly"]];
+        Row r = [self popup:@"FFT size" choices:sizes width:100 get:g set:s
+                    tooltip:@"Larger sizes resolve low frequencies better but react more slowly"];
+        r.visible = [] { return !filterBank(); };
+        [self addRow:std::move(r)];
     }
-    [self addRow:[self popup:@"Window" choices:{{@"Hann", WindowHann}, {@"Blackman-Harris", WindowBlackmanHarris}}
-                       width:150 get:[] { return getWindowType(); } set:[](int v) { setConfigInt(kKeyWindow, v); }
-                     tooltip:@"Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"]];
+    {
+        Row r = [self popup:@"Window" choices:{{@"Hann", WindowHann}, {@"Blackman-Harris", WindowBlackmanHarris}}
+                      width:150 get:[] { return getWindowType(); } set:[](int v) { setConfigInt(kKeyWindow, v); }
+                    tooltip:@"Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"];
+        r.visible = [] { return !filterBank(); };
+        [self addRow:std::move(r)];
+    }
     {
         auto [g, s] = intKey(kKeyStereoMode, kDefaultStereoMode);
         [self addRow:[self popup:@"Stereo" choices:{{@"Mono", StereoMono}, {@"Mid + side", StereoMidSide}}
@@ -482,10 +518,13 @@ const Preset kPresets[] = {
     }
     {
         auto [g, s] = intKey(kKeyFreqScale, kDefaultFreqScale);
-        [self addRow:[self popup:@"Frequency scale"
-                         choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
-                                  {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
-                           width:210 get:g set:s tooltip:nil]];
+        Row r = [self popup:@"Frequency scale"
+                    choices:{{@"Logarithmic", FreqScaleLog}, {@"Linear", FreqScaleLinear},
+                             {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
+                      width:210 get:g set:s tooltip:nil];
+        // Filter-bank bars are bands, always on a logarithmic axis.
+        r.visible = [] { return !getDisplaySettings().fixedScale; };
+        [self addRow:std::move(r)];
     }
     [self addRow:[self number:@"Lowest frequency" min:10 max:2000 unit:@"Hz"
                           get:[] { return configInt(kKeyMinHz, kDefaultMinHz); }
@@ -664,11 +703,20 @@ const Preset kPresets[] = {
                 r.label.frame = NSMakeRect(20, y, 300, 17);
                 y += 24;
                 break;
-            case RowKind::Popup:
+            case RowKind::Popup: {
                 r.label.frame = NSMakeRect(kLabelX, y + 4, kControlX - kLabelX - 6, 17);
                 r.control.frame = NSMakeRect(kControlX, y, r.controlWidth, 25);
+                if (r.value) {
+                    NSString *aside = r.aside ? r.aside() : nil;
+                    const CGFloat x = kControlX + r.controlWidth + 8;
+                    r.value.frame = NSMakeRect(x, y + 4, kPageWidth - x - 6, 17);
+                    r.value.stringValue = aside ?: @"";
+                    r.value.textColor = [NSColor secondaryLabelColor];
+                    r.value.hidden = aside == nil;
+                }
                 y += kRowHeight;
                 break;
+            }
             case RowKind::Slider: {
                 r.label.frame = NSMakeRect(kLabelX, y + 3, kControlX - kLabelX - 6, 17);
                 r.control.frame = NSMakeRect(kControlX, y, 150, 22);

@@ -8,6 +8,7 @@
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
+#include <string>
 #include <vector>
 #include <cmath>
 
@@ -23,13 +24,15 @@
     int      _curveStyle;  // spectrum_config::CurveStyle
     int      _colorBarBrightness;  // strength of the loudest color bar, %
     bool     _vertical;
-    bool     _autoBars;
+    bool     _autoBars;    // bar or point count follows the view (Auto bars, or Curve mode)
     int      _gapPercent;
-    int      _cfgMinHz;    // configured range
-    int      _cfgMaxHz;
+    double   _cfgMinHz;    // axis range from the settings
+    double   _cfgMaxHz;
+    bool     _nyquistCap;  // the axis stops at half the sample rate (not in filter-bank Bars mode)
     double   _sampleRate;  // of the audio shown; 0 until known
     double   _minHz;       // range drawn: the configured one, limited to Nyquist
     double   _maxHz;
+    std::vector<std::string> _bandLabels;  // filter-bank Bars mode: one label per bar
     int      _freqScale;   // spectrum_config::FreqScale
 
     // Transient plot geometry (set each drawRect). Frequency runs along one
@@ -84,21 +87,23 @@
 
 - (void)reloadSettings {
     using namespace spectrum_config;
+    const DisplaySettings d = getDisplaySettings();
     _barStyle      = (int)getConfigInt(kKeyBarStyle, kDefaultBarStyle);
-    _drawMode      = (int)getConfigInt(kKeyDrawMode, kDefaultDrawMode);
+    _drawMode      = d.drawMode;
     _curveStyle    = (int)getConfigInt(kKeyCurveStyle, kDefaultCurveStyle);
     _colorBarBrightness = (int)getConfigInt(kKeyColorBarBrightness, kDefaultColorBarBrightness);
     _vertical      = getConfigInt(kKeyOrientation, kDefaultOrientation) == OrientationVertical;
-    _autoBars      = getConfigInt(kKeyBarCount, kDefaultBarCount) == kBarCountAuto;
+    _autoBars      = d.autoBars;
     _gapPercent    = (int)getConfigInt(kKeyGapPercent, kDefaultGapPercent);
-    _cfgMinHz      = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    _cfgMaxHz      = (int)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
-    // Same clamps as SpectrumAnalyzer::configure(), so fractionForHz: cannot
+    // Clamped as in SpectrumAnalyzer::configure(), so fractionForHz: cannot
     // divide by zero or take log10 of a non-positive bound.
-    if (_cfgMinHz < 10) _cfgMinHz = 10;
-    if (_cfgMaxHz <= _cfgMinHz + 100) _cfgMaxHz = _cfgMinHz + 100;
+    _cfgMinHz      = d.axisMinHz;
+    _cfgMaxHz      = d.axisMaxHz;
+    _nyquistCap    = d.nyquistCap;
+    _bandLabels.clear();
+    for (const filterbank::Band &band : d.bands) _bandLabels.push_back(band.label);
     [self updateFrequencyRange];
-    _freqScale     = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
+    _freqScale     = d.freqScale;
     _peakHold      = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
     _shadowFill    = getConfigBool(kKeyShadowFill, kDefaultShadowFill);
     _showDbGuides  = getConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
@@ -121,7 +126,13 @@
 
 // The analyzer stops at half the sample rate (SpectrumAnalyzer::rebuildBands);
 // the grid, labels and readout follow it so they line up with the curve.
+// Filter-bank bars are bands, which keep their place above it and read zero.
 - (void)updateFrequencyRange {
+    if (!_nyquistCap) {
+        _minHz = _cfgMinHz;
+        _maxHz = _cfgMaxHz;
+        return;
+    }
     const double nyquist = (_sampleRate > 0 ? _sampleRate : 44100.0) * 0.5;
     _minHz = std::min<double>(_cfgMinHz, nyquist - 1);
     _maxHz = std::min<double>(_cfgMaxHz, nyquist);
@@ -400,8 +411,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
 
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
-    const BOOL viewSized = _autoBars || _drawMode == spectrum_config::DrawModeCurve;
-    if (viewSized && [self.delegate respondsToSelector:@selector(spectrumView:autoBarCountChanged:)]) {
+    if (_autoBars && [self.delegate respondsToSelector:@selector(spectrumView:autoBarCountChanged:)]) {
         [self.delegate spectrumView:self autoBarCountChanged:[self autoBarCount]];
     }
 }
@@ -973,23 +983,9 @@ static CGFloat colorBarStrength(CGFloat level) {
 
 // Compact 3-significant-digit frequency in the style of hardware analyzers:
 // 21.5, 147, 1k14, 12k5, 20k.
+// Shared with the filter bank's band labels, so both modes label alike.
 static NSString *compactHz(double f) {
-    if (f <= 0) return @"0";
-    const int digits = (int)std::floor(std::log10(f)) + 1;
-    const double scale = std::pow(10.0, 3 - digits);
-    f = std::round(f * scale) / scale;
-
-    const bool kilo = f >= 1000.0;
-    const double v = kilo ? f / 1000.0 : f;
-    const int intDigits = v >= 100 ? 3 : (v >= 10 ? 2 : 1);
-    NSString *s = [NSString stringWithFormat:@"%.*f", std::max(0, 3 - intDigits), v];
-    if ([s containsString:@"."]) {
-        while ([s hasSuffix:@"0"]) s = [s substringToIndex:s.length - 1];
-        if ([s hasSuffix:@"."]) s = [s substringToIndex:s.length - 1];
-    }
-    if (!kilo) return s;
-    return [s containsString:@"."] ? [s stringByReplacingOccurrencesOfString:@"." withString:@"k"]
-                                   : [s stringByAppendingString:@"k"];
+    return [NSString stringWithUTF8String:filterbank::compactHz(f).c_str()] ?: @"";
 }
 
 - (NSDictionary *)barLabelAttrs {
@@ -998,13 +994,17 @@ static NSString *compactHz(double f) {
 
 // Label text matches the analyzer's band centres: geometric mean of the band
 // edges on a log scale (fraction (i + 0.5) / n), arithmetic mean on linear.
+// Filter-bank bars carry their band's own label (IEC nominal at 1 and 1/3
+// octave: 31.5, 63, 125).
 - (void)ensureBarLabelsForCount:(NSInteger)n {
     if (_barLabels && (NSInteger)_barLabels.count == n) return;
     NSDictionary *attrs = [self barLabelAttrs];
     NSMutableArray<NSString *> *labels = [NSMutableArray arrayWithCapacity:n];
     CGFloat maxW = 0, h = 0;
+    const bool bandLabels = (NSInteger)_bandLabels.size() == n;
     for (NSInteger i = 0; i < n; ++i) {
-        NSString *s = compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
+        NSString *s = bandLabels ? ([NSString stringWithUTF8String:_bandLabels[(size_t)i].c_str()] ?: @"")
+                                 : compactHz([self hzForFraction:((CGFloat)i + 0.5) / n]);
         NSSize sz = [s sizeWithAttributes:attrs];
         maxW = MAX(maxW, sz.width);
         h = MAX(h, sz.height);
