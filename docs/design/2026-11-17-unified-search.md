@@ -1,7 +1,8 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S28 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S29 after SimPlaylist 2.0.0
+**Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
 
@@ -33,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S28)
+## Corrections after 2.0.0 (S15-S29)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end). Where S15-S28 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place. Where S15-S29 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -47,11 +48,11 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 **S16 (blocking U2): how `jl_search` reaches the shell.**
 - Since JL Shell 0.2.0 (D347), window mode ignores `pages=` and `sidebar=` unless the shell's Preferences preset is "From the layout line" (ShellPlan.cpp:86-100).
 - Try JL Shell writes a bare `jl_shell`. The Playlist page choice is simplaylist or playlist only (ShellSettings.h).
-- So section 2.4's "Nothing changes in the shell" no longer holds. `jl_search` reaches the shell:
-  - through the "From the layout line" preset plus `pages=`;
-  - through `jl_shell mode=tabs pages=jl_search`;
-  - or as `jl_search jl_host=shell jl_slot=page`.
-- The U2 exit's shell row uses `mode=tabs` (as Scripts/layouts/shell-tabs.txt) and the typed form (as shell-typed.txt).
+- So section 2.4's "Nothing changes in the shell" no longer holds (nor section 0 item 1's "as the shell is today"). **The default Try JL Shell setup (bare `jl_shell`, window mode) can't host `jl_search`.** It reaches the shell only:
+  - through window mode's "From the layout line" preset plus `pages=`. That preset drops the user's own preset, such as Waveform on top (ShellPlan.cpp ~:107), and forces the sidebar and inspector to show (~:91-92);
+  - or through `jl_shell mode=tabs pages=jl_search`. That is a different shell mode, not the window mode Try JL Shell sets up.
+- `jl_search jl_host=shell jl_slot=page` is not a way into the shell (struck, D458). It is a classic layout line that types the shell's parameters; nothing puts it inside JL Shell. Its form, as Scripts/layouts/shell-typed.txt, is a test layout that imitates the shell's parameters without the shell (OPEN_PATH_PROBE.md, layout templates).
+- The U2 exit's shell row uses `mode=tabs` (as Scripts/layouts/shell-tabs.txt), plus the typed form (as shell-typed.txt) as that test layout.
 - Whether JL Shell offers `jl_search` as a Playlist page choice (a shell release; Try JL Shell's drawing and card text follow) is a new question for the user, section 9 item 13.
 
 **S17 (blocking U2, small): `get_name` is user-visible.**
@@ -70,23 +71,36 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 
 **S20 (blocking U2): the Preferences card.**
 - Preferences is a fixed card table for 2, 3 and 4 columns (P10-D2; SimPlaylistPrefsPage.mm `kCardColumn`, `cardColumnsValid`). Try JL Shell is the last, wide card (P10-D4). Layout Lines is one playlist pop-up plus [Copy Line] for `guid:` binds, with no list of entries.
-- "Browsing and Search" is a seventh card with a fixed slot in each table, above Try JL Shell, carrying the three Copy buttons.
+- "Browsing and Search" is the seventh column card, carrying the three Copy buttons. Six column cards plus Try JL Shell exist today (SimPlaylistPrefsPage.h).
+  - `kColumnCardCount` goes from 6 to 7, every `kCardColumn` row gains the new card's column, and the prefs tests' copy of the table (Tests/SimPlaylistPrefsPageTests.mm) changes with them.
+  - Its slot in each of the 2-, 3- and 4-column tables is after the existing column cards and before Try JL Shell (D458).
 - Section 4.4's Layout Lines entry is dropped (and U2-2's).
 - The prefs trial is re-run (3 and 4 columns, writes=0, cut=0).
 
-**S21 (blocking U2): Show without a Browser panel.**
+**S21 (blocking U2): Show without a Browser panel (decided, D458).**
 - Show still never activates the Browser (PlayRouterService.h:87-92). The hands-on finding behind D250 was that Show gives no visible feedback without a Browser panel.
-- With no live Browser panel or `jl_search` in the process, Show says so with section 2.4's text and [Copy Browser Panel Line].
-- Section 4.3's "come back on their own" is amended.
+- Show in Browser is offered only when a visible Browser panel exists in the process:
+  - a SimPlaylist panel bound to `role:browser`, or a `jl_search`'s embedded Browser;
+  - in a visible window, and not on a hidden shell page (pages are hidden, not destroyed: KB 15 section 3);
+  - a `jl_search jl_browser=none` alone doesn't count.
+- The condition is evaluated when a menu opens and when ⌥Return is pressed. With no such panel, the menu items are absent, and ⌥Return writes nothing and beeps (NSBeep).
+- The way to get a Browser panel is the "Browsing and Search" card's [Copy Browser Panel Line] (S20).
+- Built in U2-2, beside the `kBrowsingOffered` flip that brings Show back.
+- New U2 exit row: with Browsing on and no visible Browser panel, the track menu has no Show item and ⌥Return writes nothing; with one, Show fills the Browser and that panel draws it.
+- Section 4.3's "come back on their own" is amended to this condition.
 
 **S22 (blocking U2): the 200k Show.**
 - W18 landed and missed item 3: the 200k Show blocked main for 33.1 ms median against 16 ms (D304). W18b is in the backlog for this release.
-- Section 9 item 10: U2 ships with the 50k cap and its strip text. W18b is built after U2's hands-on and before U3-3, and the cap goes only if W18b's 200k block is under 16 ms (D455).
-- The U2 exit's "W18's trial on the bound path if W18 hasn't landed" is replaced by that.
+- Section 9 item 10: U2 ships with the 50k cap and its strip text (D455).
+- **Where the cap sits (D458):** in the host, as pure policy in `SearchSession`, after `resolve()` and before `showFound()`. Show takes the first 50,000 handles in the sort's order; the sort still runs on all N hits. The strip reads "Showing the first 50,000 of N".
+- **W18b's slot (D458, amends D455's "before U3-3"):** after U2's hands-on and before U3-1, so U3's sections and streaming trials run on the final Browser list policy. The cap goes only when W18b's 200k block is under 16 ms.
+- **Amended rows:** the U2 exit's Return-to-first-grouped-draw row (section 6), section 7's "Show is fast enough" row and section 11's "Bound-path Show at 200k" row read: measured at 10k and 50k; 200k only through W18's existing Browser trial; the cap goes only when W18b's 200k block is under 16 ms. The first two keep their p95 < 100 ms target at 10k warm. Their "50k and 200k reported" and the U2 exit's "W18's trial on the bound path if W18 hasn't landed" go.
 
 **S23 (blocking U1): the badge's tooltip.**
 - D432 (2026-12-07) added the quality badge's tooltip to the master design's old struct as `pfc::string8 quality_note`.
 - Section 5.4 is the only draft: `jl_entity_view` gains `const char *badge_note; // the badge's tooltip, "" = none` (borrowed, as every view field).
+- **Its place (D458):** right after `badge`, before `artwork`. Section 5.4's line `const char *isrc, *badge, *artwork;` becomes `const char *isrc, *badge, *badge_note, *artwork;`.
+- Section 8.1's TIDAL mapper list ("Prepare" item 3) adds `badge_note`, from `mediaTags` (for example the Atmos note "Dolby Atmos mix on TIDAL. Plays here in stereo.").
 - The master design's section 7 and 12 C point to section 5.4 plus S14 (S14 is folded into section 5.4 here).
 - `shared/jl_status_api.h` (on main, hosted by 2.0) joins section 5.3's precedents.
 
@@ -97,7 +111,8 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
   - listops at the same launch count;
   - the benchmark checksum, re-run (4419639474 expected);
   - 2.0's added trials (status --no-provider, prefs, welcome, shell_trial, decorated, fields).
-- "Classic unchanged" in sections 6 and 7 means equal to that reference.
+- "Classic unchanged" in sections 6 and 7 means equal to that reference: the u-ref-* shot sets and listops recorded at 8ebce19d.
+- The lines that said "listops = p4-base, shots 29/29" (the U2 exit's classic set in section 6, and section 7's "Classic untouched" row) now read "equal to the S24 reference" (D458). p4-base was recorded on the old base.
 
 **S25 (wording): U0-2 was the adoption doc alone.**
 - U0-2 is the adoption doc alone (120e0802).
@@ -107,16 +122,21 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 **S26 (wording, U3 scope): ⇧Return.**
 - ⇧Return (Play Next) was deferred by K14 until TIDAL adopts the router. Return handles only ⌥ (SimPlaylistView.mm), and no Play Next exists.
 - In 2.1's first cut the Browser's keys are the fork on play, Q, ⌥Return and ⌘Z. ⇧Return comes in U3 with K14's check, or is dropped.
+- This also amends section 0 item 3 ("⇧Return plays next") and section 3.3's Browser row ("Play Next"): the Browser's keys are the ones above (D222's entry states K14's deferral, D458).
 
 **S27 (wording): the classic recipe's format.**
 - Section 2.4's classic recipe is written in the real layout format: indented lines under `splitter vertical style=thin`, as Scripts/layouts/role-pair.txt.
 
 **S28 (wording): sizes.**
-- The sandbox library is known: one small folder, 15 files (D293). Section 9 item 2 (as S12 left it) is amended.
+- The sandbox library is known: one small folder, 15 files, kept small on purpose so a launch doesn't rescan the share (D293). It is not the daily library, so U1-0's corpus (c) and Shape L can't speak for scale in the sandbox.
+- Section 9 item 2 (as S12 left it) is amended in place: it is answered with the daily library's track count, which the orchestrator asks the user for together with U1-0's numbers (S29, D458).
 - The installed 2.0.0 binary is 8,333,776 bytes.
 
+**S29 (blocking U1-3 and U2-3; D458): the user stop before U1-3, and ⌘F's registry.**
+- **The stop:** U1-3 builds the Local corpus, so it waits for the user's answer to section 9 item 2. The orchestrator stops after U1-0's report and asks for that answer with U1-0's numbers and the daily library's track count (S28). U1-1 and U1-2 don't depend on the corpus and go ahead meanwhile.
+- **⌘F, decided now from KB 15 section 3:** the shell switches pages by hiding views, not destroying them. So section 2.5's window registry counts only visible controllers: a search controller whose view is in a window and not hidden. A `jl_search` on a hidden shell page doesn't count, and ⌘F then runs the core's search item. Built in U2-3, with `SimPlaylistMenuSearchTests` rows.
+
 **Open after the check:**
-- ⌘F with a hidden search page: in the shell a page switch hides the other pages (KB 15 section 3). U2's shell run settles whether the window registry also checks visibility.
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
 
@@ -132,10 +152,11 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D218:** Header hygiene: each shared header wraps its body in hidden visibility and an inline namespace (`v1`); no mutable inline or static-member state and no Objective-C classes; one router Instance per component, in one .mm; gate: `nm -gU` shows no `jl_router` or `jl_pb` symbol. Why: weak symbols coalesce across bundles and would mix versions.
 - **D219:** The drag contract: `com.foobar2000.jl.entities` holds an array of entity dictionaries, and a writer may put the whole list on one item (SimPlaylist: item 0, eagerly, no plain text). Reader order: the in-process capture; entities (all local: exact paths and subsongs; otherwise an ordered URL import); the archived rows; legacy TIDAL rows from item 0; everything else as before.
 - **D220:** A drag from a bound panel whose playlist isn't active archives `indices` as an empty array. plorg reads `indices` against the active playlist and would insert the wrong tracks; with an empty array it refuses the drop.
-- **D222:** Browsing's verbs and keys, mode 1 only: ⇧Return Play Next, ⌥Return Show in Browser, Space when stopped in a Browser panel plays the focused track, and a menu section with Play, Play Next, Add to Queue, Show in Browser, Add to Current Playlist and Save as New Playlist. Classic keys and menus are unchanged.
+- **D222:** Browsing's verbs and keys, mode 1 only: ⇧Return Play Next, ⌥Return Show in Browser, Space when stopped in a Browser panel plays the focused track, and a menu section with Play, Play Next, Add to Queue, Show in Browser, Add to Current Playlist and Save as New Playlist. Classic keys and menus are unchanged. K14 (D233) deferred most of it: W16 exposes only Show in Browser (⌥Return and a menu item); Play Next, Add to Current Playlist, the menu-section Save, ⇧Return and the `menu_keys` probe check for ⇧Return wait until TIDAL adopts the router.
 - **D230:** The probe: its pin answers the switch key as 0 in every run unless the plan pins it; the router's start hook is a recorder in every probe build; SimPlaylist starts its router one main-queue hop after `on_init`, so the probe pins first. S1 moved the pin to the new key.
+- **D233:** Phase 7's fresh review was accepted as corrections K2-K17. Among them K14, the scope cut stated in D222's entry.
 - **D241:** The sandbox never loads plorg (it is in `EXCLUDED_COMPONENTS`); a component joins `ALLOWED_COMPONENTS` only after a grep shows it builds no path into the daily profile. The sandbox library's one watched folder (plorg's link test) stays.
-- **D247:** An origin's `source` is the file name of the component that filled the list (`foo_jl_simplaylist` for SimPlaylist). SimPlaylist's Show writes kind "playlist" with the source playlist's name as its label.
+- **D247:** SimPlaylist's Show writes the origin `source` "foo_jl_simplaylist" (its own file name), kind "playlist", and the source playlist's name as its label. The general rule, that an origin's `source` is the file name of the component that filled the list, is the router header's (`shared/JLPlayRouterCore.h`, `Origin::source`'s comment, ~:293).
 - **D250:** Browsing is hidden in 2.0. The plumbing (router, role playlists, bands, echo, Show) stays, but no install can turn it on: no Preferences box, no Show in Browser, no ⌥Return, role bands with no Turn On. The old key `jl.browsing.mode` must stop counting, because the maintainer's daily profile holds 1 from testing. Browsing comes back with unified search, which is what fills the Browser.
 - **D251:** 2.0 is not released on its own: it ships together with a way to try JL Shell, whose release needs the user's approval.
 - **D276:** This design adopted for the user's review. Its fresh review (1 critical, 12 important, 24 minor findings) was accepted in full as corrections S1-S12; search itself (U1-U3) is 2.1.
@@ -147,9 +168,12 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D381:** The shell pins every hosted root with Auto Layout at priority 999; a hosted child hugging above 500 could shrink the window.
 - **D432:** The master design's old source struct gained `quality_note`, the quality badge's tooltip (empty = none), for TIDAL's Atmos badge note. S23 moves it into section 5.4 as `badge_note`.
 - **D445:** dev/simplaylist was rebased onto main on 2026-12-08, before 2.0.0. Commits from before that rebase, such as 4315d1f5, 670da404 and f550382b, are on no branch now.
+- **D446:** P8-C (2.0's user docs, the changelog fold and version 2.0.0) ran as one agent on 2026-12-08. 2.0's developer docs were skipped for the release and follow later.
+- **D448:** P8-C landed (docs, changelog, 2.0.0) with its gates passed, before the 2.0.0 release.
 - **D451:** The 2.0 notes to the adopter sessions expired undelivered and were not resent. The adoption doc on main is the durable handover.
 - **D453:** Corrections S15-S28 adopted after a drift check against simplaylist-v2.0.0 (2026-12-14).
-- **D455:** U2 ships with the 50k Show cap and its strip text. W18b is built after U2's hands-on and before U3-3, and the cap goes only if W18b's 200k block is under 16 ms.
+- **D455:** U2 ships with the 50k Show cap and its strip text. W18b is built after U2's hands-on and before U3-1 (D455 said U3-3; D458 moved it), and the cap goes only if W18b's 200k block is under 16 ms.
+- **D458:** This design's fresh review (2026-12-14: 0 critical, 4 important, 8 minor findings) was applied: S16, S20-S24, S26 and S28 amended, S29 added, stale body facts fixed in place. Its decisions: Show in Browser only with a visible Browser panel (S21); the 50k cap in the host after `resolve()`, and W18b before U3-1 (S22); the seventh card's slot (S20); U1-3 waits for the user's item 2 answer, and ⌘F's registry counts only visible controllers (S29).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
@@ -236,7 +260,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **Where:** `jl_search_ui_element : ui_element_mac` in a new `extensions/foo_jl_simplaylist_mac/src/Integration/SearchElement.mm`, with its own `FB2K_SERVICE_FACTORY` (SDK service.h:759).
 - **GUID:** a new GUID, generated with uuidgen in U2-1.
 - **`match_name`:** a pure `searchElementMatches(name)` in Core: an exact `strcmp` against `jl_search`, the same compare `JLMatchesLayoutName` makes, with no aliases (an alias can never be dropped later). It never calls `JLMatchesLayoutName`, which matches SimPlaylist's own names.
-- **`get_name`:** returns "JL Search". `get_name` and `get_guid` are "Reserved for future use" (ui_element_mac.h:13-16) [verified]. The shell reads `get_guid` only to refuse hosting itself.
+- **`get_name`:** returns "JL Search". `get_name` and `get_guid` are "Reserved for future use" (ui_element_mac.h:13-16) [verified]. The shell reads `get_guid` to refuse hosting itself, and as the element's identity for its one-of-each rule (S17).
 - **`instantiate`:** unwraps the NSDictionary as `Main.mm` does. The constructor is empty: no SDK call.
 
 ### 2.2 Parameters
@@ -655,7 +679,7 @@ public:
 - Pure C++20, no SDK, hidden visibility, `inline namespace v1`, header-only. The new shared files add no .mm and no .cpp: Cloud Streamer compiles every top-level `shared/*.{cpp,mm}` (generate_xcode_project.rb ~:83) [map].
 - A provider's unit test records its sink calls as `Event{type: Page|Done|Resolved|Cancel|Quit, task, kind, count, status, onMain, insideCall}`.
 - `violations(events, Rules{kinds, limit})` returns the broken rules:
-  - one completion per task, and it comes last;
+  - exactly one completion per task, unless Quit came first, and it comes last;
   - no Page after Cancel;
   - no sink call after Quit (the provider's `on_quit` has begun);
   - every event on main;
@@ -681,7 +705,7 @@ public:
 - `label` = the text as typed (trimmed, whitespace collapsed; the router cuts at 256 bytes, JLPlayRouterCore.h:111).
 - `query` = the query actually run (left out if the origin would pass 4,096 bytes, :110).
 - `entity` = the provider GUID text. For a container Show from U3 it is `"{guid}/<kind>/<id>"` with `kind` = album, artist or playlist.
-- P9-1, with the key rename, fixes the core comment at JLPlayRouterCore.h:292 ("its GUID text, say") to "the component file name (D247)".
+- The router header already states this rule: `Origin::source`'s comment (JLPlayRouterCore.h ~:293) names the component file name. That fix landed with U0-2.
 
 **Local provider** (`src/Integration/LocalSourceProvider.mm`, `FB2K_SERVICE_FACTORY`):
 - **Identity:** `get_name` is "Local". If the user picks Library only, the strip shows "Library": that label is the host's display string, not `get_name`. Caps `resolve | query_syntax | settings`. Kinds: track in U1-U2; track, album, artist from U3. `natural_context` = list. `debounce_ms` = 0, or 100-150 if U1-0 shows p95 over 30 ms.
@@ -730,7 +754,7 @@ public:
 
 **Prerequisites:**
 - The P8 run (W8 jl_style, W9 `jl_pasteboard.h`, W10, W18, Z1-Z8) and the P9 run (P9-1..P9-11) are landed and gated.
-- P8-C (2.0's docs, changelog, version) has not run yet.
+- P8-C (2.0's docs, changelog, version) ran before 2.0.0 (D446, D448).
 - Commit ids are `Plan-Step: Un` ("U" is unused in the log).
 - Every user-visible commit adds entries to both changelogs (the extension's and the global one).
 
@@ -883,7 +907,7 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 - **Mixed panels:** the mixed Properties check, because an embedded role panel switches Active panels into the bound-panel policy.
 - **Shell:** `prepare-run --add-component foo_jl_shell` with `jl_shell pages=jl_search sidebar=none` instantiates it and shows the band.
 - **Shots:** light and dark, × List, Rows and Grid.
-- **Classic set:** listops = p4-base, shots 29/29, styles 4/4, checksum 4419639474, census untouched, nm 0.
+- **Classic set:** equal to the S24 reference (the u-ref-* shot sets and listops recorded at 8ebce19d), styles 4/4, checksum 4419639474, census untouched, nm 0.
 - **Then hands-on with the user:** daily typing, Show, play.
 
 ### Batch U3: sections and the freeze (completes 2.1)
@@ -944,7 +968,7 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 | Play forks | K2 recorder | the fork is recorded and nothing plays |
 | Drag order | `drag_entities` round trip | n = rows, order equal |
 | No reflow | U3-2 | drawn row frames unchanged across pages |
-| Classic untouched | classic set | listops = p4-base, shots 29/29, styles 4/4, checksum 4419639474, census untouched, `search_idle enumerated=0`, nm 0 |
+| Classic untouched | classic set | equal to the S24 reference (the u-ref-* shot sets and listops recorded at 8ebce19d), styles 4/4, checksum 4419639474, census untouched, `search_idle enumerated=0`, nm 0 |
 | Shell hosts it | shell run copy | `pages=jl_search` instantiates and shows the band |
 
 **Hands-on only (needs the user):**
@@ -1149,7 +1173,8 @@ U0-2 sent these briefs, revised against the branches as they then stood, as Appe
 
 1. **Placement:** `jl_search` as a second element in SimPlaylist's binary. No standalone component, no `simplaylist jl_view=search` alias. **Yes.**
 2. **Local corpus:** Library plus every playlist, deduplicated, live role playlists left out, shown as one "Local" source. **Yes, confirmed after U1-0's numbers.**
-   - Why: the sandbox library (a clone of the daily profile) has one watched folder, which holds a link to the share (D89, D241). Its size is unknown, so Library-only might find almost nothing for you.
+   - Why: the sandbox library is one small folder of 15 files, kept small on purpose so a launch doesn't rescan the share (D293). It is not your daily library, so the sandbox can't show what Library-only would find for you.
+   - You answer this item with your daily library's track count, asked for together with U1-0's numbers (S28, S29).
    - The cost: "Save as autoplaylist" applies only to Library-only searches, so it moves to later.
 3. **When the Browser is written:** Return and explicit Show only, never per keystroke. **Yes.**
 4. **The gate:** rename the switch key in shared/ to `jl.browsing.enabled` in P9-1, so before the handover and in 2.0, amending P9-D2. **Yes.**
@@ -1163,7 +1188,7 @@ U0-2 sent these briefs, revised against the branches as they then stood, as Appe
 10. **Very large Shows** (a one-letter query hitting 100k): no cap if W18's 200k Show meets its targets. Otherwise cap at 50k, and the strip says "Showing the first 50,000 of N". **That rule.**
 11. **⌘F** focuses the window's `jl_search`, and otherwise runs the core search as today. **Yes.**
 12. **"Swap playlist to the browser view":** does it mean the sections cover the Browser while typing (as designed for U3, section 2.3), or something else? **Open.**
-13. **`jl_search` as a JL Shell Playlist page choice:** should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow (S16). **Open.**
+13. **`jl_search` as a JL Shell Playlist page choice:** the default Try JL Shell setup (bare `jl_shell`, window mode) can't host `jl_search`. Today it gets into the shell only through the "From the layout line" preset, which drops your own shell preset and forces the side columns, or through `mode=tabs`, a different shell mode (S16). Should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow. **Open.**
 
 ---
 
@@ -1213,16 +1238,16 @@ Edge case left as is: if SimPlaylist is uninstalled while `jl.browsing.enabled` 
 
 ## Folded corrections (S1-S14)
 
-S1-S12 came from the fresh review behind D276 (1 critical, 12 important and 24 minor findings, all accepted). S13 and S14 came on 2026-11-18, from the TIDAL and Cloud Streamer sessions' checks of the preliminary provider spec. Each one won over the text it amended and is now folded into the sections listed, which read as the current rule.
+S1-S12 came from the fresh review behind D276 (1 critical, 12 important and 24 minor findings, all accepted). S13 and S14 came on 2026-11-18, from the TIDAL and Cloud Streamer sessions' checks of the preliminary provider spec. Each one won over the text it amended and is now folded into the sections listed, which read as the current rule, except where a row below is marked superseded.
 
 | S | Correction | Sections changed |
 |---|---|---|
 | S1 | The switch key rename moves into P9-1 (`kRouterVersion` stays 1, namespace v1), so U0-1 is gone; probe flags seed either key; a negative-control pair that can fail either way; D210 and D230 amended; why the rename beats deleting the stale key, and that alternative left to the user | 0, 4.1, 5.5, 6 (Batch U0), 7, 8.1, 9 item 4 |
 | S2 | D220 stays until SimPlaylist can require a plorg that reads entities; 8.3's "lets SimPlaylist drop D220" struck | 8.3 |
-| S3 | TIDAL drags never block: `addAlbum` seeds then calls the verbs (`waitForAlbumIDs` is on the drag path); album rows write container entities only from cached track lists, else album URLs | 8.1 |
+| S3 | TIDAL drags never block: `addAlbum` seeds then calls the verbs (`waitForAlbumIDs` is on the drag path); album rows write container entities only from cached track lists, else album URLs. **Superseded in part** by section 8's note: the adoption doc's A.1 item 6 is the later text, and it keeps the legacy rows' `kAlbumDropWait` until the legacy type goes | 8.1 |
 | S4 | Cloud's acceptance checks must fail on today's code: a playlist above the target moved or removed, and items added meanwhile, replace the locked-add and deactivated-target checks | 8.2 |
-| S5 | Adopters take headers in a commit of their own on `feature/<name>-router`, stop and ask when main's copy differs; TIDAL fast-forwards first; Cloud's rebase is done | 8.1, 8.2, 8.3 |
-| S6 | The plorg note: order kept (all local: `handle_create` in order; else one `process_locations_async` with `op_flag_no_filter`), entities first in `validateDrop` returning Copy, headers and merge per S5, branch position named, role-property refusal | 8.3 |
+| S5 | Adopters take headers in a commit of their own on `feature/<name>-router`, stop and ask when main's copy differs; TIDAL fast-forwards first; Cloud's rebase is done. **Superseded** for the header route by S15: adopters rebase onto main at or after 8ebce19d, not byte copies | 8.1, 8.2, 8.3 |
+| S6 | The plorg note: order kept (all local: `handle_create` in order; else one `process_locations_async` with `op_flag_no_filter`), entities first in `validateDrop` returning Copy, headers and merge per S5, branch position named, role-property refusal. **Superseded in part:** "entities first" by section 8's note (the adoption doc's Appendix C keeps plorg's SimPlaylist branch first in `validateDrop`), and "headers and merge per S5" by S15 | 8.3 |
 | S7 | U2's mode-0 exit: the Browser appears at the prompt's click and Now Playing at the first Play; the run copy is cleaned of roles first; the prompt's text | 3.2, 6 (U2 exit) |
 | S8 | Quit is part of the provider contract: no sink call once `on_quit` begins; host sinks stay valid; a Quit event in the contract header | 5.4, 8.1, 8.2 |
 | S9 | The Local snapshot's main-thread budget: role-playlist events never mark it dirty; `pl_union_ms` ≤ 16 ms, else slicing or `add_tracks` / `remove_tracks` | 5.5, 6 (U1-0), 7 |

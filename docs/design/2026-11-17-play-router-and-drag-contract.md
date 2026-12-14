@@ -491,8 +491,9 @@ Build the seams with tests now. Register no provider until U1-1, and then only i
    - Cancelling removes a request still queued behind the 4-slot gate (`kMaxInFlightRequests`, `TidalAPI.mm` ~:1208) so it never runs, and aborts one in flight. Tests cover both.
    - Until then, cancel means dropping by generation.
 3. **Pure mappers with tests:**
-   - `JLTidalTrack`, `Album`, `Artist` and `Playlist` to view fields: id, location (`tidal://track/<id>`), title, subtitle, detail, duration, artwork (cover id), isrc, badge, explicit flag.
+   - `JLTidalTrack`, `Album`, `Artist` and `Playlist` to view fields: id, location (`tidal://track/<id>`), title, subtitle, detail, duration, artwork (cover id), isrc, badge, badge_note, explicit flag.
    - The badge comes from `mediaTags` first (HIRES_LOSSLESS, DOLBY_ATMOS; `TidalModels.h` ~:61), then `audioQuality` (~:55), which often says LOSSLESS for hi-res tracks.
+   - `badge_note` is the badge's tooltip, "" for none, also from `mediaTags`: for example "Dolby Atmos mix on TIDAL. Plays here in stereo." In `jl_entity_view` it sits right after `badge` (the unified search design's S23).
    - Auth state to `jl_source_state`: `hasSession` false (`TidalAuthService.h` ~:60) is signed_out, with no network call.
    - Error codes (`TidalErrors.h`) to `jl_status`:
      - 100, 104, 105: signed_out;
