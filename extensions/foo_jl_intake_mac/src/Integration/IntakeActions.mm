@@ -20,6 +20,7 @@
 #include "IntakeDecoratorProvider.h"
 #include "IntakeNativePath.h"
 #include "IntakeService.h"
+#include "IntakeSetupFlow.h"
 #include "IntakeSwap.h"
 #include "IntakeTagFlow.h"
 
@@ -40,6 +41,7 @@
 #include "../Core/IntakeMutationResult.h"
 #include "../Core/IntakeProposeChain.h"
 #include "../Core/IntakeRejectReason.h"
+#include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
 #include "../Core/IntakeTagAddress.h"
 #include "../Core/IntakeView.h"
@@ -443,6 +445,9 @@ struct ActionsState {
     // main
     MutationLane lane;
     bool stopped = false;
+    // The setup sheet's hold (actionsSetSetupHold): no automatic scan from
+    // Create until the sheet has closed and no build runs.
+    bool setupHold = false;
     uint32_t menuSerial = 0;
     ActionTable menuTable;
     // The call whose 10 s report put E_CLI_TIMEOUT on its roots (0: none);
@@ -586,6 +591,7 @@ ActionContext liveContext(const IntakeView *view) {
     c.executeRunning = st.lane.executeRunning();
     c.scanRunning = st.lane.scanRunning();
     c.tagWriteRunning = st.lane.tagWriteRunning();
+    c.bootstrapRunning = st.lane.bootstrapRunning();
     c.stuckTagWritePid = tagFlowStuckPid();
     c.liveRunIds = st.tracker.liveRunIds();
     c.confirmReject = info.confirmReject;
@@ -605,6 +611,7 @@ std::string whyNotStartable() {
         if (st.lane.executeRunning()) return "another intake command is still running (execute)";
         if (st.lane.scanRunning()) return "a background scan is running";
         if (st.lane.tagWriteRunning()) return "a tag write is running";
+        if (st.lane.bootstrapRunning()) return "collection maps are being built";
         return "another intake command is still running";
     }
     return std::string();
@@ -963,15 +970,8 @@ std::string chainLaneHolderText() {
     if (!st.lane.busy() && (!st.followUpsUnfinished.empty() || st.followUpActive)) {
         return "the swap and delete after an execute run";
     }
-    switch (st.lane.holder()) {
-        case LaneHolder::Execute: return "execute running";
-        case LaneHolder::Scan: return "a background scan";
-        case LaneHolder::TagWrite: return "a tag write";
-        case LaneHolder::DryRun: return "a dry run";
-        case LaneHolder::Mutating: return "another intake command";
-        case LaneHolder::None: break;
-    }
-    return "busy";
+    const std::string holder = laneHolderText(st.lane.holder());
+    return holder.empty() ? std::string("busy") : holder;
 }
 
 // "chunk 2 of 13" (the count is the model's estimate now).
@@ -1500,6 +1500,7 @@ std::string runMutation(const ActionEntry &entry, const std::string &reason, uin
     if (token == 0) {
         if (st.lane.scanRunning()) return notRun(entry.action, "a background scan is running");
         if (st.lane.tagWriteRunning()) return notRun(entry.action, "a tag write is running");
+        if (st.lane.bootstrapRunning()) return notRun(entry.action, "collection maps are being built");
         return notRun(entry.action, st.lane.executeRunning() ? "another intake command is still running (execute)"
                                                              : "another intake command is still running");
     }
@@ -3348,6 +3349,7 @@ void actionsStartRunScan() {
     st.runScanStarted = true;
     const std::string dir = st.outputDirectory;
     tagFlowInit(dir);
+    setupFlowInit(dir);
     if (dir.empty()) {
         runScanFinished(st);
         return;
@@ -3376,6 +3378,39 @@ void actionsReleaseLane(uint64_t token) {
 
 std::string actionsWhyNotStartable() {
     return whyNotStartable();
+}
+
+uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
+    ActionsState &st = actionsState();
+    if (st.stopped) {
+        why = "Intake is quitting";
+        return 0;
+    }
+    if (!st.runScanDone) {
+        why = "Intake is still starting";
+        return 0;
+    }
+    const uint64_t token = st.lane.acquire(holder);
+    if (token == 0) why = chainLaneHolderText();
+    return token;
+}
+
+std::string actionsWhyNoBootstrap() {
+    const ActionsState &st = actionsState();
+    BootstrapLaneInput in;
+    in.ready = !st.stopped && st.runScanDone;
+    in.holder = st.lane.holder();
+    in.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
+    in.proposeChain = st.chainSerial != 0;
+    in.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
+    return bootstrapBlocker(in);
+}
+
+void actionsSetSetupHold(bool on) {
+    ActionsState &st = actionsState();
+    if (st.setupHold == on) return;
+    st.setupHold = on;
+    logDebug(on ? "setup: automatic scans wait for the Maps page" : "setup: automatic scans may run again");
 }
 
 const std::string &actionsOutputDirectory() {
@@ -3421,6 +3456,7 @@ bool actionsLaneFree() {
     // "Swap, then delete".
     lane.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
     lane.defersScans = cliDefersScans(serviceActionInfo().cli);
+    lane.setupHold = st.setupHold;
     return autoScanLaneFree(lane);
 }
 
@@ -3574,6 +3610,9 @@ void actionsShutdown() {
     // The tag window closes without asking and its reads are killed; a tag
     // write goes on (its run file stays for the next session).
     tagFlowShutdown();
+    // The setup sheet ends; version, doctor and a build are SIGTERMed, a
+    // real init goes on without its settings steps; the hold goes.
+    setupFlowShutdown();
     // B14: the status bar empties at once (one change notification); no
     // hook adds to it afterwards.
     activityClear();

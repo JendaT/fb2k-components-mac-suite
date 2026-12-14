@@ -371,6 +371,7 @@
 #include "../../../../shared/jl_decorator_api.h"
 
 #include "../Core/IntakeAutoScan.h"
+#include "../Core/IntakeMutationLane.h"
 #include "../Core/IntakeProcess.h"
 #include "../Core/IntakeRootErrors.h"
 
@@ -445,5 +446,24 @@ std::string actionsWhyNotStartable();
 const std::string &actionsOutputDirectory();
 ProcessRunner &actionsRunner();
 void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline);
+
+// The setup flow (IntakeSetupFlow, main thread; doc 04 "Setup"):
+//  - actionsAcquireSetupLane: the mutation lane for the real `init`
+//    (LaneHolder::Mutating) or `bootstrap` (LaneHolder::Bootstrap), without
+//    a configured CLI (the setup config is the flow's). 0 with `why` after
+//    quit, before the leftover-run scan is done ("Intake is still
+//    starting"), or while the lane is busy (its holder, as the chain's
+//    waiting line names it). Released with actionsReleaseLane.
+//  - actionsWhyNoBootstrap: the first condition that keeps a build from
+//    starting (Core bootstrapBlocker: the leftover-run scan, the lane's
+//    holder, Execute follow-ups, a chunked propose, an open question), ""
+//    when it may start. As actionsLaneFree without defersScans and the
+//    setup hold.
+//  - actionsSetSetupHold: the auto-scan hold (AutoScanLane.setupHold) from
+//    Create, while the Maps page is open, until the sheet has closed and no
+//    build runs. A propose chain does not wait for it.
+uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why);
+std::string actionsWhyNoBootstrap();
+void actionsSetSetupHold(bool on);
 
 } // namespace intake
