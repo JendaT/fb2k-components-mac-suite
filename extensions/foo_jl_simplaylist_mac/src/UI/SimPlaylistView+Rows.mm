@@ -143,20 +143,20 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
     text.dimParentheses = dimParentheses;
     text.iconSlot = iconSlot;
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(displaySize);
-    text.titleFont = fb2k_ui::rowFont(size);
+    text.titleFont = simplaylist_ui::rowFont(size);
     NSFont *artistFont = [NSFont systemFontOfSize:text.titleFont.pointSize - 1];
-    NSFont *lengthFont = fb2k_ui::monospacedDigitFont(size);
+    NSFont *lengthFont = simplaylist_ui::detailsMonospacedDigitFont(size);
     NSFont *starFont = [NSFont systemFontOfSize:artistFont.pointSize];  // on the album line's row: as tall as it
     text.titleHeight = lineHeight(text.titleFont);
     text.artistHeight = lineHeight(artistFont);
     text.lengthHeight = lineHeight(lengthFont);
 
-    NSColor *selectedText = fb2k_ui::selectedTextColor();
-    text.textColor[0] = fb2k_ui::textColor();
+    NSColor *selectedText = simplaylist_ui::selectedTextColor();
+    text.textColor[0] = simplaylist_ui::textColor();
     text.textColor[1] = selectedText;
-    NSColor *secondary[2] = {fb2k_ui::secondaryTextColor(), [selectedText colorWithAlphaComponent:0.75]};
+    NSColor *secondary[2] = {simplaylist_ui::secondaryTextColor(), [selectedText colorWithAlphaComponent:0.75]};
     if (dimParentheses) {
-        text.dimmedColor[0] = fb2k_ui::secondaryTextColor();
+        text.dimmedColor[0] = simplaylist_ui::secondaryTextColor();
         text.dimmedColor[1] = [selectedText colorWithAlphaComponent:0.5];
     }
     NSParagraphStyle *left = rowsParagraphStyle(NSTextAlignmentLeft);
@@ -181,7 +181,7 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
         // List's gutter rule (SimPlaylistView.mm's -drawSparseTrackRow:): the system font at the row font's size, the
         // secondary text colour, or the selected text colour on a selected row.
         text.iconFont = [NSFont systemFontOfSize:text.titleFont.pointSize];
-        text.iconColor[0] = fb2k_ui::secondaryTextColor();
+        text.iconColor[0] = simplaylist_ui::secondaryTextColor();
         text.iconColor[1] = selectedText;
     }
     return text;
@@ -508,7 +508,7 @@ void drawThreeLineText(SimPlaylistView *view, NSArray<NSString *> *values, NSRec
 
 // The five stars in a rating column's cell: where they start and how wide one is, for the column's alignment.
 static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlignment alignment, CGFloat *outLeft, CGFloat *outCell) {
-    NSFont *font = fb2k_ui::rowFont(static_cast<fb2k_ui::SizeVariant>(view.displaySize));
+    NSFont *font = simplaylist_ui::detailsFont(static_cast<fb2k_ui::SizeVariant>(view.displaySize));
     const CGFloat cell = std::ceil([@"\u2605" sizeWithAttributes:@{NSFontAttributeName: font}].width) + 2;
     const int align = alignment == ColumnAlignmentCenter ? 1 : alignment == ColumnAlignmentRight ? 2 : 0;
     *outCell = cell;
@@ -524,8 +524,8 @@ static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlign
     if (self.ratingHoverStar > 0 && index == self.ratingHoverIndex) rating = self.ratingHoverStar;
     CGFloat left = 0, cell = 0;
     listStarsGeometry(self, colRect, alignment, &left, &cell);
-    NSColor *filled = selected ? fb2k_ui::selectedTextColor() : fb2k_ui::textColor();
-    NSColor *hollow = selected ? [fb2k_ui::selectedTextColor() colorWithAlphaComponent:0.55] : fb2k_ui::secondaryTextColor();
+    NSColor *filled = selected ? simplaylist_ui::selectedTextColor() : simplaylist_ui::textColor();
+    NSColor *hollow = selected ? [simplaylist_ui::selectedTextColor() colorWithAlphaComponent:0.55] : simplaylist_ui::secondaryTextColor();
     for (int star = 0; star < simplaylist::kMaxRating; star++) {
         NSMutableDictionary *attrs = [@{NSFontAttributeName: font,
                                         NSForegroundColorAttributeName: star < rating ? filled : hollow} mutableCopy];
@@ -708,7 +708,7 @@ static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlign
             }
         }
         if (isSelected || (isPlaying && shading)) {
-            [(isSelected ? fb2k_ui::selectedBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
+            [(isSelected ? simplaylist_ui::selectedBackgroundColor() : simplaylist_ui::nowPlayingBackgroundColor()) setFill];
             if (isSelected || !albumColors) {
                 NSRectFill(rect);
             } else {
@@ -840,10 +840,11 @@ static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlign
     }
 
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(self.displaySize);
-    NSFont *font = [NSFont systemFontOfSize:fb2k_ui::rowFontSize(size) weight:NSFontWeightSemibold];
+    NSFont *font = [NSFont systemFontOfSize:simplaylist_ui::albumHeaderFontSize(fb2k_ui::rowFontSize(size))
+                                     weight:NSFontWeightSemibold];
     NSDictionary *attrs = @{
         NSFontAttributeName: font,
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
+        NSForegroundColorAttributeName: simplaylist_ui::albumHeaderTextColor(simplaylist_ui::secondaryTextColor()),
         NSParagraphStyleAttributeName: rowsParagraphStyle(NSTextAlignmentLeft)
     };
     NSAttributedString *header = [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];

@@ -15,6 +15,7 @@
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
+#import "SimPlaylistAppearance.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
@@ -198,6 +199,8 @@
     // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
     // column, the derive and the view all go by it.
     _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    // The Appearance page's colours and sizes, before anything draws with them.
+    simplaylist_ui::setActive(_settings.appearance);
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode =
         static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
@@ -207,6 +210,9 @@
     // root. See -updateGlassEffectView:.
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Light or Dark colour mode (Appearance page) holds the panel in that appearance, so the colours it leaves to the
+    // system match the ones it sets. System, the default, follows the window: nil.
+    container.appearance = simplaylist_ui::forcedAppearance();
     self.view = container;
 
     // Header bar at the top, scroll view below it: -layoutHeaderAndScrollView sets both frames once both exist.
@@ -444,6 +450,8 @@
     const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
+    // Before the view takes the settings and redraws: what it draws with is read at draw time, from here.
+    simplaylist_ui::setActive(_settings.appearance);
     const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
     const BOOL headerShown = [self showsColumnHeaderFor:_settings];
     if (styleChanged) {
@@ -516,6 +524,10 @@
         // a hidden header it stays put, unless a band above it took the new size.
         if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
     }
+
+    // The Appearance page's colour mode: a forced light or dark appearance for the panel, or the window's again.
+    self.view.appearance = simplaylist_ui::forcedAppearance();
+    [_band setNeedsDisplay:YES];
 
     // Handle glass background toggle without requiring restart
     [self applyBackground];

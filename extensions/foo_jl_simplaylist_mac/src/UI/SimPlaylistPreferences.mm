@@ -71,11 +71,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSButton *showGroupDurationCheckbox;
 @property (nonatomic, strong) NSPopUpButton *displaySizePopup;
 @property (nonatomic, strong) NSPopUpButton *headerSizePopup;
-@property (nonatomic, strong) NSPopUpButton *headerAccentPopup;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot instead of the above for Inline
-@property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
-@property (nonatomic, strong) NSButton *albumColorsCheckbox;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, strong) NSButton *preserveQueueCheckbox;
@@ -188,7 +185,6 @@ static std::string shellDateText(int64_t seconds) {
     _inlineAlbumSpacingPopup = c.inlineAlbumSpacingPopup;
     _showGroupDurationCheckbox = c.showGroupDurationCheckbox;
     _headerSizePopup = c.headerSizePopup;
-    _headerAccentPopup = c.headerAccentPopup;
     _albumArtSizeSlider = c.albumArtSizeSlider;
     _albumArtSizeLabel = c.albumArtSizeLabel;
     _artCacheSizeLabel = c.artCacheSizeLabel;
@@ -196,8 +192,6 @@ static std::string shellDateText(int64_t seconds) {
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
     _rowsShowRatingCheckbox = c.rowsShowRatingCheckbox;
     _gridTileSizePopup = c.gridTileSizePopup;
-    _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
-    _albumColorsCheckbox = c.albumColorsCheckbox;
     _displaySizePopup = c.displaySizePopup;
     _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
     _dimParenthesesCheckbox = c.dimParenthesesCheckbox;
@@ -332,28 +326,11 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kDefaultColumnHeaderSize);
     selectClampedItem(_headerSizePopup, headerSize);
 
-    // Load header accent (0=none, 1=tinted)
-    int64_t headerAccent = simplaylist_config::getConfigInt(
-        simplaylist_config::kHeaderAccentColor,
-        simplaylist_config::kDefaultHeaderAccentColor);
-    selectClampedItem(_headerAccentPopup, headerAccent);
-
     // Load group header spacing (0=normal, 1=larger)
     int64_t groupHeaderSpacing = simplaylist_config::getConfigInt(
         simplaylist_config::kGroupHeaderSpacing,
         simplaylist_config::kDefaultGroupHeaderSpacing);
     selectClampedItem(_groupHeaderSpacingPopup, groupHeaderSpacing);
-
-    // Load glass background
-    bool glassBackground = simplaylist_config::getConfigBool(
-        simplaylist_config::kGlassBackground,
-        simplaylist_config::kDefaultGlassBackground);
-    _glassBackgroundCheckbox.state = glassBackground ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load album colors (experimental)
-    const bool albumColors = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
-                                                               simplaylist_config::kDefaultAlbumColors);
-    _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
 
     // Load the rating stars of Rows' Three Lines
     const bool rowsShowRating = simplaylist_config::getConfigBool(simplaylist_config::kRowsShowRating,
@@ -951,39 +928,11 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                                         object:nil];
 }
 
-- (void)headerAccentChanged:(id)sender {
-    NSInteger accent = _headerAccentPopup.indexOfSelectedItem;
-    simplaylist_config::setConfigInt(simplaylist_config::kHeaderAccentColor, accent);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
 - (void)groupHeaderSpacingChanged:(id)sender {
     NSInteger spacing = _groupHeaderSpacingPopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kGroupHeaderSpacing, spacing);
 
     // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-- (void)glassBackgroundChanged:(id)sender {
-    bool enabled = (_glassBackgroundCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kGlassBackground, enabled);
-
-    // Applied by -handleSettingsChanged:, which toggles the background subview in
-    // place; the root view isn't replaced.
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                        object:nil];
-}
-
-// Applied by every panel's -handleSettingsChanged:, a redraw; the art cache hears it too and, on the way on, reloads
-// the covers with their washes, panel or none.
-- (void)albumColorsChanged:(id)sender {
-    const bool enabled = (_albumColorsCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors, enabled);
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
                                                         object:nil];
 }

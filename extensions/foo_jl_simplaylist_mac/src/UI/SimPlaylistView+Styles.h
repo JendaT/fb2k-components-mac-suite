@@ -158,6 +158,9 @@ struct GroupCovers {
 @property (nonatomic, strong, nullable) NSTrackingArea *ratingTrackingArea;
 // List: which columns show the rating (isRatingColumn), drawn as stars that a hover previews and a press sets.
 @property (nonatomic, strong) NSIndexSet *ratingColumns;
+// List: the columns drawn in the track text's font (Core/ColumnRoles.h), worked out when the columns change; the others are
+// drawn in the details'. nil until columns are set, when the first column is the track text's, as before.
+@property (nonatomic, strong, nullable) NSIndexSet *trackFontColumns;
 // Rows' text by playlist index, as the data source's -playlistView:rowsTextForIndex: gives it: filled lazily by the
 // Rows draw, never by List's. An NSCache with the column values' count limit (1000, made in commonInit), so it may drop
 // a row at any time; -clearFormattedValuesCache empties it with the column values.

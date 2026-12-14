@@ -95,15 +95,12 @@ RECORD(groupHeaderSpacingChanged)
 RECORD(inlineAlbumSpacingChanged)
 RECORD(showGroupDurationChanged)
 RECORD(headerSizeChanged)
-RECORD(headerAccentChanged)
 RECORD(albumArtSizeChanged)
 RECORD(clearArtCache)
 RECORD(displayStyleChanged)
 RECORD(rowsGroupHeadersChanged)
 RECORD(rowsShowRatingChanged)
 RECORD(gridTileSizeChanged)
-RECORD(glassBackgroundChanged)
-RECORD(albumColorsChanged)
 RECORD(showWelcomeSheet)
 RECORD(displaySizeChanged)
 RECORD(nowPlayingShadingChanged)
@@ -482,18 +479,16 @@ void checkMainPage() {
     CHECK(findLabel(page, @"HEADERS AND GROUPS") == nil, "no Headers and Groups card (P10-1)");
     {
         // Display Style, top to bottom: the style and Rows' and Grid's options, List's group headers, the column header,
-        // then the panel's glass background, album colors (P13 S1) and the welcome sheet at the card's end.
+        // then the welcome sheet at the card's end.
         NSBox *style = cardTitled(page, c.cards, prefs_text::kDisplayStyleCard);
         NSTextField *groupHeaders = findLabel(page, ns(prefs_text::kGroupHeadersSubsection));
         NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
-        NSTextField *panel = findLabel(page, ns(prefs_text::kPanelSubsection));
         NSView *order[] = {
             c.displayStylePopup, c.rowsGroupHeadersPopup, c.rowsShowRatingCheckbox,
             c.gridTileSizePopup,                                                         // the style
             groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
             c.showGroupDurationCheckbox,                                                 // List's group headers
-            columnHeader, c.headerSizePopup, c.headerAccentPopup,                        // the column header
-            panel, c.glassBackgroundCheckbox, c.albumColorsCheckbox, c.welcomeSheetButton,  // the panel
+            columnHeader, c.headerSizePopup, c.welcomeSheetButton,                       // the column header, the sheet
         };
         bool all = style != nil, ordered = true;
         for (size_t i = 0; i < std::size(order); i++) {
@@ -584,9 +579,8 @@ void checkMainPage() {
         g_context = "each control in its card, " + std::to_string(n) + " columns";
         NSBox *style = cardTitled(page, c.cards, prefs_text::kDisplayStyleCard);
         CHECK(style != nil && cardOf(c.cards, c.welcomeSheetButton) == style && cardOf(c.cards, c.headerStylePopup) == style &&
-                  cardOf(c.cards, c.showGroupDurationCheckbox) == style && cardOf(c.cards, c.headerSizePopup) == style &&
-                  cardOf(c.cards, c.headerAccentPopup) == style,
-              "Welcome Sheet, Header display, Show album duration, Size and Accent in Display Style");
+                  cardOf(c.cards, c.showGroupDurationCheckbox) == style && cardOf(c.cards, c.headerSizePopup) == style,
+              "Welcome Sheet, Header display, Show album duration and Size in Display Style");
         CHECK(NSEqualRects(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame) &&
                   NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame) &&
                   cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.groupHeaderSpacingPopup) == style,
@@ -684,9 +678,7 @@ void checkMainPage() {
             NSTextField *heading;
             const char *what;
         };
-        NSControl *always[] = {c.displayStylePopup,       c.showGroupDurationCheckbox, c.headerSizePopup,
-                               c.headerAccentPopup,       c.glassBackgroundCheckbox,   c.albumColorsCheckbox,
-                               c.welcomeSheetButton};
+        NSControl *always[] = {c.displayStylePopup, c.showGroupDurationCheckbox, c.headerSizePopup, c.welcomeSheetButton};
         for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
                            (long)simplaylist::kDisplayStyleGrid, (long)simplaylist::kDisplayStyleList}) {
             g_context = "the settings style " + std::to_string(style) + " reads (P10-1)";
@@ -710,8 +702,7 @@ void checkMainPage() {
                      "Rows' rating stars: with Rows' option");
             bool on = true;
             for (NSControl *control : always) on = on && control.enabled;
-            CHECK(on, "Style, Show album duration, the column header's Size and Accent, Glass background, Album colors, "
-                      "Welcome Sheet: always");
+            CHECK(on, "Style, Show album duration, the column header's Size and Welcome Sheet: always");
             bool still = frames.count == page.subviews.count;
             for (NSUInteger i = 0; still && i < frames.count; i++) {
                 still = NSEqualRects(page.subviews[i].frame, frames[i].rectValue) &&
@@ -877,12 +868,12 @@ void checkMainPage() {
             CHECK_EQ([c layoutReport].cut, 1u, "a one-line label too narrow for its text");
             heading.frame = headingFrame;
         }
-        NSTextField *hint = findLabel(page, ns(prefs_text::kGlassBackgroundHint));
-        CHECK(hint != nil, "the glass background's hint");
+        NSTextField *hint = findLabel(page, ns(prefs_text::kDisplayStyleHint));
+        CHECK(hint != nil, "Display Style's one-line hint");
         if (hint) {
             hint.stringValue = ns(prefs_text::kCoverCacheHint);
             CHECK_EQ([c layoutReport].cut, 1u, "a hint too low for its text");
-            hint.stringValue = ns(prefs_text::kGlassBackgroundHint);
+            hint.stringValue = ns(prefs_text::kDisplayStyleHint);
         }
         report = [c layoutReport];
         CHECK_EQ(report.cut + report.previewsCut + report.overlaps + report.outside, 0u, "and back");

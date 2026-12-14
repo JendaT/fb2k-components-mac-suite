@@ -36,11 +36,9 @@ struct Expected {
 const Expected kExpected[] = {
     {"display_size", simplaylist_config::kDefaultDisplaySize, Kind::Popup, Notify::Settings},
     {"column_header_size", simplaylist_config::kDefaultColumnHeaderSize, Kind::Popup, Notify::Settings},
-    {"header_accent_color", simplaylist_config::kDefaultHeaderAccentColor, Kind::Popup, Notify::Settings},
     {"header_display_style", simplaylist_config::kDefaultHeaderDisplayStyle, Kind::Popup, Notify::Settings},
     {"group_header_spacing", simplaylist_config::kDefaultGroupHeaderSpacing, Kind::Popup, Notify::Settings},
     {"inline_album_spacing", simplaylist_config::kDefaultInlineAlbumSpacing, Kind::Popup, Notify::Settings},
-    {"glass_background", simplaylist_config::kDefaultGlassBackground, Kind::Checkbox, Notify::Settings},
     {"now_playing_shading", simplaylist_config::kDefaultNowPlayingShading, Kind::Checkbox, Notify::Redraw},
     {"dim_parentheses", simplaylist_config::kDefaultDimParentheses, Kind::Checkbox, Notify::Redraw},
     {"show_group_duration", simplaylist_config::kDefaultShowGroupDuration, Kind::Checkbox, Notify::Redraw},
@@ -59,7 +57,6 @@ const Expected kExpected[] = {
     {"rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders, Kind::Popup, Notify::Settings},
     {"grid_tile_size", simplaylist_config::kDefaultGridTileSize, Kind::Popup, Notify::Settings},
     {"album_art_size", simplaylist_config::kDefaultAlbumArtSize, Kind::Slider, Notify::Settings},
-    {"album_colors", simplaylist_config::kDefaultAlbumColors, Kind::Checkbox, Notify::Settings},
     {"rows_show_rating", simplaylist_config::kDefaultRowsShowRating, Kind::Checkbox, Notify::Settings},
 };
 
@@ -68,7 +65,7 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 25, "25 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1) and rows_show_rating");
+    CHECK_EQ(kPrefsControlCount, 22, "22 controls: 22 from the design's list less 2 on the Appearance page, plus album_art_size (N14) and rows_show_rating");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
@@ -101,8 +98,8 @@ int main() {
     CHECK_EQ(prefsControlById("now_playing_shading")->defaultValue, 1, "highlight on");
     CHECK_EQ(prefsControlById("album_art_size")->defaultValue, 64, "64 px");
     CHECK_EQ(prefsControlById("drag_to_finder_move")->defaultValue, 0, "copy by default");
-    CHECK_EQ(prefsControlById("album_colors")->defaultValue, 0, "album colors off: opt-in");
     CHECK_EQ(prefsControlById("rows_show_rating")->defaultValue, 1, "rating stars shown in Three Lines");
+    CHECK(prefsControlById("album_colors") == nullptr, "album colors are on the Appearance page");
 
     g_context = "lookup";
     for (const PrefsControl &control : kPrefsControls) {

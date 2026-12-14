@@ -4,6 +4,7 @@
 //
 
 #import "SimPlaylistHeaderBar.h"
+#import "SimPlaylistAppearance.h"
 #import "../Core/ColumnDefinition.h"
 
 // Column-index sentinels shared by the hit-test methods and the gesture state.
@@ -31,6 +32,7 @@ static const CGFloat kChevronTitleCut = 12;
 @property (nonatomic, strong) NSTrackingArea *trackingArea;
 @property (nonatomic, strong, nullable) NSDictionary *headerTextAttrs;
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerTextAttrsSize;
+@property (nonatomic, assign) unsigned long headerTextAttrsToken;  // simplaylist_ui::styleToken() they were made at
 @property (nonatomic, assign) BOOL resizeCursorShown;
 // The press of a possible click on a column (P9-7): where it went down, and the farthest the pointer has been from there.
 @property (nonatomic, assign) NSPoint pressPoint;
@@ -193,8 +195,8 @@ static const CGFloat kChevronTitleCut = 12;
 
     // Background - use glass-aware colors (returns nil for full transparency, semi-opaque for accessibility)
     NSColor *bgColor = _glassBackground
-        ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-        : fb2k_ui::headerBackgroundColor(_accentMode);
+        ? simplaylist_ui::headerBackgroundColorForGlass(_accentMode)
+        : simplaylist_ui::headerBackgroundColor(_accentMode);
     if (bgColor) {
         [bgColor setFill];
         NSRectFill(self.bounds);
@@ -202,8 +204,8 @@ static const CGFloat kChevronTitleCut = 12;
 
     // Top highlight line (subtle lighter edge like native headers)
     NSColor *highlight = _glassBackground
-        ? fb2k_ui::headerTopHighlightColorForGlass(_accentMode)
-        : fb2k_ui::headerTopHighlightColor(_accentMode);
+        ? simplaylist_ui::headerTopHighlightColorForGlass(_accentMode)
+        : simplaylist_ui::headerTopHighlightColor(_accentMode);
     if (highlight) {
         [highlight setFill];
         NSRectFill(NSMakeRect(0, 0, width, 1));
@@ -254,7 +256,7 @@ static const CGFloat kChevronTitleCut = 12;
         NSRect dragRect = NSMakeRect(dragX, 0, dragCol.width, height);
 
         // Semi-transparent background
-        [[fb2k_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:0.9] setFill];
+        [[simplaylist_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:0.9] setFill];
         NSRectFill(dragRect);
 
         [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES sorted:[self showsSortIndicatorFor:dragCol]];
@@ -328,7 +330,7 @@ static const CGFloat kChevronTitleCut = 12;
 
 - (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted sorted:(BOOL)sorted {
     if (highlighted) {
-        [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
+        [[simplaylist_ui::textColor() colorWithAlphaComponent:0.06] setFill];
         NSRectFill(rect);
     }
 
@@ -346,15 +348,16 @@ static const CGFloat kChevronTitleCut = 12;
     // once per column per frame, on a live resize/drag path. The stored colour
     // is a dynamic system colour, so appearance changes still resolve at draw
     // time without a rebuild.
-    if (!_headerTextAttrs || _headerTextAttrsSize != _headerSize) {
+    if (!_headerTextAttrs || _headerTextAttrsSize != _headerSize || _headerTextAttrsToken != simplaylist_ui::styleToken()) {
         NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
         style.lineBreakMode = NSLineBreakByTruncatingTail;
         _headerTextAttrs = @{
-            NSFontAttributeName: fb2k_ui::headerFont(_headerSize),
-            NSForegroundColorAttributeName: fb2k_ui::headerTextColor(),
+            NSFontAttributeName: simplaylist_ui::headerFont(_headerSize),
+            NSForegroundColorAttributeName: simplaylist_ui::headerTextColor(),
             NSParagraphStyleAttributeName: style
         };
         _headerTextAttrsSize = _headerSize;
+        _headerTextAttrsToken = simplaylist_ui::styleToken();
     }
     NSDictionary *attrs = _headerTextAttrs;
 

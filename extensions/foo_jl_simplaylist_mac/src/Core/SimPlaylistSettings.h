@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "AppearanceOverrides.h"
 #include "ConfigDefaults.h"
 
 #include <string>
@@ -37,8 +38,8 @@ constexpr double groupColumnWidthFittingArt(double width, double albumArtSize) {
     return width < albumArtSize + 12 ? albumArtSize + 12 : width;
 }
 
-// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 192 bytes since
-// album colors (184 since the group pattern, 160 before it): the bools come last. With 8 of them
+// Field order is for the sizeof check in SimPlaylistSettings.mm and its test, 192 bytes + AppearanceOverrides since
+// the Appearance page (192 since album colors (184 since the group pattern, 160 before it)): the bools come last. With 8 of them
 // one more couldn't hide in padding; the ninth, albumColors, took the struct to 192 and left 7
 // bytes of padding after it. The tenth, rowsShowRating, used 1 of them and left the size as it is,
 // so the check passes for a new bool: it needs its diff line and its rows in the tests without
@@ -74,6 +75,9 @@ struct SimPlaylistSettings {
     long groupHeaderSpacing = simplaylist_config::kDefaultGroupHeaderSpacing;
     long headerBarSize = simplaylist_config::kDefaultColumnHeaderSize;
     long accentMode = simplaylist_config::kDefaultHeaderAccentColor;
+    // The Appearance page's colours and font sizes. kAppearance, whatever they are. The track font also moves
+    // rowHeight, which the loader derives: that is the kLayout (rowHeight's own diff).
+    AppearanceOverrides appearance;
 
     // Classes as marked.
     bool showFirstSubgroup = simplaylist_config::kDefaultShowFirstSubgroupHeader;  // kGrouping
