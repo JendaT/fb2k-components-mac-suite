@@ -5,8 +5,9 @@
 # Emits the doc 03 (contract v1.2) JSON envelope with the data shapes of the
 # real CLI 0.3.0 (branch feature/intake-cli) for version, status, collections,
 # income, scan, propose, assign, approve, reject, execute (incl. --dry-run and
-# --resume) and gc, and of CLI 0.4.0 (doc 03 v1.3) for tags and tag-apply,
-# from synthetic fixtures. A scenario can switch to the rules of CLI 0.2.1
+# --resume) and gc, of CLI 0.4.0 (doc 03 v1.3) for tags and tag-apply, and
+# of CLI 0.6.0 (doc 03 v1.4) for init, bootstrap and doctor, from synthetic
+# fixtures. A scenario can switch to the rules of CLI 0.2.1
 # (responses/cli-rules) or to the replies of CLI 0.5.0 (cli-0.5). Everything
 # it reads or writes at run time lives in the state directory named by
 # INTAKE_MOCK_STATE, so tests are hermetic. It never touches real music,
@@ -636,11 +637,11 @@ ERRS=""
 EXIT=0
 SIDE_EFFECTS=1
 
-error_json() { # code msg(raw) path(raw, empty for null) -> REPLY
+error_json() { # code msg(raw) path(raw, empty for null) [members(JSON, ",k":v...)] -> REPLY
     local code="$1" msg path
     json_escape "$2"; msg="$REPLY"
     if [ -n "${3-}" ]; then json_escape "$3"; path="\"$REPLY\""; else path="null"; fi
-    REPLY="{\"code\":\"$code\",\"msg\":\"$msg\",\"path\":$path}"
+    REPLY="{\"code\":\"$code\",\"msg\":\"$msg\",\"path\":$path${4-}}"
 }
 
 add_error() { # code msg path
@@ -747,6 +748,7 @@ mock_filter_key() {
 }
 
 cmd_status() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/status.envelope" ]; then emit_verbatim status; fi
     local f row rows="" key val fl canon seen=" " gap=""
     if [ "$CLI_RULES" = "0.3.0" ]; then
@@ -800,6 +802,7 @@ cmd_status() {
 # is checked now, so deleting a folder under root/ shows as false. No entry
 # at all is E_NO_RULES, as with the CLI.
 cmd_income() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/income.envelope" ]; then emit_verbatim income; fi
     [ -f "$RESP/income" ] || die "scenario has no responses/income"
     local line name rel path exists rows=""
@@ -847,6 +850,7 @@ SCAN_REBUILT=" "  # of those, the ones the state rebuilt
 SCAN_DEFERRED=()  # absolute paths
 SCAN_HAS_DEFERRED=0   # 1: the blocks have a `deferred` member
 cmd_scan() {
+    if no_rules_members; then return; fi
     if [ -f "$RESP/scan.envelope" ]; then emit_verbatim scan; fi
     [ -f "$RESP/income" ] || die "scenario has no responses/income"
     local line rel sel want f i=0 found=-1 names=() paths=() picked=()
@@ -1556,11 +1560,277 @@ apply_start() {
     consume_state "$STATE/$CMD.start"
 }
 
+# ---------------------------------------------------------------------------
+# Setup (CLI 0.6.0, doc 03 v1.4): the E_NO_RULES members, init, bootstrap and
+# doctor. See README.md "Setup".
+# ---------------------------------------------------------------------------
+
+SETUP_RULES_FILES="income.yaml structure.yaml styles.yaml genre-map.yaml label-map.yaml"
+
+# The rules files in folder $1, as the CLI's rulesFilesIn: a JSON array in
+# that order; any entry counts, a dangling symlink too.
+rules_files_json() {
+    local dir="$1" n out=""
+    for n in $SETUP_RULES_FILES; do
+        if [ -e "$dir/$n" ] || [ -L "$dir/$n" ]; then out="$out${out:+,}\"$n\""; fi
+    done
+    REPLY="[$out]"
+}
+
+# With responses/no-rules-members (scenario setup): status, income and scan
+# first look at INTAKE_RULES_DIR as CLI 0.6.0 does and fail with E_NO_RULES
+# and its members while there is no usable income.yaml. 0: the call failed.
+no_rules_members() {
+    [ -f "$RESP/no-rules-members" ] || return 1
+    local dir="${INTAKE_RULES_DIR-}" p
+    DATA="null"
+    ERRS=""
+    EXIT=2
+    if [ -z "$dir" ]; then
+        error_json E_NO_RULES "no income folders configured: no rules folder is configured (INTAKE_RULES_DIR or ~/.config/intake/config.toml)" "" ',"path_exists":false,"found":[]'
+        ERRS="$REPLY"
+        return 0
+    fi
+    if [ ! -d "$dir" ]; then
+        error_json E_NO_RULES "no income folders configured" "$dir" ',"path_exists":false,"found":[]'
+        ERRS="$REPLY"
+        return 0
+    fi
+    if [ -s "$dir/income.yaml" ]; then
+        EXIT=0
+        return 1
+    fi
+    rules_files_json "$dir"
+    p="$REPLY"
+    error_json E_NO_RULES "no income folders configured" "$dir" ",\"path_exists\":true,\"found\":$p"
+    ERRS="$REPLY"
+    return 0
+}
+
+# A folder the mock may write: absolute, lexically inside $STATE (after
+# resolving . and ..); otherwise the mock refuses to run (exit 64).
+state_folder() { # option path
+    case "$2" in /*) ;; *) return 0 ;; esac   # the CLI's own check answers
+    resolve_lexically "$2"
+    case "$REPLY" in
+        "$STATE"/*) ;;
+        *) die "$1 $2 is outside INTAKE_MOCK_STATE; the mock writes only there" ;;
+    esac
+}
+
+# The CLI's isNormalizedPath (initspec.ts).
+is_normalized() {
+    case "$1" in /*) ;; *) return 1 ;; esac
+    case "$1/" in *//* | */./* | */../*) return 1 ;; esac
+    [ "$1" != "/" ]
+}
+
+# setupargs.ts parseSetupArgs: each setup command takes only its own options.
+# The mock reads them from ARGV, the command first.
+S_ERRS=()
+S_DRY=0
+S_FORCE=0
+S_RULES_DIR=""
+S_HAS_RULES_DIR=0
+S_SPEC=""
+S_HAS_SPEC=0
+S_OUT=""
+S_HAS_OUT=0
+S_TREES=()
+parse_setup_args() { # cmd
+    local cmd="$1" j=1 a v
+    [ "${ARGV[0]-}" = "$cmd" ] || die "the mock reads $cmd only as the first argument"
+    while [ $j -lt ${#ARGV[@]} ]; do
+        a="${ARGV[$j]}"
+        j=$((j + 1))
+        case "$cmd:$a" in
+            *:--json) ;;
+            *:--dry-run) S_DRY=1 ;;
+            bootstrap:--force) S_FORCE=1 ;;
+            init:--rules-dir | init:--spec | bootstrap:--out | bootstrap:--tree)
+                v="${ARGV[$j]-}"
+                if [ $j -ge ${#ARGV[@]} ] || [ -z "$v" ] || [ "${v#--}" != "$v" ]; then
+                    [ $j -lt ${#ARGV[@]} ] && [ -z "$v" ] && j=$((j + 1))
+                    S_ERRS+=("$a needs an argument")
+                    continue
+                fi
+                j=$((j + 1))
+                case "$a" in
+                    --tree) S_TREES+=("$v") ;;
+                    --rules-dir)
+                        if [ $S_HAS_RULES_DIR -eq 1 ]; then S_ERRS+=("$a given twice"); else S_RULES_DIR="$v"; S_HAS_RULES_DIR=1; fi ;;
+                    --spec)
+                        if [ $S_HAS_SPEC -eq 1 ]; then S_ERRS+=("$a given twice"); else S_SPEC="$v"; S_HAS_SPEC=1; fi ;;
+                    --out)
+                        if [ $S_HAS_OUT -eq 1 ]; then S_ERRS+=("$a given twice"); else S_OUT="$v"; S_HAS_OUT=1; fi ;;
+                esac ;;
+            *)
+                case "$a" in
+                    -*) S_ERRS+=("unknown option for $cmd: $a") ;;
+                    *) S_ERRS+=("unexpected argument for $cmd: $a") ;;
+                esac ;;
+        esac
+    done
+    [ ${#S_ERRS[@]} -eq 0 ] && return 0
+    DATA="null"
+    ERRS=""
+    for a in "${S_ERRS[@]}"; do add_error E_BAD_ARGS "$a" ""; done
+    EXIT=2
+    return 1
+}
+
+# One word from $STATE/<cmd>.reply (kept until changed), or $2.
+reply_word() { # cmd default
+    REPLY="$2"
+    [ -f "$STATE/$1.reply" ] && read_line "$STATE/$1.reply"
+    [ -n "$REPLY" ] || REPLY="$2"
+    case "$REPLY" in *[!a-z0-9-]*) die "$STATE/$1.reply holds one word: $REPLY" ;; esac
+}
+
+json_string_list() { # items... -> REPLY
+    local out="" a
+    for a in "$@"; do json_escape "$a"; out="$out${out:+,}\"$REPLY\""; done
+    REPLY="[$out]"
+}
+
+# init (commands-setup.ts cmdInit): the checks in the CLI's order, then the
+# three rules files, all or none.
+cmd_init() {
+    local usage="usage: intake init --rules-dir <abs> --spec <file> [--dry-run]" word dir n f p files=() found
+    parse_setup_args init || return
+    if [ $S_HAS_RULES_DIR -eq 0 ] || [ $S_HAS_SPEC -eq 0 ]; then
+        p=--spec
+        [ $S_HAS_RULES_DIR -eq 0 ] && p=--rules-dir
+        fail E_BAD_ARGS "$p is missing; $usage"
+        return
+    fi
+    dir="$S_RULES_DIR"
+    if ! is_normalized "$dir"; then
+        fail E_BAD_ARGS "--rules-dir must be an absolute path with no \".\", \"..\" or empty part and no \"/\" at the end, got $dir"
+        return
+    fi
+    state_folder --rules-dir "$dir"
+    if [ -e "$dir" ] && [ ! -d "$dir" ]; then fail E_BAD_ARGS "--rules-dir is not a folder" "$dir"; return; fi
+    reply_word init ok
+    word="$REPLY"
+    if [ "$word" = "volume" ]; then fail E_NOT_FOUND "this volume is not mounted" "/Volumes/music"; return; fi
+    if [ ! -f "$S_SPEC" ] || [ ! -r "$S_SPEC" ]; then
+        fail E_NOT_FOUND "cannot read the spec file: ENOENT: no such file or directory, open '$S_SPEC'" "$S_SPEC"
+        return
+    fi
+    n=1
+    while [ -e "$STATE/init-spec.$n.json" ]; do n=$((n + 1)); done
+    cp "$S_SPEC" "$STATE/init-spec.$n.json" || die "cannot copy the spec to $STATE"
+    if [ "$word" = "bad-spec" ]; then
+        read_joined "$S_SPEC"
+        p=""
+        if [[ $REPLY =~ \"path\":\"([^\"]*)\" ]]; then p="${BASH_REMATCH[1]}"; fi
+        fail E_BAD_ARGS "income[0].path: not an existing folder: $p"
+        return
+    fi
+    for f in structure.yaml styles.yaml income.yaml; do
+        files+=("$dir/$f")
+        if [ -e "$dir/$f" ] || [ -L "$dir/$f" ]; then add_error E_EXISTS "$f already exists" "$dir/$f"; fi
+    done
+    if [ -n "$ERRS" ]; then DATA="null"; EXIT=2; return; fi
+    rules_files_json "$dir"
+    found="$REPLY"
+    if [ $S_DRY -eq 0 ]; then
+        if [ "$word" = "io" ]; then
+            fail E_IO "cannot write structure.yaml: permission denied" "$dir/structure.yaml"
+            return
+        fi
+        mkdir -p "$dir" || die "cannot create $dir"
+        for f in structure.yaml styles.yaml income.yaml; do
+            printf '# intake-mock %s\n' "$f" > "$dir/$f.tmp" && mv "$dir/$f.tmp" "$dir/$f" || die "cannot write $dir/$f"
+        done
+    fi
+    json_string_list "${files[@]}"
+    p="$REPLY"
+    json_escape "$dir"
+    f=false
+    [ $S_DRY -eq 1 ] && f=true
+    DATA="{\"rules_dir\":\"$REPLY\",\"dry_run\":$f,\"files\":$p,\"found\":$found}"
+    EXIT=0
+}
+
+# bootstrap (commands-setup.ts cmdBootstrap) with fixed counts; the reply
+# word picks a failure.
+cmd_bootstrap() {
+    local out word t trees="" f genre label report="null"
+    parse_setup_args bootstrap || return
+    if [ ${#S_TREES[@]} -eq 0 ]; then
+        fail E_BAD_ARGS "usage: intake bootstrap --tree <path>... [--prior-weight <w>] [--out <dir>] [--force] [--dry-run]"
+        return
+    fi
+    [ $S_HAS_OUT -eq 1 ] || die "the mock needs --out for bootstrap"
+    out="$S_OUT"
+    case "$out" in /*) ;; *) die "the mock needs an absolute --out: $out" ;; esac
+    state_folder --out "$out"
+    resolve_lexically "$out"
+    out="$REPLY"
+    genre="$out/genre-map.yaml"
+    label="$out/label-map.yaml"
+    if [ $S_FORCE -eq 0 ]; then
+        for f in "$genre" "$label"; do
+            if [ -e "$f" ] || [ -L "$f" ]; then add_error E_EXISTS "${f##*/} already exists" "$f"; fi
+        done
+        if [ -n "$ERRS" ]; then DATA="null"; EXIT=2; return; fi
+    fi
+    reply_word bootstrap ok
+    word="$REPLY"
+    case "$word" in
+        io) fail E_IO "3 library folders could not be read; no map was written" "${S_TREES[0]}"; return ;;
+        exists)
+            add_error E_EXISTS "genre-map.yaml already exists" "$genre"
+            add_error E_EXISTS "label-map.yaml already exists" "$label"
+            DATA="null"
+            EXIT=2
+            return ;;
+        none) fail E_NOT_FOUND "no release found under the trees" "${S_TREES[0]}"; return ;;
+        ok) ;;
+        *) die "unknown bootstrap.reply: $word" ;;
+    esac
+    if [ $S_DRY -eq 0 ]; then
+        mkdir -p "$out/docs" || die "cannot create $out/docs"
+        printf '# intake-mock genre map\n' > "$genre" || die "cannot write $genre"
+        printf '# intake-mock label map\n' > "$label" || die "cannot write $label"
+        printf '# intake-mock naming variants\n' > "$out/docs/naming-variants-report.md"
+        json_escape "$out/docs/naming-variants-report.md"
+        report="\"$REPLY\""
+    fi
+    for t in "${S_TREES[@]}"; do
+        resolve_lexically "$t"
+        json_escape "$REPLY"
+        trees="$trees${trees:+,}{\"path\":\"$REPLY\",\"weight\":1}"
+    done
+    json_escape "$out"
+    f=false
+    [ $S_DRY -eq 1 ] && f=true
+    DATA="{\"out\":\"$REPLY\",\"dry_run\":$f,\"trees\":[$trees],\"collections\":23,\"artists\":410,\"labels\":95,\"releases\":1200,\"unparsed\":0,\"read_errors\":0,\"read_error_paths\":[],\"report\":$report}"
+    EXIT=0
+}
+
+# doctor: responses/doctor-<word>.json, the word from $STATE/doctor.reply.
+cmd_doctor() {
+    parse_setup_args doctor || return
+    reply_word doctor all-found
+    [ -f "$RESP/doctor-$REPLY.json" ] || die "scenario has no responses/doctor-$REPLY.json"
+    read_joined "$RESP/doctor-$REPLY.json"
+    DATA="$REPLY"
+    EXIT=0
+}
+
 run_command() {
     if [ -z "$CMD" ] || ! cmd_known "$CMD"; then
         fail E_BAD_ARGS "unknown command: ${CMD:-(none)}"
         return
     fi
+    case "$CMD" in
+        init) cmd_init; return ;;
+        bootstrap) [ -f "$RESP/bootstrap.json" ] || [ -f "$RESP/bootstrap.envelope" ] || { cmd_bootstrap; return; } ;;
+        doctor) cmd_doctor; return ;;
+    esac
     if [ ${#ARG_ERRS[@]} -gt 0 ]; then
         # cli.ts main: malformed options answer a known command before
         # dispatch, every error listed, exit 2 (0.3.0 only).

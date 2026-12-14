@@ -6,8 +6,10 @@ v1.2) with the data shapes of CLI 0.3.0 (branch `feature/intake-cli`) for
 `version`, `status`, `collections`, `income`, `scan`, `propose`, `assign`,
 `approve`, `reject`, `execute` (with `--dry-run` and `--resume`) and `gc`,
 and of CLI 0.4.0 (doc 03 v1.3) for `tags` and `tag-apply` (scenario `tags`,
-see "Tag review"), and of CLI 0.5.0 for `status`, `scan` and `gc --dry-run`
-(scenario `cli-0.5`, see "CLI 0.5.0").
+see "Tag review"), of CLI 0.5.0 for `status`, `scan` and `gc --dry-run`
+(scenario `cli-0.5`, see "CLI 0.5.0"), and of CLI 0.6.0 (doc 03 v1.4) for
+`init`, `bootstrap`, `doctor` and the E_NO_RULES members (scenario `setup`,
+see "Setup").
 The `cli-0.2.1` scenario switches to what CLI 0.2.1 does, for testing the
 consumer's fallbacks.
 
@@ -57,6 +59,8 @@ exports `INTAKE_MOCK_STATE` and runs `exec .../intake-mock "$@"`.
 | `uat` | 0.3.0 | The user acceptance checklist (PLAN.md): 15 whole-folder roots in `income/uat`, one per row below, standalone (no `base`). Each income folder holds its sidecar and two tracks (the shadow album three; the gc_done root none); the placed, verified roots and the gc_done root have their library copies under `root/library/music.hq/`. Reply files for every command and status the CLI accepts, so a stray click never exits 64; no state changes without a `.next` file (see "States in `uat`") |
 | `tags` | 0.4.0 | The tag review (tag plan Part 1): `uat` (its `base`) with `version` 0.4.0 listing `tags` and `tag-apply`, a `tags` reply per root (online and offline) and `tag-apply` replies per form; states for a placement meanwhile, a library write and its undo, the issues `recovery_pending` and `write_in_progress`, stored choices (see "Tag review") |
 | `autoscan` | 0.3.0 | B12, the automatic income scan: `uat` (its `base`) plus three folders in `income/uat` with two tracks each and no sidecar yet, `UAT Artist - 16 Arrival Resolved`, `17 Arrival Review` and `18 Arrival New`. The state `scan-arrivals` writes their sidecars (two `resolved`, one `new`), `arrivals-proposed` proposes the two resolved ones, the one that needs review too (see "Scan (B12)") |
+| `setup` | 0.6.0 | The first-run setup (doc 04 "Setup"): `default` (its `base`) with `version` 0.6.0 listing `init` and `doctor` and `features: ["bootstrap-safe"]`, `doctor` replies, and the flag file `responses/no-rules-members`, so `status`, `income` and `scan` fail with E_NO_RULES and its members until `INTAKE_RULES_DIR` holds a non-empty `income.yaml` (see "Setup") |
+| `setup-old` | 0.5.0 | `setup` (its `base`) as CLI 0.5.0 shows it: `version` 0.5.0 without `init`, `doctor` or `features`, and no members flag (`delete`), so `status` answers as in `default`; use `status.mode` `exit2 E_NO_RULES` for an E_NO_RULES without members |
 | `cli-0.5` | 0.5.0 | amendment 004's component items: `tags` (its `base`) with `version` 0.5.0, the `status` summaries in the 0.5.0 shape, `gc --dry-run` replies with `paths`, seven more roots (one per `placement_blocker`, a flagged and a grown `new` one), seven arrivals, and scan states that leave archives (see "CLI 0.5.0") |
 
 The `default` ids are `itk_0000000a` to `itk_00000019`; `status --json` lists
@@ -479,6 +483,91 @@ printf '%s\n' proposed-30 proposed-31 > propose.next          # what the propose
 printf '%s\n' scan-deferred scan-deferred > scan.next         # no progress
 printf '%s\n' scan-deferred-six > scan.next; echo 'slow 5' > propose.mode   # a chunked propose
 printf '%s\n' scan-grown > scan.next; echo proposed-26-30 > propose.next    # 1 new, 1 updated
+```
+
+## Setup
+
+CLI 0.6.0's setup commands (doc 03 v1.4 "Setup commands"), in scenario
+`setup`. `init`, `bootstrap` and `doctor` read their options as the CLI's
+`setupargs.ts` does, from the arguments after the command (which must come
+first): each takes only its own options (`init`: `--rules-dir`, `--spec`,
+`--dry-run`, `--json`; `bootstrap`: `--tree` (repeated), `--out`,
+`--force`, `--dry-run`, `--json`; `doctor`: `--dry-run`, `--json`).
+Anything else, `--force` on `init` among them, is E_BAD_ARGS ("unknown
+option for init: --force"), and so is a missing or repeated value. The
+mock has no `--prior-weight`.
+
+**Writes stay in the state folder.** An `init --rules-dir` or a `bootstrap
+--out` that is not inside `$INTAKE_MOCK_STATE` (after resolving `.` and
+`..`) makes the mock exit 64 with nothing written. `bootstrap` also needs
+`--out` (the CLI would fall back to its rules folder). So a test makes its
+rules folders under the state folder.
+
+**E_NO_RULES members** (`responses/no-rules-members`): before their normal
+reply, `status`, `income` and `scan` look at `INTAKE_RULES_DIR`, as CLI
+0.6.0 does:
+
+| `INTAKE_RULES_DIR` | Reply (exit 2) |
+|---|---|
+| unset or empty | E_NO_RULES, `path: null`, `path_exists: false`, `found: []`, msg "no income folders configured: no rules folder is configured (...)" |
+| not a folder | E_NO_RULES, `path` the folder, `path_exists: false`, `found: []` |
+| a folder without a non-empty `income.yaml` | E_NO_RULES, `path_exists: true`, `found` the rules files there in the CLI's order (income.yaml, structure.yaml, styles.yaml, genre-map.yaml, label-map.yaml; any entry counts, a dangling symlink too) |
+| a folder with a non-empty `income.yaml` | the scenario's normal reply |
+
+`error_json` takes the members as an optional fourth argument (raw JSON,
+`,"k":v...`).
+
+**`init`** checks in the CLI's order: options, `--rules-dir` and `--spec`
+present ("`--rules-dir` is missing; usage: intake init --rules-dir <abs>
+--spec <file> [--dry-run]"), `--rules-dir` normalized, inside the state
+folder (else exit 64), not a file; then the spec file readable (else
+E_NOT_FOUND "cannot read the spec file: ...", path the spec), copied to
+`$INTAKE_MOCK_STATE/init-spec.<n>.json` (n = 1, 2, ...) byte for byte; then
+E_EXISTS "<name> already exists" for each of structure.yaml, styles.yaml
+and income.yaml already there (a dry run too). A dry run writes nothing; a
+real run writes the three files (one comment line each, income.yaml
+last). Data `{rules_dir, dry_run, files, found}`, `found` as on disk
+before the call. `$INTAKE_MOCK_STATE/init.reply` holds one word and stays
+until changed:
+
+| Word | Reply |
+|---|---|
+| `ok` (or no file) | as above |
+| `bad-spec` | E_BAD_ARGS "income[0].path: not an existing folder: <the spec's first path>" (after the copy) |
+| `volume` | E_NOT_FOUND "this volume is not mounted", path `/Volumes/music` (before the spec is read) |
+| `io` | a real run: E_IO "cannot write structure.yaml: permission denied", path `<rules>/structure.yaml`, nothing written; a dry run answers as `ok` |
+
+**`bootstrap`** needs one `--tree` or more (else E_BAD_ARGS with the CLI's
+usage line) and `--out`. A map already in `--out` gives E_EXISTS per map
+before anything else (not with `--force`). `$INTAKE_MOCK_STATE/bootstrap.reply`:
+
+| Word | Reply |
+|---|---|
+| `ok` (or no file) | a real run writes `genre-map.yaml`, `label-map.yaml` and `docs/naming-variants-report.md` under `--out`; data with fixed counts (23 collections, 410 artists, 95 labels, 1200 releases, nothing unparsed or unread) and `report` the report's path (null for a dry run) |
+| `io` | E_IO "3 library folders could not be read; no map was written", path the first tree |
+| `exists` | E_EXISTS per map |
+| `none` | E_NOT_FOUND "no release found under the trees", path the first tree |
+
+**`doctor`:** `$INTAKE_MOCK_STATE/doctor.reply` picks
+`responses/doctor-<word>.json`: `all-found` (default), `no-beets` (beets
+and mutagen null, no 7-Zip or unar, no token), `token-mode` (token file
+readable by others), `placeholder` (macOS's placeholder Python, nothing
+found), `unknown-keys` (an extra tool `zstd`, the python error
+`sandboxed`, `shim_override` and an unknown member).
+
+The usual modes work for all three: `init.mode` `slow 12` (a dry run or
+real init past the component's 10 s report that still answers),
+`bootstrap.mode` `slow N` (sleeps in a child first, so a SIGTERM to the
+group ends it with nothing written) or `hang`, `doctor.mode` `hang`,
+`exit2 E_...`.
+
+```bash
+cd "$INTAKE_MOCK_STATE"
+echo 'slow 12' > init.mode            # Create reports at 10 s, then finishes
+echo volume > init.reply              # the dry run names an unmounted volume
+echo 'slow 30' > bootstrap.mode       # a build to stop by turning Intake off
+echo io > bootstrap.reply             # the build fails; Later and Build
+echo no-beets > doctor.reply          # Requirements lists beets missing
 ```
 
 ## calls.log
