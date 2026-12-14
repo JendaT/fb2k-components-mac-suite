@@ -32,6 +32,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <tuple>
 #include <sys/xattr.h>
 
 using intake::CliCommand;
@@ -526,6 +527,104 @@ void testTagClasses(intake::ProcessRunner &runner) {
     mock::killLeftovers();
 }
 
+// Setup (doc 03 v1.4, doc 04 "Setup"): bootstrap is its own class, through
+// pipes and needing no output directory, killed at its budget and by
+// closeReadLane(); init stays Mutating, which still needs one.
+void testSetupClasses(intake::ProcessRunner &runner) {
+    g_context = "bootstrap-class";
+    std::string state = mock::setupState("setup");
+    const std::string tree = state + "/root/library";
+    const std::string out = state + "/rules";
+    CliRequest build = request(CliCommand::Bootstrap);
+    build.trees = {tree};
+    build.libraryRoots = {tree};
+    build.targetRulesDir = out;
+    intake::CliRunOptions noDir = testOptions();
+    noDir.outputDirectory.clear();
+    auto run = runCli(runner, mockConfig(state), build, noDir);
+    CHECK(run->started && run->refusal.empty(), "bootstrap needs no output directory");
+    const CliResult &b = run->result;
+    CHECK(mock::lastLine(mock::callsLog(state)) == "bootstrap\t--tree\t" + tree + "\t--out\t" + out + "\t--json",
+          "bootstrap argv");
+    CHECK(b.commandClass == CommandClass::Bootstrap, "Bootstrap class");
+    CHECK(b.process.stdoutPath.empty() && b.process.stdoutEOF, "through pipes");
+    CHECK(b.envelope.outcome == CliOutcome::Ok && mock::fileExists(out + "/genre-map.yaml"), "Ok, maps written");
+
+    g_context = "bootstrap-budget";
+    state = mock::setupState("setup");
+    mock::setMode(state, "bootstrap", "hang");
+    build.trees = {state + "/root/library"};
+    build.libraryRoots = build.trees;
+    build.targetRulesDir = state + "/rules";
+    run = runCli(runner, mockConfig(state), build, testOptions(0.3));
+    mock::trackHangPids(state);
+    CHECK(run->result.process.killedForTimeout && run->result.envelope.outcome == CliOutcome::Timeout,
+          "killed at its budget");
+    CHECK(!mock::fileExists(state + "/rules/genre-map.yaml"), "nothing written");
+    CHECK(intake::bootstrapLimits().budgetSeconds == 900 && intake::bootstrapLimits().hardCapSeconds == 900 &&
+              intake::bootstrapLimits().termGraceSeconds == 10 && intake::bootstrapLimits().killGraceSeconds == 2,
+          "bootstrapLimits: 15 minutes, 10 s to SIGKILL, 2 s more");
+    mock::killLeftovers();
+
+    g_context = "init-needs-output-directory";
+    state = mock::setupState("setup");
+    const std::string specDir = mock::newDir("spec");
+    const std::string spec = specDir + "/setupspec-" + std::to_string(getpid()) + "-1.json";
+    mock::writeFile(spec, "{\"income\":[],\"library\":\"/l\",\"hires_library\":null,\"journal_path\":\"/j\"}");
+    CliRequest init = request(CliCommand::Init);
+    init.targetRulesDir = state + "/rules";
+    init.specFile = spec;
+    init.specDirectory = specDir;
+    init.dryRun = true;
+    auto refused = runCli(runner, mockConfig(state), init, noDir);
+    CHECK(!refused->started && refused->refusal == "init needs an output directory",
+          "a Mutating class without an output directory is still refused");
+
+    g_context = "close-read-lane";
+    // A runner of its own: closeReadLane() closes the read lane for good.
+    intake::ProcessRunner own;
+    state = mock::setupState("setup");
+    mock::setMode(state, "bootstrap", "slow 30");
+    mock::setMode(state, "init", "slow 1.5");
+    build.trees = {state + "/root/library"};
+    build.libraryRoots = build.trees;
+    build.targetRulesDir = state + "/rules";
+    init.targetRulesDir = state + "/rules";
+    auto slowBuild = std::make_shared<CliRun>();
+    auto slowInit = std::make_shared<CliRun>();
+    for (auto [r, req, opts] : {std::make_tuple(slowBuild, build, testOptions(60)),
+                                std::make_tuple(slowInit, init, testOptions(0.3))}) {
+        std::shared_ptr<CliRun> target = r;
+        target->started = intake::startCliCommand(
+            own, mockConfig(state), req, opts, g_callbacks, [target](intake::CliBudgetEvent) { target->budgetCalls++; },
+            [target](CliResult &&res) {
+                target->result = std::move(res);
+                target->completions++;
+                if (target->result.process.pid > 0) {
+                    mock::trackGroup(target->result.process.pid, target->result.process.pid);
+                }
+                dispatch_semaphore_signal(target->done);
+            },
+            &target->refusal);
+    }
+    CHECK(slowBuild->started && slowInit->started, "both started");
+    CHECK(mock::waitUntil([&] { return own.runningCount() == 2; }, 5.0), "both running");
+    CHECK(mock::waitUntil([&] { return mock::callsLog(state).find("init\t") != std::string::npos; }, 5.0),
+          "init reached the mock");
+    CHECK_EQ(own.closeReadLane(), 1, "closeReadLane signals the build only");
+    CHECK(dispatch_semaphore_wait(slowBuild->done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0,
+          "the build ends");
+    CHECK(slowBuild->result.process.cancelled && slowBuild->result.envelope.outcome == CliOutcome::Cancelled,
+          "cancelled");
+    CHECK(!mock::fileExists(state + "/rules/genre-map.yaml"), "a build stopped in its sleep wrote nothing");
+    CHECK(dispatch_semaphore_wait(slowInit->done, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC)) == 0,
+          "the init dry run ends");
+    CHECK(slowInit->result.commandClass == CommandClass::Mutating && !slowInit->result.process.cancelled &&
+              slowInit->result.envelope.outcome == CliOutcome::Ok && slowInit->budgetCalls.load() == 1,
+          "the init dry run (ReportAtBudget) was reported at its budget and ran to its Ok");
+    mock::killLeftovers();
+}
+
 // income (contract v1.2): read-only, no ids; CLI 0.2.1 does not know it.
 void testIncome(intake::ProcessRunner &runner) {
     g_context = "income";
@@ -861,6 +960,7 @@ int main(void) {
         testDryRunsNotKilledAtBudget(runner);
         testIncome(runner);
         testTagClasses(runner);
+        testSetupClasses(runner);
         testFeatureDetection(runner);
         testLegalSourceStatuses(runner);
         testResumeNeedsScopedCli(runner);
