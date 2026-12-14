@@ -37,7 +37,7 @@ SimPlaylist's own use, in main at simplaylist-v2.0.0 (8ebce19d), as an example t
 1. Work on a branch of its own, `feature/<name>-router`, so your component's other work can still merge and release.
 2. Take the headers by rebasing onto main at or after 8ebce19d (simplaylist-v2.0.0), which has them, instead of copying them byte for byte.
 3. Merge to main only after SimPlaylist 2.0 is on main. SimPlaylist 2.0.0 is on main (8ebce19d), so this holds.
-   - Rebase first. Identical add/add content merges cleanly.
+   - Rebase onto main first, so the headers are main's own.
    - Before `ff-merge.sh`, `git diff origin/main -- shared/JLPlayRouter.h shared/JLPlayRouterCore.h shared/jl_pasteboard.h` must be empty.
 4. If main's copy of a header differs from yours at rebase time, stop and ask your user. The SimPlaylist orchestrator supplies the new copy with the user's approval.
 
@@ -392,7 +392,7 @@ NSArray *plist = jl_pb::entitiesPlist(jl_pb::newDragId(), entities);
    - a row checking `std::string_view(jl_router::kModeKey) == "jl.browsing.enabled"` (or `strcmp(...) == 0`). `kModeKey` is a `const char *`, so a bare `==` against the literal compares pointers.
    - The tests that include a router header compile with `-std=c++20` (section 1).
 2. `nm -gU -C <binary> | grep -cE 'jl_router|jl_pb'` prints 0.
-3. The diff of the header copies against main at simplaylist-v2.0.0 (8ebce19d) is empty.
+3. The diff of the headers against main at simplaylist-v2.0.0 (8ebce19d) is empty.
 4. A hands-on check with your user in a release build (mode 0) shows nothing changed. First the console shows "router: Browsing off" (section 4's check). The appendices list each component's steps.
 5. **If your user can't test:** use a temporary in-app self-test in a debug build.
    - It is armed by an int config key of your own (default 0; never a `jl.*` key).
