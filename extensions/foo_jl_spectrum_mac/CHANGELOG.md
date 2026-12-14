@@ -2,6 +2,17 @@
 
 All notable changes to Spectrum Analyzer will be documented in this file.
 
+## [1.2.0] - Unreleased
+
+### Added
+- **Filter bank**: Analysis setting that measures with one band-pass filter per band, as hardware real-time analyzers do, instead of the FFT; FFT stays the default.
+- **Bands**: 1 octave (10 bands), 1/3 (31), 1/6 (60) or 1/12 octave (120) over 20 Hz-20 kHz; 1/6 and 1/12 note that they use more CPU on hi-res audio.
+- **Filter-bank bars and curve**: Bars draws one bar per band, labelled with its nominal frequency; Curve draws a smooth curve through the band levels.
+- **Preset "Filter bank, 1/3 octave"**: One bar per 1/3-octave band, 250 ms RMS averaging, no slope.
+
+### Technical
+- Band table, filters and detectors in `src/Core/FilterBank.h/.cpp` (SDK-free), with unit tests; plan in `docs/design/2026-12-14-spectrum-filter-bank.md`.
+
 ## [1.1.2] - 2026-12-04
 
 ### Added
