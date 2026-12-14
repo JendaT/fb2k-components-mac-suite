@@ -36,7 +36,7 @@ Line numbers are hints. Find code by name.
 
 ## Corrections after 2.0.0 (S15-S29)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place. Where S15-S29 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S29 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -514,7 +514,7 @@ Show in Browser and ⌥Return come back on their own once Browsing is on, becaus
 One line, logged once on main in the `--search` trial (not in the classic smoke trial):
 
 ```
-# search_census sim= sfm2= sfm3= lm4= lib_enabled= lib_init= lib_count= apm2= mdb2= libidx= libidx_ms= pl_union= pl_union_ms=
+# search_census sim= sfm2= sfm3= lm4= lib_enabled= lib_init= lib_count= apm2= mdb2= libidx= libidx_ms= pl_union= pl_union_ms= lib_items_ms= merge_ms= snap= snap_ms= lib_added= playlists=
 ```
 
 | Field | What it records |
@@ -526,6 +526,7 @@ One line, logged once on main in the `--search` trial (not in the classic smoke 
 | `mdb2` | `metadb_v2::tryGet()` |
 | `libidx`, `libidx_ms` | whether `get_library_index()` is valid, and its first-call time |
 | `pl_union`, `pl_union_ms` | the pointer-deduplicated track count over all playlists, and its time |
+| `lib_items_ms`, `merge_ms`, `snap`, `snap_ms`, `lib_added` | Shape U's whole main-thread snapshot: the Library's `get_all_items` time, the merge's, the snapshot's track count and total time, and how many Library tracks no playlist held |
 
 `tryGet` exists on every core API and extension (service.h:269-270, :276-277). For an extension it gets the entrypoint first, then queries it (service.h:660-663).
 
@@ -713,12 +714,12 @@ public:
 - **Corpus** (the user decides, section 9 item 2; built only while a `jl_search` exists):
   - **Shape U, union (recommended):**
     - On main, snapshot the Library (`get_all_items`, only when `library_manager_v4::tryGet()` is valid and `is_initialized()`) plus every playlist's items. In mode 1 the two live role playlists (router `findRole`) are left out. Deduplicate with `sort_by_pointer_remove_duplicates`.
-    - **Main-thread budget:** U1-0 gates `pl_union_ms` at 16 ms or less at the largest corpus. Over that, the snapshot is sliced across run-loop turns, or the index is kept with `add_tracks` / `remove_tracks` (search_tools.h:121-128).
+    - **Main-thread budget:** U1-0 gates the whole snapshot (`snap_ms`: the Library's items, every playlist's and the merge) at 16 ms or less (the longest `snap_ms` over the launches), and reports it per 10k tracks so it projects to the daily library; at S29's stop the orchestrator re-judges it at the daily library's count by the per-10k figure. Over that, the snapshot is sliced across run-loop turns, or the index is kept with `add_tracks` / `remove_tracks` (search_tools.h:121-128).
     - Off main, `create_index(snapshot, nullptr)`.
     - Mark it dirty from a `playlist_callback` (items added, removed or replaced; playlists created or removed) and from `library_callback_v2_dynamic`. Both are registered only while an element exists. Role-playlist events never mark it dirty.
     - Rebuild at the next search start once dirty and at least 2 s after the last build, searching the stale index meanwhile.
   - **Shape L, Library only:** `get_library_index()`, obtained on main at the first search.
-  - **Shape P, per-playlist fallback** (if U1-0 shows Shape U's cold build too slow): `create_playlist_index(guid)` per playlist (obtained on main), searched in turn, results merged and deduplicated.
+  - **Shape P, per-playlist fallback** (if U1-0's shape rule picks it: Shape U's cold build plus first search over 1 s, or its p95 at 30 ms or more; section 6, U1-0's exit): `create_playlist_index(guid)` per playlist (obtained on main), searched in turn, results merged and deduplicated.
   - **Plan B** (if `sim=0`): `test_multi_here` over the snapshot, in chunks of 4,096 with abort (search_tools.h:28, :31).
 - **`search()` (main):**
   1. Make a task holding an `abort_callback_impl` and a place in SimPlaylist's `ShutdownGate`. Each job owns its abort, as P9's N3 sort jobs do; `on_quit` aborts all of them.
@@ -726,7 +727,7 @@ public:
   3. On the worker:
      - build the query with `LocalQuery::build`;
      - `create_ex(q, nullptr, KFlagSuppressNotify | KFlagAllowSort)`. A `pfc::exception` ends in `on_done(query_error, what)`;
-     - `index->search(filter, narrows ? lastHits : nullptr, flags, abort)`. `exception_aborted` ends in `on_done(cancelled)`. `flags` = `flag_sort` only if U1-0 shows it costs under 5 ms at 100k; subset narrowing only if U1-0 shows full search over 30 ms p95 and a gain;
+     - `index->search(filter, narrows ? lastHits : nullptr, flags, abort)`. `exception_aborted` ends in `on_done(cancelled)`. `flags` = `flag_sort` only if U1-0 shows its extra cost over a plain search under 5 ms at 100k and its order the pattern sort's; subset narrowing only if U1-0 shows the full search over 30 ms p95 and a gain in both typing orders with no hit count differing;
      - keep `lastText` and `lastHits`; both are reset when the index is rebuilt;
      - hop to main once: `on_page(track, first limit rows, limit, total=N)`, the rows formatted on the worker with patterns compiled once (GroupDetectionService practice);
      - U3: albums and artists grouped from the first 2,000 hits by `%album artist%|%album%`, checking abort every 256 rows, delivered after the tracks. Ids are `LocalQuery::albumQuery` / `artistQuery` strings, with quoting checked by U1-0;
@@ -798,7 +799,7 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 **U1-0 `test(simplaylist): search census and keystroke cost trial`** (probe only, compiled out of Release; outside the classic smoke trial, so it can't hold up 2.0)
 - `# search_census` (section 5.2) in the `--search` trial.
 - **New trial kind `search`, launched as `--search`:** custom indexes only, read-only on the profile. Corpora:
-  - (a) `create_playlist_index` on the 10k and 50k fixtures, found by name in base's `index.txt`, as every probe trial finds them;
+  - (a) `create_playlist_index` on the 10k and 50k fixtures, found by name in base's `index.txt`, as every probe trial finds them; plus custom indexes over the same two fixtures' tracks (`u10k`, `u50k`), built off main, for the fit and flag_sort;
   - (b) Shape U, the union over all playlists: log N and build ms, app-cold, OS-cold (through `reclone`) and warm;
   - (c) `get_library_index()`, with its count;
   - (d) Shape P, all per-playlist indexes searched in turn;
@@ -806,28 +807,29 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 - **Queries:**
   - seeded at run time: K tracks picked by a fixed seed, a field taken with `formatTitle_v2_`, and its prefixes of 1-12 characters typed at 80 ms intervals;
   - plus fixed syntax queries with no user text (`%codec% IS FLAC`, `%length_seconds% GREATER 300`);
-  - only the query's length and a short hash are logged.
+  - only the query's length and the pick's number are logged: no text and no hash of it (a hash of consecutive prefixes can be reversed).
 - **Per keystroke on a serial worker:** abort the previous one, then `create_ex` with SuppressNotify, then `search`.
   ```
-  # search_key corpus= n= qlen= qhash= hits= parse_us= search_us= total_us= sorted= subset= aborted=
+  # search_key corpus= n= pass=full|narrow kind=typed|syntax pick= qlen= hits= parse_us= search_us= total_us= sorted= subset= aborted= err= started=
   ```
 - **Also logged:**
   - `# search_build corpus= n= build_ms= cold=`;
   - `# search_abort latency_us=` (abort storm: abort 1-5 ms after the start);
   - `# search_first app_cold= os_cold= ms=`;
-  - `# search_sort n= pattern_ms= flagsort_ms= same_order= cold=` at 10k and 50k hits;
+  - `# search_sort corpus=u10k|u50k n= plain_ms= flagsort_ms= reps= same_keys= ...`: one untimed warm-up, then plain and flag_sort 3 times each, alternating which goes first, medians;
   - `# search_bare word_hits= fields_hits= same=` (open question 2: bare word against `"%artist% %album% %title%" HAS w`);
   - `# search_quote ok=` (a value containing AND and a quote, through `LocalQuery::albumQuery`).
 - **Also checked:** whether a custom index sees tag edits.
 - **Report:**
-  - p50/p95/max per corpus and query length;
-  - the 100k figure as a linear fit over 10k, 50k and N, stated as a fit, with no synthetic metadb top-up. If the fitted p95 is over 25 ms, a top-up trial is designed then;
+  - p50/p95/max per corpus and query length; an aborted keystroke counts as infinite (its user waited past it);
+  - the 100k figure as a linear fit over the custom indexes only (`u10k`, `u50k` and Shape U at N), stated as a fit, with no synthetic metadb top-up. If the fitted p95 is over 25 ms, a top-up trial is designed then;
+  - narrowing typed in both orders (full first in the OS-cold launch, narrow first in the app-cold one);
   - a DEVLOG section, and a knowledge_base entry for search_index on the Mac core.
 - **Exit:**
   - Q1 answered;
-  - corpus shape picked by the rule "Shape U if its cold build is ≤ 1 s off main and search p95 < 30 ms at the fit; else P; plan B only if `sim=0`";
-  - `pl_union_ms` at 16 ms or less at the largest corpus; over that, the snapshot is sliced across run-loop turns or the index is kept with `add_tracks` / `remove_tracks` (5.5);
-  - `flag_sort` and narrowing on or off;
+  - corpus shape picked by the rule "Shape U if a cold build made an index and Shape U has keystrokes, its cold build plus the first search (the longer of the two launches') is ≤ 1 s off main, and its search p95 (the larger of the measured one at N and the fit's at 100k) is < 30 ms; else P; plan B only if `sim=0`; undecided, for the orchestrator to judge, when no Shape U was measured or the fit has too few points";
+  - `snap_ms` at 16 ms or less (the longest over the launches; at S29's stop re-judged at the daily library's count by the per-10k figure); over that, the snapshot is sliced across run-loop turns or the index is kept with `add_tracks` / `remove_tracks` (5.5);
+  - `flag_sort` on only if its extra cost over a plain search, fitted to 100k, is under 5 ms and its order matches the pattern sort; narrowing on only if the picked shape's full search p95 is over 30 ms and both typing orders show a lower narrowed p95 with no hit count differing;
   - bare-word rule fixed;
   - census untouched apart from the trial's allowance;
   - the user then answers section 9 item 2 with N and the timings in hand.
@@ -958,8 +960,8 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 | Stale key never counts | P9-1's `--browsing-hidden` A/B plus the negative-control pair | A, B and the pair's legacy run: read=0, on=0, no `jl:` delta; the control (new key, offered) reads 1 and fails |
 | Router unchanged by the rename | `--router` r1/r2, `--roles`, role steps | the router verdicts pass as on 4315d1f5, and every fork is under 16 ms on main |
 | Mac core has the index (Q1) | `# search_census` (`--search`) | `sim=1 sfm2=1 libidx=1`, or plan B chosen |
-| Keystroke target | `--search` `# search_key` | p95(parse+search) < 30 ms at the 100k fit, per corpus |
-| Local snapshot stays off main's budget | `--search` `# search_census` `pl_union_ms` | ≤ 16 ms at the largest corpus, or slicing or `add_tracks` / `remove_tracks` chosen |
+| Keystroke target | `--search` `# search_key` | the picked shape's p95(parse+search) < 30 ms, an aborted keystroke infinite; for Shape U the larger of the p95 at N and the fit's at 100k over `u10k`, `u50k` and the union |
+| Local snapshot stays off main's budget | `--search` `# search_census` `snap_ms` | the longest `snap_ms` over the launches ≤ 16 ms, re-judged at the daily library's count at S29's stop, or slicing or `add_tracks` / `remove_tracks` chosen |
 | Abort is prompt | `# search_abort` | p95 latency < 10 ms [target, proposed] |
 | Host contract | `--search-host` | 0 late pages, 1 `on_done` per task, longest main block < 16 ms |
 | Typing writes nothing | `--search-flow` | Browser count, playlist count, undo depth unchanged; census untouched in mode 0 |
@@ -1250,7 +1252,7 @@ S1-S12 came from the fresh review behind D276 (1 critical, 12 important and 24 m
 | S6 | The plorg note: order kept (all local: `handle_create` in order; else one `process_locations_async` with `op_flag_no_filter`), entities first in `validateDrop` returning Copy, headers and merge per S5, branch position named, role-property refusal. **Superseded in part:** "entities first" by section 8's note (the adoption doc's Appendix C keeps plorg's SimPlaylist branch first in `validateDrop`), and "headers and merge per S5" by S15 | 8.3 |
 | S7 | U2's mode-0 exit: the Browser appears at the prompt's click and Now Playing at the first Play; the run copy is cleaned of roles first; the prompt's text | 3.2, 6 (U2 exit) |
 | S8 | Quit is part of the provider contract: no sink call once `on_quit` begins; host sinks stay valid; a Quit event in the contract header | 5.4, 8.1, 8.2 |
-| S9 | The Local snapshot's main-thread budget: role-playlist events never mark it dirty; `pl_union_ms` ≤ 16 ms, else slicing or `add_tracks` / `remove_tracks` | 5.5, 6 (U1-0), 7 |
+| S9 | The Local snapshot's main-thread budget: role-playlist events never mark it dirty; `snap_ms` ≤ 16 ms, else slicing or `add_tracks` / `remove_tracks` | 5.5, 6 (U1-0), 7 |
 | S10 | Acceptance without the user: an in-app self-test armed by a config int; the debug router override on a throwaway profile only, from a terminal | 8.1, 8.2 |
 | S11 | Batch order: U0 is only U0-2, at the end of the first P9 run; the census and keystroke trial (old U0-3) becomes U1-0, outside the smoke trial; 2.0 also needs P9-10 and a JL Shell release; the handover goes out after P9-1, W9 and U0-2 | 0, 1, 3.1, 5.2, 5.5, 6, 7, 9 items 2 and 7, 11 |
 | S12 | Minors: kind helpers `static inline`; `get_name` and Local's host label; resolve skips and counts, deadlines 15 s and 60 s; `lastHits` reset on rebuild; tag edits checked in U1-0; the embedded panel's `instantiate` mark and the mixed Properties check; ⌘F's one branch; `match_name` as an exact `strcmp`; Browser Return is SimPlaylist's own fork; the sandbox library's size unknown (D89); "H2" spelled out; TIDAL and Mixcloud error maps (its Cloud 11/12 → `needs_setup` item superseded by S14); no .mm or .cpp in shared/; entity `src`; Cloud list seeding; section 7's router row; question 12 | 2.1, 2.3, 2.6, 3.2, 5.4, 5.5, 6 (U1-0, U2 exit, U3-1), 7, 8.1, 8.2, 9 items 2 and 12, 11 |
