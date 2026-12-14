@@ -1281,7 +1281,7 @@ readonly SPL_CENSUS_KEYS="group_presets group_presets.corrupt columns custom_col
     appearance_color_mode color_background_light color_text_light color_dimmed_text_light color_selection_light color_selected_text_light
     color_now_playing_light color_album_header_text_light color_column_header_background_light color_column_header_text_light color_background_dark color_text_dark
     color_dimmed_text_dark color_selection_dark color_selected_text_dark color_now_playing_dark color_album_header_text_dark color_column_header_background_dark
-    color_column_header_text_dark font_size_track_text font_size_album_header font_size_subgroup_header font_size_column_header"
+    color_column_header_text_dark font_size_track_text font_size_album_header font_size_subgroup_header font_size_column_header font_size_details"
 
 # What the run copy's profile holds that a write by SimPlaylist would change, as hashes and counts with no name: index.txt's
 # GUIDs, each playlist's props file, the config's jl.browsing.* rows and SimPlaylist's own keys (Z1) ("Census" in

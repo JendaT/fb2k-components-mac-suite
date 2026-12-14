@@ -85,11 +85,12 @@ SimPlaylistSettings loadSettings() {
     s.groupHeaderSpacing = getConfigInt(kGroupHeaderSpacing, kDefaultGroupHeaderSpacing);
     s.headerStyle = getConfigInt(kHeaderDisplayStyle, kDefaultHeaderDisplayStyle);
     s.appearance = loadAppearanceOverrides();
-    // A font larger than the display size's gives its row more height, so it isn't cut: the track text's, and the
-    // subgroup header's, whose rows are as tall as a track's.
+    // A font larger than the display size's gives its row more height, so it isn't cut: the track text's, the
+    // details' (a track row holds both) and the subgroup header's, whose rows are as tall as a track's.
     s.rowHeight = rowHeightForFont(
-        rowHeightForFont(fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize)),
-                         s.appearance.font(FontRole::TrackText)),
+        rowHeightForFont(rowHeightForFont(fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize)),
+                                          s.appearance.font(FontRole::TrackText)),
+                         s.appearance.font(FontRole::Details)),
         s.appearance.font(FontRole::SubgroupHeader));
     s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
     // The album header's own font, likewise. The Inline header is a plain row of rowHeight, which its font doesn't change.

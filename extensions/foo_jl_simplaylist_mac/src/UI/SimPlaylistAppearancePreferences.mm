@@ -12,6 +12,7 @@
 #import "SimPlaylistAppearance.h"
 #import "../Core/AppearanceOverrides.h"
 #import "../Core/ConfigHelper.h"
+#import "../Core/PrefsText.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/SimPlaylistSettingsLoader.h"
 #import "../fb2k_sdk.h"
@@ -47,14 +48,21 @@ NSString *const kColorRoleTips[simplaylist::kColorRoleCount] = {
     @"The column header bar's background",
     @"The column header bar's text"};
 
+// In FontRole order.
 NSString *const kFontRoleNames[simplaylist::kFontRoleCount] = {
-    @"Track text:", @"Album headers:", @"Disc headers:", @"Column headers:"};
+    @"Track text:", @"Album headers:", @"Disc headers:", @"Column headers:", @"Other columns:"};
 
 NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
-    @"Size of the text in track rows. Rows grow to fit a size larger than the Display Size's",
+    @"Size of the track's own text: List's first column and the title line in Rows. Rows grow to fit a size larger "
+     "than the Display Size's",
     @"Size of an album header's title; its duration and badge follow it. Header rows grow to fit",
     @"Size of a subgroup header row, such as Disc 2. Rows grow to fit",
-    @"Size of the column header bar's text. The bar's height is the Column Header Size's"};
+    @"Size of the column header bar's text. The bar's height is the Column Header Size's",
+    @"Size of List's columns after the first, and of the right side of Rows (the length)"};
+
+// The order the rows are shown in: the track's text and its details together, then the headers.
+constexpr FontRole kFontDisplayOrder[simplaylist::kFontRoleCount] = {
+    FontRole::TrackText, FontRole::Details, FontRole::AlbumHeader, FontRole::SubgroupHeader, FontRole::ColumnHeader};
 
 }  // namespace
 
@@ -63,6 +71,9 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
     NSButton *_resetButtons[simplaylist::kColorRoleCount];
     NSPopUpButton *_fontPopups[simplaylist::kFontRoleCount];
     NSPopUpButton *_colorModePopup;
+    NSPopUpButton *_accentPopup;
+    NSButton *_glassBackgroundCheckbox;
+    NSButton *_albumColorsCheckbox;
 }
 @end
 
@@ -76,7 +87,7 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
 
 - (void)loadView {
     SimPlaylistAppearanceFlippedView *view =
-        [[SimPlaylistAppearanceFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 460, 640)];
+        [[SimPlaylistAppearanceFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 440, 640)];
     self.view = view;
     [NSColor setIgnoresAlpha:NO];
     [NSColorPanel sharedColorPanel].showsAlpha = YES;
@@ -152,7 +163,43 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
     _colorModePopup.target = self;
     _colorModePopup.action = @selector(colorModeChanged:);
     [self.view addSubview:_colorModePopup];
+    y += 34;
+
+    // The column header's accent: a tint of the system accent colour over its background
+    [self.view addSubview:[self label:@"Header accent:" at:NSMakePoint(rowX, y + 3)]];
+    _accentPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(lightX, y, 170, 25)];
+    for (const char *item : simplaylist::prefs_text::kAccentItems) {
+        [_accentPopup addItemWithTitle:[NSString stringWithUTF8String:item]];
+    }
+    _accentPopup.toolTip = @"Tinted lays the system accent color over the column header's background";
+    _accentPopup.target = self;
+    _accentPopup.action = @selector(accentChanged:);
+    [self.view addSubview:_accentPopup];
     y += 40;
+
+    // --- Panel ---
+    NSTextField *panelHeader = JLCreateSectionHeader(@"Panel");
+    panelHeader.frame = NSMakeRect(labelX, y, 200, 17);
+    [self.view addSubview:panelHeader];
+    y += 24;
+
+    _glassBackgroundCheckbox = [NSButton checkboxWithTitle:[NSString stringWithUTF8String:simplaylist::prefs_text::kGlassBackgroundCheckbox]
+                                                    target:self
+                                                    action:@selector(glassBackgroundChanged:)];
+    _glassBackgroundCheckbox.frame = NSMakeRect(rowX, y, 360, 20);
+    [self.view addSubview:_glassBackgroundCheckbox];
+    y += 22;
+    [self addHint:[NSString stringWithUTF8String:simplaylist::prefs_text::kGlassBackgroundHint] x:rowX + 18 y:&y lines:1];
+    y += 8;
+
+    _albumColorsCheckbox = [NSButton checkboxWithTitle:[NSString stringWithUTF8String:simplaylist::prefs_text::kAlbumColorsCheckbox]
+                                                target:self
+                                                action:@selector(albumColorsChanged:)];
+    _albumColorsCheckbox.frame = NSMakeRect(rowX, y, 360, 20);
+    [self.view addSubview:_albumColorsCheckbox];
+    y += 22;
+    [self addHint:[NSString stringWithUTF8String:simplaylist::prefs_text::kAlbumColorsHint] x:rowX + 18 y:&y lines:2];
+    y += 14;
 
     // --- Fonts ---
     NSTextField *fontsHeader = JLCreateSectionHeader(@"Font sizes");
@@ -160,7 +207,8 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
     [self.view addSubview:fontsHeader];
     y += 22;
 
-    for (int role = 0; role < simplaylist::kFontRoleCount; role++) {
+    for (int row = 0; row < simplaylist::kFontRoleCount; row++) {
+        const int role = (int)kFontDisplayOrder[row];
         NSTextField *name = [self label:kFontRoleNames[role] at:NSMakePoint(rowX, y + 3)];
         name.toolTip = kFontRoleTips[role];
         [self.view addSubview:name];
@@ -179,15 +227,35 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
         y += 30;
     }
 
-    NSTextField *note = JLCreateHelperText(@"Automatic follows Display Size and Column Header Size. Grid captions keep the Display Size's font.");
-    note.frame = NSMakeRect(rowX, y, 410, 14);
-    [self.view addSubview:note];
-    y += 28;
+    [self addHint:@"Automatic follows Display Size and Column Header Size. Grid captions keep the Display Size's font."
+                x:rowX
+                y:&y
+            lines:2];
+    y += 14;
 
     NSButton *resetAll = [NSButton buttonWithTitle:@"Reset All" target:self action:@selector(resetAllClicked:)];
     resetAll.frame = NSMakeRect(rowX, y, 90, 28);
     resetAll.toolTip = @"Clear every color and font size above: the panel draws as it did before this page";
     [self.view addSubview:resetAll];
+    y += 28 + 20;
+
+    // The page is as tall as what is on it
+    NSRect frame = self.view.frame;
+    frame.size.height = y;
+    self.view.frame = frame;
+}
+
+// A wrapping helper line under a control, `lines` tall, advancing *y past it.
+- (void)addHint:(NSString *)text x:(CGFloat)x y:(CGFloat *)y lines:(int)lines {
+    NSTextField *hint = JLCreateHelperText(text);
+    hint.lineBreakMode = NSLineBreakByWordWrapping;
+    hint.usesSingleLineMode = NO;
+    hint.maximumNumberOfLines = lines;
+    const CGFloat width = 440 - x - 10;
+    hint.preferredMaxLayoutWidth = width;
+    hint.frame = NSMakeRect(x, *y, width, 14.0 * lines);
+    [self.view addSubview:hint];
+    *y += 14.0 * lines;
 }
 
 #pragma mark - Control factory helpers
@@ -222,6 +290,18 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
         [_fontPopups[role] selectItemAtIndex:MIN(MAX(index, 0), _fontPopups[role].numberOfItems - 1)];
     }
     [_colorModePopup selectItemAtIndex:stored.colorMode];
+
+    const int64_t accent = simplaylist_config::getConfigInt(simplaylist_config::kHeaderAccentColor,
+                                                            simplaylist_config::kDefaultHeaderAccentColor);
+    [_accentPopup selectItemAtIndex:MIN(MAX(accent, (int64_t)0), (int64_t)_accentPopup.numberOfItems - 1)];
+    _glassBackgroundCheckbox.state = simplaylist_config::getConfigBool(simplaylist_config::kGlassBackground,
+                                                                      simplaylist_config::kDefaultGlassBackground)
+                                         ? NSControlStateValueOn
+                                         : NSControlStateValueOff;
+    _albumColorsCheckbox.state = simplaylist_config::getConfigBool(simplaylist_config::kAlbumColors,
+                                                                  simplaylist_config::kDefaultAlbumColors)
+                                     ? NSControlStateValueOn
+                                     : NSControlStateValueOff;
 }
 
 // A role's wells show its colour, or the system's where it isn't set, and its Reset is there to use when it is.
@@ -267,6 +347,25 @@ NSString *const kFontRoleTips[simplaylist::kFontRoleCount] = {
 - (void)colorModeChanged:(id)sender {
     simplaylist_config::setConfigInt(simplaylist_config::kAppearanceColorMode,
                                      simplaylist::clampedColorMode(_colorModePopup.indexOfSelectedItem));
+    [self notifyChanged];
+}
+
+- (void)accentChanged:(id)sender {
+    simplaylist_config::setConfigInt(simplaylist_config::kHeaderAccentColor, _accentPopup.indexOfSelectedItem);
+    [self notifyChanged];
+}
+
+// Applied by every panel's -handleSettingsChanged:, which toggles the background subview in place.
+- (void)glassBackgroundChanged:(id)sender {
+    simplaylist_config::setConfigBool(simplaylist_config::kGlassBackground,
+                                      _glassBackgroundCheckbox.state == NSControlStateValueOn);
+    [self notifyChanged];
+}
+
+// A redraw in every panel; the art cache hears it too and, on the way on, reloads the covers with their washes.
+- (void)albumColorsChanged:(id)sender {
+    simplaylist_config::setConfigBool(simplaylist_config::kAlbumColors,
+                                      _albumColorsCheckbox.state == NSControlStateValueOn);
     [self notifyChanged];
 }
 

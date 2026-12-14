@@ -1313,9 +1313,11 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }
     // Font size from shared UIStyles
     fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(_displaySize);
+    // The track text is the first column's; the other columns are the details, with a font size of their own
     NSFont *font = simplaylist_ui::rowFont(size);
+    NSFont *detailsFont = simplaylist_ui::detailsFont(size);
 
-    // Calculate vertical centering with equal top/bottom padding
+    // Calculate vertical centering with equal top/bottom padding (the gutter icon's, in the track text's size)
     CGFloat textHeight = font.ascender - font.descender;
     CGFloat verticalPadding = round((rect.size.height - textHeight) / 2.0);
 
@@ -1339,9 +1341,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     for (NSUInteger colIndex = 0; colIndex < _columns.count; colIndex++) {
         ColumnDefinition *col = _columns[colIndex];
 
-        // Center text vertically within row
-        NSRect colRect = NSMakeRect(x + 4, rect.origin.y + verticalPadding,
-                                    col.width - 8, textHeight);
+        // This column's font, centered vertically within the row by its own height
+        NSFont *colFont = colIndex == 0 ? font : detailsFont;
+        const CGFloat colTextHeight = colFont.ascender - colFont.descender;
+        const CGFloat colPadding = round((rect.size.height - colTextHeight) / 2.0);
+        NSRect colRect = NSMakeRect(x + 4, rect.origin.y + colPadding,
+                                    col.width - 8, colTextHeight);
 
         NSString *value = (colIndex < columnValues.count) ? columnValues[colIndex] : @"";
 
@@ -1363,7 +1368,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         if (_dimParentheses && !isQueueAccent) {
             // Draw with dimmed parentheses
             NSAttributedString *attrStr = [self attributedString:value
-                                                            font:font
+                                                            font:colFont
                                                        textColor:cellColor
                                                       dimmedColor:dimmedColor
                                                   paragraphStyle:style];
@@ -1378,7 +1383,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         } else {
             // Draw normally (or queue accent)
             NSDictionary *attrs = @{
-                NSFontAttributeName: font,
+                NSFontAttributeName: colFont,
                 NSForegroundColorAttributeName: cellColor,
                 NSParagraphStyleAttributeName: style
             };

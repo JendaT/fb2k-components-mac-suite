@@ -123,10 +123,11 @@ static const char* const kFontSizeTrackText = "font_size_track_text";
 static const char* const kFontSizeAlbumHeader = "font_size_album_header";
 static const char* const kFontSizeSubgroupHeader = "font_size_subgroup_header";
 static const char* const kFontSizeColumnHeader = "font_size_column_header";
+static const char* const kFontSizeDetails = "font_size_details";
 // By role, in ColorRole / FontRole order.
 static const char* const kAppearanceColorLight[] = {kColorBackgroundLight, kColorTextLight, kColorDimmedTextLight, kColorSelectionLight, kColorSelectedTextLight, kColorNowPlayingLight, kColorAlbumHeaderTextLight, kColorColumnHeaderBackgroundLight, kColorColumnHeaderTextLight};
 static const char* const kAppearanceColorDark[] = {kColorBackgroundDark, kColorTextDark, kColorDimmedTextDark, kColorSelectionDark, kColorSelectedTextDark, kColorNowPlayingDark, kColorAlbumHeaderTextDark, kColorColumnHeaderBackgroundDark, kColorColumnHeaderTextDark};
-static const char* const kAppearanceFontSize[] = {kFontSizeTrackText, kFontSizeAlbumHeader, kFontSizeSubgroupHeader, kFontSizeColumnHeader};
+static const char* const kAppearanceFontSize[] = {kFontSizeTrackText, kFontSizeAlbumHeader, kFontSizeSubgroupHeader, kFontSizeColumnHeader, kFontSizeDetails};
 
 // Group header spacing: 0 = compact, 1 = normal, 2 = larger
 // (matches kDefaultGroupHeaderSpacing below and the preferences popup)

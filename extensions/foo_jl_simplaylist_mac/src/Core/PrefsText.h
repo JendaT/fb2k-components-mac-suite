@@ -51,7 +51,6 @@ inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after
 // Subsections
 inline constexpr const char *kGroupHeadersSubsection = "Group headers";
 inline constexpr const char *kColumnHeaderSubsection = "Column header";
-inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Album colors, Welcome Sheet...
 inline constexpr const char *kPlaybackSubsection = "Playback";
 inline constexpr const char *kLibrarySubsection = "Library";
 inline constexpr const char *kFinderSubsection = "Finder";
@@ -372,7 +371,6 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCustomColumnsCard", kCustomColumnsCard, false},
     {"kGroupHeadersSubsection", kGroupHeadersSubsection, false},
     {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
-    {"kPanelSubsection", kPanelSubsection, false},
     {"kPlaybackSubsection", kPlaybackSubsection, false},
     {"kLibrarySubsection", kLibrarySubsection, false},
     {"kFinderSubsection", kFinderSubsection, false},
