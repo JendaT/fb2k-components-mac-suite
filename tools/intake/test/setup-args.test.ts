@@ -58,7 +58,7 @@ describe("parseSetupArgs", () => {
     expect(messages("bootstrap", "--tree", "/a", "--prior-weight", "1", "--prior-weight", "2")).toEqual(["--prior-weight given twice for --tree /a"]);
     expect(messages("bootstrap", "--tree", "/a", "--prior-weight")).toEqual(["--prior-weight needs an argument"]);
     expect(messages("bootstrap", "--tree", "/a", "--prior-weight", "1", "--tree", "/b", "--prior-weight", "2")).toEqual([]);
-    for (const w of ["0", "-1", "2x", "x", "0x10", "Infinity", "NaN", "1e999", " 1", "1,5", "."]) {
+    for (const w of ["0", "-1", "2x", "x", "0x10", "Infinity", "NaN", "1e999", " 1", "1,5", ".", "0.004", "1e307"]) {
       expect(messages("bootstrap", "--tree", "/a", "--prior-weight", w)).toEqual([`--prior-weight must be a number above 0, got ${w}`]);
     }
     for (const [w, n] of [["1", 1], ["0.3", 0.3], [".5", 0.5], ["1e-1", 0.1]] as const) {
