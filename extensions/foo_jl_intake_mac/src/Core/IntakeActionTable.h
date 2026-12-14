@@ -166,6 +166,7 @@ struct ActionContext {
     bool executeRunning = false;           // the lane holder is an execute or resume
     bool scanRunning = false;              // the lane holder is B12's background scan
     bool tagWriteRunning = false;          // the lane holder is a real tag-apply
+    bool bootstrapRunning = false;         // the lane holder is the setup sheet's bootstrap
     // A tag write past its status bar deadline (30 min): its pid, for the
     // suffix " (tag write running 30+ min, pid N)"; 0 otherwise.
     int stuckTagWritePid = 0;

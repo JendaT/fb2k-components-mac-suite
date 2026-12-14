@@ -339,4 +339,16 @@ std::string rulesSourceDescription(const CliConfig &config) {
     return "the CLI's own config.toml (no INTAKE_RULES_DIR)";
 }
 
+std::optional<CliError> firstRulesError(const std::vector<CliError> &errors) {
+    for (const CliError &e : errors) {
+        if (e.code == "E_NO_RULES" || e.code == "E_BAD_RULES") return e;
+    }
+    return std::nullopt;
+}
+
+bool hasCliEnvelope(const EnvelopeResult &result) {
+    return result.outcome == CliOutcome::Ok || result.outcome == CliOutcome::Partial ||
+           result.outcome == CliOutcome::Failed;
+}
+
 } // namespace intake

@@ -25,6 +25,12 @@
 //     killed, and the CLI's journal appends are not serialized across
 //     albums (doc 03 `E_LOCKED` "Scope"). Reported as "tag write running".
 //     `tags` and `tag-apply --dry-run` are read-only: they never take it.
+//   - The setup sheet's real `init` holds it like a real mutating call
+//     (Mutating). Its dry run takes no lane (the sheet runs them one at a
+//     time on its own runner, doc 04 "Setup"). `bootstrap` holds it until
+//     it exits, as Bootstrap, reported as "building collection maps": the
+//     CLI has no lock against the other writers of genre-map.yaml (doc 03
+//     v1.4).
 //  Mutating menu items are disabled while the lane is busy.
 //
 //  Each acquire returns a token; budget reports and exits name it, so an
@@ -50,13 +56,15 @@ enum class LaneHolder {
     Execute,  // execute or resume (detached)
     Scan,     // B12's background scan
     TagWrite, // a real tag-apply (kept at its report, released at its exit)
+    Bootstrap, // the setup sheet's bootstrap (released at its exit)
 };
 
 // The holder kind a request takes: TagWrite for a real tag-apply, None for
-// `tag-apply --dry-run` (read-only, doc 03 v1.3), DryRun for any other dry
-// run, Execute for a real execute or resume, Scan for scan, Mutating for
-// the other mutating commands, None for read-only commands (they never take
-// the lane).
+// `tag-apply --dry-run` (read-only, doc 03 v1.3) and for `init --dry-run`
+// (the setup sheet's own), DryRun for any other dry run, Execute for a real
+// execute or resume, Scan for scan, Bootstrap for bootstrap, Mutating for
+// the other mutating commands (a real init included), None for read-only
+// commands (they never take the lane).
 LaneHolder laneHolderFor(const CliRequest &request);
 
 class MutationLane {
@@ -66,6 +74,7 @@ public:
     bool executeRunning() const { return holder_ == LaneHolder::Execute; }
     bool scanRunning() const { return holder_ == LaneHolder::Scan; }
     bool tagWriteRunning() const { return holder_ == LaneHolder::TagWrite; }
+    bool bootstrapRunning() const { return holder_ == LaneHolder::Bootstrap; }
 
     // Takes the lane for a call of `kind`; 0 when it is busy (or kind is
     // None).

@@ -26,13 +26,23 @@
 //                                           real result follows; never
 //                                           killed, no hard cap: doc 03 v1.3
 //                                           "Never killed by a consumer")
+//   Bootstrap      pipes                    KillAtBudget, with the caller's
+//                                           bootstrapLimits() (15 minutes;
+//                                           doc 03 v1.4: the consumer kills
+//                                           bootstrap at 15 minutes and at
+//                                           quit). Its output is small.
 //
 //  ReadOnly covers `tags` and `tag-apply --dry-run` too (doc 03 v1.3); the
 //  caller gives them a 5-minute budget in CliRunOptions::limits
 //  (IntakeTagAddress tagReadLimits).
 //
 //  ProcessRunner::cancelReadLane() and closeReadLane() (on_quit) kill
-//  ReadOnly calls only and leave every other class running.
+//  ReadOnly and Bootstrap calls (both KillAtBudget) and leave every other
+//  class running.
+//
+//  Only the classes whose output goes to files need an output directory:
+//  a request of one of them without it is refused. ReadOnly and Bootstrap
+//  use pipes and need none.
 //
 //  A refused request (IntakeCommandArgs: a mutating command with no ids, an
 //  invalid id, ...) returns false synchronously: nothing is spawned and no
@@ -58,7 +68,7 @@ namespace intake {
 
 struct CliRunOptions {
     ProcessLimits limits;        // budgets and caps; the defaults are production's
-    std::string outputDirectory; // required for every class but ReadOnly
+    std::string outputDirectory; // required for every class but ReadOnly and Bootstrap
     bool keepOutputFiles = false;
     // Every class but ReadOnly (B8, detached execute runs): a caller-named
     // stdout file in outputDirectory and stderr to /dev/null
@@ -95,6 +105,14 @@ enum class CliBudgetEvent {
 // The event for a class: Timeout, except LaneRelease for ExecuteDryRun.
 // Detached calls have no budget and never get one.
 CliBudgetEvent budgetEventFor(CommandClass commandClass);
+
+// The limits of a `bootstrap` call (doc 03 v1.4 "Timeouts", "Killing a
+// command"): killed at 15 minutes, SIGTERM first and SIGKILL 10 s later,
+// Abandoned 2 s after that. The hard cap equals the budget.
+ProcessLimits bootstrapLimits();
+
+// The class writes its output to files in CliRunOptions::outputDirectory.
+bool commandClassUsesFiles(CommandClass commandClass);
 
 // Runs on `queue` once, when the budget elapses (never for Detached).
 using CliBudgetHandler = std::function<void(CliBudgetEvent event)>;

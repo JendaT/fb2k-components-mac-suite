@@ -25,7 +25,12 @@
 //      runner did not send, a spawn errno, truncated stdout, unreadable
 //      output files.
 //   6. Error entries keep code, msg and path. A code must be a non-empty
-//      string; a missing or non-string msg reads as "", path as none.
+//      string; a missing or non-string msg reads as "", path as none (a
+//      null path too). An E_NO_RULES entry also keeps CLI 0.6.0's
+//      `path_exists` and `found` (doc 03 v1.4 "Error surfaces") in
+//      CliError::noRules, but only when `path_exists` is a boolean and
+//      `found` an array of strings; otherwise, and on every other code,
+//      noRules stays empty.
 //   7. Success per root means its id appears in `data` (idsInData). Empty
 //      `data` with exit 0 means nothing was done (gc).
 //  Runner verdicts come first: a call the runner killed for its budget or
@@ -44,6 +49,7 @@
 
 #import <Foundation/Foundation.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,11 +73,21 @@ enum class CliOutcome {
 
 const char *_Nonnull cliOutcomeName(CliOutcome outcome);
 
+// The members CLI 0.6.0 adds to E_NO_RULES (doc 03 v1.4): whether the
+// rules folder (`path`; null when none is configured) is a folder, and
+// which of income.yaml, structure.yaml, styles.yaml, genre-map.yaml and
+// label-map.yaml it holds, in that order.
+struct NoRulesMembers {
+    bool pathExists = false;
+    std::vector<std::string> found;
+};
+
 struct CliError {
     std::string code;
     std::string msg;
     std::string path;
     bool hasPath = false;
+    std::optional<NoRulesMembers> noRules; // E_NO_RULES from CLI 0.6.0 (rule 6)
 };
 
 struct EnvelopeResult {

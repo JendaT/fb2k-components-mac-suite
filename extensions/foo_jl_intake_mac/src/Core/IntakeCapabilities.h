@@ -20,6 +20,13 @@
 //  A `commands` member that is not an array counts as absent; entries that
 //  are not strings are ignored.
 //
+//  Setup commands (contract v1.4, CLI 0.6.0; amendment 005): Init and
+//  Doctor need `commands` and their word in it, with no semver fallback.
+//  Bootstrap needs that and the feature `bootstrap-safe` in `features`
+//  (an older CLI lists a `bootstrap` that is never run). `features` is read
+//  like `commands`: an array of strings, anything else ignored; entries
+//  that are not strings are skipped.
+//
 //  What CLI 0.5.0 changes in the replies and the behaviour of commands that
 //  were there before (amendment 004, its component items) adds no command,
 //  so the `cli` semver decides alone, whatever `commands` lists: from 0.5.0,
@@ -28,7 +35,7 @@
 //  field still means "not given" (doc 03: new fields are optional).
 //
 //  The version gate (`schema == 1`) is a separate check (B2); this module
-//  reads only `cli` and `commands`.
+//  reads only `cli`, `commands` and `features`.
 //
 //  Thread-safety: pure functions, no shared state. parseCliVersionInfo
 //  reads Foundation objects and adds its own autorelease pool.
@@ -49,11 +56,19 @@ struct CliVersionInfo {
     std::string cli;                   // `cli`; empty when absent or not a string
     bool hasCommands = false;          // `commands` was an array (contract v1.2)
     std::vector<std::string> commands; // its string entries, in order
+    bool hasFeatures = false;          // `features` was an array (contract v1.4)
+    std::vector<std::string> features; // its string entries, in order
 };
 
-// Reads `cli` and `commands` from the `data` of a version envelope. Anything
-// but a dictionary gives an empty info.
+// The feature that lets a consumer run `bootstrap` (doc 03 v1.4).
+inline constexpr const char *_Nonnull kFeatureBootstrapSafe = "bootstrap-safe";
+
+// Reads `cli`, `commands` and `features` from the `data` of a version
+// envelope. Anything but a dictionary gives an empty info.
 CliVersionInfo parseCliVersionInfo(id _Nullable data);
+
+// `features` lists `name`.
+bool cliHasFeature(const CliVersionInfo &info, const std::string &name);
 
 // Whether the CLI described by `info` accepts `command` (see above).
 bool cliSupportsCommand(const CliVersionInfo &info, CliCommand command);

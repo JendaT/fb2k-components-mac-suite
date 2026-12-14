@@ -57,6 +57,25 @@ static void testHolderKinds() {
     CliRequest clear = req(CliCommand::TagApply);
     clear.tagForm = TagApplyForm::Clear;
     CHECK(laneHolderFor(clear) == LaneHolder::TagWrite, "tag-apply --clear: tag write (every form)");
+
+    // Setup (doc 03 v1.4): a real init holds the lane like any mutating
+    // call; its dry run takes none (the sheet runs them one at a time);
+    // bootstrap holds it as Bootstrap; doctor is read-only.
+    CHECK(laneHolderFor(req(CliCommand::Init)) == LaneHolder::Mutating, "init: mutating");
+    CHECK(laneHolderFor(req(CliCommand::Init, true)) == LaneHolder::None, "init --dry-run takes no lane");
+    CHECK(laneHolderFor(req(CliCommand::Bootstrap)) == LaneHolder::Bootstrap, "bootstrap: its own holder");
+    CHECK(laneHolderFor(req(CliCommand::Doctor)) == LaneHolder::None, "doctor takes no lane");
+}
+
+static void testBootstrap() {
+    g_context = "bootstrap";
+    MutationLane lane;
+    const uint64_t token = lane.acquire(LaneHolder::Bootstrap);
+    CHECK(token != 0 && lane.busy() && lane.bootstrapRunning(), "bootstrap holds the lane");
+    CHECK(!lane.executeRunning() && !lane.scanRunning() && !lane.tagWriteRunning(), "and only as itself");
+    CHECK(lane.acquire(LaneHolder::Mutating) == 0, "nothing else starts meanwhile");
+    CHECK(!lane.reportBudget(token) && lane.bootstrapRunning(), "a budget report keeps it (not a dry run)");
+    CHECK(lane.finish(token) && !lane.busy() && !lane.bootstrapRunning(), "its exit releases it");
 }
 
 static void testTagWrite() {
@@ -225,6 +244,7 @@ int main() {
         testExecute();
         testScan();
         testTagWrite();
+        testBootstrap();
         testAcquisitions();
         testMenuWhileBusy();
     }

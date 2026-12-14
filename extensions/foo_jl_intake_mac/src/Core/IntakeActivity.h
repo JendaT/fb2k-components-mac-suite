@@ -118,6 +118,10 @@
 //                 "Nothing to finish on …"), "Recovery failed: …"
 //  A partial apply adds " (2 skipped)" (ActivityResult::skipped). Their list
 //  items have no album detail (the label is in the title).
+//  Setup (doc 04 "Setup"), the sheet's `bootstrap`, no album and no label:
+//     BuildMaps   "Building collection maps…", "Built collection maps: 23
+//                 collections" (the count of end(): the collections the
+//                 maps were built from), "Map build failed: …".
 //  Labels are cut to kActivityLabelMaxBytes and reasons to
 //  kActivityReasonMaxBytes with "…", never inside a character and never
 //  inside a composed character sequence (CoreFoundation's
@@ -213,6 +217,9 @@ enum class ActivityKind {
     // back, or found nothing owed (`recovered: null`).
     TagRecoverRolledBack,
     TagRecoverNothing,
+    // The setup sheet's `bootstrap` (doc 04 "Setup"): no album; the
+    // result's count is the collections.
+    BuildMaps,
 };
 
 enum class ActivityState {
@@ -281,8 +288,9 @@ std::string activitySwapKey(uint64_t serial);
 std::string activityCensusKey(uint64_t serial);
 std::string activityChainKey(uint64_t serial);
 
-// The kind of a mutating CLI command (a dry run of execute: ExecuteDryRun).
-// False for the read-only commands (version, status, collections, income).
+// The kind of a mutating CLI command (a dry run of execute: ExecuteDryRun;
+// bootstrap: BuildMaps). False for the read-only commands (version,
+// status, collections, income, doctor), the tag commands and init.
 bool activityKindFor(CliCommand command, bool dryRun, ActivityKind &out);
 
 // `text` on one line (control characters become spaces), cut to at most

@@ -34,7 +34,7 @@ inline constexpr const char *kOwnCliTitle = "Use another CLI (advanced)";
 
 // Why no CLI runs while none is chosen: the Status card, the status line,
 // the console and E_NO_CLI all show this one text.
-inline constexpr const char *kNotSetUpText = "Not set up: turn on \"Use the bundled CLI\" in Preferences › Tools › Intake";
+inline constexpr const char *kNotSetUpText = "Not set up: Preferences › Tools › Intake › Set Up…";
 
 // CliChoice::reason as carried by CliConfig and LoaderStatus, where an empty
 // one means kNotSetUpText.

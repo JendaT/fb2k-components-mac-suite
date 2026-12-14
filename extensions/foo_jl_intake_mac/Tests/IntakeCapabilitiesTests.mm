@@ -188,6 +188,33 @@ int main(void) {
         }
         CHECK_EQ(agreed, (int)(sizeof versions / sizeof versions[0]),
                  "every Resume that cliSupportsCommand offers also builds (a pre-release that lists execute included)");
+
+        // --- contract v1.4 (CLI 0.6.0): features and the setup commands ---
+        g_context = "features";
+        CliVersionInfo vi = intake::parseCliVersionInfo(json(kV12));
+        CHECK(!vi.hasFeatures && vi.features.empty(), "no features member: none");
+        vi = intake::parseCliVersionInfo(json(R"({"cli":"0.6.0","commands":["init"],"features":"bootstrap-safe"})"));
+        CHECK(!vi.hasFeatures && vi.features.empty(), "features not an array: ignored");
+        vi = intake::parseCliVersionInfo(json(R"({"cli":"0.6.0","features":["bootstrap-safe",3,null,"later"]})"));
+        CHECK(vi.hasFeatures && vi.features == std::vector<std::string>({"bootstrap-safe", "later"}),
+              "mixed types: the strings, in order");
+        CHECK(intake::cliHasFeature(vi, "bootstrap-safe") && !intake::cliHasFeature(vi, "bootstrap"), "cliHasFeature");
+
+        g_context = "setup-commands";
+        const char *v06 =
+            R"({"cli":"0.6.0","schema":1,"commands":["status","version","init","doctor","bootstrap"],"features":["bootstrap-safe"]})";
+        CHECK(supports(v06, CliCommand::Init) && supports(v06, CliCommand::Doctor), "0.6.0: init and doctor listed");
+        CHECK(supports(v06, CliCommand::Bootstrap), "0.6.0: bootstrap listed with bootstrap-safe");
+        // CLI 0.3.0 lists an older bootstrap, without the feature.
+        CHECK(!supports(kV12, CliCommand::Bootstrap), "bootstrap listed without bootstrap-safe: never run");
+        CHECK(!supports(kV12, CliCommand::Init) && !supports(kV12, CliCommand::Doctor), "0.3.0: no init, no doctor");
+        CHECK(!supports(R"({"cli":"0.6.0","commands":["status"],"features":["bootstrap-safe"]})", CliCommand::Bootstrap),
+              "the feature without the command: no bootstrap");
+        const char *noArray = R"({"cli":"0.6.0","schema":1,"features":["bootstrap-safe"]})";
+        CHECK(!supports(noArray, CliCommand::Init) && !supports(noArray, CliCommand::Doctor) &&
+                  !supports(noArray, CliCommand::Bootstrap),
+              "no commands array: the semver fallback never offers a setup command");
+        CHECK(!supports(R"({"cli":"9.9.9","schema":1})", CliCommand::Init), "no fallback for a later version either");
     }
     TEST_MAIN_END();
 }

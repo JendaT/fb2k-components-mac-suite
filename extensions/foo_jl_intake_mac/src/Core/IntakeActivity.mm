@@ -62,6 +62,9 @@ Words wordsFor(ActivityKind kind) {
         case ActivityKind::TagRecoverNothing:
             return {"Finishing the interrupted tag write on", "Finishing the interrupted tag write", "Finished",
                     "Recovery failed"};
+        case ActivityKind::BuildMaps:
+            return {"Building collection maps", "Building collection maps", "Built collection maps",
+                    "Map build failed"};
     }
     return {"Working on", "Working on", "Done with", "Failed"};
 }
@@ -225,10 +228,13 @@ bool activityKindFor(CliCommand command, bool dryRun, ActivityKind &out) {
         case CliCommand::Resume: out = ActivityKind::Resume; return true;
         case CliCommand::Gc: out = ActivityKind::Gc; return true;
         case CliCommand::Scan: out = ActivityKind::Scan; return true;
+        case CliCommand::Bootstrap: out = ActivityKind::BuildMaps; return true;
         // The tag flow begins its own entries: the command alone can't tell
-        // store from write.
+        // store from write. Init and doctor have no status bar entry.
         case CliCommand::Tags:
         case CliCommand::TagApply:
+        case CliCommand::Init:
+        case CliCommand::Doctor:
         case CliCommand::Version:
         case CliCommand::Status:
         case CliCommand::Collections:
@@ -470,7 +476,7 @@ std::string objectText(ActivityKind kind, size_t count, const std::string &label
 // for a scan and the propose after it, whose label is an income).
 std::string albumDetail(ActivityKind kind, size_t count, const std::string &label) {
     if (kind == ActivityKind::Swap || kind == ActivityKind::Scan || kind == ActivityKind::ScanThenPropose ||
-        isTagKind(kind) || count < 2 || label.empty()) {
+        kind == ActivityKind::BuildMaps || isTagKind(kind) || count < 2 || label.empty()) {
         return std::string();
     }
     return label + " and " + std::to_string(count - 1) + " more";
@@ -488,8 +494,12 @@ std::string ActivityModel::lineText(const Entry &e) {
                 if (!e.current.empty()) text += ": " + e.current;
                 return text;
             }
+            if (e.kind == ActivityKind::BuildMaps) return std::string(w.running) + kEllipsis;
             return std::string(w.running) + " " + objectText(e.kind, e.count, e.label) + kEllipsis;
         case ActivityState::Succeeded: {
+            if (e.kind == ActivityKind::BuildMaps) {
+                return std::string(w.done) + ": " + plural(e.count, "collection", "collections");
+            }
             // "Scanned local, proposed 2 albums": the income, then the count.
             if (e.kind == ActivityKind::ScanThenPropose) {
                 const std::string more = scanFoundText(0, e.updated, e.archivesLeft, true);

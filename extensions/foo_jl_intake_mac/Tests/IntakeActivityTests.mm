@@ -89,6 +89,10 @@ static void testKeys() {
     CHECK(!activityKindFor(CliCommand::Status, false, k) && !activityKindFor(CliCommand::Version, false, k) &&
               !activityKindFor(CliCommand::Collections, false, k) && !activityKindFor(CliCommand::Income, false, k),
           "read-only commands are no entries");
+    CHECK(activityKindFor(CliCommand::Bootstrap, false, k) && k == ActivityKind::BuildMaps, "bootstrap: BuildMaps");
+    CHECK(!activityKindFor(CliCommand::Init, false, k) && !activityKindFor(CliCommand::Init, true, k) &&
+              !activityKindFor(CliCommand::Doctor, false, k),
+          "init and doctor are no entries");
 }
 
 static void testRunningTexts() {
@@ -121,6 +125,8 @@ static void testRunningTexts() {
           "scan: never a count while running");
     CHECK(runningText(ActivityKind::ScanThenPropose, 2, "local") == "Proposing 2 albums" + kDots,
           "the propose after a scan");
+    CHECK(runningText(ActivityKind::BuildMaps, 0, "") == "Building collection maps" + kDots,
+          "the map build: no count, no label");
     CHECK(runningText(ActivityKind::ScanThenPropose, 1, "local") == "Proposing 1 album" + kDots,
           "the propose after a scan, one: the count (its label is the income)");
 
@@ -153,6 +159,12 @@ static void testResultTexts() {
     CHECK(resultText(ActivityKind::DeleteCheck, 3, album, ok) == "Checked what Delete removes for 3 albums",
           "delete checked");
     CHECK(resultText(ActivityKind::Swap, 12, "", ok) == "Swapped 12 playlist rows", "swapped");
+    CHECK(resultText(ActivityKind::BuildMaps, 23, "", ok) == "Built collection maps: 23 collections",
+          "maps built: the collections");
+    CHECK(resultText(ActivityKind::BuildMaps, 1, "", ok) == "Built collection maps: 1 collection", "one collection");
+    CHECK(resultText(ActivityKind::BuildMaps, 0, "", failed("E_IO: 3 library folders could not be read")) ==
+              "Map build failed: E_IO: 3 library folders could not be read",
+          "map build failed");
     CHECK(resultText(ActivityKind::Scan, 0, "local", ok) == "Scanned local", "scanned, nothing new (or unknown)");
     CHECK(resultText(ActivityKind::ScanThenPropose, 2, "local", ok) == "Scanned local, proposed 2 albums",
           "scanned and proposed");

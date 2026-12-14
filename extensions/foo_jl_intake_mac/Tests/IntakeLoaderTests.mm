@@ -1285,6 +1285,65 @@ static void testReconfigure() {
     mock::killLeftovers();
 }
 
+// Setup: LoaderStatus::rulesError follows the last `status` envelope; a
+// timeout leaves it, reconfigure() clears it, and the inert reason stays
+// "status: <rendered error>".
+static void testRulesError() {
+    g_context = "rules-error";
+    std::string state = mock::setupState("default");
+    auto h = std::make_shared<Harness>();
+    IntakeLoader loader(settingsFor(state, h, 1.0));
+    mock::setMode(state, "status", "exit2 E_NO_RULES");
+    loader.reload(true);
+    CHECK(waitFinished(*h, 1), "finishes");
+    LoaderStatus st = h->lastFinished();
+    CHECK(st.rulesError && st.rulesError->code == "E_NO_RULES", "E_NO_RULES from status: kept");
+    CHECK(st.rulesError && !st.rulesError->noRules, "the mock's forced exit 2 has no members");
+    CHECK(st.state == LoaderState::Inert && st.error == "status: Intake rules not configured: mock: forced exit 2",
+          "the inert reason is unchanged: status: <rendered error>");
+    CHECK(loader.status().rulesError.has_value(), "status() carries it too");
+
+    g_context = "rules-error-timeout";
+    mock::setMode(state, "status", "hang");
+    loader.reload(false);
+    CHECK(waitFinished(*h, 2), "the timed-out load finishes");
+    mock::trackHangPids(state);
+    st = h->lastFinished();
+    CHECK(st.rulesError && st.rulesError->code == "E_NO_RULES", "a timeout carries no envelope: kept");
+    mock::killLeftovers();
+
+    g_context = "rules-error-cleared";
+    clearMode(state, "status");
+    loader.reload(false);
+    CHECK(waitFinished(*h, 3), "the good load finishes");
+    st = h->lastFinished();
+    CHECK(st.state == LoaderState::Ready && !st.rulesError, "a status envelope without one clears it");
+
+    g_context = "rules-error-bad-rules";
+    mock::setMode(state, "status", "exit2 E_BAD_RULES");
+    loader.reload(false);
+    CHECK(waitFinished(*h, 4), "finishes");
+    st = h->lastFinished();
+    CHECK(st.rulesError && st.rulesError->code == "E_BAD_RULES", "E_BAD_RULES is kept the same way");
+    mock::setMode(state, "status", "exit2 E_INTERNAL");
+    loader.reload(false);
+    CHECK(waitFinished(*h, 5), "finishes");
+    CHECK(!h->lastFinished().rulesError, "another failure's envelope clears it");
+
+    g_context = "rules-error-reconfigure";
+    mock::setMode(state, "status", "exit2 E_NO_RULES");
+    loader.reload(false);
+    CHECK(waitFinished(*h, 6) && h->lastFinished().rulesError, "set again");
+    CliConfig none = mockCli(state);
+    none.cliPath.clear();
+    loader.reconfigure(none);
+    CHECK(waitFinished(*h, 7), "the reconfigured attempt finishes");
+    CHECK(h->lastFinished().state == LoaderState::NotConfigured && !h->lastFinished().rulesError,
+          "reconfigure clears it");
+    loader.shutdown();
+    mock::killLeftovers();
+}
+
 // B5: setWatchFolders() replaces the watch_folders setting: a new watch set,
 // no reload.
 static void testSetWatchFolders() {
@@ -1998,6 +2057,7 @@ int main(void) {
         testWatchSetAfterShutdown();
         testStatusForPreferences();
         testReconfigure();
+        testRulesError();
         testSetWatchFolders();
         testReloadServed();
         testWatchEventIds();

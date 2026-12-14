@@ -35,6 +35,8 @@ const KnownCode kKnownCodes[] = {
     {"E_VERIFY", "Verification failed"},
     {"E_TARGET_EXISTS", "Target folder already exists"},
     {"E_EXISTS", "Already exists"},
+    // Contract v1.4 (amendment 005): a write failure of init or bootstrap.
+    {"E_IO", "File error"},
     {"E_ARCHIVE", "Archive could not be unpacked"},
     {"E_ARCHIVE_TOOL", "Archive tool missing"},
     {"E_LOCKED", "Album busy"},

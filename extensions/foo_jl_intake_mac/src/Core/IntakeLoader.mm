@@ -138,6 +138,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     bool pendingParseRetry = false;           // the next load is that retry
     bool inFlightParseRetry = false;          // the running load is
     CliVersionInfo cliInfo;                   // the last passing `version` (B6), for the status
+    std::optional<CliError> rulesError;       // LoaderStatus::rulesError: the last `status` envelope's
     WatchEventId statusEventId = kWatchSinceNow; // taken before the latest `status` call
     std::chrono::steady_clock::time_point statusStartedAt; // when the latest `status` call was started
     bool statusSinceRequest = false;          // a `status` call started after the latest reload()
@@ -173,6 +174,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         s.rootFolders = rootFoldersOf(lastGood);
         s.cliInfo = cliInfo;
         s.autoScanIncomes = autoScanIncomeList;
+        s.rulesError = rulesError;
         {
             std::lock_guard<std::mutex> lock(statusMutex);
             if (status.state == LoaderState::Stopped) return;
@@ -425,6 +427,9 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             return;
         }
         const EnvelopeResult &env = r.envelope;
+        // Setup: what the rules folder lacks, from any envelope `status`
+        // answered with; a timeout or a spawn failure says nothing new.
+        if (hasCliEnvelope(env)) rulesError = firstRulesError(env.errors);
         if (env.outcome != CliOutcome::Ok && env.outcome != CliOutcome::Partial) {
             failLoad(LoadStep::Status, env);
             return;
@@ -763,6 +768,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         cli.cliListsCommands = false;
         settings.cli = std::move(cli);
         cliInfo = CliVersionInfo();
+        rulesError.reset();
         needVersion = true;
         gateFailed = false;
         everLoaded = false;

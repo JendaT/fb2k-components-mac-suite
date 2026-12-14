@@ -259,6 +259,43 @@ int main(void) {
         CHECK(intake::idsInData(r.data) == std::vector<std::string>({"itk_0000000a", "itk_0000000c"}),
               "rows without a string id contribute nothing");
         CHECK(intake::idsInData(nil).empty(), "nil data: no ids");
+
+        // --- rule 6: E_NO_RULES members (CLI 0.6.0, doc 03 v1.4) ---
+        g_context = "no-rules";
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"no income folders configured","path":"/Users/x/.config/intake/rules","path_exists":true,"found":["structure.yaml","genre-map.yaml"]}]})",
+            2);
+        CHECK(r.outcome == CliOutcome::Failed && r.errors.size() == 1, "E_NO_RULES with members: Failed");
+        CHECK(r.errors[0].hasPath && r.errors[0].path == "/Users/x/.config/intake/rules", "path kept");
+        CHECK(r.errors[0].noRules && r.errors[0].noRules->pathExists, "path_exists kept");
+        CHECK(r.errors[0].noRules &&
+                  r.errors[0].noRules->found == std::vector<std::string>({"structure.yaml", "genre-map.yaml"}),
+              "found kept, in order");
+
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"no rules folder is configured","path":null,"path_exists":false,"found":[]}]})",
+            2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].hasPath, "a null path keeps hasPath false");
+        CHECK(r.errors[0].noRules && !r.errors[0].noRules->pathExists && r.errors[0].noRules->found.empty(),
+              "members with a null path");
+
+        r = intake::parseEnvelope(R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"m","path":null}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "an older CLI: no members");
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"m","path":"/x","path_exists":"yes","found":[]}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "path_exists not a boolean: no members");
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"m","path":"/x","path_exists":1,"found":[]}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "path_exists a number: no members");
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"m","path":"/x","path_exists":true,"found":"income.yaml"}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "found not an array: no members");
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_NO_RULES","msg":"m","path":"/x","path_exists":true,"found":["income.yaml",3]}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "found with a non-string entry: no members");
+        r = intake::parseEnvelope(
+            R"({"ok":false,"data":null,"errors":[{"code":"E_BAD_RULES","msg":"m","path":"/x/income.yaml","path_exists":true,"found":["income.yaml"]}]})", 2);
+        CHECK(r.errors.size() == 1 && !r.errors[0].noRules, "members on another code are ignored");
     }
     TEST_MAIN_END();
 }

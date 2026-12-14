@@ -665,6 +665,9 @@ void testLaneFree() {
         AutoScanLane quit = lane;
         quit.ready = false;
         CHECK(!autoScanLaneFree(quit), "not ready");
+        AutoScanLane hold = lane;
+        hold.setupHold = true;
+        CHECK(!autoScanLaneFree(hold), "the setup sheet's hold alone: not free, whatever the CLI");
     }
 }
 

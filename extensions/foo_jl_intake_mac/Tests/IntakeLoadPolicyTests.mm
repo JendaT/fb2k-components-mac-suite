@@ -649,8 +649,39 @@ static void testDecorStats() {
     CHECK(f.batches == 4000 && f.items == 8000 && f.batchMicrosMax == 3999, "batches from several queues at once");
 }
 
+// Setup: what LoaderStatus::rulesError takes from a `status` envelope.
+static void testRulesError() {
+    g_context = "rules-error";
+    CliError internal;
+    internal.code = "E_INTERNAL";
+    CliError noRules;
+    noRules.code = "E_NO_RULES";
+    noRules.msg = "no income folders configured";
+    noRules.noRules = NoRulesMembers{true, {"income.yaml"}};
+    CliError badRules;
+    badRules.code = "E_BAD_RULES";
+    CHECK(!firstRulesError({}), "no errors: none");
+    CHECK(!firstRulesError({internal}), "another code: none");
+    std::optional<CliError> got = firstRulesError({internal, noRules, badRules});
+    CHECK(got && got->code == "E_NO_RULES" && got->noRules && got->noRules->found.size() == 1,
+          "the first E_NO_RULES, with its members");
+    got = firstRulesError({badRules, noRules});
+    CHECK(got && got->code == "E_BAD_RULES", "E_BAD_RULES counts too, first wins");
+
+    EnvelopeResult r;
+    for (CliOutcome o : {CliOutcome::Ok, CliOutcome::Partial, CliOutcome::Failed}) {
+        r.outcome = o;
+        CHECK(hasCliEnvelope(r), "an envelope sets or clears it");
+    }
+    for (CliOutcome o : {CliOutcome::NoCli, CliOutcome::Timeout, CliOutcome::Cancelled}) {
+        r.outcome = o;
+        CHECK(!hasCliEnvelope(r), "host results leave it");
+    }
+}
+
 int main(void) {
     @autoreleasepool {
+        testRulesError();
         testFailureEffect();
         testRendersAlike();
         testApplyAliases();

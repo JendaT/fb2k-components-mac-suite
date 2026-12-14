@@ -34,14 +34,28 @@ CliVersionInfo parseCliVersionInfo(id data) {
                 if ([entry isKindOfClass:[NSString class]]) info.commands.push_back(utf8(entry));
             }
         }
+        id features = dict[@"features"];
+        if ([features isKindOfClass:[NSArray class]]) {
+            info.hasFeatures = true;
+            for (id entry in (NSArray *)features) {
+                if ([entry isKindOfClass:[NSString class]]) info.features.push_back(utf8(entry));
+            }
+        }
     }
     return info;
+}
+
+bool cliHasFeature(const CliVersionInfo &info, const std::string &name) {
+    return std::find(info.features.begin(), info.features.end(), name) != info.features.end();
 }
 
 bool cliSupportsCommand(const CliVersionInfo &info, CliCommand command) {
     if (info.hasCommands) {
         const std::string word = cliCommandWord(command);
-        return std::find(info.commands.begin(), info.commands.end(), word) != info.commands.end();
+        const bool listed = std::find(info.commands.begin(), info.commands.end(), word) != info.commands.end();
+        // An older CLI lists a `bootstrap` too: only a safe one runs.
+        if (command == CliCommand::Bootstrap) return listed && cliHasFeature(info, kFeatureBootstrapSafe);
+        return listed;
     }
     switch (command) {
         case CliCommand::Reject: return cliSupportsReject(info.cli);
@@ -53,6 +67,10 @@ bool cliSupportsCommand(const CliVersionInfo &info, CliCommand command) {
         case CliCommand::Scan:
         case CliCommand::Tags:
         case CliCommand::TagApply: return false;
+        // The setup commands come with contract v1.4, which lists them.
+        case CliCommand::Init:
+        case CliCommand::Bootstrap:
+        case CliCommand::Doctor: return false;
         case CliCommand::Version:
         case CliCommand::Status:
         case CliCommand::Collections:

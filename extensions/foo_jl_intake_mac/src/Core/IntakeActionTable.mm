@@ -36,6 +36,7 @@ std::string laneBusySuffix(const ActionContext &c) {
     if (!c.laneBusy) return "";
     if (c.executeRunning) return " (execute running)";
     if (c.scanRunning) return " (scan running)";
+    if (c.bootstrapRunning) return " (building collection maps)";
     if (c.tagWriteRunning) {
         if (c.stuckTagWritePid > 0) return " (tag write running 30+ min, pid " + std::to_string(c.stuckTagWritePid) + ")";
         return " (tag write running)";

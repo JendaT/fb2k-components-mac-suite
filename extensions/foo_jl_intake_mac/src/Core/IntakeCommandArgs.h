@@ -57,6 +57,26 @@
 //  Classes: `tags` and `tag-apply --dry-run` are read-only (doc 03 v1.3:
 //  killable); a real `tag-apply` is TagWrite: never killed.
 //
+//  Setup commands (doc 03 v1.4 "Setup commands", amendment 005; feature-
+//  detect them with cliSupportsCommand). None takes ids, and every value is
+//  a clean absolute path, so none can start with "-". Every command but
+//  Init and Bootstrap refuses the setup options (hasSetupOptions).
+//   - Init: `init --rules-dir <targetRulesDir> --spec <specFile>
+//     [--dry-run] --json`. targetRulesDir is lexically clean, absolute, not
+//     "/" and has no NUL byte; specFile is clean absolute, its name is a
+//     setup spec file name (isSetupSpecFileName) and its folder is
+//     specDirectory, which must be given. No trees or library roots. Class
+//     Mutating, its dry run too (doc 03 "Timeouts": never killed before
+//     the 15-minute cap).
+//   - Bootstrap: `bootstrap --tree <t1> [--tree <t2>] --out
+//     <targetRulesDir> --json`. One or two trees, each clean absolute, not
+//     "/", no NUL byte, neither at or under the other (pathAtOrUnder), and
+//     each byte for byte one of libraryRoots; targetRulesDir as for Init. No
+//     spec file, no dry run. `--force` and `--prior-weight` are never
+//     emitted. Class Bootstrap: pipes, killed at its budget and at quit.
+//   - Doctor: `doctor --json`. No ids, no dry run, no setup options.
+//     Read-only.
+//
 //  Executable:
 //   - The configured CLI path must be absolute. A path ending in ".ts" runs
 //     as [bun, cli.ts, ...], because `#!/usr/bin/env bun` fails from the GUI
@@ -120,6 +140,9 @@ enum class CliCommand {
     Scan,   // intake scan <income> (B12); feature-detect with cliSupportsCommand
     Tags,     // intake tags (doc 03 v1.3); read-only
     TagApply, // intake tag-apply (doc 03 v1.3); read-only with --dry-run
+    Init,      // intake init (doc 03 v1.4); writes a new rules folder
+    Bootstrap, // intake bootstrap (doc 03 v1.4); writes the collection maps
+    Doctor,    // intake doctor (doc 03 v1.4); read-only
 };
 
 // The form of one `tag-apply` call (doc 03 v1.3: exactly one).
@@ -135,10 +158,10 @@ enum class TagApplyForm {
 const char *cliCommandWord(CliCommand command);
 // A distinct name for logs ("resume" for Resume).
 const char *cliCommandName(CliCommand command);
-// Propose, Assign, Approve, Reject, Execute, Resume, Gc, Scan and TagApply
-// (doc 03 v1.3 counts tag-apply as mutating, its dry run excepted: see
-// commandClass). Version, Status, Collections, Income and Tags are
-// read-only.
+// Propose, Assign, Approve, Reject, Execute, Resume, Gc, Scan, TagApply,
+// Init and Bootstrap (doc 03 v1.3 counts tag-apply as mutating, its dry run
+// excepted: see commandClass). Version, Status, Collections, Income, Tags
+// and Doctor are read-only.
 bool isMutatingCommand(CliCommand command);
 
 struct CliRequest {
@@ -164,7 +187,18 @@ struct CliRequest {
     bool rememberArtist = false;    // Choices: --remember-artist
     std::string filesFrom;          // AllBetter: --files-from income|library (required)
     std::string undoId;             // Undo: --undo <u_ + 12 hex>
+
+    // Init and Bootstrap (see the top of this file).
+    std::string targetRulesDir;     // Init: --rules-dir; Bootstrap: --out
+    std::string specFile;           // Init: --spec, a setup spec file in specDirectory
+    std::string specDirectory;      // Init: where spec files go (the output directory)
+    std::vector<std::string> trees; // Bootstrap: --tree, one or two
+    std::vector<std::string> libraryRoots; // Bootstrap: every tree must be one of these
 };
+
+// Any of targetRulesDir, specFile, specDirectory, trees or libraryRoots is
+// set: every command but Init and Bootstrap refuses the request.
+bool hasSetupOptions(const CliRequest &request);
 
 struct CliConfig {
     // The CLI to run: the cli_path preference or the bundled CLI, whichever
@@ -211,6 +245,9 @@ enum class CommandClass {
     TagWrite,      // a real tag-apply (every form): output files, reported
                    // at the budget (E_CLI_TIMEOUT), never killed, no cap
                    // (doc 03 v1.3: "Never killed by a consumer")
+    Bootstrap,     // bootstrap (doc 03 v1.4): pipes (its output is small),
+                   // killed at its 15-minute budget and at quit
+                   // (cancelReadLane, closeReadLane), as the contract asks
 };
 
 CommandClass commandClass(const CliRequest &request);
@@ -253,5 +290,9 @@ bool pathAtOrUnder(std::string_view dir, std::string_view folder);
 // `path` as lexicalAbsolutePath would write it: absolute, no "//", "." or
 // ".." segment, no trailing "/" (except "/" itself).
 bool isLexicallyCleanAbsolute(std::string_view path);
+
+// A setup spec file name, setupspec-<pid>-<serial>.json: both decimal, no
+// leading zero, pid and serial above 0 (IntakeSetupSpec setupSpecFileName).
+bool isSetupSpecFileName(std::string_view name);
 
 } // namespace intake

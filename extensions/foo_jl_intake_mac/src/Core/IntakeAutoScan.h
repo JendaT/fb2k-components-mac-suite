@@ -290,6 +290,8 @@ struct AutoScanLane {
     bool confirmation = false;  // an action that asks first (Delete, Execute, Reject, the collection picker)
                                 // prepares its question or shows it
     bool defersScans = false;   // CLI 0.5.0 (cliDefersScans)
+    bool setupHold = false;     // the setup sheet's Maps page is open before Build (doc 04 "Setup"),
+                                // or its build runs: no scan may take the lane first
 };
 
 // An auto-scan may take the lane now. The follow-ups count because the
@@ -298,7 +300,8 @@ struct AutoScanLane {
 // each other while archives are left, the chain counts too (a scan between
 // two chunks would hold up the rest), and so does an open question (a scan
 // that starts meanwhile would refuse the answer). Older CLIs: neither, as
-// before.
+// before. The setup hold counts whatever the CLI: a scan's propose could
+// write genre-map.yaml before the sheet's Build, which would then fail.
 bool autoScanLaneFree(const AutoScanLane &lane);
 
 class AutoScanScheduler {

@@ -325,7 +325,7 @@ std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &pa
 // --- the lane ---
 
 bool autoScanLaneFree(const AutoScanLane &lane) {
-    if (!lane.ready || lane.busy || lane.followUps) return false;
+    if (!lane.ready || lane.busy || lane.followUps || lane.setupHold) return false;
     return !lane.defersScans || (!lane.proposeChain && !lane.confirmation);
 }
 

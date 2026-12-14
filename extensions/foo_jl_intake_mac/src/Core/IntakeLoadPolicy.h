@@ -33,6 +33,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -167,7 +168,20 @@ struct LoaderStatus {
     // queue with every watch set update; empty without a CLI to run or an
     // onWatchSet handler.
     std::vector<AutoScanIncome> autoScanIncomes;
+    // Setup (doc 04 "Setup"): the first E_NO_RULES or E_BAD_RULES entry of
+    // the last `status` envelope (with CLI 0.6.0's E_NO_RULES members). A
+    // `status` envelope without one clears it, and so does reconfigure();
+    // a timeout, spawn failure or other answer without an envelope leaves
+    // it as it was. The preferences page's Rules card reads it.
+    std::optional<CliError> rulesError;
 };
+
+// The first E_NO_RULES or E_BAD_RULES entry of `errors`, if any.
+std::optional<CliError> firstRulesError(const std::vector<CliError> &errors);
+
+// Whether `result` came with a CLI envelope (Ok, Partial, Failed), which
+// then sets or clears LoaderStatus::rulesError.
+bool hasCliEnvelope(const EnvelopeResult &result);
 
 // "Ready · CLI 0.3.0 · 16 roots", "Inactive: ...", ... (UTF-8, a middle dot
 // between parts). The bundled CLI is named: "CLI 0.5.0 (bundled)".

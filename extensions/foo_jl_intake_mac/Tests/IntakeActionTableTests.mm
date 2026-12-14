@@ -370,6 +370,16 @@ static void testLane() {
     ActionContext stale = ctx();
     stale.scanRunning = true;  // a holder flag without a busy lane names nothing
     CHECK(buildActionTable({&r}, stale, b6Actions()).entries[0].title == "Propose", "only while the lane is busy");
+
+    // Setup: the sheet's bootstrap holds the lane.
+    ActionContext building = ctx();
+    building.laneBusy = true;
+    building.bootstrapRunning = true;
+    ActionTable m = buildActionTable({&r}, building, b6Actions());
+    CHECK(!m.entries[0].enabled && m.entries[0].title == "Propose (building collection maps)",
+          "a map build: said so");
+    CHECK(m.entries[2].title == "Reject (building collection maps)" + kEllipsis, "the ellipsis last");
+    CHECK(m.entries.back().enabled && m.entries.back().title == "Refresh intake status", "not on Refresh");
 }
 
 static void testScanRunning() {

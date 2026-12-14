@@ -11,6 +11,9 @@ LaneHolder laneHolderFor(const CliRequest &request) {
     if (!isMutatingCommand(request.command)) return LaneHolder::None;
     // tag-apply --dry-run is read-only (doc 03 v1.3): the read runner, no lane.
     if (request.command == CliCommand::TagApply) return request.dryRun ? LaneHolder::None : LaneHolder::TagWrite;
+    // The setup sheet runs its init dry runs one at a time, with no lane.
+    if (request.command == CliCommand::Init && request.dryRun) return LaneHolder::None;
+    if (request.command == CliCommand::Bootstrap) return LaneHolder::Bootstrap;
     if (request.dryRun) return LaneHolder::DryRun;
     if (request.command == CliCommand::Execute || request.command == CliCommand::Resume) return LaneHolder::Execute;
     if (request.command == CliCommand::Scan) return LaneHolder::Scan;

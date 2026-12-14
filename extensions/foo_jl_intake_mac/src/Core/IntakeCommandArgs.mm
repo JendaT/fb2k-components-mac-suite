@@ -7,6 +7,7 @@
 
 #include "IntakeSemver.h"
 
+#include <algorithm>
 #include <unordered_set>
 
 extern char **environ;
@@ -171,12 +172,78 @@ std::string checkTagRequest(const CliRequest &request) {
     return std::string();
 }
 
+bool isSetupWriteCommand(CliCommand cmd) {
+    return cmd == CliCommand::Init || cmd == CliCommand::Bootstrap;
+}
+
+// A folder init or bootstrap writes into, or a bootstrap tree: clean,
+// absolute, not "/", no NUL byte. Empty when it is, else why not.
+std::string setupFolderProblem(const std::string &dir, const char *what) {
+    if (hasNul(dir)) return std::string(what) + " contains a NUL byte";
+    if (!isLexicallyCleanAbsolute(dir) || dir == "/") {
+        return std::string(what) + " must be a clean absolute path other than /: " + dir;
+    }
+    return std::string();
+}
+
+// Init and Bootstrap (see the header): no ids, their own options only.
+std::string checkSetupRequest(const CliRequest &request) {
+    const CliCommand cmd = request.command;
+    const std::string name = cliCommandName(cmd);
+    const std::string refuse = "refusing " + name + ": ";
+    if (hasTagOptions(request)) return name + " takes no tag options";
+    if (!request.income.empty() || !request.incomePath.empty()) return name + " takes no income";
+    if (!request.collection.empty()) return name + " takes no collection";
+    if (!request.reason.empty()) return name + " takes no reason";
+    if (!request.filters.empty()) return name + " takes no filters";
+    if (!request.ids.empty()) return refuse + "it takes no ids";
+
+    std::string problem = setupFolderProblem(request.targetRulesDir, cmd == CliCommand::Init ? "--rules-dir" : "--out");
+    if (!problem.empty()) return refuse + problem;
+
+    if (cmd == CliCommand::Init) {
+        if (!request.trees.empty() || !request.libraryRoots.empty()) return refuse + "it takes no trees";
+        if (request.specDirectory.empty()) return refuse + "no spec directory";
+        const std::string &spec = request.specFile;
+        if (hasNul(spec) || !isLexicallyCleanAbsolute(spec) || spec == "/") {
+            return refuse + "the spec file must be a clean absolute path: " + spec;
+        }
+        const size_t slash = spec.rfind('/');
+        if (!isSetupSpecFileName(std::string_view(spec).substr(slash + 1))) {
+            return refuse + "not a setup spec file name: " + spec;
+        }
+        const std::string folder = slash == 0 ? std::string("/") : spec.substr(0, slash);
+        if (folder != request.specDirectory) return refuse + "the spec file is not in the spec directory: " + spec;
+        return std::string();
+    }
+
+    // Bootstrap.
+    if (request.dryRun) return refuse + "no dry run is built";
+    if (!request.specFile.empty() || !request.specDirectory.empty()) return refuse + "it takes no spec file";
+    if (request.trees.empty() || request.trees.size() > 2) return refuse + "it needs one or two trees";
+    for (const std::string &tree : request.trees) {
+        problem = setupFolderProblem(tree, "--tree");
+        if (!problem.empty()) return refuse + problem;
+        if (std::find(request.libraryRoots.begin(), request.libraryRoots.end(), tree) == request.libraryRoots.end()) {
+            return refuse + "--tree is not a library folder: " + tree;
+        }
+    }
+    if (request.trees.size() == 2 &&
+        (pathAtOrUnder(request.trees[0], request.trees[1]) || pathAtOrUnder(request.trees[1], request.trees[0]))) {
+        return refuse + "the trees are the same folder, or one is inside the other: " + request.trees[0] + ", " +
+               request.trees[1];
+    }
+    return std::string();
+}
+
 // The request on its own: everything a caller could get wrong.
 std::string checkRequest(const CliRequest &request) {
     const CliCommand cmd = request.command;
     const std::string name = cliCommandName(cmd);
     const bool mutating = isMutatingCommand(cmd);
 
+    if (!isSetupWriteCommand(cmd) && hasSetupOptions(request)) return name + " takes no setup options";
+    if (isSetupWriteCommand(cmd)) return checkSetupRequest(request);
     if (isTagCommand(cmd)) return checkTagRequest(request);
     if (hasTagOptions(request)) return name + " takes no tag options";
 
@@ -247,8 +314,16 @@ const char *cliCommandWord(CliCommand command) {
         case CliCommand::Scan: return "scan";
         case CliCommand::Tags: return "tags";
         case CliCommand::TagApply: return "tag-apply";
+        case CliCommand::Init: return "init";
+        case CliCommand::Bootstrap: return "bootstrap";
+        case CliCommand::Doctor: return "doctor";
     }
     return "version";
+}
+
+bool hasSetupOptions(const CliRequest &r) {
+    return !r.targetRulesDir.empty() || !r.specFile.empty() || !r.specDirectory.empty() || !r.trees.empty() ||
+           !r.libraryRoots.empty();
 }
 
 const char *cliCommandName(CliCommand command) {
@@ -262,7 +337,10 @@ bool isMutatingCommand(CliCommand command) {
         case CliCommand::Collections:
         case CliCommand::Income:
         case CliCommand::Tags:
+        case CliCommand::Doctor:
             return false;
+        case CliCommand::Init:
+        case CliCommand::Bootstrap:
         case CliCommand::TagApply:
         case CliCommand::Propose:
         case CliCommand::Assign:
@@ -285,7 +363,8 @@ CommandClass commandClass(const CliRequest &request) {
     if (request.command == CliCommand::Execute || request.command == CliCommand::Resume) {
         return request.dryRun ? CommandClass::ExecuteDryRun : CommandClass::Detached;
     }
-    return CommandClass::Mutating;
+    if (request.command == CliCommand::Bootstrap) return CommandClass::Bootstrap;
+    return CommandClass::Mutating;  // init, its dry run included
 }
 
 std::vector<std::string> processEnvironmentSnapshot() {
@@ -339,6 +418,26 @@ bool pathAtOrUnder(std::string_view dir, std::string_view folder) {
     if (folder == "/") return dir[0] == '/';
     if (dir.size() < folder.size() || dir.compare(0, folder.size(), folder) != 0) return false;
     return dir.size() == folder.size() || dir[folder.size()] == '/';
+}
+
+bool isSetupSpecFileName(std::string_view name) {
+    // setupspec-<pid>-<serial>.json
+    const std::string_view prefix = "setupspec-", suffix = ".json";
+    if (name.size() <= prefix.size() + suffix.size() || name.substr(0, prefix.size()) != prefix ||
+        name.substr(name.size() - suffix.size()) != suffix) {
+        return false;
+    }
+    std::string_view middle = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+    const size_t dash = middle.find('-');
+    if (dash == std::string_view::npos) return false;
+    auto positive = [](std::string_view digits) {
+        if (digits.empty() || digits.size() > 20 || digits[0] == '0') return false;
+        for (char c : digits) {
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    };
+    return positive(middle.substr(0, dash)) && positive(middle.substr(dash + 1));
 }
 
 bool isLexicallyCleanAbsolute(std::string_view path) {
@@ -426,6 +525,20 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     args.push_back(cliCommandWord(request.command));
     if (request.command == CliCommand::Scan) {
         args.push_back(request.income[0] == '-' ? request.incomePath : request.income);
+    }
+    if (request.command == CliCommand::Init) {
+        args.push_back("--rules-dir");
+        args.push_back(request.targetRulesDir);
+        args.push_back("--spec");
+        args.push_back(request.specFile);
+    }
+    if (request.command == CliCommand::Bootstrap) {
+        for (const std::string &tree : request.trees) {
+            args.push_back("--tree");
+            args.push_back(tree);
+        }
+        args.push_back("--out");
+        args.push_back(request.targetRulesDir);
     }
     if (!request.releaseDir.empty()) {
         args.push_back("--release-dir");

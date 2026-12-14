@@ -104,7 +104,9 @@ void testBundled() {
     writeFile(helperPath(), "not run\n", 0755);
     const CliChoice off = chooseCli("", false, helperPath());
     CHECK(off.path.empty() && off.source == CliSource::None && off.reason == kNotSetUpText, "opt-in off: none");
-    CHECK(contains(kNotSetUpText, kUseBundledCliTitle), "the reason names the checkbox as the page shows it");
+    // Setup (doc 04 v1.10): the reason points at Set Up… on the page.
+    CHECK(std::string(kNotSetUpText) == "Not set up: Preferences \xE2\x80\xBA Tools \xE2\x80\xBA Intake \xE2\x80\xBA Set Up\xE2\x80\xA6",
+          "the reason names the Set Up button as the page shows it");
     CHECK(noCliText("") == kNotSetUpText && noCliText("why") == "why", "an empty reason is that one");
 
     const CliChoice on = chooseCli("", true, helperPath());
