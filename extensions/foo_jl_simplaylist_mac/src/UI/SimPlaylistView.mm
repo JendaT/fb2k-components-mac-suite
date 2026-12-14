@@ -310,6 +310,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _albumColors = settings.albumColors;
     _displayStyle = (simplaylist::DisplayStyle)settings.displayStyle;
     _gridTileSize = settings.gridTileSize;
+    _rowsGroupHeaders = settings.rowsGroupHeaders;
+    _rowsShowRating = settings.rowsShowRating;
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
@@ -1478,7 +1480,9 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 // What a cover is drawn at unless its group is too short for that.
 - (CGFloat)configuredArtSize {
-    if (_displayStyle == simplaylist::kDisplayStyleRows) return simplaylist::rowsArtSide(_displaySize);
+    if (_displayStyle == simplaylist::kDisplayStyleRows) {
+        return simplaylist::rowsArtSide(_displaySize, simplaylist::rowsThreeLines(_rowsGroupHeaders));
+    }
     if (_displayStyle == simplaylist::kDisplayStyleGrid) return simplaylist::gridCoverSide(_gridTileSize);
     // Style 2 sizes the art to whole rows (GroupPadding.h), so it ends the
     // same distance above the next album whatever the configured size.
@@ -2017,6 +2021,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
         [self rightMouseDown:event];
         return;
     }
+    if (_displayStyle == simplaylist::kDisplayStyleRows && [self rows_mouseDown:event]) return;
 
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];

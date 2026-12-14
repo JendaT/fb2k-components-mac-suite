@@ -105,7 +105,7 @@ std::vector<Store> sweep() {
         for (long spacing = 0; spacing <= 2; spacing++)
             for (long header = 0; header <= 4; header++)  // 4: a stored value outside List's four
                 for (long style = 0; style <= 2; style++)
-                    for (long rows = 0; rows <= 1; rows++)
+                    for (long rows = 0; rows <= 2; rows++)
                         for (long tile = 0; tile <= 2; tile++) {
                             Store store;
                             store.displaySize = size;
@@ -132,14 +132,15 @@ int checkedCount(const SimPlaylistSettings &settings, std::size_t *outIndex) {
 
 void testTable() {
     g_context = "table";
-    CHECK_EQ(kDisplayStyleChoiceCount, 9, "four List options, two Rows, three Grid");
+    CHECK_EQ(kDisplayStyleChoiceCount, 10, "four List options, three Rows, three Grid");
     const DisplayStyle styles[] = {kDisplayStyleList, kDisplayStyleList, kDisplayStyleList, kDisplayStyleList,
-                                   kDisplayStyleRows, kDisplayStyleRows, kDisplayStyleGrid, kDisplayStyleGrid,
-                                   kDisplayStyleGrid};
+                                   kDisplayStyleRows, kDisplayStyleRows, kDisplayStyleRows, kDisplayStyleGrid,
+                                   kDisplayStyleGrid, kDisplayStyleGrid};
     const char *titles[] = {"Above tracks",       "Album art aligned",     "Inline (no header row)",
                             "Under album art",    "With Group Headers",    "Without Group Headers",
-                            "Small Tiles",        "Medium Tiles",          "Large Tiles"};
-    const long options[] = {0, 1, 2, 3, 1, 0, 0, 1, 2};
+                            "Three Lines",        "Small Tiles",           "Medium Tiles",
+                            "Large Tiles"};
+    const long options[] = {0, 1, 2, 3, 1, 0, 2, 0, 1, 2};
     for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
         const DisplayStyleChoice &choice = kDisplayStyleChoices[i];
         g_context = std::string("table ") + choice.title;
@@ -198,7 +199,7 @@ void testSweep() {
         }
     }
     g_context = "sweep";
-    CHECK_EQ(combinations, 3 * 3 * 5 * 3 * 2 * 3 * 9, "every store, every choice");
+    CHECK_EQ(combinations, 3 * 3 * 5 * 3 * 3 * 3 * 10, "every store, every choice");
 }
 
 // The check mark on stored settings: one for any state a choice can make, none for a header style outside List's four.
@@ -218,6 +219,9 @@ void testCheckMark() {
     odd.rowsGroupHeaders = 0;
     CHECK_EQ(checkedCount(loaded(odd), &checked), 1, "Rows' own option decides");
     CHECK_STR(kDisplayStyleChoices[checked].title, "Without Group Headers", "Rows, none");
+    odd.rowsGroupHeaders = 2;
+    CHECK_EQ(checkedCount(loaded(odd), &checked), 1, "Rows' own option decides");
+    CHECK_STR(kDisplayStyleChoices[checked].title, "Three Lines", "Rows, three lines");
 
     g_context = "check mark: Grid";
     Store grid;
@@ -256,7 +260,10 @@ void testKeyWrites() {
     const auto none = choiceKeyWrites(kDisplayStyleChoices[5]);
     CHECK(none[1].key == DisplayStyleKey::RowsGroupHeaders && none[1].value == 0 && none[0].value == 1,
           "Without Group Headers: display_style 1, rows_group_headers 0");
-    const auto large = choiceKeyWrites(kDisplayStyleChoices[8]);
+    const auto three = choiceKeyWrites(kDisplayStyleChoices[6]);
+    CHECK(three[1].key == DisplayStyleKey::RowsGroupHeaders && three[1].value == 2 && three[0].value == 1,
+          "Three Lines: display_style 1, rows_group_headers 2");
+    const auto large = choiceKeyWrites(kDisplayStyleChoices[9]);
     CHECK(large[1].key == DisplayStyleKey::GridTileSize && large[1].value == 2 && large[0].value == 2,
           "Large Tiles: display_style 2, grid_tile_size 2");
 }
@@ -325,14 +332,15 @@ void testPrefsItems() {
     }
 
     g_context = "prefs: Rows";
-    CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::RowsGroupHeaders), 2, "with, without");
+    CHECK_EQ(prefsItemCount(DisplayStylePrefsControl::RowsGroupHeaders), 3, "with, without, three lines");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::RowsGroupHeaders, 0), "With Group Headers", "first");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::RowsGroupHeaders, 1), "Without Group Headers", "second");
-    const long rowsValues[] = {1, 0};  // light first, as the menu lists it; none second
-    for (long item = 0; item < 2; item++) {
+    CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::RowsGroupHeaders, 2), "Three Lines", "third");
+    const long rowsValues[] = {1, 0, 2};  // light first, as the menu lists it; none second; three lines third
+    for (long item = 0; item < 3; item++) {
         const std::optional<DisplayStyleKeyWrite> write = prefsItemKeyWrite(DisplayStylePrefsControl::RowsGroupHeaders, item);
         CHECK(write && write->key == DisplayStyleKey::RowsGroupHeaders, "writes rows_group_headers only");
-        CHECK_EQ(write ? write->value : -1, rowsValues[item], "With 1, Without 0");
+        CHECK_EQ(write ? write->value : -1, rowsValues[item], "With 1, Without 0, Three Lines 2");
     }
 
     g_context = "prefs: Grid";
@@ -424,7 +432,7 @@ void testPrefsSweep() {
         }
     }
     g_context = "prefs sweep";
-    CHECK_EQ(combinations, 3 * 3 * 5 * 3 * 2 * 3 * (3 + 2 + 3), "every store, every item");
+    CHECK_EQ(combinations, 3 * 3 * 5 * 3 * 3 * 3 * (3 + 3 + 3), "every store, every item");
 
     g_context = "prefs: a value no item has";
     SimPlaylistSettings odd = loaded(Store{});

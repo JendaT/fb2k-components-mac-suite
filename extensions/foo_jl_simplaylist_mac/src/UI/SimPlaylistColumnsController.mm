@@ -31,9 +31,11 @@
 // when the ticks have stopped for this long.
 static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
-// The Rows style's text, in the order -rowsTextForIndex:inPlaylist: answers it: title, artist, length. The brackets
-// leave a missing artist or length empty rather than "?".
-static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%length%]"};
+// The Rows style's text, in the order -rowsTextForIndex:inPlaylist: answers it: title, artist, length, then Three Lines'
+// album, rating (RowsRating.h reads it) and last played date, without its time. The brackets leave a missing value empty
+// rather than "?".
+static const char *const kRowsTextPatterns[] = {"%title%",  "[%artist%]", "[%length%]",
+                                                "[%album%]", "[%rating%]", "[$left(%last_played%,10)]"};
 
 @interface SimPlaylistColumnsController () {
     __weak id<SimPlaylistColumnsHost> _host;

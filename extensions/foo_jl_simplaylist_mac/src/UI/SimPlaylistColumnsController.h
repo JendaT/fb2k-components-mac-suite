@@ -75,8 +75,9 @@ NS_ASSUME_NONNULL_BEGIN
 // the caller guards.
 - (nullable NSArray<NSString *> *)valuesForIndex:(NSInteger)index inPlaylist:(t_size)playlist queueStyle:(NSInteger)style;
 
-// One row's text for the Rows style (p6-design Y5): its title, artist and length, formatted with %title%, [%artist%]
-// and [%length%] in playlist context, so always three strings, artist and length empty when the track has none. The
+// One row's text for the Rows style (p6-design Y5): its title, artist, length, album, rating and last played date
+// (without its time), formatted with %title%, [%artist%], [%length%], [%album%], [%rating%] and [$left(%last_played%,10)] in
+// playlist context, so always six strings, any but the title empty when the track has none. The
 // scripts compile on first use and again after a column change. nil if the index is out of range. May throw from the
 // SDK: the caller guards.
 - (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)index inPlaylist:(t_size)playlist;

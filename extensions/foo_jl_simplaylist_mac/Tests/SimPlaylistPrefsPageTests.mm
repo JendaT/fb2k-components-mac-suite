@@ -100,6 +100,7 @@ RECORD(albumArtSizeChanged)
 RECORD(clearArtCache)
 RECORD(displayStyleChanged)
 RECORD(rowsGroupHeadersChanged)
+RECORD(rowsShowRatingChanged)
 RECORD(gridTileSizeChanged)
 RECORD(glassBackgroundChanged)
 RECORD(albumColorsChanged)
@@ -487,7 +488,8 @@ void checkMainPage() {
         NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
         NSTextField *panel = findLabel(page, ns(prefs_text::kPanelSubsection));
         NSView *order[] = {
-            c.displayStylePopup, c.rowsGroupHeadersPopup, c.gridTileSizePopup,           // the style
+            c.displayStylePopup, c.rowsGroupHeadersPopup, c.rowsShowRatingCheckbox,
+            c.gridTileSizePopup,                                                         // the style
             groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
             c.showGroupDurationCheckbox,                                                 // List's group headers
             columnHeader, c.headerSizePopup, c.headerAccentPopup,                        // the column header
@@ -704,6 +706,8 @@ void checkMainPage() {
                 CHECK([pairs[i].heading.textColor isEqual:want[i] ? [NSColor labelColor] : [NSColor disabledControlTextColor]],
                       "its heading dimmed with it");
             }
+            CHECK_EQ((bool)c.rowsShowRatingCheckbox.enabled, style == simplaylist::kDisplayStyleRows,
+                     "Rows' rating stars: with Rows' option");
             bool on = true;
             for (NSControl *control : always) on = on && control.enabled;
             CHECK(on, "Style, Show album duration, the column header's Size and Accent, Glass background, Album colors, "

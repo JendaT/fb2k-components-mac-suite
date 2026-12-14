@@ -9,11 +9,15 @@
 #import "SimPlaylistTrackMenu.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/PlaylistCommands.h"
+#include "../Core/RowsRating.h"
 #import "../Integration/DecorationCoordinator.h"
 #include "../Integration/SDKGuard.h"
 
 #include <SDK/menu_helpers.h>
 #include <algorithm>
+#include <cctype>
+#include <optional>
+#include <string>
 #include <vector>
 
 // Track reload operations for progress display. Identified by a monotonic ID,
@@ -90,6 +94,90 @@ struct ReloadOperation {
         NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
         [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
     });
+}
+
+// A Rating submenu's commands, found in a menu: the first submenu whose name has "rating" in it and which has commands,
+// as their names and command ids in menu order. Empty if there is none.
+struct RatingCommands {
+    std::vector<std::string> names;
+    std::vector<unsigned> ids;
+};
+
+static bool isRatingMenuName(const char *name) {
+    if (!name) return false;
+    std::string lowered;
+    for (const char *c = name; *c; c++) lowered += (char)std::tolower((unsigned char)*c);
+    return lowered.find("rating") != std::string::npos;
+}
+
+static bool findRatingCommands(menu_tree_item::ptr item, RatingCommands &out) {
+    for (size_t i = 0; i < item->childCount(); i++) {
+        menu_tree_item::ptr child = item->childAt(i);
+        if (child->type() != menu_tree_item::itemSubmenu) continue;
+        if (isRatingMenuName(child->name())) {
+            for (size_t k = 0; k < child->childCount(); k++) {
+                menu_tree_item::ptr command = child->childAt(k);
+                if (command->type() != menu_tree_item::itemCommand) continue;
+                out.names.push_back(command->name() ?: "");
+                out.ids.push_back(command->commandID());
+            }
+            if (!out.ids.empty()) return true;
+        }
+        if (findRatingCommands(child, out)) return true;
+    }
+    return false;
+}
+
+static bool findRatingCommandsV1(contextmenu_node *parent, RatingCommands &out) {
+    for (t_size i = 0; i < parent->get_num_children(); i++) {
+        contextmenu_node *child = parent->get_child(i);
+        if (child->get_type() != contextmenu_item_node::TYPE_POPUP) continue;
+        if (isRatingMenuName(child->get_name())) {
+            for (t_size k = 0; k < child->get_num_children(); k++) {
+                contextmenu_node *command = child->get_child(k);
+                if (command->get_type() != contextmenu_item_node::TYPE_COMMAND) continue;
+                out.names.push_back(command->get_name() ?: "");
+                out.ids.push_back((unsigned)command->get_id());
+            }
+            if (!out.ids.empty()) return true;
+        }
+        if (findRatingCommandsV1(child, out)) return true;
+    }
+    return false;
+}
+
+- (BOOL)setRating:(int)rating forHandles:(metadb_handle_list_cref)handles {
+    if (handles.get_count() == 0) return NO;
+    __block BOOL done = NO;
+    simplaylist::runGuarded("Set rating", ^{
+        RatingCommands commands;
+        auto cmm = contextmenu_manager_v2::tryGet();
+        contextmenu_manager::ptr cmmV1;
+        if (cmm.is_valid()) {
+            cmm->init_context(handles, 0);
+            menu_tree_item::ptr root = cmm->build_menu();
+            if (root.is_valid()) findRatingCommands(root, commands);
+        } else {
+            cmmV1 = contextmenu_manager::g_create();
+            cmmV1->init_context(handles, 0);
+            contextmenu_node *root = cmmV1->get_root();
+            if (root) findRatingCommandsV1(root, commands);
+        }
+        const std::optional<size_t> item = simplaylist::ratingMenuItem(commands.names, rating);
+        if (!item) {
+            FB2K_console_formatter() << "[SimPlaylist] No Rating menu command for rating " << rating
+                                     << (commands.names.empty() ? ": the track menu has no Rating submenu" : ": its items are:");
+            for (const std::string &name : commands.names) FB2K_console_formatter() << "[SimPlaylist]   \"" << name.c_str() << "\"";
+            return;
+        }
+        if (cmm.is_valid()) {
+            cmm->execute_by_id(commands.ids[*item]);
+        } else {
+            cmmV1->execute_by_id(commands.ids[*item]);
+        }
+        done = YES;
+    });
+    return done;
 }
 
 - (void)showContextMenuWithManagerV1:(contextmenu_manager::ptr)cmm atPoint:(NSPoint)point inView:(NSView *)view {

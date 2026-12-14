@@ -39,7 +39,7 @@ namespace simplaylist {
 struct DisplayStyleChoice {
     DisplayStyle style;
     long headerStyle;       // List: header_display_style, 0-3
-    long rowsGroupHeaders;  // Rows: rows_group_headers, 1 light, 0 none
+    long rowsGroupHeaders;  // Rows: rows_group_headers, 1 light, 0 none, 2 three lines
     long gridTileSize;      // Grid: grid_tile_size, 0 small, 1 medium, 2 large
     const char *title;
 };
@@ -53,6 +53,7 @@ inline constexpr DisplayStyleChoice kDisplayStyleChoices[] = {
     {kDisplayStyleList, 3, -1, -1, "Under album art"},
     {kDisplayStyleRows, -1, 1, -1, "With Group Headers"},
     {kDisplayStyleRows, -1, 0, -1, "Without Group Headers"},
+    {kDisplayStyleRows, -1, kRowsLayoutThreeLines, -1, "Three Lines"},
     {kDisplayStyleGrid, -1, -1, 0, "Small Tiles"},
     {kDisplayStyleGrid, -1, -1, 1, "Medium Tiles"},
     {kDisplayStyleGrid, -1, -1, 2, "Large Tiles"},

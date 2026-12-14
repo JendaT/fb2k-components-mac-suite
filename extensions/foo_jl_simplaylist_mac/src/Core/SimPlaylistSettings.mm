@@ -59,6 +59,7 @@ unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b
         a.debugRendering != b.debugRendering ||
         a.dragToFinderMove != b.dragToFinderMove ||
         a.albumColors != b.albumColors ||
+        a.rowsShowRating != b.rowsShowRating ||
         a.queueStyle != b.queueStyle ||
         a.displaySize != b.displaySize ||
         a.groupHeaderSpacing != b.groupHeaderSpacing ||

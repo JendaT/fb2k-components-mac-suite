@@ -146,6 +146,10 @@ struct GroupCovers {
 @property (nonatomic, assign) simplaylist::DisplayStyle displayStyle;
 // grid_tile_size, 0 small to 2 large. Grid's alone, and taken whatever the style.
 @property (nonatomic, assign) long gridTileSize;
+// rows_group_headers as stored: 1 light, 0 none, 2 Three Lines (DisplayStyle.h's rowsThreeLines). Rows' alone, and taken
+// whatever the style. And rows_show_rating: the stars of Three Lines.
+@property (nonatomic, assign) long rowsGroupHeaders;
+@property (nonatomic, assign) BOOL rowsShowRating;
 // Rows' text by playlist index, as the data source's -playlistView:rowsTextForIndex: gives it: filled lazily by the
 // Rows draw, never by List's. An NSCache with the column values' count limit (1000, made in commonInit), so it may drop
 // a row at any time; -clearFormattedValuesCache empties it with the column values.
@@ -169,6 +173,9 @@ struct GroupCovers {
 // -artColumnRectInView and -markArtColumnOutsideView over the covers' cell column: ArtColumnMarks.h's functions with a
 // column rowsArtSide + 2 x kArtColumnGap wide. Empty and nothing marked for an ungrouped playlist, which has no covers.
 - (NSRect)rows_artColumnRectInView;
+// A press in Rows' Three Lines on a track's rating stars (with the stars shown and a delegate that sets ratings): the
+// delegate sets the rating the click means, and the press is spent. NO for any other press, which List's code takes.
+- (BOOL)rows_mouseDown:(NSEvent *)event;
 - (void)rows_markArtColumnOutsideView;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected

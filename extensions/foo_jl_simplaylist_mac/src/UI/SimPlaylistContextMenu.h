@@ -50,6 +50,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view;
 
+// Sets the rating of these tracks, 1-5 or 0 for none, by running the host's own Rating command for it (the Playback
+// Statistics rating submenu of the track menu), so it is stored wherever the host stores ratings. YES if a command was
+// found and run; NO, with the submenu's item names in the console, if the host's menu has no Rating submenu or none of
+// its items stands for that rating (Core/RowsRating.h's ratingMenuItem).
+- (BOOL)setRating:(int)rating forHandles:(metadb_handle_list_cref)handles;
+
 @end
 
 NS_ASSUME_NONNULL_END
