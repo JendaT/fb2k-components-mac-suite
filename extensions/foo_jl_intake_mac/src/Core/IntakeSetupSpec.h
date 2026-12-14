@@ -180,6 +180,20 @@ DiskFact diskFactFor(const std::string &path, const std::vector<MountEntry> &mou
 // folder; the journal is a file." (Journal).
 std::string diskProblemText(SetupField field, const DiskFact &fact);
 
+// --- the Maps page's listing ---
+
+struct TopLevelListing {
+    bool ok = false;
+    std::string error;               // !ok: strerror of the opendir
+    std::vector<std::string> names;  // folders, sorted
+};
+
+// One readdir of `root`: the folders in it, skipping names that start with
+// "." and @eaDir, #recycle and #snapshot (as bootstrap does). d_type is
+// trusted; only DT_UNKNOWN entries are lstat'ed. Symlinks are not folders.
+// Call it on a utility queue.
+TopLevelListing listTopLevelFolders(const std::string &root);
+
 // --- spec files ---
 
 // setupspec-<pid>-<serial>.json

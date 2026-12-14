@@ -20,6 +20,7 @@
 #include <cerrno>
 #include <climits>
 #include <cstring>
+#include <algorithm>
 #include <set>
 
 namespace intake {
@@ -340,6 +341,29 @@ std::string diskProblemText(SetupField field, const DiskFact &fact) {
         case SetupField::Rules: break;
     }
     return std::string();
+}
+
+TopLevelListing listTopLevelFolders(const std::string &root) {
+    TopLevelListing listing;
+    DIR *d = opendir(root.c_str());
+    if (!d) {
+        listing.error = strerror(errno);
+        return listing;
+    }
+    listing.ok = true;
+    while (struct dirent *entry = readdir(d)) {
+        const std::string name = entry->d_name;
+        if (name.empty() || name[0] == '.' || name == "@eaDir" || name == "#recycle" || name == "#snapshot") continue;
+        bool folder = entry->d_type == DT_DIR;
+        if (entry->d_type == DT_UNKNOWN) {
+            struct stat st;
+            folder = lstat((root + "/" + name).c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+        }
+        if (folder) listing.names.push_back(name);
+    }
+    closedir(d);
+    std::sort(listing.names.begin(), listing.names.end());
+    return listing;
 }
 
 std::string setupSpecFileName(pid_t pid, uint64_t serial) {

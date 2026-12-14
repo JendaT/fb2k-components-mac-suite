@@ -367,6 +367,22 @@ static void testSpecFiles() {
           "only spec file names are removed");
 }
 
+static void testTopLevelListing() {
+    g_context = "listing";
+    const std::string root = mock::newDir("listing");
+    for (const char *name : {"[Ambient]", "[Jazz]", ".hidden", "@eaDir", "#recycle", "#snapshot", "Artist"}) {
+        mkdir((root + "/" + name).c_str(), 0700);
+    }
+    mock::writeFile(root + "/notes.txt", "x");
+    symlink((root + "/[Jazz]").c_str(), (root + "/link").c_str());
+    TopLevelListing listing = listTopLevelFolders(root);
+    CHECK(listing.ok && listing.error.empty(), "read");
+    CHECK(listing.names == std::vector<std::string>({"Artist", "[Ambient]", "[Jazz]"}),
+          "folders only, sorted, skipping hidden and NAS names, files and symlinks");
+    listing = listTopLevelFolders(root + "/missing");
+    CHECK(!listing.ok && !listing.error.empty() && listing.names.empty(), "a missing root");
+}
+
 int main(void) {
     @autoreleasepool {
         testJson();
@@ -374,6 +390,7 @@ int main(void) {
         testDiskFacts();
         testDefaults();
         testSpecFiles();
+        testTopLevelListing();
         mock::removeTempRoot();
     }
     TEST_MAIN_END();
