@@ -17286,24 +17286,32 @@ void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // --- Trial kind "search" (U1-0): the search census and what a keystroke costs. ---
 //
 // docs/design/2026-11-17-unified-search.md, section 5.2's census and section 6's U1-0; "Search trial" in
-// docs/OPEN_PATH_PROBE.md. On main, the census (which search services the core has, the library's state, and the union of
-// every playlist's tracks, pointer-deduplicated, and what it took). Then the corpora: Shape U's custom index over that union
-// with the library added, built off main (cold, then warm); each fixture's playlist index; the library index; Shape P, every
-// playlist's index searched in turn; and plan B, test_multi_ex over the union list in chunks. Then K seeded picks, each one
-// field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice per corpus:
-// a full search each time, then narrowed to the last hits while the text only grows. Then the fixed queries, flag_sort
-// against a sort by the library selection pattern at 10k and 50k hits, the bare-word rule, quoting through an album query,
-// whether a custom index sees a tag edit, and how soon an abort lands.
+// docs/OPEN_PATH_PROBE.md. On main, the census (which search services the core has, and the library's state) and Shape U's
+// snapshot, timed whole (5.5): the library's items, the union of every playlist's tracks, pointer-deduplicated, and the two
+// merged. Then the corpora: Shape U's custom index over that snapshot, built off main (cold, then warm); a custom index over
+// each fixture's tracks, built off main, Shape U's kind at 10k and 50k for the fit; each fixture's playlist index; the
+// library index; Shape P, every playlist's index searched in turn; and plan B, test_multi_ex over the snapshot in chunks.
+// Every build after Shape U's cold one comes after the union has touched its tracks, so its line says cold=after_union.
+// Then flag_sort against a sort by the library selection pattern on the 10k and 50k custom indexes. Then K seeded picks,
+// each one field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice
+// per corpus: a full search each time, and narrowed to the last hits while the text only grows. The OS-cold launch types
+// the full pass first and the app-cold one the narrowing pass first, so a gain that is only the second pass's warmth shows.
+// Then the fixed queries, the bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and
+// how soon an abort lands.
 //
 // Read-only on the profile but for one metadb row: custom indexes only, no playlist, property or config key written. The
 // tag-edit check needs a track whose title changes, so it gives a location nowhere (in the profile folder, never opened,
 // in no playlist, as the shadow check's) two forced hints. The quoting check needs no row: its info goes to the filter
-// directly. Only counts, times, a query's length and a salted short hash (OpenPathProbeCore.h's searchQueryHash) reach the
-// events file: never a field's text, a title, a path or a playlist name.
+// directly. Only counts, times, a query's length and its pick's number reach the events file: never a field's text, a
+// title, a path or a playlist name, nor any hash of a text, as a hash of a growing prefix gives the text back.
+//
+// Each worker block owns what it uses through a GateHeld (ShutdownGate.h), so the gate's wait covers its release, and no
+// hop to main captures one. A quit mid-trial aborts the running search and the run's longer work (searchQuit).
 
 constexpr int64_t kSearchPickGapMs = 200;   // the pause before the next pick is typed, after the last one's done
 constexpr int64_t kSearchHintSettleMs = 250;  // after a hint's on_done, before a search looks for it
 constexpr size_t kSearchCheckRealTracks = 100;  // real tracks beside the probe's own in the checks' custom indexes
+constexpr size_t kSearchSortReps = 3;  // flag_sort's repetitions per size, alternating with the plain search's
 
 enum class SearchKind { Index, PerPlaylist, PlanB };
 
@@ -17323,13 +17331,15 @@ struct SearchTask {
     const char *kind = "typed";  // typed or syntax
     long pick = -1;
     bool narrow = false;         // the narrowing pass: the last hits as the subset when searchNarrows says so
+    bool firstOfPick = false;    // a pick's first keystroke: the worker forgets the last pick's hits first
     uint64_t queuedNs = 0;
     abort_callback_impl abort;
-    bool started = false;
+    bool started = false;        // past the pre-check: the parse began
     bool aborted = false;
     bool error = false;
     bool subset = false;
     size_t hits = 0;
+    uint64_t workerNs = 0;       // when the worker took it up
     uint64_t parseNs = 0;
     uint64_t searchNs = 0;
     uint64_t endNs = 0;
@@ -17343,8 +17353,8 @@ using SearchTaskPtr = std::shared_ptr<SearchTask>;
 
 // The bare-word check's result for one pick's word, made on the worker.
 struct SearchBare {
+    long pick = -1;
     size_t qlen = 0;
-    std::string qhash;
     std::string wordHits = "-";
     std::string fieldsHits = "-";
     int same = -1;
@@ -17363,8 +17373,8 @@ struct SearchQuote {
 struct SearchSort {
     std::string corpus;
     size_t n = 0;
-    double plainMs = -1;
-    double flagsortMs = -1;
+    std::vector<double> plainMs;    // each repetition's, after one untimed warm-up search
+    std::vector<double> flagsortMs;
     double implicitMs = -1;
     double patternMs = -1;
     int sameOrder = -1;
@@ -17375,23 +17385,32 @@ struct SearchSort {
     std::string error;
 };
 
+// A custom index built off main over a fixture's tracks, and its time.
+struct SearchBuilt {
+    const char *name = "";
+    size_t n = 0;
+    search_index::ptr index;
+    double ms = 0;
+};
+
 struct SearchRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
     bool finished = false;  // from searchFinish on: no step goes on and no line is written but trial_end
     uint64_t startNs = 0;
-    std::string cold = "-";  // the plan's: os or app
-    BoundRefs refs;          // f10k and f50k
+    std::string cold = "-";    // the plan's: os or app
+    bool narrowFirst = false;  // the typing passes' order: spl_probe::searchNarrowFirst
+    BoundRefs refs;            // f10k and f50k
     dispatch_queue_t queue = nil;
-    uint32_t salt = 0;
+    abort_callback_impl quit;  // the run's longer work's abort: set at quit (searchQuit)
     search_index_manager::ptr sim;
     search_filter_manager_v2::ptr sfm;
     search_index::ptr libraryIndex;
     double libraryIndexMs = 0;
     size_t libraryCount = 0;
-    double snapshotMs = 0;  // Shape U's snapshot on main: the playlists' union and the library added
-    size_t libraryAdded = 0;
-    metadb_handle_list unionList;
+    metadb_handle_list unionList;  // Shape U's snapshot
+    std::vector<std::pair<const char *, metadb_handle_list>> fixtureItems;  // u10k's and u50k's tracks, until built
+    std::vector<SearchBuilt> fixtureBuilt;
     std::vector<SearchCorpus> corpora;
     std::vector<std::vector<std::string>> prefixes;  // per pick, never logged
     std::vector<std::string> words;                  // per pick, never logged
@@ -17433,7 +17452,18 @@ struct SearchRun {
 };
 using SearchRunPtr = std::shared_ptr<SearchRun>;
 
+// Main's: the running trial, for a quit.
+std::weak_ptr<SearchRun> g_searchRun;
+
 void searchFinish(const SearchRunPtr &run, const char *status);
+
+// At on_quit: the running search and the run's longer work abort, so the worker leaves the gate soon.
+void searchQuit() {
+    if (SearchRunPtr run = g_searchRun.lock()) {
+        run->quit.abort();
+        if (run->current) run->current->abort.abort();
+    }
+}
 
 // As fieldsGuard: libdispatch isn't exception-transparent.
 void searchGuard(const SearchRunPtr &run, void (^body)(void)) {
@@ -17454,31 +17484,37 @@ double searchUs(uint64_t ns) {
     return (double)ns / 1e3;
 }
 
-// Work on the trial's queue, inside a place in the shutdown gate, then the next step on main. A throw on the worker marks
-// the run's workFailed; the next step decides what that means.
+// What a worker block owns, all of it let go inside the block's place in the gate: the run, the work (whose captures may
+// hold host objects) and the hop's block, which holds the run too.
+struct SearchJob {
+    SearchRunPtr run;
+    void (^work)(SearchRun &) = nil;
+    dispatch_block_t then = nil;
+};
+
+// Work on the trial's queue, inside a place in the shutdown gate, then the next step on main. A throw on the worker, or a
+// place refused, marks the run's workFailed; the next step decides what that means. With no work, a drain: the next step
+// once everything queued before it has run, workFailed left as it is.
 void searchWork(const SearchRunPtr &run, void (^work)(SearchRun &), dispatch_block_t then) {
-    SearchRunPtr held = run;
+    auto ticket = std::make_shared<simplaylist::GateHeld<SearchJob>>(simplaylist::hostShutdownGate(), SearchJob{run, work, then});
     dispatch_async(run->queue, ^{
-        {
-            simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
-            held->workFailed = !entry;
-            if (entry) {
+        SearchJob &job = ticket->value();
+        if (job.work) {
+            job.run->workFailed = !*ticket;
+            if (*ticket) {
                 try {
-                    work(*held);
+                    job.work(*job.run);
                 } catch (const std::exception &) {
-                    held->workFailed = true;
+                    job.run->workFailed = true;
                 }
             }
         }
-        dispatch_async(dispatch_get_main_queue(), then);
+        dispatch_async(dispatch_get_main_queue(), job.then);
     });
 }
 
-// Once everything queued before it has run and hopped back.
 void searchDrain(const SearchRunPtr &run, dispatch_block_t then) {
-    dispatch_async(run->queue, ^{
-        dispatch_async(dispatch_get_main_queue(), then);
-    });
+    searchWork(run, nil, then);
 }
 
 bool searchSameOrder(const pfc::list_base_const_t<metadb_handle_ptr> &a, const pfc::list_base_const_t<metadb_handle_ptr> &b) {
@@ -17534,16 +17570,22 @@ search_filter_v2::ptr searchFilter(SearchRun &run, const char *query) {
 }
 
 // One search on the worker: create_ex, then the corpus's own search, each timed. Throws nothing: the task says what
-// happened. In the narrowing pass it searches only the last completed keystroke's hits when searchNarrows says so, and
-// keeps its own as the next one's.
-void searchOnWorker(SearchRun &run, SearchTask &task) {
-    simplaylist::ShutdownGate::Entry entry(simplaylist::hostShutdownGate());
-    task.started = true;
-    if (!entry || task.abort.is_aborting() || task.corpus >= run.corpora.size()) {
+// happened. A task aborted, or its place in the gate refused, before the worker took it up never starts. In the narrowing
+// pass it searches only the last completed keystroke's hits when searchNarrows says so, and keeps its own as the next one's.
+void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
+    task.workerNs = nowNs();
+    if (entered && task.firstOfPick) {
+        run.lastValid = false;
+        run.lastText.clear();
+        run.lastArr.release();
+        run.lastList.remove_all();
+    }
+    if (!entered || task.abort.is_aborting() || task.corpus >= run.corpora.size()) {
         task.aborted = true;
         task.endNs = nowNs();
         return;
     }
+    task.started = true;
     const SearchCorpus &corpus = run.corpora[task.corpus];
     const uint64_t parseStart = nowNs();
     search_filter_v2::ptr filter;
@@ -17620,14 +17662,27 @@ SearchTaskPtr searchTask(size_t corpus, const std::string &text, const char *pas
     return task;
 }
 
-// The task on the worker, then done with it on main.
+// What a search's worker block owns, let go inside its place in the gate, as SearchJob.
+struct SearchTaskJob {
+    SearchRunPtr run;
+    SearchTaskPtr task;
+    void (^done)(SearchTaskPtr) = nil;
+};
+
+// The task on the worker, then done with it on main. It becomes the run's current search, the one a quit aborts.
 void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, void (^done)(SearchTaskPtr)) {
-    SearchRunPtr held = run;
-    SearchTaskPtr heldTask = task;
+    run->current = task;
+    auto ticket = std::make_shared<simplaylist::GateHeld<SearchTaskJob>>(simplaylist::hostShutdownGate(),
+                                                                           SearchTaskJob{run, task, done});
     dispatch_async(run->queue, ^{
-        searchOnWorker(*held, *heldTask);
+        SearchTaskJob &job = ticket->value();
+        searchOnWorker(*job.run, *job.task, bool(*ticket));
+        // The hop's own references, never the ticket.
+        SearchRunPtr held = job.run;
+        SearchTaskPtr heldTask = job.task;
+        void (^heldDone)(SearchTaskPtr) = job.done;
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (!held->finished) done(heldTask);
+            if (!held->finished) heldDone(heldTask);
         });
     });
 }
@@ -17640,7 +17695,7 @@ std::string searchHits(const SearchTask &task) {
     return task.aborted || task.error ? std::string("-") : std::to_string(task.hits);
 }
 
-// One keystroke's line. Its text never: its length and its salted short hash.
+// One keystroke's line: its pick and its length, never its text.
 void searchKeyLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
     const SearchCorpus &corpus = searchCorpusOf(*run, *task);
     if (strcmp(task->kind, "typed") == 0) {
@@ -17649,13 +17704,12 @@ void searchKeyLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
         if (task->error) run->keysErrors++;
     }
     note("search_key",
-         "index=%lu corpus=%s n=%zu pass=%s kind=%s pick=%ld qlen=%zu qhash=%s hits=%s parse_us=%.0f search_us=%.0f "
+         "index=%lu corpus=%s n=%zu pass=%s kind=%s pick=%ld qlen=%zu hits=%s parse_us=%.0f search_us=%.0f "
          "total_us=%.0f sorted=0 subset=%d aborted=%d err=%d started=%d",
          (unsigned long)run->index, corpus.name.c_str(), corpus.n, task->pass, task->kind, task->pick,
-         spl_probe::searchTextLength(task->text), spl_probe::searchQueryHash(task->text, run->salt).c_str(),
-         searchHits(*task).c_str(), searchUs(task->parseNs), searchUs(task->searchNs),
-         searchUs(task->endNs - task->queuedNs), task->subset ? 1 : 0, task->aborted ? 1 : 0, task->error ? 1 : 0,
-         task->started ? 1 : 0);
+         spl_probe::searchTextLength(task->text), searchHits(*task).c_str(), searchUs(task->parseNs),
+         searchUs(task->searchNs), searchUs(task->endNs - task->queuedNs), task->subset ? 1 : 0, task->aborted ? 1 : 0,
+         task->error ? 1 : 0, task->started ? 1 : 0);
 }
 
 void searchBuildLine(const SearchRun &run, const char *corpus, size_t n, double buildMs, const char *cold, const char *where,
@@ -17664,8 +17718,10 @@ void searchBuildLine(const SearchRun &run, const char *corpus, size_t n, double 
          buildMs, cold, where, extra.c_str());
 }
 
-// 1. On main: which services resolve, the library's state, the library index's first call and the union of every
-// playlist's tracks. tryGet only: get() crashes for an extension that fails.
+// 1. On main: which services resolve, the library's state and the library index's first call. Then Shape U's snapshot,
+// timed whole as 5.5 budgets it: the library's items once it has loaded, every playlist's tracks, pointer-deduplicated, and
+// the two merged. The probe pins Browsing off, so there's no role playlist to leave out. tryGet only: get() crashes for an
+// extension that fails.
 void searchCensus(SearchRun &run) {
     const bool sim = search_index_manager::tryGet(run.sim);
     const bool sfm2 = search_filter_manager_v2::tryGet(run.sfm);
@@ -17676,15 +17732,11 @@ void searchCensus(SearchRun &run) {
     std::string libEnabled = "-";
     std::string libInit = "-";
     std::string libCount = "-";
-    metadb_handle_list libraryItems;
     bool libraryReady = false;
     if (lm4) {
         libEnabled = library->is_library_enabled() ? "1" : "0";
         libraryReady = library->is_initialized();
         libInit = libraryReady ? "1" : "0";
-        library->get_all_items(libraryItems);
-        run.libraryCount = libraryItems.get_count();
-        libCount = std::to_string(run.libraryCount);
     }
     autoplaylist_manager_v2::ptr autoplaylists;
     const bool apm2 = autoplaylist_manager_v2::tryGet(autoplaylists);
@@ -17699,10 +17751,11 @@ void searchCensus(SearchRun &run) {
         libidx = run.libraryIndex.is_valid() ? "1" : "0";
         libidxMs = formatted("%.2f", run.libraryIndexMs);
     }
-    // The union: every playlist's tracks, pointer-deduplicated, and its time on main. Then Shape U's snapshot adds the
-    // library once it has loaded (5.5); the probe pins Browsing off, so there's no role playlist to leave out.
     auto manager = playlist_manager::get();
     const size_t playlists = manager->get_playlist_count();
+    metadb_handle_list libraryItems;
+    const uint64_t snapStart = nowNs();
+    if (libraryReady) library->get_all_items(libraryItems);
     const uint64_t unionStart = nowNs();
     metadb_handle_list items;
     for (size_t p = 0; p < playlists; p++) {
@@ -17710,28 +17763,33 @@ void searchCensus(SearchRun &run) {
         run.unionList.add_items(items);
     }
     metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
-    const uint64_t unionNs = nowNs() - unionStart;
+    const uint64_t mergeStart = nowNs();
     const size_t playlistUnion = run.unionList.get_count();
-    uint64_t addNs = 0;
-    if (libraryReady && libraryItems.get_count() > 0) {
-        const uint64_t addStart = nowNs();
+    if (libraryItems.get_count() > 0) {
         run.unionList.add_items(libraryItems);
         metadb_handle_list_helper::sort_by_pointer_remove_duplicates(run.unionList);
-        addNs = nowNs() - addStart;
     }
-    run.libraryAdded = run.unionList.get_count() - playlistUnion;
-    run.snapshotMs = searchMs(unionNs + addNs);
+    const uint64_t snapEnd = nowNs();
+    // A library still loading has no place in the snapshot: its count only, untimed.
+    if (lm4 && !libraryReady) library->get_all_items(libraryItems);
+    if (lm4) {
+        run.libraryCount = libraryItems.get_count();
+        libCount = std::to_string(run.libraryCount);
+    }
     note("search_census",
          "index=%lu sim=%d sfm2=%d sfm3=%d lm4=%d lib_enabled=%s lib_init=%s lib_count=%s apm2=%d mdb2=%d libidx=%s "
-         "libidx_ms=%s pl_union=%zu pl_union_ms=%.2f playlists=%zu",
+         "libidx_ms=%s pl_union=%zu pl_union_ms=%.2f lib_items_ms=%.2f merge_ms=%.2f snap=%zu snap_ms=%.2f lib_added=%zu "
+         "playlists=%zu",
          (unsigned long)run.index, sim ? 1 : 0, sfm2 ? 1 : 0, hasSfm3 ? 1 : 0, lm4 ? 1 : 0, libEnabled.c_str(),
          libInit.c_str(), libCount.c_str(), apm2 ? 1 : 0, mdb2 ? 1 : 0, libidx.c_str(), libidxMs.c_str(), playlistUnion,
-         searchMs(unionNs), playlists);
+         searchMs(mergeStart - unionStart), searchMs(unionStart - snapStart), searchMs(snapEnd - mergeStart),
+         run.unionList.get_count(), searchMs(snapEnd - snapStart), run.unionList.get_count() - playlistUnion, playlists);
 }
 
 // 2. The picks: kSearchPicks tracks of the 10k fixture (the union's with none) by the fixed seed, each one's field text as
-// formatTitle_v2_ gives it, and what typing it gives. Kept in memory only.
-void searchPickTexts(SearchRun &run) {
+// formatTitle_v2_ gives it, and what typing it gives. A text with nothing to type, or whose first word is a query keyword,
+// is passed over. Kept in memory only.
+void searchPickTexts(SearchRun &run, size_t &keywordSkips) {
     metadb_handle_list source;
     const size_t f10k = playlistIndexOfGuidText(run.refs.f10k);
     if (f10k != SIZE_MAX) {
@@ -17752,9 +17810,11 @@ void searchPickTexts(SearchRun &run) {
         if (script.is_empty()) continue;
         metadb_handle_ptr track = source[candidate];
         track->formatTitle_v2_(track->query_v2_(), nullptr, text, script, nullptr);
-        std::vector<std::string> typed = spl_probe::searchPrefixes(text.c_str(), spl_probe::kSearchMaxPrefix);
-        if (typed.empty()) continue;
-        run.prefixes.push_back(std::move(typed));
+        if (!spl_probe::searchPickUsable(text.c_str())) {
+            if (!spl_probe::searchPrefixes(text.c_str(), 1).empty()) keywordSkips++;
+            continue;
+        }
+        run.prefixes.push_back(spl_probe::searchPrefixes(text.c_str(), spl_probe::kSearchMaxPrefix));
         run.words.push_back(spl_probe::searchFirstWord(text.c_str(), spl_probe::kSearchMaxPrefix));
     }
 }
@@ -17770,6 +17830,8 @@ size_t searchCorpusNamed(const SearchRun &run, const char *name) {
     return SIZE_MAX;
 }
 
+void searchFixtureIndexes(SearchRunPtr run);
+void searchMainCorpora(SearchRunPtr run);
 void searchSorts(SearchRunPtr run);
 void searchType(SearchRunPtr run);
 void searchSyntax(SearchRunPtr run);
@@ -17778,12 +17840,116 @@ void searchQuote(SearchRunPtr run);
 void searchTagEdit(SearchRunPtr run);
 void searchAborts(SearchRunPtr run);
 
-// 4. The indexes made on main: each fixture's playlist index, the library index the census took, Shape P's, one per
-// playlist, and plan B's list, which needs none.
+// 3. Shape U off main: its build from the snapshot, cold (os or app, the plan's), the launch's first search on it, and a
+// second build, warm. The active fixture is warm before the cold build all the same: the panel showed it at the launch.
+void searchUnion(SearchRunPtr run) {
+    if (run->sim.is_empty()) {
+        note("search_build", "index=%lu corpus=union skipped=no_sim", (unsigned long)run->index);
+        searchMainCorpora(run);
+        return;
+    }
+    searchWork(run, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        r.built = r.sim->create_index(r.unionList, nullptr);
+        r.workMs = searchMs(nowNs() - start);
+    }, ^{
+        searchGuard(run, ^{
+            const bool ok = !run->workFailed && run->built.is_valid();
+            searchBuildLine(*run, "union", run->unionList.get_count(), ok ? run->workMs : 0, run->cold.c_str(), "worker",
+                            formatted(" ok=%d", ok ? 1 : 0));
+            if (!ok) {
+                run->built.release();
+                searchFixtureIndexes(run);
+                return;
+            }
+            SearchCorpus corpus;
+            corpus.name = "union";
+            corpus.n = run->unionList.get_count();
+            corpus.index = run->built;
+            run->built.release();
+            run->corpora.push_back(std::move(corpus));
+            SearchTaskPtr first = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
+            searchRunTask(run, first, ^(SearchTaskPtr done) {
+                searchGuard(run, ^{
+                    note("search_first", "index=%lu corpus=union app_cold=1 os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f "
+                         "hits=%s qlen=%zu aborted=%d err=%d",
+                         (unsigned long)run->index, run->cold == "os" ? 1 : 0, searchMs(done->parseNs + done->searchNs),
+                         searchUs(done->parseNs), searchUs(done->searchNs), searchHits(*done).c_str(),
+                         spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0, done->error ? 1 : 0);
+                    searchWork(run, ^(SearchRun &r) {
+                        const uint64_t start = nowNs();
+                        search_index::ptr again = r.sim->create_index(r.unionList, nullptr);
+                        r.workMs = searchMs(nowNs() - start);
+                    }, ^{
+                        searchGuard(run, ^{
+                            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, "warm", "worker",
+                                            formatted(" ok=%d", run->workFailed ? 0 : 1));
+                            searchFixtureIndexes(run);
+                        });
+                    });
+                });
+            });
+        });
+    });
+}
+
+// 4. Shape U's kind at 10k and 50k, for the fit: a custom index over each fixture's tracks, built off main, the tracks
+// taken on main.
+void searchFixtureIndexes(SearchRunPtr run) {
+    searchGuard(run, ^{
+        if (run->sim.is_empty()) {
+            searchMainCorpora(run);
+            return;
+        }
+        auto manager = playlist_manager::get();
+        const std::pair<const char *, std::string> fixtures[] = {{"u10k", run->refs.f10k}, {"u50k", run->refs.f50k}};
+        for (const auto &fixture : fixtures) {
+            const size_t playlist = playlistIndexOfGuidText(fixture.second);
+            if (playlist == SIZE_MAX) {
+                note("search_build", "index=%lu corpus=%s skipped=no_fixture", (unsigned long)run->index, fixture.first);
+                continue;
+            }
+            metadb_handle_list items;
+            manager->playlist_get_all_items(playlist, items);
+            run->fixtureItems.emplace_back(fixture.first, std::move(items));
+        }
+        searchWork(run, ^(SearchRun &r) {
+            for (const auto &fixture : r.fixtureItems) {
+                SearchBuilt built;
+                built.name = fixture.first;
+                built.n = fixture.second.get_count();
+                const uint64_t start = nowNs();
+                built.index = r.sim->create_index(fixture.second, nullptr);
+                built.ms = searchMs(nowNs() - start);
+                r.fixtureBuilt.push_back(std::move(built));
+            }
+        }, ^{
+            searchGuard(run, ^{
+                for (SearchBuilt &built : run->fixtureBuilt) {
+                    const bool ok = built.index.is_valid();
+                    searchBuildLine(*run, built.name, built.n, built.ms, "after_union", "worker", formatted(" ok=%d", ok ? 1 : 0));
+                    if (!ok) continue;
+                    SearchCorpus corpus;
+                    corpus.name = built.name;
+                    corpus.n = built.n;
+                    corpus.index = built.index;
+                    run->corpora.push_back(std::move(corpus));
+                }
+                if (run->workFailed) note("search_build", "index=%lu corpus=fixtures status=threw", (unsigned long)run->index);
+                run->fixtureBuilt.clear();
+                run->fixtureItems.clear();
+                searchMainCorpora(run);
+            });
+        });
+    });
+}
+
+// 5. The indexes made on main: each fixture's playlist index, the library index the census took, Shape P's, one per
+// playlist, and plan B's list, which needs none. All after the union has touched their tracks.
 void searchMainCorpora(SearchRunPtr run) {
     searchGuard(run, ^{
         auto manager = playlist_manager::get();
-        const char *coldText = run->cold.c_str();
+        const char *coldText = "after_union";
         if (run->sim.is_valid()) {
             const std::pair<const char *, std::string> fixtures[] = {{"f10k", run->refs.f10k}, {"f50k", run->refs.f50k}};
             for (const auto &fixture : fixtures) {
@@ -17837,78 +18003,36 @@ void searchMainCorpora(SearchRunPtr run) {
     });
 }
 
-// 3. Shape U off main: its build from the snapshot, cold (os or app, the plan's), the launch's first search on it, and a
-// second build, warm.
-void searchUnion(SearchRunPtr run) {
-    if (run->sim.is_empty()) {
-        note("search_build", "index=%lu corpus=union skipped=no_sim", (unsigned long)run->index);
-        searchMainCorpora(run);
-        return;
-    }
-    searchWork(run, ^(SearchRun &r) {
-        const uint64_t start = nowNs();
-        r.built = r.sim->create_index(r.unionList, nullptr);
-        r.workMs = searchMs(nowNs() - start);
-    }, ^{
-        searchGuard(run, ^{
-            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, run->cold.c_str(), "worker",
-                            formatted(" snap_ms=%.2f lib_added=%zu ok=%d", run->snapshotMs, run->libraryAdded,
-                                      run->workFailed || run->built.is_empty() ? 0 : 1));
-            if (run->workFailed || run->built.is_empty()) {
-                run->built.release();
-                searchMainCorpora(run);
-                return;
-            }
-            SearchCorpus corpus;
-            corpus.name = "union";
-            corpus.n = run->unionList.get_count();
-            corpus.index = run->built;
-            run->built.release();
-            run->corpora.push_back(std::move(corpus));
-            SearchTaskPtr first = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
-            searchRunTask(run, first, ^(SearchTaskPtr done) {
-                searchGuard(run, ^{
-                    note("search_first", "index=%lu corpus=union app_cold=1 os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f "
-                         "hits=%s qlen=%zu aborted=%d err=%d",
-                         (unsigned long)run->index, run->cold == "os" ? 1 : 0, searchMs(done->parseNs + done->searchNs),
-                         searchUs(done->parseNs), searchUs(done->searchNs), searchHits(*done).c_str(),
-                         spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0, done->error ? 1 : 0);
-                    searchWork(run, ^(SearchRun &r) {
-                        const uint64_t start = nowNs();
-                        search_index::ptr again = r.sim->create_index(r.unionList, nullptr);
-                        r.workMs = searchMs(nowNs() - start);
-                    }, ^{
-                        searchGuard(run, ^{
-                            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, "warm", "worker",
-                                            formatted(" ok=%d", run->workFailed ? 0 : 1));
-                            searchMainCorpora(run);
-                        });
-                    });
-                });
-            });
-        });
-    });
+std::string searchMsList(const std::vector<double> &values) {
+    std::string out;
+    for (double value : values) out += formatted(out.empty() ? "%.2f" : ",%.2f", value);
+    return out.empty() ? std::string("-") : out;
 }
 
-// 5. flag_sort at 10k and 50k hits (each fixture's index, every track): ALL SORT BY the library selection pattern with
-// flag_sort, against ALL unsorted and then sort_by_format_v2 by the same pattern; and flag_sort on ALL alone, against the
-// unsorted order, the pattern's and the path's.
+// 6. flag_sort at 10k and 50k hits, on the custom indexes the provider would sort on (every track): ALL SORT BY the
+// library selection pattern with flag_sort, against ALL unsorted, after one untimed warm-up search, kSearchSortReps times
+// each, alternating which goes first; then once each, ALL sorted by sort_by_format_v2 by the same pattern, and flag_sort on
+// ALL alone, against the unsorted order, the pattern's and the path's.
 void searchSortOne(SearchRunPtr run, size_t at) {
     if (at >= 2) {
         searchGuard(run, ^{
             for (const SearchSort &sort : run->sorts) {
                 note("search_sort",
-                     "index=%lu corpus=%s n=%zu plain_ms=%.2f flagsort_ms=%.2f implicit_ms=%.2f pattern_ms=%.2f same_order=%d "
-                     "same_keys=%d explicit=%d implicit=%s query=%s cold=%s err=%s",
-                     (unsigned long)run->index, sort.corpus.c_str(), sort.n, sort.plainMs, sort.flagsortMs, sort.implicitMs,
-                     sort.patternMs, sort.sameOrder, sort.sameKeys, sort.explicitSort, sort.implicit, sort.query, run->cold.c_str(),
-                     sort.error.empty() ? "-" : sort.error.c_str());
+                     "index=%lu corpus=%s n=%zu plain_ms=%.2f flagsort_ms=%.2f reps=%zu plain_runs=%s flagsort_runs=%s "
+                     "implicit_ms=%.2f pattern_ms=%.2f same_order=%d same_keys=%d explicit=%d implicit=%s query=%s cold=%s "
+                     "err=%s",
+                     (unsigned long)run->index, sort.corpus.c_str(), sort.n,
+                     sort.plainMs.empty() ? -1.0 : spl_probe::searchMedian(sort.plainMs),
+                     sort.flagsortMs.empty() ? -1.0 : spl_probe::searchMedian(sort.flagsortMs), sort.plainMs.size(),
+                     searchMsList(sort.plainMs).c_str(), searchMsList(sort.flagsortMs).c_str(), sort.implicitMs,
+                     sort.patternMs, sort.sameOrder, sort.sameKeys, sort.explicitSort, sort.implicit, sort.query,
+                     run->cold.c_str(), sort.error.empty() ? "-" : sort.error.c_str());
             }
             searchType(run);
         });
         return;
     }
-    const char *name = at == 0 ? "f10k" : "f50k";
+    const char *name = at == 0 ? "u10k" : "u50k";
     const size_t corpus = searchCorpusNamed(*run, name);
     if (corpus == SIZE_MAX) {
         searchSortOne(run, at + 1);
@@ -17921,7 +18045,7 @@ void searchSortOne(SearchRunPtr run, size_t at) {
         SearchSort sort;
         sort.corpus = name;
         const search_index::ptr &index = r.corpora[corpus].index;
-        abort_callback_impl abort;
+        abort_callback &abort = r.quit;
         search_filter_v2::ptr all;
         search_filter_v2::ptr sorted;
         try {
@@ -17936,16 +18060,26 @@ void searchSortOne(SearchRunPtr run, size_t at) {
         sorted = searchFilter(r, sortedQuery.c_str());
         search_filter_v3::ptr sorted3;
         if (sorted->service_query_t(sorted3)) sort.explicitSort = sorted3->is_sort_explicit() ? 1 : 0;
-        uint64_t start = nowNs();
+        // The warm-up: whatever a first search on a fresh index pays, neither timing does.
         fb2k::arrayRef plain = index->search(all, nullptr, 0, abort);
-        sort.plainMs = searchMs(nowNs() - start);
+        fb2k::arrayRef flagged;
+        for (size_t rep = 0; rep < kSearchSortReps; rep++) {
+            for (size_t turn = 0; turn < 2; turn++) {
+                const bool flagTurn = (turn == 0) == (rep % 2 == 1);
+                const uint64_t start = nowNs();
+                if (flagTurn) {
+                    flagged = index->search(sorted, nullptr, search_index::flag_sort, abort);
+                    sort.flagsortMs.push_back(searchMs(nowNs() - start));
+                } else {
+                    plain = index->search(all, nullptr, 0, abort);
+                    sort.plainMs.push_back(searchMs(nowNs() - start));
+                }
+            }
+        }
         sort.n = plain->count();
-        start = nowNs();
-        fb2k::arrayRef flagged = index->search(sorted, nullptr, search_index::flag_sort, abort);
-        sort.flagsortMs = searchMs(nowNs() - start);
         metadb_handle_list byPattern;
         byPattern.add_items(plain->as_list_of<metadb_handle>());
-        start = nowNs();
+        uint64_t start = nowNs();
         metadb_handle_list_helper::sort_by_format_v2(byPattern, script, nullptr, 1, abort);
         sort.patternMs = searchMs(nowNs() - start);
         const auto &flaggedList = flagged->as_list_of<metadb_handle>();
@@ -17985,16 +18119,23 @@ void searchSorts(SearchRunPtr run) {
     searchSortOne(run, 0);
 }
 
-// 6. The typing: for each corpus, the full pass and then the narrowing one (Shape P has only the full one), each pick typed
-// a character every kSearchKeyMs, each keystroke aborting the one before, and after a pick's last keystroke is done, a pause.
+// Whether pass p of a corpus with the given number of passes is the narrowing one, in the run's order.
+bool searchPassNarrows(const SearchRun &run, size_t passes, size_t pass) {
+    return passes == 2 && (pass == 0) == run.narrowFirst;
+}
+
+// 7. The typing: for each corpus, the full pass and the narrowing one, in the run's order (Shape P has only the full one),
+// each pick typed a character every kSearchKeyMs, each keystroke aborting the one before, and after a pick's last
+// keystroke is done, a pause.
 void searchType(SearchRunPtr run) {
     searchGuard(run, ^{
+        size_t passes = 0;
         while (true) {
             if (run->corpusAt >= run->corpora.size()) {
                 searchSyntax(run);
                 return;
             }
-            const size_t passes = run->corpora[run->corpusAt].kind == SearchKind::PerPlaylist ? 1 : 2;
+            passes = run->corpora[run->corpusAt].kind == SearchKind::PerPlaylist ? 1 : 2;
             if (run->passAt >= passes) {
                 run->corpusAt++;
                 run->passAt = 0;
@@ -18022,20 +18163,12 @@ void searchType(SearchRunPtr run) {
             });
             return;
         }
-        if (run->prefixAt == 0) {
-            SearchRunPtr held = run;
-            dispatch_async(run->queue, ^{
-                held->lastValid = false;
-                held->lastText.clear();
-                held->lastArr.release();
-                held->lastList.remove_all();
-            });
-        }
-        SearchTaskPtr task = searchTask(run->corpusAt, typed[run->prefixAt], run->passAt == 0 ? "full" : "narrow", "typed",
+        const bool narrow = searchPassNarrows(*run, passes, run->passAt);
+        SearchTaskPtr task = searchTask(run->corpusAt, typed[run->prefixAt], narrow ? "narrow" : "full", "typed",
                                         (long)run->pickAt);
-        task->narrow = run->passAt == 1;
+        task->narrow = narrow;
+        task->firstOfPick = run->prefixAt == 0;
         if (run->current) run->current->abort.abort();
-        run->current = task;
         searchRunTask(run, task, ^(SearchTaskPtr done) {
             searchKeyLine(run, done);
         });
@@ -18046,7 +18179,7 @@ void searchType(SearchRunPtr run) {
     });
 }
 
-// 7. The fixed queries, with no user text, on every corpus, one at a time.
+// 8. The fixed queries, with no user text, on every corpus, one at a time.
 void searchSyntax(SearchRunPtr run) {
     searchGuard(run, ^{
         if (run->syntaxCorpusAt >= run->corpora.size()) {
@@ -18069,14 +18202,15 @@ void searchSyntax(SearchRunPtr run) {
     });
 }
 
-// 8. The bare-word rule (open question 2), on Shape U, or plan B with no index: each pick's first word alone, against
-// "%artist% %album% %title%" HAS it, by the tracks each finds.
+// 9. The bare-word rule (open question 2), on Shape U, or plan B with no index: each pick's first word alone, against
+// "%artist% %album% %title%" HAS it, by the tracks each finds. Single words only: what a bare text of two words does is
+// not tested here.
 void searchBare(SearchRunPtr run) {
     size_t corpus = searchCorpusNamed(*run, "union");
     if (corpus == SIZE_MAX) corpus = searchCorpusNamed(*run, "planb");
     const size_t at = corpus;
     searchWork(run, ^(SearchRun &r) {
-        abort_callback_impl abort;
+        abort_callback &abort = r.quit;
         const SearchCorpus &source = r.corpora[at];
         const auto find = [&](const std::string &query, std::string &count, metadb_handle_list &out) {
             search_filter_v2::ptr filter;
@@ -18094,11 +18228,12 @@ void searchBare(SearchRunPtr run) {
             count = std::to_string(out.get_count());
             return true;
         };
-        for (const std::string &word : r.words) {
-            SearchBare bare;
+        for (size_t pick = 0; pick < r.words.size(); pick++) {
+            const std::string &word = r.words[pick];
             if (word.empty()) continue;
+            SearchBare bare;
+            bare.pick = (long)pick;
             bare.qlen = spl_probe::searchTextLength(word);
-            bare.qhash = spl_probe::searchQueryHash(word, r.salt);
             metadb_handle_list byWord;
             metadb_handle_list byFields;
             const bool wordOk = find(word, bare.wordHits, byWord);
@@ -18110,9 +18245,9 @@ void searchBare(SearchRunPtr run) {
         searchGuard(run, ^{
             const char *name = at < run->corpora.size() ? run->corpora[at].name.c_str() : "-";
             for (const SearchBare &bare : run->bare) {
-                note("search_bare", "index=%lu corpus=%s qlen=%zu qhash=%s word_hits=%s fields_hits=%s same=%s",
-                     (unsigned long)run->index, name, bare.qlen, bare.qhash.c_str(), bare.wordHits.c_str(),
-                     bare.fieldsHits.c_str(), bare.same < 0 ? "-" : (bare.same ? "1" : "0"));
+                note("search_bare", "index=%lu corpus=%s pick=%ld qlen=%zu word_hits=%s fields_hits=%s same=%s",
+                     (unsigned long)run->index, name, bare.pick, bare.qlen, bare.wordHits.c_str(), bare.fieldsHits.c_str(),
+                     bare.same < 0 ? "-" : (bare.same ? "1" : "0"));
             }
             if (run->workFailed) note("search_bare", "index=%lu corpus=%s status=threw", (unsigned long)run->index, name);
             searchQuote(run);
@@ -18181,11 +18316,12 @@ metadb_v2_rec_t searchQuoteRec(const char *albumArtist, const char *album) {
     return rec;
 }
 
-// 9. Quoting through an album query (LocalQuery::albumQuery's form, U1-2's to come): three tracks at locations nowhere,
-// their info the probe's own, tested by search_filter_v4::test_v4 with no metadb behind them. The album's album artist and
-// album each hold an AND and a double quote; the decoy holds what a query cut at a quote or an AND would find; the plain
-// album has neither, and its query with no escaping is the control that says the test sees the info given. A rule passes
-// when its query parses and matches the album's track alone.
+// 10. Quoting through an album query (LocalQuery::albumQuery's form, U1-2's to come; its artistQuery takes the same rule,
+// untested here): three tracks at locations nowhere, their info the probe's own, tested by search_filter_v4::test_v4 with
+// no metadb behind them. The album's album artist and album each hold an AND and a double quote; the decoy holds what a
+// query cut at a quote or an AND would find; the plain album is one word. The control, the plain album's query unquoted,
+// says the test sees the info given; quoted_plain, the same in quotes, says the core takes a quoted value at all. A rule
+// passes when its query parses and matches the album's track alone.
 void searchQuote(SearchRunPtr run) {
     searchGuard(run, ^{
         metadb_handle_list tracks;
@@ -18197,7 +18333,7 @@ void searchQuote(SearchRunPtr run) {
             data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteAlbumArtist, spl_probe::kSearchQuoteAlbum));
             data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuoteDecoy, spl_probe::kSearchQuoteDecoy));
             data.recs.push_back(searchQuoteRec(spl_probe::kSearchQuotePlain, spl_probe::kSearchQuotePlain));
-            abort_callback_impl abort;
+            abort_callback &abort = r.quit;
             const auto test = [&](const char *rule, const std::string &query, bool control) {
                 SearchQuote quote;
                 quote.rule = rule;
@@ -18220,6 +18356,10 @@ void searchQuote(SearchRunPtr run) {
                 r.quotes.push_back(quote);
             };
             test("control",
+                 spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Unquoted, spl_probe::kSearchQuotePlain,
+                                             spl_probe::kSearchQuotePlain),
+                 true);
+            test("quoted_plain",
                  spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
                                              spl_probe::kSearchQuotePlain),
                  true);
@@ -18241,7 +18381,7 @@ void searchQuote(SearchRunPtr run) {
     });
 }
 
-// 10. Whether a custom index sees a tag edit: a location nowhere hinted with one title, a custom index over it and real
+// 11. Whether a custom index sees a tag edit: a location nowhere hinted with one title, a custom index over it and real
 // tracks, the title hinted again, and the same index searched for both titles, against a fresh index (the control) and the
 // metadb itself (live).
 void searchTagEdit(SearchRunPtr run) {
@@ -18261,8 +18401,7 @@ void searchTagEdit(SearchRunPtr run) {
             const std::string before = std::string("title IS ") + spl_probe::kSearchTagBefore;
             const std::string after = std::string("title IS ") + spl_probe::kSearchTagAfter;
             const auto count = [](SearchRun &r, const search_index::ptr &index, const std::string &query) {
-                abort_callback_impl abort;
-                fb2k::arrayRef found = index->search(searchFilter(r, query.c_str()), nullptr, 0, abort);
+                fb2k::arrayRef found = index->search(searchFilter(r, query.c_str()), nullptr, 0, r.quit);
                 return found.is_valid() ? (int)found->count() : -1;
             };
             searchWork(run, ^(SearchRun &r) {
@@ -18302,16 +18441,21 @@ void searchTagEdit(SearchRunPtr run) {
     });
 }
 
-// 11. The abort storm: on Shape U and plan B, kSearchAbortSamples searches of the first pick's first character, each
-// aborted 1 to 5 ms after it was queued; the latency is from the abort to the search's end on the worker.
+// 12. The abort storm: on Shape U and plan B, kSearchAbortSamples searches of the first pick's first character, each
+// aborted 1 to 5 ms after it was queued, by a timer on main. The latency is from the abort to the search's end on the
+// worker; the line says when the abort landed, from the queueing and from the worker's start (negative when the worker took
+// the search up after it), and whether the search had started.
 void searchAbortNext(SearchRunPtr run);
 
 void searchAbortLine(const SearchRunPtr &run, const SearchTaskPtr &task) {
     if (run->finished || !task->workerBack || !task->abortFired) return;
     const bool aborted = task->aborted && task->endNs >= task->abortNs;
-    note("search_abort", "index=%lu corpus=%s n=%zu delay_ms=%lld latency_us=%s ended=%s run_us=%.0f",
+    note("search_abort",
+         "index=%lu corpus=%s n=%zu delay_ms=%lld offset_us=%.0f abort_at_us=%.0f started=%d latency_us=%s ended=%s run_us=%.0f",
          (unsigned long)run->index, searchCorpusOf(*run, *task).name.c_str(), searchCorpusOf(*run, *task).n,
-         (long long)task->delayMs, aborted ? formatted("%.0f", searchUs(task->endNs - task->abortNs)).c_str() : "-",
+         (long long)task->delayMs, searchUs(task->abortNs - task->queuedNs),
+         ((double)task->abortNs - (double)task->workerNs) / 1e3, task->started ? 1 : 0,
+         aborted ? formatted("%.0f", searchUs(task->endNs - task->abortNs)).c_str() : "-",
          task->aborted ? "aborted" : (task->error ? "error" : "done"), searchUs(task->endNs - task->queuedNs));
     run->abortSample++;
     searchAbortNext(run);
@@ -18356,6 +18500,7 @@ void searchAborts(SearchRunPtr run) {
 void searchFinish(const SearchRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
+    g_searchRun.reset();
     dispatch_block_t next = run->next;
     run->next = nil;
     const std::string statusText = status;
@@ -18371,6 +18516,8 @@ void searchFinish(const SearchRunPtr &run, const char *status) {
         held->tagIndex.release();
         held->tagTrack.release();
         held->built.release();
+        held->fixtureBuilt.clear();
+        held->fixtureItems.clear();
         held->lastArr.release();
         held->lastList.remove_all();
         held->unionList.remove_all();
@@ -18388,30 +18535,30 @@ void startSearch(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->startNs = nowNs();
     NSString *cold = stringField(spec, @"cold");
     if ([cold isEqualToString:@"os"] || [cold isEqualToString:@"app"]) run->cold = cold.UTF8String;
-    run->salt = arc4random();
+    run->narrowFirst = spl_probe::searchNarrowFirst(run->cold);
     run->queue = dispatch_queue_create(
         "jl.search.probe", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    g_searchRun = run;
     searchGuard(run, ^{
         std::string resolvedBy;
         id f10k = spec[@"f10k"];
         id f50k = spec[@"f50k"];
         if ([f10k isKindOfClass:[NSDictionary class]]) run->refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
         if ([f50k isKindOfClass:[NSDictionary class]]) run->refs.f50k = playlistGuidText(resolvePlaylist(f50k, &resolvedBy));
-        note("trial_begin", "index=%lu kind=search cold=%s playlists=%zu f10k=%d f50k=%d", (unsigned long)index,
-             run->cold.c_str(), playlist_manager::get()->get_playlist_count(), run->refs.f10k.empty() ? 0 : 1,
-             run->refs.f50k.empty() ? 0 : 1);
+        note("trial_begin", "index=%lu kind=search cold=%s order=%s playlists=%zu f10k=%d f50k=%d", (unsigned long)index,
+             run->cold.c_str(), run->narrowFirst ? "narrow_first" : "full_first",
+             playlist_manager::get()->get_playlist_count(), run->refs.f10k.empty() ? 0 : 1, run->refs.f50k.empty() ? 0 : 1);
         searchCensus(*run);
         if (run->sfm.is_empty()) {
             searchFinish(run, "no_filter");
             return;
         }
-        searchPickTexts(*run);
-        note("search_picks", "index=%lu picks=%zu keys=%zu", (unsigned long)index, run->prefixes.size(),
-             [&] {
-                 size_t keys = 0;
-                 for (const auto &typed : run->prefixes) keys += typed.size();
-                 return keys;
-             }());
+        size_t keywordSkips = 0;
+        searchPickTexts(*run, keywordSkips);
+        size_t keys = 0;
+        for (const auto &typed : run->prefixes) keys += typed.size();
+        note("search_picks", "index=%lu picks=%zu keys=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(), keys,
+             keywordSkips);
         searchUnion(run);
     });
 }
@@ -18735,6 +18882,8 @@ public:
         g_playlistWatch = nullptr;
         // A fields trial cut short by the quit: its provider's handles go now, on main, not at exit.
         if (g_probeFields) g_probeFields->takeHeld();
+        // A search trial cut short by the quit: its running search and longer work abort, so its worker leaves the gate.
+        searchQuit();
         recordWindows();
         flush("quit");
     }

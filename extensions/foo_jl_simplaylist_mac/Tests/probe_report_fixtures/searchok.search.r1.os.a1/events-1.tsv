@@ -10,192 +10,247 @@ t_ns	event	thread	a	b	c
 1100000000	draw_r1	259	0	40	10
 # trial	index=0 kind=search	loadavg=1.00 1.00 1.00
 # search_settle	2001000000	index=0 status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1
-# trial_begin	2002000000	index=0 kind=search cold=os playlists=6 f10k=1 f50k=1
-# search_census	2003000000	index=0 sim=1 sfm2=1 sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 pl_union=60100 pl_union_ms=4.20 playlists=6
-# search_picks	2004000000	index=0 picks=3 keys=12
-# search_build	2005000000	index=0 corpus=union n=60115 build_ms=420.00 cold=os where=worker snap_ms=5.10 lib_added=15 ok=1
+# trial_begin	2002000000	index=0 kind=search cold=os order=full_first playlists=6 f10k=1 f50k=1
+# search_census	2003000000	index=0 sim=1 sfm2=1 sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 pl_union=60100 pl_union_ms=4.20 lib_items_ms=0.30 merge_ms=0.60 snap=60115 snap_ms=5.10 lib_added=15 playlists=6
+# search_picks	2004000000	index=0 picks=3 keys=12 keyword_skips=1
+# search_build	2005000000	index=0 corpus=union n=60115 build_ms=420.00 cold=os where=worker ok=1
 # search_first	2006000000	index=0 corpus=union app_cold=1 os_cold=1 ms=12.50 parse_us=300 search_us=12200 hits=21000 qlen=1 aborted=0 err=0
 # search_build	2007000000	index=0 corpus=union n=60115 build_ms=300.00 cold=warm where=worker ok=1
-# search_build	2008000000	index=0 corpus=f10k n=10000 build_ms=2.00 cold=os where=main
-# search_build	2009000000	index=0 corpus=f50k n=50000 build_ms=9.00 cold=os where=main
-# search_build	2010000000	index=0 corpus=library n=15 build_ms=0.40 cold=os where=main
-# search_build	2011000000	index=0 corpus=perpl n=60200 build_ms=11.00 cold=os where=main playlists=6 indexes=6
-# search_build	2012000000	index=0 corpus=planb n=60115 build_ms=0.00 cold=os where=-
-# search_sort	2013000000	index=0 corpus=f10k n=10000 plain_ms=1.00 flagsort_ms=2.00 implicit_ms=1.50 pattern_ms=20.00 same_order=1 same_keys=1 explicit=1 implicit=input query=all cold=os err=-
-# search_sort	2014000000	index=0 corpus=f50k n=50000 plain_ms=5.00 flagsort_ms=9.00 implicit_ms=6.00 pattern_ms=110.00 same_order=0 same_keys=1 explicit=1 implicit=input query=all cold=os err=-
-# search_key	2015000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2016000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2017000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2018000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=250 parse_us=44 search_us=716 total_us=1060 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2019000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=200 parse_us=45 search_us=755 total_us=1100 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2020000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2021000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2022000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2023000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=250 parse_us=44 search_us=716 total_us=1060 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2024000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2025000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2026000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2027000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=1 qhash=00000001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2028000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=2 qhash=00000002 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2029000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=3 qhash=00000003 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2030000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=4 qhash=00000004 hits=250 parse_us=44 search_us=416 total_us=760 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2031000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=5 qhash=00000005 hits=200 parse_us=45 search_us=455 total_us=800 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2032000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=1 qhash=00001001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2033000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=2 qhash=00001002 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2034000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=3 qhash=00001003 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2035000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=4 qhash=00001004 hits=250 parse_us=44 search_us=416 total_us=760 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2036000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=1 qhash=00002001 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2037000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=2 qhash=00002002 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2038000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=3 qhash=00002003 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2039000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2040000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2041000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2042000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=1250 parse_us=44 search_us=2516 total_us=2860 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2043000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=1000 parse_us=45 search_us=2555 total_us=2900 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2044000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2045000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2046000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2047000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=1250 parse_us=44 search_us=2516 total_us=2860 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2048000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2049000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2050000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2051000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=1 qhash=00000001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2052000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=2 qhash=00000002 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2053000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=3 qhash=00000003 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2054000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=4 qhash=00000004 hits=1250 parse_us=44 search_us=1316 total_us=1660 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2055000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=5 qhash=00000005 hits=1000 parse_us=45 search_us=1355 total_us=1700 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2056000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=1 qhash=00001001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2057000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=2 qhash=00001002 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2058000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=3 qhash=00001003 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2059000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=4 qhash=00001004 hits=1250 parse_us=44 search_us=1316 total_us=1660 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2060000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=1 qhash=00002001 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2061000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=2 qhash=00002002 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2062000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=3 qhash=00002003 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2063000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2064000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2065000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2066000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=1502 parse_us=44 search_us=3016 total_us=3360 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2067000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=1202 parse_us=45 search_us=3055 total_us=3400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2068000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2069000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2070000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2071000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=1502 parse_us=44 search_us=3016 total_us=3360 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2072000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2073000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2074000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2075000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=1 qhash=00000001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2076000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=2 qhash=00000002 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2077000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=3 qhash=00000003 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2078000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=4 qhash=00000004 hits=1502 parse_us=44 search_us=1566 total_us=1910 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2079000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=5 qhash=00000005 hits=1202 parse_us=45 search_us=1605 total_us=1950 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2080000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=1 qhash=00001001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2081000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=2 qhash=00001002 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2082000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=3 qhash=00001003 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2083000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=4 qhash=00001004 hits=1502 parse_us=44 search_us=1566 total_us=1910 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2084000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=1 qhash=00002001 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2085000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=2 qhash=00002002 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2086000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=3 qhash=00002003 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2087000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2088000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2089000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2090000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=1 parse_us=44 search_us=6 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2091000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=1 parse_us=45 search_us=5 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2092000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2093000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2094000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2095000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=1 parse_us=44 search_us=6 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2096000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2097000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2098000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2099000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=1 qhash=00000001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2100000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=2 qhash=00000002 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2101000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=3 qhash=00000003 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2102000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=4 qhash=00000004 hits=1 parse_us=44 search_us=-19 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2103000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=5 qhash=00000005 hits=1 parse_us=45 search_us=-20 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2104000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=1 qhash=00001001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2105000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=2 qhash=00001002 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2106000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=3 qhash=00001003 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2107000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=4 qhash=00001004 hits=1 parse_us=44 search_us=-19 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2108000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=1 qhash=00002001 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2109000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=2 qhash=00002002 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2110000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=3 qhash=00002003 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2111000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2112000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2113000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2114000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=1505 parse_us=44 search_us=6356 total_us=6700 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2115000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=1204 parse_us=45 search_us=6455 total_us=6800 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2116000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2117000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2118000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2119000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=1505 parse_us=44 search_us=6356 total_us=6700 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2120000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2121000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2122000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2123000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=1 qhash=00000001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2124000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=2 qhash=00000002 hits=- parse_us=42 search_us=41958 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=1
-# search_key	2125000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=3 qhash=00000003 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2126000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=4 qhash=00000004 hits=1502 parse_us=44 search_us=43956 total_us=44300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2127000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=5 qhash=00000005 hits=1202 parse_us=45 search_us=44955 total_us=45300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2128000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=1 qhash=00001001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2129000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=2 qhash=00001002 hits=- parse_us=42 search_us=41958 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=1
-# search_key	2130000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=3 qhash=00001003 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2131000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=4 qhash=00001004 hits=1502 parse_us=44 search_us=43956 total_us=44300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2132000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=1 qhash=00002001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2133000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=2 qhash=00002002 hits=- parse_us=42 search_us=41958 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=1
-# search_key	2134000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=3 qhash=00002003 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2135000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=1 qhash=00000001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2136000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=2 qhash=00000002 hits=- parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=1 err=0 started=1
-# search_key	2137000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=3 qhash=00000003 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2138000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=4 qhash=00000004 hits=1502 parse_us=44 search_us=23956 total_us=24300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2139000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=5 qhash=00000005 hits=1202 parse_us=45 search_us=24955 total_us=25300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2140000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=1 qhash=00001001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2141000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=2 qhash=00001002 hits=- parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=1 err=0 started=1
-# search_key	2142000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=3 qhash=00001003 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2143000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=4 qhash=00001004 hits=1502 parse_us=44 search_us=23956 total_us=24300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2144000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=1 qhash=00002001 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2145000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=2 qhash=00002002 hits=- parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=1 err=0 started=1
-# search_key	2146000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=3 qhash=00002003 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
-# search_key	2147000000	index=0 corpus=f10k n=10000 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=3333 parse_us=80 search_us=900 total_us=1300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2148000000	index=0 corpus=f10k n=10000 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=3333 parse_us=80 search_us=900 total_us=1300 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2149000000	index=0 corpus=f50k n=50000 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=16666 parse_us=80 search_us=3600 total_us=4000 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2150000000	index=0 corpus=f50k n=50000 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=16666 parse_us=80 search_us=3600 total_us=4000 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2151000000	index=0 corpus=union n=60115 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=20038 parse_us=80 search_us=4350 total_us=4750 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2152000000	index=0 corpus=union n=60115 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=20038 parse_us=80 search_us=4350 total_us=4750 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2153000000	index=0 corpus=library n=15 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=5 parse_us=80 search_us=75 total_us=475 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2154000000	index=0 corpus=library n=15 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=5 parse_us=80 search_us=75 total_us=475 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2155000000	index=0 corpus=perpl n=60200 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=20066 parse_us=80 search_us=9000 total_us=9400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2156000000	index=0 corpus=perpl n=60200 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=20066 parse_us=80 search_us=9000 total_us=9400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2157000000	index=0 corpus=planb n=60115 pass=full kind=syntax pick=-1 qlen=15 qhash=0000abcf hits=20038 parse_us=80 search_us=60000 total_us=60400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_key	2158000000	index=0 corpus=planb n=60115 pass=full kind=syntax pick=-1 qlen=28 qhash=0000abdc hits=20038 parse_us=80 search_us=60000 total_us=60400 sorted=0 subset=0 aborted=0 err=0 started=1
-# search_bare	2159000000	index=0 corpus=union qlen=4 qhash=000beef0 word_hits=120 fields_hits=120 same=1
-# search_bare	2160000000	index=0 corpus=union qlen=5 qhash=000beef1 word_hits=40 fields_hits=40 same=1
-# search_bare	2161000000	index=0 corpus=union qlen=6 qhash=000beef2 word_hits=300 fields_hits=210 same=0
-# search_quote	2162000000	index=0 rule=control ok=1 parsed=1 tested=1 album=0 decoy=0 plain=1 via=test_v4
-# search_quote	2163000000	index=0 rule=doubled ok=1 parsed=1 tested=1 album=1 decoy=0 plain=0 via=test_v4
-# search_quote	2164000000	index=0 rule=backslash ok=0 parsed=1 tested=1 album=0 decoy=0 plain=0 via=test_v4
-# search_quote	2165000000	index=0 rule=bare ok=0 parsed=0 tested=0 album=0 decoy=0 plain=0 via=test_v4
-# search_tagedit	2166000000	index=0 status=ok before=1 seen=1 stale=0 fresh=1 live=1
-# search_abort	2167000000	index=0 corpus=union n=60115 delay_ms=1 latency_us=200 ended=aborted run_us=1200
-# search_abort	2168000000	index=0 corpus=union n=60115 delay_ms=2 latency_us=270 ended=aborted run_us=2270
-# search_abort	2169000000	index=0 corpus=union n=60115 delay_ms=3 latency_us=340 ended=aborted run_us=3340
-# search_abort	2170000000	index=0 corpus=union n=60115 delay_ms=4 latency_us=410 ended=aborted run_us=4410
-# search_abort	2171000000	index=0 corpus=union n=60115 delay_ms=5 latency_us=480 ended=aborted run_us=5480
-# search_abort	2172000000	index=0 corpus=union n=60115 delay_ms=1 latency_us=550 ended=aborted run_us=1550
-# search_abort	2173000000	index=0 corpus=union n=60115 delay_ms=2 latency_us=620 ended=aborted run_us=2620
-# search_abort	2174000000	index=0 corpus=union n=60115 delay_ms=3 latency_us=690 ended=aborted run_us=3690
-# search_abort	2175000000	index=0 corpus=union n=60115 delay_ms=4 latency_us=760 ended=aborted run_us=4760
-# search_abort	2176000000	index=0 corpus=union n=60115 delay_ms=5 latency_us=830 ended=aborted run_us=5830
-# search_abort	2177000000	index=0 corpus=planb n=60115 delay_ms=1 latency_us=200 ended=aborted run_us=1200
-# search_abort	2178000000	index=0 corpus=planb n=60115 delay_ms=2 latency_us=270 ended=aborted run_us=2270
-# search_abort	2179000000	index=0 corpus=planb n=60115 delay_ms=3 latency_us=340 ended=aborted run_us=3340
-# search_abort	2180000000	index=0 corpus=planb n=60115 delay_ms=4 latency_us=410 ended=aborted run_us=4410
-# search_abort	2181000000	index=0 corpus=planb n=60115 delay_ms=5 latency_us=480 ended=aborted run_us=5480
-# search_abort	2182000000	index=0 corpus=planb n=60115 delay_ms=1 latency_us=550 ended=aborted run_us=1550
-# search_abort	2183000000	index=0 corpus=planb n=60115 delay_ms=2 latency_us=620 ended=aborted run_us=2620
-# search_abort	2184000000	index=0 corpus=planb n=60115 delay_ms=3 latency_us=690 ended=aborted run_us=3690
-# search_abort	2185000000	index=0 corpus=planb n=60115 delay_ms=4 latency_us=760 ended=aborted run_us=4760
-# search_abort	2186000000	index=0 corpus=planb n=60115 delay_ms=5 latency_us=830 ended=aborted run_us=5830
-# trial_end	2187000000	index=0 kind=search status=ok elapsed_ms=180000 keys=300 key_aborted=6 key_errors=0 corpora=6 picks=3 guard_stops=0
+# search_build	2008000000	index=0 corpus=u10k n=10000 build_ms=70.00 cold=after_union where=worker ok=1
+# search_build	2009000000	index=0 corpus=u50k n=50000 build_ms=330.00 cold=after_union where=worker ok=1
+# search_build	2010000000	index=0 corpus=f10k n=10000 build_ms=2.00 cold=after_union where=main
+# search_build	2011000000	index=0 corpus=f50k n=50000 build_ms=9.00 cold=after_union where=main
+# search_build	2012000000	index=0 corpus=library n=15 build_ms=0.40 cold=after_union where=main
+# search_build	2013000000	index=0 corpus=perpl n=60200 build_ms=11.00 cold=after_union where=main playlists=6 indexes=6
+# search_build	2014000000	index=0 corpus=planb n=60115 build_ms=0.00 cold=after_union where=-
+# search_sort	2015000000	index=0 corpus=u10k n=10000 plain_ms=1.00 flagsort_ms=2.00 reps=3 plain_runs=1.10,1.00,0.90 flagsort_runs=2.00,2.10,1.90 implicit_ms=1.50 pattern_ms=20.00 same_order=1 same_keys=1 explicit=1 implicit=input query=all cold=os err=-
+# search_sort	2016000000	index=0 corpus=u50k n=50000 plain_ms=5.00 flagsort_ms=9.00 reps=3 plain_runs=5.00,5.20,4.90 flagsort_runs=9.00,9.30,8.80 implicit_ms=6.00 pattern_ms=110.00 same_order=0 same_keys=1 explicit=1 implicit=input query=all cold=os err=-
+# search_key	2017000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2018000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=2 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2019000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=3 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2020000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=4 hits=1502 parse_us=44 search_us=3016 total_us=3360 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2021000000	index=0 corpus=union n=60115 pass=full kind=typed pick=0 qlen=5 hits=1202 parse_us=45 search_us=3055 total_us=3400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2022000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2023000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=2 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2024000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=3 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2025000000	index=0 corpus=union n=60115 pass=full kind=typed pick=1 qlen=4 hits=1502 parse_us=44 search_us=3016 total_us=3360 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2026000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2027000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=2 hits=3005 parse_us=42 search_us=2938 total_us=3280 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2028000000	index=0 corpus=union n=60115 pass=full kind=typed pick=2 qlen=3 hits=2003 parse_us=43 search_us=2977 total_us=3320 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2029000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2030000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=2 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2031000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=3 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2032000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=4 hits=1502 parse_us=44 search_us=1566 total_us=1910 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2033000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=0 qlen=5 hits=1202 parse_us=45 search_us=1605 total_us=1950 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2034000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2035000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=2 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2036000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=3 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2037000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=1 qlen=4 hits=1502 parse_us=44 search_us=1566 total_us=1910 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2038000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=1 hits=6011 parse_us=41 search_us=2899 total_us=3240 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2039000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=2 hits=3005 parse_us=42 search_us=1488 total_us=1830 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2040000000	index=0 corpus=union n=60115 pass=narrow kind=typed pick=2 qlen=3 hits=2003 parse_us=43 search_us=1527 total_us=1870 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2041000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=0 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2042000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=0 qlen=2 hits=500 parse_us=42 search_us=538 total_us=880 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2043000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=0 qlen=3 hits=333 parse_us=43 search_us=577 total_us=920 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2044000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=0 qlen=4 hits=250 parse_us=44 search_us=616 total_us=960 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2045000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=0 qlen=5 hits=200 parse_us=45 search_us=655 total_us=1000 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2046000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=1 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2047000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=1 qlen=2 hits=500 parse_us=42 search_us=538 total_us=880 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2048000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=1 qlen=3 hits=333 parse_us=43 search_us=577 total_us=920 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2049000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=1 qlen=4 hits=250 parse_us=44 search_us=616 total_us=960 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2050000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=2 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2051000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=2 qlen=2 hits=500 parse_us=42 search_us=538 total_us=880 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2052000000	index=0 corpus=u10k n=10000 pass=full kind=typed pick=2 qlen=3 hits=333 parse_us=43 search_us=577 total_us=920 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2053000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=0 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2054000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=0 qlen=2 hits=500 parse_us=42 search_us=288 total_us=630 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2055000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=0 qlen=3 hits=333 parse_us=43 search_us=327 total_us=670 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2056000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=0 qlen=4 hits=250 parse_us=44 search_us=366 total_us=710 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2057000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=0 qlen=5 hits=200 parse_us=45 search_us=405 total_us=750 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2058000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=1 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2059000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=1 qlen=2 hits=500 parse_us=42 search_us=288 total_us=630 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2060000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=1 qlen=3 hits=333 parse_us=43 search_us=327 total_us=670 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2061000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=1 qlen=4 hits=250 parse_us=44 search_us=366 total_us=710 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2062000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=2 qlen=1 hits=1000 parse_us=41 search_us=499 total_us=840 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2063000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=2 qlen=2 hits=500 parse_us=42 search_us=288 total_us=630 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2064000000	index=0 corpus=u10k n=10000 pass=narrow kind=typed pick=2 qlen=3 hits=333 parse_us=43 search_us=327 total_us=670 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2065000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=0 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2066000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=0 qlen=2 hits=2500 parse_us=42 search_us=2338 total_us=2680 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2067000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=0 qlen=3 hits=1666 parse_us=43 search_us=2377 total_us=2720 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2068000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=0 qlen=4 hits=1250 parse_us=44 search_us=2416 total_us=2760 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2069000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=0 qlen=5 hits=1000 parse_us=45 search_us=2455 total_us=2800 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2070000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=1 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2071000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=1 qlen=2 hits=2500 parse_us=42 search_us=2338 total_us=2680 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2072000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=1 qlen=3 hits=1666 parse_us=43 search_us=2377 total_us=2720 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2073000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=1 qlen=4 hits=1250 parse_us=44 search_us=2416 total_us=2760 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2074000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=2 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2075000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=2 qlen=2 hits=2500 parse_us=42 search_us=2338 total_us=2680 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2076000000	index=0 corpus=u50k n=50000 pass=full kind=typed pick=2 qlen=3 hits=1666 parse_us=43 search_us=2377 total_us=2720 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2077000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=0 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2078000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=0 qlen=2 hits=2500 parse_us=42 search_us=1188 total_us=1530 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2079000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=0 qlen=3 hits=1666 parse_us=43 search_us=1227 total_us=1570 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2080000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=0 qlen=4 hits=1250 parse_us=44 search_us=1266 total_us=1610 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2081000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=0 qlen=5 hits=1000 parse_us=45 search_us=1305 total_us=1650 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2082000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=1 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2083000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=1 qlen=2 hits=2500 parse_us=42 search_us=1188 total_us=1530 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2084000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=1 qlen=3 hits=1666 parse_us=43 search_us=1227 total_us=1570 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2085000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=1 qlen=4 hits=1250 parse_us=44 search_us=1266 total_us=1610 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2086000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=2 qlen=1 hits=5000 parse_us=41 search_us=2299 total_us=2640 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2087000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=2 qlen=2 hits=2500 parse_us=42 search_us=1188 total_us=1530 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2088000000	index=0 corpus=u50k n=50000 pass=narrow kind=typed pick=2 qlen=3 hits=1666 parse_us=43 search_us=1227 total_us=1570 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2089000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2090000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=2 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2091000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=3 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2092000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=4 hits=250 parse_us=44 search_us=716 total_us=1060 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2093000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=0 qlen=5 hits=200 parse_us=45 search_us=755 total_us=1100 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2094000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2095000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=2 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2096000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=3 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2097000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=1 qlen=4 hits=250 parse_us=44 search_us=716 total_us=1060 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2098000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2099000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=2 hits=500 parse_us=42 search_us=638 total_us=980 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2100000000	index=0 corpus=f10k n=10000 pass=full kind=typed pick=2 qlen=3 hits=333 parse_us=43 search_us=677 total_us=1020 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2101000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2102000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=2 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2103000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=3 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2104000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=4 hits=250 parse_us=44 search_us=416 total_us=760 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2105000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=0 qlen=5 hits=200 parse_us=45 search_us=455 total_us=800 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2106000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2107000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=2 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2108000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=3 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2109000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=1 qlen=4 hits=250 parse_us=44 search_us=416 total_us=760 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2110000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=1 hits=1000 parse_us=41 search_us=599 total_us=940 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2111000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=2 hits=500 parse_us=42 search_us=338 total_us=680 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2112000000	index=0 corpus=f10k n=10000 pass=narrow kind=typed pick=2 qlen=3 hits=333 parse_us=43 search_us=377 total_us=720 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2113000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2114000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=2 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2115000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=3 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2116000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=4 hits=1250 parse_us=44 search_us=2516 total_us=2860 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2117000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=0 qlen=5 hits=1000 parse_us=45 search_us=2555 total_us=2900 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2118000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2119000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=2 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2120000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=3 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2121000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=1 qlen=4 hits=1250 parse_us=44 search_us=2516 total_us=2860 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2122000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2123000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=2 hits=2500 parse_us=42 search_us=2438 total_us=2780 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2124000000	index=0 corpus=f50k n=50000 pass=full kind=typed pick=2 qlen=3 hits=1666 parse_us=43 search_us=2477 total_us=2820 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2125000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2126000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=2 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2127000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=3 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2128000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=4 hits=1250 parse_us=44 search_us=1316 total_us=1660 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2129000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=0 qlen=5 hits=1000 parse_us=45 search_us=1355 total_us=1700 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2130000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2131000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=2 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2132000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=3 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2133000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=1 qlen=4 hits=1250 parse_us=44 search_us=1316 total_us=1660 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2134000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=1 hits=5000 parse_us=41 search_us=2399 total_us=2740 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2135000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=2 hits=2500 parse_us=42 search_us=1238 total_us=1580 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2136000000	index=0 corpus=f50k n=50000 pass=narrow kind=typed pick=2 qlen=3 hits=1666 parse_us=43 search_us=1277 total_us=1620 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2137000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2138000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=2 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2139000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=3 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2140000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=4 hits=1 parse_us=44 search_us=6 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2141000000	index=0 corpus=library n=15 pass=full kind=typed pick=0 qlen=5 hits=1 parse_us=45 search_us=5 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2142000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2143000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=2 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2144000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=3 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2145000000	index=0 corpus=library n=15 pass=full kind=typed pick=1 qlen=4 hits=1 parse_us=44 search_us=6 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2146000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2147000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=2 hits=1 parse_us=42 search_us=8 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2148000000	index=0 corpus=library n=15 pass=full kind=typed pick=2 qlen=3 hits=1 parse_us=43 search_us=7 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2149000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2150000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=2 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2151000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=3 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2152000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=4 hits=1 parse_us=44 search_us=-19 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2153000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=0 qlen=5 hits=1 parse_us=45 search_us=-20 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2154000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2155000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=2 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2156000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=3 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2157000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=1 qlen=4 hits=1 parse_us=44 search_us=-19 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2158000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=1 hits=1 parse_us=41 search_us=9 total_us=350 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2159000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=2 hits=1 parse_us=42 search_us=-17 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2160000000	index=0 corpus=library n=15 pass=narrow kind=typed pick=2 qlen=3 hits=1 parse_us=43 search_us=-18 total_us=325 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2161000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=1 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2162000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=2 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2163000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=3 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2164000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=4 hits=1505 parse_us=44 search_us=6356 total_us=6700 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2165000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=0 qlen=5 hits=1204 parse_us=45 search_us=6455 total_us=6800 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2166000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=1 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2167000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=2 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2168000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=3 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2169000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=1 qlen=4 hits=1505 parse_us=44 search_us=6356 total_us=6700 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2170000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=1 hits=6020 parse_us=41 search_us=6059 total_us=6400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2171000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=2 hits=3010 parse_us=42 search_us=6158 total_us=6500 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2172000000	index=0 corpus=perpl n=60200 pass=full kind=typed pick=2 qlen=3 hits=2006 parse_us=43 search_us=6257 total_us=6600 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2173000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2174000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=2 hits=- parse_us=42 search_us=41958 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=1
+# search_key	2175000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=3 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2176000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=4 hits=1502 parse_us=44 search_us=43956 total_us=44300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2177000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=0 qlen=5 hits=1202 parse_us=45 search_us=44955 total_us=45300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2178000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2179000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=2 hits=- parse_us=0 search_us=0 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=0
+# search_key	2180000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=3 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2181000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=1 qlen=4 hits=1502 parse_us=44 search_us=43956 total_us=44300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2182000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2183000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=2 hits=- parse_us=0 search_us=0 total_us=42300 sorted=0 subset=0 aborted=1 err=0 started=0
+# search_key	2184000000	index=0 corpus=planb n=60115 pass=full kind=typed pick=2 qlen=3 hits=2003 parse_us=43 search_us=42957 total_us=43300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2185000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2186000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=2 hits=3005 parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2187000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=3 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2188000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=4 hits=1502 parse_us=44 search_us=23956 total_us=24300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2189000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=0 qlen=5 hits=1202 parse_us=45 search_us=24955 total_us=25300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2190000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2191000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=2 hits=3005 parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2192000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=3 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2193000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=1 qlen=4 hits=1502 parse_us=44 search_us=23956 total_us=24300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2194000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=1 hits=6011 parse_us=41 search_us=40959 total_us=41300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2195000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=2 hits=3005 parse_us=42 search_us=21958 total_us=22300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2196000000	index=0 corpus=planb n=60115 pass=narrow kind=typed pick=2 qlen=3 hits=2003 parse_us=43 search_us=22957 total_us=23300 sorted=0 subset=1 aborted=0 err=0 started=1
+# search_key	2197000000	index=0 corpus=union n=60115 pass=full kind=syntax pick=-1 qlen=15 hits=20038 parse_us=80 search_us=4350 total_us=4750 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2198000000	index=0 corpus=union n=60115 pass=full kind=syntax pick=-1 qlen=28 hits=20038 parse_us=80 search_us=4350 total_us=4750 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2199000000	index=0 corpus=u10k n=10000 pass=full kind=syntax pick=-1 qlen=15 hits=3333 parse_us=80 search_us=750 total_us=1150 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2200000000	index=0 corpus=u10k n=10000 pass=full kind=syntax pick=-1 qlen=28 hits=3333 parse_us=80 search_us=750 total_us=1150 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2201000000	index=0 corpus=u50k n=50000 pass=full kind=syntax pick=-1 qlen=15 hits=16666 parse_us=80 search_us=3450 total_us=3850 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2202000000	index=0 corpus=u50k n=50000 pass=full kind=syntax pick=-1 qlen=28 hits=16666 parse_us=80 search_us=3450 total_us=3850 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2203000000	index=0 corpus=f10k n=10000 pass=full kind=syntax pick=-1 qlen=15 hits=3333 parse_us=80 search_us=900 total_us=1300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2204000000	index=0 corpus=f10k n=10000 pass=full kind=syntax pick=-1 qlen=28 hits=3333 parse_us=80 search_us=900 total_us=1300 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2205000000	index=0 corpus=f50k n=50000 pass=full kind=syntax pick=-1 qlen=15 hits=16666 parse_us=80 search_us=3600 total_us=4000 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2206000000	index=0 corpus=f50k n=50000 pass=full kind=syntax pick=-1 qlen=28 hits=16666 parse_us=80 search_us=3600 total_us=4000 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2207000000	index=0 corpus=library n=15 pass=full kind=syntax pick=-1 qlen=15 hits=5 parse_us=80 search_us=75 total_us=475 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2208000000	index=0 corpus=library n=15 pass=full kind=syntax pick=-1 qlen=28 hits=5 parse_us=80 search_us=75 total_us=475 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2209000000	index=0 corpus=perpl n=60200 pass=full kind=syntax pick=-1 qlen=15 hits=20066 parse_us=80 search_us=9000 total_us=9400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2210000000	index=0 corpus=perpl n=60200 pass=full kind=syntax pick=-1 qlen=28 hits=20066 parse_us=80 search_us=9000 total_us=9400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2211000000	index=0 corpus=planb n=60115 pass=full kind=syntax pick=-1 qlen=15 hits=20038 parse_us=80 search_us=60000 total_us=60400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_key	2212000000	index=0 corpus=planb n=60115 pass=full kind=syntax pick=-1 qlen=28 hits=20038 parse_us=80 search_us=60000 total_us=60400 sorted=0 subset=0 aborted=0 err=0 started=1
+# search_bare	2213000000	index=0 corpus=union pick=0 qlen=4 word_hits=120 fields_hits=120 same=1
+# search_bare	2214000000	index=0 corpus=union pick=1 qlen=5 word_hits=40 fields_hits=40 same=1
+# search_bare	2215000000	index=0 corpus=union pick=2 qlen=6 word_hits=300 fields_hits=210 same=0
+# search_quote	2216000000	index=0 rule=control ok=1 parsed=1 tested=1 album=0 decoy=0 plain=1 via=test_v4
+# search_quote	2217000000	index=0 rule=quoted_plain ok=1 parsed=1 tested=1 album=0 decoy=0 plain=1 via=test_v4
+# search_quote	2218000000	index=0 rule=doubled ok=1 parsed=1 tested=1 album=1 decoy=0 plain=0 via=test_v4
+# search_quote	2219000000	index=0 rule=backslash ok=0 parsed=1 tested=1 album=0 decoy=0 plain=0 via=test_v4
+# search_quote	2220000000	index=0 rule=bare ok=0 parsed=0 tested=0 album=0 decoy=0 plain=0 via=test_v4
+# search_tagedit	2221000000	index=0 status=ok before=1 seen=1 stale=0 fresh=1 live=1
+# search_abort	2222000000	index=0 corpus=union n=60115 delay_ms=1 offset_us=1050 abort_at_us=900 started=1 latency_us=200 ended=aborted run_us=1250
+# search_abort	2223000000	index=0 corpus=union n=60115 delay_ms=2 offset_us=2050 abort_at_us=1900 started=1 latency_us=270 ended=aborted run_us=2320
+# search_abort	2224000000	index=0 corpus=union n=60115 delay_ms=3 offset_us=3050 abort_at_us=2900 started=1 latency_us=340 ended=aborted run_us=3390
+# search_abort	2225000000	index=0 corpus=union n=60115 delay_ms=4 offset_us=4050 abort_at_us=3900 started=1 latency_us=410 ended=aborted run_us=4460
+# search_abort	2226000000	index=0 corpus=union n=60115 delay_ms=5 offset_us=5050 abort_at_us=4900 started=1 latency_us=480 ended=aborted run_us=5530
+# search_abort	2227000000	index=0 corpus=union n=60115 delay_ms=1 offset_us=1050 abort_at_us=900 started=1 latency_us=550 ended=aborted run_us=1600
+# search_abort	2228000000	index=0 corpus=union n=60115 delay_ms=2 offset_us=2050 abort_at_us=1900 started=1 latency_us=620 ended=aborted run_us=2670
+# search_abort	2229000000	index=0 corpus=union n=60115 delay_ms=3 offset_us=3050 abort_at_us=2900 started=1 latency_us=690 ended=aborted run_us=3740
+# search_abort	2230000000	index=0 corpus=union n=60115 delay_ms=4 offset_us=4050 abort_at_us=3900 started=1 latency_us=760 ended=aborted run_us=4810
+# search_abort	2231000000	index=0 corpus=union n=60115 delay_ms=5 offset_us=5050 abort_at_us=4900 started=1 latency_us=830 ended=aborted run_us=5880
+# search_abort	2232000000	index=0 corpus=planb n=60115 delay_ms=1 offset_us=1050 abort_at_us=900 started=1 latency_us=200 ended=aborted run_us=1250
+# search_abort	2233000000	index=0 corpus=planb n=60115 delay_ms=2 offset_us=2050 abort_at_us=1900 started=1 latency_us=270 ended=aborted run_us=2320
+# search_abort	2234000000	index=0 corpus=planb n=60115 delay_ms=3 offset_us=3050 abort_at_us=2900 started=1 latency_us=340 ended=aborted run_us=3390
+# search_abort	2235000000	index=0 corpus=planb n=60115 delay_ms=4 offset_us=4050 abort_at_us=3900 started=1 latency_us=410 ended=aborted run_us=4460
+# search_abort	2236000000	index=0 corpus=planb n=60115 delay_ms=5 offset_us=5050 abort_at_us=4900 started=1 latency_us=480 ended=aborted run_us=5530
+# search_abort	2237000000	index=0 corpus=planb n=60115 delay_ms=1 offset_us=1050 abort_at_us=900 started=1 latency_us=550 ended=aborted run_us=1600
+# search_abort	2238000000	index=0 corpus=planb n=60115 delay_ms=2 offset_us=2050 abort_at_us=1900 started=1 latency_us=620 ended=aborted run_us=2670
+# search_abort	2239000000	index=0 corpus=planb n=60115 delay_ms=3 offset_us=3050 abort_at_us=2900 started=1 latency_us=690 ended=aborted run_us=3740
+# search_abort	2240000000	index=0 corpus=planb n=60115 delay_ms=4 offset_us=4050 abort_at_us=3900 started=1 latency_us=760 ended=aborted run_us=4810
+# search_abort	2241000000	index=0 corpus=planb n=60115 delay_ms=5 offset_us=5050 abort_at_us=4900 started=1 latency_us=830 ended=aborted run_us=5880
+# trial_end	2242000000	index=0 kind=search status=ok elapsed_ms=180000 keys=180 key_aborted=3 key_errors=0 corpora=8 picks=3 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
-2687000000	quit_wait_b	259	0	0	0
-2687000001	quit_wait_e	259	0	0	0
+2742000000	quit_wait_b	259	0	0	0
+2742000001	quit_wait_e	259	0	0	0

@@ -5752,15 +5752,32 @@ Each is measured in its subsection below; in short:
   core resolves `search_index_manager` (master section 13 Q1), what a union index of every playlist costs to build, or what
   a keystroke costs per corpus. The local corpus's shape (U, P or plan B), flag_sort, narrowing and the debounce wait on it.
 - **The trial**: `measure_open_path.sh --search`, probe only. A quiet first launch, a reclone, then an OS-cold and an
-  app-cold search launch. Each takes the census (5.2) and builds Shape U off main, cold then warm. Then each fixture's
-  playlist index, the library index, Shape P and plan B. 12 seeded picks are typed at 80 ms a key into each corpus, a full
-  pass and a narrowing one, each key aborting the one before. Then the fixed queries, flag_sort at 10k and 50k hits, the
-  bare word, quoting, a tag edit and an abort storm. `probe_report.py --search-report` gives the 100k figure as a linear fit
-  over the 10k fixture, the 50k fixture and the union, and the exit's verdicts. "Search trial" in OPEN_PATH_PROBE.md.
-- **Choices where the design is silent**: the fixtures are found by name, as every trial's are. Query text is logged only
-  as its length and an FNV-1a hash salted per launch. Quoting is tested with `search_filter_v4::test_v4` on info the probe
-  gives, with a plain-album control, so nothing is written for it. The tag edit hints one location nowhere twice, the
-  trial's only write (one metadb row). Shape U's cold build is judged as measured at N; the search p95 is judged at the fit.
+  app-cold search launch. Each takes the census (5.2) and Shape U's snapshot on main, timed whole, and builds Shape U off
+  main, cold then warm. Then a custom index over each fixture's tracks off main, each fixture's playlist index, the library
+  index, Shape P and plan B. flag_sort is measured on the two custom indexes. 12 seeded picks are typed at 80 ms a key into
+  each corpus, a full pass and a narrowing one, each key aborting the one before. Then the fixed queries, the bare word,
+  quoting, a tag edit and an abort storm. `probe_report.py --search-report` gives the 100k figure as a linear fit over the
+  custom indexes (the two fixtures' and the union), and the exit's verdicts. "Search trial" in OPEN_PATH_PROBE.md.
+- **Choices where the design is silent**: the fixtures are found by name, as every trial's are (the design's U1-0 now says
+  so). Query text is logged only as its length and its pick's number. Quoting is tested with `search_filter_v4::test_v4` on
+  info the probe gives, so nothing is written for it. The tag edit hints one location nowhere twice, the trial's only write
+  (one metadb row).
+- **Review fixes, the same day** (a fresh review of 7e36862e):
+  - A salted FNV-1a hash of each prefix gave the typed text back a character at a time, so no hash of any text is logged;
+    keystrokes match by pick and length.
+  - The fit mixed index kinds: Shape U's is now fitted over custom indexes only (`u10k`, `u50k`, the union), the playlist
+    indexes kept as their own corpora.
+  - flag_sort's first plain search paid the index's warm-up: one untimed warm-up, then 3 alternating repetitions, medians.
+  - An aborted keystroke was dropped from the times, hiding the slowest: it now counts as infinite, and `started` is set
+    after the worker's pre-check.
+  - The shape needs a Shape U build that made an index and keystrokes on it; it is judged by the cold build plus the first
+    search, and by the larger of the p95 at N and at the fit.
+  - The snapshot's time now holds the library's `get_all_items` and the merge, with ms per 10k tracks.
+  - The quoting control is unquoted, with a quoted plain album beside it.
+  - The app-cold launch types the narrowing pass first; a gain counts only when both orders show it.
+  - Minor: builds after the union say `after_union`, the abort's real offset is logged, a settle that timed out fails the
+    report, the workers follow ShutdownGate.h's `GateHeld` rule, the copy is barred before the OS-cold launch, and picks
+    whose first word is a query keyword are skipped.
 - **Not run yet.** S24's classic reference comes first. The numbers, the exit's verdicts and a knowledge_base entry for
   `search_index` on the Mac core follow the first run.
 

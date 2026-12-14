@@ -481,15 +481,17 @@
 #                  sections 5.2 and 6): three launches on one copy with the 10k fixture active, as a cold-hit sample's. A
 #                  quiet first launch on a fresh copy, a fresh clone of it (reclone), the OS-cold search launch on the
 #                  clone, then the app-cold one. Each search launch takes the census (which search services the core has,
-#                  the library's state, the playlists' union and its time on main), builds Shape U's custom index over
-#                  that union off main, the launch's first search on it, then each fixture's playlist index, the library
-#                  index, every playlist's (Shape P) and plan B's test_multi over the union; types 12 seeded picks' text a
-#                  character every 80 ms into each, aborting the keystroke before, a full pass and a narrowing one; then
-#                  the fixed queries, flag_sort against a sort by the library selection pattern at 10k and 50k hits, the
-#                  bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and how soon an
-#                  abort lands. Custom indexes only, no playlist or config write; the tag-edit check hints one
-#                  location nowhere into the copy's metadb. Only lengths and salted hashes of the text typed reach
-#                  the events. The report is probe_report.py --search-report over the two search launches, written to
+#                  the library's state, and Shape U's snapshot on main, timed whole: the library's items and the
+#                  playlists' union), builds Shape U's custom index over that snapshot off main, the launch's first search
+#                  on it, a custom index over each fixture's tracks off main, then each fixture's playlist index, the
+#                  library index, every playlist's (Shape P) and plan B's test_multi over the snapshot; measures flag_sort
+#                  against a sort by the library selection pattern on the two fixtures' custom indexes; types 12 seeded
+#                  picks' text a character every 80 ms into each, aborting the keystroke before, a full pass and a
+#                  narrowing one (the OS-cold launch the full pass first, the app-cold one the narrowing pass first); then
+#                  the fixed queries, the bare-word rule, quoting through an album query, whether a custom index sees a
+#                  tag edit, and how soon an abort lands. Custom indexes only, no playlist or config write; the tag-edit
+#                  check hints one location nowhere into the copy's metadb. Only the lengths of the text typed and the
+#                  picks' numbers reach the events, never the text nor a hash of it. The report is probe_report.py --search-report over the two search launches, written to
 #                  <label>.search.md beside the label's report, its exit verdicts printed. The copy is the label's: no
 #                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search
 #                  trial" in docs/OPEN_PATH_PROBE.md.
@@ -3078,12 +3080,13 @@ run_fields() {
 # U1-0 (docs/design/2026-11-17-unified-search.md, section 6): a search launch's plan, os or app its cold. The trial reads both
 # fixtures; the 10k one is active.
 search_trials() {
-    local cold="$1"
+    local cold="$1" first=full
+    [ "$cold" != app ] || first=narrowing
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     QUIT_CHECK=1
     TRIALS_JSON="{\"kind\": \"search\", \"cold\": \"$cold\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="search, $cold-cold: the census, Shape U's union index off main and its first search, the fixtures', library's and every playlist's indexes and plan B, 12 picks typed at 80 ms a key (full and narrowing), the fixed queries, flag_sort, the bare word, quoting, a tag edit, aborts"
+    TRIALS_TEXT="search, $cold-cold: the census and Shape U's snapshot, Shape U's index off main and its first search, the fixtures' custom and playlist indexes, the library's, every playlist's and plan B, flag_sort, 12 picks typed at 80 ms a key (full and narrowing, $first first), the fixed queries, the bare word, quoting, a tag edit, aborts"
 }
 
 search_launch() {
@@ -3110,8 +3113,9 @@ search_prime() {
     set_run_owner "$LABEL.search.primed"
 }
 
-# As run_cold_hit: a primed copy, a fresh clone of it for the OS-cold launch, the app-cold one on that clone. A failed OS-cold
-# launch may have hinted its locations, so its retry starts from a fresh copy and primes again.
+# As run_cold_hit: a primed copy, a fresh clone of it for the OS-cold launch, the app-cold one on that clone. An OS-cold
+# launch may hint its locations however it ends, so the copy is barred (.search.spent) before it starts, and one that
+# didn't finish has its retry start from a fresh copy and prime again.
 search_attempt() {
     local tag="$LABEL.search.r1" status
     if ! launch_done "$tag.os" || [ "$(run_owner)" != "$LABEL.search" ]; then
@@ -3119,12 +3123,10 @@ search_attempt() {
             search_prime || return $?
         fi
         sandbox reclone || return $?
+        set_run_owner "$LABEL.search.spent"
         search_launch os
         status=$?
-        if [ "$status" != 0 ]; then
-            set_run_owner "$LABEL.search.spent"
-            return "$status"
-        fi
+        [ "$status" = 0 ] || return "$status"
         set_run_owner "$LABEL.search"
     fi
     search_launch app

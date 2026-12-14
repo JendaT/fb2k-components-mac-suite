@@ -798,7 +798,7 @@ U0 is only U0-2, the adoption doc. It runs as the last step of the first P9 run,
 **U1-0 `test(simplaylist): search census and keystroke cost trial`** (probe only, compiled out of Release; outside the classic smoke trial, so it can't hold up 2.0)
 - `# search_census` (section 5.2) in the `--search` trial.
 - **New trial kind `search`, launched as `--search`:** custom indexes only, read-only on the profile. Corpora:
-  - (a) `create_playlist_index` on the 10k and 50k fixtures, found by GUID from the untracked `local.conf`, as the fixtures trial does;
+  - (a) `create_playlist_index` on the 10k and 50k fixtures, found by name in base's `index.txt`, as every probe trial finds them;
   - (b) Shape U, the union over all playlists: log N and build ms, app-cold, OS-cold (through `reclone`) and warm;
   - (c) `get_library_index()`, with its count;
   - (d) Shape P, all per-playlist indexes searched in turn;

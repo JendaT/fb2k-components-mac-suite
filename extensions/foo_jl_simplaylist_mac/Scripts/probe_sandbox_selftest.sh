@@ -955,53 +955,69 @@ def decorated_trial(index, trial):
     lines.append("# trial_end\t%d\tindex=%d kind=decorated status=ok elapsed_ms=2500 steps=%d decorate_calls=%d"
                  % (now, index, len(steps), 12 if provider else 0))
 
-# U1-0: the search trial, as the probe writes it on a core with the index: the census, the builds, keys on three corpora in
-# both passes, flag_sort, the bare word, quoting, the tag edit and the aborts, the cold the plan's. With app_mode
+# U1-0: the search trial, as the probe writes it on a core with the index: the census, the builds, keys on three custom
+# indexes in both passes (the app-cold launch the narrowing pass first), flag_sort, the bare word, quoting, the tag edit and
+# the aborts, the cold the plan's. The run copy's owner as the trial starts goes to search_owner_<cold>. With app_mode
 # search_nofilter the core has no search filter manager, and the trial ends after the census, as the probe's does.
 search_plan = any(t.get("kind") == "search" for t in plan["trials"])
 def search_trial(index, trial):
     global now
     cold = trial.get("cold", "-")
+    order = "narrow_first" if cold == "app" else "full_first"
     nofilter = mode == "search_nofilter"
+    try:
+        with open(os.path.join(home, ".measure_owner")) as f:
+            owner = f.read().split(" ")[0].strip()
+    except OSError:
+        owner = "none"
+    with open(os.path.join(fake, "search_owner_%s" % cold), "w") as f:
+        f.write(owner)
     def note(tag, text):
         global now
         now += 1000000
         lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
-    note("trial_begin", "kind=search cold=%s playlists=4 f10k=1 f50k=1" % cold)
+    note("trial_begin", "kind=search cold=%s order=%s playlists=4 f10k=1 f50k=1" % (cold, order))
     note("search_census", "sim=1 sfm2=%d sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 "
-                          "pl_union=60100 pl_union_ms=4.20 playlists=4" % (0 if nofilter else 1))
+                          "pl_union=60100 pl_union_ms=4.20 lib_items_ms=0.30 merge_ms=0.50 snap=60115 snap_ms=5.00 lib_added=15 "
+                          "playlists=4" % (0 if nofilter else 1))
     if nofilter:
         note("trial_end", "kind=search status=no_filter elapsed_ms=10 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=0 "
                           "guard_stops=0")
         return
-    note("search_picks", "picks=2 keys=6")
-    note("search_build", "corpus=union n=60115 build_ms=400.00 cold=%s where=worker snap_ms=5.00 lib_added=15 ok=1" % cold)
+    note("search_picks", "picks=2 keys=6 keyword_skips=0")
+    note("search_build", "corpus=union n=60115 build_ms=400.00 cold=%s where=worker ok=1" % cold)
     note("search_first", "corpus=union app_cold=1 os_cold=%d ms=12.00 parse_us=300 search_us=11700 hits=20000 qlen=1 aborted=0 "
                          "err=0" % (1 if cold == "os" else 0))
     note("search_build", "corpus=union n=60115 build_ms=300.00 cold=warm where=worker ok=1")
+    for corpus, n in (("u10k", 10000), ("u50k", 50000)):
+        note("search_build", "corpus=%s n=%d build_ms=%d.00 cold=after_union where=worker ok=1" % (corpus, n, n // 150))
     for corpus, n in (("f10k", 10000), ("f50k", 50000)):
-        note("search_build", "corpus=%s n=%d build_ms=2.00 cold=%s where=main" % (corpus, n, cold))
-    note("search_sort", "corpus=f10k n=10000 plain_ms=1.00 flagsort_ms=1.50 implicit_ms=1.20 pattern_ms=20.00 same_order=1 "
-                        "same_keys=1 explicit=1 implicit=input query=all cold=%s err=-" % cold)
-    note("search_sort", "corpus=f50k n=50000 plain_ms=5.00 flagsort_ms=7.00 implicit_ms=6.00 pattern_ms=110.00 same_order=1 "
-                        "same_keys=1 explicit=1 implicit=input query=all cold=%s err=-" % cold)
-    for corpus, n, ms in (("f10k", 10000, 0.6), ("f50k", 50000, 2.4), ("union", 60115, 2.9)):
-        for pass_name in ("full", "narrow"):
+        note("search_build", "corpus=%s n=%d build_ms=2.00 cold=after_union where=main" % (corpus, n))
+    note("search_sort", "corpus=u10k n=10000 plain_ms=1.00 flagsort_ms=1.50 reps=3 plain_runs=1.00,1.10,0.90 "
+                        "flagsort_runs=1.50,1.60,1.40 implicit_ms=1.20 pattern_ms=20.00 same_order=1 same_keys=1 explicit=1 "
+                        "implicit=input query=all cold=%s err=-" % cold)
+    note("search_sort", "corpus=u50k n=50000 plain_ms=5.00 flagsort_ms=7.00 reps=3 plain_runs=5.00,5.10,4.90 "
+                        "flagsort_runs=7.00,7.20,6.90 implicit_ms=6.00 pattern_ms=110.00 same_order=1 same_keys=1 explicit=1 "
+                        "implicit=input query=all cold=%s err=-" % cold)
+    for corpus, n, ms in (("union", 60115, 2.9), ("u10k", 10000, 0.5), ("u50k", 50000, 2.3)):
+        for pass_name in (("narrow", "full") if order == "narrow_first" else ("full", "narrow")):
             for pick, length in enumerate((3, 3)):
                 for qlen in range(1, length + 1):
                     subset = pass_name == "narrow" and qlen > 1
-                    note("search_key", "corpus=%s n=%d pass=%s kind=typed pick=%d qlen=%d qhash=%08x hits=%d parse_us=40 "
+                    note("search_key", "corpus=%s n=%d pass=%s kind=typed pick=%d qlen=%d hits=%d parse_us=40 "
                                        "search_us=%d total_us=%d sorted=0 subset=%d aborted=0 err=0 started=1"
-                         % (corpus, n, pass_name, pick, qlen, 16 * pick + qlen, n // (10 * qlen), ms * 1000 - 40,
-                            ms * 1000 + 300, 1 if subset else 0))
-    note("search_bare", "corpus=union qlen=4 qhash=0000beef word_hits=120 fields_hits=120 same=1")
-    for rule, ok, album, plain in (("control", 1, 0, 1), ("doubled", 1, 1, 0), ("backslash", 0, 0, 0), ("bare", 0, 0, 0)):
+                         % (corpus, n, pass_name, pick, qlen, n // (10 * qlen), ms * 1000 - 40, ms * 1000 + 300,
+                            1 if subset else 0))
+    note("search_bare", "corpus=union pick=0 qlen=4 word_hits=120 fields_hits=120 same=1")
+    for rule, ok, album, plain in (("control", 1, 0, 1), ("quoted_plain", 1, 0, 1), ("doubled", 1, 1, 0),
+                                   ("backslash", 0, 0, 0), ("bare", 0, 0, 0)):
         note("search_quote", "rule=%s ok=%d parsed=1 tested=1 album=%d decoy=0 plain=%d via=test_v4" % (rule, ok, album, plain))
     note("search_tagedit", "status=ok before=1 seen=1 stale=0 fresh=1 live=1")
     for sample in range(10):
-        note("search_abort", "corpus=union n=60115 delay_ms=%d latency_us=%d ended=aborted run_us=3000"
-             % (1 + sample % 5, 300 + 50 * sample))
+        delay = 1 + sample % 5
+        note("search_abort", "corpus=union n=60115 delay_ms=%d offset_us=%d abort_at_us=%d started=1 latency_us=%d ended=aborted "
+                             "run_us=3000" % (delay, delay * 1000 + 40, delay * 1000 - 120, 300 + 50 * sample))
     note("trial_end", "kind=search status=ok elapsed_ms=180000 keys=36 key_aborted=0 key_errors=0 corpora=3 picks=2 guard_stops=0")
 
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
@@ -5641,6 +5657,8 @@ same "the OS-cold plan: the trial, its fixtures" "$(plan_search "$ROOT/out/se1.s
     "[('search', 'os', ['cold', 'f10k', 'f50k', 'kind'])] None search os"
 same "the app-cold plan" "$(plan_search "$ROOT/out/se1.search.r1.app.a1/plan.json")" \
     "[('search', 'app', ['cold', 'f10k', 'f50k', 'kind'])] None search app"
+same "the copy is barred before the OS-cold launch starts" "$(cat "$FAKE/search_owner_os")" "se1.search.spent"
+same "and the label's before the app-cold one" "$(cat "$FAKE/search_owner_app")" "se1.search"
 same "the OS-cold launch's quit checked" "$(inflight_status se1.search.r1.os.a1)" "clean"
 same "and the app-cold one's" "$(inflight_status se1.search.r1.app.a1)" "clean"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "se1.search"

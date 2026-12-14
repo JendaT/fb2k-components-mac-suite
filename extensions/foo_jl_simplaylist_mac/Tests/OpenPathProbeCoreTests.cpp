@@ -2253,12 +2253,21 @@ void testSearchTrial() {
     CHECK(spl_probe::searchFirstWord("--- !", 12).empty(), "no word");
     CHECK(spl_probe::searchFieldsQuery("wall") == "\"%artist% %album% %title%\" HAS wall", "the fields form");
 
-    const std::string hash = spl_probe::searchQueryHash("abc", 7);
-    CHECK_EQ(hash.size(), 8, "8 hex digits");
-    CHECK(hash == spl_probe::searchQueryHash("abc", 7), "the same query and salt: the same hash");
-    CHECK(hash != spl_probe::searchQueryHash("abd", 7), "another query: another hash");
-    CHECK(hash != spl_probe::searchQueryHash("abc", 8), "another salt: another hash");
-    CHECK(spl_probe::searchQueryHash("", 0) == "4b95f515", "FNV-1a 32 of four zero bytes");
+    CHECK(spl_probe::searchIsQueryKeyword("All") && spl_probe::searchIsQueryKeyword("not") &&
+              spl_probe::searchIsQueryKeyword("HAS"),
+          "keywords, case aside");
+    CHECK(!spl_probe::searchIsQueryKeyword("Alles") && !spl_probe::searchIsQueryKeyword("Al") &&
+              !spl_probe::searchIsQueryKeyword(""),
+          "a word that only starts like one isn't");
+    CHECK(spl_probe::searchPickUsable("Coltrane"), "a pick");
+    CHECK(!spl_probe::searchPickUsable("All Things Must Pass"), "a first word that is a keyword: no pick");
+    CHECK(!spl_probe::searchPickUsable("  "), "nothing to type: no pick");
+    CHECK(spl_probe::searchPickUsable("Allman Brothers"), "a keyword's prefix is fine");
+    CHECK(spl_probe::searchNarrowFirst("app") && !spl_probe::searchNarrowFirst("os") && !spl_probe::searchNarrowFirst("-"),
+          "the app-cold launch types the narrowing pass first");
+    CHECK(spl_probe::searchMedian({3.0, 1.0, 2.0}) == 2.0, "the median of three");
+    CHECK(spl_probe::searchMedian({4.0, 1.0}) == 2.5, "of two");
+    CHECK(spl_probe::searchMedian({}) == 0.0, "of none");
 
     CHECK(spl_probe::searchNarrows("ab", "abc"), "more typed: narrows");
     CHECK(!spl_probe::searchNarrows("ab", "ab"), "the same text: no");
@@ -2283,10 +2292,17 @@ void testSearchTrial() {
     CHECK(std::string(spl_probe::kSearchQuotePlain).find_first_of("\"\\") == std::string::npos &&
               std::string(spl_probe::kSearchQuotePlain).find(" AND ") == std::string::npos,
           "the control's album needs no escaping");
+    CHECK(spl_probe::searchFirstWord(spl_probe::kSearchQuotePlain, 64) == spl_probe::kSearchQuotePlain,
+          "the controls' album is one word");
+    CHECK(spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Unquoted, spl_probe::kSearchQuotePlain,
+                                      spl_probe::kSearchQuotePlain) ==
+              "%album artist% IS zqsplprobeplain AND %album% IS zqsplprobeplain",
+          "the unquoted control's query");
     CHECK(spl_probe::searchAlbumQuery(spl_probe::SearchQuoteRule::Bare, spl_probe::kSearchQuotePlain,
                                       spl_probe::kSearchQuotePlain) ==
-              "%album artist% IS \"zqsplprobe plain\" AND %album% IS \"zqsplprobe plain\"",
-          "the control's query");
+              "%album artist% IS \"zqsplprobeplain\" AND %album% IS \"zqsplprobeplain\"",
+          "the quoted control's query");
+    CHECK(std::string(spl_probe::searchQuoteRuleName(SearchQuoteRule::Unquoted)) == "unquoted", "the controls' rule named");
     CHECK_EQ(spl_probe::searchAbortDelayMs(0), 1, "the first abort after 1 ms");
     CHECK_EQ(spl_probe::searchAbortDelayMs(4), 5, "up to 5");
     CHECK_EQ(spl_probe::searchAbortDelayMs(5), 1, "and round again");

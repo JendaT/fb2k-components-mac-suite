@@ -1926,7 +1926,8 @@ inline const char *fieldsCompletionName(int32_t completion) {
 }
 
 // --- The search trial (U1-0, docs/design/2026-11-17-unified-search.md sections 5.2 and 6): what it types, and how its
-// lines name a query. Only a query's length and a salted short hash reach the events file, never its text. ---
+// lines name a query. Only a query's length and its pick's number reach the events file: never its text, nor any hash of
+// it, as a hash of a growing prefix gives the text back a character at a time. ---
 
 // K tracks picked by a fixed seed, each one's text taken from one field, and typed as its first kSearchMaxPrefix characters,
 // one more every kSearchKeyMs. Pick i's field is kSearchFields[i % kSearchFieldCount].
@@ -2025,19 +2026,42 @@ inline std::string searchFirstWord(const std::string &text, size_t max) {
     return text.substr(begin, end - begin);
 }
 
-// A query's short hash: FNV-1a 32 of the launch's salt (four bytes, low first) and then the text, as 8 hex digits. The same
-// query has the same hash within a launch and a different one in the next, so a short query can't be looked up from it.
-inline std::string searchQueryHash(const std::string &text, uint32_t salt) {
-    uint32_t hash = 0x811c9dc5u;
-    for (int i = 0; i < 4; i++) {
-        hash ^= (salt >> (8 * i)) & 0xffu;
-        hash *= 0x01000193u;
+// The query syntax's words (case aside), which a pick's first word mustn't be: typed alone, "All" or "Not" would be read as
+// syntax, not as text, and the bare-word check would say nothing about bare words.
+inline constexpr const char *kSearchQueryKeywords[] = {
+    "AND", "OR", "NOT", "HAS", "IS", "EQUAL", "GREATER", "LESS", "MISSING", "PRESENT", "ALL", "SORT", "BY", "ASCENDING",
+    "DESCENDING", "DURING", "LAST", "BEFORE", "AFTER", "SINCE", "SECONDS", "MINUTES", "HOURS", "DAYS", "WEEKS", "LIMIT"};
+
+inline bool searchIsQueryKeyword(const std::string &word) {
+    for (const char *keyword : kSearchQueryKeywords) {
+        const size_t length = std::char_traits<char>::length(keyword);
+        if (word.size() != length) continue;
+        bool same = true;
+        for (size_t i = 0; i < length && same; i++) {
+            same = std::toupper((unsigned char)word[i]) == (unsigned char)keyword[i];
+        }
+        if (same) return true;
     }
-    for (unsigned char c : text) {
-        hash ^= c;
-        hash *= 0x01000193u;
-    }
-    return formatted("%08x", hash);
+    return false;
+}
+
+// Whether a field's text can be a pick: something to type once trimmed, and a first word that isn't a query keyword.
+inline bool searchPickUsable(const std::string &text) {
+    return !searchPrefixes(text, 1).empty() && !searchIsQueryKeyword(searchFirstWord(text, (size_t)-1));
+}
+
+// The order of the two typing passes: the app-cold launch types the narrowing pass first, the OS-cold one the full pass,
+// so a gain that is only the second pass's warmth shows as a disagreement between the launches.
+inline bool searchNarrowFirst(const std::string &cold) {
+    return cold == "app";
+}
+
+// The median of a few timings: the middle one, or the mean of the middle two. 0 for none.
+inline double searchMedian(std::vector<double> values) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    const size_t middle = values.size() / 2;
+    return values.size() % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
 }
 
 // Whether the trial's narrowing pass searches only the last hits: next is prev with more typed after it. The report holds
@@ -2048,8 +2072,9 @@ inline bool searchNarrows(const std::string &prev, const std::string &next) {
 }
 
 // The quoting check: a value in double quotes, each double quote inside it doubled, escaped with a backslash (a backslash
-// too), or left as it is. U1-2's LocalQuery::albumQuery takes the rule the check passes.
-enum class SearchQuoteRule { Doubled, Backslash, Bare };
+// too), or left as it is; or, for the controls only, no quotes at all. U1-2's LocalQuery::albumQuery takes the rule the
+// check passes, and its artistQuery the same one.
+enum class SearchQuoteRule { Doubled, Backslash, Bare, Unquoted };
 inline constexpr SearchQuoteRule kSearchQuoteRules[] = {SearchQuoteRule::Doubled, SearchQuoteRule::Backslash,
                                                         SearchQuoteRule::Bare};
 
@@ -2058,11 +2083,13 @@ inline const char *searchQuoteRuleName(SearchQuoteRule rule) {
         case SearchQuoteRule::Doubled: return "doubled";
         case SearchQuoteRule::Backslash: return "backslash";
         case SearchQuoteRule::Bare: return "bare";
+        case SearchQuoteRule::Unquoted: return "unquoted";
     }
     return "bare";
 }
 
 inline std::string searchQuoteValue(SearchQuoteRule rule, const std::string &value) {
+    if (rule == SearchQuoteRule::Unquoted) return value;
     std::string out = "\"";
     for (char c : value) {
         if (c == '"' && rule == SearchQuoteRule::Doubled) {
@@ -2084,12 +2111,12 @@ inline std::string searchAlbumQuery(SearchQuoteRule rule, const std::string &alb
 }
 
 // The probe's own values, which no real track holds: the quoting check's album (an AND and a double quote in each part), a
-// decoy a query cut at a quote or an AND would match, and a plain album for the control, its query needing no escaping;
+// decoy a query cut at a quote or an AND would match, and a plain album, one word, for the controls (unquoted, then quoted);
 // and the tag-edit check's title before and after its edit.
 inline constexpr const char *kSearchQuoteAlbumArtist = "zqsplprobe AND \"quoted\"";
 inline constexpr const char *kSearchQuoteAlbum = "zqsplprobe \"album\" AND more";
 inline constexpr const char *kSearchQuoteDecoy = "zqsplprobe";
-inline constexpr const char *kSearchQuotePlain = "zqsplprobe plain";
+inline constexpr const char *kSearchQuotePlain = "zqsplprobeplain";
 inline constexpr const char *kSearchTagBefore = "zqsplprobetagone";
 inline constexpr const char *kSearchTagAfter = "zqsplprobetagtwo";
 
