@@ -210,6 +210,9 @@
     // root. See -updateGlassEffectView:.
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Layer-backed from the start, as the seekbar's root is, so a blur layer added later composites under the content
+    // the same way as one there from the first load.
+    container.wantsLayer = YES;
     // Light or Dark colour mode (Appearance page) holds the panel in that appearance, so the colours it leaves to the
     // system match the ones it sets. System, the default, follows the window: nil.
     container.appearance = simplaylist_ui::forcedAppearance();
@@ -372,6 +375,14 @@
     _headerBar.glassBackground = !background.fill;
     _band.glassBackground = !background.fill;
     fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
+    // A change of fill or blur must repaint every view under the root, the clip view included: marking the root alone
+    // doesn't reach layer-backed subviews.
+    [self redisplayViewTree:self.view];
+}
+
+- (void)redisplayViewTree:(NSView *)view {
+    view.needsDisplay = YES;
+    for (NSView *subview in view.subviews) [self redisplayViewTree:subview];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
