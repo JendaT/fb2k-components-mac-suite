@@ -57,15 +57,64 @@ std::shared_ptr<SetupController> SetupController::create(SetupHost host, SetupTi
 }
 
 SetupController::SetupController(SetupHost host, SetupTiming timing)
-    : host_(std::move(host)), timing_(timing), runner_(std::make_unique<ProcessRunner>()) {}
+    : host_(std::move(host)), timing_(timing), runner_(std::make_shared<ProcessRunner>()),
+      queue_(dispatch_queue_create("intake.setup", DISPATCH_QUEUE_SERIAL)) {}
 
 SetupController::~SetupController() = default;
 
 void SetupController::sweepSpecFiles() {
     const std::string dir = host_.outputDirectory;
     if (dir.empty()) return;
-    dispatch_async(utilityQueue(), ^{
+    dispatch_async(queue_, ^{
         sweepSetupSpecFiles(dir);
+    });
+}
+
+void SetupController::launch(Launch l) {
+    auto job = std::make_shared<Launch>(std::move(l));
+    std::shared_ptr<ProcessRunner> runner = runner_;
+    dispatch_queue_t queue = queue_;
+    const std::string dir = host_.outputDirectory;
+    const std::string name = job->specJson.empty() ? std::string() : setupSpecFileName(getpid(), ++specSerial_);
+    dispatch_async(queue, ^{
+        auto refuse = [job](const std::string &text) {
+            const std::string why = text;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (job->refused) job->refused(why);
+            });
+        };
+        if (!name.empty()) {
+            std::string error;
+            if (!writeSetupSpecFile(dir, name, job->specJson, error)) {
+                refuse(error);
+                return;
+            }
+            job->request.specFile = dir + "/" + name;
+            job->request.specDirectory = dir;
+        }
+        CliRunOptions options;
+        options.limits = job->limits;
+        options.outputDirectory = dir;
+        std::string refusal;
+        const bool started = startCliCommand(
+            *runner, job->config, job->request, options, queue,
+            [job](CliBudgetEvent) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (job->onBudget) job->onBudget();
+                });
+            },
+            [job, dir, name](CliResult &&result) {
+                if (!name.empty()) removeSetupSpecFile(dir, name);
+                auto shared = std::make_shared<CliResult>(std::move(result));
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    if (job->completion) job->completion(std::move(*shared));
+                });
+            },
+            &refusal);
+        if (!started) {
+            if (!name.empty()) removeSetupSpecFile(dir, name);
+            refuse(refusal);
+        }
     });
 }
 
@@ -206,45 +255,47 @@ void SetupController::runVersion() {
         return;
     }
     model_.overrideCli = config.cliSource == CliSource::Override;
-    CliRequest request;
-    request.command = CliCommand::Version;
-    CliRunOptions options;
-    options.limits = timing_.read;
+    Launch l;
+    l.config = config;
+    l.request.command = CliCommand::Version;
+    l.limits = timing_.read;
     std::weak_ptr<SetupController> weak = weak_from_this();
     const uint64_t sheet = sheetSerial_;
-    std::string refusal;
-    const bool started = startCliCommand(
-        *runner_, config, request, options, dispatch_get_main_queue(), [](CliBudgetEvent) {},
-        [weak, sheet, config](CliResult &&result) {
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (!self || !self->current(sheet) || self->model_.page != SetupPage::Checking) return;
-            const EnvelopeResult &env = result.envelope;
-            if (env.outcome == CliOutcome::Ok || env.outcome == CliOutcome::Partial) {
-                const VersionGateResult gate = checkVersionGate(env.data);
-                if (!gate.passed()) {
-                    self->fail(setupUnsupportedText(gate.detail));
-                    return;
-                }
-                self->model_.cliInfo = gate.info;
-                const std::string gateText = setupGateText(self->model_.mode, gate.info);
-                if (!gateText.empty()) {
-                    self->fail(gateText);
-                    return;
-                }
-                if (self->model_.mode == SetupMode::Full && doctorListed(gate.info)) {
-                    self->runDoctor();
-                } else {
-                    self->goTo(nextPage(self->model_));
-                }
+    l.refused = [weak, sheet](const std::string &why) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self && self->current(sheet) && self->model_.page == SetupPage::Checking) {
+            self->fail(setupCliCannotRunText(why));
+        }
+    };
+    l.completion = [weak, sheet, config](CliResult &&result) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (!self || !self->current(sheet) || self->model_.page != SetupPage::Checking) return;
+        const EnvelopeResult &env = result.envelope;
+        if (env.outcome == CliOutcome::Ok || env.outcome == CliOutcome::Partial) {
+            const VersionGateResult gate = checkVersionGate(env.data);
+            if (!gate.passed()) {
+                self->fail(setupUnsupportedText(gate.detail));
                 return;
             }
-            std::string text;
-            if (config.cliSource == CliSource::Bundled) text = bundledFailureText(result.process, config.cliPath);
-            if (text.empty()) text = failureText(result);
-            self->fail(setupCliCannotRunText(text));
-        },
-        &refusal);
-    if (!started) fail(setupCliCannotRunText(refusal));
+            self->model_.cliInfo = gate.info;
+            const std::string gateText = setupGateText(self->model_.mode, gate.info);
+            if (!gateText.empty()) {
+                self->fail(gateText);
+                return;
+            }
+            if (self->model_.mode == SetupMode::Full && doctorListed(gate.info)) {
+                self->runDoctor();
+            } else {
+                self->goTo(nextPage(self->model_));
+            }
+            return;
+        }
+        std::string text;
+        if (config.cliSource == CliSource::Bundled) text = bundledFailureText(result.process, config.cliPath);
+        if (text.empty()) text = failureText(result);
+        self->fail(setupCliCannotRunText(text));
+    };
+    launch(std::move(l));
 }
 
 void SetupController::runDoctor() {
@@ -262,46 +313,38 @@ void SetupController::runDoctor() {
         return;
     }
     const bool overrideCli = config.cliSource == CliSource::Override;
-    CliRequest request;
-    request.command = CliCommand::Doctor;
-    CliRunOptions options;
-    options.limits = timing_.read;
+    Launch l;
+    l.config = config;
+    l.request.command = CliCommand::Doctor;
+    l.limits = timing_.read;
     std::weak_ptr<SetupController> weak = weak_from_this();
     const uint64_t sheet = sheetSerial_;
-    std::string refusal;
-    const bool started = startCliCommand(
-        *runner_, config, request, options, dispatch_get_main_queue(), [](CliBudgetEvent) {},
-        [weak, sheet, overrideCli](CliResult &&result) {
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (!self || !self->current(sheet)) return;
-            SetupModel &m = self->model_;
-            m.doctorRunning = false;
-            m.doctorDone = true;
-            const EnvelopeResult &env = result.envelope;
-            if (env.outcome == CliOutcome::Ok) {
-                DoctorData data;
-                std::string reason;
-                if (parseDoctorData(env.data, data, reason)) {
-                    m.findings = doctorFindings(data, overrideCli);
-                } else {
-                    m.findings.clear();
-                    m.doctorError = reason;
-                }
-            } else {
-                m.findings.clear();
-                m.doctorError = failureText(result);
-            }
-            if (m.page == SetupPage::Checking) self->goTo(SetupPage::Requirements);
-            else self->render();
-        },
-        &refusal);
-    if (!started) {
-        model_.doctorRunning = false;
-        model_.doctorDone = true;
-        model_.doctorError = refusal;
-        if (model_.page == SetupPage::Checking) goTo(SetupPage::Requirements);
-        else render();
+    l.refused = [weak, sheet, overrideCli](const std::string &why) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self && self->current(sheet)) self->doctorEnded(EnvelopeResult(), overrideCli, why);
+    };
+    l.completion = [weak, sheet, overrideCli](CliResult &&result) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self && self->current(sheet)) self->doctorEnded(result.envelope, overrideCli, failureText(result));
+    };
+    launch(std::move(l));
+}
+
+void SetupController::doctorEnded(const EnvelopeResult &env, bool overrideCli, const std::string &failure) {
+    SetupModel &m = model_;
+    m.doctorRunning = false;
+    m.doctorDone = true;
+    m.findings.clear();
+    if (env.outcome == CliOutcome::Ok) {
+        DoctorData data;
+        std::string reason;
+        if (parseDoctorData(env.data, data, reason)) m.findings = doctorFindings(data, overrideCli);
+        else m.doctorError = reason;
+    } else {
+        m.doctorError = failure;
     }
+    if (m.page == SetupPage::Checking) goTo(SetupPage::Requirements);
+    else render();
 }
 
 // --- the disk check at Continue ---
@@ -358,14 +401,6 @@ void SetupController::startDiskCheck() {
 
 // --- the dry run ---
 
-std::string SetupController::writeSpecFile(std::string &error) {
-    const std::string name = setupSpecFileName(getpid(), ++specSerial_);
-    if (!writeSetupSpecFile(host_.outputDirectory, name, setupSpecJson(cleanedSetupSpec(model_.spec)), error)) {
-        return std::string();
-    }
-    return name;
-}
-
 void SetupController::scheduleDryRun() {
     const uint64_t token = ++dryRunDebounce_;
     std::weak_ptr<SetupController> weak = weak_from_this();
@@ -409,22 +444,13 @@ void SetupController::startDryRun() {
         failNow(why.empty() ? std::string(kSetupBundledMissingText) : why);
         return;
     }
-    std::string error;
-    const std::string name = writeSpecFile(error);
-    if (name.empty()) {
-        failNow(error);
-        return;
-    }
-    const std::string dir = host_.outputDirectory;
-    CliRequest request;
-    request.command = CliCommand::Init;
-    request.targetRulesDir = cleanTypedPath(model_.rulesDir);
-    request.specFile = dir + "/" + name;
-    request.specDirectory = dir;
-    request.dryRun = true;
-    CliRunOptions options;
-    options.limits = timing_.init;
-    options.outputDirectory = dir;
+    Launch l;
+    l.config = config;
+    l.request.command = CliCommand::Init;
+    l.request.targetRulesDir = cleanTypedPath(model_.rulesDir);
+    l.request.dryRun = true;
+    l.limits = timing_.init;
+    l.specJson = setupSpecJson(cleanedSetupSpec(model_.spec));
     d.running = true;
     d.slow = false;
     d.pending = false;
@@ -432,31 +458,32 @@ void SetupController::startDryRun() {
     render();
     std::weak_ptr<SetupController> weak = weak_from_this();
     const uint64_t sheet = sheetSerial_;
-    std::string refusal;
-    const bool started = startCliCommand(
-        *runner_, config, request, options, dispatch_get_main_queue(),
-        [weak, sheet, key](CliBudgetEvent) {
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (!self || !self->current(sheet)) return;
-            DryRunState &state = self->model_.dryRun;
-            if (state.running && state.runningKey == key) {
-                state.slow = true;
-                self->render();
-            }
-        },
-        [weak, sheet, key, dir, name](CliResult &&result) {
-            removeSetupSpecFile(dir, name);
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (self) self->dryRunEnded(result, sheet, key);
-        },
-        &refusal);
-    if (!started) {
-        removeSetupSpecFile(dir, name);
-        failNow(refusal);
-    }
+    l.onBudget = [weak, sheet, key] {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (!self || !self->current(sheet)) return;
+        DryRunState &state = self->model_.dryRun;
+        if (state.running && state.runningKey == key) {
+            state.slow = true;
+            self->render();
+        }
+    };
+    l.completion = [weak, sheet, key](CliResult &&result) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->dryRunEnded(result, sheet, key);
+    };
+    l.refused = [weak, sheet, key](const std::string &why) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->dryRunRefused(why, sheet, key);
+    };
+    launch(std::move(l));
 }
 
-void SetupController::dryRunEnded(const CliResult &result, uint64_t sheet, const std::string &key) {
+void SetupController::dryRunRefused(const std::string &why, uint64_t sheet, const std::string &key) {
+    dryRunEnded(CliResult(), sheet, key, why);
+}
+
+void SetupController::dryRunEnded(const CliResult &result, uint64_t sheet, const std::string &key,
+                                  const std::string &refusal) {
     if (!current(sheet)) return;
     DryRunState &d = model_.dryRun;
     d.running = false;
@@ -467,7 +494,10 @@ void SetupController::dryRunEnded(const CliResult &result, uint64_t sheet, const
         d.resultKey = key;
         InitData data;
         std::string why;
-        if (env.outcome == CliOutcome::Ok && parseInitData(env.data, data, why)) {
+        if (!refusal.empty()) {
+            d.resultOk = false;
+            d.errorLines = {refusal};
+        } else if (env.outcome == CliOutcome::Ok && parseInitData(env.data, data, why)) {
             d.resultOk = true;
             d.result = data;
             d.errorLines.clear();
@@ -477,6 +507,7 @@ void SetupController::dryRunEnded(const CliResult &result, uint64_t sheet, const
             d.errorLines = env.outcome == CliOutcome::Ok
                                ? std::vector<std::string>{"The CLI's answer could not be read: " + why + "."}
                                : initErrorTexts(env, model_.rulesDir);
+            if (d.errorLines.empty()) d.errorLines = {failureText(result)};
         }
     }
     if (d.pending && model_.page == SetupPage::Rules) {
@@ -520,51 +551,49 @@ void SetupController::createPressed() {
         failNow(why.empty() ? std::string(kSetupBundledMissingText) : why);
         return;
     }
-    std::string error;
-    const std::string name = writeSpecFile(error);
-    if (name.empty()) {
-        failNow(error);
-        return;
-    }
     lastSpec_ = cleanedSetupSpec(model_.spec);
-    const std::string dir = host_.outputDirectory;
-    CliRequest request;
-    request.command = CliCommand::Init;
-    request.targetRulesDir = folder;
-    request.specFile = dir + "/" + name;
-    request.specDirectory = dir;
-    CliRunOptions options;
-    options.limits = timing_.init;
-    options.outputDirectory = dir;
+    Launch l;
+    l.config = config;
+    l.request.command = CliCommand::Init;
+    l.request.targetRulesDir = folder;
+    l.limits = timing_.init;
+    l.specJson = setupSpecJson(lastSpec_);
     initRunning_ = true;
     initFolder_ = folder;
     if (host_.busyChanged) host_.busyChanged();
 
     std::weak_ptr<SetupController> weak = weak_from_this();
     const uint64_t sheet = sheetSerial_;
-    std::string refusal;
-    const bool started = startCliCommand(
-        *runner_, config, request, options, dispatch_get_main_queue(),
-        [weak, sheet](CliBudgetEvent) {
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (!self || !self->initRunning_ || !self->current(sheet)) return;
-            if (self->model_.create.phase == CreatePhase::Running) {
-                self->model_.create.phase = CreatePhase::Reported;
-                self->render();
-            }
-        },
-        [weak, sheet, dir, name, folder, snapshot](CliResult &&result) {
-            removeSetupSpecFile(dir, name);
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (self) self->finishInit(result, folder, snapshot, sheet);
-        },
-        &refusal);
-    if (!started) {
-        removeSetupSpecFile(dir, name);
-        initRunning_ = false;
-        if (host_.busyChanged) host_.busyChanged();
-        failNow(refusal);
-    }
+    l.onBudget = [weak, sheet] {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (!self || !self->initRunning_ || !self->current(sheet)) return;
+        if (self->model_.create.phase == CreatePhase::Running) {
+            self->model_.create.phase = CreatePhase::Reported;
+            self->render();
+        }
+    };
+    l.completion = [weak, sheet, folder, snapshot](CliResult &&result) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->finishInit(result, folder, snapshot, sheet);
+    };
+    l.refused = [weak, sheet](const std::string &why) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->initRefused(why, sheet);
+    };
+    launch(std::move(l));
+}
+
+void SetupController::initRefused(const std::string &why, uint64_t sheet) {
+    initRunning_ = false;
+    if (host_.releaseLane) host_.releaseLane();
+    if (host_.busyChanged) host_.busyChanged();
+    if (!current(sheet)) return;
+    CreateState &c = model_.create;
+    c.phase = CreatePhase::Failed;
+    c.errorLines = {why};
+    model_.dryRun.resultKey.clear();
+    model_.dryRun.resultOk = false;
+    render();
 }
 
 SetupPrefsChange SetupController::applyAfterInit(const std::string &folder, const SetupSettings &snapshot,
@@ -616,6 +645,7 @@ void SetupController::finishInit(const CliResult &result, const std::string &fol
         CreateState &c = model_.create;
         c.phase = CreatePhase::Failed;
         c.errorLines = initErrorTexts(env, folder);
+        if (c.errorLines.empty()) c.errorLines = {failureText(result)};
         model_.dryRun.resultKey.clear();
         model_.dryRun.resultOk = false;
         render();
@@ -726,13 +756,13 @@ void SetupController::buildPressed() {
         lastSpec_.library = cleanTypedPath(model_.spec.library);
         lastSpec_.hiresLibrary = cleanTypedPath(model_.spec.hiresLibrary);
     }
-    CliRequest request;
-    request.command = CliCommand::Bootstrap;
-    request.trees = trees;
-    request.libraryRoots = trees;
-    request.targetRulesDir = out;
-    CliRunOptions options;
-    options.limits = timing_.build;
+    Launch l;
+    l.config = config;
+    l.request.command = CliCommand::Bootstrap;
+    l.request.trees = trees;
+    l.request.libraryRoots = trees;
+    l.request.targetRulesDir = out;
+    l.limits = timing_.build;
 
     buildRunning_ = true;
     buildOut_ = out;
@@ -745,26 +775,32 @@ void SetupController::buildPressed() {
     render();
 
     std::weak_ptr<SetupController> weak = weak_from_this();
-    std::string refusal;
-    const bool started = startCliCommand(
-        *runner_, config, request, options, dispatch_get_main_queue(), [](CliBudgetEvent) {},
-        [weak, out](CliResult &&result) {
-            std::shared_ptr<SetupController> self = weak.lock();
-            if (self) self->buildCompleted(std::make_shared<CliResult>(std::move(result)), out);
-        },
-        &refusal);
-    if (!started) {
-        if (host_.releaseLane) host_.releaseLane();
-        buildRunning_ = false;
-        b.phase = BuildPhase::Finished;
-        b.result = BuildResultText();
-        b.result.text = refusal;
-        if (host_.buildEnded) host_.buildEnded(false, -1, refusal);
-        if (host_.busyChanged) host_.busyChanged();
-        render();
-        return;
-    }
+    l.completion = [weak, out](CliResult &&result) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->buildCompleted(std::make_shared<CliResult>(std::move(result)), out);
+    };
+    l.refused = [weak](const std::string &why) {
+        std::shared_ptr<SetupController> self = weak.lock();
+        if (self) self->buildRefused(why);
+    };
+    launch(std::move(l));
     armElapsedRender();
+}
+
+void SetupController::buildRefused(const std::string &why) {
+    if (host_.releaseLane) host_.releaseLane();
+    buildRunning_ = false;
+    if (host_.logError) host_.logError("setup: bootstrap not started (" + why + ")");
+    if (host_.buildEnded) host_.buildEnded(false, -1, why);
+    if (sheetOpen_ && model_.build.phase == BuildPhase::Running) {
+        model_.build.phase = BuildPhase::Finished;
+        model_.build.result = BuildResultText();
+        model_.build.result.text = why;
+        model_.build.result.buttons = MapsButtons::LaterBuild;
+    }
+    render();
+    releaseHoldIfIdle();
+    if (host_.busyChanged) host_.busyChanged();
 }
 
 void SetupController::buildCompleted(const std::shared_ptr<CliResult> &result, const std::string &out) {

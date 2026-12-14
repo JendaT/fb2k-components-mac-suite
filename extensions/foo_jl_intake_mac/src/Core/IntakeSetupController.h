@@ -37,7 +37,11 @@
 //     follows, and released when the sheet has closed and no build runs,
 //     and by shutdown().
 //
-//  Main thread only: every method, and every host and view callback.
+//  Main thread only: every method, and every host and view callback. The
+//  spec files are written and deleted, and each call is built and started,
+//  on the controller's serial queue (building a call stats the CLI and bun
+//  paths, which may lie on a share that stalls); results come back to the
+//  main thread.
 //
 
 #pragma once
@@ -185,8 +189,13 @@ private:
     void startDryRun();
     void finishInit(const CliResult &result, const std::string &folder, const SetupSettings &snapshot,
                     uint64_t sheet);
+    void initRefused(const std::string &why, uint64_t sheet);
+    void buildRefused(const std::string &why);
+    void doctorEnded(const EnvelopeResult &envelope, bool overrideCli, const std::string &failure);
     SetupPrefsChange applyAfterInit(const std::string &folder, const SetupSettings &snapshot, size_t files);
-    void dryRunEnded(const CliResult &result, uint64_t sheet, const std::string &key);
+    void dryRunEnded(const CliResult &result, uint64_t sheet, const std::string &key,
+                     const std::string &refusal = std::string());
+    void dryRunRefused(const std::string &why, uint64_t sheet, const std::string &key);
     void buildCompleted(const std::shared_ptr<CliResult> &result, const std::string &out);
     void enterMaps();
     void readLayout();
@@ -194,12 +203,26 @@ private:
     void armElapsedRender();
     void finishBuild(const CliResult &result, const std::string &out, BuildStop stop, MapsAfterStop maps);
 
-    // A spec file for this call: its name in outputDirectory, or "" with `error`.
-    std::string writeSpecFile(std::string &error);
+    // One call, built and started on queue_. With `specJson` the call gets a
+    // spec file of its own first (request.specFile), deleted when the call
+    // ends or does not start. `onBudget`, `completion` and `refused` (the
+    // call did not start: the spec file or the runner's refusal) run on
+    // the main thread.
+    struct Launch {
+        CliConfig config;
+        CliRequest request;
+        ProcessLimits limits;
+        std::string specJson;
+        std::function<void()> onBudget;
+        std::function<void(CliResult &&result)> completion;
+        std::function<void(const std::string &why)> refused;
+    };
+    void launch(Launch launch);
 
     SetupHost host_;
     SetupTiming timing_;
-    std::unique_ptr<ProcessRunner> runner_;
+    std::shared_ptr<ProcessRunner> runner_;  // shared with the blocks on queue_
+    dispatch_queue_t queue_ = nil;
     SetupModel model_;
     SetupView view_;
     SetupSpec lastSpec_;
