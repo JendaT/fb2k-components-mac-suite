@@ -3,15 +3,17 @@
 //  foo_jl_spectrum_mac
 //
 //  Reads PCM from the foobar2000 visualisation stream, runs a windowed FFT
-//  on it (vDSP; Hann or Blackman-Harris) and maps the result into a fixed
-//  number of frequency bars, with temporal smoothing and falling peak caps.
-//  Pure C++ (no Cocoa), driven once per display frame; all dynamics scale
-//  with the frame's duration, so any refresh rate works.
+//  on it (vDSP; Hann or Blackman-Harris) or a fractional-octave filter bank
+//  (FilterBank.h), and maps the result into a fixed number of frequency bars,
+//  with temporal smoothing and falling peak caps. Pure C++ (no Cocoa), driven
+//  once per display frame; all dynamics scale with the frame's duration, so
+//  any refresh rate works.
 //
 
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "FilterBank.h"
 #include <chrono>
 #include <deque>
 #include <vector>
@@ -21,6 +23,9 @@ struct OpaqueFFTSetup;  // vDSP FFTSetup
 class SpectrumAnalyzer {
 public:
     struct Settings {
+        int    analysis   = 0;       // spectrum_config::Analysis
+        int    bandFraction = 3;     // filter bank: bands per octave (1, 3, 6 or 12)
+        int    drawMode   = 0;       // spectrum_config::DrawMode; filter bank: Bars reads one band per bar
         int    barCount   = 48;
         int    fftSize    = 4096;    // power of 2
         int    window     = 0;       // spectrum_config::WindowType
@@ -69,7 +74,8 @@ public:
     // Create the stream if there is none, with the backlog the FFT size
     // needs. Never throws. tick() calls it too, so a failed attempt is retried.
     void ensureStream();
-    // Clear levels, RMS power, peaks and peak history; keep the stream.
+    // Clear levels, RMS power, peaks, peak history and the filter bank's
+    // state; keep the stream.
     void reset();
     // reset() and release the stream (the view left its window, or quit).
     void suspend();
@@ -94,6 +100,8 @@ public:
 
 private:
     void rebuildBands();
+    // rebuildBands() in filter-bank mode: bars and curve points into band bins.
+    void mapFilterBankBands();
     // Display level (0..1) of one bar, read off the first `binCount` bins of
     // `mag`; `cumPow` is the running sum of mag^2 (needed for octave smoothing).
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
@@ -102,6 +110,13 @@ private:
     void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
     bool readAudio(double t);
+    // Filter bank: feed the audio up to stream time `now` that was not fed
+    // yet. True while live, the band powers holding when nothing is new.
+    bool readFilterBank(double now);
+    // Filter bank: zero filters, detectors and band powers; restart reading.
+    void resetFilterBank();
+    // Filter bank: band levels from `bank` into bins 1..N of `mag`.
+    void bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const;
     // Windowed amplitude spectrum of `in` (fftSize samples) into `mag`.
     void computeSpectrum(const std::vector<float>& in, std::vector<float>& mag);
     // Advance one bar layer (bars or side) from its bin magnitudes.
@@ -128,6 +143,18 @@ private:
     std::vector<float> _windowed;    // scratch, fftSize
     std::vector<float> _re, _im;     // split-complex scratch, fftSize/2
     std::vector<float> _mid, _side;  // PCM for one FFT frame
+
+    // Filter bank. Band i's level goes into bin i + 1 of _binMag, so the bar,
+    // RMS, shadow and peak code below runs unchanged (bin 0 stays zero, as
+    // DC does in FFT mode).
+    std::vector<filterbank::Band> _fbBands;  // for the fraction and range below
+    int _fbFraction = 0, _fbMinHz = 0, _fbMaxHz = 0;
+    filterbank::FilterBank _fbMid, _fbSide;
+    double _fbRate = 0.0;        // sample rate the filters are designed for; 0: none yet
+    unsigned _fbChannels = 0;    // channel count of the audio last fed
+    double _fbEnd = -1.0;        // stream time up to which audio was fed; negative: restart
+    double _fbPrevNow = 0.0;     // the previous read's playback time
+    std::vector<float> _fbIn, _fbInSide;  // one read, as mid and side
 
     // Per-bar frequency bin ranges into the FFT magnitude array.
     std::vector<int> _binLo;   // inclusive

@@ -53,6 +53,28 @@ namespace {
         const float f = (float)v;
         return std::fabs(f) <= 1000.0f ? f : 0.0f;
     }
+
+    // Mid is the channel average (what the core's mono mode shows); side is
+    // half the difference of the first two channels. `side` may be null.
+    void splitMidSide(const audio_sample* data, unsigned channels, size_t count, float* mid, float* side) {
+        const float invCh = 1.0f / (float)channels;
+        for (size_t i = 0; i < count; ++i) {
+            const audio_sample* f = data + i * channels;
+            float sum = 0.0f;
+            for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
+            mid[i] = sum * invCh;
+            if (side) side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
+        }
+    }
+
+    // Filter-bank reading. A gap longer than kFbMaxCatchUp (a stall, a hidden
+    // panel) restarts the filters instead of catching up; a restart first
+    // feeds kFbPreRoll of the audio before the playback position. So no tick
+    // feeds more than 0.1 s of audio plus the 0.1 s pre-roll.
+    constexpr double kFbMaxCatchUp = 0.1;
+    constexpr double kFbPreRoll = 0.1;
+    // Playback time that goes back by more than this is a seek or a new start.
+    constexpr double kFbTimeBack = 0.01;
 }
 
 SpectrumAnalyzer::SpectrumAnalyzer() {
@@ -127,12 +149,20 @@ float SpectrumAnalyzer::barTarget(int i, const std::vector<float>& mag, const st
 }
 
 void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
-    const int oldFftSize = _settings.fftSize;
-    const int oldWindow = _settings.window;
+    const Settings old = _settings;
+    const int oldFftSize = old.fftSize;
+    const int oldWindow = old.window;
     _settings = settings;
 
     // Sanitize
-    if (_settings.barCount < 4)   _settings.barCount = 4;
+    const bool filterBank = _settings.analysis == spectrum_config::AnalysisFilterBank;
+    if (!filterBank) _settings.analysis = spectrum_config::AnalysisFft;
+    if (!filterbank::isValidFraction(_settings.bandFraction)) _settings.bandFraction = 3;
+    // Curve detail averages FFT bins; filter-bank bands are fractional-octave already.
+    if (filterBank) _settings.octaveFraction = 0;
+    // A filter-bank bar is one band, and a narrow range holds only one.
+    const int minBars = filterBank ? 1 : 4;
+    if (_settings.barCount < minBars) _settings.barCount = minBars;
     if (_settings.barCount > spectrum_config::kMaxBarCount) _settings.barCount = spectrum_config::kMaxBarCount;
     _settings.fftSize = nextPow2(std::max(256, std::min(_settings.fftSize, 32768)));
     if (_settings.minHz < 10)     _settings.minHz = 10;
@@ -173,6 +203,27 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
         _binPowSide.clear();
     }
 
+    // Filter bank: the band table follows the fraction and range. The filters
+    // are designed at the next read, which tells the sample rate. Not on a
+    // bar count change alone: Curve mode configures on every resize.
+    if (filterBank && (_fbBands.empty() || _fbFraction != _settings.bandFraction ||
+                       _fbMinHz != _settings.minHz || _fbMaxHz != _settings.maxHz)) {
+        _fbBands = filterbank::bandTable(_settings.bandFraction, _settings.minHz, _settings.maxHz);
+        _fbFraction = _settings.bandFraction;
+        _fbMinHz = _settings.minHz;
+        _fbMaxHz = _settings.maxHz;
+        _fbRate = 0.0;
+    }
+    // Another analysis, other bands or another channel setup start from
+    // silence: filter state, detectors and averaged power all describe the old ones.
+    if (old.analysis != _settings.analysis ||
+        (filterBank && (old.bandFraction != _settings.bandFraction || old.minHz != _settings.minHz ||
+                        old.maxHz != _settings.maxHz || old.stereoMode != _settings.stereoMode))) {
+        resetFilterBank();
+        _binPow.clear();
+        _binPowSide.clear();
+    }
+
     // Keep the current levels across reconfiguration, resampled when the bar
     // count changes, so a settings tweak or an "Auto" bar count tracking a
     // resize does not blank the display.
@@ -200,7 +251,68 @@ void SpectrumAnalyzer::releaseStream() {
     _stream.release();
 }
 
+void SpectrumAnalyzer::mapFilterBankBands() {
+    const int bars = _settings.barCount;
+    const int bands = (int)_fbBands.size();
+    _binLo.assign(bars, 1);
+    _binHi.assign(bars, 1);
+    _binCenter.assign(bars, -1.0f);
+    _barGain.assign(bars, 1.0f);
+    _avgFrom.assign(bars, -1.0);   // no octave window: the bands are one already
+    _avgTo.assign(bars, -1.0);
+    _bandsDirty = false;
+    if (bands == 0) return;
+
+    const auto slopeGain = [&](double hz) {
+        if (_settings.slopeDbPerOct == 0.0f) return 1.0f;
+        return (float)std::pow(10.0, _settings.slopeDbPerOct * std::log2(hz / 1000.0) / 20.0);
+    };
+
+    if (_settings.drawMode != spectrum_config::DrawModeCurve) {
+        // Bars: one band per bar, read as it is.
+        for (int i = 0; i < bars; ++i) {
+            const int band = std::min(i, bands - 1);
+            _binLo[i] = _binHi[i] = band + 1;
+            _barGain[i] = slopeGain(_fbBands[(size_t)band].fm);
+        }
+        return;
+    }
+
+    // Curve: each point reads the band levels at its own frequency, between
+    // the band centres (evenly spaced in log frequency) along the same
+    // monotone cubic FFT mode runs between bins. Outside the bands it holds
+    // the end band's level; at the top, the last band with a filter at this
+    // sample rate.
+    const double sr = _lastSampleRate > 0 ? _lastSampleRate : 44100.0;
+    int lastBin = 1;
+    for (int b = 0; b < bands; ++b) {
+        if (filterbank::filterEdges(_fbBands[(size_t)b], sr).active) lastBin = b + 1;
+    }
+    const double nyquist = sr * 0.5;
+    const double minHz = std::min<double>(_settings.minHz, nyquist - 1);
+    const double maxHz = std::min<double>(_settings.maxHz, nyquist);
+    const int scale = _settings.freqScale;
+    const double posMin = spectrum_config::freqScalePos(scale, minHz);
+    const double posMax = spectrum_config::freqScalePos(scale, maxHz);
+    const double bandStep = std::log(std::pow(10.0, 0.3 / _settings.bandFraction));   // ln of G^(1/b)
+    const double firstFm = _fbBands.front().fm;
+    for (int i = 0; i < bars; ++i) {
+        const double fc = spectrum_config::freqScaleHz(scale, posMin + (posMax - posMin) * ((double)i + 0.5) / bars);
+        double x = 1.0 + std::log(std::max(fc, 1e-3) / firstFm) / bandStep;
+        x = std::max(1.0, std::min(x, (double)lastBin));
+        // barTarget interpolates only below the last bin; at the last bin it
+        // reads _binLo.._binHi, which must not be bin 0.
+        _binCenter[i] = (float)x;
+        _binLo[i] = _binHi[i] = (int)std::lround(x);
+        _barGain[i] = slopeGain(fc);
+    }
+}
+
 void SpectrumAnalyzer::rebuildBands() {
+    if (_settings.analysis == spectrum_config::AnalysisFilterBank) {
+        mapFilterBankBands();
+        return;
+    }
     const int bars = _settings.barCount;
     const int fftSize = _settings.fftSize;
     const int binCount = fftSize / 2;               // magnitude bins available
@@ -314,22 +426,102 @@ bool SpectrumAnalyzer::readAudio(double t) {
     const audio_sample* data = _chunk.get_data();
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    // Mid is the channel average (what the core's mono mode shows); side is
-    // half the difference of the first two channels.
     const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
     const size_t count = std::min(frames, (size_t)n);
-    const float invCh = 1.0f / (float)channels;
-    for (size_t i = 0; i < count; ++i) {
-        const audio_sample* f = data + i * channels;
-        float sum = 0.0f;
-        for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
-        _mid[i] = sum * invCh;
-        if (wantSide) _side[i] = channels >= 2 ? 0.5f * (cleanSample(f[0]) - cleanSample(f[1])) : 0.0f;
-    }
+    splitMidSide(data, channels, count, _mid.data(), wantSide ? _side.data() : nullptr);
     // A short chunk (start of a track) is zero-padded.
     std::fill(_mid.begin() + (long)count, _mid.end(), 0.0f);
     if (wantSide) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
     return true;
+}
+
+// The filters need every sample once, in order, so unlike the FFT frame this
+// reads on from where the previous tick stopped (`_fbEnd`) to the playback
+// position. The pattern of Level Meter's MeterSource::pull, except that no
+// audio is fed twice and the catch-up is short.
+bool SpectrumAnalyzer::readFilterBank(double now) {
+    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+
+    // Absolute time restarts at every playback start or seek (vis.h), so a
+    // seek either way shows as time going back.
+    const bool restart = _fbEnd < 0.0 || now < _fbPrevNow - kFbTimeBack || now - _fbEnd > kFbMaxCatchUp;
+    _fbPrevNow = now;
+    if (restart) {
+        // The averaged power (_binPow) stays, so the RMS bars do not dip.
+        _fbMid.resetStream();
+        _fbSide.resetStream();
+        _fbEnd = std::max(0.0, now - kFbPreRoll);
+    }
+
+    // Ahead of playback (see below) or paused: nothing new to feed.
+    if (now > _fbEnd) {
+        double from = _fbEnd;
+        bool ok = _stream->get_chunk_absolute(_chunk, from, now - from);
+        if (!ok) {
+            // No audio behind the playback position (just started or
+            // seeked): take what is buffered ahead of it, and feed nothing
+            // more until playback has caught up. That skips audio, so the
+            // filters start over.
+            if (!restart) {
+                _fbMid.resetStream();
+                _fbSide.resetStream();
+            }
+            from = now;
+            ok = _stream->get_chunk_absolute(_chunk, from, kFbPreRoll);
+        }
+        const double rate = ok ? (double)_chunk.get_sample_rate() : 0.0;
+        const unsigned channels = ok ? _chunk.get_channel_count() : 0;
+        const audio_sample* data = ok ? _chunk.get_data() : nullptr;
+        if (!(rate > 0.0) || channels == 0 || data == nullptr) {
+            _fbEnd = -1.0;   // retry from scratch next tick
+            return false;
+        }
+        const size_t frames = _chunk.get_sample_count();
+        if (frames > 0) {
+            if (rate != _fbRate) {
+                // The first audio, a new sample rate or a new band table.
+                _fbMid.design(_fbBands, rate);
+                _fbSide.design(_fbBands, rate);
+                _fbRate = rate;
+                if (rate != _lastSampleRate) {
+                    _lastSampleRate = rate;
+                    _bandsDirty = true;
+                }
+            } else if (channels != _fbChannels) {
+                _fbMid.resetStream();
+                _fbSide.resetStream();
+            }
+            _fbChannels = channels;
+            _fbIn.resize(frames);
+            if (wantSide) _fbInSide.resize(frames);
+            splitMidSide(data, channels, frames, _fbIn.data(), wantSide ? _fbInSide.data() : nullptr);
+            _fbMid.process(_fbIn.data(), frames);
+            if (wantSide) _fbSide.process(_fbInSide.data(), frames);
+            _fbEnd = from + (double)frames / rate;
+        }
+    }
+
+    // The band powers become the mean over what was fed; with nothing new
+    // they hold, so paused bars stay up as in FFT mode, which re-reads the
+    // same frame.
+    _fbMid.update();
+    if (wantSide) _fbSide.update();
+    return _fbRate > 0.0;
+}
+
+void SpectrumAnalyzer::resetFilterBank() {
+    _fbMid.reset();
+    _fbSide.reset();
+    _fbEnd = -1.0;
+}
+
+void SpectrumAnalyzer::bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const {
+    // Level sqrt(2 x power): a full-scale sine at a band centre reads 1.0
+    // (0 dB), as in FFT mode, so Top, Range and the dB scale apply unchanged.
+    const std::vector<double>& power = bank.power();
+    mag.assign(_fbBands.size() + 1, 0.0f);
+    const size_t n = std::min(power.size(), _fbBands.size());
+    for (size_t i = 0; i < n; ++i) mag[i + 1] = (float)std::sqrt(2.0 * std::max(0.0, power[i]));
 }
 
 void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector<float>& mag) {
@@ -488,6 +680,7 @@ bool SpectrumAnalyzer::tick(double dt) {
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
     bool gotData = false;
+    const bool filterBank = _settings.analysis == spectrum_config::AnalysisFilterBank;
     if (_stream.is_empty()) ensureStream();
     try {
         if (_stream.is_valid()) {
@@ -495,14 +688,16 @@ bool SpectrumAnalyzer::tick(double dt) {
                                                 : std::chrono::steady_clock::now();
             double t = 0;
             const bool hasTime = _stream->get_absolute_time(t);
-            if (hasTime) gotData = readAudio(t);
+            if (hasTime) gotData = filterBank ? readFilterBank(t) : readAudio(t);
+            else _fbEnd = -1.0;   // stopped: the filter bank restarts with playback
             if (!_readyLogged) noteReadAttempt(hasTime, gotData, attemptAt);
         }
     } catch (...) {
         gotData = false;
+        _fbEnd = -1.0;
     }
 
-    if (!_fftSetup) gotData = false;
+    if (!filterBank && !_fftSetup) gotData = false;
 
     // Stopped, and everything has fallen off the display: skip the per-frame
     // work until audio returns. The averaged spectrum is below the display
@@ -515,10 +710,14 @@ bool SpectrumAnalyzer::tick(double dt) {
     }
 
     if (_bandsDirty) rebuildBands();
-    const int binCount = _settings.fftSize / 2;
+    // Filter bank: bin 0 (zero) and one bin per band.
+    const int binCount = filterBank ? (int)_fbBands.size() + 1 : _settings.fftSize / 2;
     const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
 
-    if (gotData) {
+    if (gotData && filterBank) {
+        bandLevels(_fbMid, _binMag);
+        if (wantSide) bandLevels(_fbSide, _binMagSide);
+    } else if (gotData) {
         computeSpectrum(_mid, _binMag);
         if (wantSide) computeSpectrum(_side, _binMagSide);
     }
@@ -607,6 +806,7 @@ void SpectrumAnalyzer::reset() {
     std::fill(_sideBars.begin(), _sideBars.end(), 0.0f);
     std::fill(_binPow.begin(), _binPow.end(), 0.0f);
     std::fill(_binPowSide.begin(), _binPowSide.end(), 0.0f);
+    resetFilterBank();
     clearPeakHistory();
     _active = false;
 }
