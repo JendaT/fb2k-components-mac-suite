@@ -2,11 +2,17 @@
 
 **Repo destination:** `docs/intake/intake-04-extension-spec.md`
 **Owner:** extension worker · **Depends on:** doc 3 v1.3 (contract, normative), schema 1
-**Status:** v1.9 — 2026-12-10 (Part A implemented and review-hardened; Part B
+**Status:** v1.10 — 2026-12-15 (Part A implemented and review-hardened; Part B
 built and accepted in-app on the mock, user acceptance pending; share links
 built, in-app run pending; automatic income scan built, untested in the app;
 tag review, the CLI 0.5.0 items and the bundled CLI built and unit-tested,
-untested in the app).
+untested in the app; the first-run setup's flow built and unit-tested on the
+mock, its sheet and cards not yet built).
+v1.10 (2026-12-15) adds the first-run setup with CLI 0.6.0 (Setup): the
+E_NO_RULES members and `rulesError` (State acquisition), `init`,
+`bootstrap` and `doctor` (CLI invocation, Failure behavior), the setup flow
+with its lane, auto-scan hold, settings and quit rules, and the
+requirements check.
 v1.9 (2026-12-10) adds the bundled CLI: the component ships the intake
 command-line tool and runs it when `use_bundled_cli` is on and no CLI path
 is set (CLI invocation, Preferences page, Build/layout). The component needs
@@ -181,6 +187,16 @@ the roots it resolved (B12, see Automatic income scan).
   CLI before 0.3.0 omits the last two they are unknown: no "· yours" mark
   and no slot-pending gating (execute's own refusal is shown instead). The
   component does not read sidecars to fill them in.
+- **No rules** (CLI 0.6.0, doc 03 v1.4): `E_NO_RULES` from `status`,
+  `income` or `scan` carries `path` (the rules folder in use, null when
+  none is configured), `path_exists` and `found` (which of income.yaml,
+  structure.yaml, styles.yaml, genre-map.yaml and label-map.yaml exist);
+  the envelope keeps them (`CliError.noRules`, absent from an older CLI).
+  The loader copies the first `E_NO_RULES` or `E_BAD_RULES` entry of a
+  `status` envelope into `LoaderStatus.rulesError`; a `status` envelope
+  without one clears it, and so does a reconfigure; a timeout or a spawn
+  failure (no envelope) leaves it. The Rules card reads it (Setup). The
+  inert reason stays "status: <error>".
 - **Load:** one full `intake status --json` into an immutable snapshot, swapped
   in under a short lock. Rows lacking `id`, `root_path` or `status` are dropped
   and logged; unknown statuses render nothing. State follows `status`.
@@ -990,7 +1006,10 @@ are CLI commands on the mutation lane.
   asks first (Delete local copy…, Execute placement…, Reject…, Assign to
   other collection…), from the click to the answer: the lane is free while
   its sheet is open, and a scan started then would refuse the confirmed
-  action. A sheet left open holds every automatic scan. The scan holds the
+  action. A sheet left open holds every automatic scan. So does the setup
+  sheet from Create until it has closed and no build runs (Setup: the
+  hold), so the first load with the new rules cannot start a scan whose
+  propose writes a genre map before Build. The scan holds the
   lane from its start until its exit, and on through the propose after it (a
   chunked one takes the lane per chunk). Meanwhile the menu's mutating items
   read "(scan running)", and a click that finds the lane taken logs "a
@@ -1285,6 +1304,30 @@ keeps its line up to date.
   v1.3, CLI 0.4.0) makes a writing call on an album another intake process
   holds answer `E_LOCKED` for that root after 5 s ("Album busy", a per-root
   tooltip); reads and dry runs take no lock.
+- **Setup calls** (CLI 0.6.0; Setup): `init --rules-dir <dir> --spec
+  <file> [--dry-run] --json`, `bootstrap --tree <t1> [--tree <t2>] --out
+  <dir> --json` and `doctor --json`. `init` and `doctor` need their word in
+  `commands`, `bootstrap` also the `features` word `bootstrap-safe`; no
+  semver fallback, so an older CLI's `bootstrap` never runs. Every value is
+  a lexically clean absolute path (never "/", never starting with "-");
+  `init`'s spec file must be named `setupspec-<pid>-<serial>.json` and lie
+  in the directory given with it; `bootstrap` takes 1 or 2 trees, neither
+  equal to nor inside the other, each one of the request's library roots.
+  No other command takes these options ("<name> takes no setup options").
+  `--force` is never sent. `init` (dry run included) is class mutating
+  with file output; `bootstrap` has its own class: pipes, killed at its
+  budget (15 minutes) and at quit; `doctor` is read-only. All of them run
+  on the setup flow's own runner, so a reconfigure's read-lane cancel never
+  reaches them. A real `init` holds the mutation lane as a mutating call,
+  `bootstrap` as its own holder: meanwhile the menu's mutating items read
+  "(building collection maps)" and a click logs "collection maps are being
+  built". Dry runs take no lane.
+- **Spec file:** `init` reads the setup answers from
+  `setupspec-<pid>-<serial>.json` in the cache folder (folder 0700, file
+  0600, `O_EXCL`, written on the flow's queue just before the spawn),
+  deleted when the call ends or is refused. At startup, next to the tag
+  flow's sweep, files of processes no longer alive (`kill(pid, 0)` gives
+  `ESRCH`) are deleted; another running foobar2000 keeps its own.
 - **Tag calls** address one release: its id, or `--release-dir <abs>` from
   Find intake record. `tag-apply` without `--dry-run` runs only as
   `--choices`, `--clear`, `--undo` or `--recover`; anything else is refused
@@ -1368,6 +1411,98 @@ pages); the pattern and its gotchas are in
   `src/UI/IntakePrefsCards.h` (cards, wrapping label),
   `src/Core/IntakePrefsLayout.h` (column rule and card frames).
 
+### Setup (first run)
+With CLI 0.6.0 the preferences page sets Intake up: a sheet writes new
+rules with `init`, points `rules_dir` at them, turns on the bundled CLI when
+no CLI path is set, and can build the collection maps with `bootstrap`.
+Built in `src/Core/IntakeSetupState`, `IntakeSetupSpec`, `IntakeSetupModel`,
+`IntakeDoctor`, `IntakeSetupController` and
+`src/Integration/IntakeSetupFlow`; the sheet's window and the cards render
+what these give (added with the UI).
+- **Rules card states** (`rulesCardState`, first match): hidden while
+  stopped; the flow's busy line ("Writing the rules to <folder>…",
+  "Building collection maps…"); with no CLI chosen: the bundled CLI is
+  missing, "Rules found in <rules_dir>" (its income.yaml exists: turn on
+  the bundled CLI), else "Intake is not set up." with Set Up…; a CLI that
+  cannot run; `rulesError` `E_NO_RULES` without the members or without
+  `init` listed (no Set Up…); no rules folder configured, folder not
+  found, empty (Set Up…); income.yaml without income folders, structure or
+  styles without income.yaml (Show in Finder; Set Up never overwrites);
+  maps only (Set Up…); Ready or Stale with neither map, `bootstrap-safe`
+  listed (Build Maps…); "Checking the rules…" while loading; else hidden.
+  Set Up's default folder: the saved `rules_dir`, else the `E_NO_RULES`
+  `path` (folder not found, empty, maps only), else
+  `~/.config/intake/rules`.
+- **CLI used:** the service's configuration (environment snapshot, PATH,
+  bun, `INTAKE_RULES_DIR`) with the CLI path when set, else the bundled
+  CLI even while "Use the bundled CLI" is off ("The bundled CLI is missing
+  from this copy of Intake: reinstall it." when it is not there).
+- **Pages:** Full: Checking (`version`, the gate, `doctor` when listed) →
+  Requirements (when `doctor` is listed) → Income → Library → Journal →
+  Rules → Maps (when `bootstrap-safe` is listed and the dry run found no
+  map) or Done. Maps only (Build Maps…): Checking (`version`) → Library →
+  Maps, building into the saved `rules_dir`, Library and Hi-res prefilled
+  from this session's last spec. A failed check (no usable CLI, `version`
+  failed, the gate, `init` or `bootstrap-safe` not listed) ends on one
+  page with Close.
+- **Input checks:** lexical ones on every edit (names: present, at most 64
+  code points, no "/", control character or leading "-", unique after NFC;
+  paths clean and absolute; the rules folder not an income or library
+  folder nor inside one); a disk check at Continue on a utility queue (the
+  mount table, then one stat per path; an unmounted `/Volumes/<name>` is not
+  stat'ed; no timeout, its result applies only while the page and its
+  inputs are unchanged). The journal follows the library until edited:
+  `music.meta/intake-journal.ndjson` in the library's parent, or in the
+  library itself when that parent is `/` or a volumes folder. Paths go to the spec as typed, never NFC'd.
+- **Dry run:** on entering Rules, 0.5 s after the rules folder stops
+  changing, and on Check Again; one at a time, only the newest request
+  waits; a reply for another spec or folder is dropped. Create is enabled
+  only by an Ok dry run for the current spec and folder.
+- **Create:** snapshot `rules_dir`, `cli_path` and `use_bundled_cli`; take
+  the lane as a mutating call ("Intake is busy (<holder>). Try again when
+  it ends."); spec file; `init`. On Ok with the sheet open: the auto-scan
+  hold first when Maps follows, then one Info line when `rules_dir`
+  changes ("setup: Rules folder changed from <old> to <new>"), `rules_dir`
+  set, `use_bundled_cli` set to 1 when `cli_path` is empty, the settings
+  notification (object: the flow's, so the page reads its fields again;
+  the service reconfigures and reloads), "setup: rules written to <folder>
+  (3 files)", then Maps or Done. The sheet cannot close until a real init
+  ends or reports at 10 s. An Ok after the sheet closed applies the same
+  settings steps only when the three settings still hold their snapshot
+  values; otherwise "setup: rules written to <folder>; settings left as
+  they are". A failed init writes no rules file; Create waits for the next
+  Ok dry run.
+- **Build:** only when nothing keeps it waiting ("Build waits: <reason>":
+  the leftover-run check, the lane's holder, Execute follow-ups, a chunked
+  propose, an open question; rechecked every second), then the lane as
+  its own holder and `bootstrap --tree <library> [--tree <hires>] --out
+  <rules folder>`. The status bar shows "Building collection maps…", then
+  "Built collection maps: <n> collections" or the failure. Closing the
+  sheet does not stop it. While it runs, a settings change that turns
+  Intake off (no CLI path, bundled CLI off) or changes `rules_dir` away
+  from `--out` SIGTERMs it ("Stopped: Intake was turned off." / "Stopped:
+  the rules folder changed."); other changes do not. A stopped or capped
+  build says which maps exist (lstat of `--out`). Ok, `E_EXISTS` and every
+  stop reload; one Info or Error console line.
+- **Auto-scan hold:** set by Create before any setting changes when Maps
+  follows; released when the sheet has closed and no build runs, and at
+  quit. The automatic scan waits for it; a propose chain does not.
+- **Quit:** the sheet ends without a result; `version`, `doctor` and
+  `bootstrap` get SIGTERM (a build in its write phase finishes both maps);
+  a real `init` runs on, and its settings steps do not run; the hold is
+  released.
+- **Requirements** (`doctor`): run on Checking in Full mode and on Check
+  Again in the sheet; on the Command-line tool card while a CLI is in use
+  and lists `doctor`, through the Test CLI runner (killed at quit). One
+  finding per key: Python (not found, macOS's placeholder, did not run, did
+  not answer), beets, mutagen, the CLI's own scripts ("Part of the CLI is
+  missing: … Reinstall Intake."), flac, metaflac, 7-Zip, unar, other tools,
+  the Discogs token (missing, or readable by other users); Found, Missing,
+  Problem or Info. The card lists only what is missing; a failed or timed
+  out `doctor` reads "The requirements could not be checked: <error>." in
+  the sheet and "Could not be checked: <error>." on the card, and stops
+  nothing.
+
 ### Failure behavior
 - **Codes:** CLI codes in `errors[]` are an open set, shown from `msg`/`path`
   as per-command errors (`E_BAD_ARGS`, `E_INTERNAL` included); handled
@@ -1380,7 +1515,7 @@ pages); the pattern and its gotchas are in
   failed", `E_TAG_CONFLICT` "Tags changed meanwhile", `E_UNDO_CONFLICT`
   "Tags changed since that write", `E_NO_CHANGES` "Nothing to change",
   `E_NOT_FOUND_OFFLINE` "Not found offline"; `E_BAD_RULES` "Rules file
-  unusable". The tag review window shows its own lines instead (see there),
+  unusable"; `E_IO` (CLI 0.6.0) "File error". The tag review window shows its own lines instead (see there),
   and `E_NO_CHANGES` sets no tooltip. `E_LOCKED` (doc 03 v1.3): another
   intake process held that root's lock past a 5 s wait
   (Execute holds it for the whole copy); `path` is the root or release dir,
@@ -1418,6 +1553,9 @@ pages); the pattern and its gotchas are in
   | mutating: `propose`, `assign`, `approve`, `reject`, `gc`, `scan` (B12), dry runs included | 10 s: `E_CLI_TIMEOUT`, keeps running, reload on exit | not before the 15-minute cap; terminated at it |
   | tag writes: `tag-apply` without `--dry-run` | 10 s: one Info line, no tooltip; 30 min: one Info line with the pid | never; survives quitting foobar2000 |
   | `execute`, dry run and `--resume` included | none (doc 03 exception) | never; detached, survives quitting foobar2000 |
+  | setup: `init`, dry run included | 10 s: a line in the sheet (a real init: Close becomes possible) | not before the 15-minute cap; never at quit |
+  | setup: `doctor` | none | at 10 s, and at quit |
+  | setup: `bootstrap` | none | at 15 minutes, at quit, and when Intake is turned off or the rules folder changes |
 
   Every kill (a budget, the cap, Stop, Close, quit) is SIGTERM to the process
   group, then SIGKILL 10 s later (doc 03 v1.3 "Killing a command"; the CLI
