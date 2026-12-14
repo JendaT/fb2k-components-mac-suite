@@ -117,15 +117,15 @@ struct SetupProblem {
 std::string setupProblemLine(const SetupProblem &problem);
 
 // The texts (doc 04 "Input checks").
-inline constexpr const char *kSetupNoIncomeText = "Add at least one income folder.";
-inline constexpr const char *kSetupNameEmptyText = "Give this folder a name.";
-inline constexpr const char *kSetupNameLongText = "Names are at most 64 characters.";
-inline constexpr const char *kSetupNameCharsText = "Names cannot contain \"/\" or control characters.";
-inline constexpr const char *kSetupNameDashText = "Names cannot start with \"-\".";
-inline constexpr const char *kSetupPathText = "Use a full path starting with \"/\", without \".\" or \"..\".";
-inline constexpr const char *kSetupRulesInsideText =
+inline constexpr const char *_Nonnull kSetupNoIncomeText = "Add at least one income folder.";
+inline constexpr const char *_Nonnull kSetupNameEmptyText = "Give this folder a name.";
+inline constexpr const char *_Nonnull kSetupNameLongText = "Names are at most 64 characters.";
+inline constexpr const char *_Nonnull kSetupNameCharsText = "Names cannot contain \"/\" or control characters.";
+inline constexpr const char *_Nonnull kSetupNameDashText = "Names cannot start with \"-\".";
+inline constexpr const char *_Nonnull kSetupPathText = "Use a full path starting with \"/\", without \".\" or \"..\".";
+inline constexpr const char *_Nonnull kSetupRulesInsideText =
     "The rules folder cannot be an income or library folder, or inside one.";
-inline constexpr const char *kSetupTreeIncomeText = "A library folder cannot be an income folder or hold one.";
+inline constexpr const char *_Nonnull kSetupTreeIncomeText = "A library folder cannot be an income folder or hold one.";
 
 // Every lexical problem of the full sheet, in page order (Income, Library,
 // Journal, Rules); `rulesDir` as typed. Names: empty, over 64 code points,
