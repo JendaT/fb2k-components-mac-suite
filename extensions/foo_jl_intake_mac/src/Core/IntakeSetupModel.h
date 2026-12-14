@@ -137,6 +137,9 @@ struct BuildState {
     double startedAt = 0;       // CFAbsoluteTime
     std::string blocker;        // actionsWhyNoBootstrap(), "" when Build may start
     BuildResultText result;     // Finished
+    // The layout block: one topLevelLine per tree; empty while reading.
+    bool layoutReading = false;
+    std::vector<std::string> layoutLines;
 };
 
 struct SetupModel {
