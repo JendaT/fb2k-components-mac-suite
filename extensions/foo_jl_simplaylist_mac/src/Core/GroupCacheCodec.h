@@ -11,7 +11,7 @@
 //
 //  - v: anything else is a miss, and the file is overwritten at the next save.
 //  - spec: GroupSpec::key, literally. With a group pattern in effect (P9-D10) it goes on with
-//    "\u0000g\u0000<group pattern>"; the version stays 2, as an old key can't equal a new one.
+//    "\u0000g2\u0000<group pattern>"; the version stays 2, as an old key can't equal a new one.
 //  - n: the item count. fp: the fingerprint, in hex because JSON loses precision above 2^53.
 //  - gs, gh, gd: group starts, headers and durations, one each per group. Durations go to 0.1 s.
 //  - ss, sh: subgroup starts and headers, one each per subgroup, including a group's only one.

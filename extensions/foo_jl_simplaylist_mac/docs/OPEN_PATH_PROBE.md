@@ -3832,7 +3832,7 @@ app itself is a step no probe takes.
 P9-5 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D9, P9-D10, N5, N6, after PR #26 by Scannou): a preset's group pattern, while
 it is in effect (ticked, not empty, the header not empty and different from it: `GroupPreset`'s `effectiveGroupingPattern`),
 decides where groups break, and the header pattern only names each group from its first track. Every boundary comparison goes
-by `TrackSource::key`, which is the header without a group pattern. The spec key gains `\0g\0<pattern>` only while one is in
+by `TrackSource::key`, which is the header without a group pattern. The spec key gains `\0g2\0<pattern>` only while one is in
 effect, so with it off every layout file still hits.
 
 `measure_open_path.sh --group-pattern --label <name>` checks it, with no playback: two launches on one run copy, the first

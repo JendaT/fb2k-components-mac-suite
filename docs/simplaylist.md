@@ -6,7 +6,7 @@ A streamlined playlist view with album grouping and cover art display for foobar
 
 ### Album Grouping with Cover Art
 
-SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album.
+SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album. Click an album's header row, or the blank space after its tracks, to select its first track; double-click to play from there.
 
 <!-- Screenshot: Overview showing album groups with artwork -->
 ![SimPlaylist Overview](images/simplaylist-overview.png)
@@ -76,6 +76,7 @@ The right fix is correct tags: give every track of the release the same Album Ar
 - Off by default. Clearing the field turns it off; unticking keeps the text for next time.
 - Only neighbouring tracks can form a group, so the playlist's order still matters.
 - A group pattern without the artist also joins neighbouring albums that share a title and year.
+- Tracks tagged as a compilation (`COMPILATION` or `TCMP` = 1) are the exception: they form a group only where their header text is the same, so tracks by different artists are not joined under the first one's name.
 - It works the same in List, Rows and Grid: Grid shows one tile per group.
 
 The idea and the default pattern come from PR #26 by Scannou.
