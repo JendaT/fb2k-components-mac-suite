@@ -134,14 +134,12 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)inlineAlbumSpacingChanged:(id)sender;
 - (void)showGroupDurationChanged:(id)sender;
 - (void)headerSizeChanged:(id)sender;
-- (void)headerAccentChanged:(id)sender;
 - (void)albumArtSizeChanged:(id)sender;
 - (void)clearArtCache:(id)sender;
 - (void)displayStyleChanged:(id)sender;
 - (void)rowsGroupHeadersChanged:(id)sender;
+- (void)rowsShowRatingChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
-- (void)glassBackgroundChanged:(id)sender;
-- (void)albumColorsChanged:(id)sender;
 - (void)showWelcomeSheet:(id)sender;
 - (void)displaySizeChanged:(id)sender;
 - (void)nowPlayingShadingChanged:(id)sender;
@@ -235,6 +233,7 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
 @property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
+@property (nonatomic, readonly) NSButton *rowsShowRatingCheckbox;  // Rows' Three Lines: the rating stars
 @property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readonly) NSPopUpButton *gridTileSizePopup;
 // Display Style: Group headers
@@ -247,10 +246,7 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *showGroupDurationCheckbox;
 // Display Style: Column header
 @property (nonatomic, readonly) NSPopUpButton *headerSizePopup;
-@property (nonatomic, readonly) NSPopUpButton *headerAccentPopup;
-// Display Style: Panel
-@property (nonatomic, readonly) NSButton *glassBackgroundCheckbox;
-@property (nonatomic, readonly) NSButton *albumColorsCheckbox;  // experimental (P13 S1)
+// (Glass background, Album colors and the column header's Accent are on the Appearance page)
 @property (nonatomic, readonly) NSButton *welcomeSheetButton;
 // Track Lines
 @property (nonatomic, readonly) NSPopUpButton *displaySizePopup;

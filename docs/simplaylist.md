@@ -6,7 +6,7 @@ A streamlined playlist view with album grouping and cover art display for foobar
 
 ### Album Grouping with Cover Art
 
-SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album.
+SimPlaylist automatically groups tracks by album and displays album artwork alongside your music. Click on album art to select all tracks in that album. Click an album's header row, or the blank space after its tracks, to select its first track; double-click to play from there.
 
 <!-- Screenshot: Overview showing album groups with artwork -->
 ![SimPlaylist Overview](images/simplaylist-overview.png)
@@ -18,7 +18,7 @@ Three ways to show a playlist:
 | Style | What it shows |
 |-------|---------------|
 | **List (Classic SimPlaylist)** | The default: your columns, with the album art and a group header in one of four header styles (below) |
-| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers |
+| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers, or **Three Lines** (title, album and artist, with the rating stars, duration and last played date on the right) |
 | **Grid (Prototype)** | One tile per album, small, medium or large. A click opens the album's tracks under its row of tiles, a double-click plays it from its first track |
 
 Choose a style from the **Display Style** submenu of the track menu or the column header menu. Rows and Grid have no column header, so there a right-click on empty space opens the same menu. Resting on an option previews it in the panel around the right-clicked track; leaving the menu puts the panel back. The **Display Style** card in Preferences holds the same choices, and the welcome sheet offers them on the first launch of 2.0.
@@ -51,6 +51,10 @@ With **Inline**, **Album Spacing** (Close / One row / Two rows) replaces Group H
 
 <!-- Screenshot: Comparison of header styles -->
 
+### Rating Stars
+
+The rating is editable in two places: Rows' **Three Lines** layout, and in List, any column whose pattern reads the rating (`%rating%`, `%upc_rating%` or `%2003_rating%`) or that is named *Rating*, which is drawn as five stars. Hovering a star fills the stars up to it as a preview, a click sets that rating, and a click on the current rating clears it. The rating goes to foo_playcount and to foo_ultimate_playcount, each if it is enabled, through their own Rating commands, never to a file's tags; it is read from foo_ultimate_playcount first.
+
 ### Now Playing Highlight
 
 Yellow shading highlights the currently playing track, making it easy to spot in large playlists. On by default; turn it off with **Highlight now playing row** under **Track Lines** in Preferences.
@@ -72,6 +76,7 @@ The right fix is correct tags: give every track of the release the same Album Ar
 - Off by default. Clearing the field turns it off; unticking keeps the text for next time.
 - Only neighbouring tracks can form a group, so the playlist's order still matters.
 - A group pattern without the artist also joins neighbouring albums that share a title and year.
+- Tracks tagged as a compilation (`COMPILATION` or `TCMP` = 1) are the exception: they form a group only where their header text is the same, so tracks by different artists are not joined under the first one's name.
 - It works the same in List, Rows and Grid: Grid shows one tile per group.
 
 The idea and the default pattern come from PR #26 by Scannou.
@@ -172,13 +177,14 @@ Custom columns have their own page, **Custom Columns**, beside it.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Display Style | List, Rows (with or without group headers) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
+| Display Style | List, Rows (with or without group headers, or Three Lines) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
 | Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
 | Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
+| Show rating stars in Rows' Three Lines | Five editable stars below the length: hovering one fills the stars up to it as a preview, a click sets that rating, and a click on the track's current rating clears it. The rating is sent to foo_playcount and to foo_ultimate_playcount, each if it is enabled, by running its own Rating command from the track menu ("Playback Statistics › Rating", "Ultimate Playcount › Rating"); a file's tags are never written. With neither enabled the stars only display. It is read from foo_ultimate_playcount when it is installed (`%upc_rating%`, or `%2003_rating%`), else from foo_playcount (`%rating%`); the last played date likewise, without its time | On |
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |

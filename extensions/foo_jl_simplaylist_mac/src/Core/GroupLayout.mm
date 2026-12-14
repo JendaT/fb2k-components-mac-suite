@@ -23,7 +23,7 @@ std::string GroupSpec::key() const {
     key += showFirstSubgroup ? '1' : '0';
     if (hasGroupPattern()) {
         key += '\0';
-        key += 'g';
+        key += "g2";  // 2: a track tagged as a compilation keeps its header's text in its key (CompilationGroupKey.h)
         key += '\0';
         key += groupPattern;
     }

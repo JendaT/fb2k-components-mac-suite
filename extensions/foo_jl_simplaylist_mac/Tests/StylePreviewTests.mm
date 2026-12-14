@@ -78,8 +78,8 @@ double headerTop(const SimPlaylistSettings &settings) {
 constexpr long kListUnderArt = 3;
 constexpr long kRowsLight = 4;
 constexpr long kRowsNone = 5;
-constexpr long kGridSmall = 6;
-constexpr long kGridMedium = 7;
+constexpr long kGridSmall = 7;
+constexpr long kGridMedium = 8;
 
 SimPlaylistSettings storedDefaults() {
     SimPlaylistSettings s;

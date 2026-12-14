@@ -50,6 +50,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view;
 
+// Sets the rating of these tracks, 1-5 or 0 for none, in each playback statistics component that has it enabled: by running
+// the Rating command of foo_playcount ("Playback Statistics > Rating") and of foo_ultimate_playcount ("Ultimate Playcount >
+// Rating") from the track menu, whichever of the two are there, so it is stored where each stores ratings. Neither has an API
+// for it, and a file's tags are never written from here. Returns how many components were reached; 0 when neither is enabled
+// or its menu has no command for the rating (the console lists the names it found, Core/RowsRating.h's ratingMenuItem).
+- (NSUInteger)setRating:(int)rating forHandles:(metadb_handle_list_cref)handles;
+
+// Loves or unloves these tracks in foo_ultimate_playcount, the only one with a loved mark, by running its Love or Unlove
+// command from the track menu; never in a file's tags. YES if the command was found and run; NO, with a note in the console,
+// when foo_ultimate_playcount isn't enabled.
+- (BOOL)setLoved:(BOOL)loved forHandles:(metadb_handle_list_cref)handles;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -15,6 +15,7 @@
 #import "../Core/ConfigHelper.h"
 #include "../Core/GroupColumnShown.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/RowsStats.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/StylePreview.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -31,9 +32,37 @@
 // when the ticks have stopped for this long.
 static const NSTimeInterval kGroupColumnScrollEndDelay = 0.3;
 
-// The Rows style's text, in the order -rowsTextForIndex:inPlaylist: answers it: title, artist, length. The brackets
-// leave a missing artist or length empty rather than "?".
-static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%length%]"};
+// The Rows style's text, in the order of Core/RowsStats.h's RowsTextIndex: title, artist, length, then the album and the
+// playback statistics: the rating, the last played date (without its time), the play count, skip count, loved mark and
+// Ultimate Playcount's current time. A statistic is read from foo_ultimate_playcount first (%upc_<name>%, or %2003_<name>%
+// under that prefix) and, when that gives nothing (the component isn't installed, or has no value for the track), from
+// foo_playcount's own (kRowsTextFallbacks: %rating%, %last_played%, %play_count%); skip count, loved and now have no
+// foo_playcount field. A value is taken as missing when it is empty, which a title-format fallback ($if2) can't tell for a
+// field that exists and is empty, as Ultimate Playcount's are for an unrated track. The brackets leave a missing value
+// empty rather than "?".
+static const char *const kRowsTextPatterns[] = {
+    "%title%",
+    "[%artist%]",
+    "[%length%]",
+    "[%album%]",
+    "[$if2(%upc_rating%,%2003_rating%)]",
+    "[$left($if2(%upc_last_played%,%2003_last_played%),10)]",
+    "[$if2(%upc_playcount%,%2003_playcount%)]",
+    "[$if2(%upc_skipcount%,%2003_skipcount%)]",
+    "[$if2(%upc_loved%,%2003_loved%)]",
+    "[$if2(%upc_now%,%2003_now%)]",
+};
+static const char *const kRowsTextFallbacks[] = {
+    nullptr, nullptr, nullptr, nullptr,
+    "[%rating%]",
+    "[$left(%last_played%,10)]",
+    "[%play_count%]",
+    nullptr, nullptr, nullptr,
+};
+static_assert(sizeof(kRowsTextPatterns) / sizeof(kRowsTextPatterns[0]) == simplaylist::kRowsTextCount,
+              "a pattern for every RowsTextIndex");
+static_assert(sizeof(kRowsTextFallbacks) / sizeof(kRowsTextFallbacks[0]) == simplaylist::kRowsTextCount,
+              "a fallback (or none) for every RowsTextIndex");
 
 @interface SimPlaylistColumnsController () {
     __weak id<SimPlaylistColumnsHost> _host;
@@ -46,6 +75,8 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     // The Rows style's text scripts (p6-design Y5): kRowsTextPatterns' title, artist and length, compiled on first use
     // and dropped whenever the column scripts are recompiled. Empty until then.
     std::vector<titleformat_object::ptr> _rowsTextScripts;
+    // The same for kRowsTextFallbacks: a null script where an index has none.
+    std::vector<titleformat_object::ptr> _rowsTextFallbackScripts;
     // The clip view width the last fit used.
     CGFloat _fittedClipWidth;
     // Fits the columns, and holds the list the header and the view draw. forceFill NO (classic): that list is _columns
@@ -397,15 +428,24 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
     }
 
     if (_rowsTextScripts.empty()) {
+        _rowsTextFallbackScripts.clear();
         for (const char *pattern : kRowsTextPatterns) {
             _rowsTextScripts.push_back(simplaylist::TitleFormatHelper::compile(pattern));
+        }
+        for (const char *pattern : kRowsTextFallbacks) {
+            _rowsTextFallbackScripts.push_back(pattern ? simplaylist::TitleFormatHelper::compile(pattern)
+                                                       : titleformat_object::ptr());
         }
     }
 
     NSMutableArray<NSString *> *text = [NSMutableArray arrayWithCapacity:_rowsTextScripts.size()];
-    for (const titleformat_object::ptr &script : _rowsTextScripts) {
+    for (size_t i = 0; i < _rowsTextScripts.size(); i++) {
         std::string value =
-            simplaylist::TitleFormatHelper::formatWithPlaylistContext(activePlaylist, playlistIndex, script);
+            simplaylist::TitleFormatHelper::formatWithPlaylistContext(activePlaylist, playlistIndex, _rowsTextScripts[i]);
+        if (value.empty() && i < _rowsTextFallbackScripts.size() && _rowsTextFallbackScripts[i].is_valid()) {
+            value = simplaylist::TitleFormatHelper::formatWithPlaylistContext(activePlaylist, playlistIndex,
+                                                                              _rowsTextFallbackScripts[i]);
+        }
         // nil on invalid UTF-8 in tags, as for the column values: an empty string instead of a throw on every redraw.
         [text addObject:([NSString stringWithUTF8String:value.c_str()] ?: @"")];
     }

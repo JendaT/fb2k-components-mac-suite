@@ -15,6 +15,7 @@
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
+#import "SimPlaylistAppearance.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
@@ -198,6 +199,8 @@
     // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
     // column, the derive and the view all go by it.
     _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    // The Appearance page's colours and sizes, before anything draws with them.
+    simplaylist_ui::setActive(_settings.appearance);
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode =
         static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
@@ -207,6 +210,12 @@
     // root. See -updateGlassEffectView:.
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     container.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    // Layer-backed from the start, as the seekbar's root is, so a blur layer added later composites under the content
+    // the same way as one there from the first load.
+    container.wantsLayer = YES;
+    // Light or Dark colour mode (Appearance page) holds the panel in that appearance, so the colours it leaves to the
+    // system match the ones it sets. System, the default, follows the window: nil.
+    container.appearance = simplaylist_ui::forcedAppearance();
     self.view = container;
 
     // Header bar at the top, scroll view below it: -layoutHeaderAndScrollView sets both frames once both exist.
@@ -366,6 +375,14 @@
     _headerBar.glassBackground = !background.fill;
     _band.glassBackground = !background.fill;
     fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
+    // A change of fill or blur must repaint every view under the root, the clip view included: marking the root alone
+    // doesn't reach layer-backed subviews.
+    [self redisplayViewTree:self.view];
+}
+
+- (void)redisplayViewTree:(NSView *)view {
+    view.needsDisplay = YES;
+    for (NSView *subview in view.subviews) [self redisplayViewTree:subview];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -444,6 +461,8 @@
     const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
+    // Before the view takes the settings and redraws: what it draws with is read at draw time, from here.
+    simplaylist_ui::setActive(_settings.appearance);
     const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
     const BOOL headerShown = [self showsColumnHeaderFor:_settings];
     if (styleChanged) {
@@ -516,6 +535,10 @@
         // a hidden header it stays put, unless a band above it took the new size.
         if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
     }
+
+    // The Appearance page's colour mode: a forced light or dark appearance for the panel, or the window's again.
+    self.view.appearance = simplaylist_ui::forcedAppearance();
+    [_band setNeedsDisplay:YES];
 
     // Handle glass background toggle without requiring restart
     [self applyBackground];
@@ -806,6 +829,48 @@
         simplaylist_config::kDefaultDoubleClickPreservesQueue);
 
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
+}
+
+// A click on the rating stars of Rows' Three Lines: the track's rating set in foo_playcount and in foo_ultimate_playcount,
+// whichever is enabled, through each one's own Rating command (SimPlaylistContextMenu's -setRating:forHandles:); never in
+// the file's tags. Only for a track of the playlist on screen while it's the panel's.
+- (void)playlistView:(SimPlaylistView *)view note:(NSString *)note {
+    FB2K_console_formatter() << "[SimPlaylist] " << (note.UTF8String ?: "");
+}
+
+- (void)playlistView:(SimPlaylistView *)view setRating:(NSInteger)rating forIndex:(NSInteger)playlistIndex {
+    FB2K_console_formatter() << "[SimPlaylist] Setting rating " << (int)rating << " on track " << (unsigned)(playlistIndex + 1);
+    t_size activePlaylist;
+    if (![self resolvePanelPlaylist:&activePlaylist]) {
+        FB2K_console_formatter() << "[SimPlaylist] Rating not set: this panel's playlist isn't the one on screen";
+        NSBeep();
+        return;
+    }
+    auto pm = playlist_manager::get();
+    metadb_handle_ptr handle;
+    if (playlistIndex < 0 || (t_size)playlistIndex >= pm->playlist_get_item_count(activePlaylist) ||
+        !pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) {
+        FB2K_console_formatter() << "[SimPlaylist] Rating not set: no track " << (unsigned)(playlistIndex + 1) << " in the playlist";
+        NSBeep();
+        return;
+    }
+    metadb_handle_list handles;
+    handles.add_item(handle);
+    // The console says what the menu held when no component took it; a beep says so too.
+    if ([_contextMenu setRating:(int)rating forHandles:handles] == 0) NSBeep();
+}
+
+// Love or unlove a track in foo_ultimate_playcount (SimPlaylistContextMenu's -setLoved:forHandles:); never in file tags.
+- (void)playlistView:(SimPlaylistView *)view setLoved:(BOOL)loved forIndex:(NSInteger)playlistIndex {
+    t_size activePlaylist;
+    if (![self resolvePanelPlaylist:&activePlaylist]) return;
+    auto pm = playlist_manager::get();
+    if (playlistIndex < 0 || (t_size)playlistIndex >= pm->playlist_get_item_count(activePlaylist)) return;
+    metadb_handle_ptr handle;
+    if (!pm->playlist_get_item_handle(handle, activePlaylist, (t_size)playlistIndex)) return;
+    metadb_handle_list handles;
+    handles.add_item(handle);
+    [_contextMenu setLoved:loved forHandles:handles];
 }
 
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {

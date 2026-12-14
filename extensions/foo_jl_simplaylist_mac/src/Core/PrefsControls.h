@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Every pop-up, checkbox and slider of the Preferences page that stores one setting (p9-design P9-3, P9-D7; N14 adds
-//  album_art_size, P13 S1 album_colors): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
+//  album_art_size): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
 //  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, and what
 //  the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
 //  controls for the page, the tests and the probe.
@@ -16,6 +16,9 @@
 //
 //  album_art_size is the one control with two keys: saveAlbumArtSize also writes group_column_width when the art column's
 //  fit changes it.
+//
+//  header_accent_color, glass_background and album_colors are on the Appearance page, which stores them itself; they
+//  aren't rows.
 //
 //  The group presets (group_presets, the pattern fields), the library sort pattern and the Layout Lines playlist aren't
 //  rows: no single control stores them.
@@ -50,16 +53,12 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings},
     {"column_header_size", "column_header_size", simplaylist_config::kDefaultColumnHeaderSize,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
-    {"header_accent_color", "header_accent_color", simplaylist_config::kDefaultHeaderAccentColor,
-     PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
     {"header_display_style", "header_display_style", simplaylist_config::kDefaultHeaderDisplayStyle,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
     {"group_header_spacing", "group_header_spacing", simplaylist_config::kDefaultGroupHeaderSpacing,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
     {"inline_album_spacing", "inline_album_spacing", simplaylist_config::kDefaultInlineAlbumSpacing,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
-    {"glass_background", "glass_background", simplaylist_config::kDefaultGlassBackground,
-     PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings},
     {"now_playing_shading", "now_playing_shading", simplaylist_config::kDefaultNowPlayingShading,
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Redraw},
     {"dim_parentheses", "dim_parentheses", simplaylist_config::kDefaultDimParentheses, PrefsControl::Kind::Checkbox,
@@ -94,7 +93,7 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings},
     {"album_art_size", "album_art_size", simplaylist_config::kDefaultAlbumArtSize, PrefsControl::Kind::Slider,
      PrefsControl::Notify::Settings},
-    {"album_colors", "album_colors", simplaylist_config::kDefaultAlbumColors, PrefsControl::Kind::Checkbox,
+    {"rows_show_rating", "rows_show_rating", simplaylist_config::kDefaultRowsShowRating, PrefsControl::Kind::Checkbox,
      PrefsControl::Notify::Settings},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);

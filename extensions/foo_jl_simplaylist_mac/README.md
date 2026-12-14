@@ -8,7 +8,7 @@
 
 A streamlined playlist view with album grouping and cover art display.
 
-Experimental: **Album colors** tints each album group with a color from its cover: evenly across the album in List and Rows, with the cover's own colors glowing around it, and strongest at the top in Grid (off by default; Preferences › Display Style › Panel, or the Display Style menu). It needs album art shown, and turning it on reloads the covers once.
+Experimental: **Album colors** tints each album group with a color from its cover: evenly across the album in List and Rows, with the cover's own colors glowing around it, and strongest at the top in Grid (off by default; Preferences › Display › SimPlaylist › Appearance, or the Display Style menu). It needs album art shown, and turning it on reloads the covers once.
 
 ## Building from Source
 

@@ -75,8 +75,10 @@ NS_ASSUME_NONNULL_BEGIN
 // the caller guards.
 - (nullable NSArray<NSString *> *)valuesForIndex:(NSInteger)index inPlaylist:(t_size)playlist queueStyle:(NSInteger)style;
 
-// One row's text for the Rows style (p6-design Y5): its title, artist and length, formatted with %title%, [%artist%]
-// and [%length%] in playlist context, so always three strings, artist and length empty when the track has none. The
+// One row's text for the Rows style (p6-design Y5): its title, artist, length and album, then its playback statistics: rating,
+// last played date (without its time), play count, skip count, loved mark and Ultimate Playcount's current time, in the order
+// of Core/RowsStats.h's RowsTextIndex, formatted in playlist context. Always kRowsTextCount strings, any but the title empty
+// when the track has none. Each statistic is foo_ultimate_playcount's when it is installed, else foo_playcount's. The
 // scripts compile on first use and again after a column change. nil if the index is out of range. May throw from the
 // SDK: the caller guards.
 - (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)index inPlaylist:(t_size)playlist;

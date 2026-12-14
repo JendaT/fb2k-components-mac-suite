@@ -15,8 +15,13 @@
 //  - Covers (D174): the group's, through albumArtForGroupAtIndex: with the group's first index, looked up once per
 //    group a draw and drawn in each of its track rows. An estimated group's cell is blank and looks nothing up; an
 //    ungrouped playlist has no cell, and its text starts at x 8.
-//  - Text: the data source's rowsTextForIndex: (title, artist, length), cached in rowsTextCache; never the column
-//    values.
+//  - Text: the data source's rowsTextForIndex: (title, artist, length, album, rating, last played), cached in
+//    rowsTextCache; never the column values.
+//  - Three Lines (rows_group_headers 2, no group headers): three lines of text on each side of every row, title, album and
+//    artist on the left, and on the right the length, the rating as five stars and the last played date, each beside the
+//    left line it shares a row with. The stars are clickable (-rows_mouseDown:): a click on the nth sets that rating, and on
+//    the track's own rating clears it, and the pointer on one shows the rating a click would set, filled up to that star
+//    (-rows_mouseMoved:). rows_show_rating hides them, and their line stays empty.
 //  - A cover's arrival redraws the cell column (ArtColumnMarks.h's functions, the column rowsArtSide + 2 x
 //    kArtColumnGap wide), and a draw that stays inside it paints the rows' backgrounds, the headers and the covers, and
 //    lays out no track text, which starts right of it.
@@ -37,8 +42,11 @@
 #include "../Core/ArtSize.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/DisplayStyle.h"
+#include "../Core/RowsRating.h"
+#include "../Core/RowsStats.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistLayoutModel.h"
+#import "../Core/PlaylistSelectionModel.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -64,6 +72,11 @@ constexpr CGFloat kRowsIconSlot = 16;
 // The covers' cell: the cover with kArtColumnGap on either side. ArtColumnMarks.h's column width.
 constexpr CGFloat rowsCellWidth(CGFloat side) {
     return side + 2 * kArtColumnGap;
+}
+
+// The cover's side: the style's, taller for Three Lines.
+CGFloat rowsSideOf(SimPlaylistView *view) {
+    return simplaylist::rowsArtSide(view.displaySize, simplaylist::rowsThreeLines(view.rowsGroupHeaders));
 }
 
 // Where track text starts: right of the cell column, or kRowsTextInset in for an ungrouped playlist, which has no cell.
@@ -105,6 +118,13 @@ struct RowsText {
     NSDictionary *title[2] = {nil, nil};
     NSDictionary *artist[2] = {nil, nil};
     NSDictionary *length[2] = {nil, nil};
+    // Three Lines: the album and artist lines' height, the last played date's attributes, the stars (filled and hollow,
+    // unselected [0] and selected [1]) and their cell: the width of one star and a point either side.
+    CGFloat starHeight = 0;
+    CGFloat starCell = 0;
+    NSDictionary *date[2] = {nil, nil};
+    NSDictionary *starFilled[2] = {nil, nil};
+    NSDictionary *starHollow[2] = {nil, nil};
     BOOL dimParentheses = NO;
     // A decorator's row icon (G1), only while a provider exists: List's font for it, and its colour when the decoration
     // gives none, unselected [0] and selected [1].
@@ -123,19 +143,20 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
     text.dimParentheses = dimParentheses;
     text.iconSlot = iconSlot;
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(displaySize);
-    text.titleFont = fb2k_ui::rowFont(size);
+    text.titleFont = simplaylist_ui::rowFont(size);
     NSFont *artistFont = [NSFont systemFontOfSize:text.titleFont.pointSize - 1];
-    NSFont *lengthFont = fb2k_ui::monospacedDigitFont(size);
+    NSFont *lengthFont = simplaylist_ui::detailsMonospacedDigitFont(size);
+    NSFont *starFont = [NSFont systemFontOfSize:artistFont.pointSize];  // on the album line's row: as tall as it
     text.titleHeight = lineHeight(text.titleFont);
     text.artistHeight = lineHeight(artistFont);
     text.lengthHeight = lineHeight(lengthFont);
 
-    NSColor *selectedText = fb2k_ui::selectedTextColor();
-    text.textColor[0] = fb2k_ui::textColor();
+    NSColor *selectedText = simplaylist_ui::selectedTextColor();
+    text.textColor[0] = simplaylist_ui::textColor();
     text.textColor[1] = selectedText;
-    NSColor *secondary[2] = {fb2k_ui::secondaryTextColor(), [selectedText colorWithAlphaComponent:0.75]};
+    NSColor *secondary[2] = {simplaylist_ui::secondaryTextColor(), [selectedText colorWithAlphaComponent:0.75]};
     if (dimParentheses) {
-        text.dimmedColor[0] = fb2k_ui::secondaryTextColor();
+        text.dimmedColor[0] = simplaylist_ui::secondaryTextColor();
         text.dimmedColor[1] = [selectedText colorWithAlphaComponent:0.5];
     }
     NSParagraphStyle *left = rowsParagraphStyle(NSTextAlignmentLeft);
@@ -147,12 +168,20 @@ RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX,
                            NSParagraphStyleAttributeName: left};
         text.length[s] = @{NSFontAttributeName: lengthFont, NSForegroundColorAttributeName: secondary[s],
                            NSParagraphStyleAttributeName: right};
+        text.date[s] = @{NSFontAttributeName: artistFont, NSForegroundColorAttributeName: secondary[s],
+                         NSParagraphStyleAttributeName: right};
+        text.starFilled[s] = @{NSFontAttributeName: starFont, NSForegroundColorAttributeName: text.textColor[s],
+                               NSParagraphStyleAttributeName: left};
+        text.starHollow[s] = @{NSFontAttributeName: starFont, NSForegroundColorAttributeName: secondary[s],
+                               NSParagraphStyleAttributeName: left};
     }
+    text.starHeight = lineHeight(starFont);
+    text.starCell = std::ceil([@"\u2605" sizeWithAttributes:text.starFilled[0]].width) + 2;
     if (iconSlot) {
         // List's gutter rule (SimPlaylistView.mm's -drawSparseTrackRow:): the system font at the row font's size, the
         // secondary text colour, or the selected text colour on a selected row.
         text.iconFont = [NSFont systemFontOfSize:text.titleFont.pointSize];
-        text.iconColor[0] = fb2k_ui::secondaryTextColor();
+        text.iconColor[0] = simplaylist_ui::secondaryTextColor();
         text.iconColor[1] = selectedText;
     }
     return text;
@@ -268,9 +297,348 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     }
 }
 
+// Three Lines' geometry (a row's rect and the text): the left lines' tops, which the right lines share, and the right
+// column's edge. The text block is centred in the row; its lines are title, then album, then artist, kRowsLineGap apart.
+struct RowsThreeLines {
+    CGFloat top[3] = {0, 0, 0};
+    CGFloat right = 0;      // the right column's right edge
+    NSRect stars = NSZeroRect;  // the five stars' cell row, on the second line
+};
+
+RowsThreeLines rowsThreeLines(NSRect rect, const RowsText &text) {
+    RowsThreeLines g;
+    const CGFloat block = text.titleHeight + 2 * text.artistHeight + 2 * kRowsLineGap;
+    const CGFloat y = NSMinY(rect) + std::round((NSHeight(rect) - block) / 2);
+    g.top[0] = y;
+    g.top[1] = y + text.titleHeight + kRowsLineGap;
+    g.top[2] = g.top[1] + text.artistHeight + kRowsLineGap;
+    g.right = NSMaxX(rect) - kRowsTextInset;
+    const CGFloat width = text.starCell * simplaylist::kMaxRating;
+    g.stars = NSMakeRect(g.right - width, g.top[1], width, text.artistHeight);
+    return g;
+}
+
+// Three Lines' text: the title, album and artist from text.textX, each line cut where the right column starts, and in the
+// right column the length, the stars (with rows_show_rating) and the last played date, right-aligned 8 points in from the
+// right. The title carries the playing mark, or the echo's, and List's dimmed parentheses; a decoration's strikethrough
+// strikes every line. With an icon slot (G1) the icon sits just left of the right column's gap, as in the other layout.
+void drawThreeLineText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect rect, BOOL selected, BOOL playing,
+                       BOOL echo, RowDecoration *decoration, const RowsText &text, int hoverStar) {
+    const int s = selected ? 1 : 0;
+    NSString *title = values.count > 0 ? values[0] : @"";
+    NSString *artist = values.count > 1 ? values[1] : @"";
+    NSString *length = values.count > 2 ? values[2] : @"";
+    NSString *album = values.count > simplaylist::kRowsTextAlbum ? values[simplaylist::kRowsTextAlbum] : @"";
+    // The pointer on the nth star shows the rating a click would set, filled up to that star.
+    const int rating = hoverStar > 0 ? hoverStar : simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
+    NSString *played = values.count > simplaylist::kRowsTextLastPlayed ? values[simplaylist::kRowsTextLastPlayed] : @"";
+    if (playing) {
+        title = [@"▶ " stringByAppendingString:title];
+    } else if (echo) {
+        title = [simplaylist::drawing::echoMark() stringByAppendingString:title];
+    }
+    const BOOL strike = decoration.strikethrough;
+    const RowsThreeLines g = rowsThreeLines(rect, text);
+
+    // The right column: as wide as its widest line.
+    NSDictionary *lengthAttrs = strike ? struck(text.length[s]) : text.length[s];
+    NSDictionary *dateAttrs = strike ? struck(text.date[s]) : text.date[s];
+    CGFloat columnWidth = 0;
+    if (length.length > 0) columnWidth = MAX(columnWidth, std::ceil([length sizeWithAttributes:lengthAttrs].width));
+    if (played.length > 0) columnWidth = MAX(columnWidth, std::ceil([played sizeWithAttributes:dateAttrs].width));
+    if (view.rowsShowRating) columnWidth = MAX(columnWidth, NSWidth(g.stars));
+    if (length.length > 0) {
+        [length drawInRect:NSMakeRect(g.right - columnWidth, g.top[0], columnWidth, text.lengthHeight)
+            withAttributes:lengthAttrs];
+    }
+    if (played.length > 0) {
+        [played drawInRect:NSMakeRect(g.right - columnWidth, g.top[2], columnWidth, text.artistHeight)
+            withAttributes:dateAttrs];
+    }
+    if (view.rowsShowRating) {
+        // Right-aligned like the lines under it; the stars are cells of text.starCell, so a click maps to a star by x.
+        const CGFloat left = g.right - NSWidth(g.stars);
+        for (int star = 0; star < simplaylist::kMaxRating; star++) {
+            NSDictionary *attrs = star < rating ? text.starFilled[s] : text.starHollow[s];
+            [(star < rating ? @"\u2605" : @"\u2606") drawAtPoint:NSMakePoint(left + star * text.starCell + 1, g.top[1])
+                                                  withAttributes:strike ? struck(attrs) : attrs];
+        }
+    }
+
+    CGFloat textRight = g.right - (columnWidth > 0 ? columnWidth + kRowsLengthGap : 0);
+    if (text.iconSlot) {
+        const NSRect slot = rowsIconSlot(rect, textRight);
+        if (NSMinX(slot) >= text.textX) drawRowIcon(decoration, slot, selected, text);
+        textRight = NSMinX(slot);
+    }
+    const CGFloat width = textRight - text.textX;
+    if (width <= 0) return;
+
+    const NSRect titleRect = NSMakeRect(text.textX, g.top[0], width, text.titleHeight);
+    if (text.dimParentheses) {
+        NSAttributedString *dimmed = [view attributedString:title
+                                                       font:text.titleFont
+                                                  textColor:text.textColor[s]
+                                                dimmedColor:text.dimmedColor[s]
+                                             paragraphStyle:rowsParagraphStyle(NSTextAlignmentLeft)];
+        if (strike) {
+            NSMutableAttributedString *withStrike = [dimmed mutableCopy];
+            [withStrike addAttribute:NSStrikethroughStyleAttributeName
+                               value:@(NSUnderlineStyleSingle)
+                               range:NSMakeRange(0, withStrike.length)];
+            dimmed = withStrike;
+        }
+        [dimmed drawInRect:titleRect];
+    } else {
+        [title drawInRect:titleRect withAttributes:strike ? struck(text.title[s]) : text.title[s]];
+    }
+    NSDictionary *lineAttrs = strike ? struck(text.artist[s]) : text.artist[s];
+    if (album.length > 0) [album drawInRect:NSMakeRect(text.textX, g.top[1], width, text.artistHeight) withAttributes:lineAttrs];
+    if (artist.length > 0) [artist drawInRect:NSMakeRect(text.textX, g.top[2], width, text.artistHeight) withAttributes:lineAttrs];
+}
+
 }  // namespace
 
 @implementation SimPlaylistView (Rows)
+
+// Whether the stars are live: Three Lines with its stars shown, and a delegate that sets ratings. A click always tries, and
+// the console says what was found when no component took the rating, so a missing menu is never a silent click.
+- (BOOL)rows_ratingEditable {
+    if (!simplaylist::rowsThreeLines(self.rowsGroupHeaders) || !self.rowsShowRating) return NO;
+    return [self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)];
+}
+
+// The star, 1-5, under a point in the stars' line of a track row, or 0, with that row and its playlist index.
+- (int)rows_starAtPoint:(NSPoint)point row:(NSInteger *)outRow playlistIndex:(NSInteger *)outIndex {
+    if (!simplaylist::rowsThreeLines(self.rowsGroupHeaders) || !self.rowsShowRating) return 0;
+    const NSInteger row = [self rowAtPoint:point];
+    if (row < 0) return 0;
+    const NSInteger index = [self playlistIndexForRow:row];
+    if (index < 0) return 0;
+    const NSRect rect = [self rectForRow:row];
+    const BOOL grouped = self.layout.groupStarts.count > 0;
+    const RowsText text = makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, rowsSideOf(self)), NO);
+    const RowsThreeLines g = rowsThreeLines(rect, text);
+    // The stars' line, a little taller than the stars so a point just above or below one still lands.
+    if (!NSPointInRect(point, NSInsetRect(g.stars, 0, -2))) return 0;
+    const int star = simplaylist::starAtX(point.x, NSMinX(g.stars), text.starCell);
+    if (star == 0) return 0;
+    if (outRow) *outRow = row;
+    if (outIndex) *outIndex = index;
+    return star;
+}
+
+// A line for the console, through the delegate.
+- (void)rows_note:(NSString *)note {
+    if ([self.delegate respondsToSelector:@selector(playlistView:note:)]) [self.delegate playlistView:self note:note];
+}
+
+// A press on the stars: the delegate sets the rating the click means, and the press is spent. Anything else is List's.
+// While Three Lines is on, each press says in the console what it found, so a press that does nothing says why.
+- (BOOL)rows_mouseDown:(NSEvent *)event {
+    const BOOL threeLines = simplaylist::rowsThreeLines(self.rowsGroupHeaders);
+    if (!threeLines) return NO;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (![self rows_ratingEditable]) {
+        [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): the stars aren't editable here (show stars %d, delegate sets ratings %d)",
+                                                   point.x, point.y, (int)self.rowsShowRating,
+                                                   (int)[self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]]];
+        return NO;
+    }
+    NSInteger row = -1, index = -1;
+    const int star = [self rows_starAtPoint:point row:&row playlistIndex:&index];
+    if (star == 0) {
+        // Where the stars are on the row under the press, to see whether it missed them.
+        NSString *where = @"no row";
+        const NSInteger under = [self rowAtPoint:point];
+        if (under >= 0 && [self playlistIndexForRow:under] >= 0) {
+            const NSRect rect = [self rectForRow:under];
+            const BOOL grouped = self.layout.groupStarts.count > 0;
+            const RowsText text = makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, rowsSideOf(self)), NO);
+            const RowsThreeLines g = rowsThreeLines(rect, text);
+            where = [NSString stringWithFormat:@"row %ld, stars at x %.0f-%.0f, y %.0f-%.0f", (long)under, NSMinX(g.stars),
+                                               NSMaxX(g.stars), NSMinY(g.stars), NSMaxY(g.stars)];
+        }
+        [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): not on a star (%@)", point.x, point.y, where]];
+        return NO;
+    }
+    [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): star %d of track %ld", point.x, point.y, star, (long)(index + 1)]];
+    [self rating_commitStar:star row:row playlistIndex:index];
+    return YES;
+}
+
+// A press on star `star` of a track's rating, in Three Lines or in a List rating column: the delegate sets the rating the
+// press means (the star's number, or none on the track's own rating), and the press is spent.
+- (void)rating_commitStar:(int)star row:(NSInteger)row playlistIndex:(NSInteger)index {
+    NSArray<NSString *> *values = rowsTextForIndex(self, index);
+    const int current = simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
+    const int next = simplaylist::ratingAfterClick(current, star);
+    // The press is spent: no selection change, no drag, and no double-click from it.
+    [self.selection dropPress];
+    [self.delegate playlistView:self setRating:next forIndex:index];
+    // The text is formatted again at the next draw, by then with the new rating where the host has stored it. The hover
+    // stays, showing the star the click was on, until the pointer moves.
+    [self.rowsTextCache removeObjectForKey:@(index)];
+    [self setNeedsDisplayInRect:[self rectForRow:row]];
+    // The component may store it a moment later than the command returns: read the rating again then.
+    __weak SimPlaylistView *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        SimPlaylistView *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        [strongSelf.rowsTextCache removeObjectForKey:@(index)];
+        const NSInteger now = [strongSelf rowForPlaylistIndex:index];
+        if (now >= 0) [strongSelf setNeedsDisplayInRect:[strongSelf rectForRow:now]];
+    });
+}
+
+#pragma mark - List's rating columns
+
+// Which of List's columns show the rating (Core/RowsRating.h's isRatingColumn): drawn as five stars of their own, which a
+// hover previews and a press sets, as Three Lines' are. Worked out when the columns change.
+- (void)list_updateRatingColumns {
+    NSMutableIndexSet *set = [NSMutableIndexSet indexSet];
+    NSArray<ColumnDefinition *> *columns = self.columns;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        if (simplaylist::isRatingColumn(columns[i].name.UTF8String ?: "", columns[i].pattern.UTF8String ?: "")) [set addIndex:i];
+    }
+    self.ratingColumns = set;
+    [self rows_updateRatingTracking];
+    [self setNeedsDisplay:YES];
+}
+
+// The five stars in a rating column's cell: where they start and how wide one is, for the column's alignment.
+static void listStarsGeometry(SimPlaylistView *view, NSRect colRect, ColumnAlignment alignment, CGFloat *outLeft, CGFloat *outCell) {
+    NSFont *font = simplaylist_ui::detailsFont(static_cast<fb2k_ui::SizeVariant>(view.displaySize));
+    const CGFloat cell = std::ceil([@"\u2605" sizeWithAttributes:@{NSFontAttributeName: font}].width) + 2;
+    const int align = alignment == ColumnAlignmentCenter ? 1 : alignment == ColumnAlignmentRight ? 2 : 0;
+    *outCell = cell;
+    *outLeft = simplaylist::starsLeft(NSMinX(colRect), NSWidth(colRect), cell * simplaylist::kMaxRating, align);
+}
+
+// A rating column's cell: the track's rating as five stars, or the pointer's star and those before it while it is over
+// them. The cell's rect is the one List draws its text in.
+- (void)list_drawRatingInRect:(NSRect)colRect playlistIndex:(NSInteger)index alignment:(ColumnAlignment)alignment
+                         font:(NSFont *)font selected:(BOOL)selected strikethrough:(BOOL)strike {
+    NSArray<NSString *> *values = rowsTextForIndex(self, index);
+    int rating = simplaylist::parseRating(values.count > simplaylist::kRowsTextRating ? values[simplaylist::kRowsTextRating].UTF8String : "");
+    if (self.ratingHoverStar > 0 && index == self.ratingHoverIndex) rating = self.ratingHoverStar;
+    CGFloat left = 0, cell = 0;
+    listStarsGeometry(self, colRect, alignment, &left, &cell);
+    NSColor *filled = selected ? simplaylist_ui::selectedTextColor() : simplaylist_ui::textColor();
+    NSColor *hollow = selected ? [simplaylist_ui::selectedTextColor() colorWithAlphaComponent:0.55] : simplaylist_ui::secondaryTextColor();
+    for (int star = 0; star < simplaylist::kMaxRating; star++) {
+        NSMutableDictionary *attrs = [@{NSFontAttributeName: font,
+                                        NSForegroundColorAttributeName: star < rating ? filled : hollow} mutableCopy];
+        if (strike) attrs[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+        [(star < rating ? @"\u2605" : @"\u2606") drawAtPoint:NSMakePoint(left + star * cell + 1, NSMinY(colRect)) withAttributes:attrs];
+    }
+}
+
+// The star, 1-5, under a point in a rating column of a track row, or 0, with the row and playlist index.
+- (int)list_starAtPoint:(NSPoint)point row:(NSInteger *)outRow playlistIndex:(NSInteger *)outIndex {
+    if (self.ratingColumns.count == 0) return 0;
+    const NSInteger row = [self rowAtPoint:point];
+    if (row < 0) return 0;
+    const NSInteger index = [self playlistIndexForRow:row];
+    if (index < 0) return 0;
+    CGFloat x = self.groupColumnWidth + self.decorationGutterWidth;
+    NSArray<ColumnDefinition *> *columns = self.columns;
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        ColumnDefinition *col = columns[i];
+        if (point.x >= x && point.x < x + col.width) {
+            if (![self.ratingColumns containsIndex:i]) return 0;
+            CGFloat left = 0, cell = 0;
+            listStarsGeometry(self, NSMakeRect(x + 4, 0, col.width - 8, 0), col.alignment, &left, &cell);
+            const int star = simplaylist::starAtX(point.x, left, cell);
+            if (star == 0) return 0;
+            if (outRow) *outRow = row;
+            if (outIndex) *outIndex = index;
+            return star;
+        }
+        x += col.width;
+    }
+    return 0;
+}
+
+// A press on a rating column's stars in List: as on Three Lines' stars, the delegate sets the rating and the press is spent.
+// Anything else is List's own.
+- (BOOL)list_mouseDown:(NSEvent *)event {
+    if (self.ratingColumns.count == 0) return NO;
+    if (![self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]) return NO;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSInteger row = -1, index = -1;
+    const int star = [self list_starAtPoint:point row:&row playlistIndex:&index];
+    if (star == 0) return NO;
+    [self rows_note:[NSString stringWithFormat:@"Click at (%.0f, %.0f): star %d of track %ld in a rating column", point.x, point.y, star, (long)(index + 1)]];
+    [self rating_commitStar:star row:row playlistIndex:index];
+    return YES;
+}
+
+// The pointer over the stars: the star it is on is the rating drawn for that row, filled up to it, until it moves off.
+- (void)rows_setRatingHoverStar:(int)star playlistIndex:(NSInteger)index {
+    if (star == self.ratingHoverStar && (star == 0 || index == self.ratingHoverIndex)) return;
+    if (self.ratingHoverStar > 0) {
+        const NSInteger old = [self rowForPlaylistIndex:self.ratingHoverIndex];
+        if (old >= 0) [self setNeedsDisplayInRect:[self rectForRow:old]];
+    }
+    self.ratingHoverStar = star;
+    self.ratingHoverIndex = star > 0 ? index : -1;
+    if (star > 0) {
+        const NSInteger now = [self rowForPlaylistIndex:index];
+        if (now >= 0) [self setNeedsDisplayInRect:[self rectForRow:now]];
+    }
+}
+
+- (void)rows_mouseMoved:(NSEvent *)event {
+    int star = 0;
+    NSInteger index = -1;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (self.displayStyle == simplaylist::kDisplayStyleList) {
+        if ([self.delegate respondsToSelector:@selector(playlistView:setRating:forIndex:)]) {
+            star = [self list_starAtPoint:point row:NULL playlistIndex:&index];
+        }
+    } else if ([self rows_ratingEditable]) {
+        star = [self rows_starAtPoint:point row:NULL playlistIndex:&index];
+    }
+    // Once, so the system log (Console.app, "SimPlaylist") says whether the pointer's moves arrive at all. The view is
+    // SDK-free, so not foobar2000's console.
+    static BOOL announced = NO;
+    if (star > 0 && !announced) {
+        announced = YES;
+        NSLog(@"[SimPlaylist] The pointer is over rating star %d: hover works", star);
+    }
+    [self rows_setRatingHoverStar:star playlistIndex:index];
+}
+
+- (void)rows_mouseExited {
+    [self rows_setRatingHoverStar:0 playlistIndex:-1];
+}
+
+// The tracking area that delivers the pointer's moves: only while the stars can be edited, so List and the rest of Rows
+// take no extra events.
+- (void)rows_updateRatingTracking {
+    if (self.ratingTrackingArea) {
+        [self removeTrackingArea:self.ratingTrackingArea];
+        self.ratingTrackingArea = nil;
+    }
+    const BOOL threeLines = self.displayStyle == simplaylist::kDisplayStyleRows && simplaylist::rowsThreeLines(self.rowsGroupHeaders) &&
+                            self.rowsShowRating;
+    const BOOL listColumn = self.displayStyle == simplaylist::kDisplayStyleList && self.ratingColumns.count > 0;
+    const BOOL on = threeLines || listColumn;
+    if (!on) {
+        [self rows_setRatingHoverStar:0 playlistIndex:-1];
+        return;
+    }
+    // In the active app, not only in the key window: a panel in a window that isn't key yet still shows the hover. And the
+    // window has to deliver mouse moves at all, which it doesn't by default.
+    self.ratingTrackingArea = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveInActiveApp | NSTrackingInVisibleRect
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:self.ratingTrackingArea];
+    if (self.window && !self.window.acceptsMouseMovedEvents) self.window.acceptsMouseMovedEvents = YES;
+}
 
 - (void)rows_drawModelInRect:(NSRect)dirtyRect {
     // The rows the rect meets, as List takes them: AppKit's dirty rect is only the strip a scroll exposes.
@@ -291,7 +659,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 
     PlaylistLayoutModel *layout = self.layout;
     const BOOL grouped = layout.groupStarts.count > 0;
-    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const CGFloat side = rowsSideOf(self);
     const CGFloat cellWidth = grouped ? rowsCellWidth(side) : 0;
     // A cover's arrival asks for the cell column alone. Its rows' backgrounds, the headers and the covers are drawn
     // again; no track text, which is all right of it.
@@ -306,6 +674,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     const NSInteger echoIndex = self.echoIndex;
     const BOOL shading = self.showNowPlayingShading;
     const BOOL decorations = self.decorationsEnabled;
+    const BOOL threeLines = simplaylist::rowsThreeLines(self.rowsGroupHeaders);
 
     // Album colors (experimental), under the rows: each group's wash across the full width, from its light header's top,
     // or its first track's without headers, to its last track's bottom. Its covers are looked up here, once a group, and
@@ -339,7 +708,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
             }
         }
         if (isSelected || (isPlaying && shading)) {
-            [(isSelected ? fb2k_ui::selectedBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
+            [(isSelected ? simplaylist_ui::selectedBackgroundColor() : simplaylist_ui::nowPlayingBackgroundColor()) setFill];
             if (isSelected || !albumColors) {
                 NSRectFill(rect);
             } else {
@@ -356,7 +725,13 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         }
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
-        if (values) drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
+        if (!values) continue;
+        if (threeLines) {
+            drawThreeLineText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text,
+                              index == self.ratingHoverIndex ? self.ratingHoverStar : 0);
+        } else {
+            drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
+        }
     }
 
     // The covers, over the rows' backgrounds: each track row of a detected group shows its group's, looked up once.
@@ -430,7 +805,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     covers->images.assign((size_t)(lastGroup - firstGroup + 1), nil);
     const BOOL dark = [self drawsDarkAppearance];
     const CGFloat width = NSWidth(self.bounds);
-    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const CGFloat side = rowsSideOf(self);
     for (NSInteger g = firstGroup; g <= lastGroup; g++) {
         // An estimated group's first track is whichever comes at that number: nothing looked up, as in the covers pass.
         if (![layout isGroupDetected:g] || !dataSource) continue;
@@ -465,10 +840,11 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     }
 
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(self.displaySize);
-    NSFont *font = [NSFont systemFontOfSize:fb2k_ui::rowFontSize(size) weight:NSFontWeightSemibold];
+    NSFont *font = [NSFont systemFontOfSize:simplaylist_ui::albumHeaderFontSize(fb2k_ui::rowFontSize(size))
+                                     weight:NSFontWeightSemibold];
     NSDictionary *attrs = @{
         NSFontAttributeName: font,
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
+        NSForegroundColorAttributeName: simplaylist_ui::albumHeaderTextColor(simplaylist_ui::secondaryTextColor()),
         NSParagraphStyleAttributeName: rowsParagraphStyle(NSTextAlignmentLeft)
     };
     NSAttributedString *header = [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
@@ -501,7 +877,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     if (self.layout.groupStarts.count == 0) return NSZeroRect;
     // Album colors: a cover brings its group's wash across the full width.
     if (self.albumColors) return [self albumColorsRedrawRect];
-    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const CGFloat side = rowsSideOf(self);
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtMarkRect column =
         simplaylist::art::artColumnInView(rowsCellWidth(side), side, [self artScale], NSMinX(visible), NSMinY(visible),
@@ -516,7 +892,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         return;
     }
     SPL_BEGIN(art_mark);
-    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const CGFloat side = rowsSideOf(self);
     const NSRect visible = [self visibleRect];
     const simplaylist::art::ArtColumnOutside outside =
         simplaylist::art::artColumnOutsideView(rowsCellWidth(side), side, [self artScale], NSHeight(self.bounds),
@@ -546,7 +922,7 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     if (layout.groupStarts.count == 0 || [self rowCount] == 0) return;
     const NSRect visible = [self visibleRect];
     if (NSIsEmptyRect(visible)) return;
-    const CGFloat side = simplaylist::rowsArtSide(self.displaySize);
+    const CGFloat side = rowsSideOf(self);
     const NSInteger topRow = MAX([self rowAtPoint:NSMakePoint(0, NSMinY(visible))], (NSInteger)0);
     const CGFloat topCellBottom = NSMaxY(probeCellInRow(self, topRow, side));
     const NSInteger nextRow = topRow + 1;
@@ -579,7 +955,7 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     if (!values) return NSZeroRect;
     const BOOL grouped = self.layout.groupStarts.count > 0;
     const RowsText text = makeRowsText(self.displaySize, self.dimParentheses,
-                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES);
+                                       rowsTextX(grouped, rowsSideOf(self)), YES);
     const NSRect rect = [self rectForRow:row];
     NSString *length = values.count > 2 ? values[2] : @"";
     const NSRect slot = rowsIconSlot(rect, rowsTrailing(rect, length, text.length[0], text.lengthHeight).textRight);
