@@ -1179,6 +1179,10 @@ First release, contributed by @Scannou (#56).
 - **Updated releases**: A scan counts them apart from new ones (CLI 0.5.0).
 - **Scans that wait**: An automatic scan waits for a propose in chunks and for an open confirmation (CLI 0.5.0).
 - **Library mapping**: Removed; the CLI reports Mac paths, so the prefix pair never applied.
+- **Set Up Intake**: Preferences › Tools › Intake › Set Up… writes new rules (income folders, library, journal) with the CLI's `init`, points Intake at them and turns on the bundled CLI.
+- **Collection maps**: The setup sheet or Build Maps… on the Rules card builds the genre and label maps from the library (`bootstrap`) until the first assignment or placement; other commands wait until it ends.
+- **Requirements**: The Command-line tool card and the setup sheet list missing programs (beets, flac, 7-Zip, unar) and the Discogs token, from `intake doctor`.
+- **No rules yet**: The Rules card says why Intake is inactive (no rules, folder not found, empty, no income folders) and offers Set Up… or Show in Finder.
 
 #### Notes
 - **Changes only through the CLI**: Reads sidecars and CLI output; music files and sidecars change only through the intake command-line tool.

@@ -31,7 +31,8 @@ to library paths edits playlist entries, not files.
 - beets, to identify albums and write tags (`brew install beets`), and flac
   (`brew install flac`).
   [`tools/intake/README.md`](../../tools/intake/README.md) lists every
-  program the CLI can use.
+  program the CLI can use. The preferences page lists what is missing
+  (Command-line tool card, Requirements).
 
 ### Using your own CLI
 
@@ -44,6 +45,49 @@ needs 0.2.1 or later, the income folder list needs a CLI that offers
 tag review one that offers `tags` and `tag-apply` (0.4.0). What needs CLI
 0.5.0 is marked so below; with an older CLI those parts work as before. A
 CLI path that names the CLI's `cli.ts` also needs bun.
+
+## First setup
+
+Without rules Intake does nothing. The Rules card says why (no rules yet,
+the folder not found, empty, or without income folders) and offers
+**Set Up…**, which opens a sheet on the preferences window:
+
+1. **Requirements**: the programs the CLI runs, found or missing
+   (`intake doctor`). A missing one limits what Intake can do; you can go
+   on and install it later.
+2. **Income folders**: the folders where new downloads arrive, each with a
+   name and a type (web, soulseek or manual).
+3. **Library**: where finished releases go, and the hi-res library (by
+   default the same folder). Intake expects
+   `<library>/[Collection]/<Artist>/<release>`.
+4. **Journal**: the file Intake adds a line to for every release it places.
+5. **Rules folder**: where the rules are written. The sheet checks the
+   whole setup first (a dry run) and lists the files it will write;
+   **Create** writes them with `intake init`. It never overwrites rules
+   that are already there.
+
+Create points Intake at the new rules folder and turns on the bundled CLI
+(with your own CLI path set, that stays in use). Intake is then on. With
+"Scan income folders automatically" on (the default), it scans the income
+folders at once and whenever new files arrive, writing a small
+`.intake.json` in each release folder and unpacking archives next to them.
+Nothing goes into your library until you approve and execute it.
+
+6. **Collection maps**: the sheet then offers to build the genre and
+   label maps from the library folders (`intake bootstrap`). This reads
+   every library folder and can take several minutes on a network share;
+   Intake's other commands wait until it ends. **Later** skips it; **Build
+   Maps…** on the Rules card offers it again. Build the maps before you
+   assign or place releases. Once Intake has assigned or placed a release,
+   it keeps its own genre map, and Build Maps is no longer offered; the
+   maps can then only be rebuilt from Terminal.
+
+The rules folder is a setting of the component. To run the CLI from
+Terminal on the same rules, set `INTAKE_RULES_DIR` to that folder, or give
+the CLI its own `config.toml`.
+
+Set Up needs CLI 0.6.0 or later. Already have rules? Turn on "Use the
+bundled CLI" and choose their folder under Rules folder instead.
 
 ## Setup
 
@@ -60,9 +104,11 @@ the field.
 | Card | Setting | What it does |
 |---|---|---|
 | Command-line tool | Use the bundled CLI | Runs the CLI that comes with Intake. Off by default: with no CLI path set, nothing runs and no row is tinted. |
+| | Requirements | The programs the CLI runs and the Discogs token, from `intake doctor`: "All found." or what is missing. Checked when the page opens and when the CLI changes; **Check Again** checks now. |
 | | CLI path | Under "Use another CLI (advanced)". Your own intake CLI: an executable, or its `cli.ts` (run through bun). Set, it runs instead of the bundled one. |
 | | bun | In the same place. The bun to run a `cli.ts` with. Empty: found in `~/.bun/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. |
 | Rules | Rules folder | Passed to the CLI as `INTAKE_RULES_DIR`. Empty: the CLI's own rules setting. |
+| | Set Up… / Build Maps… | Under the field while Intake has no rules, or no collection maps yet: why, with **Set Up…** (see [First setup](#first-setup)), **Build Maps…**, or **Show in Finder** for a rules file to fix by hand. |
 | Status | | The state, the CLI version and which CLI it is, the number of releases and the last error. **Test CLI** runs `intake version`, and **Reload now** reloads everything. |
 | Watched folders | | Extra folders to watch for sidecar changes, one absolute path per line. The income folders and the folders of known releases are always watched. |
 | Share links | | Local symlinks to the music share (such as the plorg shadow link), one absolute path per line. See [Share links](#share-links). Each line shows where the link points, or why it is not used. |

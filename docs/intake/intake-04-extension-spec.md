@@ -6,8 +6,8 @@
 built and accepted in-app on the mock, user acceptance pending; share links
 built, in-app run pending; automatic income scan built, untested in the app;
 tag review, the CLI 0.5.0 items and the bundled CLI built and unit-tested,
-untested in the app; the first-run setup's flow built and unit-tested on the
-mock, its sheet and cards not yet built).
+untested in the app; the first-run setup (flow, sheet and cards) built and
+unit-tested on the mock and offscreen, untested in the app).
 v1.10 (2026-12-15) adds the first-run setup with CLI 0.6.0 (Setup): the
 E_NO_RULES members and `rulesError` (State acquisition), `init`,
 `bootstrap` and `doctor` (CLI invocation, Failure behavior), the setup flow
@@ -1376,8 +1376,9 @@ pages); the pattern and its gotchas are in
 - **Cards,** 302 pt wide (274 pt of content), each setting's name above its
   field (Browse… right-aligned on the name's row), hints and check results
   under it: 1 Command-line tool (the bundled CLI's checkbox with its
-  version; behind the disclosure "Use another CLI (advanced)" the CLI path
-  and bun, open at first when one of them is set), 2 Rules (rules folder),
+  version, Requirements; behind the disclosure "Use another CLI
+  (advanced)" the CLI path and bun, open at first when one of them is
+  set), 2 Rules (rules folder, the setup section),
   3 Status (the four values, Test CLI with its spinner, Reload now, the
   result line), 4 Watched folders, 5 Share links, 6 Row colours,
   7 Behaviour (sections Confirmations, Logging), 8 Income folders (the
@@ -1417,8 +1418,37 @@ rules with `init`, points `rules_dir` at them, turns on the bundled CLI when
 no CLI path is set, and can build the collection maps with `bootstrap`.
 Built in `src/Core/IntakeSetupState`, `IntakeSetupSpec`, `IntakeSetupModel`,
 `IntakeDoctor`, `IntakeSetupController` and
-`src/Integration/IntakeSetupFlow`; the sheet's window and the cards render
-what these give (added with the UI).
+`src/Integration/IntakeSetupFlow`; the window (`src/UI/IntakeSetupSheet`)
+and the cards' sections (`src/UI/IntakePrefsSetup`) render what these give.
+- **Cards:** card 1's Requirements sits under the bundled CLI's checkbox
+  (heading "Requirements" with Check Again at its right, hidden while
+  `doctor` is not run; the line; one line per missing program; a 12 pt
+  gap). Card 2's section sits under the rules folder's hint after a row
+  gap: the state's text (13 pt, wrapping, a path in it selectable) with
+  its button at the right of the text's first line, then the hint. The
+  text wraps beside the button, as the heading row would cut a long path.
+  The page reads its fields again when the flow posts the settings
+  notification with its object (at once while shown, else when shown
+  again) and ignores its own posts.
+- **Sheet window:** 560 × 440, titled per page ("Set Up Intake" or "Build
+  Collection Maps" on Checking and its failure, then "Requirements",
+  "Income folders", "Library", "Journal", "Rules folder", "Collection
+  maps", "Done") with "Step n of m" at the right. The footer follows the
+  footer table: the left button takes Escape, the right one Return; a page
+  with only Close or Done closes on Escape; while a real init runs no
+  button shows and Escape does nothing. A field's problem line shows once
+  the field holds text; an empty required field only keeps Continue
+  disabled ("Add at least one income folder." in the secondary colour).
+  Inputs are filled when a page is built; later renders leave them alone.
+  Tab: the page's controls, then Cancel, Back, the default button; the
+  first field has the focus. Every control's accessibility label starts
+  with "Intake setup"; a finding's symbol reads Found, Missing, Problem or
+  Info. The income table's columns: Name, Folder (middle truncation, the
+  path as tooltip), Type. The Rules page holds the summary, the dry-run
+  line with Check Again and the error lines in one scroll box, the Create
+  sentence under it. The Maps page shows the Done text first in Full mode,
+  the intro, a scroll box with the layout lines and the build's line, and
+  kMapsLaterText under the buttons.
 - **Rules card states** (`rulesCardState`, first match): hidden while
   stopped; the flow's busy line ("Writing the rules to <folder>…",
   "Building collection maps…"); with no CLI chosen: the bundled CLI is
