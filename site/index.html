@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JL Components</title>
+<meta name="claude:search" content="A product catalogue site for a family of foobar2000 components on macOS, with a home page listing every component and pages for SimPlaylist and Spectrum Analyzer. Each component page has a download button, features shown with screenshots, and its release history. Styled like a hi-fi equipment catalogue with wide lettering and amber accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE  a product catalogue for a family of audio components; plain, specific, a little proud
+   IDEA   a hi-fi equipment catalogue: each component is a unit, its real screen capture is the front panel
+   PICTURE the rack: real captures assembled the way they sit in a foobar2000 layout
+   COLOUR paper white; chassis black #15120b (Spectrum's P3 amber background); P3 amber #e3b341 accent; P7 blue #8696f0 support
+   TYPE   Archivo expanded 800 for unit names (front-panel lettering), Archivo normal width for text
+   LAYOUT name across the top, rack full-bleed under it; catalogue: visualisers as panels, other units as ruled rows; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15120b);--ink:light-dark(#17150f,#efe9dc);--mute:light-dark(#5e594d,#a59d8b);--rule:light-dark(#e3ded2,#2e2a20);--chassis:#15120b;--rackbg:light-dark(#15120b,#0b0905);--panel:light-dark(#f6f3ec,#1d1a12);--amber:#e3b341;--amber-ink:light-dark(#8a6500,#e3b341);--blue:light-dark(#3d4fc4,#8696f0)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;font-variation-settings:"wdth" 100;overflow-x:clip}
+a{color:inherit}
+img{max-width:100%;display:block}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.x{font-variation-settings:"wdth" 125;font-weight:800;letter-spacing:-.02em;line-height:1.05}
+.proto{background:var(--amber);color:#15120b;font-size:14px;padding:8px max(5vw,16px)}
+nav{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline;padding:18px max(5vw,16px);border-bottom:1px solid var(--rule)}
+nav .mark{font-size:19px;text-decoration:none;margin-right:auto}
+nav a{text-decoration:none;font-size:15px}
+nav a:not(.mark):hover{color:var(--amber-ink)}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.hero h1{font-size:clamp(40px,10.5vw,112px);margin:0 0 18px;text-wrap:balance}
+.hero p{font-size:clamp(17px,1.6vw,20px);max-width:44em;margin:0 0 24px;color:var(--mute)}
+.btns{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:6px;font-weight:600;text-decoration:none;border:1.5px solid var(--ink)}
+.btn.main{background:var(--ink);color:var(--bg)}
+.btn:hover{border-color:var(--amber);}
+.rack{background:var(--rackbg);border-block:1px solid var(--rule);color:#d8d0bd;padding:clamp(16px,2.4vw,32px) max(5vw,16px)}
+.units{display:grid;gap:10px;grid-template-columns:minmax(0,1fr)}
+.unit{margin:0;border:1px solid #3a3426;border-radius:5px;overflow:hidden;background:#000;position:relative}
+.unit img{width:100%;height:100%;object-fit:cover}
+.unit a{position:absolute;left:8px;bottom:8px;font-size:13px;background:rgba(21,18,11,.82);color:#efe6cf;padding:3px 8px;border-radius:3px;text-decoration:none}
+.unit a:hover{color:var(--amber)}
+.u-wave{aspect-ratio:2560/277}
+.row{display:grid;gap:10px;grid-template-columns:minmax(0,4.02fr) minmax(0,1.2fr) minmax(0,.73fr)}
+.row .unit{aspect-ratio:auto;height:clamp(120px,16vw,206px)}
+.u-meter img{object-position:top}
+h2{font-size:clamp(32px,4vw,46px);margin:0 0 8px;text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 28px;max-width:46em}
+h3{font-size:22px;margin:40px 0 4px}
+h3+p{margin:0 0 16px;color:var(--mute)}
+.panels{display:grid;gap:22px 18px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.panels .wide{grid-column:1/-1}
+.card{display:grid;gap:10px;text-decoration:none}
+.card .shot{background:var(--chassis);border-radius:5px;overflow:hidden;aspect-ratio:3/1;border:1px solid var(--rule)}
+.card .shot img{width:100%;height:100%;object-fit:cover;object-position:left top}
+.card.wide .shot{aspect-ratio:2000/140}
+.card .shot.fit img{object-fit:contain;object-position:center}
+.card .meta{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.card .nm{font-size:20px}
+.card .ln{color:var(--mute);flex-basis:100%}
+.ver{font-size:14px;color:var(--mute);white-space:nowrap;font-variant-numeric:tabular-nums}
+a.card:hover .nm{color:var(--amber-ink)}
+.list{border-top:2px solid var(--ink)}
+.item{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) auto;gap:6px 20px;align-items:baseline;padding:14px 0;border-bottom:1px solid var(--rule)}
+.item .nm{font-size:18px}
+.item .ln{color:var(--mute)}
+.item .thumb{grid-column:1/-1;max-width:520px;border-radius:4px;overflow:hidden;border:1px solid var(--rule);aspect-ratio:16/7}
+.item .thumb img{width:100%;height:100%;object-fit:cover;object-position:left top}
+.tag{font-size:13px;border:1px solid var(--rule);border-radius:3px;padding:1px 6px;margin-left:8px;white-space:nowrap;font-weight:500;font-variation-settings:"wdth" 100;letter-spacing:0}
+.soon .nm{color:var(--mute)}
+.two{display:grid;gap:clamp(28px,5vw,72px);grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:14px;font-weight:600;color:var(--mute);border-bottom:2px solid var(--ink)}
+td.d,td.v{white-space:nowrap;font-variant-numeric:tabular-nums}
+.steps{margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:3.2rem minmax(0,1fr);padding:12px 0;border-bottom:1px solid var(--rule)}
+.steps li::before{content:counter(s);font-variation-settings:"wdth" 125;font-weight:800;font-size:30px;line-height:1;color:var(--amber-ink)}
+kbd,code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--panel);border:1px solid var(--rule);border-radius:4px;padding:0 5px;overflow-wrap:anywhere}
+.note{font-size:14px;color:var(--mute)}
+.how{background:var(--panel);border-top:1px solid var(--rule)}
+.how p{max-width:46em;margin:0 0 12px}
+footer{border-top:1px solid var(--rule);font-size:14px;color:var(--mute)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px}
+/* component page */
+.back{display:inline-block;margin-bottom:20px;font-size:15px}
+.ph h1{font-size:clamp(34px,6.5vw,76px);margin:0 0 12px;text-wrap:balance}
+.ph .tl{font-size:clamp(17px,1.6vw,20px);color:var(--mute);margin:0 0 22px;max-width:40em}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:14px 24px;margin:26px 0 0;padding-top:16px;border-top:1px solid var(--rule)}
+.facts dt{font-size:14px;color:var(--mute)}
+.facts dd{margin:0;font-weight:600}
+.herox{background:var(--rackbg);border-block:1px solid var(--rule);padding:clamp(14px,2vw,28px) max(5vw,16px)}
+.herox img{border-radius:4px;border:1px solid #3a3426;width:100%}
+.hl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:26px 32px;margin:0}
+.hl div{border-top:2px solid var(--amber);padding-top:12px}
+.hl dt{font-weight:700;font-size:18px;margin-bottom:4px}
+.hl dd{margin:0;color:var(--mute)}
+.gal{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px}
+.gal figure{flex:0 0 auto;margin:0;scroll-snap-align:start;max-width:86vw}
+.gal img{border-radius:5px;border:1px solid var(--rule);background:var(--chassis);width:auto;max-width:min(1000px,86vw);height:clamp(170px,26vw,340px);object-fit:contain}
+.gal figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:30em}
+.galbar{display:flex;gap:10px;justify-content:space-between;align-items:end;margin-bottom:16px}
+.galbar h2{margin:0}
+.galbar button{min-width:44px;min-height:44px;border-radius:6px;border:1.5px solid var(--ink);background:none;color:var(--ink);font:600 18px Archivo,sans-serif;cursor:pointer}
+.docs h3{margin-top:28px}
+.scroll{overflow-x:auto}
+.names{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}
+.tline{border-top:2px solid var(--ink)}
+.rel{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:6px 24px;padding:18px 0;border-bottom:1px solid var(--rule)}
+.rel .v{font-size:28px}
+.rel .dt{font-size:14px;color:var(--mute);white-space:nowrap}
+.rel h4{font-size:14px;color:var(--mute);margin:10px 0 4px;font-weight:600}
+.rel ul{margin:0;padding-left:18px}
+.rel li{margin:3px 0}
+.rel summary{cursor:pointer;color:var(--blue);font-weight:600;min-height:32px}
+.rel p{margin:0 0 6px}
+.rel h5{font-size:15px;margin:12px 0 2px}
+.rel ul ul{margin-top:3px}
+/* style switcher: the app's Display Style choice, as the page's hero */
+.sw{display:inline-flex;gap:3px;padding:3px;border:1px solid #3a3426;border-radius:8px;background:#0b0905;margin-bottom:14px}
+.sw button{min-height:40px;padding:0 18px;border:0;border-radius:6px;background:none;color:#d8d0bd;font:600 15px Archivo,sans-serif;cursor:pointer}
+.sw button[aria-pressed=true]{background:var(--amber);color:#15120b}
+.stage img{width:100%;height:auto;aspect-ratio:16/10;object-fit:cover;object-position:left top;border-radius:4px;border:1px solid #3a3426;background:#000}
+.stage p{color:#bdb5a1;margin:10px 0 0;font-size:15px;max-width:52em}
+/* features: one image and its text per row, sides alternating */
+.feats{display:grid;gap:clamp(44px,6vw,88px)}
+.feat{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:clamp(20px,4vw,56px);align-items:center}
+.feat:nth-child(even) .fi{order:2}
+.fi{margin:0;background:var(--chassis);border:1px solid var(--rule);border-radius:6px;overflow:hidden}
+.fi img{width:100%;height:auto}
+.fi.narrow{max-width:460px;width:100%;justify-self:center}
+.ft h3{margin:0 0 10px;font-size:clamp(22px,2.4vw,30px)}
+.ft p{color:var(--mute);margin:0 0 10px;max-width:34em}
+.ft .tag{margin-left:0;vertical-align:middle}
+.docs td:first-child code{white-space:nowrap;overflow-wrap:normal}
+.pending{aspect-ratio:16/10;display:grid;place-items:center;border:1.5px dashed var(--rule);border-radius:6px;color:var(--mute);font-size:14px;padding:20px;text-align:center;background:var(--panel)}
+@media(max-width:760px){.feat{grid-template-columns:minmax(0,1fr)}.feat:nth-child(even) .fi{order:0}}
+[hidden]{display:none!important}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.hl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.panels{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row .u-spec{grid-column:1/-1}.row .unit{height:auto;aspect-ratio:1.25}.row .u-spec{aspect-ratio:4/1.1}.item{grid-template-columns:minmax(0,1fr) auto}.item .ln{grid-column:1/-1;grid-row:2}.hl{grid-template-columns:minmax(0,1fr)}.rel{grid-template-columns:minmax(0,1fr)}table{font-size:14px}nav .mark{flex-basis:100%}}
+</style>
+</head>
+<body>
+<div class="proto">Design prototype: the home page and the SimPlaylist and Spectrum Analyzer pages. SimPlaylist's images are sandbox renders from November; new 2.0.0 shots are on the way.</div>
+<nav><a class="mark x" href="#">JL Components</a><a href="#components">Components</a><a href="#news">What's new</a><a href="#install">Install</a><a href="https://github.com/JendaT/fb2k-components-mac-suite">GitHub</a></nav>
+
+<main id="home">
+<section class="band hero"><div class="wrap">
+<h1 class="x">JL Components</h1>
+<p>Components for foobar2000 on macOS: playlist views, a waveform seekbar and four analysers, a queue, Last.fm scrobbling and TIDAL. Free and open source under the MIT licence.</p>
+<div class="btns"><a class="btn main" href="#components">Browse the components</a><a class="btn" href="#install">How to install</a></div>
+</div></section>
+
+<section class="rack" aria-label="The visualisers in a foobar2000 layout"><div class="wrap units">
+<figure class="unit u-wave"><img src="img/wave.webp" alt="Waveform Seekbar with the Heat style in amber" width="1800" height="195"><a href="#">Waveform Seekbar</a></figure>
+<div class="row">
+<figure class="unit u-spec"><img src="img/spec-curve.webp" alt="Spectrum Analyzer curve in P3 amber" width="1800" height="448"><a href="#spectrum">Spectrum Analyzer</a></figure>
+<figure class="unit u-scope"><img src="img/vscope.webp" alt="Vectorscope trace with correlation meters" width="586" height="488"><a href="#">Vectorscope</a></figure>
+<figure class="unit u-meter"><img src="img/meter.webp" alt="Level Meter with analog VU faces" width="341" height="466"><a href="#">Level Meter</a></figure>
+</div>
+</div></section>
+
+<section class="band" id="components"><div class="wrap">
+<h2 class="x">Components</h2>
+<p class="lead">Each one is a separate download. Panels go into your layout by name; Effects DSP goes into the DSP chain.</p>
+<h3 class="x">Visualisers</h3>
+<p>Draw what is playing, live or from a full analysis of the file.</p>
+<div class="panels" id="vis"></div>
+<h3 class="x">Playlists and library</h3>
+<p>Views and tools for playlists, the queue and the library.</p>
+<div class="list" id="lib"></div>
+<h3 class="x">Sound and online</h3>
+<p>Audio effects, scrobbling, artist info and streaming.</p>
+<div class="list" id="net"></div>
+<h3 class="x">Coming next</h3>
+<p>Working, but not released yet.</p>
+<div class="list soon" id="soon"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap two">
+<div id="news"><h2 class="x">What's new</h2><p class="lead">The latest releases. Every component keeps a full changelog on its page.</p>
+<div class="scroll"><table><thead><tr><th>Date</th><th>Component</th><th>Version</th><th>Main change</th></tr></thead><tbody id="newsrows"></tbody></table></div></div>
+<div id="install"><h2 class="x">Install</h2><p class="lead">For foobar2000 v2 on macOS 12 or newer, Intel or Apple Silicon.</p>
+<ol class="steps">
+<li><span>Download the <code>.fb2k-component</code> file from the component's page.</span></li>
+<li><span>In foobar2000 open <b>Preferences</b> (<kbd>⌘,</kbd>), then <b>Components</b>, click <b>+</b> and choose the file.</span></li>
+<li><span>Restart foobar2000 when it asks. Then add the panel in <b>View › Layout › Edit Layout</b> by its name, for example <code>spectrum</code>.</span></li>
+</ol>
+<p class="note">Double-clicking the file, or copying it into the components folder, does not install it.</p></div>
+</div></section>
+
+<section class="band how"><div class="wrap">
+<h2 class="x">How it's made</h2>
+<p>JL Components is made by Jenda Legenda (the JL), with contributions from <a href="https://github.com/Scannou">@Scannou</a> and others, and with Claude Code doing much of the implementation. Each component is developed on its own branch, built and checked in foobar2000 before it reaches the main branch, and released by one script that builds, tags and publishes it.</p>
+</div></section>
+</main>
+
+<main id="p-simplaylist" hidden>
+<section class="band ph" style="padding-bottom:28px"><div class="wrap">
+<a class="back" href="#">All components</a>
+<h1 class="x">SimPlaylist</h1>
+<p class="tl">A playlist view with album art and grouping. Show a playlist as a list with the cover beside each album, as rows with a cover in each, or as a grid of albums.</p>
+<div class="btns"><a class="btn main" href="https://github.com/JendaT/fb2k-components-mac-suite/releases/download/simplaylist-v2.0.0/foo_jl_simplaylist.fb2k-component">Download 2.0.0</a><a class="btn" href="https://github.com/JendaT/fb2k-components-mac-suite/blob/main/docs/simplaylist.md">Full documentation</a></div>
+<dl class="facts">
+<div><dt>Version</dt><dd>2.0.0, 8 Dec 2026</dd></div>
+<div><dt>Layout name</dt><dd><code>simplaylist</code></dd></div>
+<div><dt>Preferences</dt><dd>Display › SimPlaylist</dd></div>
+<div><dt>Contributions from</dt><dd><a href="https://github.com/Scannou">@Scannou</a></dd></div>
+</dl>
+</div></section>
+
+<section class="rack" aria-label="Display styles"><div class="wrap stage">
+<div class="sw" id="sw" role="group" aria-label="Display style">
+<button type="button" data-s="list" aria-pressed="true">List</button><button type="button" data-s="rows" aria-pressed="false">Rows</button><button type="button" data-s="grid" aria-pressed="false">Grid</button>
+</div>
+<img data-s="list" src="img/spl-list.webp" alt="List style: album covers beside their tracks, with columns" width="1600" height="1000">
+<img data-s="rows" src="img/spl-rows.webp" alt="Rows style: a small cover in every row, title over artist" width="1600" height="1000" hidden>
+<img data-s="grid" src="img/spl-grid.webp" alt="Grid style: album tiles with title and length" width="1600" height="1000" hidden>
+<p id="swcap"></p>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2 class="x" style="margin-bottom:clamp(28px,4vw,48px)">What's new in 2.0</h2>
+<div class="feats">
+<article class="feat">
+<figure class="fi"><img src="img/spl-grid-open.webp" alt="Grid with one album opened in place, its tracks listed under the row of tiles" width="1600" height="1000" loading="lazy"></figure>
+<div class="ft"><h3 class="x">Albums open in place <span class="tag">Prototype</span></h3>
+<p>In Grid, click a tile and the album's tracks open under its row, with the same columns as List.</p>
+<p>Tiles come in three sizes. Choose the style from the Display Style menu on the column header or on empty space; resting on a choice previews it in the panel.</p></div>
+</article>
+<article class="feat">
+<div class="fi pending" role="img" aria-label="Screenshot to come">Album colors: new shot from the 2.0.0 build to come</div>
+<div class="ft"><h3 class="x">Album colors <span class="tag">Experimental</span></h3>
+<p>Each album group can take a tint from its cover: evenly across the album in List and Rows, with the cover's own colours glowing around it, and strongest at the top in Grid.</p>
+<p>Off by default. Turn it on in Preferences or the Display Style menu.</p></div>
+</article>
+<article class="feat">
+<div class="fi pending" role="img" aria-label="Screenshot to come">Welcome sheet: new shot from the 2.0.0 build to come</div>
+<div class="ft"><h3 class="x">Nothing changes until you choose</h3>
+<p>After the update SimPlaylist looks and plays as before. The first launch offers the new display styles and row sizes in a welcome sheet, previewed live in your panel.</p>
+<p>Skip puts everything back, and the sheet never changes a playlist. Preferences can show it again.</p></div>
+</article>
+<article class="feat">
+<figure class="fi narrow"><img src="img/spl-prefs.webp" alt="SimPlaylist Preferences in cards: Grouping, Display Style, Track lines and Behavior" width="900" height="1064" loading="lazy"></figure>
+<div class="ft"><h3 class="x">Preferences on cards</h3>
+<p>Settings are grouped in cards, two columns wide, or three or four in a wide window. What the chosen style doesn't use is dimmed.</p>
+<p>The (?) buttons explain the patterns, with a link to the Title Formatting Reference. A note under a pattern tells you which tag a field reads, and a typo gets a Replace button with the right field.</p></div>
+</article>
+<article class="feat">
+<figure class="fi"><img src="img/spl-shell-card.webp" alt="Try JL Shell card in SimPlaylist Preferences, with an Install JL Shell button" width="1200" height="309" loading="lazy"></figure>
+<div class="ft"><h3 class="x">Try JL Shell <span class="tag">Experimental</span></h3>
+<p>A card in Preferences installs JL Shell, a full-window layout with SimPlaylist at its centre, together with Album Art and Playback Controls. One confirmation lists what will be downloaded, from GitHub only.</p>
+<p>Switching saves your layout file and puts it back exactly when you switch back.</p></div>
+</article>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2 class="x" style="margin-bottom:24px">Also in 2.0</h2>
+<dl class="hl">
+<div><dt>Opens where you left it</dt><dd>A long playlist opens at once at its saved place, where it used to stall for seconds. Albums further away fill in as they are read.</dd></div>
+<div><dt>Sort by a header click</dt><dd>Click a column header to sort the playlist by it, and again to reverse. ⌘Z undoes it.</dd></div>
+<div><dt>Group pattern</dt><dd>A second pattern decides which tracks form a group, for releases whose tracks credit different album artists. After a pull request by <a href="https://github.com/Scannou">@Scannou</a>.</dd></div>
+<div><dt>Covers from a local store</dt><dd>Covers seen before come from a store of up to 1 GiB, so a slow or absent music volume doesn't hold them up.</dd></div>
+<div><dt>Less memory</dt><dd>Covers are kept at the size they are drawn: about 16 times less memory at the default size, and a cold scroll fills in about a third sooner.</dd></div>
+<div><dt>Status line</dt><dd>Components that report progress show it in a small pill at the bottom right of a playlist. Click it to see what they are doing.</dd></div>
+</dl>
+</div></section>
+
+<section class="band docs" style="padding-top:0"><div class="wrap two">
+<div>
+<h2 class="x">Add it to your layout</h2>
+<p>Open <b>View › Layout › Edit Layout</b>, add one of these names where you want the playlist, and click Apply:</p>
+<ul class="names"><li><code>simplaylist</code></li><li><code>SimPlaylist</code></li><li><code>foo_jl_simplaylist</code></li></ul>
+</div>
+<div>
+<h2 class="x">Layout parameters</h2>
+<p class="lead" style="margin-bottom:12px">Words after <code>simplaylist</code> on a layout line change that one panel. Untested in the app so far.</p>
+<div class="scroll"><table><thead><tr><th>Parameter</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>jl_style=grid</code></td><td>Fixes the panel's style: <code>list</code>, <code>rows</code> or <code>grid</code>.</td></tr>
+<tr><td><code>jl_chrome=none</code></td><td>Hides the column header; <code>minimal</code> keeps it without the accent tint.</td></tr>
+<tr><td><code>jl_bind=guid:{…}</code></td><td>Always shows one playlist, whichever is active, with a band naming it. Preferences copies the line for you.</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2 class="x">Releases</h2>
+<p class="lead">Newest first, from the component's changelog. Older releases fold away.</p>
+<div class="tline">
+<div class="rel" id="v2.0.0"><div><div class="v x">2.0.0</div><div class="dt">8 Dec 2026</div></div><div><p>Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.</p><h4>Added</h4><ul><li><b>Display styles</b>: List (Classic SimPlaylist, the default), Rows (Experimental: the cover in every row, title over artist) and Grid (Prototype: album tiles that open in place), from a Display Style submenu in the track and column header menus, on empty space in Rows and Grid, or in Preferences; resting on an option previews it in the panel.</li><li><b>Welcome sheet</b>: The first 2.0 launch with a panel showing offers the display style and row size, previewed live; Skip puts them back, it never changes a playlist, and Preferences can show it again.</li><li><b>Group pattern</b>: An optional second pattern decides which tracks form a group while the header pattern still names it, for releases whose tracks carry different album artists; off by default (after PR #26 by Scannou).</li><li><b>Column header sort</b>: Clicking a header sorts the whole playlist by that column, clicking again reverses; ⌘Z undoes it; also in the header's right-click menu.</li><li><b>Preset "Album artist - album / cover"</b>: Shows the album artist, or the track's artist without one, and groups by album and album artist tag, or by album and folder without the tag, so an album crediting different artists stays one group; added once to existing preset lists.</li><li><b>Album colors (experimental)</b>: Optional tint per album group, taken from its cover, even across the album with the cover's own colours glowing around it in List and Rows; in Preferences and the Display Style menu; off by default.</li><li><b>Album art store</b>: Covers seen before come from <code>simplaylist_layout/art</code>, up to 1 GiB, so a slow or absent volume doesn't hold them up; Preferences shows its size, with a Clear button.</li><li><b>Try JL Shell (experimental)</b>: Preferences installs JL Shell with Album Art and Playback Controls (one confirmation listing their versions and sizes, one restart that can also switch, untested in the app), switches the window to it and back, and restores your layout file exactly; a drawing shows JL Shell's default layout.</li><li><b>JL Shell hosting</b>: Hosted by JL Shell, or with <code>jl_host=shell</code> on its layout line, the list draws no background of its own and Glass background adds no blur, so the shell shows through, and the columns fill the panel's width without changing saved widths.</li><li><b>Bound panels</b>: <code>jl_bind=guid:{…}</code> on a layout line shows that playlist whichever is active, with a band naming it; selection, edits, drags and ⌘Z act on it; Preferences' Layout Lines card copies the line; untested in the app.</li><li><b>Layout parameters <code>jl_style</code> and <code>jl_chrome</code></b>: <code>jl_style</code> (list, rows or grid) fixes one panel's display style; <code>jl_chrome=none</code> hides the column header, <code>minimal</code> keeps it without the accent tint; untested in the app.</li><li><b>Stretch to Fill</b>: Right-click a column header and choose Stretch “&lt;column&gt;” to Fill to have that column follow the panel's width, sharing the spare width with other stretch columns in proportion; saved with the layout; untested in the app.</li><li><b>Status line</b>: Components that report progress (Intake) show it in a small pill at a playlist's bottom right; a click lists their operations.</li></ul><h4>Changed</h4><ul><li><b>Preferences</b>: Redesigned as cards in two columns, three or four in a wide window; the Display Style card also holds List's group and column header settings and dims what the chosen style doesn't use; (?) buttons explain patterns, with a link to the Title Formatting Reference, the group pattern and layout lines; the title sits as on foobar2000's own pages.</li><li><b>Pattern notes</b>: The pattern preview always shows; %albumartist%, %albumartists% and %year% get a note on which tag each reads instead of an "Unknown field" warning; a typo warning offers Replace with the right field; untested in the app.</li><li><b>Album art memory and loading</b>: Covers are held at the size they're drawn, about 16x less memory at the default size, under a 128 MB cap instead of 256 MB; up to 8 load at once instead of 4, so a cold scroll in a 10k playlist fills in about a third sooner.</li><li><b>Layout cache in files</b>: Playlists over 500 groups now use the layout cache too, kept as one file per playlist in <code>simplaylist_layout/</code> and read only when opening a playlist; 1.6.x's group cache rows are removed from the config database.</li><li><b>Drags to other JL components</b>: Keep their order and exact subsongs; TIDAL drags work as before; untested in the app.</li><li><b>Panel resize after a column drag</b>: A resize that leaves the list's visible width as it was no longer refits the stretch columns; they refit on the next change of that width; untested in the app.</li><li><b>Going back to 1.6.x</b>: 1.6.x shows the same columns and presets and ignores 2.0's styles, group pattern and layout parameters; it groups each playlist again on first open and leaves <code>simplaylist_layout/</code> at its size with no Clear button, so delete that folder by hand.</li><li><b>TIDAL browser drops</b>: Tracks keep the order they were dragged in (albums in browser order, a TIDAL playlist in playlist order) instead of being re-sorted by album artist and album; Finder drops sort as before.*</li></ul><h4>Fixed</h4><h5>Opening and scrolling</h5><ul><li><b>First open of a long playlist</b>: Opens at once at its saved position, or on the focused track if it has none, with its albums in place around you, where it used to stall for seconds, start flat or draw at the old playlist's offset; until the rest is read, albums further away have blank headers and the scrollbar is an estimate.</li><li><b>Playlists not opened yet</b>: After launch, each playlist with no saved layout gets one in the background, one at a time, pausing while you open, scroll or start playback, so its first open shows every album at once; untested in the app by hand.</li><li><b>Switching back to a playlist</b>: One unchanged since it was last shown opens without reading its tracks again, and one changed while another was briefly active is read again when it's back; untested in the app by hand.</li><li><b>Scroll positions</b>: Kept per playlist by identity, so a rename keeps it and a new playlist with an old name doesn't inherit one; removing, creating or moving tabs no longer loses or swaps positions, and an ungrouped playlist filled while open keeps its position (untested in the app).</li><li><b>Focus Playing Now</b>: Centers the playing track in a large or not yet opened playlist instead of jumping back or drifting once albums load; scrolling during a first load keeps your place.</li><li><b>Hide subgroups if only one in album</b>: Albums keep their disc headers once a large playlist finishes loading, and switching to a playlist no longer redoes its layout every time.</li><li><b>While a long list finishes opening</b>: A click, double-click or drop acts on the track under the mouse, a press no longer starts a drag as rows move, and a scrollbar drag no longer jumps under the mouse; untested in the app by hand.</li></ul><h5>Album art</h5><ul><li><b>Album art loading</b>: Covers in view load first, ones scrolled past don't start and the next screen loads ahead; covers show during a knob drag and in every panel, decode to the exact pixels they're drawn at, and one that lands redraws only the art column, or shows when a hidden panel comes back.</li><li><b>Album art on a volume that isn't ready</b>: A failed cover tries again after a minute, and a volume mounting retries every missing one, instead of staying blank until a restart.</li><li><b>Album art after a tag edit</b>: A changed cover updates in the session, a volume mounting included, and one taken out of the tags stays until the second launch after.</li><li><b>Album art files</b>: A cover file cut short, unreadable or over 128 MiB gives way to the next name and then the embedded cover instead of marking the track as having no art; covers named after a tag with dots (<code>...And Justice for All</code>) or in a folder with <code>%</code> in its name are found.</li></ul><h5>Columns and settings</h5><ul><li><b>Custom columns</b>: A column named "Track no" survives a restart; visible columns follow rename, pattern and alignment edits at once and after a restart; two columns with the same name toggle separately.</li><li><b>Stored columns and presets</b>: A column from a disabled component returns at its old position and width; fields from a newer version survive a save; a column or preset list that can't be read is copied aside (<code>.corrupt</code>) and can't overwrite the saved layout or swap in the defaults.</li><li><b>Column fit and horizontal scrollbar</b>: Adding, removing or reordering a column, or changing the group column width, fits stretch columns at once; stretch columns no longer leave a permanent horizontal scrollbar, and a list shorter than the panel takes back the room a hiding scrollbar leaves (untested in the app).</li><li><b>Column header</b>: The last column a panel shows can't be removed; scrolled sideways, headers stay labelled and clickable to the panel's edge, the group column's divider moves with the content, and the resize cursor shows only on dividers.</li><li><b>Multiple panels</b>: Column edits and group column width changes, by header drag or Ctrl+scroll, reach the other panels when the gesture ends instead of being overwritten by their next save.</li><li><b>Layout settings</b>: Album Art Size previews live during a drag; it, Display Size, Header Style, spacing and Hide subgroups if only one in album apply without detecting groups again, the first four keeping the first visible track in place.</li><li><b>Queue column</b>: Switching playlists no longer shows the previous playlist's queue positions on the new one.</li></ul><h5>Editing, keys and drag and drop</h5><ul><li><b>Edits and tag updates</b>: Edits that arrive together, a track replaced in place and a tag edit each refresh the list once; on a long playlist only the albums around a change are read again and the track at the top stays put; one track added or retagged at 50,000 tracks costs about 2-4 ms on the main thread instead of 8.5-15 ms; untested in the app by hand.</li><li><b>Mouse and keys</b>: Ctrl+click opens the context menu on tracks and the column menu on the header; forward delete and keypad Enter work; holding Return, Space or Q fires once; Cmd+Z, Cmd+Shift+Z and Cmd+F act on the list only while it has focus; clicks and arrow keys set foobar2000's focused track, so Enter plays the track you clicked.</li><li><b>Ctrl+scroll partway through a trackpad scroll</b>: No longer turns the rest of it, momentum included, into a group column resize; untested in the app.</li><li><b>Moving tracks by drag</b>: Tracks go into the destination before leaving the source, so a failed import can no longer lose them; exact tracks and order are kept, and if the source changed during the drag they are copied, not moved.</li><li><b>Drops</b>: Several dropped folders stay together, in name order, each sorted on its own; files land in the playlist they were dropped on even if tabs move, and nothing goes in if it was removed or locked meanwhile; they go where the list is when the import finishes, with focus on the first added track (untested in the app).</li><li><b>Dragging to Finder</b>: Starting a drag no longer checks each file over the network, so a share that isn't answering can't stall it; a gone or unreadable track stays in the drag for Finder to report; one on a volume that moved goes by its old path only if the file there has its size and date; untested in Finder.</li><li><b>Finder-open override</b>: Runs at most once per replacement whatever the number of panels, does nothing if the playlist changed since, leaves a locked playlist's replacement alone instead of adding the tracks twice, and isn't set off by undo or redo; untested with a real Finder open.</li></ul><h5>Quit and stability</h5><ul><li><b>Quit</b>: Album art, group detection and row decoration stop at quit, with a wait of up to 1 s that ends once they have, instead of calling into foobar2000 while it shuts down, which could crash it; group detection also stops when a panel closes.</li></ul><p>\* Prepared as 1.6.2, which was never published.</p></div></div>
+<div class="rel" id="v1.6.1"><div><div class="v x">1.6.1</div><div class="dt">4 Nov 2026</div></div><div><p>Keeps each artist's albums in date order while browsing ReFacets and fixes the Inline header spacing.</p><h4>Added</h4><ul><li><b>Sort library selection</b>: New Behavior option, on by default, re-sorts the ReFacets selection by a pattern each time it changes, so each artist's albums stay oldest first when switching artists; the pattern is editable.</li><li><b>Component details</b>: A "?" button next to the preferences title shows the component file, version and layout element names, ready to copy.</li></ul><h4>Changed</h4><ul><li><b>About</b>: New feature list; shows the layout element name (<code>simplaylist</code>) and the preferences path; the copyright notice is replaced by the MIT license line.</li><li><b>Preferences title</b>: Same size as foobar2000's own page titles.</li></ul><h4>Fixed</h4><ul><li><b>Inline header</b>: The album title sits right above its tracks instead of leaving the extra header space under it.</li><li><b>Inline album spacing</b>: Every album is followed by the same gap, whether the tracks or the album art end lower; new <b>Album Spacing</b> setting (Close / One row / Two rows) replaces Group Header Spacing for Inline.</li></ul></div></div>
+<div class="rel" id="v1.6.0"><div><div class="v x">1.6.0</div><div class="dt">12 Oct 2026</div></div><div><details><summary>Show changes</summary><p>Adds Sort and Remove to the right-click menu and accepts drops from the album</p><p>list; fixes five ways of silently losing settings, two hangs and the misplaced</p><p>drop indicator. Requires macOS 12.</p><h4>Added</h4><ul><li><b>Sort submenu</b>: Right-click Sort by disc and track number, Sort by..., Randomize, Reverse, or by album, artist, file path, title or track number; sorts only the selection when 2+ tracks are selected (#20).</li><li><b>Remove</b>: Right-click Remove deletes the selected tracks (thanks <a href="https://github.com/Scannou">@Scannou</a>, #34).</li><li><b>Drops from the album list</b>: Tracks dragged from the album list are inserted in album list order with their exact subsongs (thanks <a href="https://github.com/alies-dev">@alies-dev</a>, #38).</li></ul><h4>Fixed</h4><h5>Settings no longer lost</h5><ul><li><b>Custom column rename</b>: No longer undone by the next column resize and the column deleted on the following launch.</li><li><b>Columns at startup</b>: A hiccup while another component registers its columns no longer wipes columns from the layout.</li><li><b>Subgroups</b>: Clearing the subgroup pattern no longer discards the other subgroups a preset defines.</li><li><b>Preset edits</b>: No longer silently discarded when the stored preset index is out of range.</li><li><b>Deleting or reordering playlists</b>: No longer saves scroll positions and group data under another playlist's name, or applies a drag reorder to the wrong playlist.</li></ul><h5>Hangs and memory</h5><ul><li><b>Delete with nothing selected</b>: No longer hangs foobar2000.</li><li><b>Oversized cover art</b>: No longer re-decoded on every redraw across four threads.</li><li><b>Album art memory</b>: Capped at 256 MB as well as by image count; could previously reach about 1 GB.</li></ul><h5>Grouping and preferences</h5><ul><li><b>Preset switching</b>: Choosing a grouping preset takes effect immediately.</li><li><b>Preset and display size at launch</b>: Applied on startup instead of the first preset and 22 pt rows.</li><li><b>Glass background toggle</b>: No longer blanks the panel until restart.</li><li><b>Custom columns</b>: Adding, removing or renaming one shows up without a restart.</li><li><b>Subgroup options</b>: Toggling either redraws with the new setting.</li><li><b>Pattern editing</b>: Typing a grouping pattern is responsive, and leaving the field rebuilds the playlist once.</li></ul><h5>Dragging, keys and selection</h5><ul><li><b>Drop indicator</b>: Follows the cursor; in grouped playlists it sat up to 150 px too low.</li><li><b>Drop scroll jump</b>: Dropping after scrolling far no longer jumps the view back to an earlier position.</li><li><b>File drops with spaces in the path</b>: No longer fail with "Access denied" (thanks <a href="https://github.com/alies-dev">@alies-dev</a>, #38).</li><li><b>Compilations</b>: Dropped Various Artists albums keep their running order instead of scattering by performer.</li><li><b>Tidal multi-disc albums</b>: Dropped discs no longer interleave.</li><li><b>Home and End</b>: Jump to the first and last track in grouped playlists.</li><li><b>Shift-click after switching playlists</b>: No longer extends from the previous playlist's anchor.</li><li><b>Two panels</b>: One rebuilding no longer cancels the other's grouping.</li><li><b>Hidden column headers</b>: Headers behind the album-art strip are no longer interactive.</li><li><b>Crash guards</b>: Several paths where a foobar2000 error closed the app now skip a frame instead.</li></ul><h4>Changed</h4><ul><li><b>macOS 12 required</b>: Current Xcode no longer builds for macOS 11.</li><li><b>Faster hit-testing</b>: Finding the row under the pointer in large grouped playlists no longer runs four nested searches (10,338 lookups to none on 20,000 groups).</li><li><b>foobar2000 SDK 2026-10-01</b>: Built against the current SDK.</li><li><b>Internal cleanup</b>: About 1,100 lines of unused rendering code removed; the column layout has a single writer; settings changes apply in a defined order.</li><li><b>Tests</b>: Grew from about 104,000 to 112,000 checks.</li></ul></details></div></div>
+<div class="rel" id="v1.5.1"><div><div class="v x">1.5.1</div><div class="dt">7 Jul 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Keep playback in its playlist</b>: New behavior option (default on) that stops library browsing from changing what plays next. foobar2000 for Mac redirects playback continuation to the browsed ReFacets selection, so finishing a track while browsing jumped playback to the first visible library track and abandoned your playlist. SimPlaylist now detects the redirect and points continuation back at the playlist the current track is playing from. Starting playback from ReFacets deliberately (double-click) still works as before.</li></ul></details></div></div>
+<div class="rel" id="v1.5.0"><div><div class="v x">1.5.0</div><div class="dt">2 Jul 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Focus Playing Now</b>: New context menu item (at the bottom) that selects the currently playing track and scrolls it to the center of the view, switching to its playlist first when needed. Disabled while nothing is playing.</li><li><b>Cover art from external volumes</b>: Album art now loads for tracks on external volumes, with smarter companion-file matching (by album/artist tags before conventional filenames). (thanks <a href="https://github.com/Scannou">@Scannou</a>, #27)</li></ul><h4>Fixed</h4><ul><li><b>Per-playlist scroll position — full overhaul</b>: Every playlist now returns to exactly where you left it, pixel-for-pixel, when switching between playlists and across restarts. Previously the restore used minimal scrolling (the remembered track could land at the bottom edge, drifting the view by up to a full screen per switch), ungrouped playlists never saved their position at all, large playlists (over the group-cache limit) could be restored against a stale cached layout that walked the position down the playlist on every switch, and the final scroll before quitting was lost. Positions are now stored as (track, pixel offset) anchors per playlist, persisted independently of the group cache.</li><li><b>Stable selections</b>: Selection changes from foobar2000 (including Focus Playing Now and other components) could be silently ignored after clicking an already-selected track, leaving stale highlights in the view. Selection callbacks now always sync from foobar2000.</li><li><b>Playing column symbol</b>: Cached "&gt;" indicator is cleared when a new track starts, so it no longer lingers on the previous track. (thanks <a href="https://github.com/Scannou">@Scannou</a>, #28)</li><li><b>Metadata broadcast after playlist refresh/switch</b>: Tag updates arriving right after a refresh or switch are reflected correctly. (thanks <a href="https://github.com/Scannou">@Scannou</a>, #25)</li><li><b>Cover art bleed-through</b>: A file-specific extractor prevents one album's embedded art from appearing on a neighboring group. (thanks <a href="https://github.com/Scannou">@Scannou</a>, #23)</li></ul><h4>Changed</h4><ul><li><b>Codebase optimization and testability</b>: The core playlist logic (row geometry, selection math, drag-reorder planning, group detection) was extracted into pure, host-independent modules covered by a unit-test suite (~108k checks) that now gates every build. No functional change intended; verified by equivalence testing against the previous implementation.</li></ul><p>Thanks to <a href="https://github.com/Scannou">@Scannou</a> for the pull requests and the field reports that drove the scroll-position debugging in this release.</p></details></div></div>
+<div class="rel" id="v1.4.6"><div><div class="v x">1.4.6</div><div class="dt">17 May 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Cmd+Z / Cmd+Shift+Z</b>: Undo / redo the last playlist modification on the active playlist (useful for recovering after a Finder open replaces your playlist).</li><li><b>Finder open override</b>: New preference to control what happens when files are opened from Finder. Options: replace active playlist (default), append to active playlist, or send to a named playlist (defaults to "Inbox").</li><li><b>Pattern Help side panel</b>: Live preview and typo warnings for the Header / Subgroup title-format patterns. Preview resolves against the currently focused track in the active playlist. Catches common typos like <code>%albumartist%</code> (no space) → suggests <code>%album artist%</code>, <code>%year%</code> → <code>%date%</code>, etc.</li><li><b>Default preset fallback</b>: <code>Artist - album / cover</code> preset now uses <code>$if2(%album artist%,%artist%)</code> so it works for tracks that only have an artist tag, not album artist.</li><li><b>Scrollable preferences</b>: SimPlaylist preferences page now scrolls properly when the host window is shorter than the content.</li></ul><h4>Fixed</h4><ul><li><b>Background metadata refresh</b>: When foobar2000 reads tags in the background (e.g., on first playback of a previously unanalyzed file), unresolved <code>?</code> rows now refresh immediately instead of requiring a playlist switch.</li><li><b>Title-format help text</b>: Updated to include <code>%album artist%</code> (with space), <code>%discnumber%</code>, conditional <code>[...]</code> brackets, and <code>$if2()</code> fallback with worked examples.</li></ul><h4>Known issues</h4><ul><li>The "Send to named playlist" Finder-open mode is functional but the target playlist picker UI is currently disabled (the popup is unresponsive in the preferences). The default target name "Inbox" is used; advanced users can change it via <code>kFinderOpenTargetPlaylist</code> in the config. Re-enable tracked in BACKLOG.md.</li></ul></details></div></div>
+<div class="rel" id="v1.4.5"><div><div class="v x">1.4.5</div><div class="dt">29 Apr 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Album duration in group header</b>: Optional checkbox in Display Settings appends total album duration to each group header (e.g. "Album Name  •  45:23").</li></ul><h4>Fixed</h4><ul><li><b>Group refresh on track discovery</b>: Groups now rebuild as track metadata is resolved during import (e.g. tracks going from <code>?</code> to real album/artist values).</li><li><b>Column widths reset on layout resize</b>: Manually resized columns are no longer overwritten when adjacent UI panels (e.g. album art) are resized. Auto-resize now distributes remaining space proportionally instead of equally. (thanks <a href="https://github.com/Scannou">@Scannou</a>, #19)</li></ul></details></div></div>
+<div class="rel" id="v1.4.4"><div><div class="v x">1.4.4</div><div class="dt">6 Apr 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Queue # column</b>: Built-in column showing queue position for each track. Two display styles configurable in preferences: brackets <code>[1]</code> or system accent color.</li><li><b>Double-click preserves queue</b>: Playing a track via double-click no longer flushes the playback queue. Enabled by default; toggle in new Behavior preferences section.</li><li><b>Behavior preferences section</b>: New section with queue preservation toggle and queue display style popup.</li></ul><h4>Fixed</h4><ul><li><b>Q key queues all selected tracks</b>: Previously only queued the focused track; now queues the entire selection.</li></ul></details></div></div>
+<div class="rel" id="v1.4.3"><div><div class="v x">1.4.3</div><div class="dt">24 Mar 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Space key</b>: Now toggles play/pause instead of track selection; starts playback when stopped. (thanks <a href="https://github.com/sircoderin">@sircoderin</a>, #12)</li><li><b>Scroll rendering</b>: Tracks no longer appear blank when scrolling to albums outside the initial viewport. (thanks <a href="https://github.com/sircoderin">@sircoderin</a>, #10)</li><li><b>Import sort order</b>: Tracks sorted by metadata (album artist, album, track number) instead of filename. (thanks <a href="https://github.com/sircoderin">@sircoderin</a>, #8)</li></ul></details></div></div>
+<div class="rel" id="v1.4.2"><div><div class="v x">1.4.2</div><div class="dt">8 Mar 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Cmd+F opens playlist search</b>: Press Cmd+F while the playlist is focused to invoke foobar2000's search dialog.</li><li><b>Q key queues hovered track</b>: Press Q while hovering over a track to add it to the playback queue.</li></ul><h4>Fixed</h4><ul><li><b>Unrendered strips at top/bottom when scrolling</b>: The last album group could appear partially blank when scrolled to the edge of the playlist. Clicking into the area would fix it. Caused by sub-pixel rounding in dirty rect calculations during scroll.</li><li><b>Album art and group headers leaking between playlists</b>: Switching from a playlist with album art to one without could show stale album art and phantom group headers from the previous playlist.</li><li><b>Search results not scrolling into view</b>: Finding a track via playlist search now scrolls to and focuses the result.</li><li><b>Playing wrong track from search</b>: Double-clicking a search result could play a track from the wrong playlist.</li></ul></details></div></div>
+<div class="rel" id="v1.4.0"><div><div class="v x">1.4.0</div><div class="dt">10 Feb 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Drag to Finder</b>: Drag tracks from SimPlaylist to Finder to copy files out. Default behavior is copy; a preference toggle enables move-by-default (hold OPT to copy).</li><li><b>Debug rendering diagnostics</b>: Optional overlay showing diagnostic info on blank/unmapped rows (red) or nil column values (orange). Enable in Display Settings preferences.</li></ul><h4>Fixed</h4><ul><li><b>Album art cache eviction</b>: Replaced <code>NSCache</code> (which silently evicts under memory pressure) with a manual LRU dictionary. Album art no longer blinks or disappears during fast scrolling.</li><li><b>Stale subgroup caches on empty playlists</b>: Subgroup/padding caches are now cleared in all early-return paths of <code>rebuildFromPlaylist</code>, preventing stale data from a previous playlist.</li></ul></details></div></div>
+<div class="rel" id="v1.3.4"><div><div class="v x">1.3.4</div><div class="dt">8 Feb 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Blank rows appearing during scroll</b>: Rows could appear blank when scrolling into areas where group data had recently changed (e.g. after async group detection). Caused by NSScrollView's copy-on-scroll preserving stale pixels. Fixed by forcing a full visible-rect redraw after group data updates.</li></ul></details></div></div>
+<div class="rel" id="v1.3.3"><div><div class="v x">1.3.3</div><div class="dt">7 Feb 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Album art and group column misaligned with Group Header Spacing</b>: Group height calculation used track row height for all rows instead of accounting for taller header rows. Album art and group column backgrounds now use correct pixel height via <code>pixelHeightForGroup:</code> helper. Also fixed album art vertical offset to use header height for styles 0/1.</li><li><b>View jumps on auto-advance</b>: Scrolling no longer jumps dozens/hundreds of tracks back when a new track plays automatically in a long playlist. Metadata updates during playback no longer trigger a full rebuild. Also added scroll preservation in sync detection background continuation.</li><li><b>Enter key plays focused track</b>: Pressing Enter now correctly starts playback of the keyboard-focused track. Previously broken due to passing a playlist index where a row index was expected, and was restricted to flat mode only.</li></ul></details></div></div>
+<div class="rel" id="v1.3.2"><div><div class="v x">1.3.2</div><div class="dt">3 Feb 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Group Header Spacing setting</b>: Adjustable vertical spacing for group header rows<ul><li>Compact: Same height as track rows, text centered</li></ul><ul><li>Normal: Slightly taller (+6px) for breathing room</li></ul><ul><li>Larger: Generous spacing (+12px) for visual separation</li></ul></li></ul><h4>Fixed</h4><ul><li><b>Glass background toggle</b>: No longer requires restart to take effect</li><li><b>Subgroup headers in style 3</b>: Now display before their tracks (was appearing after)</li><li><b>Memory safety</b>: Replaced unsafe <code>__weak</code> pointers in C++ containers with <code>NSHashTable</code></li><li><b>Cache memory pressure</b>: Formatted values cache now has bounded size with proper eviction</li><li><b>Path traversal</b>: Playlist name sanitization prevents directory escape</li></ul><h4>Performance</h4><ul><li><b>Album art cache</b>: Batch LRU eviction reduces lock contention during rapid scrolling</li><li><b>Subgroup iteration</b>: O(log n) binary search replaces O(n) linear scan</li></ul></details></div></div>
+<div class="rel" id="v1.3.1"><div><div class="v x">1.3.1</div><div class="dt">26 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Orphaned custom columns</b>: Renaming a custom column no longer causes it to become unmanageable</li><li>Custom column renames now sync to visible columns list</li><li>Orphaned columns (visible but without definition) are automatically cleaned up on startup</li></ul></details></div></div>
+<div class="rel" id="v1.3.0"><div><div class="v x">1.3.0</div><div class="dt">13 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Glass background option</b>: Transparent background using NSVisualEffectView (requires restart)</li><li><b>Custom Columns</b>: New preferences page (Display &gt; SimPlaylist &gt; Custom Columns) for user-defined columns with name, alignment, and title formatting pattern</li><li><b>Column menu overhaul</b>: Flat list of built-in columns, SDK columns from components, and custom columns sections</li><li><b>Shared UIStyles component</b>: Centralized styling for consistent look across components</li></ul><h4>Changed</h4><ul><li>Refactored to use shared UIStyles.h for colors and fonts</li><li>Glass mode respects macOS accessibility setting (reduce transparency)</li><li>"Edit Custom Columns..." menu item opens dedicated preferences page</li><li>Playback statistics (Play Count, First/Last Played, etc.) now sourced from SDK only</li></ul><h4>Fixed</h4><ul><li>Album art blinking during fast scrolling (increased cache limits, always show placeholder while loading)</li></ul></details></div></div>
+<div class="rel" id="v1.2.1"><div><div class="v x">1.2.1</div><div class="dt">11 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Changed</h4><ul><li>Removed "Solid" option from Header Accent (too similar to selection color)</li></ul></details></div></div>
+<div class="rel" id="v1.2.0"><div><div class="v x">1.2.0</div><div class="dt">11 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Header Size setting</b>: Compact (22px) / Normal (28px) / Large (34px)</li><li><b>Header Accent setting</b>: None / Tinted - use system accent color for column header</li><li><b>URL drop support</b>: Accept URL drops from external sources (e.g., Cloud Browser)</li></ul><h4>Changed</h4><ul><li>Column header styling matches default foobar2000 playlist</li><li>Focus ring uses system accent color (matches selection)</li></ul></details></div></div>
+<div class="rel" id="v1.1.7"><div><div class="v x">1.1.7</div><div class="dt">6 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Threading crash</b>: Selection sync now dispatches SDK calls on main queue (was causing autolayout crashes when default playlist view was also active)</li><li><b>Vertical text centering</b>: Track text now properly centered within row height</li></ul><h4>Added</h4><ul><li><b>Row Size setting</b>: New preference to adjust row height and font size<ul><li>Compact: 12pt font, 19px row</li></ul><ul><li>Normal: 13pt font, 22px row (default)</li></ul><ul><li>Large: 14pt font, 26px row</li></ul></li><li><b>'#' column in column menu</b>: Track number column can now be toggled on/off via right-click header menu</li></ul><h4>Changed</h4><ul><li>Removed duplicate "Track no" column (use "#" instead)</li><li>Existing "Track no" columns automatically filtered out on load</li></ul></details></div></div>
+<div class="rel" id="v1.1.6"><div><div class="v x">1.1.6</div><div class="dt">3 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Context menu crash on foobar2000 2.26+</b>: Removed dead code that incorrectly bridged C++ pointer as ObjC object, causing crash when Cocoa called retain on it</li></ul></details></div></div>
+<div class="rel" id="v1.1.5"><div><div class="v x">1.1.5</div><div class="dt">3 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Option-key modifier for drag operations</b>: Hold Option to copy instead of move<ul><li>Same playlist: Option+drag duplicates items</li></ul><ul><li>Cross playlist: Option+drag copies items (leaves source unchanged)</li></ul><ul><li>Default behavior (no modifier) moves items</li></ul></li></ul></details></div></div>
+<div class="rel" id="v1.1.4"><div><div class="v x">1.1.4</div><div class="dt">2 Jan 2026</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Cross-playlist drag support</b>: Drag data now captures file paths at drag start - if active playlist changes mid-drag (e.g., spring-loaded folder preview), items are correctly moved to the new playlist (inserted and removed from source)</li><li><b>Cross-playlist drag with cloud files</b>: Now correctly handles non-local paths (mac-volume://, mixcloud://, etc.) by passing foobar2000 native paths directly</li><li><b>Multi-item drag not working</b>: Clicking on an already-selected item in a multi-selection no longer reduces selection to single item - all selected items are now dragged together</li><li><b>Folder drop file ordering</b>: Files from dropped folders are now sorted by path before inserting, ensuring correct track order</li><li><b>Focus not set on dropped items</b>: Focus ring now moves to first inserted item after external file drop</li><li><b>Delete focus behavior</b>: Cursor now moves to next item after delete (or previous if at end)</li><li><b>Focus ring appearing during drag</b>: No longer shows focus outline on random items while dragging</li><li><b>Focus ring appearing after drag</b>: Suppressed for 100ms after drag operation ends</li><li><b>Drop indicator jumping erratically</b>: Uses pure distance-based positioning at album boundaries</li><li><b>Items misplaced after drag to padding area</b>: Dragging to end-of-album padding now correctly places items at end instead of beginning</li><li><b>UI blink when deleting items</b>: Disabled Core Animation during playlist rebuild</li></ul></details></div></div>
+<div class="rel" id="v1.1.3"><div><div class="v x">1.1.3</div><div class="dt">30 Dec 2025</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Delete tracks not working</b>: Delete key now correctly removes selected tracks</li><li><b>Drag and drop reordering not working</b>: Internal track reordering now works properly</li><li><b>External file drop not working</b>: Dropping files from Finder now inserts at correct position</li></ul></details></div></div>
+<div class="rel" id="v1.1.2"><div><div class="v x">1.1.2</div><div class="dt">29 Dec 2025</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Excessive spacing in style 4 (header under album art)</b>: Reduced gap between album groups by half</li></ul></details></div></div>
+<div class="rel" id="v1.1.1"><div><div class="v x">1.1.1</div><div class="dt">29 Dec 2025</div></div><div><details><summary>Show changes</summary><h4>Fixed</h4><ul><li><b>Album art blinking during rapid scrolling</b>: Cache eviction no longer causes placeholder flicker</li></ul><h4>Changed</h4><ul><li>Increased album art cache from 200 to 500 images</li><li>Batch image load completions with 50ms delay for smoother redraw</li></ul></details></div></div>
+<div class="rel" id="v1.1.0"><div><div class="v x">1.1.0</div><div class="dt">28 Dec 2025</div></div><div><details><summary>Show changes</summary><h4>Added</h4><ul><li><b>Header Display Styles</b>: Four configurable header display modes<ul><li>"Above tracks" (default) - Header row appears above track rows</li></ul><ul><li>"Album art aligned" - Header text aligned with album art left edge</li></ul><ul><li>"Inline" - Header row with album art starting at same Y position</li></ul><ul><li>"Under album art" - No header row, text drawn below album art</li></ul></li><li><b>Subgroup Support</b>: Display disc numbers (Disc 1, Disc 2, etc.) within album groups<ul><li>Configurable subgroup pattern (e.g., <code>[Disc %discnumber%]</code>)</li></ul><ul><li>"Show First Subgroup Header" option</li></ul><ul><li>"Hide subgroups if only one in album" option</li></ul></li><li><b>Now Playing Highlight</b>: Optional yellow shading for currently playing track</li><li><b>Dim Parentheses Text</b>: Option to render text in <code>()</code> and <code>[]</code> with dimmed color</li><li><b>Preferences UI</b>: Reorganized into two sections<ul><li>Grouping Settings (Preset, Header Pattern, Subgroup Pattern, Show First Subgroup, Hide Single Subgroup)</li></ul><ul><li>Display Settings (Header Display, Album Art Size, Now Playing Shading, Dim Parentheses)</li></ul></li></ul><h4>Fixed</h4><ul><li><b>Hidden tracks at end of multi-disc albums</b>: Tracks at the end of albums with disc subgroups were incorrectly classified as padding rows and not rendered</li><li><b>Subgroup detection showing disc headers mid-album</b>: Albums with inconsistent discnumber metadata no longer show spurious headers</li><li><b>Settings change losing scroll position</b>: Uses synchronous detection when scroll position exists</li><li><b>Extra padding for multi-subgroup albums</b>: Padding formula now subtracts subgroup count</li><li>Header text now vertically centered in header rows (was bottom-aligned)</li><li>Album art column no longer clips header text</li></ul><h4>Changed</h4><ul><li><b>Performance</b>: O(1) caching for subgroup row lookups (was O(S) per lookup)</li><li><b>Performance</b>: Debounced text field changes (0.5s delay) to avoid rebuild on every keystroke</li><li><b>Performance</b>: Lightweight redraw for visual-only settings (Dim Parentheses, Now Playing Shading)</li><li>Refactored subgroup detection into unified SubgroupDetector helper struct</li><li>Install script clears macOS extended attributes to help invalidate dyld cache</li></ul></details></div></div>
+<div class="rel" id="v1.0.0"><div><div class="v x">1.0.0</div><div class="dt">22 Dec 2025</div></div><div><details><summary>Show changes</summary><h4>Initial Release</h4><ul><li>Album grouping with cover art display</li><li>Virtual scrolling for large playlists</li><li>Keyboard navigation (arrows, page up/down, home/end)</li><li>Selection sync with foobar2000 playlist manager</li><li>Drag &amp; drop track reordering</li><li>Configurable album art size</li><li>Click on album art to select all tracks in group</li><li>Right-click context menu support</li></ul></details></div></div>
+</div>
+</div></section>
+</main>
+
+<main id="p-spectrum" hidden>
+<section class="band ph" style="padding-bottom:28px"><div class="wrap">
+<a class="back" href="#">All components</a>
+<h1 class="x">Spectrum Analyzer</h1>
+<p class="tl">A real-time frequency spectrum with bars or a curve, its own FFT and a fixed dB window like a studio analyser.</p>
+<div class="btns"><a class="btn main" href="https://github.com/JendaT/fb2k-components-mac-suite/releases/download/spectrum-v1.1.2/foo_jl_spectrum.fb2k-component">Download 1.1.2</a><a class="btn" href="https://github.com/JendaT/fb2k-components-mac-suite/blob/main/docs/spectrum.md">Full documentation</a></div>
+<dl class="facts">
+<div><dt>Version</dt><dd>1.1.2, 4 Dec 2026</dd></div>
+<div><dt>Layout name</dt><dd><code>spectrum</code></dd></div>
+<div><dt>Preferences</dt><dd>Display › Spectrum Analyzer</dd></div>
+<div><dt>Contributed by</dt><dd><a href="https://github.com/Scannou">@Scannou</a></dd></div>
+</dl>
+</div></section>
+<div class="herox"><div class="wrap"><img src="img/spec-curve.webp" alt="Spectrum Analyzer, curve with line and color bars, P3 amber theme" width="1800" height="448"></div></div>
+
+<section class="band"><div class="wrap">
+<h2 class="x" style="margin-bottom:24px">What it does</h2>
+<dl class="hl" id="hl"></dl>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<div class="galbar"><h2 class="x">Screenshots</h2><div><button type="button" id="prev" aria-label="Previous screenshot">‹</button> <button type="button" id="next" aria-label="Next screenshot">›</button></div></div>
+<div class="gal" id="gal" tabindex="0" aria-label="Screenshots, scroll sideways"></div>
+</div></section>
+
+<section class="band docs" style="padding-top:0"><div class="wrap two">
+<div>
+<h2 class="x">Draw modes</h2>
+<p class="lead" style="margin-bottom:12px">Bars or a curve; the curve has four styles.</p>
+<div class="scroll"><table><thead><tr><th>Style</th><th>What it draws</th></tr></thead><tbody>
+<tr><td><b>Bars</b></td><td>Discrete bars with a gap and solid, gradient or rainbow fill; peak caps and labels per bar.</td></tr>
+<tr><td><b>Filled</b></td><td>Curve line over a gradient-filled area.</td></tr>
+<tr><td><b>Line</b></td><td>Curve line only.</td></tr>
+<tr><td><b>Color bars</b></td><td>Full-height stripes, stronger where a frequency is louder.</td></tr>
+<tr><td><b>Line + color bars</b></td><td>Curve line with stripes under it (the default).</td></tr>
+</tbody></table></div>
+<h3 class="x">Add it to your layout</h3>
+<p>Open <b>View › Layout › Edit Layout</b>, add one of these names where you want the panel, and click Apply:</p>
+<ul class="names"><li><code>spectrum</code></li><li><code>Spectrum Analyzer</code></li><li><code>spectrum_analyzer</code></li><li><code>foo_jl_spectrum</code></li><li><code>jl_spectrum</code></li></ul>
+</div>
+<div>
+<h2 class="x">Presets</h2>
+<p class="lead" style="margin-bottom:12px">One click replaces every setting with a tested set.</p>
+<div class="scroll"><table><thead><tr><th>Preset</th><th>Settings</th></tr></thead><tbody>
+<tr><td><b>Default</b></td><td>Line + color bars, P3 amber, 90 dB range, RMS averaging at 255 ms</td></tr>
+<tr><td><b>Classic bars</b></td><td>48 bars, attack / decay smoothing at 60, log scale</td></tr>
+<tr><td><b>RTA, 1/3 octave</b></td><td>Filled curve at 1/3-octave detail, FFT 8192, 500 ms averaging</td></tr>
+<tr><td><b>Fine detail</b></td><td>Line at full detail, FFT 16384, Blackman-Harris, 120 dB range</td></tr>
+<tr><td><b>Mid + side</b></td><td>Mid and side lines at 1/12-octave detail</td></tr>
+</tbody></table></div>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+<h2 class="x">Releases</h2>
+<p class="lead">Newest first. Credits go to the people who contributed each change.</p>
+<div class="tline" id="tline"></div>
+</div></section>
+</main>
+
+<footer class="band" style="padding-block:28px"><div class="wrap"><span>JL Components, MIT licence</span><a href="https://github.com/JendaT/fb2k-components-mac-suite">Source on GitHub</a><a href="https://github.com/JendaT/fb2k-components-mac-suite/releases">All releases</a><span>Not affiliated with foobar2000.</span></div></footer>
+
+<script>
+{
+const vis=[
+{n:'Waveform Seekbar',l:'Seekbar drawn from the whole track’s waveform, with loudness analysis.',v:'2.1.1',d:'4 Dec 2026',img:'wave-glow.webp',wide:1},
+{n:'Spectrum Analyzer',l:'Real-time spectrum with bars or a curve, own FFT and a fixed dB window.',v:'1.1.2',d:'4 Dec 2026',img:'spec-bars.webp',href:'#spectrum'},
+{n:'Spectrogram',l:'Scrolling spectrogram with sharp bass lines and transients.',v:'0.1.1',d:'4 Dec 2026',img:'sgram.webp'},
+{n:'Vectorscope',l:'Stereo goniometer with afterglow and a phase correlation meter.',v:'1.1.2',d:'4 Dec 2026',img:'vscope-bands.webp',fit:1},
+{n:'Level Meter',l:'Peak, RMS, loudness (LUFS) and analog VU meters.',v:'0.1.1',d:'4 Dec 2026',img:'meter.webp',fit:1}];
+const lib=[
+{n:'SimPlaylist',l:'Playlist view with album art and grouping, as a list, rows or a grid.',v:'2.0.0',d:'8 Dec 2026',img:'spl-grid.webp',href:'#simplaylist'},
+{n:'Playlist Organizer',l:'Playlists in a tree of folders.',v:'1.5.2',d:'15 Nov 2026'},
+{n:'Queue Manager',l:'See and reorder the playback queue.',v:'1.2.1',d:'7 Nov 2026',img:'queue.webp'},
+{n:'Album Art',l:'Album art of every type for the playing or selected track, with a Hero view.',v:'1.2.0',d:'5 Dec 2026'},
+{n:'Playback Controls',l:'Transport buttons, volume and track info in one panel.',v:'0.2.0',d:'5 Dec 2026'},
+{n:'JL Shell',l:'One window with a sidebar, pages, an inspector and a player bar.',v:'0.2.1',d:'8 Dec 2026',t:'Experimental'}];
+const net=[
+{n:'Effects DSP',l:'Eleven effects for the DSP chain: echo, reverb, pitch shift and more.',v:'1.0.0',d:'16 Feb 2026'},
+{n:'Last.fm Scrobbler',l:'Scrobbles and now-playing updates to Last.fm.',v:'1.4.1',d:'12 Oct 2026'},
+{n:'Biography',l:'Artist biography and photos for the playing track, from Last.fm.',v:'1.0.0',d:'30 Dec 2025'},
+{n:'TIDAL',l:'Browse, play and sync TIDAL playlists, lossless by default.',v:'0.4.1',d:'16 Nov 2026'}];
+const soon=[
+{n:'LAN Remote',l:'Control foobar2000 from a phone browser on your network.'},
+{n:'Cloud Streamer',l:'Mixcloud and SoundCloud streams in your playlists.'},
+{n:'BPM',l:'Tempo detection and a beat grid for the seekbar.'},
+{n:'Intake',l:'Brings newly arrived music into the library.'}];
+const news=[
+['8 Dec','SimPlaylist','2.0.0','List, Rows and Grid styles; long playlists open at once at their place.'],
+['8 Dec','JL Shell','0.2.1','Compact titlebar curves around the window buttons.'],
+['5 Dec','Album Art','1.2.0','Hero view: the cover on a background made from it, with title, artist and album.'],
+['5 Dec','JL Shell','0.2.0','First preview: one window hosting the components.'],
+['5 Dec','Playback Controls','0.2.0','First release; fits the JL Shell player bar.'],
+['4 Dec','Spectrum Analyzer','1.1.2','Light or dark colours; moves at once when shown again.']];
+const hl=[
+['Its own FFT','Blackman-Harris or Hann, 1024 to 32768 points. A CD master’s cut-off shows as a cliff, not a leakage floor.'],
+['Curve or bars','Four curve styles drawn at full width, or up to 2048 bars with per-bar frequency labels.'],
+['A fixed dB window','Top and Range set the scale, with no auto gain, so a level always sits at the same height.'],
+['Hover readout','Frequency, nearest note with cents, and level under the mouse.'],
+['Mid + side','Adds the side channel as a second line in the complementary hue.'],
+['Fourteen themes','Four CRT phosphors first (P3 amber is the default), light and dark colours, full screen on double-click.']];
+const gal=[
+['spec-bars.webp','Bars mode with peak caps and per-bar frequency labels.'],
+['spec-window.webp','Filled curve with peak line, under Waveform Seekbar.'],
+['vscope-window.webp','Next to Vectorscope in a full layout.'],
+['spec-settings.webp','Preferences: rows that do not apply are hidden or say why.']];
+const rels=[
+{v:'1.1.2',d:'4 Dec 2026',open:1,g:[['Added',['<b>Light or dark colours</b>: “Use” under Appearance draws with the light or the dark colours, or follows foobar2000 (System, the default).']],['Fixed',['<b>Start delay</b>: moves at once when shown again instead of after about 3 s.','<b>Preferences</b>: the page title sits where foobar2000’s own titles do.']]]},
+{v:'1.1.1',d:'9 Nov 2026',open:1,g:[['Fixed',['<b>Pixel alignment</b>: the drawing sits on whole device pixels, so a panel between pixels is no longer resampled every frame (thanks <a href="https://github.com/Scannou">@Scannou</a>, #59).']]]},
+{v:'1.1.0',d:'30 Oct 2026',open:1,p:'Display P3 colours contributed by <a href="https://github.com/Scannou">@Scannou</a> (#55).',g:[['Changed',['<b>Display P3 colours</b>: themes and custom colours show at full saturation on wide-gamut screens.','<b>Colour mixing</b>: shadow, peaks, gradients and color bars mix in P3.','<b>Color wells</b>: a picked colour is what is drawn.']]]},
+{v:'1.0.0',d:'20 Oct 2026',p:'Contributed by <a href="https://github.com/Scannou">@Scannou</a>.',g:[['Added',['<b>Own FFT</b> with Blackman-Harris or Hann window.','<b>Mid + side</b>, <b>Curve detail</b> (full to 1/3 octave), <b>Top and Range</b>.','<b>Hover readout</b> with note and cents; <b>Presets</b>; <b>Phosphor themes</b>; <b>Legend</b>.']],['Changed',['<b>Defaults</b>: line + color bars, P3 amber, 90 dB range, RMS averaging at 255 ms.','<b>Peak line</b>: holds 920 ms, then falls 12 dB/s.']]]},
+{v:'0.3.0',d:'12 Oct 2026',g:[['Added',['<b>Full-screen view</b>, <b>compact-bass log scale</b>, <b>RMS averaging</b>, <b>spectral slope</b>, <b>curve styles</b>.']],['Changed',['<b>Display-synced redraw</b> on macOS 14 and newer; motion independent of frame rate.']]]},
+{v:'0.2.0',d:'9 Oct 2026',g:[['Added',['<b>Auto bar count</b> up to 2048, <b>per-bar labels</b>, <b>frequency readout</b>, denser frequency axis.']]]},
+{v:'0.1.0',d:'3 Oct 2026',g:[['Added',['First release: real-time FFT bars and curve, three-layer dynamics, ten colour themes.']]]}];
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const ver=c=>c.v?`<span class="ver">${esc(c.v)}, ${esc(c.d)}</span>`:'<span class="ver">not released</span>';
+$('vis').innerHTML=vis.map(c=>{const tagn=c.href?'a':'div';return `<${tagn} class="card${c.wide?' wide':''}"${c.href?` href="${c.href}"`:''}><div class="shot${c.fit?' fit':''}"><img src="img/${c.img}" alt="${esc(c.n)}" loading="lazy"></div><div class="meta"><span class="nm x">${esc(c.n)}</span>${ver(c)}<span class="ln">${esc(c.l)}</span></div></${tagn}>`}).join('');
+const rows=a=>a.map(c=>{const nm=c.href?`<a href="${c.href}">${esc(c.n)}</a>`:esc(c.n);const th=c.img?(c.href?`<a class="thumb" href="${c.href}" tabindex="-1"><img src="img/${c.img}" alt="${esc(c.n)}" loading="lazy"></a>`:`<div class="thumb"><img src="img/${c.img}" alt="${esc(c.n)}" loading="lazy"></div>`):'';return `<div class="item"><span class="nm x">${nm}${c.t?`<span class="tag">${esc(c.t)}</span>`:''}</span><span class="ln">${esc(c.l)}</span>${ver(c)}${th}</div>`}).join('');
+$('lib').innerHTML=rows(lib);$('net').innerHTML=rows(net);$('soon').innerHTML=rows(soon);
+const pageOf={'Spectrum Analyzer':'#spectrum','SimPlaylist':'#simplaylist'};
+$('newsrows').innerHTML=news.map(r=>`<tr><td class="d">${esc(r[0])}</td><td>${pageOf[r[1]]?`<a href="${pageOf[r[1]]}">${esc(r[1])}</a>`:esc(r[1])}</td><td class="v">${esc(r[2])}</td><td>${esc(r[3])}</td></tr>`).join('');
+const capOf={list:'List, the classic view and the default: the cover beside each album, with the columns you choose.',rows:'Rows (experimental): a small cover in every row, title over artist.',grid:'Grid (prototype): album tiles that open in place.'};
+const sw=s=>{document.querySelectorAll('#sw button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.s===s)));document.querySelectorAll('.stage img').forEach(i=>i.hidden=i.dataset.s!==s);$('swcap').textContent=capOf[s]};
+document.querySelectorAll('#sw button').forEach(b=>b.addEventListener('click',()=>sw(b.dataset.s)));sw('list');
+$('hl').innerHTML=hl.map(h=>`<div><dt>${esc(h[0])}</dt><dd>${esc(h[1])}</dd></div>`).join('');
+$('gal').innerHTML=gal.map(g=>`<figure><img src="img/${g[0]}" alt="${esc(g[1])}" loading="lazy"><figcaption>${esc(g[1])}</figcaption></figure>`).join('');
+const body=r=>(r.p?`<p>${r.p}</p>`:'')+r.g.map(g=>`<h4>${g[0]}</h4><ul>${g[1].map(i=>`<li>${i}</li>`).join('')}</ul>`).join('');
+$('tline').innerHTML=rels.map(r=>`<div class="rel"><div><div class="v x">${r.v}</div><div class="dt">${r.d}</div></div><div>${r.open?body(r):`<details><summary>Show changes</summary>${body(r)}</details>`}</div></div>`).join('');
+const g=$('gal');
+const step=d=>{const f=g.querySelector('figure');g.scrollBy({left:d*((f?f.offsetWidth:600)+16),behavior:'smooth'})};
+$('prev').addEventListener('click',()=>step(-1));$('next').addEventListener('click',()=>step(1));
+g.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){step(1);e.preventDefault()}if(e.key==='ArrowLeft'){step(-1);e.preventDefault()}});
+const pages={spectrum:'p-spectrum',simplaylist:'p-simplaylist'};
+const route=()=>{const k=decodeURIComponent(location.hash.slice(1));const id=pages[k];document.querySelectorAll('main').forEach(m=>m.hidden=m.id!==(id||'home'));if(id)window.scrollTo(0,0);else if(k){const t=document.getElementById(k);if(t)t.scrollIntoView()}};
+window.addEventListener('hashchange',route);route();
+}
+</script>
+</body>
+</html>
