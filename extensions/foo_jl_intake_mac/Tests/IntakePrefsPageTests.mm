@@ -1761,6 +1761,8 @@ void testRulesSection() {
     setPane(p, kPanes[0]);
     const CGFloat bare = cardHeight(p, kRulesCard);
     CHECK(p.rulesSetup.row.hidden, "hidden at first");
+    CHECK([p.rulesSetup.text.accessibilityLabel isEqualToString:@"Rules setup"], "the text's label");
+    CHECK([p.requirements.summary.accessibilityLabel isEqualToString:@"Requirements"], "the line's label");
     CHECK(p.rulesSetup.hint.hidden, "its hint too");
 
     for (const Row &row : rows()) {

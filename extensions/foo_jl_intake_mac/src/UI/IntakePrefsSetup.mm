@@ -68,6 +68,7 @@ void SetHidden(NSView *view, BOOL hidden) {
         _text.font = [NSFont systemFontOfSize:13];
         _text.textColor = [NSColor labelColor];
         _text.selectable = YES;  // a path in it can be copied
+        _text.accessibilityLabel = @"Rules setup";
         _button = [NSButton buttonWithTitle:@"Set Up…" target:target action:action];
         [_button setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -76,6 +77,7 @@ void SetHidden(NSView *view, BOOL hidden) {
         _row.hidden = YES;
         _hint = [card addHint:@""];
         _hint.hidesWhenEmpty = YES;
+        _hint.accessibilityLabel = @"Rules setup hint";
     }
     return self;
 }
@@ -150,8 +152,10 @@ void SetHidden(NSView *view, BOOL hidden) {
         _heading = [card addHeading:@"Requirements" trailingView:_button];
         _summary = [card addHint:@""];
         _summary.selectable = YES;
+        _summary.accessibilityLabel = @"Requirements";
         _details = [card addHint:@""];
         _details.selectable = YES;
+        _details.accessibilityLabel = @"Requirements details";
         _details.hidesWhenEmpty = YES;
         NSView *gap = [[NSView alloc] initWithFrame:NSZeroRect];
         gap.translatesAutoresizingMaskIntoConstraints = NO;

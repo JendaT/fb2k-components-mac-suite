@@ -31,6 +31,8 @@
 //
 //  Each section tells the page to re-measure (IntakePrefsReflowing) when a
 //  row or button shows or hides; its labels tell it themselves.
+//  Accessibility labels: "Rules setup" (the text; its help is the hint),
+//  "Rules setup hint", "Requirements" (the line), "Requirements details".
 //
 //  No SDK: AppKit and Core. Tested offscreen by Tests/IntakePrefsPageTests.mm.
 //  Main thread only.
