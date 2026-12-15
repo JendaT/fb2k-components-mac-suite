@@ -680,6 +680,22 @@ static void testRulesScrolls() {
     [sheet render:ok];
     checkFrame(sheet, "ok");
     CHECK(showsText(sheet, S(dryRunOkText(ok.dryRun.result, ok.rulesDir))), "the dry run's Ok line");
+
+    // A failed Create clears the dry run's result and schedules no check:
+    // its error shows, and no "Checking…" claims one runs.
+    g_context = "rules page: Create failed";
+    SetupModel failedCreate = model(SetupPage::Rules);
+    failedCreate.create.phase = CreatePhase::Failed;
+    failedCreate.create.errorLines = {"Intake could not write the rules: File error. No rules file was written."};
+    failedCreate.dryRun.resultKey.clear();
+    failedCreate.dryRun.resultOk = false;
+    failedCreate.dryRun.running = false;
+    sheet = newSheet(d);
+    [sheet render:failedCreate];
+    checkFrame(sheet, "create failed");
+    CHECK(showsTextContaining(sheet, @"No rules file was written."), "the error line");
+    CHECK(!showsText(sheet, S(kDryRunRunningText)), "no Checking… while nothing runs");
+    CHECK(!sheet.rightButton.enabled, "Create disabled until a check passes");
 }
 
 // Long texts wrap: CheckFailed, a failed doctor, a failed build.

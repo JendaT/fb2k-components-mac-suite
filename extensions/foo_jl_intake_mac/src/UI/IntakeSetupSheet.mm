@@ -1167,8 +1167,10 @@ Footer FooterFor(const SetupModel &m) {
         status = NSStr(d.slow ? kDryRunSlowText : kDryRunRunningText);
     } else if (current && d.resultOk) {
         status = NSStr(dryRunOkText(d.result, m.rulesDir));
-    } else if (!current) {
-        spinning = true;  // the dry run 0.5 s after the last edit
+    } else if (!current && c.phase != CreatePhase::Failed) {
+        // The dry run 0.5 s after the last edit. A failed Create schedules
+        // none: its error lines show and Check Again runs the next one.
+        spinning = true;
         status = NSStr(kDryRunRunningText);
     }
     SetSpinning(_spinner, spinning);
