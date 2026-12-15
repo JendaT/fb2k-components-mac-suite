@@ -47,13 +47,22 @@
 //  nothing and keeps the links; an unhide outside a window does nothing. One
 //  debug line per event in a window (captured with a test log backend),
 //  none at the Info level.
+//  Setup (UI/IntakePrefsSetup.h): card 2's section in rows 2, 4, 5, 8, 9,
+//  11 and 14 of rulesCardState (text, hint, button title and accessibility
+//  label, the text's wrap width beside the button, nothing clipped at 302)
+//  and hidden in rows 1 and 16 (card 2 as tall as without it); card 1's
+//  Requirements in each state (not run, not listed, running, all found,
+//  missing, failed); both buttons in the Tab order in a window when shown,
+//  skipped when hidden; the settings watch re-reads for the flow's
+//  notification object only, at once while shown, once when shown again.
 //
-// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm src/Core/IntakePath.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakePrefsPage.h"
+#import "../src/UI/IntakePrefsSetup.h"
 #include "../src/Core/IntakeLog.h"
 #include "TestHarness.h"
 
@@ -148,6 +157,9 @@ struct Page {
     IntakePrefsCardLabel *scanHint = nil;
     NSScrollView *incomeScroll = nil;
     NSTableView *incomeTable = nil;
+    IntakePrefsRequirementsSection *requirements = nil;
+    IntakePrefsRulesSection *rulesSetup = nil;
+    NSTextField *rulesField = nil;
     NSArray<NSView *> *keyOrder = nil;
 };
 
@@ -204,6 +216,7 @@ Page buildPage(bool ownCliOpen = true) {
                                      hint:@"Bundled CLI 0.5.0. Not turned on: nothing runs and no row is tinted."
                                    target:nil
                                    action:nil];
+    p.requirements = [[IntakePrefsRequirementsSection alloc] initInCard:tool target:nil action:nil];
     p.ownCli = [tool addDisclosure:@"Use another CLI (advanced)" open:ownCliOpen];
     [tool addHeading:@"CLI path" trailingView:cliBrowse];
     [tool addView:cli indent:0 fullWidth:YES gap:4];
@@ -215,13 +228,19 @@ Page buildPage(bool ownCliOpen = true) {
     [tool addView:bun indent:0 fullWidth:YES gap:4];
     [tool addHint:@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin."];
     [tool endDisclosure];
-    [keys addObjectsFromArray:@[ p.bundledCheckbox, p.ownCli.button, cli, cliBrowse, bun, bunBrowse ]];
+    [keys addObjectsFromArray:@[ p.bundledCheckbox, p.requirements.button, p.ownCli.button, cli, cliBrowse, bun,
+                                 bunBrowse ]];
     [cards addObject:tool];
     p.cliField = cli;
     p.bunField = bun;
 
-    // 2. Rules.
-    [cards addObject:pathCard(@"Rules", @"Rules folder", nullptr, keys)];
+    // 2. Rules, with the setup section.
+    NSTextField *rulesField = nil;
+    IntakePrefsCard *rules = pathCard(@"Rules", @"Rules folder", &rulesField, keys);
+    p.rulesSetup = [[IntakePrefsRulesSection alloc] initInCard:rules target:nil action:nil];
+    p.rulesField = rulesField;
+    [keys addObject:p.rulesSetup.button];
+    [cards addObject:rules];
 
     // 3. Status.
     IntakePrefsCard *status = [[IntakePrefsCard alloc] initWithWidth:kColumnWidth];
@@ -1652,6 +1671,303 @@ void testDisclosureInTheWindow() {
     [h.window close];
 }
 
+#pragma mark - Setup sections
+
+namespace setup_test {
+
+using namespace intake;
+
+const std::string kHome = "/Users/x";
+const std::string kRules = "/Volumes/music/fixture-library/rules";
+const std::string kLongRules = "/Volumes/music/fixture-library/a-share-with-a-long-name/and-a-deeper-folder/rules";
+
+CliVersionInfo setupCli() {
+    CliVersionInfo info;
+    info.cli = "0.6.0";
+    info.hasCommands = true;
+    info.commands = {"scan", "status", "income", "version", "init", "bootstrap", "doctor"};
+    info.hasFeatures = true;
+    info.features = {"bootstrap-safe"};
+    return info;
+}
+
+RulesCardInput base() {
+    RulesCardInput in;
+    in.loaderState = LoaderState::Ready;
+    in.cliInfo = setupCli();
+    in.useBundledCli = true;
+    in.savedRulesDir = kRules;
+    in.maps = {true, true, true};
+    in.home = kHome;
+    return in;
+}
+
+RulesCardInput noRules(bool hasPath, const std::string &path, bool exists, std::vector<std::string> found) {
+    RulesCardInput in = base();
+    in.loaderState = LoaderState::Inert;
+    CliError e;
+    e.code = "E_NO_RULES";
+    e.msg = "no income folders configured";
+    e.hasPath = hasPath;
+    e.path = path;
+    e.noRules = NoRulesMembers{exists, std::move(found)};
+    in.rulesError = e;
+    return in;
+}
+
+struct Row {
+    int number;
+    RulesCardInput input;
+    NSString *button;  // nil: none
+    const char *label;
+};
+
+std::vector<Row> rows() {
+    std::vector<Row> out;
+    RulesCardInput busy = base();
+    busy.setupBusy = true;
+    busy.setupBusyText = "Writing the rules to " + kLongRules + "…";
+    out.push_back({2, busy, nil, ""});
+    RulesCardInput found = base();
+    found.useBundledCli = false;
+    found.rulesFound = FileProbe::Present;
+    out.push_back({4, found, nil, ""});
+    RulesCardInput notSetUp = base();
+    notSetUp.useBundledCli = false;
+    notSetUp.rulesFound = FileProbe::Missing;
+    out.push_back({5, notSetUp, @"Set Up…", kSetUpButtonLabel});
+    out.push_back({8, noRules(false, "", false, {}), @"Set Up…", kSetUpButtonLabel});
+    out.push_back({9, noRules(true, kLongRules, false, {}), @"Set Up…", kSetUpButtonLabel});
+    out.push_back({11, noRules(true, kLongRules, true, {"income.yaml"}), @"Show in Finder", kShowRulesButtonLabel});
+    RulesCardInput noMaps = base();
+    noMaps.maps = {true, false, false};
+    out.push_back({14, noMaps, @"Build Maps…", kBuildMapsButtonLabel});
+    return out;
+}
+
+CGFloat cardHeight(Page &p, int card) {
+    return NSHeight(p.page.cards[card].box.frame);
+}
+
+} // namespace setup_test
+
+// Card 2's section in the rows the design lists, at one column (302) and
+// at two: the texts, the button and its label, the text's wrap width beside
+// the button, nothing clipped or past the card, the cards where the layout
+// puts them. Rows 1 and 16: hidden, card 2 as tall as before it showed.
+void testRulesSection() {
+    using namespace setup_test;
+    Page p = buildPage();
+    setPane(p, kPanes[0]);
+    const CGFloat bare = cardHeight(p, kRulesCard);
+    CHECK(p.rulesSetup.row.hidden, "hidden at first");
+    CHECK(p.rulesSetup.hint.hidden, "its hint too");
+
+    for (const Row &row : rows()) {
+        const RulesCardState state = rulesCardState(row.input);
+        for (size_t k = 0; k < 2; k++) {
+            const std::string what = "row " + std::to_string(row.number) + ", " + std::to_string(kPaneColumns[k]) +
+                                     " column(s)";
+            g_context = "rules section: " + what;
+            setPane(p, kPanes[k]);
+            [p.rulesSetup show:state];
+            layOut(p);
+            CHECK(!p.rulesSetup.row.hidden, "shown");
+            CHECK([p.rulesSetup.text.stringValue isEqualToString:@(state.text.c_str())], "the state's text");
+            CHECK([p.rulesSetup.hint.stringValue isEqualToString:@(state.hint.c_str())], "the state's hint");
+            CHECK(p.rulesSetup.hint.hidden == state.hint.empty(), "the hint hidden only when empty");
+            NSButton *button = p.rulesSetup.button;
+            if (row.button == nil) {
+                CHECK(button.hidden, "no button");
+                CHECK_FLOAT_EQ(p.rulesSetup.text.wrapWidth, kInnerWidth, "the text as wide as the card");
+            } else {
+                CHECK(!button.hidden, "the button shown");
+                CHECK([button.title isEqualToString:row.button], ("button " + std::string(row.button.UTF8String)).c_str());
+                CHECK([button.accessibilityLabel isEqualToString:@(row.label)], "its accessibility label");
+                const CGFloat beside = kInnerWidth - std::ceil(button.intrinsicContentSize.width) - 8;
+                CHECK_FLOAT_EQ(p.rulesSetup.text.wrapWidth, beside, "the text wraps beside the button");
+                const NSRect text = [p.page convertRect:p.rulesSetup.text.frame fromView:p.rulesSetup.text.superview];
+                const NSRect b = [p.page convertRect:[button alignmentRectForFrame:button.frame]
+                                            fromView:button.superview];
+                CHECK(NSMaxX(text) <= NSMinX(b) + kTol, "the text left of the button");
+                const NSRect card = p.page.cards[kRulesCard].box.frame;
+                CHECK_FLOAT_EQ(NSMaxX(b), NSMaxX(card) - 14, "the button at the card's right edge");
+            }
+            if (row.number == 9 || row.number == 11) {
+                CHECK(NSHeight(p.rulesSetup.text.frame) > 20, "a long path wraps");
+            }
+            CHECK(cardHeight(p, kRulesCard) > bare, "card 2 grew");
+            checkPlacement(p, kPaneColumns[k], what);
+        }
+    }
+
+    g_context = "rules section: rows 1 and 16";
+    setPane(p, kPanes[0]);
+    RulesCardInput stopped = base();
+    stopped.loaderState = LoaderState::Stopped;
+    for (const RulesCardInput &in : {stopped, base()}) {
+        const RulesCardState state = rulesCardState(in);
+        CHECK(state.kind == RulesCardKind::Hidden, "hidden state");
+        [p.rulesSetup show:state];
+        layOut(p);
+        CHECK(p.rulesSetup.row.hidden, "the row hidden");
+        CHECK(p.rulesSetup.hint.hidden, "the hint hidden");
+        CHECK_FLOAT_EQ(cardHeight(p, kRulesCard), bare, "card 2 as tall as without the section");
+        checkPlacement(p, 1, "hidden");
+    }
+}
+
+// Card 1's Requirements in each state.
+void testRequirementsSection() {
+    using namespace setup_test;
+    Page p = buildPage();
+    setPane(p, kPanes[0]);
+    IntakePrefsRequirementsSection *r = p.requirements;
+    g_context = "requirements: at first";
+    CHECK([r.heading.stringValue isEqualToString:@"Requirements"], "the heading");
+    CHECK([r.button.title isEqualToString:@"Check Again"], "Check Again");
+    CHECK([r.button.accessibilityLabel isEqualToString:@(kCheckRequirementsButtonLabel)], "its label");
+    CHECK([r.summary.stringValue isEqualToString:@(kDoctorNoCliText)], "not checked without a CLI");
+    CHECK(r.button.hidden, "no button without a CLI");
+    CHECK(r.details.hidden, "no details");
+
+    std::vector<DoctorFinding> allFound = {
+        {"bun", DoctorState::Found, "bun", "1.2.0 at /opt/homebrew/bin/bun"},
+        {"ffprobe", DoctorState::Found, "ffprobe", "7.1 at /opt/homebrew/bin/ffprobe"},
+    };
+    std::vector<DoctorFinding> missing = {
+        {"bun", DoctorState::Found, "bun", "1.2.0 at /opt/homebrew/bin/bun"},
+        {"ffprobe", DoctorState::Missing, "ffprobe", "Not found. Install it with: brew install ffmpeg"},
+        {"metaflac", DoctorState::Problem, "metaflac", "Found at /usr/local/bin/metaflac but it did not answer "
+                                                       "--version; reinstall it with: brew reinstall flac"},
+    };
+    const std::string error = "doctor timed out after 30 s while checking the programs Intake runs";
+
+    struct State {
+        const char *name;
+        void (^apply)(void);
+        NSString *summary;
+        bool button;
+        bool buttonEnabled;
+        bool details;
+        NSColor *color;
+    };
+    const State states[] = {
+        {"not listed", ^{ [r showNotRun:@(kDoctorNotListedText)]; }, @(kDoctorNotListedText), false, true, false,
+         [NSColor secondaryLabelColor]},
+        {"running", ^{ [r showRunning]; }, @(kDoctorRunningText), true, false, false, [NSColor secondaryLabelColor]},
+        {"all found", ^{ [r showFindings:allFound]; }, @(doctorSummaryLine(allFound).c_str()), true, true, false,
+         [NSColor secondaryLabelColor]},
+        {"missing", ^{ [r showFindings:missing]; }, @(doctorSummaryLine(missing).c_str()), true, true, true,
+         [NSColor systemOrangeColor]},
+        {"failed", ^{ [r showError:error]; }, @(doctorFailedCardText(error).c_str()), true, true, false,
+         [NSColor systemRedColor]},
+        {"no CLI", ^{ [r showNotRun:@(kDoctorNoCliText)]; }, @(kDoctorNoCliText), false, true, false,
+         [NSColor secondaryLabelColor]},
+    };
+    for (const State &st : states) {
+        for (size_t k = 0; k < 2; k++) {
+            const std::string what = std::string(st.name) + ", " + std::to_string(kPaneColumns[k]) + " column(s)";
+            g_context = "requirements: " + what;
+            setPane(p, kPanes[k]);
+            st.apply();
+            layOut(p);
+            CHECK([r.summary.stringValue isEqualToString:st.summary], "the line");
+            CHECK(r.summary.textColor == st.color, "its colour");
+            CHECK(r.button.hidden == !st.button, "Check Again shown or not");
+            CHECK(r.button.enabled == st.buttonEnabled, "Check Again enabled or not");
+            CHECK(r.details.hidden == !st.details, "the details shown or not");
+            if (st.details) {
+                NSArray<NSString *> *lines = [r.details.stringValue componentsSeparatedByString:@"\n"];
+                CHECK_EQ((int)lines.count, 2, "one line per missing program");
+                CHECK([lines[0] hasPrefix:@"Not found"], "the first's detail");
+                CHECK(NSHeight(r.details.frame) > 40, "the details wrap");
+            }
+            checkPlacement(p, kPaneColumns[k], what);
+        }
+    }
+    g_context = "requirements: summary text";
+    CHECK([@(doctorSummaryLine(allFound).c_str()) isEqualToString:@"All found."], "All found.");
+}
+
+// Both setup buttons in the Tab order when they show, after their card's
+// controls; skipped while hidden.
+void testSetupButtonsInTheLoop() {
+    using namespace setup_test;
+    for (bool shown : {true, false}) {
+        const std::string what = shown ? "buttons shown" : "buttons hidden";
+        g_context = "setup buttons: " + what;
+        Page p = buildPage(false);
+        Host h = hostWindow(p, kPanes[1], true);
+        if (shown) {
+            [p.requirements showFindings:{{"bun", DoctorState::Found, "bun", "1.2.0"}}];
+            RulesCardInput in = base();
+            in.maps = {true, false, false};
+            [p.rulesSetup show:rulesCardState(in)];
+        }
+        [h.window layoutIfNeeded];
+        [p.scroll joinWindowKeyViewLoop];
+        checkLoop(p, h, what);
+        NSArray<NSView *> *valid = validOrder(p);
+        const NSUInteger check = [valid indexOfObject:p.requirements.button];
+        const NSUInteger build = [valid indexOfObject:p.rulesSetup.button];
+        if (shown) {
+            CHECK(check != NSNotFound && valid[check - 1] == p.bundledCheckbox, "Check Again after the checkbox");
+            CHECK(check != NSNotFound && valid[check + 1] == p.ownCli.button, "then the disclosure");
+            CHECK(build != NSNotFound && valid[build - 2] == p.rulesField &&
+                      [valid[build - 1] isKindOfClass:[NSButton class]] &&
+                      [((NSButton *)valid[build - 1]).title isEqualToString:@"Browse…"],
+                  "Build Maps after the rules folder's Browse");
+            CHECK(build != NSNotFound && [((NSButton *)valid[build]).title isEqualToString:@"Build Maps…"],
+                  "Build Maps shown");
+        } else {
+            CHECK(check == NSNotFound, "Check Again skipped");
+            CHECK(build == NSNotFound, "the section's button skipped");
+        }
+        [p.scroll removeFromSuperview];
+        [h.window close];
+    }
+}
+
+// The page re-reads for the flow's notification object only: at once while
+// shown, once when shown again after a change while hidden.
+void testSettingsWatch() {
+    g_context = "settings watch";
+    NSString *const name = @"IntakePrefsTestSettingsDidChange";
+    NSObject *flow = [[NSObject alloc] init];
+    __block int rereads = 0;
+    IntakePrefsSettingsWatch *watch = [[IntakePrefsSettingsWatch alloc] initWithName:name
+                                                                              object:flow
+                                                                              reread:^{
+                                                                                  rereads++;
+                                                                              }];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    CHECK(!watch.pageShown, "starts hidden");
+    watch.pageShown = YES;
+    [center postNotificationName:name object:nil];
+    CHECK_EQ(rereads, 0, "the page's own post (no object): nothing");
+    [center postNotificationName:name object:[[NSObject alloc] init]];
+    CHECK_EQ(rereads, 0, "another object: nothing");
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 1, "the flow's: at once while shown");
+    CHECK(!watch.pending, "nothing pending");
+
+    watch.pageShown = NO;
+    [center postNotificationName:name object:flow];
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 1, "hidden: not yet");
+    CHECK(watch.pending, "remembered");
+    watch.pageShown = YES;
+    CHECK_EQ(rereads, 2, "shown again: once");
+    CHECK(!watch.pending, "no longer pending");
+    watch.pageShown = NO;
+    watch.pageShown = YES;
+    CHECK_EQ(rereads, 2, "shown again without a change: nothing");
+    watch = nil;
+    [center postNotificationName:name object:flow];
+    CHECK_EQ(rereads, 2, "gone: no observer left");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -1677,6 +1993,10 @@ int main() {
         testKeyLoopHiddenInOwnLoopWindow();
         testKeyLoopJoinWhileHidden();
         testKeyLoopAddedBeforeHide();
+        testRulesSection();
+        testRequirementsSection();
+        testSetupButtonsInTheLoop();
+        testSettingsWatch();
     }
     TEST_MAIN_END();
 }
