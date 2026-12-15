@@ -13,14 +13,28 @@
 //
 //  Cards (1-8, the order of Core/IntakePrefsLayout.h's Card):
 //   1. Command-line tool: "Use the bundled CLI" (use_bundled_cli, default
-//      off; the CLI's version and whether it runs under it), then, behind
+//      off; the CLI's version and whether it runs under it), the
+//      Requirements section (doc 04 "Card 1 Requirements section": `doctor`
+//      through serviceDoctor while a CLI is in use and lists it, when the
+//      page appears, when the CLI in use changes, and on Check Again; the
+//      line and the missing programs, UI/IntakePrefsSetup.h), then, behind
 //      the disclosure "Use another CLI (advanced)" (open at first when one
 //      of its fields is filled), CLI path (a .ts path runs through bun) and
 //      bun path (empty: auto-detected, the result as the placeholder), each
 //      a heading with Browse… at its right, the field, the path check line.
 //   2. Rules: the rules folder (empty: the CLI's own configuration), same
 //      shape. The path checks stat files, so they run on a private
-//      background queue and never on the main thread.
+//      background queue and never on the main thread. Under it the setup
+//      section (doc 04 "Card 2 states", rulesCardState): from the loader's
+//      status, the saved settings, setupFlowBusy() and two lstats on the
+//      saved rules_dir made on the same queue (<rules_dir>/income.yaml while
+//      no CLI is chosen; genre-map.yaml and label-map.yaml), run again on
+//      every status change and after every settings change. Set Up… saves
+//      the fields first, then opens the setup sheet (setupFlowOpen, Full,
+//      the state's folder); Build Maps… opens it in MapsOnly; Show in
+//      Finder reveals the state's path. When the flow changed the settings
+//      (its notification object), the page reads its fields again, at once
+//      or when it is shown next (IntakePrefsSettingsWatch).
 //   3. Status: state, CLI version, roots ("Releases") and last error from
 //      the loader (statusDisplay), refreshed on
 //      IntakeStatusDidChangeNotification while the page is visible (no
@@ -111,20 +125,27 @@
 #import "IntakePreferencesController.h"
 #import "IntakePrefsCards.h"
 #import "IntakePrefsPage.h"
+#import "IntakePrefsSetup.h"
 
 #include "../Integration/IntakeConfig.h"
 #include "../Integration/IntakeMounts.h"
 #include "../Integration/IntakeService.h"
+#include "../Integration/IntakeSetupFlow.h"
 
 #include "../Core/IntakeCommandArgs.h"
 #include "../Core/IntakeLoadPolicy.h"
 #include "../Core/IntakeMountAliases.h"
+#include "../Core/IntakeLog.h"
 #include "../Core/IntakeSettingsParse.h"
+#include "../Core/IntakeSetupModel.h"
+#include "../Core/IntakeSetupState.h"
 #include "../Core/IntakeTint.h"
 #include "../Core/IntakeWatchSet.h"
 
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
+
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <cmath>
@@ -187,6 +208,33 @@ struct PathHints {
     PathCheck rules = PathCheck::Empty;
     bool bundled = false;  // the component's own CLI is there
 };
+
+// The lstats card 2's setup section needs (background queue), on the saved
+// rules_dir: income.yaml while no CLI is chosen, and both maps. Any entry
+// counts, a symlink too.
+struct SetupProbes {
+    std::string rulesDir;  // what they were made for
+    bool bundledPresent = true;
+    FileProbe rulesFound = FileProbe::Unknown;
+    MapsPresence maps;
+};
+
+bool EntryExists(const std::string &path) {
+    struct stat st;
+    return lstat(path.c_str(), &st) == 0;
+}
+
+SetupProbes ComputeSetupProbes(const std::string &rulesDir, bool cliChosen, const std::string &bundledCli) {
+    SetupProbes p;
+    p.rulesDir = rulesDir;
+    p.bundledPresent = isReadableFile(bundledCli);
+    if (rulesDir.empty()) return p;
+    if (!cliChosen) p.rulesFound = EntryExists(rulesDir + "/income.yaml") ? FileProbe::Present : FileProbe::Missing;
+    p.maps.genre = EntryExists(rulesDir + "/genre-map.yaml");
+    p.maps.label = EntryExists(rulesDir + "/label-map.yaml");
+    p.maps.known = true;
+    return p;
+}
 
 PathHints ComputePathHints(const std::string &cli, const std::string &bun, const std::string &rules,
                            const std::string &bundledCli, const std::vector<std::string> &environment) {
@@ -365,6 +413,15 @@ static BOOL g_savedShowsAlpha = NO;
 @property (nonatomic, copy) NSString *savedFolders;
 @property (nonatomic, copy) NSString *savedShareLinks;
 
+// Setup (doc 04 "Setup"): card 1's Requirements, card 2's setup section.
+@property (nonatomic, strong) IntakePrefsRequirementsSection *requirements;
+@property (nonatomic, strong) IntakePrefsRulesSection *rulesSetup;
+@property (nonatomic, strong) IntakePrefsSettingsWatch *flowWatch;
+@property (nonatomic, assign) NSUInteger probeGeneration;
+@property (nonatomic, assign) NSUInteger doctorGeneration;
+// The CLI the last doctor ran for; nil: run at the next refresh.
+@property (nonatomic, copy, nullable) NSString *doctorKey;
+
 @property (nonatomic, assign) BOOL observingStatus;
 @property (nonatomic, assign) NSUInteger reloadToken;  // the latest Reload now click
 @property (nonatomic, assign) NSUInteger hintGeneration;
@@ -376,6 +433,8 @@ static BOOL g_savedShowsAlpha = NO;
     IntakePalette _savedTints;     // the tint_* values last written (or read)
     IntakePalette _pendingTints;   // well colours not written yet
     uint32_t _pendingTintMask;     // bit i: kTintSlots[i] is pending
+    SetupProbes _probes;           // the last lstats for card 2
+    BOOL _probesKnown;
 }
 
 - (instancetype)init {
@@ -454,6 +513,10 @@ static BOOL g_savedShowsAlpha = NO;
                                       action:@selector(useBundledChanged:)];
     self.bundledHint = card.stack.arrangedSubviews.lastObject;
 
+    self.requirements = [[IntakePrefsRequirementsSection alloc] initInCard:card
+                                                                    target:self
+                                                                    action:@selector(checkRequirements:)];
+
     self.ownCli = [card addDisclosure:@(kOwnCliTitle) open:NO];
     self.cliField = [self fieldWithPlaceholder:@"Absolute path of the intake CLI (or its cli.ts)"
                             accessibilityLabel:@"Intake CLI path"];
@@ -476,8 +539,7 @@ static BOOL g_savedShowsAlpha = NO;
     return card;
 }
 
-// 2. Rules: the rules folder. One method, so a rules wizard later replaces
-// this card alone.
+// 2. Rules: the rules folder, and the setup section under it.
 - (IntakePrefsCard *)buildRulesCard {
     IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
     [card addTitle:@"Rules"];
@@ -488,6 +550,9 @@ static BOOL g_savedShowsAlpha = NO;
     [card addHeading:@"Rules folder" trailingView:self.rulesBrowseButton];
     [self addField:self.rulesField to:card];
     self.rulesHint = [self addHint:@"" to:card];
+    self.rulesSetup = [[IntakePrefsRulesSection alloc] initInCard:card
+                                                           target:self
+                                                           action:@selector(rulesSetupPressed:)];
     return card;
 }
 
@@ -740,9 +805,9 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)buildKeyViewLoop {
     NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:@[
         self.infoButton,
-        self.bundledCheckbox, self.ownCli.button,                                  // 1
+        self.bundledCheckbox, self.requirements.button, self.ownCli.button,        // 1
         self.cliField, self.cliBrowseButton, self.bunField, self.bunBrowseButton,  // 1
-        self.rulesField, self.rulesBrowseButton,                                   // 2
+        self.rulesField, self.rulesBrowseButton, self.rulesSetup.button,           // 2
         self.testButton, self.reloadButton,                                        // 3
         self.foldersTextView,                                                      // 4
         self.shareLinksTextView,                                                   // 5
@@ -763,6 +828,14 @@ static BOOL g_savedShowsAlpha = NO;
 
 - (void)viewDidLoad {
     [super viewDidLoad];
+    // The flow's settings change (Create): read the fields again, now or
+    // when the page is shown next. The page's own posts carry no object.
+    __weak IntakePreferencesController *weakSelf = self;
+    self.flowWatch = [[IntakePrefsSettingsWatch alloc] initWithName:IntakeSettingsDidChangeNotification
+                                                             object:setupFlowNotificationObject()
+                                                             reread:^{
+                                                                 [weakSelf rereadSettings];
+                                                             }];
     [self loadSettings];
     [self refreshFolderFlags];
     [self refreshShareLinkFlags];
@@ -772,6 +845,8 @@ static BOOL g_savedShowsAlpha = NO;
 
 - (void)viewWillAppear {
     [super viewWillAppear];
+    self.flowWatch.pageShown = YES;
+    self.doctorKey = nil;  // card 1's requirements are checked again
     if (!self.observingStatus) {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(statusChanged:)
@@ -814,6 +889,7 @@ static BOOL g_savedShowsAlpha = NO;
 
 - (void)viewDidDisappear {
     [super viewDidDisappear];
+    self.flowWatch.pageShown = NO;
     if (self.observingStatus) {
         [[NSNotificationCenter defaultCenter] removeObserver:self name:IntakeStatusDidChangeNotification object:nil];
         self.observingStatus = NO;
@@ -821,6 +897,17 @@ static BOOL g_savedShowsAlpha = NO;
 }
 
 #pragma mark - Settings
+
+// After the setup flow wrote rules_dir (and use_bundled_cli).
+- (void)rereadSettings {
+    if (!self.isViewLoaded) return;
+    logDebug("prefs: settings changed by the setup flow; fields read again");
+    [self loadSettings];
+    [self refreshFolderFlags];
+    [self refreshShareLinkFlags];
+    [self refreshPathHints];
+    [self refreshStatus];
+}
 
 - (void)loadSettings {
     self.savedCli = NSStr(trimmedSetting(config::getString(config::kCliPath, "")));
@@ -997,6 +1084,124 @@ static BOOL g_savedShowsAlpha = NO;
             [strongSelf applyPathHints:hints];
         });
     });
+    [self refreshSetupProbes];
+}
+
+// Card 2's lstats on the saved rules_dir (check queue), then the section.
+- (void)refreshSetupProbes {
+    const std::string rulesDir = trimmedSetting(config::getString(config::kRulesDir, ""));
+    const bool cliChosen = !trimmedSetting(config::getString(config::kCliPath, "")).empty() ||
+                           config::getInt(config::kUseBundledCli, 0) != 0;
+    const std::string bundledCli = serviceBundledCli().path;
+    const NSUInteger generation = ++self.probeGeneration;
+    __weak IntakePreferencesController *weakSelf = self;
+    dispatch_async(_checkQueue, ^{
+        auto probes = std::make_shared<SetupProbes>(ComputeSetupProbes(rulesDir, cliChosen, bundledCli));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            IntakePreferencesController *strongSelf = weakSelf;
+            if (strongSelf == nil || generation != strongSelf.probeGeneration) return;
+            strongSelf->_probes = *probes;
+            strongSelf->_probesKnown = YES;
+            [strongSelf refreshSetupSection];
+        });
+    });
+}
+
+// Card 2's setup section (rulesCardState) from what is known now.
+- (void)refreshSetupSection {
+    if (!self.isViewLoaded) return;
+    const LoaderStatus status = serviceStatus();
+    RulesCardInput in;
+    in.loaderState = status.state;
+    in.noCliReason = status.noCliReason;
+    in.cliInfo = status.cliInfo;
+    in.rulesError = status.rulesError;
+    in.setupBusy = setupFlowBusy();
+    in.setupBusyText = setupFlowBusyText();
+    in.cliPath = trimmedSetting(config::getString(config::kCliPath, ""));
+    in.useBundledCli = config::getInt(config::kUseBundledCli, 0) != 0;
+    in.savedRulesDir = trimmedSetting(config::getString(config::kRulesDir, ""));
+    const bool probed = _probesKnown && _probes.rulesDir == in.savedRulesDir;
+    in.bundledPresent = _probesKnown ? _probes.bundledPresent : true;
+    in.rulesFound = probed ? _probes.rulesFound : FileProbe::Unknown;
+    in.maps = probed ? _probes.maps : MapsPresence();
+    in.home = StdStr(NSHomeDirectory());
+    [self.rulesSetup show:rulesCardState(in)];
+}
+
+// Card 1's requirements: doctor once per CLI in use (and when the page
+// appears, which forgets the key); while the CLI has not answered
+// `version` yet, no call.
+- (void)refreshRequirements {
+    if (!self.isViewLoaded) return;
+    const LoaderStatus status = serviceStatus();
+    const std::string cliPath = trimmedSetting(config::getString(config::kCliPath, ""));
+    const bool bundled = config::getInt(config::kUseBundledCli, 0) != 0;
+    const bool chosen = !cliPath.empty() || bundled;
+    if (chosen && status.cliInfo.cli.empty() && !status.cliInfo.hasCommands) {
+        self.doctorKey = nil;
+        ++self.doctorGeneration;
+        if (status.state == LoaderState::Loading) {
+            [self.requirements showRunning];
+        } else {
+            [self.requirements showNotRun:@(kDoctorNoCliText)];
+        }
+        return;
+    }
+    NSString *key = chosen ? [NSString stringWithFormat:@"%@|%d|%@|%d", NSStr(cliPath), bundled ? 1 : 0,
+                                                        NSStr(status.cliInfo.cli), doctorListed(status.cliInfo) ? 1 : 0]
+                           : @"none";
+    if ([key isEqualToString:self.doctorKey]) return;
+    self.doctorKey = key;
+    [self runDoctor];
+}
+
+- (void)runDoctor {
+    const NSUInteger generation = ++self.doctorGeneration;
+    [self.requirements showRunning];
+    __weak IntakePreferencesController *weakSelf = self;
+    serviceDoctor([weakSelf, generation](const ServiceDoctorResult &result) {
+        IntakePreferencesController *strongSelf = weakSelf;
+        if (strongSelf == nil || generation != strongSelf.doctorGeneration) return;
+        if (!result.notRun.empty()) {
+            [strongSelf.requirements showNotRun:NSStr(result.notRun)];
+        } else if (!result.error.empty()) {
+            [strongSelf.requirements showError:result.error];
+        } else {
+            [strongSelf.requirements showFindings:result.findings];
+        }
+    });
+}
+
+- (void)checkRequirements:(id)sender {
+    [self runDoctor];
+}
+
+// Set Up…, Build Maps… or Show in Finder, by the state shown.
+- (void)rulesSetupPressed:(id)sender {
+    const RulesCardState state = self.rulesSetup.state;
+    switch (state.button) {
+        case RulesCardButton::None: return;
+        case RulesCardButton::ShowInFinder:
+            if (!state.revealPath.empty()) {
+                [[NSWorkspace sharedWorkspace]
+                    activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:NSStr(state.revealPath)] ]];
+            }
+            return;
+        case RulesCardButton::SetUp:
+        case RulesCardButton::BuildMaps: break;
+    }
+    // Set Up first saves the fields, so no stale field overwrites what
+    // Create writes.
+    [self commitEdits];
+    SetupDefaults defaults;
+    defaults.rulesDir = state.setUpFolder;
+    const SetupMode mode = state.button == RulesCardButton::SetUp ? SetupMode::Full : SetupMode::MapsOnly;
+    std::string why;
+    if (!setupFlowOpen(self.view.window, mode, defaults, &why)) {
+        logInfo("setup: the sheet did not open: " + why);
+        NSBeep();
+    }
 }
 
 - (void)applyPathHints:(const PathHints &)h {
@@ -1283,6 +1488,7 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)useBundledChanged:(id)sender {
     config::setInt(config::kUseBundledCli, self.bundledCheckbox.state == NSControlStateValueOn ? 1 : 0);
     [self refreshPathHints];
+    [self refreshSetupSection];
     [self notifySettingsChanged];
 }
 
@@ -1450,6 +1656,7 @@ static BOOL g_savedShowsAlpha = NO;
 
 - (void)statusChanged:(NSNotification *)notification {
     [self refreshStatus];
+    [self refreshSetupProbes];
 }
 
 - (void)refreshStatus {
@@ -1475,6 +1682,8 @@ static BOOL g_savedShowsAlpha = NO;
     self.missingIncomeRows = missing;
     [self.incomeTable reloadData];
     self.incomeNote.stringValue = NSStr(income.note);
+    [self refreshSetupSection];
+    [self refreshRequirements];
 }
 
 #pragma mark - Income table

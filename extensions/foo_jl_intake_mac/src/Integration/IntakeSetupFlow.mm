@@ -19,6 +19,43 @@
 #include "../Core/IntakeLog.h"
 #include "../Core/IntakeSettingsParse.h"
 
+#import "../UI/IntakeSetupSheet.h"
+
+// The sheet's delegate: each click and edit goes to the flow's controller
+// (none after setupFlowShutdown).
+@interface JLIntakeSetupSheetForwarder : NSObject <JLIntakeSetupSheetDelegate>
+@end
+
+@implementation JLIntakeSetupSheetForwarder
+- (void)setupSheetContinue:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->continuePressed();
+}
+- (void)setupSheetBack:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->back();
+}
+- (void)setupSheetClose:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->closePressed();
+}
+- (void)setupSheetCheckAgain:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->checkAgain();
+}
+- (void)setupSheetCreate:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->createPressed();
+}
+- (void)setupSheetBuild:(JLIntakeSetupSheet *)sheet {
+    if (auto c = intake::setupFlowController()) c->buildPressed();
+}
+- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedSpec:(const intake::SetupSpec &)spec {
+    if (auto c = intake::setupFlowController()) c->setSpec(spec);
+}
+- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedJournal:(const std::string &)path {
+    if (auto c = intake::setupFlowController()) c->setJournalPath(path);
+}
+- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedRulesDir:(const std::string &)path {
+    if (auto c = intake::setupFlowController()) c->setRulesDir(path);
+}
+@end
+
 namespace intake {
 
 namespace {
@@ -144,6 +181,31 @@ bool setupFlowStart(SetupMode mode, const SetupDefaults &defaults, SetupView vie
         return false;
     }
     return f.controller->open(mode, defaults, std::move(view), why);
+}
+
+bool setupFlowOpen(NSWindow *host, SetupMode mode, const SetupDefaults &defaults, std::string *why) {
+    if (host == nil) {
+        if (why) *why = "The Preferences window is not open.";
+        return false;
+    }
+    JLIntakeSetupSheet *sheet = [[JLIntakeSetupSheet alloc] init];
+    JLIntakeSetupSheetForwarder *forwarder = [[JLIntakeSetupSheetForwarder alloc] init];
+    sheet.delegate = forwarder;  // weak: the view's closures keep both
+    SetupView view;
+    view.render = [sheet, forwarder](const SetupModel &model) {
+        (void)forwarder;
+        [sheet render:model];
+    };
+    view.close = [sheet, forwarder] {
+        (void)forwarder;
+        [sheet end];
+    };
+    if (!setupFlowStart(mode, defaults, std::move(view), why)) return false;
+    // The first render ran inside setupFlowStart; the window shows the page
+    // it built.
+    [sheet beginOn:host];
+    logDebug(std::string("setup: sheet opened (") + (mode == SetupMode::Full ? "set up" : "build maps") + ")");
+    return true;
 }
 
 std::shared_ptr<SetupController> setupFlowController() {

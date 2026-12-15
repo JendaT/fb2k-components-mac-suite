@@ -28,13 +28,14 @@
 //  The window (UI/IntakeSetupSheet) is a SetupView: it renders the
 //  controller's SetupModel and reports clicks and edits to
 //  setupFlowController(). It makes no CLI calls and writes no settings.
+//  setupFlowOpen builds it, wires it and shows it as a sheet.
 //
 //  Main thread only.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#import <Cocoa/Cocoa.h>
 
 #include <memory>
 #include <string>
@@ -56,6 +57,12 @@ void setupFlowInit(const std::string &outputDirectory);
 // from the last spec of this session; the build goes to the saved
 // rules_dir.
 bool setupFlowStart(SetupMode mode, const SetupDefaults &defaults, SetupView view, std::string *why = nullptr);
+
+// The preferences page's Set Up… and Build Maps…: a JLIntakeSetupSheet as
+// a sheet on `host` (the Preferences window), rendering the flow's model
+// and passing its clicks and edits to setupFlowController(). False with
+// `why` without a host window and whenever setupFlowStart refuses.
+bool setupFlowOpen(NSWindow *host, SetupMode mode, const SetupDefaults &defaults, std::string *why = nullptr);
 
 // The controller the sheet reports to (continuePressed, setSpec, ...);
 // null before setupFlowInit and after setupFlowShutdown.
