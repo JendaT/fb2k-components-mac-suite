@@ -25,7 +25,7 @@ Usage:
     probe_report.py --shell-trial-r2 <launch 1's folder> <launch 2's folder> [<launch 3's folder>]
     probe_report.py --decorated-verdict <a launch's folder>
     probe_report.py --fields-verdict <a launch's folder>
-    probe_report.py --search-report <a launch's folder>...
+    probe_report.py --search-report <a launch's folder>... [--search-offmain <the off-main launch's folder>]
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -152,12 +152,15 @@ no guard stop. The numbers (main-thread time by piece, the lookup off main, what
 latency to the headers) are in the report's "Fields refresh" section and never judged.
 
 Search (U1-0; measure_open_path.sh --search): the search census and what a keystroke costs, over an OS-cold and an app-cold
-launch. --search-report prints the whole of it as markdown: the census and Shape U's snapshot on main, each corpus's build,
-the first search, p50/p95/max of parse and search by corpus and query length (an aborted keystroke infinite), narrowing
-against the full pass in each typing order, the 100k figure as a linear fit over the custom indexes only (the 10k and 50k
-fixtures' and the union's, stated as a fit), flag_sort, the bare word, quoting, the tag edit, the aborts, and the exit's
-verdicts by the design's rules (section 6). It exits 2 if a launch didn't settle before its search trial or the trial didn't
-end ok. A label's report only says how each search launch ended.
+launch. --search-report prints the whole of it as markdown: the census and Shape U's snapshot on main, each corpus's build
+(every custom index on main: Shape U's in one go and in slices of 4096 a run-loop turn), the first search on each, p50/p95/max
+of parse and search by corpus and query length (an aborted keystroke infinite), narrowing against the full pass in each
+typing order, the 100k figure as a linear fit over the custom indexes only (the 10k and 50k fixtures' and the union's,
+stated as a fit), flag_sort, the bare word, quoting, the tag edit, the aborts, what the off-main launch came to
+(--search-offmain: add_tracks off main, ok or the step it crashed in), and the exit's verdicts by the design's rules
+(section 6). Shape U needs a main-safe build path. It exits 2 if a search launch didn't settle before its search trial or the
+trial didn't end ok; the off-main launch's outcome is an answer, never a failure. A label's report only says how each search
+launch ended.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -8917,9 +8920,11 @@ def fields_flags(launches):
 # The search census and what a keystroke costs (U1-0; measure_open_path.sh --search, "Search trial" in
 # docs/OPEN_PATH_PROBE.md, sections 5.2, 5.5, 6 and 7 of docs/design/2026-11-17-unified-search.md). Each corpus by its name
 # in the probe's lines; the thresholds the design's exit and section 7 name.
-SEARCH_CORPORA = ("union", "u10k", "u50k", "f10k", "f50k", "library", "perpl", "planb")
+SEARCH_CORPORA = ("union", "union_sliced", "u10k", "u50k", "f10k", "f50k", "library", "perpl", "planb")
 SEARCH_CORPUS_TEXT = {
-    "union": "Shape U: a custom index over the snapshot, every playlist's tracks and the library's, deduplicated",
+    "union": "Shape U: a custom index over the snapshot, every playlist's tracks and the library's, deduplicated, built on main "
+             "in one go",
+    "union_sliced": "Shape U built on main in slices: create_index over no tracks, then add_tracks 4096 tracks a run-loop turn",
     "u10k": "a custom index over the 10k fixture's tracks, Shape U's kind at 10k",
     "u50k": "a custom index over the 50k fixture's tracks, Shape U's kind at 50k",
     "f10k": "the 10k fixture's playlist index",
@@ -8933,7 +8938,8 @@ SEARCH_ORDERS = ("full_first", "narrow_first")
 SEARCH_FIT_N = 100000        # the size the design's targets are at
 SEARCH_KEY_MS = 30.0         # section 7: a keystroke's parse and search, p95 at N and at the fit
 SEARCH_TOPUP_MS = 25.0       # section 6: a fitted p95 over this designs a top-up trial
-SEARCH_BUILD_MS = 1000.0     # the shape rule: Shape U's cold build off main, with the launch's first search
+SEARCH_BUILD_MS = 1000.0     # the shape rule: the main-safe build path's wall time, with the first search after it
+SEARCH_MAIN_MS = 16.0        # a main-safe build: in one go on main, or each slice of a sliced one, within one frame
 SEARCH_SNAP_MS = 16.0        # 5.5: Shape U's snapshot on main, at the largest corpus
 SEARCH_FLAGSORT_MS = 5.0     # flag_sort on only if it costs less than this at 100k
 SEARCH_ABORT_MS = 10.0       # section 7: an abort's latency, p95
@@ -9108,23 +9114,108 @@ def search_narrow_order(launches, corpus, order):
 
 
 def search_union_builds(launches):
-    """Shape U's cold builds that made an index: (launch, its record), the warm ones and those that failed left out."""
+    """Shape U's cold one-shot builds on main that made an index: (launch, its record), the warm ones and those that failed
+    left out."""
     return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
             if r.get("corpus") == "union" and r.get("cold") in ("os", "app") and r.get("ok") == "1" and "build_ms" in r]
 
 
-def search_first_ms(launch):
-    """The launch's first search on Shape U, in ms; None for none, or one aborted or in error."""
+def search_warm_builds(launches):
+    """Shape U's warm one-shot builds that made an index: (launch, its record)."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union" and r.get("cold") == "warm" and r.get("ok") == "1" and "build_ms" in r]
+
+
+def search_sliced_builds(launches):
+    """Shape U's sliced builds that made an index: (launch, its record)."""
+    return [(launch, r) for launch in launches for r in search_records(launch, "search_build")
+            if r.get("corpus") == "union_sliced" and r.get("ok") == "1"]
+
+
+def search_slice_longest(record):
+    """A sliced build's longest main-thread slice: its longest add_tracks chunk, or the empty create if that took longer;
+    None with neither."""
+    values = [to_float(record.get(k)) for k in ("chunk_max_ms", "create_ms")]
+    values = [v for v in values if v is not None]
+    return max(values) if values else None
+
+
+def search_first_ms(launch, corpus="union"):
+    """The launch's first search on a build just made (union, the launch's first; union_sliced, its sliced build's), in ms;
+    None for none, or one aborted or in error."""
     for r in search_records(launch, "search_first"):
-        if r.get("aborted") == "0" and r.get("err") == "0":
+        if r.get("corpus", "union") == corpus and r.get("aborted") == "0" and r.get("err") == "0":
             return to_float(r.get("ms"))
     return None
 
 
 def search_cold_figures(launches):
-    """Each cold build with the launch's first search: (cold, build ms, first ms, n); first ms None with no first search."""
+    """Each cold one-shot build with the launch's first search: (cold, build ms, first ms, n); first ms None with no first
+    search."""
     return [(r.get("cold"), to_float(r.get("build_ms"), 0.0), search_first_ms(launch), to_int(r.get("n")))
             for launch, r in search_union_builds(launches)]
+
+
+def search_sliced_figures(launches):
+    """Each sliced build: (cold of its launch, longest slice ms, chunk p95 ms, chunks, n, wall ms, first ms on it, record)."""
+    return [(search_cold(launch), search_slice_longest(r), to_float(r.get("chunk_p95_ms")), r.get("chunks", "-"),
+             to_int(r.get("n")), to_float(r.get("wall_ms")), search_first_ms(launch, "union_sliced"), r)
+            for launch, r in search_sliced_builds(launches)]
+
+
+def search_offmain_where(record):
+    """Where an off-main line says the launch was: its step, its chunk, and whether it ended."""
+    chunk = record.get("chunk")
+    where = "step %s%s" % (record.get("step", "-"), ", chunk %s of %s" % (chunk, record.get("chunks", "-")) if chunk else "")
+    return where + (", begun and never ended" if record.get("phase") == "begin" else ", " + record.get("phase", "-"))
+
+
+def search_offmain_result(folder):
+    """The off-main launch's answer, from its folder: state (ok, crashed, unfinished, threw, or the trial's other status; not
+    run with no folder), where (its last step), report (the crash report's path, from crashed.txt), its summary line's
+    fields (step=all) or None, and its search_offmain records."""
+    out = {"state": "not run", "where": "-", "report": "-", "summary": None, "records": [], "folder": folder}
+    if not folder:
+        return out
+    launch = verdict_launch(folder)
+    records = search_records(launch, "search_offmain")
+    out["records"] = records
+    crashed = {}
+    path = os.path.join(folder, "crashed.txt")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            crashed = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    out["summary"] = next((r for r in records if r.get("step") == "all" and r.get("phase") == "done"), None)
+    trial = next((t for t in launch.trials if t.fields.get("kind") == "search_offmain"), None)
+    status = trial.end_fields.get("status") if trial is not None else None
+    out["where"] = search_offmain_where(records[-1]) if records else "no step begun"
+    out["report"] = crashed.get("report", "none") if crashed else "-"
+    if crashed:
+        out["state"] = "crashed"
+    elif status == "ok" and out["summary"] is not None and out["summary"].get("search_ok") == "1":
+        out["state"] = "ok"
+    elif status == "ok":
+        out["state"] = "search failed"
+    else:
+        out["state"] = status or "unfinished"
+    return out
+
+
+def search_offmain_text(result):
+    """The off-main row's evidence."""
+    state, summary = result["state"], result["summary"]
+    if state == "not run":
+        return "no off-main launch given (--search-offmain)"
+    if state == "ok":
+        return "%s chunks of %s tracks at n=%s added off main: chunk max %s ms, p95 %s ms; the empty create on main %s ms; " \
+            "the search off main %s ms; wall %s ms from the create to the last chunk" % (
+                summary.get("chunks", "-"), summary.get("chunk", "-"), summary.get("n", "-"), summary.get("chunk_max_ms", "-"),
+                summary.get("chunk_p95_ms", "-"), summary.get("create_ms", "-"), summary.get("search_ms", "-"),
+                summary.get("wall_ms", "-"))
+    if state == "crashed":
+        return "crashed in %s; crash report: %s. A bugcheck spells its message in the crashing frames (knowledge_base/" \
+            "07_DEBUGGING.md, 4.5)" % (result["where"], result["report"])
+    return "ended %s, last %s" % (state, result["where"])
 
 
 def search_flagsort_points(launches):
@@ -9149,8 +9240,9 @@ def search_per_10k(ms, n):
     return None if ms is None or not n else ms * 10000.0 / n
 
 
-def search_exit(launches):
-    """The exit's verdicts (section 6's U1-0 exit), each (what, verdict, what it rests on)."""
+def search_exit(launches, offmain=None):
+    """The exit's verdicts (section 6's U1-0 exit), each (what, verdict, what it rests on). offmain: the off-main launch's
+    folder, or None."""
     out = []
     settles = [(l, search_settle(l)) for l in launches]
     out.append(("Settled before the trial", "yes" if settles and all(s == "ok" for _, s in settles) else
@@ -9162,33 +9254,84 @@ def search_exit(launches):
     out.append(("Q1: does the Mac core have the index?", "yes" if q1 else "no" if sim == "0" else "partly or mixed",
                 "sim=%s sfm2=%s libidx=%s in every launch" % (sim or "mixed", sfm2 or "mixed", libidx or "mixed")))
 
+    # The build paths (5.5): Shape U is main-safe built in one go on main within a frame, in slices each within one, or
+    # with add_tracks off main. On the Mac core 2.26 create_index bugchecks off main, so there's no off-main build at all.
+    oneshot = search_cold_figures(launches)
+    warm = search_warm_builds(launches)
+    oneshot_max = max(build for _, build, _, _ in oneshot) if oneshot else None
+    if not oneshot:
+        out.append(("Shape U's one-shot build on main", "-", "no cold build that made an index (ok=1)"))
+    else:
+        longest = max(oneshot, key=lambda f: f[1])
+        out.append(("Shape U's one-shot build on main", "within" if oneshot_max <= SEARCH_MAIN_MS else "over",
+                    "cold %s at n=%s, %s ms per 10k tracks at the longest; warm %s (gate %.0f ms)" % (
+                        ", ".join("%s %.2f ms" % (cold, build) for cold, build, _, _ in oneshot), longest[3],
+                        search_ms_text(search_per_10k(longest[1], longest[3])),
+                        ", ".join("%s ms" % r.get("build_ms", "-") for _, r in warm) or "none", SEARCH_MAIN_MS)))
+    sliced = search_sliced_figures(launches)
+    sliced_max = None if not sliced or any(f[1] is None for f in sliced) else max(f[1] for f in sliced)
+    if not sliced:
+        out.append(("Shape U's sliced build on main", "-", "no sliced build that made an index (ok=1)"))
+    else:
+        out.append(("Shape U's sliced build on main", "-" if sliced_max is None else "within" if sliced_max <= SEARCH_MAIN_MS
+                    else "over", "; ".join(
+                        "%s: the longest slice %s ms, chunk p95 %s ms over %s chunks at n=%s, the empty create %s ms; wall %s ms "
+                        "and its first search %s ms" % (
+                            cold, search_ms_text(longest_slice), search_ms_text(p95), chunks, n, record.get("create_ms", "-"),
+                            search_ms_text(wall), search_ms_text(first))
+                        for cold, longest_slice, p95, chunks, n, wall, first, record in sliced) +
+                    " (gate: the longest slice <= %.0f ms)" % SEARCH_MAIN_MS))
+    offmain_result = search_offmain_result(offmain)
+    out.append(("add_tracks off main", offmain_result["state"], search_offmain_text(offmain_result)))
+
+    paths = []  # (name, main-safe, its wall time with the first search after it, or None)
+    if oneshot:
+        paths.append(("the one-shot build on main", oneshot_max <= SEARCH_MAIN_MS,
+                      None if any(first is None for _, _, first, _ in oneshot) else
+                      max(build + first for _, build, first, _ in oneshot)))
+    if sliced:
+        paths.append(("the sliced build on main", sliced_max is not None and sliced_max <= SEARCH_MAIN_MS,
+                      None if any(f[5] is None or f[6] is None for f in sliced) else max(f[5] + f[6] for f in sliced)))
+    if offmain_result["state"] == "ok":
+        summary = offmain_result["summary"]
+        wall, first = to_float(summary.get("wall_ms")), to_float(summary.get("search_ms"))
+        paths.append(("add_tracks off main", True, None if wall is None or first is None else wall + first))
+    safe = [p for p in paths if p[1]]
+    timed = [p for p in safe if p[2] is not None]
+
     points = search_key_points(launches)
     fitted = search_fit_at([(n, p95) for _, n, p95 in points])
-    union_keys = search_ms_values(search_keys(launches, "union"))
+    shape_corpus = "union" if search_keys(launches, "union") else "union_sliced"
+    union_keys = search_ms_values(search_keys(launches, shape_corpus))
     union_p95 = search_percentile(union_keys, 0.95)
-    union_n = search_corpus_n(launches, "union")
+    union_n = search_corpus_n(launches, shape_corpus)
     judged = None if union_p95 is None or fitted is None else max(union_p95, fitted)
-    figures = search_cold_figures(launches)
-    cold = None if not figures or any(first is None for _, _, first, _ in figures) else max(
-        build + first for _, build, first, _ in figures)
     perpl_p95 = search_percentile(search_ms_values(search_keys(launches, "perpl")), 0.95)
+    best = min(timed, key=lambda p: p[2]) if timed else None
     if sim != "1":
         shape, why = "plan B", "sim=%s: no search_index_manager" % (sim or "mixed")
-    elif not figures or not union_keys:
-        shape, why = "undecided", "no Shape U measured: it takes a cold build that made an index (ok=1) and keystrokes on it"
-    elif cold is None or judged is None:
-        shape, why = "undecided", "no first search after a cold build, or too few custom-index points to fit"
-    elif cold <= SEARCH_BUILD_MS and judged < SEARCH_KEY_MS:
-        shape, why = "Shape U", "cold build and first search %.0f ms off main at N=%s (<= %.0f ms); p95 %s ms, the larger of " \
-            "%s ms measured at N and %s ms at 100k by the fit (< %.0f ms)" % (
-                cold, union_n, SEARCH_BUILD_MS, search_ms_text(judged), search_ms_text(union_p95), search_ms_text(fitted),
-                SEARCH_KEY_MS)
+    elif not union_keys:
+        shape, why = "undecided", "no Shape U measured: it takes keystrokes on Shape U's index"
+    elif judged is None:
+        shape, why = "undecided", "too few custom-index points to fit"
+    elif not safe:
+        shape, why = "Shape U not main-safe", "no main-safe build path: the one-shot build on main %s ms, the sliced build's " \
+            "longest slice %s ms (gate %.0f ms each), add_tracks off main %s; Shape P's p95 %s ms at its N" % (
+                search_ms_text(oneshot_max), search_ms_text(sliced_max), SEARCH_MAIN_MS, offmain_result["state"],
+                search_ms_text(perpl_p95))
+    elif best is None:
+        shape, why = "undecided", "a main-safe build path (%s), but no first search after it" % ", ".join(p[0] for p in safe)
+    elif best[2] <= SEARCH_BUILD_MS and judged < SEARCH_KEY_MS:
+        shape, why = "Shape U", "main-safe by %s: its wall time and the first search %.0f ms at N=%s (<= %.0f ms); p95 %s ms, " \
+            "the larger of %s ms measured at N and %s ms at 100k by the fit (< %.0f ms)" % (
+                best[0], best[2], union_n, SEARCH_BUILD_MS, search_ms_text(judged), search_ms_text(union_p95),
+                search_ms_text(fitted), SEARCH_KEY_MS)
     else:
-        shape, why = "Shape P", "Shape U's cold build and first search %.0f ms at N=%s and p95 %s ms (%s ms at N, %s ms at " \
-            "100k by the fit): not both within %.0f ms and %.0f ms; Shape P's p95 %s ms at its N, and no cold figure, as its " \
-            "builds ran after the union's" % (cold, union_n, search_ms_text(judged), search_ms_text(union_p95),
-                                              search_ms_text(fitted), SEARCH_BUILD_MS, SEARCH_KEY_MS,
-                                              search_ms_text(perpl_p95))
+        shape, why = "Shape P", "Shape U's best main-safe path, %s: its wall time and the first search %.0f ms at N=%s, and " \
+            "p95 %s ms (%s ms at N, %s ms at 100k by the fit): not both within %.0f ms and %.0f ms; Shape P's p95 %s ms at its " \
+            "N, and no cold figure, as its builds ran after the union's" % (
+                best[0], best[2], union_n, search_ms_text(judged), search_ms_text(union_p95), search_ms_text(fitted),
+                SEARCH_BUILD_MS, SEARCH_KEY_MS, search_ms_text(perpl_p95))
     out.append(("Corpus shape", shape, why))
 
     census = [r for launch in launches for r in search_records(launch, "search_census") if to_float(r.get("snap_ms")) is not None]
@@ -9254,8 +9397,8 @@ def search_exit(launches):
     else:
         debounce_ms, at = None, ""
     out.append(("Debounce", "-" if debounce_ms is None else ("0" if debounce_ms <= SEARCH_KEY_MS else "100-150 ms"),
-                "the shape is undecided" if shape == "undecided" else "the picked shape's p95 %s ms, %s" % (
-                    search_ms_text(debounce_ms), at)))
+                "the shape is undecided" if shape == "undecided" else "no shape picked: Shape U isn't main-safe"
+                if shape == "Shape U not main-safe" else "the picked shape's p95 %s ms, %s" % (search_ms_text(debounce_ms), at)))
 
     bare = [r for launch in launches for r in search_records(launch, "search_bare") if "same" in r]
     same = sum(1 for r in bare if r.get("same") == "1")
@@ -9305,8 +9448,9 @@ def search_exit(launches):
     return out
 
 
-def search_report(folders):
-    """The search launches' report, markdown, and whether every launch settled and its trial ended ok."""
+def search_report(folders, offmain=None):
+    """The search launches' report, markdown, and whether every search launch settled and its trial ended ok. offmain: the
+    off-main launch's folder, or None; what it came to is an answer either way, never a failure."""
     launches = []
     for folder in folders:
         launch = verdict_launch(folder)
@@ -9320,6 +9464,7 @@ def search_report(folders):
     lines.extend(["Trials: %s. Settled before the trial: %s." % (
         ", ".join("%s %s" % (os.path.basename(l.folder), status) for l, status in ended),
         ", ".join("%s %s" % (os.path.basename(l.folder), status) for l, status in settled)), ""])
+    lines.extend(["The off-main launch: %s." % (os.path.basename(offmain) if offmain else "none given"), ""])
 
     lines.extend(["## Census", "", "| Launch | sim | sfm2 | sfm3 | lm4 | lib enabled | lib init | lib count | apm2 | mdb2 | "
                   "libidx | libidx ms | playlists |", "|---|" + "---|" * 12])
@@ -9344,9 +9489,13 @@ def search_report(folders):
     lines.append("")
 
     lines.extend(["## Builds", "",
-                  "Shape U's first build is the launch's cold one (os or app); every build after it comes after the union "
-                  "has touched its tracks (after_union). The active 10k fixture is warm before even the cold build, from the "
-                  "panel's own work at the launch.", "",
+                  "Every custom index is built on main (where=main), its build a main-thread stall: on the Mac core 2.26 "
+                  "create_index bugchecks off main. Shape U's first build is the launch's cold one (os or app), in one go; "
+                  "then a warm one, and the sliced build (union_sliced): create_index over no tracks, then add_tracks 4096 "
+                  "tracks a run-loop turn. Its chunk_max_ms and chunk_p95_ms are over the add_tracks slices, create_ms is the "
+                  "empty create, and wall_ms runs from the create to the last slice, the turns between included. Every build "
+                  "after the cold one comes after the union has touched its tracks (after_union), the sliced build too. The "
+                  "active 10k fixture is warm before even the cold build, from the panel's own work at the launch.", "",
                   "| Launch | Corpus | n | Build ms | Cold | Where | Also |", "|---|---|---|---|---|---|---|"])
     for launch in launches:
         for r in search_records(launch, "search_build"):
@@ -9357,15 +9506,33 @@ def search_report(folders):
                                                                  r.get("where", "-"), also or "-"))
     lines.extend(["", "Corpora: " + "; ".join("%s, %s" % (c, SEARCH_CORPUS_TEXT[c]) for c in SEARCH_CORPORA) + ".", ""])
 
-    lines.extend(["## First search", "", "The launch's first search, on Shape U, its first pick's first character.", "",
-                  "| Launch | app_cold | os_cold | ms | parse us | search us | hits |", "|---|---|---|---|---|---|---|"])
+    lines.extend(["## First search", "", "The first search on each of Shape U's builds, its first pick's first character: on "
+                  "the one-shot build (union), the launch's first, and on the sliced build (union_sliced).", "",
+                  "| Launch | Corpus | app_cold | os_cold | ms | parse us | search us | hits |",
+                  "|---|---|---|---|---|---|---|---|"])
     for launch in launches:
         for r in search_records(launch, "search_first"):
-            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (search_name(launch), r.get("app_cold", "-"),
-                                                                 r.get("os_cold", "-"), r.get("ms", "-"),
-                                                                 r.get("parse_us", "-"), r.get("search_us", "-"),
-                                                                 r.get("hits", "-")))
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                search_name(launch), r.get("corpus", "union"), r.get("app_cold", "-"), r.get("os_cold", "-"),
+                r.get("ms", "-"), r.get("parse_us", "-"), r.get("search_us", "-"), r.get("hits", "-")))
     lines.append("")
+
+    offmain_result = search_offmain_result(offmain)
+    lines.extend(["## add_tracks off main", "",
+                  "The off-main launch, the run's last, on the same copy: create_index over no tracks on main, add_tracks "
+                  "off main 4096 tracks at a time, one search off main, the release on main. Each step's begin line is "
+                  "written before it runs, so a launch that crashed says which step it was in.", "",
+                  "Outcome: %s. %s." % (offmain_result["state"], search_offmain_text(offmain_result)), ""])
+    if offmain_result["records"]:
+        lines.extend(["| Step | Phase | Chunk | n | ms |", "|---|---|---|---|---|"])
+        for r in offmain_result["records"]:
+            if r.get("step") == "all":
+                continue
+            lines.append("| %s | %s | %s | %s | %s |" % (
+                r.get("step", "-"), r.get("phase", "-"),
+                "%s of %s" % (r.get("chunk"), r.get("chunks", "-")) if r.get("chunk") else "-", r.get("n", "-"),
+                r.get("ms", "-")))
+        lines.append("")
 
     present = [c for c in SEARCH_CORPORA if search_keys(launches, c)]
     lines.extend(["## Keystrokes", "",
@@ -9431,8 +9598,8 @@ def search_report(folders):
                           if at > SEARCH_TOPUP_MS else ""), ""])
     figures = search_cold_figures(launches)
     if figures:
-        lines.extend(["Shape U's cold builds off main, with the launch's first search: %s. Scaled to 100k in proportion, for "
-                      "scale only: %s." % (
+        lines.extend(["Shape U's cold one-shot builds on main, with the launch's first search: %s. Scaled to 100k in "
+                      "proportion, for scale only: %s." % (
                           ", ".join("%s %.2f + %s ms at n=%s" % (cold, build, search_ms_text(first), n)
                                     for cold, build, first, n in figures),
                           ", ".join("%.0f ms" % ((build + (first or 0.0)) * SEARCH_FIT_N / max(1, n or 1))
@@ -9509,7 +9676,7 @@ def search_report(folders):
             "-" if not offsets else "%.0f / %.0f" % (search_percentile(offsets, 0.5), max(offsets)),
             "-" if not at_worker else "%.0f / %.0f" % (min(at_worker), max(at_worker)), search_cell(latencies)))
     lines.extend(["", "## Exit", "", "| What | Verdict | What it rests on |", "|---|---|---|"])
-    for what, verdict, evidence in search_exit(launches):
+    for what, verdict, evidence in search_exit(launches, offmain):
         lines.append("| %s | %s | %s |" % (what, verdict, evidence))
     lines.extend(["", "Section 9 item 2 is the user's, with N, the daily library's count and these timings in hand (S29)."])
     ok = bool(launches) and all(status == "ok" for _, status in ended) and all(status == "ok" for _, status in settled)
@@ -9520,20 +9687,29 @@ def search_launches(launches):
     return [l for l in launches if search_trial_of(l) is not None]
 
 
+def search_offmain_launches(launches):
+    return [l for l in launches if any(t.fields.get("kind") == "search_offmain" for t in l.trials)]
+
+
 def search_lines(launches):
     """The label report's word on its search launches: how each ended, and where the numbers are."""
     taken = search_launches(launches)
-    if not taken:
+    offmain = search_offmain_launches(launches)
+    if not taken and not offmain:
         return []
     lines = ["## Search", "",
              "The search census and keystroke cost (U1-0, \"Search trial\" in docs/OPEN_PATH_PROBE.md). Its numbers and exit "
-             "verdicts are probe_report.py --search-report over the OS-cold and app-cold launches.", ""]
+             "verdicts are probe_report.py --search-report over the OS-cold and app-cold launches, with --search-offmain "
+             "over the off-main one, whose crash is an answer, not a failure.", ""]
     for launch in taken:
         census = search_records(launch, "search_census")
         lines.append("- %s, %s-cold: settled %s, the trial %s; %s." % (
             launch.describe(), search_cold(launch), search_settle(launch), search_status(launch),
             "sim=%s sfm2=%s libidx=%s snap=%s" % tuple(census[0].get(k, "-") for k in ("sim", "sfm2", "libidx", "snap"))
             if census else "no census line"))
+    for launch in offmain:
+        result = search_offmain_result(launch.folder)
+        lines.append("- %s, the off-main launch: %s, last %s." % (launch.describe(), result["state"], result["where"]))
     lines.append("")
     return lines
 
@@ -11531,6 +11707,8 @@ def main():
     parser.add_argument("--search-report", metavar="FOLDER", nargs="+", help="prints the search census and keystroke "
                         "cost (U1-0) over a --search run's launches, the OS-cold and the app-cold, as markdown with its exit "
                         "verdicts; exits 2 if a launch didn't settle or its search trial didn't end ok")
+    parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
+                        "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
                         "(P9-5), launch 1's folder and launch 2's: pass, or fail and which checks")
     parser.add_argument("--sort-verdict", metavar="FOLDER", help="prints what one --sort launch came to (P9-7): pass, or "
@@ -11598,11 +11776,15 @@ def main():
         if verdict != "pass":
             sys.exit(2)
         return
+    if args.search_offmain and not args.search_report:
+        sys.exit("--search-offmain goes with --search-report")
     if args.search_report:
         for folder in args.search_report:
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
-        text, ok = search_report(args.search_report)
+        if args.search_offmain and not os.path.isdir(args.search_offmain):
+            sys.exit("no such folder: " + args.search_offmain)
+        text, ok = search_report(args.search_report, args.search_offmain)
         sys.stdout.write(text)
         if not ok:
             sys.exit(2)

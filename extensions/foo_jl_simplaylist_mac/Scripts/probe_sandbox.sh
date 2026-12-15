@@ -77,13 +77,16 @@
 #                           First it takes the mount census (K19): the music share's smbfs
 #                           mounts, into mounts-before.txt, by a filter it picks then and
 #                           keeps for wait (mounts-filter.txt).
-#   wait <name> [--timeout seconds] [--fault-exit]
+#   wait <name> [--timeout seconds] [--fault-exit] [--crash-ok]
 #                           Poll lsof at 1 Hz until the process ends. Kills it, by checked
 #                           pid, on a timeout or a containment hit. A process that ends before
 #                           its plan's # plan_done fails; with --fault-exit, one that ended at
 #                           its plan's # fault_exit (the shell trial's step faults, which exit
 #                           there as a crash would) passes, and one that finished its plan
-#                           fails, as its fault never fired. Once the process has gone,
+#                           fails, as its fault never fired. With --crash-ok (the search run's
+#                           off-main launch), one that ended before its plan_done passes too,
+#                           its crash report by pid, or none, in crashed.txt: pid= and
+#                           report= lines. Once the process has gone,
 #                           the mount census again, by the launch's filter, into
 #                           mounts-after.txt, and mounts.status:
 #                           same, new:<point>[,<point>] for a mount that wasn't there before
@@ -2119,11 +2122,12 @@ containment_stop() {
 cmd_wait() {
     set_out "${1:-}"
     shift
-    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline fault_exit=0
+    local timeout="$DEFAULT_WAIT_SECONDS" pid deadline fault_exit=0 crash_ok=0 name report=none
     while [ $# -gt 0 ]; do
         case "$1" in
             --timeout) [ $# -ge 2 ] || die "--timeout needs a value"; timeout="$2"; shift ;;
             --fault-exit) fault_exit=1 ;;
+            --crash-ok) crash_ok=1 ;;
             *) die "unknown option: $1" ;;
         esac
         shift
@@ -2156,6 +2160,19 @@ cmd_wait() {
     # launch that asked for it passes so.
     if [ "$fault_exit" = 1 ] && grep -q '^# fault_exit' "$OUT/events-$pid.tsv" 2>/dev/null; then
         say "pid $pid ended at its plan's fault exit, as a crash there would"
+        return 0
+    fi
+    # The search run's off-main launch (U1-0): a crash there is the answer it was launched for. Its crash report, by pid,
+    # goes in crashed.txt, which tells the driver to skip the quit-check and not to retry.
+    if [ "$crash_ok" = 1 ]; then
+        sleep "$CRASH_REPORT_WAIT_SECONDS"
+        while IFS= read -r -d '' name; do
+            if grep -Eq "\"pid\" *: *$pid[^0-9]" "$name"; then
+                report="$name"
+            fi
+        done < <(crash_reports_since_launch)
+        printf 'pid=%s\nreport=%s\n' "$pid" "$report" > "$OUT/crashed.txt" || fail_exit "can't write $OUT/crashed.txt"
+        say "pid $pid ended before its plan finished, which --crash-ok takes as the launch's answer. Crash report: $report"
         return 0
     fi
     fail_exit "pid $pid ended before its plan finished. A crash counts under the two-attempt rule."

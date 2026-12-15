@@ -17288,9 +17288,10 @@ void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // docs/design/2026-11-17-unified-search.md, section 5.2's census and section 6's U1-0; "Search trial" in
 // docs/OPEN_PATH_PROBE.md. On main, the census (which search services the core has, and the library's state) and Shape U's
 // snapshot, timed whole (5.5): the library's items, the union of every playlist's tracks, pointer-deduplicated, and the two
-// merged. Then the corpora: Shape U's custom index over that snapshot, built off main (cold, then warm); a custom index over
-// each fixture's tracks, built off main, Shape U's kind at 10k and 50k for the fit; each fixture's playlist index; the
-// library index; Shape P, every playlist's index searched in turn; and plan B, test_multi_ex over the snapshot in chunks.
+// merged. Then the corpora, every custom index built on main (see SearchRun): Shape U's over that snapshot in one go (cold,
+// then warm), and again in slices of kSearchSliceChunk tracks a run-loop turn; a custom index over each fixture's tracks,
+// Shape U's kind at 10k and 50k for the fit; each fixture's playlist index; the library index; Shape P, every playlist's
+// index searched in turn; and plan B, test_multi_ex over the snapshot in chunks.
 // Every build after Shape U's cold one comes after the union has touched its tracks, so its line says cold=after_union.
 // Then flag_sort against a sort by the library selection pattern on the 10k and 50k custom indexes. Then K seeded picks,
 // each one field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice
@@ -17385,16 +17386,12 @@ struct SearchSort {
     std::string error;
 };
 
-// A custom index built off main over a fixture's tracks, and its time.
-struct SearchBuilt {
-    const char *name = "";
-    size_t n = 0;
-    search_index::ptr index;
-    double ms = 0;
-};
-
+// Every custom index is created on main and its last reference let go there: on the Mac core 2.26 create_index bugchecks
+// off main (FB2K_BUGCHECK__ENSURE_MAIN_THREAD, DEVLOG 2026-12-14), whatever search_tools.h says, and its release
+// unregisters through the same check. A worker searches an index by reference only, never holding one of its own.
 struct SearchRun {
     NSUInteger index = 0;
+    const char *kind = "search";  // or "search_offmain": the trial_end's kind
     dispatch_block_t next = nil;
     bool finished = false;  // from searchFinish on: no step goes on and no line is written but trial_end
     uint64_t startNs = 0;
@@ -17409,8 +17406,13 @@ struct SearchRun {
     double libraryIndexMs = 0;
     size_t libraryCount = 0;
     metadb_handle_list unionList;  // Shape U's snapshot
-    std::vector<std::pair<const char *, metadb_handle_list>> fixtureItems;  // u10k's and u50k's tracks, until built
-    std::vector<SearchBuilt> fixtureBuilt;
+    // A build in slices: union_sliced's on main, the off-main trial's add_tracks on the worker. The index, the next track
+    // to add, each slice's ms.
+    search_index::ptr sliced;
+    size_t sliceAt = 0;
+    std::vector<double> sliceMs;
+    double sliceCreateMs = 0;
+    uint64_t sliceStartNs = 0;
     std::vector<SearchCorpus> corpora;
     std::vector<std::vector<std::string>> prefixes;  // per pick, never logged
     std::vector<std::string> words;                  // per pick, never logged
@@ -17431,13 +17433,13 @@ struct SearchRun {
     // What a worker block found, read on main after its hop.
     bool workFailed = false;
     double workMs = 0;
-    search_index::ptr built;
     std::vector<SearchSort> sorts;
     std::vector<SearchBare> bare;
     std::vector<SearchQuote> quotes;
     // The tag-edit check's.
     metadb_handle_ptr tagTrack;
     search_index::ptr tagIndex;
+    search_index::ptr tagFreshIndex;  // the control's
     int tagBefore = -1;
     int tagSeen = -1;
     int tagStale = -1;
@@ -17465,13 +17467,18 @@ void searchQuit() {
     }
 }
 
-// As fieldsGuard: libdispatch isn't exception-transparent.
+// As fieldsGuard: libdispatch isn't exception-transparent. The off-main trial's throw is part of its answer, not a plan
+// that couldn't run, so it has no trial_error line: the driver stops a run at one.
 void searchGuard(const SearchRunPtr &run, void (^body)(void)) {
     if (run->finished) return;
     try {
         body();
     } catch (const std::exception &e) {
-        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        if (strcmp(run->kind, "search") == 0) {
+            note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        } else {
+            note("search_offmain", "index=%lu step=- phase=threw", (unsigned long)run->index);
+        }
         searchFinish(run, "error");
     }
 }
@@ -17484,8 +17491,43 @@ double searchUs(uint64_t ns) {
     return (double)ns / 1e3;
 }
 
-// What a worker block owns, all of it let go inside the block's place in the gate: the run, the work (whose captures may
-// hold host objects) and the hop's block, which holds the run too.
+// What a worker hands back to main: the run, and the next step or a search's done with its task. Main owns it from the
+// handover and lets it all go there, so the worker never drops the run's last reference, and with it an index the run still
+// holds (see SearchRun). A block that captured a copy would race: main can run and let go of it before the worker's own
+// copies go.
+using SearchDone = void (^)(SearchTaskPtr);
+
+struct SearchHop {
+    SearchRunPtr run;
+    dispatch_block_t then = nil;
+    SearchTaskPtr task;
+    SearchDone done = nil;
+};
+
+// Takes the references from where the worker held them; it keeps none after.
+void searchHopToMain(SearchRunPtr &run, dispatch_block_t __strong &then, SearchTaskPtr task = nullptr,
+                     SearchDone __strong *done = nullptr) {
+    auto *hop = new SearchHop;
+    hop->run = std::move(run);
+    hop->then = then;
+    then = nil;
+    hop->task = std::move(task);
+    if (done) {
+        hop->done = *done;
+        *done = nil;
+    }
+    dispatch_async_f(dispatch_get_main_queue(), hop, [](void *context) {
+        std::unique_ptr<SearchHop> owned(static_cast<SearchHop *>(context));
+        if (owned->done) {
+            if (!owned->run->finished) owned->done(owned->task);
+        } else if (owned->then) {
+            owned->then();
+        }
+    });
+}
+
+// What a worker block owns, all of it let go inside the block's place in the gate but the run and the hop's block, which
+// go to main: the work, whose captures may hold host objects other than an index.
 struct SearchJob {
     SearchRunPtr run;
     void (^work)(SearchRun &) = nil;
@@ -17509,7 +17551,8 @@ void searchWork(const SearchRunPtr &run, void (^work)(SearchRun &), dispatch_blo
                 }
             }
         }
-        dispatch_async(dispatch_get_main_queue(), job.then);
+        job.work = nil;
+        searchHopToMain(job.run, job.then);
     });
 }
 
@@ -17662,28 +17705,23 @@ SearchTaskPtr searchTask(size_t corpus, const std::string &text, const char *pas
     return task;
 }
 
-// What a search's worker block owns, let go inside its place in the gate, as SearchJob.
+// What a search's worker block owns, as SearchJob: all of it goes to main with the hop.
 struct SearchTaskJob {
     SearchRunPtr run;
     SearchTaskPtr task;
-    void (^done)(SearchTaskPtr) = nil;
+    SearchDone done = nil;
 };
 
 // The task on the worker, then done with it on main. It becomes the run's current search, the one a quit aborts.
-void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, void (^done)(SearchTaskPtr)) {
+void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, SearchDone done) {
     run->current = task;
     auto ticket = std::make_shared<simplaylist::GateHeld<SearchTaskJob>>(simplaylist::hostShutdownGate(),
                                                                            SearchTaskJob{run, task, done});
     dispatch_async(run->queue, ^{
         SearchTaskJob &job = ticket->value();
         searchOnWorker(*job.run, *job.task, bool(*ticket));
-        // The hop's own references, never the ticket.
-        SearchRunPtr held = job.run;
-        SearchTaskPtr heldTask = job.task;
-        void (^heldDone)(SearchTaskPtr) = job.done;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (!held->finished) heldDone(heldTask);
-        });
+        dispatch_block_t none = nil;
+        searchHopToMain(job.run, none, std::move(job.task), &job.done);
     });
 }
 
@@ -17840,61 +17878,147 @@ void searchQuote(SearchRunPtr run);
 void searchTagEdit(SearchRunPtr run);
 void searchAborts(SearchRunPtr run);
 
-// 3. Shape U off main: its build from the snapshot, cold (os or app, the plan's), the launch's first search on it, and a
-// second build, warm. The active fixture is warm before the cold build all the same: the panel showed it at the launch.
+// A custom index over the tracks, made on main and timed: null when the core refused or threw. See SearchRun on why main.
+search_index::ptr searchCreateIndex(const SearchRun &run, metadb_handle_list_cref tracks, double &ms) {
+    search_index::ptr index;
+    const uint64_t start = nowNs();
+    try {
+        index = run.sim->create_index(tracks, nullptr);
+    } catch (const std::exception &) {
+        index.release();
+    }
+    ms = searchMs(nowNs() - start);
+    return index;
+}
+
+void searchSliced(SearchRunPtr run);
+
+// The launch's first search on an index just built, its first pick's first character, as search_first.
+void searchFirst(SearchRunPtr run, const char *corpus, bool cold, dispatch_block_t then) {
+    const size_t at = searchCorpusNamed(*run, corpus);
+    SearchTaskPtr first = searchTask(at, searchFirstText(*run), "first", "typed", 0);
+    searchRunTask(run, first, ^(SearchTaskPtr done) {
+        searchGuard(run, ^{
+            note("search_first", "index=%lu corpus=%s app_cold=%d os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f hits=%s "
+                 "qlen=%zu aborted=%d err=%d",
+                 (unsigned long)run->index, corpus, cold ? 1 : 0, cold && run->cold == "os" ? 1 : 0,
+                 searchMs(done->parseNs + done->searchNs), searchUs(done->parseNs), searchUs(done->searchNs),
+                 searchHits(*done).c_str(), spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0,
+                 done->error ? 1 : 0);
+            then();
+        });
+    });
+}
+
+// 3. Shape U built in one go on main, its whole cost a main-thread stall: from the snapshot, cold (os or app, the plan's),
+// the launch's first search on it, and a second build, warm, let go at once. The active fixture is warm before the cold
+// build all the same: the panel showed it at the launch.
 void searchUnion(SearchRunPtr run) {
     if (run->sim.is_empty()) {
         note("search_build", "index=%lu corpus=union skipped=no_sim", (unsigned long)run->index);
         searchMainCorpora(run);
         return;
     }
-    searchWork(run, ^(SearchRun &r) {
-        const uint64_t start = nowNs();
-        r.built = r.sim->create_index(r.unionList, nullptr);
-        r.workMs = searchMs(nowNs() - start);
-    }, ^{
-        searchGuard(run, ^{
-            const bool ok = !run->workFailed && run->built.is_valid();
-            searchBuildLine(*run, "union", run->unionList.get_count(), ok ? run->workMs : 0, run->cold.c_str(), "worker",
-                            formatted(" ok=%d", ok ? 1 : 0));
-            if (!ok) {
-                run->built.release();
-                searchFixtureIndexes(run);
-                return;
-            }
-            SearchCorpus corpus;
-            corpus.name = "union";
-            corpus.n = run->unionList.get_count();
-            corpus.index = run->built;
-            run->built.release();
-            run->corpora.push_back(std::move(corpus));
-            SearchTaskPtr first = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
-            searchRunTask(run, first, ^(SearchTaskPtr done) {
-                searchGuard(run, ^{
-                    note("search_first", "index=%lu corpus=union app_cold=1 os_cold=%d ms=%.2f parse_us=%.0f search_us=%.0f "
-                         "hits=%s qlen=%zu aborted=%d err=%d",
-                         (unsigned long)run->index, run->cold == "os" ? 1 : 0, searchMs(done->parseNs + done->searchNs),
-                         searchUs(done->parseNs), searchUs(done->searchNs), searchHits(*done).c_str(),
-                         spl_probe::searchTextLength(done->text), done->aborted ? 1 : 0, done->error ? 1 : 0);
-                    searchWork(run, ^(SearchRun &r) {
-                        const uint64_t start = nowNs();
-                        search_index::ptr again = r.sim->create_index(r.unionList, nullptr);
-                        r.workMs = searchMs(nowNs() - start);
-                    }, ^{
-                        searchGuard(run, ^{
-                            searchBuildLine(*run, "union", run->unionList.get_count(), run->workMs, "warm", "worker",
-                                            formatted(" ok=%d", run->workFailed ? 0 : 1));
-                            searchFixtureIndexes(run);
-                        });
-                    });
-                });
-            });
+    double ms = 0;
+    search_index::ptr built = searchCreateIndex(*run, run->unionList, ms);
+    const bool ok = built.is_valid();
+    searchBuildLine(*run, "union", run->unionList.get_count(), ok ? ms : 0, run->cold.c_str(), "main",
+                    formatted(" ok=%d", ok ? 1 : 0));
+    if (!ok) {
+        searchSliced(run);
+        return;
+    }
+    SearchCorpus corpus;
+    corpus.name = "union";
+    corpus.n = run->unionList.get_count();
+    corpus.index = built;
+    built.release();
+    run->corpora.push_back(std::move(corpus));
+    searchFirst(run, "union", true, ^{
+        double warmMs = 0;
+        search_index::ptr again = searchCreateIndex(*run, run->unionList, warmMs);
+        searchBuildLine(*run, "union", run->unionList.get_count(), warmMs, "warm", "main",
+                        formatted(" ok=%d", again.is_valid() ? 1 : 0));
+        again.release();
+        searchSliced(run);
+    });
+}
+
+void searchSliceNext(SearchRunPtr run);
+
+// 3b. Shape U built on main in slices, the design's way out of a build too long for one turn: create_index over no tracks,
+// then add_tracks kSearchSliceChunk tracks a run-loop turn, a hop to main between them. After the one-shot builds, so its
+// tracks are warm (after_union). Its first search, then typed into as the union is.
+void searchSliced(SearchRunPtr run) {
+    searchGuard(run, ^{
+        run->sliceAt = 0;
+        run->sliceMs.clear();
+        run->sliceStartNs = nowNs();
+        metadb_handle_list none;
+        run->sliced = searchCreateIndex(*run, none, run->sliceCreateMs);
+        if (run->sliced.is_empty()) {
+            searchBuildLine(*run, "union_sliced", run->unionList.get_count(), 0, "after_union", "main",
+                            formatted(" ok=0 failed=create create_ms=%.2f", run->sliceCreateMs));
+            searchFixtureIndexes(run);
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSliceNext(run);
         });
     });
 }
 
-// 4. Shape U's kind at 10k and 50k, for the fit: a custom index over each fixture's tracks, built off main, the tracks
-// taken on main.
+void searchSliceNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const size_t count = run->unionList.get_count();
+        const size_t chunks = spl_probe::searchSliceCount(count, spl_probe::kSearchSliceChunk);
+        if (run->sliceAt < count) {
+            const size_t length = std::min(spl_probe::kSearchSliceChunk, count - run->sliceAt);
+            bool ok = true;
+            const uint64_t start = nowNs();
+            try {
+                run->sliced->add_tracks(pfc::list_partial_ref_t<metadb_handle_ptr>(run->unionList, run->sliceAt, length),
+                                        nullptr);
+            } catch (const std::exception &) {
+                ok = false;
+            }
+            run->sliceMs.push_back(searchMs(nowNs() - start));
+            run->sliceAt += length;
+            if (!ok) {
+                searchBuildLine(*run, "union_sliced", count, 0, "after_union", "main",
+                                formatted(" ok=0 failed=add_tracks chunk=%zu chunks=%zu", run->sliceMs.size(), chunks));
+                run->sliced.release();
+                searchFixtureIndexes(run);
+                return;
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                searchSliceNext(run);
+            });
+            return;
+        }
+        const double wallMs = searchMs(nowNs() - run->sliceStartNs);
+        double totalMs = run->sliceCreateMs;
+        for (double ms : run->sliceMs) totalMs += ms;
+        const double maxMs = run->sliceMs.empty() ? 0 : *std::max_element(run->sliceMs.begin(), run->sliceMs.end());
+        searchBuildLine(*run, "union_sliced", count, totalMs, "after_union", "main",
+                        formatted(" ok=1 chunk=%zu chunks=%zu chunk_max_ms=%.2f chunk_p95_ms=%.2f create_ms=%.2f total_ms=%.2f "
+                                  "wall_ms=%.2f",
+                                  spl_probe::kSearchSliceChunk, run->sliceMs.size(), maxMs,
+                                  spl_probe::searchNearestRank(run->sliceMs, 0.95), run->sliceCreateMs, totalMs, wallMs));
+        SearchCorpus corpus;
+        corpus.name = "union_sliced";
+        corpus.n = count;
+        corpus.index = run->sliced;
+        run->sliced.release();
+        run->corpora.push_back(std::move(corpus));
+        searchFirst(run, "union_sliced", false, ^{
+            searchFixtureIndexes(run);
+        });
+    });
+}
+
+// 4. Shape U's kind at 10k and 50k, for the fit: a custom index over each fixture's tracks, on main, each build a
+// main-thread stall.
 void searchFixtureIndexes(SearchRunPtr run) {
     searchGuard(run, ^{
         if (run->sim.is_empty()) {
@@ -17911,36 +18035,16 @@ void searchFixtureIndexes(SearchRunPtr run) {
             }
             metadb_handle_list items;
             manager->playlist_get_all_items(playlist, items);
-            run->fixtureItems.emplace_back(fixture.first, std::move(items));
+            double ms = 0;
+            SearchCorpus corpus;
+            corpus.name = fixture.first;
+            corpus.n = items.get_count();
+            corpus.index = searchCreateIndex(*run, items, ms);
+            const bool ok = corpus.index.is_valid();
+            searchBuildLine(*run, fixture.first, corpus.n, ms, "after_union", "main", formatted(" ok=%d", ok ? 1 : 0));
+            if (ok) run->corpora.push_back(std::move(corpus));
         }
-        searchWork(run, ^(SearchRun &r) {
-            for (const auto &fixture : r.fixtureItems) {
-                SearchBuilt built;
-                built.name = fixture.first;
-                built.n = fixture.second.get_count();
-                const uint64_t start = nowNs();
-                built.index = r.sim->create_index(fixture.second, nullptr);
-                built.ms = searchMs(nowNs() - start);
-                r.fixtureBuilt.push_back(std::move(built));
-            }
-        }, ^{
-            searchGuard(run, ^{
-                for (SearchBuilt &built : run->fixtureBuilt) {
-                    const bool ok = built.index.is_valid();
-                    searchBuildLine(*run, built.name, built.n, built.ms, "after_union", "worker", formatted(" ok=%d", ok ? 1 : 0));
-                    if (!ok) continue;
-                    SearchCorpus corpus;
-                    corpus.name = built.name;
-                    corpus.n = built.n;
-                    corpus.index = built.index;
-                    run->corpora.push_back(std::move(corpus));
-                }
-                if (run->workFailed) note("search_build", "index=%lu corpus=fixtures status=threw", (unsigned long)run->index);
-                run->fixtureBuilt.clear();
-                run->fixtureItems.clear();
-                searchMainCorpora(run);
-            });
-        });
+        searchMainCorpora(run);
     });
 }
 
@@ -18383,7 +18487,7 @@ void searchQuote(SearchRunPtr run) {
 
 // 11. Whether a custom index sees a tag edit: a location nowhere hinted with one title, a custom index over it and real
 // tracks, the title hinted again, and the same index searched for both titles, against a fresh index (the control) and the
-// metadb itself (live).
+// metadb itself (live). Both indexes made and let go on main, searched on the worker.
 void searchTagEdit(SearchRunPtr run) {
     searchGuard(run, ^{
         if (run->sim.is_empty()) {
@@ -18404,34 +18508,49 @@ void searchTagEdit(SearchRunPtr run) {
                 fb2k::arrayRef found = index->search(searchFilter(r, query.c_str()), nullptr, 0, r.quit);
                 return found.is_valid() ? (int)found->count() : -1;
             };
-            searchWork(run, ^(SearchRun &r) {
+            searchGuard(run, ^{
                 metadb_handle_list tracks;
-                tracks.add_item(r.tagTrack);
-                searchAddReal(r, tracks);
-                r.tagIndex = r.sim->create_index(tracks, nullptr);
-                r.tagBefore = count(r, r.tagIndex, before);
-            }, ^{
-                searchGuard(run, ^{
-                    if (run->workFailed || run->tagIndex.is_empty()) {
-                        note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
-                        searchAborts(run);
-                        return;
-                    }
-                    searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagAfter}, {"artist", spl_probe::kSearchQuoteDecoy}}}});
-                    afterMs(kSearchHintSettleMs, ^{
-                        run->tagLive = searchTitleIs(run->tagTrack, spl_probe::kSearchTagAfter) ? 1 : 0;
-                        searchWork(run, ^(SearchRun &r) {
-                            r.tagSeen = count(r, r.tagIndex, after);
-                            r.tagStale = count(r, r.tagIndex, before);
-                            metadb_handle_list one;
-                            one.add_item(r.tagTrack);
-                            r.tagFresh = count(r, r.sim->create_index(one, nullptr), after);
-                        }, ^{
+                tracks.add_item(run->tagTrack);
+                searchAddReal(*run, tracks);
+                double ms = 0;
+                run->tagIndex = searchCreateIndex(*run, tracks, ms);
+                if (run->tagIndex.is_empty()) {
+                    note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
+                    searchAborts(run);
+                    return;
+                }
+                searchWork(run, ^(SearchRun &r) {
+                    r.tagBefore = count(r, r.tagIndex, before);
+                }, ^{
+                    searchGuard(run, ^{
+                        if (run->workFailed) {
+                            run->tagIndex.release();
+                            note("search_tagedit", "index=%lu status=threw", (unsigned long)run->index);
+                            searchAborts(run);
+                            return;
+                        }
+                        searchHint({{run->tagTrack, {{"title", spl_probe::kSearchTagAfter}, {"artist", spl_probe::kSearchQuoteDecoy}}}});
+                        afterMs(kSearchHintSettleMs, ^{
                             searchGuard(run, ^{
-                                note("search_tagedit", "index=%lu status=%s before=%d seen=%d stale=%d fresh=%d live=%d",
-                                     (unsigned long)run->index, run->workFailed ? "threw" : "ok", run->tagBefore,
-                                     run->tagSeen, run->tagStale, run->tagFresh, run->tagLive);
-                                searchAborts(run);
+                                run->tagLive = searchTitleIs(run->tagTrack, spl_probe::kSearchTagAfter) ? 1 : 0;
+                                metadb_handle_list one;
+                                one.add_item(run->tagTrack);
+                                double freshMs = 0;
+                                run->tagFreshIndex = searchCreateIndex(*run, one, freshMs);
+                                searchWork(run, ^(SearchRun &r) {
+                                    r.tagSeen = count(r, r.tagIndex, after);
+                                    r.tagStale = count(r, r.tagIndex, before);
+                                    if (r.tagFreshIndex.is_valid()) r.tagFresh = count(r, r.tagFreshIndex, after);
+                                }, ^{
+                                    searchGuard(run, ^{
+                                        run->tagIndex.release();
+                                        run->tagFreshIndex.release();
+                                        note("search_tagedit", "index=%lu status=%s before=%d seen=%d stale=%d fresh=%d live=%d",
+                                             (unsigned long)run->index, run->workFailed ? "threw" : "ok", run->tagBefore,
+                                             run->tagSeen, run->tagStale, run->tagFresh, run->tagLive);
+                                        searchAborts(run);
+                                    });
+                                });
                             });
                         });
                     });
@@ -18496,7 +18615,7 @@ void searchAborts(SearchRunPtr run) {
     });
 }
 
-// The end, once everything queued has run: the SDK objects let go on main, then trial_end.
+// The end, once everything queued has run: the SDK objects let go on main, every index among them, then trial_end.
 void searchFinish(const SearchRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
@@ -18506,18 +18625,17 @@ void searchFinish(const SearchRunPtr &run, const char *status) {
     const std::string statusText = status;
     SearchRunPtr held = run;
     searchDrain(run, ^{
-        note("trial_end", "index=%lu kind=search status=%s elapsed_ms=%llu keys=%u key_aborted=%u key_errors=%u corpora=%zu "
+        note("trial_end", "index=%lu kind=%s status=%s elapsed_ms=%llu keys=%u key_aborted=%u key_errors=%u corpora=%zu "
              "picks=%zu guard_stops=%u",
-             (unsigned long)held->index, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC, held->keys,
-             held->keysAborted, held->keysErrors, held->corpora.size(), held->prefixes.size(), g_guardStops);
+             (unsigned long)held->index, held->kind, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC,
+             held->keys, held->keysAborted, held->keysErrors, held->corpora.size(), held->prefixes.size(), g_guardStops);
         held->current.reset();
         held->corpora.clear();
         held->libraryIndex.release();
         held->tagIndex.release();
+        held->tagFreshIndex.release();
         held->tagTrack.release();
-        held->built.release();
-        held->fixtureBuilt.clear();
-        held->fixtureItems.clear();
+        held->sliced.release();
         held->lastArr.release();
         held->lastList.remove_all();
         held->unionList.remove_all();
@@ -18567,6 +18685,144 @@ void runSearchTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
     waitForFirstDraw(^{
         waitForLaunchSettled(index, nowNs(), "search_settle", ^{
             startSearch(index, spec, next);
+        });
+    });
+}
+
+// --- Trial kind "search_offmain" (U1-0): add_tracks off main, in a launch of its own, the search run's last. ---
+//
+// Whether a custom index made on main takes its tracks on a worker: create_index over no tracks on main, add_tracks off
+// main kSearchSliceChunk tracks at a time, one search off main, the release on main. Each step's begin line is written,
+// and so flushed, before the step runs, so a launch that crashes in one says which. The crash is the answer: the driver
+// neither retries this launch nor fails the run for it.
+
+void searchOffmainLine(const SearchRun &run, const char *step, const char *phase, const std::string &extra = "") {
+    note("search_offmain", "index=%lu step=%s phase=%s%s", (unsigned long)run.index, step, phase, extra.c_str());
+}
+
+void searchOffmainEnd(SearchRunPtr run);
+void searchOffmainSearch(SearchRunPtr run);
+
+void searchOffmainNext(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const size_t count = run->unionList.get_count();
+        const size_t chunks = spl_probe::searchSliceCount(count, spl_probe::kSearchSliceChunk);
+        if (run->sliceAt >= count) {
+            searchOffmainSearch(run);
+            return;
+        }
+        const size_t at = run->sliceAt;
+        const size_t length = std::min(spl_probe::kSearchSliceChunk, count - at);
+        const std::string where = formatted(" chunk=%zu chunks=%zu n=%zu", run->sliceMs.size() + 1, chunks, length);
+        searchOffmainLine(*run, "add_tracks", "begin", where);
+        searchWork(run, ^(SearchRun &r) {
+            const uint64_t start = nowNs();
+            r.sliced->add_tracks(pfc::list_partial_ref_t<metadb_handle_ptr>(r.unionList, at, length), nullptr);
+            r.workMs = searchMs(nowNs() - start);
+        }, ^{
+            searchGuard(run, ^{
+                if (run->workFailed) {
+                    searchOffmainLine(*run, "add_tracks", "threw", where);
+                    searchOffmainEnd(run);
+                    return;
+                }
+                searchOffmainLine(*run, "add_tracks", "end", where + formatted(" ms=%.2f", run->workMs));
+                run->sliceMs.push_back(run->workMs);
+                run->sliceAt = at + length;
+                searchOffmainNext(run);
+            });
+        });
+    });
+}
+
+void searchOffmainSearch(SearchRunPtr run) {
+    searchGuard(run, ^{
+        const double wallMs = searchMs(nowNs() - run->sliceStartNs);
+        SearchCorpus corpus;
+        corpus.name = "offmain";
+        corpus.n = run->unionList.get_count();
+        corpus.index = run->sliced;
+        run->corpora.push_back(std::move(corpus));
+        searchOffmainLine(*run, "search", "begin");
+        SearchTaskPtr task = searchTask(run->corpora.size() - 1, searchFirstText(*run), "first", "typed", 0);
+        searchRunTask(run, task, ^(SearchTaskPtr done) {
+            searchGuard(run, ^{
+                const double searchMsValue = searchMs(done->parseNs + done->searchNs);
+                searchOffmainLine(*run, "search", "end",
+                                  formatted(" ms=%.2f hits=%s qlen=%zu aborted=%d err=%d", searchMsValue,
+                                            searchHits(*done).c_str(), spl_probe::searchTextLength(done->text),
+                                            done->aborted ? 1 : 0, done->error ? 1 : 0));
+                const double maxMs =
+                    run->sliceMs.empty() ? 0 : *std::max_element(run->sliceMs.begin(), run->sliceMs.end());
+                double totalMs = run->sliceCreateMs;
+                for (double ms : run->sliceMs) totalMs += ms;
+                searchOffmainLine(*run, "all", "done",
+                                  formatted(" n=%zu chunk=%zu chunks=%zu chunk_max_ms=%.2f chunk_p95_ms=%.2f create_ms=%.2f "
+                                            "total_ms=%.2f wall_ms=%.2f search_ms=%.2f search_ok=%d",
+                                            run->unionList.get_count(), spl_probe::kSearchSliceChunk, run->sliceMs.size(),
+                                            maxMs, spl_probe::searchNearestRank(run->sliceMs, 0.95), run->sliceCreateMs,
+                                            totalMs, wallMs, searchMsValue, done->aborted || done->error ? 0 : 1));
+                searchOffmainEnd(run);
+            });
+        });
+    });
+}
+
+// The release on main, the index's last reference among them, then the trial's end.
+void searchOffmainEnd(SearchRunPtr run) {
+    searchGuard(run, ^{
+        searchOffmainLine(*run, "release", "begin");
+        const uint64_t start = nowNs();
+        run->corpora.clear();
+        run->sliced.release();
+        searchOffmainLine(*run, "release", "end", formatted(" ms=%.2f", searchMs(nowNs() - start)));
+        searchFinish(run, run->sliceAt >= run->unionList.get_count() ? "ok" : "threw");
+    });
+}
+
+void startSearchOffmain(NSUInteger index, dispatch_block_t next) {
+    auto run = std::make_shared<SearchRun>();
+    run->index = index;
+    run->kind = "search_offmain";
+    run->next = next;
+    run->startNs = nowNs();
+    run->queue = dispatch_queue_create(
+        "jl.search.offmain", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    g_searchRun = run;
+    searchGuard(run, ^{
+        note("trial_begin", "index=%lu kind=search_offmain playlists=%zu chunk=%zu", (unsigned long)index,
+             playlist_manager::get()->get_playlist_count(), spl_probe::kSearchSliceChunk);
+        searchCensus(*run);
+        if (run->sim.is_empty()) {
+            searchFinish(run, "no_sim");
+            return;
+        }
+        if (run->sfm.is_empty()) {
+            searchFinish(run, "no_filter");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(*run, keywordSkips);
+        searchOffmainLine(*run, "create", "begin");
+        run->sliceAt = 0;
+        run->sliceMs.clear();
+        run->sliceStartNs = nowNs();
+        metadb_handle_list none;
+        run->sliced = searchCreateIndex(*run, none, run->sliceCreateMs);
+        if (run->sliced.is_empty()) {
+            searchOffmainLine(*run, "create", "threw", formatted(" ms=%.2f", run->sliceCreateMs));
+            searchFinish(run, "threw");
+            return;
+        }
+        searchOffmainLine(*run, "create", "end", formatted(" ms=%.2f", run->sliceCreateMs));
+        searchOffmainNext(run);
+    });
+}
+
+void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchOffmain(index, next);
         });
     });
 }
@@ -18669,6 +18925,8 @@ void runNextTrial() {
         runFieldsTrial(index, trial, next);
     } else if ([name isEqualToString:@"search"]) {
         runSearchTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_offmain"]) {
+        runSearchOffmainTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

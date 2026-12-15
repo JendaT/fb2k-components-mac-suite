@@ -7380,15 +7380,17 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("fields: the round's row says FAIL", "| 4 | 256 | contiguous |" in "\n".join(report.fields_lines(launches_here)) and
                "| FAIL |" in "\n".join(report.fields_lines(launches_here)))
 
-# Search (U1-0; measure_open_path.sh --search): searchok's OS-cold and app-cold launches, the probe's lines as it writes them.
-# The report states the 100k figure as a fit and the exit's verdicts by the design's rules; each case is a copy with one thing
-# changed.
+# Search (U1-0; measure_open_path.sh --search): searchok's OS-cold and app-cold launches and its off-main one, the probe's
+# lines as it writes them. The report states the 100k figure as a fit and the exit's verdicts by the design's rules; each case
+# is a copy with one thing changed. Every custom index is built on main, and Shape U needs a main-safe build path.
 SR_LAUNCHES = ("searchok.search.r1.os.a1", "searchok.search.r1.app.a1")
+SR_OFFMAIN = "searchok.search.r1.offmain.a1"
 
 
-def sr_case(*changes):
-    """The search report over copies of searchok's launches, each change (index, change) applied to that launch's copy:
-    (its text, whether every launch settled and its trial ended ok, its exit table's rows as {what: (verdict, evidence)})."""
+def sr_case(*changes, offmain=None):
+    """The search report over copies of searchok's launches, each change (index, change) applied to that launch's copy;
+    offmain None for no off-main launch, else a change for a copy of it (or True, unchanged): (its text, whether every
+    search launch settled and its trial ended ok, its exit table's rows as {what: (verdict, evidence)})."""
     with tempfile.TemporaryDirectory() as folder:
         copies = []
         for name in SR_LAUNCHES:
@@ -7397,13 +7399,33 @@ def sr_case(*changes):
             copies.append(copied)
         for index, change in changes:
             change(copies[index])
-        text, ok = report.search_report(copies)
+        offmain_copy = None
+        if offmain is not None:
+            offmain_copy = os.path.join(folder, SR_OFFMAIN)
+            shutil.copytree(os.path.join(FIXTURES, SR_OFFMAIN), offmain_copy)
+            if offmain is not True:
+                offmain(offmain_copy)
+        text, ok = report.search_report(copies, offmain_copy)
         launches = []
         for copied in copies:
             launch = report.verdict_launch(copied)
             launch.done = report.read_done(copied)
             launches.append(launch)
-        return text, ok, {what: (verdict, evidence) for what, verdict, evidence in report.search_exit(launches)}
+        return text, ok, {what: (verdict, evidence) for what, verdict, evidence in report.search_exit(launches, offmain_copy)}
+
+
+def sr_crashed(holding, report_path="/x/foobar2000-2026-12-14-190848.ips"):
+    """An off-main launch that crashed in the step whose begin line holds that text: its events cut after that line, and
+    crashed.txt as wait --crash-ok writes it."""
+    def change(folder):
+        def cut(lines):
+            at = next(i for i, l in enumerate(lines) if l.startswith("# search_offmain\t") and " phase=begin" in l and
+                      holding in l)
+            return lines[:at + 1]
+        edit_file("events-1.tsv", cut)(folder)
+        with open(os.path.join(folder, "crashed.txt"), "w") as f:
+            f.write("pid=1\nreport=%s\n" % report_path)
+    return change
 
 
 def sr_both(change):
@@ -7428,14 +7450,34 @@ SR_INF = float("inf")
 sr_text, sr_ok, sr_exit = sr_case()
 check("search: searchok's launches settled and their trials ended ok", sr_ok, True)
 check("search: the exit's rows", list(sr_exit), [
-    "Settled before the trial", "Q1: does the Mac core have the index?", "Corpus shape", "Shape U's snapshot on main",
+    "Settled before the trial", "Q1: does the Mac core have the index?", "Shape U's one-shot build on main",
+    "Shape U's sliced build on main", "add_tracks off main", "Corpus shape", "Shape U's snapshot on main",
     "flag_sort's cost", "flag_sort's order", "flag_sort", "Narrowing (union)", "Debounce", "Bare words (single words only)",
     "Quoting through an album query", "Tag edit", "Abort latency", "Census"])
 check("search: settled", sr_exit["Settled before the trial"][0], "yes")
 check("search: Q1", sr_exit["Q1: does the Mac core have the index?"][0], "yes")
-check("search: the shape, judged at the larger of N's p95 and the fit's, the cold build with the first search",
-      sr_exit["Corpus shape"], ("Shape U", "cold build and first search 432 ms off main at N=60115 (<= 1000 ms); p95 4.92 ms, "
-                                "the larger of 3.10 ms measured at N and 4.92 ms at 100k by the fit (< 30 ms)"))
+check("search: the one-shot build on main, cold and per 10k, over a frame", sr_exit["Shape U's one-shot build on main"],
+      ("over", "cold os 420.00 ms, app 380.00 ms at n=60115, 69.87 ms per 10k tracks at the longest; warm 300.00 ms, "
+               "300.00 ms (gate 16 ms)"))
+check("search: the sliced build's longest slice within a frame", sr_exit["Shape U's sliced build on main"],
+      ("within", "os: the longest slice 9.50 ms, chunk p95 9.10 ms over 15 chunks at n=60115, the empty create 0.05 ms; wall "
+                 "410.00 ms and its first search 3.00 ms; app: the longest slice 8.00 ms, chunk p95 7.70 ms over 15 chunks at "
+                 "n=60115, the empty create 0.05 ms; wall 395.00 ms and its first search 3.00 ms (gate: the longest slice "
+                 "<= 16 ms)"))
+check("search: no off-main launch given", sr_exit["add_tracks off main"],
+      ("not run", "no off-main launch given (--search-offmain)"))
+check("search: the shape, main-safe by the sliced build, judged at the larger of N's p95 and the fit's, its wall time with "
+      "the first search", sr_exit["Corpus shape"],
+      ("Shape U", "main-safe by the sliced build on main: its wall time and the first search 413 ms at N=60115 (<= 1000 ms); "
+                  "p95 4.92 ms, the larger of 3.10 ms measured at N and 4.92 ms at 100k by the fit (< 30 ms)"))
+check_true("search: every build on main, and why", "Every custom index is built on main (where=main)" in sr_text and
+           "on the Mac core 2.26 create_index bugchecks off main" in sr_text and "| worker |" not in sr_text)
+check_true("search: the sliced build's line in the table", "| union_sliced | 60115 | 120.05 | after_union | main | ok=1 chunk=4096 "
+           "chunks=15 chunk_max_ms=9.50 chunk_p95_ms=9.10 create_ms=0.05 total_ms=120.05 wall_ms=410.00 |" in sr_text)
+check_true("search: the first search on each build", "| searchok.search.r1.os.a1 (os-cold) | union_sliced | 0 | 0 | 3.00 | 200 "
+           "| 2800 | 21000 |" in sr_text and "| searchok.search.r1.os.a1 (os-cold) | union | 1 | 1 | 12.50 |" in sr_text)
+check_true("search: the off-main section says none was given", "The off-main launch: none given." in sr_text and
+           "Outcome: not run." in sr_text)
 check("search: the snapshot on main, timed whole, per 10k tracks", sr_exit["Shape U's snapshot on main"],
       ("within", "the longest 5.10 ms over 2 launches for 60115 tracks, 0.85 ms per 10k tracks; of it the playlists' union "
                  "4.20 ms for 60100 tracks, 0.70 ms per 10k (gate 16 ms)"))
@@ -7467,7 +7509,7 @@ check("search: an aborted key is infinite, one in error isn't counted",
        report.search_key_ms({"aborted": "0", "err": "1", "parse_us": "1", "search_us": "1"}),
        report.search_key_ms({"aborted": "0", "err": "0", "parse_us": "500", "search_us": "1500"})], [SR_INF, None, 2.0])
 check_true("search: the keystroke table by length, launches pooled, the aborted counted in",
-           "| 2 | 2.98 / 2.98 / 2.98 | 0.58 / 0.58 / 0.58 | 2.38 / 2.38 / 2.38 | 0.68 / 0.68 / 0.68 | 2.48 / 2.48 / 2.48 | "
+           "| 2 | 2.98 / 2.98 / 2.98 | 2.88 / 2.88 / 2.88 | 0.58 / 0.58 / 0.58 | 2.38 / 2.38 / 2.38 | 0.68 / 0.68 / 0.68 | 2.48 / 2.48 / 2.48 | "
            "0.05 / 0.05 / 0.05 | 6.20 / 6.20 / 6.20 | inf / inf / inf (6 aborted) |" in sr_text)
 check_true("search: aborted keys make plan B's p95 infinite, started or not",
            "| planb | 60115 | 24 | 18 | 2 | 4 | 0 | inf | 45.30 | 60.08 |" in sr_text)
@@ -7488,10 +7530,78 @@ check("search: Shape U slow at N and at the fit is P", sr_exit_slow["Corpus shap
 check_true("search: with no cold figure for P", "no cold figure, as its builds ran after the union's" in
            sr_exit_slow["Corpus shape"][1])
 check("search: and a top-up note past 25 ms", "a top-up trial is designed now" in sr_text_slow, True)
-_, _, sr_exit_build = sr_case((0, pf_field("search_build", "build_ms", "1500.00", " corpus=union ")))
-check("search: a cold build over 1 s is P", sr_exit_build["Corpus shape"][0], "Shape P")
-_, _, sr_exit_first = sr_case((0, pf_field("search_build", "build_ms", "990.00", " corpus=union ")))
-check("search: the build and the first search over 1 s together is P", sr_exit_first["Corpus shape"][0], "Shape P")
+_, _, sr_exit_build = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")))
+check("search: the only main-safe path's wall time over 1 s is P", sr_exit_build["Corpus shape"],
+      ("Shape P", "Shape U's best main-safe path, the sliced build on main: its wall time and the first search 1503 ms at "
+                  "N=60115, and p95 4.92 ms (3.10 ms at N, 4.92 ms at 100k by the fit): not both within 1000 ms and 30 ms; "
+                  "Shape P's p95 6.50 ms at its N, and no cold figure, as its builds ran after the union's"))
+_, _, sr_exit_first = sr_case((0, pf_field("search_build", "wall_ms", "998.00", " corpus=union_sliced ")))
+check("search: its wall time and the first search over 1 s together is P", sr_exit_first["Corpus shape"][0], "Shape P")
+_, _, sr_exit_oneshot = sr_case(*sr_both(pf_field("search_build", "build_ms", "11.20", " corpus=union ")))
+check("search: a one-shot build within a frame is main-safe, and the faster path judged",
+      (sr_exit_oneshot["Shape U's one-shot build on main"][0], sr_exit_oneshot["Corpus shape"][1].split(" (<=")[0]),
+      ("within", "main-safe by the one-shot build on main: its wall time and the first search 24 ms at N=60115"))
+_, _, sr_exit_slice = sr_case((1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")))
+check("search: a slice over a frame, with the one-shot build over and no off-main launch, is no main-safe path",
+      (sr_exit_slice["Shape U's sliced build on main"][0], sr_exit_slice["Corpus shape"]),
+      ("over", ("Shape U not main-safe", "no main-safe build path: the one-shot build on main 420.00 ms, the sliced build's "
+                                         "longest slice 16.50 ms (gate 16 ms each), add_tracks off main not run; Shape P's "
+                                         "p95 6.50 ms at its N")))
+check("search: and no debounce picked for it", sr_exit_slice["Debounce"], ("-", "no shape picked: Shape U isn't main-safe"))
+_, _, sr_exit_create = sr_case((0, pf_field("search_build", "create_ms", "17.00", " corpus=union_sliced ")))
+check("search: the empty create is a slice too", (sr_exit_create["Shape U's sliced build on main"][0],
+                                                 sr_exit_create["Corpus shape"][0]), ("over", "Shape U not main-safe"))
+_, _, sr_exit_nofirst = sr_case(*sr_both(pf_drop(" corpus=union_sliced app_cold=")))
+check("search: a main-safe path with no first search after it", sr_exit_nofirst["Corpus shape"],
+      ("undecided", "a main-safe build path (the sliced build on main), but no first search after it"))
+sr_text_om, sr_ok_om, sr_exit_om = sr_case(offmain=True)
+check("search: the off-main launch ok", sr_exit_om["add_tracks off main"],
+      ("ok", "15 chunks of 4096 tracks at n=60115 added off main: chunk max 9.50 ms, p95 9.40 ms; the empty create on main "
+             "0.04 ms; the search off main 2.40 ms; wall 150.00 ms from the create to the last chunk"))
+check("search: is a main-safe path, the fastest here", sr_exit_om["Corpus shape"][1].split(" (<=")[0],
+      "main-safe by add_tracks off main: its wall time and the first search 152 ms at N=60115")
+check_true("search: its steps in the report", "The off-main launch: searchok.search.r1.offmain.a1." in sr_text_om and
+           "| add_tracks | end | 15 of 15 | 2771 | 9.50 |" in sr_text_om and "| release | end | - | - | 1.20 |" in sr_text_om)
+check("search: and no say in the report's exit", sr_ok_om, True)
+check_true("search: no strings with the off-main launch in", "SENTINEL" not in sr_text_om and "/Users/" not in sr_text_om)
+_, _, sr_exit_om_slice = sr_case((1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")),
+                                 offmain=True)
+check("search: off main ok keeps Shape U with the slices over", sr_exit_om_slice["Corpus shape"][0], "Shape U")
+sr_text_crash, sr_ok_crash, sr_exit_crash = sr_case(
+    (1, pf_field("search_build", "chunk_max_ms", "16.50", " corpus=union_sliced ")),
+    offmain=sr_crashed(" chunk=1 "))
+check("search: an off-main launch that crashed in its first add_tracks", sr_exit_crash["add_tracks off main"],
+      ("crashed", "crashed in step add_tracks, chunk 1 of 15, begun and never ended; crash report: "
+                  "/x/foobar2000-2026-12-14-190848.ips. A bugcheck spells its message in the crashing frames "
+                  "(knowledge_base/07_DEBUGGING.md, 4.5)"))
+check("search: so with the slices over, no main-safe path", sr_exit_crash["Corpus shape"][0], "Shape U not main-safe")
+check_true("search: the crash said in its section, and no failure of the report", "Outcome: crashed." in sr_text_crash and
+           sr_ok_crash)
+_, _, sr_exit_crash_ok = sr_case(offmain=sr_crashed(" chunk=1 "))
+check("search: a crash off main leaves the sliced build's verdict", sr_exit_crash_ok["Corpus shape"][1].split(":")[0],
+      "main-safe by the sliced build on main")
+_, _, sr_exit_create_crash = sr_case(offmain=sr_crashed(" step=create "))
+check("search: one that crashed in the create on main says so", sr_exit_create_crash["add_tracks off main"][1].split(";")[0],
+      "crashed in step create, begun and never ended")
+
+
+def sr_hung(folder):
+    edit_file("events-1.tsv", lambda lines: lines[:next(i for i, l in enumerate(lines) if " chunk=3 " in l) + 1])(folder)
+
+
+_, _, sr_exit_hung = sr_case(offmain=sr_hung)
+check("search: one that ended with no crash report noted is unfinished", sr_exit_hung["add_tracks off main"],
+      ("unfinished", "ended unfinished, last step add_tracks, chunk 3 of 15, begun and never ended"))
+_, _, sr_exit_threw = sr_case(offmain=lambda folder: (
+    edit_file("events-1.tsv", lambda lines: [
+        l.replace("step=add_tracks phase=end chunk=2 ", "step=add_tracks phase=threw chunk=2 ") for l in lines
+        if " chunk=3 " not in l and " chunk=4 " not in l])(folder),
+    pf_field("trial_end", "status", "threw")(folder)))
+check("search: one whose add_tracks threw", sr_exit_threw["add_tracks off main"][0], "threw")
+_, _, sr_exit_om_search = sr_case(offmain=pf_field("search_offmain", "search_ok", "0", " step=all "))
+check("search: one whose search off main failed is no main-safe path", (sr_exit_om_search["add_tracks off main"][0],
+                                                                        sr_exit_om_search["Corpus shape"][1].split(":")[0]),
+      ("search failed", "main-safe by the sliced build on main"))
 sr_text_steep, _, sr_exit_steep = sr_case(*sr_both(lambda folder: (
     sr_keys((" corpus=u10k ", " pass=full "), sr_slower(100))(folder),
     sr_keys((" corpus=union ", " pass=full "), sr_slower(11))(folder))))
@@ -7499,13 +7609,20 @@ check("search: a p95 over 30 ms at N is P though the fit is under", sr_exit_stee
 check_true("search: judged at N's, the fit's under it", "At 100k: -20.25 ms." in sr_text_steep and
            "p95 33.65 ms (33.65 ms at N, -20.25 ms at 100k by the fit)" in sr_exit_steep["Corpus shape"][1])
 _, _, sr_exit_failed = sr_case(*sr_both(pf_field("search_build", "ok", "0", " corpus=union ")))
-check("search: a Shape U build that failed is no Shape U", (sr_exit_failed["Corpus shape"][0],
-                                                           sr_exit_failed["Corpus shape"][1].startswith("no Shape U measured")),
-      ("undecided", True))
-check("search: and no debounce for an undecided shape", sr_exit_failed["Debounce"], ("-", "the shape is undecided"))
+check("search: a one-shot build that failed leaves the sliced one", (sr_exit_failed["Shape U's one-shot build on main"],
+                                                                    sr_exit_failed["Corpus shape"][0]),
+      (("-", "no cold build that made an index (ok=1)"), "Shape U"))
 _, _, sr_exit_nokeys = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# search_key\t") and (" corpus=union " in l or " corpus=union_sliced " in l) and
+                             " kind=typed " in l)])))
+check("search: no keystrokes on either of Shape U's builds is no Shape U",
+      (sr_exit_nokeys["Corpus shape"][0], sr_exit_nokeys["Corpus shape"][1].startswith("no Shape U measured")),
+      ("undecided", True))
+check("search: and no debounce for an undecided shape", sr_exit_nokeys["Debounce"], ("-", "the shape is undecided"))
+_, _, sr_exit_sliced_keys = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not (l.startswith("# search_key\t") and " corpus=union " in l and " kind=typed " in l)])))
-check("search: nor one with no keystrokes on it", sr_exit_nokeys["Corpus shape"][0], "undecided")
+check("search: with none on the one-shot build, the sliced build's keystrokes judge Shape U",
+      sr_exit_sliced_keys["Corpus shape"][0], "Shape U")
 sr_text_cens, _, sr_exit_cens = sr_case(*sr_both(sr_keys((" corpus=u50k ", " pass=full ", " qlen=1 "), sr_aborted)))
 check("search: a custom index with keys aborted past 5% has no fit, so P", sr_exit_cens["Corpus shape"][0], "Shape P")
 check_true("search: said so", "No fit: a point's p95 is inf" in sr_text_cens)
@@ -7552,12 +7669,30 @@ with tempfile.TemporaryDirectory() as folder:
     for name in SR_LAUNCHES:
         copies.append(os.path.join(folder, name))
         shutil.copytree(os.path.join(FIXTURES, name), copies[-1])
+    offmain_copy = os.path.join(folder, SR_OFFMAIN)
+    shutil.copytree(os.path.join(FIXTURES, SR_OFFMAIN), offmain_copy)
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
     check("search: the report's exit on ok", (done.returncode, done.stdout.splitlines()[0]),
           (0, "# Search census and keystroke cost (U1-0)"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies + ["--search-offmain", offmain_copy],
+                          stdout=subprocess.PIPE, text=True)
+    check("search: and with the off-main launch", (done.returncode, "| add_tracks off main | ok |" in done.stdout), (0, True))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-offmain", offmain_copy], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True)
+    check("search: --search-offmain alone refused", (done.returncode, done.stderr.strip()),
+          (1, "--search-offmain goes with --search-report"))
     launches_here, _ = report.load_launches(folder, "searchok")
-    check("search: the label report's section", report.search_lines(launches_here)[:1], ["## Search"])
+    check("search: the label report's section, the off-main launch on its own line", [
+        l for l in report.search_lines(launches_here) if l.startswith("## ") or "off-main launch:" in l],
+          ["## Search", "- search r1 offmain, the off-main launch: ok, last step release, end."])
     check("search: nothing flagged on ok", report.search_flags(launches_here), [])
+    sr_crashed(" chunk=1 ")(offmain_copy)
+    edit_file("measure.done", lambda lines: lines + ["crashed=1"])(offmain_copy)
+    launches_here, _ = report.load_launches(folder, "searchok")
+    check("search: the label report says where the off-main launch crashed, and flags nothing for it", (
+        [l for l in report.search_lines(launches_here) if "off-main launch:" in l], report.search_flags(launches_here)),
+          (["- search r1 offmain, the off-main launch: crashed, last step add_tracks, chunk 1 of 15, begun and never ended."],
+           []))
     pf_field("trial_end", "status", "error")(copies[1])
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-report"] + copies, stdout=subprocess.PIPE, text=True)
     check("search: and 2 when a trial didn't end ok", done.returncode, 2)

@@ -1939,6 +1939,11 @@ inline constexpr const char *kSearchFields[] = {"[%artist%]", "[%album%]", "[%ti
 inline constexpr size_t kSearchFieldCount = sizeof(kSearchFields) / sizeof(kSearchFields[0]);
 // Plan B's chunk: test_multi_ex over this many tracks at a time, the abort looked at between them.
 inline constexpr size_t kSearchPlanBChunk = 4096;
+// A sliced build's: add_tracks over this many tracks a run-loop turn on main (union_sliced), or a step off main (the
+// search_offmain trial).
+inline constexpr size_t kSearchSliceChunk = 4096;
+// How many slices n tracks take, the last one short. None for none.
+inline constexpr size_t searchSliceCount(size_t n, size_t chunk) { return chunk == 0 ? 0 : (n + chunk - 1) / chunk; }
 // The fixed queries, with no user text.
 inline constexpr const char *kSearchSyntaxQueries[] = {"%codec% IS FLAC", "%length_seconds% GREATER 300"};
 inline constexpr size_t kSearchSyntaxCount = sizeof(kSearchSyntaxQueries) / sizeof(kSearchSyntaxQueries[0]);
@@ -2062,6 +2067,16 @@ inline double searchMedian(std::vector<double> values) {
     std::sort(values.begin(), values.end());
     const size_t middle = values.size() / 2;
     return values.size() % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+}
+
+// Nearest rank, as probe_report.py's search_percentile: the smallest value with at least share of the values at or below
+// it. 0 for none.
+inline double searchNearestRank(std::vector<double> values, double share) {
+    if (values.empty()) return 0;
+    std::sort(values.begin(), values.end());
+    const double rank = std::ceil(share * (double)values.size());
+    const size_t at = rank < 1 ? 1 : (size_t)rank;
+    return values[std::min(at, values.size()) - 1];
 }
 
 // Whether the trial's narrowing pass searches only the last hits: next is prev with more typed after it. The report holds

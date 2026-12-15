@@ -4651,17 +4651,28 @@ Mac core gives for search, and what a keystroke costs on each corpus the design 
 (does the Mac core have the index?) and picks the local corpus's shape. Probe only, as every trial here: none of it is in a
 normal build.
 
-`measure_open_path.sh --search --label <name>` runs it: three launches on one run copy with the 10k fixture active, as a
-cold-hit sample's. A quiet first launch on a fresh copy (`{"kind": "quiet"}`: the host's first-launch work lands there), a
-fresh clone of that copy (`reclone`, so every file is new to the OS cache), the OS-cold search launch on the clone, then the
-app-cold one on the same clone. Each search launch has a quit-check. The copy is barred (`<label>.search.spent`) before the
-OS-cold launch starts, as that launch may hint its location however it ends, and becomes the label's (`<label>.search`) once
-it is done; no `--reuse-run` runs on it either way, and an OS-cold launch that didn't finish has its retry start from a fresh
-copy. A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. The search plan:
+`measure_open_path.sh --search --label <name>` runs it: four launches on one run copy with the 10k fixture active, the
+first three as a cold-hit sample's. A quiet first launch on a fresh copy (`{"kind": "quiet"}`: the host's first-launch work
+lands there), a fresh clone of that copy (`reclone`, so every file is new to the OS cache), the OS-cold search launch on the
+clone, then the app-cold one on the same clone, then the off-main launch on it (below). Each search launch has a quit-check.
+The copy is barred (`<label>.search.spent`) before the OS-cold launch starts, as that launch may hint its location however it
+ends, and becomes the label's (`<label>.search`) once it is done; no `--reuse-run` runs on it either way, and an OS-cold
+launch that didn't finish has its retry start from a fresh copy. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. The search plan, and the off-main one:
 
 ```json
 {"kind": "search", "cold": "os", "f10k": {"name": "probe 10k"}, "f50k": {"name": "probe 50k"}}
+{"kind": "search_offmain"}
 ```
+
+**Every custom index is made and let go on main.** On the Mac core 2.26 `search_index_manager::create_index` is main-thread
+only, whatever `search_tools.h` says ("OK to call from any thread"): aba7a9b2's run crashed in every search launch at its
+first `create_index` on the trial's queue, a deliberate bugcheck, `FB2K_BUGCHECK__ENSURE_MAIN_THREAD` (DEVLOG 2026-12-14;
+`knowledge_base/03_SDK_SERVICE_PATTERNS.md`, section 13). The index's release unregisters through the same check, so the
+trial lets every index go on main too: a worker searches an index by reference only, and hands the run back to main
+(`searchHopToMain`) without keeping a reference of its own, so the run's last reference, and an index it may still hold, is
+never dropped on the worker. Searching stays off main, as `search_tools.h` allows, and as the playlist indexes did in that
+run.
 
 The fixtures are found by name, as every trial's are (`target_fields`, from base's `index.txt`); the design's U1-0 says so
 too.
@@ -4688,36 +4699,44 @@ The trial (`search`), from the first draw and a settled launch (`# search_settle
    to type, or whose first word is a query keyword (`All`, `Not` and the like, case aside: `searchIsQueryKeyword`), is passed
    over (`keyword_skips`). Typing a pick is its prefixes of 1 to 12 characters, whole UTF-8 characters, surrounding blanks
    trimmed.
-3. **Shape U**, off main on the trial's serial queue: `create_index` over the snapshot, cold (the plan's `os` or `app`), the
-   launch's first search on it (the first pick's first character, `# search_first`), and a second build, warm. The active 10k
-   fixture is warm before even the cold build: the panel showed it at the launch.
-4. **Shape U's kind at 10k and 50k**, off main: `create_index` over each fixture's tracks (`u10k`, `u50k`), the tracks taken
-   on main. These and Shape U are the fit's points.
-5. **The other corpora**, on main where the SDK says so: `create_playlist_index` for each fixture (`f10k`, `f50k`, the
+3. **Shape U in one go**, on main, its whole build a main-thread stall: `create_index` over the snapshot, cold (the plan's
+   `os` or `app`), the launch's first search on it off main (the first pick's first character, `# search_first`), and a
+   second build, warm, let go at once. The active 10k fixture is warm before even the cold build: the panel showed it at the
+   launch.
+4. **Shape U in slices** (`union_sliced`), on main, the design's way out of a build too long for one turn: `create_index`
+   over no tracks, then `add_tracks` over 4096 of the snapshot's tracks a run-loop turn (`list_partial_ref_t`, a
+   `dispatch_async` to main between slices), each slice timed. Its line has the longest slice (`chunk_max_ms`), the slices'
+   p95 (`chunk_p95_ms`, nearest rank as the report's), the empty create (`create_ms`), their sum (`total_ms`, also
+   `build_ms`) and the wall time from the create to the last slice, the turns between included (`wall_ms`). Then a first
+   search on it (`# search_first corpus=union_sliced`). It runs after the one-shot builds, so its tracks are warm
+   (`cold=after_union`).
+5. **Shape U's kind at 10k and 50k**, on main: `create_index` over each fixture's tracks (`u10k`, `u50k`). These and Shape U
+   are the fit's points.
+6. **The other corpora**, on main where the SDK says so: `create_playlist_index` for each fixture (`f10k`, `f50k`, the
    design's (a), kept out of the fit); the library index from the census; Shape P, every playlist's `create_playlist_index`,
    searched in turn with the hits merged and deduplicated; plan B, `test_multi_ex` over the snapshot 4096 tracks a chunk, the
    abort looked at between chunks (the design's `test_multi_here`, without its copy). Every build from step 4 on comes after
    the union has touched its tracks, so its line says `cold=after_union`; a build that defers its work shows about 0 ms, and
    Shape P has no cold figure.
-6. **flag_sort**, at 10k and 50k hits, on `u10k` and `u50k` (the custom indexes the provider would sort on, every track):
+7. **flag_sort**, at 10k and 50k hits, on `u10k` and `u50k` (the custom indexes the provider would sort on, every track):
    one untimed warm-up search, then `ALL` plain and `ALL SORT BY` the library selection pattern with `flag_sort`, 3 times
    each, alternating which goes first, their medians logged (and each run); then once each, `ALL` with `flag_sort` and no SORT
    BY, and the plain hits sorted by the pattern (`sort_by_format_v2`). `same_order` holds flag_sort's order against the
    pattern sort's track for track, `same_keys` by the pattern's text (ties aside), and `implicit` says what order flag_sort
    gives a query with no SORT BY: the input's, the pattern's, the path's or another.
-7. **Typing.** Each corpus in turn, in the order they were made: Shape U, `u10k`, `u50k`, `f10k`, `f50k`, the library, Shape
-   P, plan B. Each pick is typed a character every 80 ms. Each keystroke aborts the one before, then on the serial worker
+8. **Typing.** Each corpus in turn, in the order they were made: Shape U, its sliced build, `u10k`, `u50k`, `f10k`, `f50k`,
+   the library, Shape P, plan B. Each pick is typed a character every 80 ms. Each keystroke aborts the one before, then on the serial worker
    `create_ex` with `KFlagSuppressNotify` (and `KFlagAllowSort`) and the search, each timed; a keystroke whose abort came
    before the worker took it up ends at once with `started=0`. Two passes: `full` searches the whole corpus at every
    keystroke; `narrow` searches only the last completed keystroke's hits while the text only grows (`searchNarrows`). The
    OS-cold launch types the full pass first and the app-cold one the narrowing pass first (`order=` on `trial_begin`), so a
    gain that is only the second pass's warmth shows as the launches disagreeing. Shape P has only the full pass. A pause of
    200 ms after each pick's last keystroke is done.
-8. **Fixed queries** on every corpus, with no user text: `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
-9. **Bare words** (the design's open question 2): each pick's first word alone, against `"%artist% %album% %title%" HAS` it,
-   on Shape U (plan B with no index manager), by the tracks each finds. Single words only: what a bare text of two words does
-   isn't tested.
-10. **Quoting** through an album query, the form U1-2's `LocalQuery::albumQuery` will build (`%album artist% IS "a" AND
+9. **Fixed queries** on every corpus, with no user text: `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
+10. **Bare words** (the design's open question 2): each pick's first word alone, against `"%artist% %album% %title%" HAS` it,
+    on Shape U (plan B with no index manager), by the tracks each finds. Single words only: what a bare text of two words does
+    isn't tested.
+11. **Quoting** through an album query, the form U1-2's `LocalQuery::albumQuery` will build (`%album artist% IS "a" AND
     %album% IS "b"`): an album artist and an album each holding an AND and a double quote, quoted three ways (the quote
     doubled, a backslash before it, left as it is). Three tracks at locations nowhere, their info the probe's own, handed to
     `search_filter_v4::test_v4` as a metadb callback's data: the album's, a decoy holding what a query cut at a quote or an
@@ -4725,17 +4744,31 @@ The trial (`search`), from the first draw and a settled launch (`# search_settle
     The control, the plain album's query unquoted (`IS zqsplprobeplain`), must match the plain album's alone, or the check
     says nothing; `quoted_plain`, the same in quotes, says whether the core takes a quoted value at all. `artistQuery` takes
     the rule `albumQuery` does, and isn't tested apart.
-11. **Tag edit**: the location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted
+12. **Tag edit**: the location nowhere hinted with one title, a custom index over it and 100 real tracks, the title hinted
     again; then whether that same index finds the new title (`seen`) or still the old (`stale`), against a fresh index
-    (`fresh`) and the metadb itself (`live`).
-12. **Aborts**: on Shape U and plan B, 10 searches each of one character, aborted 1 to 5 ms after they were queued, by a timer
+    (`fresh`) and the metadb itself (`live`). Both indexes are made and let go on main, and searched on the worker.
+13. **Aborts**: on Shape U and plan B, 10 searches each of one character, aborted 1 to 5 ms after they were queued, by a timer
     on main; the latency runs from the abort to the search's end on the worker. The line says where the abort landed:
     `offset_us` from the queueing, `abort_at_us` from the worker's start (below 0 when the worker took the search up after
     it), and `started`.
 
-Then `trial_end`; the SDK objects are let go on main once the worker is idle. Every worker block owns what it uses through a
-`GateHeld` (`ShutdownGate.h`), so the gate's wait at quit covers its release, and no hop to main captures one; a quit
-mid-trial aborts the running search and the run's longer work.
+Then `trial_end`; the SDK objects, every index among them, are let go on main once the worker is idle. Every worker block
+owns what it uses through a `GateHeld` (`ShutdownGate.h`), so the gate's wait at quit covers it, and no hop to main captures
+one: the block lets its work go inside the gate and moves the run and the next step to main (`searchHopToMain`), which lets
+them go there. A quit mid-trial aborts the running search and the run's longer work.
+
+**The off-main launch** (`search_offmain`), the run's last, on the same clone, once: whether a custom index made on main takes
+its tracks on a worker. From the first draw and a settled launch it takes the census (for the snapshot) and the picks (for one
+text), then: `create_index` over no tracks on main; `add_tracks` off main, 4096 of the snapshot's tracks a step on the
+trial's queue; one search off main (the first pick's first character); the release on main. Each step's begin line is written
+(and so flushed) before the step runs, and its end line after, so a launch that crashes says which step it was in. A crash
+is the answer this launch is for, not a failure: its `wait` takes `--crash-ok`, which passes a launch that ended before its
+`plan_done` and writes `crashed.txt` (`pid=`, and `report=` the crash report by pid, or `none`); `run_launch` then skips the
+quit-check and writes `crashed=1` and `quit=crashed` into `measure.done`. The driver never retries it and never fails the run
+for it (a crash, a hang or another failure alike): it names the step the launch ended in and the crash report, and writes the
+search report from the two search launches all the same. A rerun has nothing to do once it has a `measure.done`, crashed or
+not. If the run copy is no longer the label's, it isn't run, and says so. A throw in it (`phase=threw`) is part of its answer
+too, so it writes no `trial_error`.
 
 ```
 # search_settle  <t_ns>  index= status=ok|timeout|error waited_ms= panels= work= changes= quiet=
@@ -4744,11 +4777,15 @@ mid-trial aborts the running search and the run's longer work.
                          pl_union= pl_union_ms= lib_items_ms= merge_ms= snap= snap_ms= lib_added= playlists=
                          (lib_* and libidx* - when what they need is missing)
 # search_picks   <t_ns>  index= picks= keys= keyword_skips=
-# search_build   <t_ns>  index= corpus=union n= build_ms= cold=os|app|warm where=worker ok=0|1
-# search_build   <t_ns>  index= corpus=u10k|u50k n= build_ms= cold=after_union where=worker ok=0|1
+# search_build   <t_ns>  index= corpus=union n= build_ms= cold=os|app|warm where=main ok=0|1
+# search_build   <t_ns>  index= corpus=union_sliced n= build_ms= cold=after_union where=main ok=1 chunk=4096 chunks=
+                         chunk_max_ms= chunk_p95_ms= create_ms= total_ms= wall_ms=
+                         (or ok=0 failed=create create_ms=, or ok=0 failed=add_tracks chunk= chunks=)
+# search_build   <t_ns>  index= corpus=u10k|u50k n= build_ms= cold=after_union where=main ok=0|1
 # search_build   <t_ns>  index= corpus=f10k|f50k|library|perpl|planb n= build_ms= cold=after_union where=main|-
-                         [playlists= indexes=]          (or corpus= skipped=no_sim|no_fixture, or corpus=fixtures status=threw)
-# search_first   <t_ns>  index= corpus=union app_cold=1 os_cold=0|1 ms= parse_us= search_us= hits= qlen= aborted= err=
+                         [playlists= indexes=]          (or corpus= skipped=no_sim|no_fixture)
+# search_first   <t_ns>  index= corpus=union|union_sliced app_cold=0|1 os_cold=0|1 ms= parse_us= search_us= hits= qlen=
+                         aborted= err=                  (app_cold=1 on union, the launch's first; 0 on union_sliced)
 # search_sort    <t_ns>  index= corpus=u10k|u50k n= plain_ms= flagsort_ms= reps= plain_runs= flagsort_runs= implicit_ms=
                          pattern_ms= same_order= same_keys= explicit= implicit=input|pattern|path|other query=all|tf cold=
                          err=-|threw
@@ -4764,15 +4801,34 @@ mid-trial aborts the running search and the run's longer work.
                          picks= guard_stops=
 ```
 
+The off-main launch's, after its `search_settle`, `search_census` and its own `trial_begin`:
+
+```
+# trial_begin    <t_ns>  index= kind=search_offmain playlists= chunk=4096
+# search_offmain <t_ns>  index= step=create phase=begin|end|threw [ms=]
+# search_offmain <t_ns>  index= step=add_tracks phase=begin|end|threw chunk= chunks= n= [ms=]
+# search_offmain <t_ns>  index= step=search phase=begin|end [ms= hits= qlen= aborted= err=]
+# search_offmain <t_ns>  index= step=all phase=done n= chunk= chunks= chunk_max_ms= chunk_p95_ms= create_ms= total_ms=
+                         wall_ms= search_ms= search_ok=0|1
+# search_offmain <t_ns>  index= step=release phase=begin|end [ms=]
+# search_offmain <t_ns>  index= step=- phase=threw     (a throw outside a step)
+# trial_end      <t_ns>  index= kind=search_offmain status=ok|threw|error|no_sim|no_filter elapsed_ms= ...
+```
+
+Its `wall_ms` runs from the create to the last chunk's end line on main, the hops included; `search_ms` is the search's parse
+and search.
+
 `total_us` runs from the keystroke's queueing on main to its end on the worker, so it holds the wait behind the one before.
 `sorted` is 0: the typing passes no `flag_sort` (the sort lines measure it apart). `hits` is `-` for a search aborted or in
 error. A query that doesn't parse is `err=1`. `started=1` once the worker is past its pre-check and the parse began.
 
-**The report**, `probe_report.py --search-report <OS-cold folder> <app-cold folder>`, which the driver writes to
-`<label>.search.md` and whose exit table it prints; it exits 2 if a launch didn't settle (`search_settle` not `ok`: the
-launch's own work may be in the times) or its trial didn't end `ok`, and the driver fails the run then. It holds the census
+**The report**, `probe_report.py --search-report <OS-cold folder> <app-cold folder> [--search-offmain <off-main folder>]`,
+which the driver writes to `<label>.search.md` and whose exit table it prints; it exits 2 if a search launch didn't settle
+(`search_settle` not `ok`: the launch's own work may be in the times) or its trial didn't end `ok`, and the driver fails the
+run then. What the off-main launch came to is an answer either way and never changes the exit code. It holds the census
 and the snapshot with its ms per 10k tracks (the sandbox library is 15 tracks and can't speak for scale, S28: the per-10k
-figures project to the daily library's count), every build, the first search, p50 / p95 / max of parse and search by corpus
+figures project to the daily library's count), every build, the first search on each of Shape U's builds, the off-main
+launch's steps and outcome, p50 / p95 / max of parse and search by corpus
 and query length (the full pass, both launches pooled), aborted (started and not) and errors by corpus, the narrowing pass
 against the full one in each order, the 100k figure, flag_sort, the bare words, quoting, the tag edit and the aborts, then the
 exit's verdicts by the design's rules. **An aborted keystroke counts as infinite** in every percentile: its user waited past
@@ -4782,34 +4838,42 @@ it, so a p95 is `inf` once more than 5% of its keystrokes were aborted, and each
 |---|---|
 | Settled before the trial | `search_settle status=ok` in every launch |
 | Q1 | `sim=1 sfm2=1 libidx=1` in every launch |
-| Corpus shape | Shape U if a cold build made an index (`ok=1`) and Shape U has keystrokes, its cold build plus the launch's first search (the longer of the two launches') is 1 s or less, and its p95, the larger of the measured one at N and the fit's at 100k, is under 30 ms; else Shape P (which has no cold figure); plan B only with `sim=0`; undecided with no Shape U measured |
+| Shape U's one-shot build on main | the longest cold `build_ms` of `corpus=union`, 16 ms or less (one frame), with its ms per 10k tracks and the warm builds beside it |
+| Shape U's sliced build on main | its longest slice, the longer of `chunk_max_ms` and the empty create's `create_ms`, 16 ms or less in every launch; with the chunk p95, the wall time and its first search |
+| add_tracks off main | the off-main launch: `ok` (every step ended and its search found, `search_ok=1`) with its chunk max and p95, the search and the wall time; `crashed` with the step it was in and the crash report; else how it ended and where (`unfinished`, `threw`, `search failed`), or `not run` |
+| Corpus shape | Shape U needs a main-safe build path: the one-shot build within 16 ms, or the sliced build's longest slice within 16 ms, or add_tracks off main ok. With none, `Shape U not main-safe` (Shape P's p95 beside it, the call the user's). With one or more, the fastest path's wall time plus the first search after it (the longer of the two launches': the one-shot `build_ms` plus `search_first corpus=union`, the sliced `wall_ms` plus `search_first corpus=union_sliced`, the off-main `wall_ms` plus `search_ms`) must be 1 s or less, and Shape U's p95, the larger of the measured one at N (on `union`, or `union_sliced` with no keystrokes on `union`) and the fit's at 100k, under 30 ms, for Shape U; else Shape P (which has no cold figure). Plan B only with `sim=0`; undecided with no keystrokes on Shape U, too few points to fit, or a main-safe path with no first search after it |
 | Shape U's snapshot on main | the longest `snap_ms` over the launches, 16 ms or less; over that, slice the snapshot or keep the index (5.5) |
 | flag_sort's cost | its median over the plain search's, fitted to 100k over `u10k` and `u50k`, under 5 ms |
 | flag_sort's order | the pattern's (`same_keys=1`) in every record |
 | flag_sort | on only if both hold |
 | Narrowing | on only if the picked shape's full search is over 30 ms p95 (judged as the shape's for Shape U) and both typing orders show a lower narrowed p95 with no count differing |
-| Debounce | 0, or 100-150 ms if the picked shape's p95 is over 30 ms; `-` while the shape is undecided |
+| Debounce | 0, or 100-150 ms if the picked shape's p95 is over 30 ms; `-` while the shape is undecided or Shape U isn't main-safe |
 | Bare words, quoting, tag edit | what the lines show; quoting unanswered if the unquoted control missed, none if only the quoted plain album missed |
 | Abort latency | p95 under 10 ms (section 7) |
 | Census | `census=untouched` in each launch's `measure.done` |
 
 The 100k figure is a linear least-squares fit, p95 = a + b n, over the custom indexes only (`u10k`, `u50k` and Shape U at N),
 stated as a fit; there's no synthetic metadb top-up, and no fit when a point's p95 is `inf`. If it is over 25 ms a top-up trial
-is designed then. Shape U's cold build with its first search is also shown scaled to 100k in proportion, for scale only. The
-label's own report only says how each search launch ended, and flags one that didn't settle or didn't end ok.
+is designed then. Shape U's cold one-shot build with its first search is also shown scaled to 100k in proportion, for scale
+only. The label's own report only says how each search launch ended, and flags one that didn't settle or didn't end ok; the
+off-main launch gets a line of its own (its outcome and its last step), never a flag.
 
-`Tests/probe_report_check.py` holds the report on a fixture (`searchok`, synthetic, both launches): each verdict, the fit, the
-percentiles with aborted keystrokes, and a slow Shape U, a slow build, a build that with its first search goes over, a p95 over
-the gate at N with the fit under, a failed build, no keystrokes on Shape U, a censored custom index, no index manager (and
-plan B's narrowing in both orders, one order, and orders that disagree), a slow snapshot, a cheap flag_sort, another order, a
-missed control, a missed quoted plain album, a stale index, a changed census, a launch that didn't settle and a trial that
-didn't end ok. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans, the copy barred before
-the OS-cold launch, the quit-checks, the owned copy and a core with no filter manager failing the run.
+`Tests/probe_report_check.py` holds the report on a fixture (`searchok`, synthetic: both search launches and the off-main
+one): each verdict, the fit, the percentiles with aborted keystrokes, and a slow Shape U, the only main-safe path's wall time
+over 1 s and with its first search over, a one-shot build within a frame, a slice over a frame and an empty create over one
+(no main-safe path), a main-safe path with no first search, the off-main launch ok, crashed in its first add_tracks and in its
+create, unfinished, threw and with its search failed, a p95 over the gate at N with the fit under, a failed one-shot build, no
+keystrokes on Shape U, keystrokes on the sliced build only, a censored custom index, no index manager (and plan B's narrowing
+in both orders, one order, and orders that disagree), a slow snapshot, a cheap flag_sort, another order, a missed control, a
+missed quoted plain album, a stale index, a changed census, a launch that didn't settle and a trial that didn't end ok.
+`probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the four plans, the copy barred before the OS-cold
+launch, the quit-checks, the owned copy, a core with no filter manager failing the run, and an off-main launch that crashes
+in its first add_tracks: the run goes on, never retries it, names the step and the crash report, and writes the report.
 `Tests/OpenPathProbeCoreTests.cpp` holds the picks, the prefixes, the keyword check, the pass order, the median, the narrowing
-rule and the quoting.
+rule, the quoting, the slice count and the nearest rank.
 
 **Before it runs** (S24): the classic reference is recorded from the 8ebce19d probe archive on the current base. Not measured
-yet; the DEVLOG entry and a knowledge_base entry for `search_index` on the Mac core come with the first run's numbers.
+yet: aba7a9b2's run crashed in every search launch (above). The DEVLOG entry with numbers comes with the first run that ends.
 
 ## Census
 

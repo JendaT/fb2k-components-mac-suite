@@ -986,12 +986,17 @@ def search_trial(index, trial):
                           "guard_stops=0")
         return
     note("search_picks", "picks=2 keys=6 keyword_skips=0")
-    note("search_build", "corpus=union n=60115 build_ms=400.00 cold=%s where=worker ok=1" % cold)
+    note("search_build", "corpus=union n=60115 build_ms=400.00 cold=%s where=main ok=1" % cold)
     note("search_first", "corpus=union app_cold=1 os_cold=%d ms=12.00 parse_us=300 search_us=11700 hits=20000 qlen=1 aborted=0 "
                          "err=0" % (1 if cold == "os" else 0))
-    note("search_build", "corpus=union n=60115 build_ms=300.00 cold=warm where=worker ok=1")
+    note("search_build", "corpus=union n=60115 build_ms=300.00 cold=warm where=main ok=1")
+    # Shape U in slices on main, each within a frame: a main-safe build path whatever the off-main launch comes to.
+    note("search_build", "corpus=union_sliced n=60115 build_ms=100.05 cold=after_union where=main ok=1 chunk=4096 chunks=15 "
+                         "chunk_max_ms=7.00 chunk_p95_ms=6.80 create_ms=0.05 total_ms=100.05 wall_ms=300.00")
+    note("search_first", "corpus=union_sliced app_cold=0 os_cold=0 ms=3.00 parse_us=200 search_us=2800 hits=20000 qlen=1 "
+                         "aborted=0 err=0")
     for corpus, n in (("u10k", 10000), ("u50k", 50000)):
-        note("search_build", "corpus=%s n=%d build_ms=%d.00 cold=after_union where=worker ok=1" % (corpus, n, n // 150))
+        note("search_build", "corpus=%s n=%d build_ms=%d.00 cold=after_union where=main ok=1" % (corpus, n, n // 150))
     for corpus, n in (("f10k", 10000), ("f50k", 50000)):
         note("search_build", "corpus=%s n=%d build_ms=2.00 cold=after_union where=main" % (corpus, n))
     note("search_sort", "corpus=u10k n=10000 plain_ms=1.00 flagsort_ms=1.50 reps=3 plain_runs=1.00,1.10,0.90 "
@@ -1019,6 +1024,41 @@ def search_trial(index, trial):
         note("search_abort", "corpus=union n=60115 delay_ms=%d offset_us=%d abort_at_us=%d started=1 latency_us=%d ended=aborted "
                              "run_us=3000" % (delay, delay * 1000 + 40, delay * 1000 - 120, 300 + 50 * sample))
     note("trial_end", "kind=search status=ok elapsed_ms=180000 keys=36 key_aborted=0 key_errors=0 corpora=3 picks=2 guard_stops=0")
+
+# U1-0's off-main launch: create_index over no tracks on main, add_tracks off main in two chunks, a search off main, the release.
+# With app_mode offmain_crash the app's shell cuts it after the first add_tracks's begin line and leaves a crash report.
+search_offmain_plan = any(t.get("kind") == "search_offmain" for t in plan["trials"])
+def search_offmain_trial(index, trial):
+    global now
+    try:
+        with open(os.path.join(home, ".measure_owner")) as f:
+            owner = f.read().split(" ")[0].strip()
+    except OSError:
+        owner = "none"
+    with open(os.path.join(fake, "search_owner_offmain"), "w") as f:
+        f.write(owner)
+    def note(tag, text):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search_offmain playlists=4 chunk=4096")
+    note("search_census", "sim=1 sfm2=1 sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 "
+                          "pl_union=5000 pl_union_ms=0.40 lib_items_ms=0.30 merge_ms=0.10 snap=5015 snap_ms=0.80 lib_added=15 "
+                          "playlists=4")
+    note("search_offmain", "step=create phase=begin")
+    note("search_offmain", "step=create phase=end ms=0.04")
+    for chunk, n in ((1, 4096), (2, 919)):
+        note("search_offmain", "step=add_tracks phase=begin chunk=%d chunks=2 n=%d" % (chunk, n))
+        note("search_offmain", "step=add_tracks phase=end chunk=%d chunks=2 n=%d ms=%.2f" % (chunk, n, n / 500.0))
+    note("search_offmain", "step=search phase=begin")
+    note("search_offmain", "step=search phase=end ms=1.20 hits=400 qlen=1 aborted=0 err=0")
+    note("search_offmain", "step=all phase=done n=5015 chunk=4096 chunks=2 chunk_max_ms=8.19 chunk_p95_ms=8.19 create_ms=0.04 "
+                           "total_ms=10.07 wall_ms=12.00 search_ms=1.20 search_ok=1")
+    note("search_offmain", "step=release phase=begin")
+    note("search_offmain", "step=release phase=end ms=0.30")
+    note("trial_end", "kind=search_offmain status=ok elapsed_ms=900 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=2 "
+                      "guard_stops=0")
 
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
@@ -1340,6 +1380,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "search":
         search_trial(index, trial)
+        continue
+    if kind == "search_offmain":
+        search_offmain_trial(index, trial)
         continue
     if kind == "sort":
         sort_trial(index, trial)
@@ -2147,7 +2190,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan or search_plan:
+if decorated_plan or fields_plan or search_plan or search_offmain_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2247,8 +2290,17 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|search)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|search|search_offmain)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
+    # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
+    # after that step's begin line, no plan_done, and a crash report of this pid.
+    if [ "$mode" = offmain_crash ] && grep -q '"kind": "search_offmain"' "$SPL_PROBE_PLAN"; then
+        awk '{ print } /^# search_offmain\t/ && / step=add_tracks phase=begin / { exit }' "$events" > "$events.cut"
+        mv "$events.cut" "$events"
+        mkdir -p "$SPL_FAKE/home/Library/Logs/DiagnosticReports"
+        printf '{"pid" : %s,\n}\n' "$$" > "$SPL_FAKE/home/Library/Logs/DiagnosticReports/foobar2000-$$.ips"
+        exit 1
+    fi
     # The playback guard stepping in on a start (K2).
     [ ! -f "$SPL_FAKE/app_guard" ] || printf '# guard\t9000000000\tstop why=starting\n' >> "$events"
     sleep 0.2
@@ -5640,16 +5692,22 @@ expect_measure "nor a reused copy" 1 -- --search --reuse-run --label se0
 expect_measure "nor a style" 1 -- --search --style rows --label se0
 expect_measure "nor a matrix" 1 -- --search --matrix hit --label se0
 expect_measure "a dry run" 0 -- --search --label sedry --dry-run
-output_has "three launches" "The search run: 3 launches on one run copy with the 10k fixture active"
+output_has "four launches" "The search run: 4 launches on one run copy with the 10k fixture active"
 output_has "the quiet first launch" "sedry.search.r1.prime.a1: quiet: the copy's first launch, nothing timed"
 output_has "a fresh clone of it" "probe_sandbox.sh reclone"
 output_has "the OS-cold launch" "sedry.search.r1.os.a1: search, os-cold: the census"
+output_has "Shape U built on main, in one go and in slices" "Shape U's index built on main in one go and in slices of 4096 a run-loop turn"
 output_has "the app-cold launch" "sedry.search.r1.app.a1: search, app-cold: the census"
 output_has "the quit's check" "probe_sandbox.sh quit-check sedry.search.r1.app.a1"
-output_has "the report to come" "probe_report.py --search-report $ROOT/out/sedry.search.r1.os.a<n> $ROOT/out/sedry.search.r1.app.a<n>"
+output_has "the off-main launch, last" "[4/4] sedry.search.r1.offmain.a1: search_offmain: create_index over no tracks on main, add_tracks off main 4096 tracks a step"
+output_has "its wait takes a crash as its answer" "probe_sandbox.sh wait sedry.search.r1.offmain.a1 --timeout"
+output_has "with --crash-ok" "--crash-ok"
+output_has "the report to come" "probe_report.py --search-report $ROOT/out/sedry.search.r1.os.a<n> $ROOT/out/sedry.search.r1.app.a<n> --search-offmain $ROOT/out/sedry.search.r1.offmain.a<n>"
 same "it writes nothing" "$(launch_folders sedry)" "0"
 expect_measure "the launches" 0 -- --search --label se1
 output_has "the exit's verdicts" "| Corpus shape | Shape U |"
+output_has "the off-main launch's own" "| add_tracks off main | ok |"
+output_has "said when it ran" "The off-main launch ran its plan: kind=search_offmain status=ok, last step release, end."
 output_has "where the report is" "The search report: $ROOT/out/se1.search.md"
 same "the prime's plan: quiet, nothing pinned" "$(plan_search "$ROOT/out/se1.search.r1.prime.a1/plan.json")" \
     "[('quiet', None, ['kind'])] None search prime"
@@ -5659,13 +5717,31 @@ same "the app-cold plan" "$(plan_search "$ROOT/out/se1.search.r1.app.a1/plan.jso
     "[('search', 'app', ['cold', 'f10k', 'f50k', 'kind'])] None search app"
 same "the copy is barred before the OS-cold launch starts" "$(cat "$FAKE/search_owner_os")" "se1.search.spent"
 same "and the label's before the app-cold one" "$(cat "$FAKE/search_owner_app")" "se1.search"
+same "the off-main plan: its kind alone" "$(plan_search "$ROOT/out/se1.search.r1.offmain.a1/plan.json")" \
+    "[('search_offmain', None, ['kind'])] None search offmain"
+same "on the search launches' copy" "$(cat "$FAKE/search_owner_offmain")" "se1.search"
 same "the OS-cold launch's quit checked" "$(inflight_status se1.search.r1.os.a1)" "clean"
 same "and the app-cold one's" "$(inflight_status se1.search.r1.app.a1)" "clean"
+same "and the off-main one's" "$(inflight_status se1.search.r1.offmain.a1)" "clean"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "se1.search"
 if grep -q '^## Exit' "$ROOT/out/se1.search.md"; then ok; else bad "the search report has no Exit section"; fi
 if report_of se1 | grep -q '^## Search'; then ok; else bad "the label report has no Search section"; fi
+if report_of se1 | grep -q '^- search r1 offmain, the off-main launch: ok'; then ok; else bad "the label report has no line for the off-main launch"; fi
 expect_measure "a rerun has nothing to do" 0 -- --search --label se1
 output_has "says so" "Nothing to run."
+echo offmain_crash > "$FAKE/app_mode"
+expect_measure "an off-main launch that crashes is the answer: the run doesn't fail" 0 -- --search --label se3
+output_has "it names the step and the crash report" "The off-main launch ended early, in step add_tracks, chunk 1 of 2, begun and never ended: that is its answer, not retried. Crash report: $FAKE_HOME/Library/Logs/DiagnosticReports/foobar2000-"
+same "never retried" "$(find "$ROOT/out" -maxdepth 1 -type d -name 'se3.search.r1.offmain.*' | wc -l | tr -d ' ')" "1"
+same "its crash noted, by pid" "$(sed -n 's/^report=//p' "$ROOT/out/se3.search.r1.offmain.a1/crashed.txt" | grep -c "foobar2000-$(cat "$ROOT/out/se3.search.r1.offmain.a1/launch.pid").ips")" "1"
+same "its quit not checked, as there was none" "$(inflight_status se3.search.r1.offmain.a1) $(grep -c '^crashed=1$' "$ROOT/out/se3.search.r1.offmain.a1/measure.done")" "crashed 1"
+output_has "the search report still written, the crash in it" "| add_tracks off main | crashed | crashed in step add_tracks, chunk 1 of 2, begun and never ended; crash report: $FAKE_HOME/Library/Logs/DiagnosticReports/foobar2000-"
+output_has "and the shape judged without it" "| Corpus shape | Shape U |"
+if report_of se3 | grep -q '^- search r1 offmain, the off-main launch: crashed, last step add_tracks, chunk 1 of 2, begun and never ended\.$'; then ok; else bad "the label report doesn't say where the off-main launch crashed"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+expect_measure "a rerun after the crash has nothing to do" 0 -- --search --label se3
+output_has "says so" "Nothing to run."
+/bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
 expect_measure "no timing on that copy" 1 -- --matrix hit --label se1x --reuse-run
 output_has "says so" "--shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
 echo search_nofilter > "$FAKE/app_mode"

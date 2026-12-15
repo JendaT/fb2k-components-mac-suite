@@ -478,23 +478,31 @@
 #                  copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok,
 #                  nothing else. See "Fields refresh" in docs/OPEN_PATH_PROBE.md.
 #   --search       U1-0, the search census and what a keystroke costs (docs/design/2026-11-17-unified-search.md,
-#                  sections 5.2 and 6): three launches on one copy with the 10k fixture active, as a cold-hit sample's. A
-#                  quiet first launch on a fresh copy, a fresh clone of it (reclone), the OS-cold search launch on the
-#                  clone, then the app-cold one. Each search launch takes the census (which search services the core has,
-#                  the library's state, and Shape U's snapshot on main, timed whole: the library's items and the
-#                  playlists' union), builds Shape U's custom index over that snapshot off main, the launch's first search
-#                  on it, a custom index over each fixture's tracks off main, then each fixture's playlist index, the
-#                  library index, every playlist's (Shape P) and plan B's test_multi over the snapshot; measures flag_sort
-#                  against a sort by the library selection pattern on the two fixtures' custom indexes; types 12 seeded
-#                  picks' text a character every 80 ms into each, aborting the keystroke before, a full pass and a
-#                  narrowing one (the OS-cold launch the full pass first, the app-cold one the narrowing pass first); then
-#                  the fixed queries, the bare-word rule, quoting through an album query, whether a custom index sees a
-#                  tag edit, and how soon an abort lands. Custom indexes only, no playlist or config write; the tag-edit
-#                  check hints one location nowhere into the copy's metadb. Only the lengths of the text typed and the
-#                  picks' numbers reach the events, never the text nor a hash of it. The report is probe_report.py --search-report over the two search launches, written to
-#                  <label>.search.md beside the label's report, its exit verdicts printed. The copy is the label's: no
-#                  --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search
-#                  trial" in docs/OPEN_PATH_PROBE.md.
+#                  sections 5.2 and 6): four launches on one copy with the 10k fixture active, the first three as a
+#                  cold-hit sample's. A quiet first launch on a fresh copy, a fresh clone of it (reclone), the OS-cold
+#                  search launch on the clone, then the app-cold one. Each search launch takes the census (which search
+#                  services the core has, the library's state, and Shape U's snapshot on main, timed whole: the library's
+#                  items and the playlists' union), builds Shape U's custom index over that snapshot on main in one go
+#                  (cold, then warm), the launch's first search on it, then again on main in slices (create_index over no
+#                  tracks, add_tracks 4096 tracks a run-loop turn) and a first search on that; a custom index over each
+#                  fixture's tracks on main, then each fixture's playlist index, the library index, every playlist's
+#                  (Shape P) and plan B's test_multi over the snapshot. Every custom index is made and let go on main:
+#                  on the Mac core 2.26 create_index bugchecks off main. It measures flag_sort against a sort by the
+#                  library selection pattern on the two fixtures' custom indexes; types 12 seeded picks' text a character
+#                  every 80 ms into each, aborting the keystroke before, a full pass and a narrowing one (the OS-cold
+#                  launch the full pass first, the app-cold one the narrowing pass first); then the fixed queries, the
+#                  bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and how soon
+#                  an abort lands. The fourth, the off-main launch, last on the same clone: create_index over no tracks
+#                  on main, add_tracks off main 4096 at a time, one search off main, the release on main, each step's
+#                  begin line written before it runs. A crash there is its answer: wait takes --crash-ok, the launch is
+#                  never retried, the run doesn't fail for it, and the driver names the step it crashed in and the crash
+#                  report. Custom indexes only, no playlist or config write; the tag-edit check hints one location
+#                  nowhere into the copy's metadb. Only the lengths of the text typed and the picks' numbers reach the
+#                  events, never the text nor a hash of it. The report is probe_report.py --search-report over the two
+#                  search launches, with --search-offmain over the off-main one's folder, written to <label>.search.md
+#                  beside the label's report, its exit verdicts printed. The copy is the label's: no --reuse-run runs
+#                  on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search trial" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -1339,8 +1347,9 @@ run_launch() {
     sandbox manifest-diff "$name"
     check=$?
     [ "$status" != 0 ] || status="$check"
-    # What wait can't judge in a launch that quits with work out: see quit-check.
-    if [ "$QUIT_CHECK" = 1 ] && [ "$status" = 0 ]; then
+    # What wait can't judge in a launch that quits with work out: see quit-check. A launch wait let end early (--crash-ok)
+    # has its crash report in crashed.txt already, and no quit to check.
+    if [ "$QUIT_CHECK" = 1 ] && [ "$status" = 0 ] && [ ! -f "$OUTS/$name/crashed.txt" ]; then
         sandbox quit-check "$name"
         status=$?
     fi
@@ -1389,13 +1398,18 @@ run_launch() {
         say "component=$(launch_component)"
         say "census=${census%%[ :]*}"
         say "mounts=$mounts"
-        [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
+        if [ -f "$OUTS/$name/crashed.txt" ]; then
+            say "crashed=1"
+            [ "$QUIT_CHECK" = 0 ] || say "quit=crashed"
+        else
+            [ "$QUIT_CHECK" = 0 ] || say "quit=clean"
+        fi
     } > "$OUTS/$name/measure.done" || fail_exit "can't write measure.done: $name"
     case "$stat_ms" in
         [0-9]*) stat_text="$stat_ms ms" ;;
         *) stat_text="$stat_ms" ;;
     esac
-    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok, $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")$([ "$mounts" = same ] || printf ', mounts=%s' "$mounts")"
+    say "[$LAUNCH_NUMBER/$LAUNCHES_LEFT] $name: ok$([ ! -f "$OUTS/$name/crashed.txt" ] || say ", ended early as --crash-ok allows"), $elapsed s, load $load, mount stat $stat_text, prefs $prefs, manifest $manifest, census ${census%%[ :]*}$([ "$bookmarks" = 0 ] && say ", volume cut")$([ "$mounts" = same ] || printf ', mounts=%s' "$mounts")"
     [ "${census%%[ :]*}" = untouched ] || say "  census: $census"
 }
 
@@ -3086,7 +3100,7 @@ search_trials() {
     STYLE_PIN_JSON=""
     QUIT_CHECK=1
     TRIALS_JSON="{\"kind\": \"search\", \"cold\": \"$cold\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="search, $cold-cold: the census and Shape U's snapshot, Shape U's index off main and its first search, the fixtures' custom and playlist indexes, the library's, every playlist's and plan B, flag_sort, 12 picks typed at 80 ms a key (full and narrowing, $first first), the fixed queries, the bare word, quoting, a tag edit, aborts"
+    TRIALS_TEXT="search, $cold-cold: the census and Shape U's snapshot, Shape U's index built on main in one go and in slices of 4096 a run-loop turn, a first search on each, the fixtures' custom and playlist indexes, the library's, every playlist's and plan B, flag_sort, 12 picks typed at 80 ms a key (full and narrowing, $first first), the fixed queries, the bare word, quoting, a tag edit, aborts"
 }
 
 search_launch() {
@@ -3132,22 +3146,111 @@ search_attempt() {
     search_launch app
 }
 
-# Launches to go, by what search_attempt would do.
-search_launches_left() {
-    local tag="$LABEL.search.r1"
-    if launch_done "$tag.os" && launch_done "$tag.app"; then
-        say 0
-    elif launch_done "$tag.os" && [ "$(run_owner)" = "$LABEL.search" ]; then
-        say 1
-    elif [ "$(run_owner)" = "$LABEL.search.primed" ]; then
-        say 2
-    else
-        say 3
+# The run's last launch, on the search launches' copy: whether a custom index made on main takes its tracks off main
+# (add_tracks on a worker, 4096 at a time). On the Mac core 2.26 create_index bugchecks off main; a crash here is the
+# answer this launch is for, so wait takes --crash-ok, and the launch is neither retried nor the run failed for it.
+search_offmain_launch() {
+    local index status=0
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    ART_EXPECT=any
+    STYLE_PIN_JSON=""
+    QUIT_CHECK=1
+    TRIALS_JSON='{"kind": "search_offmain"}'
+    TRIALS_TEXT="search_offmain: create_index over no tracks on main, add_tracks off main 4096 tracks a step, one search off main, the release on main; a crash is its answer, never retried"
+    WAIT_ARGS=(--crash-ok)
+    run_launch "$LABEL.search.r1.offmain" search 1 offmain || status=$?
+    WAIT_ARGS=()
+    return "$status"
+}
+
+# The off-main launch's latest attempt folder, by number, or nothing.
+search_offmain_folder() {
+    local dir n best=0 found=""
+    for dir in "$OUTS/$LABEL.search.r1.offmain".a*/; do
+        [ -d "$dir" ] || continue
+        n="${dir%/}"
+        n="${n##*.a}"
+        case "$n" in ""|*[!0-9]*) continue ;; esac
+        [ "$n" -gt "$best" ] || continue
+        best="$n"
+        found="${dir%/}"
+    done
+    say "$found"
+}
+
+# Where the off-main launch was when it ended, by its last search_offmain line: a step begun and never ended is the one a
+# crash came in.
+search_offmain_step() {
+    local folder="$1" pid events
+    pid="$(cat "$folder/launch.pid" 2>/dev/null)"
+    events="$folder/events-$pid.tsv"
+    if [ -z "$pid" ] || [ ! -f "$events" ]; then
+        say "no step: the launch left no events"
+        return 0
     fi
+    awk -F'\t' '$1 == "# search_offmain" { line = $3 }
+        END {
+            if (line == "") { print "no step: none begun"; exit }
+            n = split(line, parts, " ")
+            step = ""; phase = ""; chunk = ""; chunks = ""
+            for (i = 1; i <= n; i++) {
+                split(parts[i], kv, "=")
+                if (kv[1] == "step") step = kv[2]
+                else if (kv[1] == "phase") phase = kv[2]
+                else if (kv[1] == "chunk") chunk = kv[2]
+                else if (kv[1] == "chunks") chunks = kv[2]
+            }
+            where = "step " step (chunk != "" ? ", chunk " chunk " of " chunks : "")
+            if (phase == "begin") print where ", begun and never ended"
+            else print where ", " phase
+        }' "$events"
+}
+
+# The off-main launch, once, on the copy the search launches had. Never retried, and the run goes on whatever it does: a
+# crash, a hang or a failure is reported, and the search report is written from the two search launches all the same.
+search_offmain_run() {
+    local status=0 folder report trial
+    launch_done "$LABEL.search.r1.offmain" && return 0
+    if [ "$DRY_RUN" = 0 ] && [ "$(run_owner)" != "$LABEL.search" ]; then
+        say "The off-main launch: not run, as the run copy isn't the search launches' any more (its owner: $(run_owner)). The report says so."
+        return 0
+    fi
+    search_offmain_launch || status=$?
+    [ "$DRY_RUN" = 0 ] || return 0
+    folder="$(search_offmain_folder)"
+    if [ -n "$folder" ] && [ -f "$folder/crashed.txt" ]; then
+        report="$(sed -n 's/^report=//p' "$folder/crashed.txt")"
+        say "The off-main launch ended early, in $(search_offmain_step "$folder"): that is its answer, not retried. Crash report: ${report:-none}"
+    elif [ "$status" = 0 ]; then
+        trial="$(grep -o 'kind=search_offmain status=[a-z_]*' "$folder"/events-*.tsv 2>/dev/null | tail -1)"
+        say "The off-main launch ran its plan: ${trial:-no trial_end}, last $(search_offmain_step "$folder")."
+    else
+        say "The off-main launch failed with exit $status, not retried: in ${folder:+$(search_offmain_step "$folder")}${folder:-no folder}. See $LOG"
+    fi
+    return 0
+}
+
+# Launches to go, by what search_attempt and search_offmain_run would do.
+search_launches_left() {
+    local tag="$LABEL.search.r1" left
+    if launch_done "$tag.os" && launch_done "$tag.app"; then
+        left=0
+    elif launch_done "$tag.os" && [ "$(run_owner)" = "$LABEL.search" ]; then
+        left=1
+    elif [ "$(run_owner)" = "$LABEL.search.primed" ]; then
+        left=2
+    else
+        left=3
+    fi
+    if ! launch_done "$tag.offmain" && { [ "$left" != 0 ] || [ "$(run_owner)" = "$LABEL.search" ]; }; then
+        left=$((left + 1))
+    fi
+    say "$left"
 }
 
 run_search() {
-    local os app code out
+    local os app offmain code out offmain_args=()
     preflight
     LAUNCHES_LEFT="$(search_launches_left)"
     if [ "$DRY_RUN" = 0 ]; then
@@ -3157,20 +3260,28 @@ run_search() {
     if [ "$LAUNCHES_LEFT" = 0 ]; then
         say "Nothing to run."
     else
-        say "The search run: $LAUNCHES_LEFT launches on one run copy with the 10k fixture active, a quiet first one, then OS-cold and app-cold search launches on a fresh clone of it. Estimate: about 12 min, not measured yet."
-        with_retry search_attempt
+        if launch_done "$LABEL.search.r1.os" && launch_done "$LABEL.search.r1.app"; then
+            say "The search run: the off-main launch, once, on the search launches' copy. A crash there is its answer: not retried, and the run goes on."
+        else
+            say "The search run: $LAUNCHES_LEFT launches on one run copy with the 10k fixture active, a quiet first one, then OS-cold and app-cold search launches on a fresh clone of it, then the off-main launch on that clone, once: a crash there is its answer, not retried. Estimate: about 13 min, not measured yet."
+            with_retry search_attempt
+        fi
+        search_offmain_run
     fi
     run_report
     out="$OUTS/$LABEL.search.md"
     if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py --search-report $OUTS/$LABEL.search.r1.os.a<n> $OUTS/$LABEL.search.r1.app.a<n> > $out"
+        say "  probe_report.py --search-report $OUTS/$LABEL.search.r1.os.a<n> $OUTS/$LABEL.search.r1.app.a<n> --search-offmain $OUTS/$LABEL.search.r1.offmain.a<n> > $out"
         return 0
     fi
     os="$(roles_latest "$LABEL.search.r1.os")"
     app="$(roles_latest "$LABEL.search.r1.app")"
     [ -n "$os" ] && [ -n "$app" ] || fail_exit "no finished search launches for $LABEL"
-    # Exit 0 when both launches' trials ended ok, 2 when one didn't: the report says which.
-    "$REPORT" --search-report "$os" "$app" > "$out"
+    offmain="$(search_offmain_folder)"
+    [ -z "$offmain" ] || offmain_args=(--search-offmain "$offmain")
+    # Exit 0 when both search launches' trials ended ok, 2 when one didn't: the report says which. The off-main launch's
+    # outcome is an answer either way, never a failure.
+    "$REPORT" --search-report "$os" "$app" ${offmain_args[@]+"${offmain_args[@]}"} > "$out"
     code=$?
     [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $os and $app"
     sed -n '/^## Exit/,$p' "$out"

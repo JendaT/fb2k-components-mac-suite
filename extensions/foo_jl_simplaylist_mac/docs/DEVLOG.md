@@ -5778,8 +5778,29 @@ Each is measured in its subsection below; in short:
   - Minor: builds after the union say `after_union`, the abort's real offset is logged, a settle that timed out fails the
     report, the workers follow ShutdownGate.h's `GateHeld` rule, the copy is barred before the OS-cold launch, and picks
     whose first word is a query keyword are skipped.
-- **Not run yet.** S24's classic reference comes first. The numbers, the exit's verdicts and a knowledge_base entry for
-  `search_index` on the Mac core follow the first run.
+- **The first run crashed, the same day.** aba7a9b2's sandbox run crashed in every search launch: 4 crash reports, each on
+  the queue `jl.search.probe`, in the block from the union's first build, `create_index` off main. The last lines before the
+  crash were `search_census` (a playlists' union of 80231 tracks, 121.94 ms on main, 41 playlists) and `search_picks`.
+  - **The cause**: a deliberate bugcheck. The core spells its message into the stack as one tiny function per character;
+    decoded, all four say `FB2K_BUGCHECK__ENSURE_MAIN_THREAD`. A custom index's constructor registers a callback through a
+    set whose add and remove both call `core_api::ensure_main_thread`. So on the Mac core 2.26 `create_index` is main-thread
+    only, despite `search_tools.h` ("OK to call from any thread"), and the index's release almost certainly is too.
+    `knowledge_base/07_DEBUGGING.md` 4.5 has the decoding method, `03_SDK_SERVICE_PATTERNS.md` 13 the rule.
+  - **The fix**: every `create_index` runs on main and is timed as main-thread cost (`where=main`): the union cold and warm,
+    `u10k`, `u50k` and the tag edit's two. Every index is let go on main: a worker hands the run back to main without
+    keeping a reference. Searching stays off main.
+  - **New**: Shape U built in slices on main (`union_sliced`: an empty `create_index`, then `add_tracks` 4096 tracks a
+    run-loop turn), typed into like the union. And a fourth launch, `search_offmain`, last on the same copy: `add_tracks`
+    off main on an index made on main, each step's begin line written first. A crash there is its answer: the driver neither
+    retries it nor fails the run, and names the step and the crash report.
+  - **The rule**: Shape U needs a main-safe build path, one of these three:
+    - a one-shot build within 16 ms;
+    - a sliced build whose longest slice is within 16 ms;
+    - `add_tracks` off main ok.
+
+    The 1 s rule applies to the fastest such path's wall time plus its first search. With no main-safe path, the verdict
+    is "Shape U not main-safe".
+- **Not run yet.** S24's classic reference comes first. The numbers and the exit's verdicts follow the first run that ends.
 
 ## 2026-12-16 — Album spacing across List headers
 

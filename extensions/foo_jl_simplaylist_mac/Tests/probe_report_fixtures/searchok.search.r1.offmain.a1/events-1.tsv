@@ -1,0 +1,52 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+t_ns	event	thread	a	b	c
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=search_offmain	loadavg=1.00 1.00 1.00
+# search_settle	2001000000	index=0 status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1
+# trial_begin	2002000000	index=0 kind=search_offmain playlists=6 chunk=4096
+# search_census	2003000000	index=0 sim=1 sfm2=1 sfm3=1 lm4=1 lib_enabled=1 lib_init=1 lib_count=15 apm2=1 mdb2=1 libidx=1 libidx_ms=0.40 pl_union=60100 pl_union_ms=3.00 lib_items_ms=0.30 merge_ms=0.60 snap=60115 snap_ms=3.90 lib_added=15 playlists=6
+# search_offmain	2004000000	index=0 step=create phase=begin
+# search_offmain	2005000000	index=0 step=create phase=end ms=0.04
+# search_offmain	2006000000	index=0 step=add_tracks phase=begin chunk=1 chunks=15 n=4096
+# search_offmain	2007000000	index=0 step=add_tracks phase=end chunk=1 chunks=15 n=4096 ms=8.10
+# search_offmain	2008000000	index=0 step=add_tracks phase=begin chunk=2 chunks=15 n=4096
+# search_offmain	2009000000	index=0 step=add_tracks phase=end chunk=2 chunks=15 n=4096 ms=8.20
+# search_offmain	2010000000	index=0 step=add_tracks phase=begin chunk=3 chunks=15 n=4096
+# search_offmain	2011000000	index=0 step=add_tracks phase=end chunk=3 chunks=15 n=4096 ms=8.30
+# search_offmain	2012000000	index=0 step=add_tracks phase=begin chunk=4 chunks=15 n=4096
+# search_offmain	2013000000	index=0 step=add_tracks phase=end chunk=4 chunks=15 n=4096 ms=8.40
+# search_offmain	2014000000	index=0 step=add_tracks phase=begin chunk=5 chunks=15 n=4096
+# search_offmain	2015000000	index=0 step=add_tracks phase=end chunk=5 chunks=15 n=4096 ms=8.50
+# search_offmain	2016000000	index=0 step=add_tracks phase=begin chunk=6 chunks=15 n=4096
+# search_offmain	2017000000	index=0 step=add_tracks phase=end chunk=6 chunks=15 n=4096 ms=8.60
+# search_offmain	2018000000	index=0 step=add_tracks phase=begin chunk=7 chunks=15 n=4096
+# search_offmain	2019000000	index=0 step=add_tracks phase=end chunk=7 chunks=15 n=4096 ms=8.70
+# search_offmain	2020000000	index=0 step=add_tracks phase=begin chunk=8 chunks=15 n=4096
+# search_offmain	2021000000	index=0 step=add_tracks phase=end chunk=8 chunks=15 n=4096 ms=8.80
+# search_offmain	2022000000	index=0 step=add_tracks phase=begin chunk=9 chunks=15 n=4096
+# search_offmain	2023000000	index=0 step=add_tracks phase=end chunk=9 chunks=15 n=4096 ms=8.90
+# search_offmain	2024000000	index=0 step=add_tracks phase=begin chunk=10 chunks=15 n=4096
+# search_offmain	2025000000	index=0 step=add_tracks phase=end chunk=10 chunks=15 n=4096 ms=9.00
+# search_offmain	2026000000	index=0 step=add_tracks phase=begin chunk=11 chunks=15 n=4096
+# search_offmain	2027000000	index=0 step=add_tracks phase=end chunk=11 chunks=15 n=4096 ms=9.10
+# search_offmain	2028000000	index=0 step=add_tracks phase=begin chunk=12 chunks=15 n=4096
+# search_offmain	2029000000	index=0 step=add_tracks phase=end chunk=12 chunks=15 n=4096 ms=9.20
+# search_offmain	2030000000	index=0 step=add_tracks phase=begin chunk=13 chunks=15 n=4096
+# search_offmain	2031000000	index=0 step=add_tracks phase=end chunk=13 chunks=15 n=4096 ms=9.30
+# search_offmain	2032000000	index=0 step=add_tracks phase=begin chunk=14 chunks=15 n=4096
+# search_offmain	2033000000	index=0 step=add_tracks phase=end chunk=14 chunks=15 n=4096 ms=9.40
+# search_offmain	2034000000	index=0 step=add_tracks phase=begin chunk=15 chunks=15 n=2771
+# search_offmain	2035000000	index=0 step=add_tracks phase=end chunk=15 chunks=15 n=2771 ms=9.50
+# search_offmain	2036000000	index=0 step=search phase=begin
+# search_offmain	2037000000	index=0 step=search phase=end ms=2.40 hits=21000 qlen=1 aborted=0 err=0
+# search_offmain	2038000000	index=0 step=all phase=done n=60115 chunk=4096 chunks=15 chunk_max_ms=9.50 chunk_p95_ms=9.40 create_ms=0.04 total_ms=132.04 wall_ms=150.00 search_ms=2.40 search_ok=1
+# search_offmain	2039000000	index=0 step=release phase=begin
+# search_offmain	2040000000	index=0 step=release phase=end ms=1.20
+# trial_end	2041000000	index=0 kind=search_offmain status=ok elapsed_ms=4000 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=3 guard_stops=0
+# trial	quit	loadavg=1.00 1.00 1.00
+2541000000	quit_wait_b	259	0	0	0
+2541000001	quit_wait_e	259	0	0	0

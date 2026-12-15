@@ -2269,6 +2269,26 @@ void testSearchTrial() {
     CHECK(spl_probe::searchMedian({4.0, 1.0}) == 2.5, "of two");
     CHECK(spl_probe::searchMedian({}) == 0.0, "of none");
 
+    // The sliced build's slices, and its p95 as the report reads one.
+    CHECK(spl_probe::kSearchSliceChunk == 4096, "a slice is 4096 tracks");
+    CHECK(spl_probe::searchSliceCount(0, 4096) == 0, "no tracks, no slice");
+    CHECK(spl_probe::searchSliceCount(1, 4096) == 1, "one track, one slice");
+    CHECK(spl_probe::searchSliceCount(4096, 4096) == 1, "a full slice");
+    CHECK(spl_probe::searchSliceCount(4097, 4096) == 2, "one over, a short second slice");
+    CHECK(spl_probe::searchSliceCount(80231, 4096) == 20, "the sandbox's union, 20 slices");
+    CHECK(spl_probe::searchSliceCount(5, 0) == 0, "a slice of none takes none");
+    CHECK(spl_probe::searchNearestRank({}, 0.95) == 0.0, "nearest rank of none");
+    CHECK(spl_probe::searchNearestRank({7.0}, 0.95) == 7.0, "of one");
+    {
+        std::vector<double> twenty;
+        for (int i = 20; i >= 1; i--) twenty.push_back((double)i);
+        CHECK(spl_probe::searchNearestRank(twenty, 0.95) == 19.0, "p95 of 1..20 is the 19th");
+        CHECK(spl_probe::searchNearestRank(twenty, 0.5) == 10.0, "p50 of 1..20 is the 10th");
+        CHECK(spl_probe::searchNearestRank(twenty, 1.0) == 20.0, "p100 is the max");
+        CHECK(spl_probe::searchNearestRank(twenty, 0.0) == 1.0, "p0 is the min");
+    }
+    CHECK(spl_probe::searchNearestRank({1.0, 2.0, 3.0, 40.0}, 0.95) == 40.0, "p95 of four is the largest");
+
     CHECK(spl_probe::searchNarrows("ab", "abc"), "more typed: narrows");
     CHECK(!spl_probe::searchNarrows("ab", "ab"), "the same text: no");
     CHECK(!spl_probe::searchNarrows("ab", "ac"), "another text: no");
