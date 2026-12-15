@@ -1192,8 +1192,18 @@ static BOOL g_savedShowsAlpha = NO;
         case RulesCardButton::BuildMaps: break;
     }
     // Set Up first saves the fields, so no stale field overwrites what
-    // Create writes.
+    // Create writes. A Rules folder or CLI path typed but not saved yet
+    // changes what the card offers: then the card is refreshed for it and
+    // nothing opens (the user clicks the new button).
+    const std::string rulesBefore = trimmedSetting(config::getString(config::kRulesDir, ""));
+    const std::string cliBefore = trimmedSetting(config::getString(config::kCliPath, ""));
     [self commitEdits];
+    if (trimmedSetting(config::getString(config::kRulesDir, "")) != rulesBefore ||
+        trimmedSetting(config::getString(config::kCliPath, "")) != cliBefore) {
+        [self refreshSetupProbes];
+        [self refreshSetupSection];
+        return;
+    }
     SetupDefaults defaults;
     defaults.rulesDir = state.setUpFolder;
     const SetupMode mode = state.button == RulesCardButton::SetUp ? SetupMode::Full : SetupMode::MapsOnly;
