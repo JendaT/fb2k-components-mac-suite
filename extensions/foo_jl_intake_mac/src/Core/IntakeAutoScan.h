@@ -290,8 +290,9 @@ struct AutoScanLane {
     bool confirmation = false;  // an action that asks first (Delete, Execute, Reject, the collection picker)
                                 // prepares its question or shows it
     bool defersScans = false;   // CLI 0.5.0 (cliDefersScans)
-    bool setupHold = false;     // the setup sheet's Maps page is open before Build (doc 04 "Setup"),
-                                // or its build runs: no scan may take the lane first
+    bool setupHold = false;     // after a full setup's Create, the sheet's Maps page is open before
+                                // Build, or its build runs (doc 04 "Setup"): no scan may take the
+                                // lane first. Maps-only mode sets no hold.
 };
 
 // An auto-scan may take the lane now. The follow-ups count because the

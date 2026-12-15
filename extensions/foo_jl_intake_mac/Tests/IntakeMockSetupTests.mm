@@ -686,6 +686,21 @@ static void testBuilds() {
         f.c->closePressed();
     }
 
+    // A saved Rules folder typed with a trailing "/" or "." still gives
+    // bootstrap a clean --out.
+    g_context = "maps-only-saved-folder";
+    {
+        Fixture f;
+        mkdir(f.rules.c_str(), 0700);
+        f.host->settings.rulesDir = f.rules + "/./";
+        f.host->incomeFolders = {f.income};
+        CHECK(f.c->open(SetupMode::MapsOnly, SetupDefaults(), makeView(f.view)), "opened");
+        CHECK(f.m().savedRulesDir == f.rules, "the saved folder cleaned lexically");
+        CHECK(buildOut(f.m()) == f.rules, "bootstrap's --out");
+        CHECK(spinUntil([&] { return f.m().page == SetupPage::Library; }, 15), "Checking -> Library");
+        f.c->closePressed();
+    }
+
     struct Case {
         const char *word;
         bool ok;

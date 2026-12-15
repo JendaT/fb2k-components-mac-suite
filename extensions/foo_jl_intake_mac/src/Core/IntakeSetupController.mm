@@ -9,6 +9,7 @@
 
 #include "IntakeCliChoice.h"
 #include "IntakeErrorMap.h"
+#include "IntakeSettingsParse.h"
 #include "IntakeVersionGate.h"
 
 #include <sys/stat.h>
@@ -138,7 +139,10 @@ bool SetupController::open(SetupMode mode, const SetupDefaults &defaults, SetupV
     } else {
         model_.spec.library = lastSpec_.library;
         model_.spec.hiresLibrary = lastSpec_.hiresLibrary;
-        model_.savedRulesDir = host_.settings ? host_.settings().rulesDir : std::string();
+        // Cleaned lexically, as the CLI resolves it: a saved folder typed
+        // with a trailing "/", "." or ".." still passes bootstrap's --out
+        // check. Empty when it is not absolute (then the check refuses).
+        model_.savedRulesDir = host_.settings ? lexicalAbsolutePath(host_.settings().rulesDir) : std::string();
         if (host_.incomeFolders) model_.incomeFolders = host_.incomeFolders();
     }
     sheetOpen_ = true;

@@ -78,8 +78,9 @@ SetupFlowState &flowState() {
 
 SetupSettings savedSettings() {
     SetupSettings s;
-    s.rulesDir = config::getString(config::kRulesDir, "");
-    s.cliPath = config::getString(config::kCliPath, "");
+    // Trimmed as config::load and the service read them.
+    s.rulesDir = trimmedSetting(config::getString(config::kRulesDir, ""));
+    s.cliPath = trimmedSetting(config::getString(config::kCliPath, ""));
     s.useBundledCli = config::getInt(config::kUseBundledCli, 0) != 0;
     return s;
 }
