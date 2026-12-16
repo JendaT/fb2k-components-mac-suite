@@ -12,7 +12,9 @@ OFFER = re.compile(
     rf"\b(?:"
     rf"{ACTION}\s+(?:(?:all|your|any|the|selected|a|an|lossless|hi-res)\s+)*tidal(?!\s+(?:component|plugin|v\d))"
     rf"|{ACTION}\s+(?:[\w-]+\s+){{0,5}}from\s+tidal"
-    rf"|tidal\s+(?:{MEDIA}\s+)?{ACTION}"
+    rf"|tidal(?:\s*[:–—-]\s*|\s+)(?:{MEDIA}\s+)?{ACTION}"
+    rf"|tidal\s+(?:[\w-]+\s+){{0,4}}{MEDIA}\s+(?:can be |are |for |to )?{ACTION}"
+    rf"|tidal\s+(?:supports?|offers?|enables?|allows?)\s+(?:offline |local )?{ACTION}"
     rf"|tidal\s+(?:[\w-]+\s+){{0,6}}{ACTION}\s+(?:[\w-]+\s+){{0,3}}{MEDIA}"
     rf")\b", re.I
 )
@@ -23,6 +25,7 @@ def denied(data):
         return "private path or restricted wording"
     text = html.unescape(data.decode("utf-8", errors="replace"))
     text = re.sub(r"<[^<>]{1,512}>", " ", text)
+    text = re.sub(r"\s+", " ", text)
     if OFFER.search(text) or re.search(r"save\s+to\s+(library|folder)\b", text, re.I):
         return "restricted publication wording"
     return None
