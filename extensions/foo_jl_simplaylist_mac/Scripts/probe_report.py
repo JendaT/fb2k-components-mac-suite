@@ -9278,9 +9278,10 @@ def search_engine_rows(launches):
         worst = max(slices, key=lambda r: to_float(r.get("snap_slice_ms")))
         longest = to_float(worst.get("snap_slice_ms"))
         out.append(("Local's snapshot in slices", "within" if longest <= SEARCH_SLICE_MS else "over",
-                    "the longest slice %s ms over %d launches, %s turns of up to %s tracks for %s tracks, p95 %s ms; the "
+                    "the longest slice %s ms over %d launch%s, %s turns of up to %s tracks for %s tracks, p95 %s ms; the "
                     "library's get_all_items %s ms for %s tracks, in its own turn (gate %.0f ms a slice)" % (
-                        search_ms_text(longest), len(slices), worst.get("turns", "-"), worst.get("slice", "-"),
+                        search_ms_text(longest), len(slices), "" if len(slices) == 1 else "es", worst.get("turns", "-"),
+                        worst.get("slice", "-"),
                         worst.get("n", "-"), worst.get("slice_p95_ms", "-"), worst.get("lib_items_ms", "-"),
                         worst.get("lib_n", "-"), SEARCH_SLICE_MS)))
 
