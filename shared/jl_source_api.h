@@ -11,8 +11,9 @@
 // exists (service.cpp:55-63). Never service_by_guid in shared code (static template data): hosts map get_guid().
 //
 // Threads
-// - get_guid, get_name, get_capabilities, get_kinds, natural_context, debounce_ms, search_deadline_ms,
-//   resolve_deadline_ms: any thread, constant for the process, no I/O. get_name may change only between processes.
+// - get_guid, get_name, get_capabilities, get_kinds, natural_context, search_deadline_ms, resolve_deadline_ms: any
+//   thread, constant for the process, no I/O. get_name may change only between processes. debounce_ms: any thread, no
+//   I/O; the host reads it at each keystroke, so it may follow a setting (Local's follows its search engine).
 // - get_state, open_settings, search, resolve: main thread. search and resolve return at once; the work runs on the
 //   provider's own threads, on queues of its own, never behind its browser UI's jobs.
 // - jl_search_sink and jl_resolve_notify methods: called by the provider on the main thread, never from inside the
