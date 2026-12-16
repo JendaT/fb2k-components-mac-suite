@@ -5800,7 +5800,10 @@ Each is measured in its subsection below; in short:
 
     The 1 s rule applies to the fastest such path's wall time plus its first search. With no main-safe path, the verdict
     is "Shape U not main-safe".
-- **Not run yet.** S24's classic reference comes first. The numbers and the exit's verdicts follow the first run that ends.
+- **Run u10-r3 (2026-12-15) ended, all 4 launches ok.** `add_tracks` off main works: an empty index made on main and
+  filled off main gives a first search in 720 ms at 80,240 tracks. The core's index can't meet the 30 ms keystroke
+  target, the snapshot on main is over 16 ms, and the report's "Shape P" came from a flaw in the exit rule (it never
+  checked P). The numbers and what follows from them, two engines chosen by a setting, are the search design's S30.
 
 ## 2026-12-16 — Album spacing across List headers
 
@@ -5809,3 +5812,17 @@ fixture previously shared that row with the caption on short albums, so subseque
 groups, scroll positions and mouse targets moved. Updated only the 18 grouped and
 windowed h3 cases in both List golden tables after checking the row arithmetic,
 hit testing and rendered captions. The other 78 cases are unchanged.
+
+## 2026-12-16: The search sources' header and its contract checker (U1-1)
+
+- **`shared/jl_source_api.h`**: section 5.4's draft as written, with S23's `badge_note` after `badge`, and the four
+  interfaces' GUIDs minted (checked against their comments). Marked as an unreleased layout until SimPlaylist 2.1
+  freezes v1. Nothing includes it yet; it was syntax-checked once against the SDK by hand (no diagnostics of its own).
+- **`shared/jl_source_contract.h`**: pure C++20, header-only, hidden visibility, `jl_source_contract::v1`. A
+  provider's test records its calls as events and `violations()` names each broken rule at the event that breaks it.
+  - One addition to the design's event list: `Start`, recorded when the host calls `search()` or `resolve()`. Without
+    it a task that never delivers anything couldn't be caught missing its completion.
+  - Row counts are kept for kinds 0-31 only (a declared kind fits a 32-bit mask); a larger kind is "kind not
+    declared" and isn't counted, so a bad value can't make the checker allocate.
+- **Tests**: `JLSourceContractTests.cpp`, each rule with a log that keeps it and one that breaks it; `check_sdk_free`
+  compiles the contract header as plain C++.
