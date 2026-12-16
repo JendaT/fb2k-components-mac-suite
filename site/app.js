@@ -174,7 +174,6 @@ function renderDetail(c, selected = 0) {
       <a class="button primary" href="${download}">${icon('download')} Download v${c.version}</a>
       <a class="button" href="${doc}">${c.doc===null?'Release notes':'Documentation'} ${icon('external')}</a>
     </div>
-    ${c.previewVersion ? `<p class="preview-version">Preview of ${c.name} ${c.previewVersion}</p>` : ''}
     ${c.id==='shell' ? '<shell-demo></shell-demo>' : gallery(c)}
     </div>
     <section class="section"><h2>${c.id==='simplaylist'?'What’s new in 2.0':'Features'}</h2>

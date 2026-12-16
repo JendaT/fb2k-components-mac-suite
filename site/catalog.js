@@ -80,8 +80,8 @@ function demoCatalog(demo) {
     : '';
   const components = [
     {
-      id:'simplaylist', category:2, name:'SimPlaylist', version:'2.0.0', date:'8 Dec 2026',
-      layout:'simplaylist', credit:true, previewVersion:'2.0.1',
+      id:'simplaylist', category:2, name:'SimPlaylist', version:'2.0.1', date:'16 Dec 2026',
+      layout:'simplaylist', credit:true,
       summary:'Browse albums as a grouped list, individual tracks, or a grid of covers.',
       shots:[
         [tintedList,'List','List view with Inset spacing and a soft background tint from each album cover.'],
@@ -93,11 +93,11 @@ function demoCatalog(demo) {
         ['shell-demo','JL Shell','Explore JL Shell with SimPlaylist at the centre.']
       ],
       features:[
-        ['Choose a view','Switch from the classic List to experimental Rows or the Grid prototype. Preview styles and row sizes from the Display Style menu.'],
-        ['Album colors','These previews pair Album colors with Inset spacing. Turn off Album colors to keep the spacing on a neutral background.'],
+        ['Choose a view','Switch from the classic List to experimental Rows or the Grid prototype. Hover over a Display Style option to preview List headings, Rows grouping or Grid tile sizes.'],
+        ['Album colors','List uses Inset spacing by default. Turn on Album colors to tint each group from its cover.'],
         ['Sort and undo','Click a column header to sort, click again to reverse, or press ⌘Z to undo.'],
         ['Resume browsing','Long playlists reopen at the saved scroll position. A local cache keeps up to 1 GiB of artwork available.'],
-        ['Group by metadata','Use a separate grouping pattern to keep a release together when its tracks credit different album artists.'],
+        ['Group by metadata','Use a separate grouping pattern to keep adjacent tracks together even when their album artist tags differ.'],
         ['Try JL Shell','Install the experimental layout in Preferences. Switching saves the current layout so you can restore it later.']
       ]
     },
@@ -336,7 +336,8 @@ function demoCatalog(demo) {
 }
 
 const updates = [
-  ['simplaylist','Three display styles and faster opening for long playlists.'],
+  ['simplaylist','List adds space above and below each album. A pointer in Grid shows which album is open.'],
+  ['simplaylist','Three display styles and faster opening for long playlists.','2.0.0','8 Dec 2026'],
   ['shell','The compact title bar now curves around the window buttons.'],
   ['albumart','Hero view pairs the cover with a backdrop drawn from its colors.'],
   ['shell','The first preview brings multiple components into one window.','0.2.0','5 Dec 2026'],

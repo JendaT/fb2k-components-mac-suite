@@ -206,7 +206,6 @@ footer p a {color:var(--text)}
 .lead {max-width:44em}
 .gallery,.guide-head>.actions {margin-bottom:54px}
 .choices {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
-.preview-version {margin:0 0 12px;color:var(--sub);font-size:14px}
 .color-toggle {display:flex;align-items:center;justify-content:center;gap:4px;padding:8px;background:var(--panel);font-size:15px}
 .color-toggle span {margin-right:8px}
 .choices button,.color-toggle button {border-radius:7px;padding:7px 15px;color:var(--sub);font-size:15px}
