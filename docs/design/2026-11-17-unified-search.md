@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S29 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S30 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S29)
+## Corrections after 2.0.0 (S15-S30)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S29 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S30 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -136,6 +136,42 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **The stop:** U1-3 builds the Local corpus, so it waits for the user's answer to section 9 item 2. The orchestrator stops after U1-0's report and asks for that answer with U1-0's numbers and the daily library's track count (S28). U1-1 and U1-2 don't depend on the corpus and go ahead meanwhile.
 - **⌘F, decided now from KB 15 section 3:** the shell switches pages by hiding views, not destroying them. So section 2.5's window registry counts only visible controllers: a search controller whose view is in a window and not hidden. A `jl_search` on a hidden shell page doesn't count, and ⌘F then runs the core's search item. Built in U2-3, with `SimPlaylistMenuSearchTests` rows.
 
+**S30 (blocking U1-3; D479): U1-0's numbers, the build path and two search engines.**
+- **Measured** (run u10-r3 of the trial as built at ddfa7e94, rebased since as 3c419882, 2026-12-15: 80,240 tracks in 41 playlists, the sandbox library's 10; machine load 15-18 on 18 cores, 6 of them performance cores) [measured]:
+  - `create_index` is main-thread only on the Mac core 2.26: off main it hits a deliberate bugcheck (knowledge_base 03 section 13, 07 section 4.5). Its last release must be on main too [inference, from the disassembly].
+  - The one-shot `create_index` on main returns in 1.5-2 ms because it is lazy: the first search then builds the index, 1.9 s app-cold and 2.7 s OS-cold.
+  - `add_tracks` works off main on an index created empty on main: 20 chunks of 4,096, the longest 102 ms (off main), 654 ms in all, then a first search of 66 ms: 720 ms, under 1 s.
+  - The same `add_tracks` slices on main take up to 39-122 ms, so slicing on main is out.
+  - The snapshot on main: 105-117 ms at 80k, 13-14.5 ms per 10k, over 16 ms from about 11k tracks.
+  - Keystrokes on the core's index: 1-2 characters 4-40 ms (the union's p95 32 and 39 ms); from the third, p50 72-83 ms at 10k (one pick kept about 113 hits throughout) and 52-66 ms at 50k; at 80k most ran past the 80 ms between keys, and the last key of each pick (the 12th character, never cut off) took p50 188 ms, p95 394 ms. The cost doesn't follow the hit count, and 50k ran faster than 10k. Whether the load inflated it is open. **The 30 ms target can't be met on the core's index.**
+  - `flag_sort`: 747 ms over a plain search at 100k by the fit, and its order matched the pattern sort's keys but not track for track: off. `sort_by_format_v2` over all hits: 320-340 ms at 50k.
+  - Shape P is worse than Shape U everywhere (73-84 ms at 1-2 characters, about 1 s at the last): out.
+  - A custom index sees a tag edit. No quoting rule passes in the album query (backslash, bare, doubled). Abort latency p95 10.4 ms against the proposed 10 ms.
+  - The library index was 10 tracks: unmeasured at scale.
+- **The report's "Shape P" is the rule's flaw, not P's merit.** Section 6's exit rule ends "else P" without checking P. It now reads: "Shape U if (as before); else Shape P if P meets the same two targets; else undecided". The report script follows in U1-3's probe commit.
+- **The user's answer to section 9 item 2 (D479):** the daily library holds tens of thousands of tracks, so the 80k figures apply. Shape U stays (Library plus every playlist), and both engines below are built, chosen by a setting.
+- **The build (amends 5.5's "Off main, `create_index(snapshot, nullptr)`"):**
+  - The snapshot is taken on main in slices: one playlist at a time, at most 8,192 tracks per run-loop turn (about 12 ms at 14.5 ms per 10k; a longer playlist is read in ranges through `bit_array_range`), the Library's `get_all_items` in one call first. That call's cost at the daily count is unmeasured; U1-3's trial logs it as `lib_items_ms`.
+  - Deduplication runs off main on the task's own list.
+  - The core engine: `create_index` over no tracks on main, then `add_tracks` off main in chunks of 4,096, checking the task's abort between chunks. The last reference to the index is released on main.
+  - 5.5's dirty marking and rebuild rule stays for both engines (rebuild at a search start, at least 2 s after the last build). Keeping the index current with `add_tracks` / `remove_tracks` is a later step, if a rebuild is noticeable in use.
+- **Two engines (new; amends 5.5's `search()` and `debounce_ms`, and U1-0's flag rules):**
+  - **`core`, foobar2000's index:** as built above. Local's `debounce_ms` is 150, narrowing and `flag_sort` are off. Target: p95 within 0.6 s of the last key at N, the debounce included (the measured 394 ms plus 150 ms is 544 ms).
+  - **`own`, SimPlaylist's text index** (`src/Core/TextIndex.{h,cpp}`, pure C++ with no SDK, tested):
+    - Per track, one folded string of artist, album artist, album, title, composer, performer, genre and date, joined by a newline, which no typed word can contain. Folding is lowercase with diacritics removed (the Integration side folds through CoreFoundation; the core part takes folded UTF-8). The query is folded the same way.
+    - A match is every whitespace-separated word found as a substring of that string. No quoting and no syntax.
+    - Built off main from the snapshot through `get_info_ref`, which takes any thread (metadb_handle.h:109); about 100 bytes per track, about 8 MB at 80k [inference].
+    - Per keystroke a linear scan, narrowed to the last hits while the text only grows. Debounce 0. Target: p95 < 30 ms at N and at the 100k fit [unverified until U1-3's trial].
+    - Tag edits: a `metadb_io_callback_dynamic` (metadb_callbacks.h), registered while an element exists, marks the changed handles on main; the worker folds them again before the next search.
+    - Its hits differ from the core's: the core's bare words search more fields than artist, album and title (U1-0's `# search_bare`, 20 of 24 words found more), and its exact field set is unknown.
+  - **Syntax always goes to `core`:** text that `LocalQuery`'s syntax detection marks as a query (operators, `%field%`, SORT BY, and `artist:`-style prefixes, which it turns into clauses) runs on the core's index whatever the setting, so query syntax works with either engine.
+  - **The setting:** "Search engine: foobar2000 / SimPlaylist (fast)" on the "Browsing and Search" card (S20), stored as SimPlaylist's config key `search_engine` (ConfigHelper.h; 0 `core`, 1 `own`). Changing it drops the other engine's index. The probe pins it per launch. The default is `core` until U1-3's trial has measured `own`; then the one that meets its target, the user deciding if both do.
+  - **Order:** `own` returns hits in the snapshot's order; the order of the core's hits isn't known yet [unverified]. `resolve()` keeps 5.5's pattern sort, measured at 320-340 ms for 50k hits: off main, but it delays a large Show. U2's Show trial measures it end to end.
+- **Album and artist ids (U3; amends 5.5 and U1-2):** with no quoting rule that passes, an id is the formatted `%album artist%|%album%` (or artist) value, and `resolve()` filters by comparing formatted values. It never builds query text from a value.
+- **Abort:** the 10 ms target stays; U1-4's host trial measures it again.
+- **U1-3 adds:** both engines and the setting; the `--search` trial gains the corpus `own` (the same picks, typed at the same 80 ms) and logs the snapshot's slices (`snap_slice_ms`, the longest per turn, target 16 ms) and `lib_items_ms`. It runs when the sandbox is free.
+- **Amended rows:** 5.5's "Cost" line and section 7's "Keystroke target" read: `core` p95 within 0.6 s of the last key at N, the debounce included; `own` p95 < 30 ms at N and at the 100k fit. Section 7's "Local snapshot" row reads: the longest `snap_slice_ms` ≤ 16 ms. U1's exit row "Local through the host: p95 < 30 ms" applies to `own`. Section 9 item 2 is answered (D479). Section 11's U1-0 rows are answered here.
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -174,6 +210,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D453:** Corrections S15-S28 adopted after a drift check against simplaylist-v2.0.0 (2026-12-14).
 - **D455:** U2 ships with the 50k Show cap and its strip text. W18b is built after U2's hands-on and before U3-1 (D455 said U3-3; D458 moved it), and the cap goes only if W18b's 200k block is under 16 ms.
 - **D458:** This design's fresh review (2026-12-14: 0 critical, 4 important, 8 minor findings) was applied: S16, S20-S24, S26 and S28 amended, S29 added, stale body facts fixed in place. Its decisions: Show in Browser only with a visible Browser panel (S21); the 50k cap in the host after `resolve()`, and W18b before U3-1 (S22); the seventh card's slot (S20); U1-3 waits for the user's item 2 answer, and ⌘F's registry counts only visible controllers (S29).
+- **D479:** U1-0's numbers and the user's answer (2026-12-16): the daily library holds tens of thousands of tracks; Shape U stays; both search engines are built, foobar2000's index and SimPlaylist's own text index, chosen by a setting, with query syntax always on the core's index (S30).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
