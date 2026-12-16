@@ -4,7 +4,7 @@ All notable changes to SimPlaylist will be documented in this file.
 
 ## [2.0.1] - 2026-12-16
 
-A refined look for List, Rows and Grid, and Glass background adds soft highlights. The new look applies to every panel, with no switch back to 2.0.0's (untested in the app by hand).
+A refined look for List, Rows and Grid, and Glass background adds soft highlights. The new look applies to every panel, with no switch back to 2.0.0's.
 
 ### Changed
 - **Refined look**: Track titles stand out; artist, album and numbers are dimmer and numbers line up; album colors are softer; covers have rounded corners and a border; album headings use a new font.

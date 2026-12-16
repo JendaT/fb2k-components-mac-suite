@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### [2.0.1] - 2026-12-16
 
-Refined look for List, Rows and Grid; Glass background adds soft highlights (untested in the app by hand).
+Refined look for List, Rows and Grid; Glass background adds soft highlights.
 
 #### Changed
 - **Refined look**: Clearer track titles, dimmer details, softer album colors, rounded covers and selections; applies to every panel.
