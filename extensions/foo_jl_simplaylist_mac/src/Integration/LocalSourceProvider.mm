@@ -7,7 +7,8 @@
 //
 //  The corpus, a Build:
 //  - The snapshot is read on main in slices: the library's get_all_items in one call first, then each playlist, at most
-//    kSliceTracks tracks a run-loop turn (a long one in ranges). In mode 1 the two live role playlists are left out.
+//    kLocalSliceTracks tracks a run-loop turn (a long one in ranges). In mode 1 the two live role playlists are left
+//    out.
 //  - On the build queue it is deduplicated in its own order (the first place a track has wins).
 //  - The core engine: create_index over no tracks on main (it bugchecks off main on the Mac core 2.26, U1-0), then
 //    add_tracks on the build queue kAddChunk tracks at a time, the build's abort checked between chunks. Its last
@@ -61,10 +62,10 @@ using simplaylist::GateHeld;
 using simplaylist::hostShutdownGate;
 using simplaylist::PlaylistRole;
 using simplaylist::TitleFormatHelper;
+using simplaylist::search::kLocalSliceTracks;
 
 enum class Engine { Core, Own };
 
-constexpr size_t kSliceTracks = 8192;                          // per run-loop turn on main (S30)
 constexpr size_t kAddChunk = 4096;                             // add_tracks per step off main (S30)
 constexpr size_t kFoldAbortStride = 4096;                      // the own build's abort checks
 constexpr uint64_t kRebuildGapNs = 2000ull * 1000 * 1000;      // 5.5's rule
@@ -128,8 +129,11 @@ BuildPtr makeBuild() {
     return build;
 }
 
-// One track's text for the own index: its eight fields' values, folded and joined.
-std::string ownText(const metadb_handle_ptr &track) {
+std::string ownText(const metadb_handle_ptr &track) { return simplaylist::search::ownSearchText(track); }
+
+}  // namespace
+
+std::string simplaylist::search::ownSearchText(const metadb_handle_ptr &track) {
     metadb_info_container::ptr info;
     if (!track->get_info_ref(info)) return std::string();
     const file_info &fi = info->info();
@@ -144,6 +148,8 @@ std::string ownText(const metadb_handle_ptr &track) {
     std::vector<std::string_view> views(values.begin(), values.end());
     return searchFold(TextIndex::joinFields(views));
 }
+
+namespace {
 
 // --- Tasks ---
 
@@ -360,7 +366,7 @@ void ensureCallbacks() {
 
 void finishSnapshot(const SnapshotPtr &snap);
 
-// One run-loop turn's slice: the library first, whole, then playlists in ranges of at most kSliceTracks.
+// One run-loop turn's slice: the library first, whole, then playlists in ranges of at most kLocalSliceTracks.
 void snapshotStep(SnapshotPtr snap) {
     State &s = state();
     if (g_quitting || s.snapshot != snap || snap->build->abort->is_aborting()) return;
@@ -369,7 +375,8 @@ void snapshotStep(SnapshotPtr snap) {
     try {
         auto manager = playlist_manager::get();
         const size_t count = manager->get_playlist_count();
-        while (taken < kSliceTracks && snap->playlist < count) {
+        metadb_handle_list part;  // playlist_get_items clears its output, so each range lands here first
+        while (taken < kLocalSliceTracks && snap->playlist < count) {
             const size_t playlist = snap->playlist;
             if (snap->roles.count(playlist)) {
                 snap->playlist++;
@@ -382,8 +389,9 @@ void snapshotStep(SnapshotPtr snap) {
                 snap->item = 0;
                 continue;
             }
-            const size_t length = std::min(kSliceTracks - taken, items - snap->item);
-            manager->playlist_get_items(playlist, snap->items, pfc::bit_array_range(snap->item, length));
+            const size_t length = std::min(kLocalSliceTracks - taken, items - snap->item);
+            manager->playlist_get_items(playlist, part, pfc::bit_array_range(snap->item, length));
+            snap->items.add_items(part);
             snap->item += length;
             taken += length;
         }

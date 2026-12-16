@@ -7452,7 +7452,8 @@ check("search: searchok's launches settled and their trials ended ok", sr_ok, Tr
 check("search: the exit's rows", list(sr_exit), [
     "Settled before the trial", "Q1: does the Mac core have the index?", "Shape U's one-shot build on main",
     "Shape U's sliced build on main", "add_tracks off main", "Corpus shape", "Shape U's snapshot on main",
-    "flag_sort's cost", "flag_sort's order", "flag_sort", "Narrowing (union)", "Debounce", "Bare words (single words only)",
+    "flag_sort's cost", "flag_sort's order", "flag_sort", "Narrowing (union)", "Debounce", "Local's snapshot in slices",
+    "Engine own", "Engine core", "Default engine (search_engine)", "Bare words (single words only)",
     "Quoting through an album query", "Tag edit", "Abort latency", "Census"])
 check("search: settled", sr_exit["Settled before the trial"][0], "yes")
 check("search: Q1", sr_exit["Q1: does the Mac core have the index?"][0], "yes")
@@ -7470,8 +7471,22 @@ check("search: the shape, main-safe by the sliced build, judged at the larger of
       "the first search", sr_exit["Corpus shape"],
       ("Shape U", "main-safe by the sliced build on main: its wall time and the first search 413 ms at N=60115 (<= 1000 ms); "
                   "p95 4.92 ms, the larger of 3.10 ms measured at N and 4.92 ms at 100k by the fit (< 30 ms)"))
-check_true("search: every build on main, and why", "Every custom index is built on main (where=main)" in sr_text and
-           "on the Mac core 2.26 create_index bugchecks off main" in sr_text and "| worker |" not in sr_text)
+check_true("search: every custom index built on main, and why; only the own engine's on the worker",
+           "Every custom index is built on main (where=main)" in sr_text and
+           "on the Mac core 2.26 create_index bugchecks off main" in sr_text and
+           [l.split(" | ")[1] for l in sr_text.splitlines() if "| worker |" in l] == ["own", "own"])
+check("search: Local's snapshot in slices, the longest of the launches'", sr_exit["Local's snapshot in slices"],
+      ("within", "the longest slice 9.80 ms over 2 launches, 9 turns of up to 8192 tracks for 60200 tracks, p95 9.80 ms; the "
+                 "library's get_all_items 0.30 ms for 15 tracks, in its own turn (gate 16 ms a slice)"))
+check("search: the own engine at N and scaled to 100k", sr_exit["Engine own"],
+      ("meets", "p95 2.04 ms at N=60115 and 3.40 ms at 100k, scaled by N as a scan is (target < 30 ms at both); built on "
+                "the worker: os: 850.00 ms, 6011500 bytes; app: 850.00 ms, 6011500 bytes"))
+check("search: the core by each pick's last key, with the debounce", sr_exit["Engine core"],
+      ("meets", "the last key's p95 3.10 ms on union at N=60115 over 6 picks, with the 150 ms debounce 153.10 ms (target "
+                "within 600 ms)"))
+check("search: both meet, so the user decides", sr_exit["Default engine (search_engine)"],
+      ("the user decides", "both engines meet their targets"))
+check_true("search: the own corpus in the keystroke table", "| all | " in sr_text and " | own |" in sr_text)
 check_true("search: the sliced build's line in the table", "| union_sliced | 60115 | 120.05 | after_union | main | ok=1 chunk=4096 "
            "chunks=15 chunk_max_ms=9.50 chunk_p95_ms=9.10 create_ms=0.05 total_ms=120.05 wall_ms=410.00 |" in sr_text)
 check_true("search: the first search on each build", "| searchok.search.r1.os.a1 (os-cold) | union_sliced | 0 | 0 | 3.00 | 200 "
@@ -7527,14 +7542,41 @@ check_true("search: no strings in it", "SENTINEL" not in sr_text and "/Users/" n
 
 sr_text_slow, _, sr_exit_slow = sr_case(*sr_both(sr_keys((" corpus=union ", " pass=full "), sr_slower(12))))
 check("search: Shape U slow at N and at the fit is P", sr_exit_slow["Corpus shape"][0], "Shape P")
-check_true("search: with no cold figure for P", "no cold figure, as its builds ran after the union's" in
+check_true("search: with no cold figure for P", "no cold figure, as they ran after the union's" in
            sr_exit_slow["Corpus shape"][1])
 check("search: and a top-up note past 25 ms", "a top-up trial is designed now" in sr_text_slow, True)
 _, _, sr_exit_build = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")))
 check("search: the only main-safe path's wall time over 1 s is P", sr_exit_build["Corpus shape"],
       ("Shape P", "Shape U's best main-safe path, the sliced build on main: its wall time and the first search 1503 ms at "
                   "N=60115, and p95 4.92 ms (3.10 ms at N, 4.92 ms at 100k by the fit): not both within 1000 ms and 30 ms; "
-                  "Shape P's p95 6.50 ms at its N, and no cold figure, as its builds ran after the union's"))
+                  "Shape P meets both: its p95 6.50 ms at its N and its builds 11.00 ms, with no cold figure, as they ran "
+                  "after the union's"))
+# S30: the rule ended "else P" without checking P. P slow too is undecided, never P.
+_, _, sr_exit_build_p = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")),
+                                *sr_both(sr_keys((" corpus=perpl ",), sr_slower(12))))
+check("search: U and P both missing a target is undecided",
+      (sr_exit_build_p["Corpus shape"][0], "; nor does Shape P: its p95 " in sr_exit_build_p["Corpus shape"][1]),
+      ("undecided", True))
+_, _, sr_exit_build_pb = sr_case(*sr_both(pf_field("search_build", "wall_ms", "1500.00", " corpus=union_sliced ")),
+                                 *sr_both(pf_field("search_build", "build_ms", "1200.00", " corpus=perpl ")))
+check("search: and P's builds over 1 s too", (sr_exit_build_pb["Corpus shape"][0],
+                                               "its builds 1200.00 ms" in sr_exit_build_pb["Corpus shape"][1]),
+      ("undecided", True))
+_, _, sr_exit_own_slow = sr_case(*sr_both(sr_keys((" corpus=own ",), sr_slower(12))))
+check("search: the own engine over 30 ms scaled to 100k", sr_exit_own_slow["Engine own"][0], "over")
+check("search: so the core is the default", sr_exit_own_slow["Default engine (search_engine)"],
+      ("core", "only the core meets its target"))
+_, _, sr_exit_own_none = sr_case(*sr_both(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if " corpus=own " not in l])))
+check("search: no own corpus: no verdict, and the core stays", (sr_exit_own_none["Engine own"][0],
+                                                              sr_exit_own_none["Default engine (search_engine)"]),
+      ("-", ("core", "the own engine wasn't measured")))
+_, _, sr_exit_core_slow = sr_case(*sr_both(sr_keys((" corpus=union ", " pass=full ", " qlen=5 "), sr_slower(160))))
+check("search: the core's last key past 0.6 s with the debounce", (sr_exit_core_slow["Engine core"][0],
+                                                                   sr_exit_core_slow["Default engine (search_engine)"]),
+      ("over", ("own", "only the own engine meets its target")))
+_, _, sr_exit_slices = sr_case((0, pf_field("search_snapslice", "snap_slice_ms", "16.50")))
+check("search: a slice over a frame", sr_exit_slices["Local's snapshot in slices"][0], "over")
 _, _, sr_exit_first = sr_case((0, pf_field("search_build", "wall_ms", "998.00", " corpus=union_sliced ")))
 check("search: its wall time and the first search over 1 s together is P", sr_exit_first["Corpus shape"][0], "Shape P")
 _, _, sr_exit_oneshot = sr_case(*sr_both(pf_field("search_build", "build_ms", "11.20", " corpus=union ")))

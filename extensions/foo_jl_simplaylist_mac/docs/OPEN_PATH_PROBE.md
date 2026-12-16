@@ -4718,6 +4718,12 @@ The trial (`search`), from the first draw and a settled launch (`# search_settle
    abort looked at between chunks (the design's `test_multi_here`, without its copy). Every build from step 4 on comes after
    the union has touched its tracks, so its line says `cold=after_union`; a build that defers its work shows about 0 ms, and
    Shape P has no cold figure.
+   Then the **own engine** (`own`, U1-3, design S30): SimPlaylist's `TextIndex` over the snapshot, built on the trial's
+   worker as Local builds it, each track's eight fields read through `get_info_ref`, joined and folded (`ownSearchText`,
+   `LocalSearch.h`). Its line says `where=worker`, `ok` and the store's `bytes`. It is no custom index, so nothing about it
+   waits for main. Then **the snapshot as Local takes it**, on main: the library's `get_all_items` in one call
+   (`lib_items_ms`), then the playlists, at most 8,192 tracks a run-loop turn (`kLocalSliceTracks`, a long playlist in
+   ranges), each turn timed (`snap_slice_ms`, the longest, target 16 ms, and `slice_p95_ms`). Its tracks are let go at once.
 7. **flag_sort**, at 10k and 50k hits, on `u10k` and `u50k` (the custom indexes the provider would sort on, every track):
    one untimed warm-up search, then `ALL` plain and `ALL SORT BY` the library selection pattern with `flag_sort`, 3 times
    each, alternating which goes first, their medians logged (and each run); then once each, `ALL` with `flag_sort` and no SORT
@@ -4725,14 +4731,16 @@ The trial (`search`), from the first draw and a settled launch (`# search_settle
    pattern sort's track for track, `same_keys` by the pattern's text (ties aside), and `implicit` says what order flag_sort
    gives a query with no SORT BY: the input's, the pattern's, the path's or another.
 8. **Typing.** Each corpus in turn, in the order they were made: Shape U, its sliced build, `u10k`, `u50k`, `f10k`, `f50k`,
-   the library, Shape P, plan B. Each pick is typed a character every 80 ms. Each keystroke aborts the one before, then on the serial worker
+   the library, Shape P, plan B, the own engine. On the own engine a keystroke's parse is its words as Local takes them
+   (`LocalQuery::parse`), folded, and its narrowing pass narrows when `LocalQuery::narrows` says so. Each pick is typed a character every 80 ms. Each keystroke aborts the one before, then on the serial worker
    `create_ex` with `KFlagSuppressNotify` (and `KFlagAllowSort`) and the search, each timed; a keystroke whose abort came
    before the worker took it up ends at once with `started=0`. Two passes: `full` searches the whole corpus at every
    keystroke; `narrow` searches only the last completed keystroke's hits while the text only grows (`searchNarrows`). The
    OS-cold launch types the full pass first and the app-cold one the narrowing pass first (`order=` on `trial_begin`), so a
    gain that is only the second pass's warmth shows as the launches disagreeing. Shape P has only the full pass. A pause of
    200 ms after each pick's last keystroke is done.
-9. **Fixed queries** on every corpus, with no user text: `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
+9. **Fixed queries** on every corpus but the own engine (syntax always runs on the core, S30), with no user text:
+   `%codec% IS FLAC` and `%length_seconds% GREATER 300`.
 10. **Bare words** (the design's open question 2): each pick's first word alone, against `"%artist% %album% %title%" HAS` it,
     on Shape U (plan B with no index manager), by the tracks each finds. Single words only: what a bare text of two words does
     isn't tested.
@@ -4784,6 +4792,8 @@ too, so it writes no `trial_error`.
 # search_build   <t_ns>  index= corpus=u10k|u50k n= build_ms= cold=after_union where=main ok=0|1
 # search_build   <t_ns>  index= corpus=f10k|f50k|library|perpl|planb n= build_ms= cold=after_union where=main|-
                          [playlists= indexes=]          (or corpus= skipped=no_sim|no_fixture)
+# search_build   <t_ns>  index= corpus=own n= build_ms= cold=after_union where=worker ok=0|1 bytes=
+# search_snapslice <t_ns> index= n= turns= slice=8192 snap_slice_ms= slice_p95_ms= lib_items_ms= lib_n= wall_ms=
 # search_first   <t_ns>  index= corpus=union|union_sliced app_cold=0|1 os_cold=0|1 ms= parse_us= search_us= hits= qlen=
                          aborted= err=                  (app_cold=1 on union, the launch's first; 0 on union_sliced)
 # search_sort    <t_ns>  index= corpus=u10k|u50k n= plain_ms= flagsort_ms= reps= plain_runs= flagsort_runs= implicit_ms=
@@ -4841,13 +4851,17 @@ it, so a p95 is `inf` once more than 5% of its keystrokes were aborted, and each
 | Shape U's one-shot build on main | the longest cold `build_ms` of `corpus=union`, 16 ms or less (one frame), with its ms per 10k tracks and the warm builds beside it |
 | Shape U's sliced build on main | its longest slice, the longer of `chunk_max_ms` and the empty create's `create_ms`, 16 ms or less in every launch; with the chunk p95, the wall time and its first search |
 | add_tracks off main | the off-main launch: `ok` (every step ended and its search found, `search_ok=1`) with its chunk max and p95, the search and the wall time; `crashed` with the step it was in and the crash report; else how it ended and where (`unfinished`, `threw`, `search failed`), or `not run` |
-| Corpus shape | Shape U needs a main-safe build path: the one-shot build within 16 ms, or the sliced build's longest slice within 16 ms, or add_tracks off main ok. With none, `Shape U not main-safe` (Shape P's p95 beside it, the call the user's). With one or more, the fastest path's wall time plus the first search after it (the longer of the two launches': the one-shot `build_ms` plus `search_first corpus=union`, the sliced `wall_ms` plus `search_first corpus=union_sliced`, the off-main `wall_ms` plus `search_ms`) must be 1 s or less, and Shape U's p95, the larger of the measured one at N (on `union`, or `union_sliced` with no keystrokes on `union`) and the fit's at 100k, under 30 ms, for Shape U; else Shape P (which has no cold figure). Plan B only with `sim=0`; undecided with no keystrokes on Shape U, too few points to fit, or a main-safe path with no first search after it |
+| Corpus shape | Shape U needs a main-safe build path: the one-shot build within 16 ms, or the sliced build's longest slice within 16 ms, or add_tracks off main ok. With none, `Shape U not main-safe` (Shape P's p95 beside it, the call the user's). With one or more, the fastest path's wall time plus the first search after it (the longer of the two launches': the one-shot `build_ms` plus `search_first corpus=union`, the sliced `wall_ms` plus `search_first corpus=union_sliced`, the off-main `wall_ms` plus `search_ms`) must be 1 s or less, and Shape U's p95, the larger of the measured one at N (on `union`, or `union_sliced` with no keystrokes on `union`) and the fit's at 100k, under 30 ms, for Shape U; else Shape P if it meets the same two targets, its `perpl` builds (warm: they ran after the union's, so no cold figure) within 1 s and its p95 at its N under 30 ms (S30: the rule used to end "else P" without checking P); else undecided. Plan B only with `sim=0`; undecided with no keystrokes on Shape U, too few points to fit, or a main-safe path with no first search after it |
 | Shape U's snapshot on main | the longest `snap_ms` over the launches, 16 ms or less; over that, slice the snapshot or keep the index (5.5) |
 | flag_sort's cost | its median over the plain search's, fitted to 100k over `u10k` and `u50k`, under 5 ms |
 | flag_sort's order | the pattern's (`same_keys=1`) in every record |
 | flag_sort | on only if both hold |
 | Narrowing | on only if the picked shape's full search is over 30 ms p95 (judged as the shape's for Shape U) and both typing orders show a lower narrowed p95 with no count differing |
 | Debounce | 0, or 100-150 ms if the picked shape's p95 is over 30 ms; `-` while the shape is undecided or Shape U isn't main-safe |
+| Local's snapshot in slices | the longest `snap_slice_ms` over the launches, 16 ms or less, with the library's `lib_items_ms` in its own turn beside it (S30) |
+| Engine own | the own corpus's full-pass p95 at N, and scaled to 100k in proportion to N (a scan's cost is), both under 30 ms (S30) |
+| Engine core | each pick's last key in the full pass on Shape U (`union`, else `union_sliced`), p95 at N, plus Local's 150 ms debounce, within 600 ms (S30) |
+| Default engine (search_engine) | the engine that meets its target; the user decides when both do; `core` when neither does or `own` wasn't measured |
 | Bare words, quoting, tag edit | what the lines show; quoting unanswered if the unquoted control missed, none if only the quoted plain album missed |
 | Abort latency | p95 under 10 ms (section 7) |
 | Census | `census=untouched` in each launch's `measure.done` |

@@ -11,10 +11,21 @@
 
 #pragma once
 
+#include "../fb2k_sdk.h"
+
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace simplaylist::search {
+
+// The snapshot's slice: at most this many playlist tracks a run-loop turn on main (S30). The search trial reads
+// playlists in the same slices (snap_slice_ms).
+inline constexpr size_t kLocalSliceTracks = 8192;
+
+// One track's text in the own index: its eight fields' values (TextIndex.h's order), joined and folded. Any thread; the
+// search trial builds its own corpus with it.
+std::string ownSearchText(const metadb_handle_ptr &track);
 
 // Local's provider GUID as text, "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}": the host's section order puts it first.
 const char *localSourceGuidText();

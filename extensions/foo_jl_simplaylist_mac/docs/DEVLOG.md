@@ -5862,3 +5862,21 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   as a failure instead of a cancel; words that fold to nothing matching every row.
 - **Not run in the app yet**: the sandbox is held by the intake session. U1-4's fake-source trial and the search
   trial's own-index numbers come after it.
+
+## 2026-12-16: The search trial measures the own engine (U1-3)
+
+- **Own corpus**: the `--search` trial builds SimPlaylist's `TextIndex` over Shape U's snapshot on its worker, from
+  `ownSearchText` (now in `LocalSearch.h`, so the trial folds exactly what Local folds), and types the same picks
+  on it at the same 80 ms. Syntax keys skip it: syntax always runs on the core.
+- **Snapshot slices**: a `# search_snapslice` line times Local's way of taking the snapshot, the library's
+  `get_all_items` in one turn, then the playlists at most `kLocalSliceTracks` (8,192) a run-loop turn.
+- **Report**: four rows after Debounce: the slices (16 ms a turn), the own engine (p95 under 30 ms at N and scaled
+  to 100k), the core (each pick's last key p95 plus the 150 ms debounce within 600 ms), and the default engine they
+  give. With both meeting their targets, the user decides.
+- **Shape rule fix**: the exit rule ended "else P" without checking P. P now has to meet the same two targets (its
+  builds within 1 s, its p95 under 30 ms), else the shape is undecided.
+- **Local's snapshot fix**: `playlist_get_items` clears its output list (the SDK's retrieve callback calls
+  `remove_all`), so Local's slices kept only the last range read, the library's tracks lost with the rest. Each range
+  now lands in a scratch list and is appended. The trial's slice loop had the same bug; both found on reread, before
+  any run.
+- **Not run in the app yet.**

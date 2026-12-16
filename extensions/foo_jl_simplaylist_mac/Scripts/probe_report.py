@@ -8920,7 +8920,7 @@ def fields_flags(launches):
 # The search census and what a keystroke costs (U1-0; measure_open_path.sh --search, "Search trial" in
 # docs/OPEN_PATH_PROBE.md, sections 5.2, 5.5, 6 and 7 of docs/design/2026-11-17-unified-search.md). Each corpus by its name
 # in the probe's lines; the thresholds the design's exit and section 7 name.
-SEARCH_CORPORA = ("union", "union_sliced", "u10k", "u50k", "f10k", "f50k", "library", "perpl", "planb")
+SEARCH_CORPORA = ("union", "union_sliced", "u10k", "u50k", "f10k", "f50k", "library", "perpl", "planb", "own")
 SEARCH_CORPUS_TEXT = {
     "union": "Shape U: a custom index over the snapshot, every playlist's tracks and the library's, deduplicated, built on main "
              "in one go",
@@ -8932,6 +8932,8 @@ SEARCH_CORPUS_TEXT = {
     "library": "the library index (get_library_index)",
     "perpl": "Shape P: every playlist's index searched in turn, the hits merged",
     "planb": "plan B: test_multi over the snapshot, 4096 tracks a chunk",
+    "own": "the own engine (U1-3, S30): SimPlaylist's TextIndex over the snapshot, each track's eight fields folded, built "
+           "on the worker",
 }
 SEARCH_FIT_CORPORA = ("u10k", "u50k", "union")  # the fit's points: custom indexes only, Shape U's kind
 SEARCH_ORDERS = ("full_first", "narrow_first")
@@ -8943,6 +8945,10 @@ SEARCH_MAIN_MS = 16.0        # a main-safe build: in one go on main, or each sli
 SEARCH_SNAP_MS = 16.0        # 5.5: Shape U's snapshot on main, at the largest corpus
 SEARCH_FLAGSORT_MS = 5.0     # flag_sort on only if it costs less than this at 100k
 SEARCH_ABORT_MS = 10.0       # section 7: an abort's latency, p95
+SEARCH_SLICE_MS = 16.0       # S30: Local's snapshot, the longest playlist slice a run-loop turn (snap_slice_ms)
+SEARCH_OWN_MS = 30.0         # S30: the own engine's keystroke, p95 at N and scaled to 100k
+SEARCH_CORE_MS = 600.0       # S30: the core engine, the last key's p95 at N with the debounce, within this
+SEARCH_CORE_DEBOUNCE_MS = 150.0  # S30: Local's debounce on the core
 SEARCH_MAX_QLEN = 12
 SEARCH_INF = float("inf")    # an aborted keystroke's time: past any gate, as its user waited past it
 
@@ -9240,6 +9246,89 @@ def search_per_10k(ms, n):
     return None if ms is None or not n else ms * 10000.0 / n
 
 
+def search_perpl_build_ms(launches):
+    """Shape P's builds, every playlist's index made on main: the longest over the launches, or None with none."""
+    builds = [to_float(r.get("build_ms")) for launch in launches for r in search_records(launch, "search_build")
+              if r.get("corpus") == "perpl"]
+    builds = [ms for ms in builds if ms is not None]
+    return max(builds) if builds else None
+
+
+def search_last_keys(launches, corpus):
+    """Each pick's last keystroke in the full pass, per launch: the one with the longest text, never cut off by a next."""
+    last = {}
+    for at, launch in enumerate(launches):
+        for r in search_records(launch, "search_key"):
+            if r.get("corpus") != corpus or r.get("kind") != "typed" or r.get("pass") != "full":
+                continue
+            key = (at, r.get("pick"))
+            if key not in last or to_int(r.get("qlen"), 0) > to_int(last[key].get("qlen"), 0):
+                last[key] = r
+    return list(last.values())
+
+
+def search_engine_rows(launches):
+    """S30's rows: Local's snapshot in slices, each engine against its target, and the default they give."""
+    out = []
+    slices = [r for launch in launches for r in search_records(launch, "search_snapslice")
+              if to_float(r.get("snap_slice_ms")) is not None]
+    if not slices:
+        out.append(("Local's snapshot in slices", "-", "no search_snapslice line"))
+    else:
+        worst = max(slices, key=lambda r: to_float(r.get("snap_slice_ms")))
+        longest = to_float(worst.get("snap_slice_ms"))
+        out.append(("Local's snapshot in slices", "within" if longest <= SEARCH_SLICE_MS else "over",
+                    "the longest slice %s ms over %d launches, %s turns of up to %s tracks for %s tracks, p95 %s ms; the "
+                    "library's get_all_items %s ms for %s tracks, in its own turn (gate %.0f ms a slice)" % (
+                        search_ms_text(longest), len(slices), worst.get("turns", "-"), worst.get("slice", "-"),
+                        worst.get("n", "-"), worst.get("slice_p95_ms", "-"), worst.get("lib_items_ms", "-"),
+                        worst.get("lib_n", "-"), SEARCH_SLICE_MS)))
+
+    own_values = search_ms_values(search_keys(launches, "own"))
+    own_n = search_corpus_n(launches, "own")
+    own_p95 = search_percentile(own_values, 0.95)
+    own_scaled = None
+    if own_p95 is not None and own_n:
+        own_scaled = own_p95 if own_p95 == SEARCH_INF else own_p95 * max(1.0, SEARCH_FIT_N / float(own_n))
+    builds = [(search_cold(launch), r) for launch in launches for r in search_records(launch, "search_build")
+              if r.get("corpus") == "own"]
+    built = "; ".join("%s: %s ms, %s bytes" % (cold, r.get("build_ms", "-"), r.get("bytes", "-")) for cold, r in builds) \
+        or "none"
+    own_meets = own_scaled is not None and own_p95 < SEARCH_OWN_MS and own_scaled < SEARCH_OWN_MS
+    if own_p95 is None:
+        out.append(("Engine own", "-", "no keystroke on the own corpus; its builds: %s" % built))
+    else:
+        out.append(("Engine own", "meets" if own_meets else "over",
+                    "p95 %s ms at N=%s and %s ms at 100k, scaled by N as a scan is (target < %.0f ms at both); built on "
+                    "the worker: %s" % (search_ms_text(own_p95), own_n, search_ms_text(own_scaled), SEARCH_OWN_MS, built)))
+
+    core_corpus = "union" if search_keys(launches, "union") else "union_sliced"
+    last = search_last_keys(launches, core_corpus)
+    core_p95 = search_percentile(search_ms_values(last), 0.95)
+    core_meets = core_p95 is not None and core_p95 + SEARCH_CORE_DEBOUNCE_MS <= SEARCH_CORE_MS
+    if core_p95 is None:
+        out.append(("Engine core", "-", "no full pass on %s" % core_corpus))
+    else:
+        out.append(("Engine core", "meets" if core_meets else "over",
+                    "the last key's p95 %s ms on %s at N=%s over %d picks, with the %.0f ms debounce %s ms (target within "
+                    "%.0f ms)" % (search_ms_text(core_p95), core_corpus, search_corpus_n(launches, core_corpus), len(last),
+                                  SEARCH_CORE_DEBOUNCE_MS, search_ms_text(core_p95 + SEARCH_CORE_DEBOUNCE_MS),
+                                  SEARCH_CORE_MS)))
+
+    if own_p95 is None:
+        default, why = "core", "the own engine wasn't measured"
+    elif own_meets and core_meets:
+        default, why = "the user decides", "both engines meet their targets"
+    elif own_meets:
+        default, why = "own", "only the own engine meets its target"
+    elif core_meets:
+        default, why = "core", "only the core meets its target"
+    else:
+        default, why = "core", "neither engine meets its target, so the default stays"
+    out.append(("Default engine (search_engine)", default, why))
+    return out
+
+
 def search_exit(launches, offmain=None):
     """The exit's verdicts (section 6's U1-0 exit), each (what, verdict, what it rests on). offmain: the off-main launch's
     folder, or None."""
@@ -9327,11 +9416,21 @@ def search_exit(launches, offmain=None):
                 best[0], best[2], union_n, SEARCH_BUILD_MS, search_ms_text(judged), search_ms_text(union_p95),
                 search_ms_text(fitted), SEARCH_KEY_MS)
     else:
-        shape, why = "Shape P", "Shape U's best main-safe path, %s: its wall time and the first search %.0f ms at N=%s, and " \
-            "p95 %s ms (%s ms at N, %s ms at 100k by the fit): not both within %.0f ms and %.0f ms; Shape P's p95 %s ms at its " \
-            "N, and no cold figure, as its builds ran after the union's" % (
+        # S30: section 6's exit rule ended "else P" without checking P. P now has to meet the same two targets: its builds
+        # within SEARCH_BUILD_MS (warm: they ran after the union's, so there is no cold figure) and its p95 under
+        # SEARCH_KEY_MS at its N; else the shape is undecided.
+        perpl_build = search_perpl_build_ms(launches)
+        not_u = "Shape U's best main-safe path, %s: its wall time and the first search %.0f ms at N=%s, and p95 %s ms (%s ms " \
+            "at N, %s ms at 100k by the fit): not both within %.0f ms and %.0f ms" % (
                 best[0], best[2], union_n, search_ms_text(judged), search_ms_text(union_p95), search_ms_text(fitted),
-                SEARCH_BUILD_MS, SEARCH_KEY_MS, search_ms_text(perpl_p95))
+                SEARCH_BUILD_MS, SEARCH_KEY_MS)
+        p_figures = "its p95 %s ms at its N and its builds %s ms, with no cold figure, as they ran after the union's" % (
+            search_ms_text(perpl_p95), search_ms_text(perpl_build))
+        if perpl_p95 is not None and perpl_p95 < SEARCH_KEY_MS and perpl_build is not None and \
+                perpl_build <= SEARCH_BUILD_MS:
+            shape, why = "Shape P", "%s; Shape P meets both: %s" % (not_u, p_figures)
+        else:
+            shape, why = "undecided", "%s; nor does Shape P: %s" % (not_u, p_figures)
     out.append(("Corpus shape", shape, why))
 
     census = [r for launch in launches for r in search_records(launch, "search_census") if to_float(r.get("snap_ms")) is not None]
@@ -9399,6 +9498,8 @@ def search_exit(launches, offmain=None):
     out.append(("Debounce", "-" if debounce_ms is None else ("0" if debounce_ms <= SEARCH_KEY_MS else "100-150 ms"),
                 "the shape is undecided" if shape == "undecided" else "no shape picked: Shape U isn't main-safe"
                 if shape == "Shape U not main-safe" else "the picked shape's p95 %s ms, %s" % (search_ms_text(debounce_ms), at)))
+
+    out.extend(search_engine_rows(launches))
 
     bare = [r for launch in launches for r in search_records(launch, "search_bare") if "same" in r]
     same = sum(1 for r in bare if r.get("same") == "1")
@@ -9495,8 +9596,9 @@ def search_report(folders, offmain=None):
                   "tracks a run-loop turn. Its chunk_max_ms and chunk_p95_ms are over the add_tracks slices, create_ms is the "
                   "empty create, and wall_ms runs from the create to the last slice, the turns between included. Every build "
                   "after the cold one comes after the union has touched its tracks (after_union), the sliced build too. The "
-                  "active 10k fixture is warm before even the cold build, from the panel's own work at the launch.", "",
-                  "| Launch | Corpus | n | Build ms | Cold | Where | Also |", "|---|---|---|---|---|---|---|"])
+                  "active 10k fixture is warm before even the cold build, from the panel's own work at the launch. The own "
+                  "engine's TextIndex (own) is no custom index: it is built on the worker (where=worker), as Local builds it.",
+                  "", "| Launch | Corpus | n | Build ms | Cold | Where | Also |", "|---|---|---|---|---|---|---|"])
     for launch in launches:
         for r in search_records(launch, "search_build"):
             also = " ".join("%s=%s" % (k, v) for k, v in r.items()

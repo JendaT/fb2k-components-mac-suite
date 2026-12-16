@@ -71,7 +71,10 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "../Core/SearchFold.h"
+#include "../Core/TextIndex.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
 #include "../Core/TitleFormatHelper.h"
@@ -17293,11 +17296,14 @@ void runFieldsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 // merged. Then the corpora, every custom index built on main (see SearchRun): Shape U's over that snapshot in one go (cold,
 // then warm), and again in slices of kSearchSliceChunk tracks a run-loop turn; a custom index over each fixture's tracks,
 // Shape U's kind at 10k and 50k for the fit; each fixture's playlist index; the library index; Shape P, every playlist's
-// index searched in turn; and plan B, test_multi_ex over the snapshot in chunks.
+// index searched in turn; plan B, test_multi_ex over the snapshot in chunks; and the own engine (U1-3, S30), SimPlaylist's
+// TextIndex over the snapshot, built on the worker as Local builds it. Then the snapshot again as Local takes it, the
+// library in one call and the playlists kLocalSliceTracks tracks a run-loop turn, each turn timed (snap_slice_ms).
 // Every build after Shape U's cold one comes after the union has touched its tracks, so its line says cold=after_union.
 // Then flag_sort against a sort by the library selection pattern on the 10k and 50k custom indexes. Then K seeded picks,
 // each one field's text typed a character every 80 ms on one serial worker, each keystroke aborting the one before, twice
-// per corpus: a full search each time, and narrowed to the last hits while the text only grows. The OS-cold launch types
+// per corpus: a full search each time, and narrowed to the last hits while the text only grows (the own engine: its words
+// as Local takes them, folded, narrowed when LocalQuery::narrows says so). The OS-cold launch types
 // the full pass first and the app-cold one the narrowing pass first, so a gain that is only the second pass's warmth shows.
 // Then the fixed queries, the bare-word rule, quoting through an album query, whether a custom index sees a tag edit, and
 // how soon an abort lands.
@@ -17316,7 +17322,7 @@ constexpr int64_t kSearchHintSettleMs = 250;  // after a hint's on_done, before 
 constexpr size_t kSearchCheckRealTracks = 100;  // real tracks beside the probe's own in the checks' custom indexes
 constexpr size_t kSearchSortReps = 3;  // flag_sort's repetitions per size, alternating with the plain search's
 
-enum class SearchKind { Index, PerPlaylist, PlanB };
+enum class SearchKind { Index, PerPlaylist, PlanB, Own };
 
 struct SearchCorpus {
     std::string name;
@@ -17324,6 +17330,7 @@ struct SearchCorpus {
     size_t n = 0;
     search_index::ptr index;                   // Index
     std::vector<search_index::ptr> playlists;  // PerPlaylist: one per playlist
+    std::shared_ptr<TextIndex> text;           // Own: the worker's alone once built
 };
 
 // One search. Made on main; the worker fills in the rest, which main reads after the worker's hop.
@@ -17432,6 +17439,9 @@ struct SearchRun {
     fb2k::arrayRef lastArr;
     metadb_handle_list lastList;
     bool lastValid = false;
+    std::vector<std::string> lastOwnWords;  // folded
+    std::vector<TextIndex::Row> lastOwnRows;
+    bool lastOwnValid = false;
     // What a worker block found, read on main after its hop.
     bool workFailed = false;
     double workMs = 0;
@@ -17614,6 +17624,44 @@ search_filter_v2::ptr searchFilter(SearchRun &run, const char *query) {
                               search_filter_manager_v2::KFlagSuppressNotify | search_filter_manager_v2::KFlagAllowSort);
 }
 
+// The own engine's search (S30): the text's words as Local takes them, folded (the parse's time), then a scan of the
+// TextIndex (the search's), in the narrowing pass over the last keystroke's rows when LocalQuery::narrows says so. Words
+// that fold to nothing find nothing, as in Local.
+void searchOwnOnWorker(SearchRun &run, SearchTask &task, const SearchCorpus &corpus) {
+    const uint64_t parseStart = nowNs();
+    std::vector<std::string> words;
+    for (const std::string &word : LocalQuery::parse(task.text).words) {
+        std::string folded = searchFold(word);
+        if (!folded.empty()) words.push_back(std::move(folded));
+    }
+    const uint64_t searchStart = nowNs();
+    task.parseNs = searchStart - parseStart;
+    if (words.empty() || !corpus.text) {
+        task.searchNs = 0;
+        task.hits = 0;
+        task.endNs = nowNs();
+        return;
+    }
+    const bool useSubset = task.narrow && run.lastOwnValid && LocalQuery::narrows(run.lastOwnWords, words);
+    task.subset = useSubset;
+    std::vector<TextIndex::Row> rows;
+    abort_callback &abort = task.abort;
+    const bool done = corpus.text->search(words, useSubset ? &run.lastOwnRows : nullptr, rows,
+                                          [&abort] { return abort.is_aborting(); });
+    task.searchNs = nowNs() - searchStart;
+    task.endNs = nowNs();
+    if (!done) {
+        task.aborted = true;
+        return;
+    }
+    task.hits = rows.size();
+    if (task.narrow) {
+        run.lastOwnRows = std::move(rows);
+        run.lastOwnWords = std::move(words);
+        run.lastOwnValid = true;
+    }
+}
+
 // One search on the worker: create_ex, then the corpus's own search, each timed. Throws nothing: the task says what
 // happened. A task aborted, or its place in the gate refused, before the worker took it up never starts. In the narrowing
 // pass it searches only the last completed keystroke's hits when searchNarrows says so, and keeps its own as the next one's.
@@ -17624,6 +17672,9 @@ void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
         run.lastText.clear();
         run.lastArr.release();
         run.lastList.remove_all();
+        run.lastOwnValid = false;
+        run.lastOwnWords.clear();
+        run.lastOwnRows.clear();
     }
     if (!entered || task.abort.is_aborting() || task.corpus >= run.corpora.size()) {
         task.aborted = true;
@@ -17632,6 +17683,10 @@ void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
     }
     task.started = true;
     const SearchCorpus &corpus = run.corpora[task.corpus];
+    if (corpus.kind == SearchKind::Own) {
+        searchOwnOnWorker(run, task, corpus);
+        return;
+    }
     const uint64_t parseStart = nowNs();
     search_filter_v2::ptr filter;
     try {
@@ -17686,6 +17741,7 @@ void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
                 }
                 break;
             }
+            case SearchKind::Own: break;  // searchOwnOnWorker's, never here
         }
     } catch (const exception_aborted &) {
         task.aborted = true;
@@ -17873,6 +17929,7 @@ size_t searchCorpusNamed(const SearchRun &run, const char *name) {
 void searchFixtureIndexes(SearchRunPtr run);
 void searchMainCorpora(SearchRunPtr run);
 void searchSorts(SearchRunPtr run);
+void searchOwn(SearchRunPtr run);
 void searchType(SearchRunPtr run);
 void searchSyntax(SearchRunPtr run);
 void searchBare(SearchRunPtr run);
@@ -18105,7 +18162,112 @@ void searchMainCorpora(SearchRunPtr run) {
         planB.n = run->unionList.get_count();
         searchBuildLine(*run, "planb", planB.n, 0, coldText, "-");
         run->corpora.push_back(std::move(planB));
-        searchSorts(run);
+        searchOwn(run);
+    });
+}
+
+void searchSnapSlices(SearchRunPtr run);
+
+// 5b. The own engine (S30): SimPlaylist's TextIndex over Shape U's snapshot, built on the worker as Local builds it, each
+// track's eight fields folded (LocalSearch.h's ownSearchText). Its line says where=worker, its bytes and ok.
+void searchOwn(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto own = std::make_shared<TextIndex>();
+        auto ms = std::make_shared<double>(0);
+        auto built = std::make_shared<bool>(false);
+        searchWork(run, ^(SearchRun &r) {
+            const uint64_t start = nowNs();
+            const size_t count = r.unionList.get_count();
+            own->reserve(count, count * 100);
+            for (size_t i = 0; i < count; i++) {
+                if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                own->add(simplaylist::search::ownSearchText(r.unionList[i]));
+            }
+            *ms = searchMs(nowNs() - start);
+            *built = true;
+        }, ^{
+            searchGuard(run, ^{
+                const size_t count = run->unionList.get_count();
+                searchBuildLine(*run, "own", count, *built ? *ms : 0, "after_union", "worker",
+                                formatted(" ok=%d bytes=%zu", *built ? 1 : 0, *built ? own->storedBytes() : (size_t)0));
+                if (*built) {
+                    SearchCorpus corpus;
+                    corpus.name = "own";
+                    corpus.kind = SearchKind::Own;
+                    corpus.n = count;
+                    corpus.text = own;
+                    run->corpora.push_back(std::move(corpus));
+                }
+                searchSnapSlices(run);
+            });
+        });
+    });
+}
+
+// 5c. The snapshot as Local takes it (S30): the library's get_all_items in one call (lib_items_ms), then the playlists,
+// at most kLocalSliceTracks tracks a run-loop turn, a long one in ranges, each turn timed (snap_slice_ms, target 16 ms).
+// The tracks gathered are let go at the end: Shape U's snapshot is the census's.
+struct SearchSnapSlices {
+    metadb_handle_list items;
+    size_t playlist = 0;
+    size_t item = 0;
+    std::vector<double> ms;
+    double libMs = 0;
+    size_t libN = 0;
+    uint64_t startNs = 0;
+};
+
+void searchSnapSliceNext(SearchRunPtr run, std::shared_ptr<SearchSnapSlices> snap) {
+    searchGuard(run, ^{
+        auto manager = playlist_manager::get();
+        const size_t playlists = manager->get_playlist_count();
+        if (snap->playlist >= playlists) {
+            const double maxMs = snap->ms.empty() ? 0 : *std::max_element(snap->ms.begin(), snap->ms.end());
+            note("search_snapslice",
+                 "index=%lu n=%zu turns=%zu slice=%zu snap_slice_ms=%.2f slice_p95_ms=%.2f lib_items_ms=%.2f lib_n=%zu "
+                 "wall_ms=%.2f",
+                 (unsigned long)run->index, snap->items.get_count(), snap->ms.size(), simplaylist::search::kLocalSliceTracks,
+                 maxMs, spl_probe::searchNearestRank(snap->ms, 0.95), snap->libMs, snap->libN,
+                 searchMs(nowNs() - snap->startNs));
+            snap->items.remove_all();
+            searchSorts(run);
+            return;
+        }
+        const uint64_t start = nowNs();
+        size_t taken = 0;
+        metadb_handle_list part;  // playlist_get_items clears its output, as Local's slices know
+        while (taken < simplaylist::search::kLocalSliceTracks && snap->playlist < playlists) {
+            const size_t items = manager->playlist_get_item_count(snap->playlist);
+            if (snap->item >= items) {
+                snap->playlist++;
+                snap->item = 0;
+                continue;
+            }
+            const size_t length = std::min(simplaylist::search::kLocalSliceTracks - taken, items - snap->item);
+            manager->playlist_get_items(snap->playlist, part, pfc::bit_array_range(snap->item, length));
+            snap->items.add_items(part);
+            snap->item += length;
+            taken += length;
+        }
+        snap->ms.push_back(searchMs(nowNs() - start));
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSnapSliceNext(run, snap);
+        });
+    });
+}
+
+void searchSnapSlices(SearchRunPtr run) {
+    searchGuard(run, ^{
+        auto snap = std::make_shared<SearchSnapSlices>();
+        snap->startNs = nowNs();
+        library_manager_v4::ptr library;
+        const uint64_t start = nowNs();
+        if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(snap->items);
+        snap->libMs = searchMs(nowNs() - start);
+        snap->libN = snap->items.get_count();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            searchSnapSliceNext(run, snap);
+        });
     });
 }
 
@@ -18285,14 +18447,15 @@ void searchType(SearchRunPtr run) {
     });
 }
 
-// 8. The fixed queries, with no user text, on every corpus, one at a time.
+// 8. The fixed queries, with no user text, on every corpus but the own engine's, one at a time.
 void searchSyntax(SearchRunPtr run) {
     searchGuard(run, ^{
         if (run->syntaxCorpusAt >= run->corpora.size()) {
             searchBare(run);
             return;
         }
-        if (run->syntaxAt >= spl_probe::kSearchSyntaxCount) {
+        // Syntax always runs on the core (S30): the own engine takes none.
+        if (run->syntaxAt >= spl_probe::kSearchSyntaxCount || run->corpora[run->syntaxCorpusAt].kind == SearchKind::Own) {
             run->syntaxCorpusAt++;
             run->syntaxAt = 0;
             searchSyntax(run);
