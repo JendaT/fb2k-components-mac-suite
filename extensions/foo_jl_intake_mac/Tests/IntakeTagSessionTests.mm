@@ -296,6 +296,30 @@ static void testOpen() {
     CHECK(!q.session.readRunning, "no read left");
     mock::killLeftovers();
 
+    // UAT 2026-12-16: foobar2000 crashed at quit in closeReadLane. The flow
+    // holds the only reference, and its onClosed drops it while closeForQuit
+    // still runs.
+    g_context = "quit drops the last reference";
+    {
+        static IntakeTagSession *s_only = nil;  // like the flow's FlowState.session
+        Fixture d;
+        mock::writeFile(d.host->state + "/tags.offline.mode", "hang\n");
+        d.open(kResolved, "resolved");
+        CHECK(spinUntil([&] { return !calls(d.host->state, "tags").empty(); }, 10), "a read running");
+        s_only = d.session;
+        d.session = nil;
+        __weak IntakeTagSession *weak = s_only;
+        __block bool aliveAfterDrop = false;
+        s_only.onClosed = ^(IntakeTagSession *closed) {
+            if (s_only == closed) s_only = nil;
+            aliveAfterDrop = weak != nil;
+        };
+        [s_only closeForQuit];
+        CHECK(s_only == nil, "onClosed dropped the reference");
+        CHECK(aliveAfterDrop, "the session outlives its onClosed inside closeForQuit");
+        mock::killLeftovers();
+    }
+
     g_context = "close at once";
     Fixture c;
     c.open(kResolved, "resolved");

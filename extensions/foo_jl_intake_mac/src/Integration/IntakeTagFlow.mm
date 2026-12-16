@@ -219,7 +219,9 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
 
 // --- the end of a write ---
 
-void deleteFilesLater(const std::string &stem, const std::string &choicesPath) {
+// By value: a block copies a captured string, but captures a reference
+// parameter as a reference, and the caller's RunningWrite is gone by then.
+void deleteFilesLater(std::string stem, std::string choicesPath) {
     const std::string dir = actionsOutputDirectory();
     dispatch_async(flowQueue(), ^{
         if (!stem.empty()) deleteRunFiles(dir, stem);
@@ -551,7 +553,7 @@ int tagFlowStuckPid() {
     return f.write && f.write->stuck ? int(f.write->pid) : 0;
 }
 
-void tagFlowViewPublished(const std::shared_ptr<const IntakeView> &view) {
+void tagFlowViewPublished(std::shared_ptr<const IntakeView> view) {
     if (!view) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         FlowState &f = flow();
@@ -567,7 +569,7 @@ void tagFlowViewPublished(const std::shared_ptr<const IntakeView> &view) {
     });
 }
 
-void tagFlowInit(const std::string &outputDirectory) {
+void tagFlowInit(std::string outputDirectory) {
     if (outputDirectory.empty()) return;
     dispatch_async(flowQueue(), ^{
         const size_t n = sweepTagChoicesFiles(outputDirectory);

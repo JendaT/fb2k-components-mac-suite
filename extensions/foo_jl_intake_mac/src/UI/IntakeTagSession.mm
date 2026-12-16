@@ -828,10 +828,14 @@ const IntakeTagControls kLookupBlocks = IntakeTagControlAllBetter | IntakeTagCon
 }
 
 - (void)closeForQuit {
+    // Closing the window ends in onClosed, which drops the flow's reference,
+    // the last one: keep this session alive until the lanes are closed.
+    IntakeTagSession *__attribute__((objc_precise_lifetime)) keepAlive = self;
     _pendingBadStatus = PendingBadStatus();  // no tooltip at quit
     if (!_closed) [_window closeWithoutAsking];
     _readRunner->closeReadLane();
     _lookupRunner->closeReadLane();
+    (void)keepAlive;
 }
 
 #pragma mark IntakeTagReviewWindowDelegate
