@@ -9,13 +9,29 @@ const musicSets = {
     playlist: 'Label collection',
     beatTrack: 'Scann-Tec · Quantum Evo', tempo: '120 BPM', interval: 'eight seconds',
     phrase: 'Phrase 19 starts at bar 76, with an offset of −1 ms.',
+    albums: [
+      {title:'Unyt', artist:'Scann-Tec', tracks:[
+        ['Snova I Snova','6:34'],['Unyt','7:39'],['Quantum Evo','7:00'],['Ne Viden','8:47'],
+        ['Svet','6:53'],['Klinostat','6:08'],['Parsec','7:15'],['Delta-V','6:41'],['Nadezhda','9:00'],['Turgenev','3:03']
+      ]},
+      {title:'Elsewhere', artist:'Miktek', tracks:[
+        ['False Dawn','6:29'],['Elephants','5:58'],['Incompressible Flow','5:20'],['Ominous Ride (Album Edit)','6:09'],
+        ['Human Theory','5:24'],['Abismo 2.0','5:30'],['Song Of The Burning Mountain','7:03'],['Purity','7:04'],
+        ['Elsewhere (The Fade Edit)','5:45'],['Magnificient Desolation','8:06'],['Nascency','6:10'],['Time Or Place','5:43']
+      ]}
+    ],
+    gridTitles: ['9980','Aftermath 2.0','Eyes to the Height','Opia','Digiseeds','Greenosophy','Ephemeris',
+      'Perimeters','Hanging Masses','Distances','Memory Shell','Life²','Leylines'],
+    history: [
+      ['Quantum Evo','Scann-Tec'],['Abismo 2.0','Miktek'],['Snow Park','Connect.Ohm'],['Aftermath # 03','Aes Dana'],
+      ['Holloways','James Murray'],['Geosmin','Aes Dana'],['Vertigo','State Azure'],['Emerge','Sesen'],
+      ['.Blank','H.U.V.A. Network'],['Snöflinga','Aes Dana']
+    ],
     fallback: {
       sidebar: 'Playlists\nUltimae Records<b>Label collection</b>In focus\nUnyt\nElsewhere\nCompilations\n\nOn rotation\nAfter midnight\nFirst light\nLong drives',
-      playlist: 'Unyt · Scann-Tec\n\n01    Snova I Snova\n02    Unyt<b>03    Quantum Evo</b>04    Ne Viden\n05    Svet\n06    Klinostat\n07    Parsec\n08    Delta-V\n09    Nadezhda\n10    Turgenev\n\nElsewhere · Miktek\n\n01    False Dawn\n02    Elephants\n03    Incompressible Flow',
       hero: '<strong>Quantum Evo</strong>Scann-Tec\nUnyt',
       queue: 'Queue · 9 tracks\n\nIncompressible Flow\nSong Of The Burning Mountain\n9980\nDelta-V\nFalse Dawn\nMagnificient Desolation\nNe Viden\nHuman Theory\nTime Or Place',
       biography: '<b>Scann-Tec</b>Electronic\nPsychill\nDowntempo\n\nUnyt\nQuantum Evo\nNe Viden\nSvet',
-      inspector: 'Last.fm · Recent tracks\n\nQuantum Evo\nAbismo 2.0\nSnow Park\nAftermath # 03\nHolloways\nGeosmin\nVertigo\nEmerge'
     }
   },
   pinkfloyd: {
@@ -24,13 +40,28 @@ const musicSets = {
     playlist: 'Studio albums',
     beatTrack: 'Bonobo · Cirrus', tempo: '119 BPM', interval: 'just over eight seconds',
     phrase: 'Phrase 22 starts at bar 85, with an offset of −1 ms.',
+    albums: [
+      {title:'The Dark Side of the Moon', artist:'Pink Floyd', tracks:[
+        ['Speak to Me, Breathe','4:01'],['On the Run','3:33'],['Time','7:06'],['The Great Gig in the Sky','4:44'],
+        ['Money','6:32'],['Us and Them','7:41'],['Any Colour You Like','3:24'],['Brain Damage','3:51'],['Eclipse','2:04']
+      ]},
+      {title:'Wish You Were Here', artist:'Pink Floyd', tracks:[
+        ['Shine On You Crazy Diamond (Part One)','13:31'],['Welcome to the Machine','7:27'],['Have a Cigar','5:08'],
+        ['Wish You Were Here','5:40'],['Shine On You Crazy Diamond (Part Two)','12:23']
+      ]},
+      {title:'Animals', artist:'Pink Floyd', tracks:[
+        ['Pigs on the Wing 1','1:25'],['Dogs','17:04'],['Pigs (Three Different Ones)','11:22'],['Sheep','10:24'],['Pigs on the Wing 2','1:25']
+      ]}
+    ],
+    gridTitles: ['The Wall','The Division Bell','Meddle','The Piper at the Gates of Dawn','A Saucerful of Secrets',
+      'Atom Heart Mother','A Momentary Lapse of Reason','Obscured by Clouds','More','The Final Cut','Pulse','The Endless River'],
+    history: ['Time','Wish You Were Here','Dogs','Another Brick in the Wall (Part 2)','High Hopes','Echoes',
+      'Astronomy Domine','Set the Controls for the Heart of the Sun','Atom Heart Mother','Learning to Fly'].map(title=>[title,'Pink Floyd']),
     fallback: {
       sidebar: 'Playlists\nPink Floyd<b>Studio albums</b>Early years\nThe Wall\nPulse · Live\nDeep cuts\n\nOn rotation\nAfter midnight\nSunday mornings\nLong drives',
-      playlist: 'The Dark Side of the Moon · Pink Floyd\n\n01    Speak to Me\n02    On the Run<b>03    Time</b>04    The Great Gig in the Sky\n05    Money\n06    Us and Them\n07    Any Colour You Like\n08    Brain Damage\n09    Eclipse\n\nWish You Were Here · Pink Floyd\n\n01    Shine On You Crazy Diamond\n02    Welcome to the Machine\n03    Have a Cigar\n04    Wish You Were Here',
       hero: '<strong>Time</strong>Pink Floyd\nThe Dark Side of the Moon',
       queue: 'Queue · 9 tracks\n\nWish You Were Here\nPigs (Three Different Ones)\nMother\nBrain Damage\nWelcome to the Machine\nIn the Flesh\nThe Great Gig in the Sky\nPigs on the Wing\nAnother Brick in the Wall',
       biography: '<b>Pink Floyd</b>London · 1965\nProgressive rock\nPsychedelic rock\n\nThe Dark Side of the Moon\nWish You Were Here\nAnimals\nThe Wall',
-      inspector: 'Last.fm · Recent tracks\n\nTime\nWish You Were Here\nDogs\nAnother Brick in the Wall\nHigh Hopes\nEchoes\nAstronomy Domine'
     }
   }
 };

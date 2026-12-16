@@ -87,16 +87,61 @@
     dialog.showModal();
   }
 
+  // Optional native captures are absent from public builds. Use the same
+  // selected-set track data for the gallery and the JL Shell panels.
+  function sleeve(index) {
+    // Match the first albums across the playlist, grid and sample history.
+    return `data-sleeve="${index%3}" style="--hue:${(178+index*79)%360}"`;
+  }
+
+  function samplePlaylist() {
+    return `<span class="sample-list">
+      <span class="sample-head"><span>#</span><span>Title</span><span>Artist</span><span>Duration</span></span>
+      ${demo.albums.map(({title,artist,tracks},index) => `
+        <span class="sample-album" ${sleeve(index)}>
+          <i class="record"></i>
+          <strong>${title}</strong>
+          ${tracks.map(([track,duration],i) => `
+            <span class="sample-track ${track===demo.trackTitle ? 'current' : ''}">
+              <span>${String(i+1).padStart(2,'0')}</span><span>${track}</span><span>${artist}</span><span>${duration}</span>
+            </span>`).join('')}
+        </span>`).join('')}
+    </span>`;
+  }
+
+  function sampleHistory() {
+    return `<span class="sample-history">
+      <strong>Last.fm · Recent tracks</strong>
+      ${demo.history.map(([title,artist],i) => `
+        <span class="sample-scrobble" ${sleeve(i)}>
+          <i class="record"></i><span><b>${title}</b>${artist}</span>
+          <small>${i===0 ? 'Now playing' : i*7<60 ? i*7+'m ago' : '1h ago'}</small>
+        </span>`).join('')}
+    </span>`;
+  }
+
+  function sampleLayout(id) {
+    if (id==='album-focus') {
+      const titles = [...demo.albums.map(a=>a.title), ...demo.gridTitles];
+      return `<span class="sample-grid">${titles.map((title,i) =>
+        `<span ${sleeve(i)}><i class="record"></i>${title}</span>`).join('')}</span>`;
+    }
+    const sidebar = demo.key+'/plorg.webp';
+    return `<span class="sample-columns">
+      ${images.has(sidebar) ? `<img alt="" src="img/${sidebar}">` : `<span class="shell-fallback">${demo.fallback.sidebar}</span>`}
+      ${samplePlaylist()}${sampleHistory()}
+    </span>`;
+  }
+
   function showLayout(id, name) {
     const kinds = id==='album-focus' ? [] : ['spectrum','vectorscope'];
     if (id==='listening-room') kinds.push('levelmeter');
     const image = demo.scenes+id+'.webp';
     const available = images.has(image);
     slot.innerHTML = `
-      <div class="layout-player ${id} ${available ? '' : 'no-art'}">
-        <button class="layout-preview" ${available ? '' : 'disabled'} aria-label="Enlarge the foobar2000 layout">
-          ${available ? `<img loading="lazy" src="img/${image}" alt="foobar2000 with the ${name} layout and ${demo.name} albums">` : ''}
-          <span>${name} · ${demo.name}</span>
+      <div class="layout-player ${id}">
+        <button class="layout-preview" aria-label="Enlarge the foobar2000 layout">
+          ${available ? `<img loading="lazy" src="img/${image}" alt="foobar2000 with the ${name} layout and ${demo.name} albums">` : sampleLayout(id)}
         </button>
         <playback-preview kind="waveform"></playback-preview>
         ${kinds.length ? `<div class="layout-vis">${kinds.map(kind=>
@@ -104,6 +149,9 @@
         ).join('')}</div>` : ''}
       </div>`;
     slot.querySelector('.layout-preview').onclick = expandLayout;
+    gallery.querySelector('figcaption').textContent =
+      (available ? 'Silent preview' : 'Illustrated preview · No audio') + ' · Drag the waveform to seek.' +
+      (id==='album-focus' ? '' : ' Last.fm shows sample listening history.');
   }
 
   let selected;
@@ -117,8 +165,6 @@
     get('.appearance').textContent = preset.appearance;
     get('.preset-name').textContent = button.textContent;
     showLayout(id,button.textContent);
-    get('figcaption').textContent = 'Silent preview · Drag the waveform to seek.' +
-      (id==='album-focus' ? '' : ' Last.fm shows sample listening history.');
     const file = id+'.txt';
     get('[download]').href = file;
     setText('');
@@ -141,9 +187,10 @@
     const file = demo.scenes+'shell-'+name+'.webp';
     const fallback = demo.fallback;
     const hide = hidden ? ' hidden' : '';
-    return images.has(file)
-      ? `<img src="img/${file}" alt="${alt}"${hide}>`
-      : `<div class="shell-fallback"${hide}>${fallback[name] || fallback.biography}</div>`;
+    if (images.has(file)) return `<img src="img/${file}" alt="${alt}"${hide}>`;
+    if (name==='playlist') return samplePlaylist();
+    if (name==='inspector') return sampleHistory();
+    return `<div class="shell-fallback"${hide}>${fallback[name] || fallback.biography}</div>`;
   }
 
   function side(name,title,top,drawer,label) {
