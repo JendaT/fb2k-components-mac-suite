@@ -1,0 +1,1116 @@
+//
+//  LocalSourceProvider.mm
+//  foo_simplaylist_mac
+//
+//  The Local search source (unified-search design 5.5, S30, S31, U1-3): a jl_source_provider over the union of the
+//  Media Library and every playlist (Shape U), with two engines.
+//
+//  The corpus, a Build:
+//  - The snapshot is read on main in slices: the library's get_all_items in one call first, then each playlist, at most
+//    kSliceTracks tracks a run-loop turn (a long one in ranges). In mode 1 the two live role playlists are left out.
+//  - On the build queue it is deduplicated in its own order (the first place a track has wins).
+//  - The core engine: create_index over no tracks on main (it bugchecks off main on the Mac core 2.26, U1-0), then
+//    add_tracks on the build queue kAddChunk tracks at a time, the build's abort checked between chunks. Its last
+//    reference goes on main: a Build is always deleted there.
+//  - The own engine: on the build queue, each track's eight fields (TextIndex.h) read through get_info_ref, folded
+//    (SearchFold.h) and added.
+//  - An engine is built on the current Build the first time a search needs it; the other one only if a search needs it
+//    too (query syntax always runs on core). Changing the setting drops the Build, so the next search builds afresh.
+//  - Playlist and library changes mark the corpus dirty (role playlists' items never do; a new playlist is empty).
+//    A search start rebuilds a dirty corpus at least kRebuildGapNs after the last build began, with the engines the
+//    current one has, and searches the current one until the new one is ready. Tag edits reach the core's index by
+//    themselves (U1-0); the own index folds edited tracks again before its next search.
+//  The callbacks exist only while a Build does, and a Build only after a search: never without a jl_search element.
+//
+//  A search, on the search queue: the core runs LocalQuery::build's text through create_ex and the index; the own index
+//  matches parse()'s words, folded, narrowed to the last hits when LocalQuery::narrows allows. The first `limit` rows
+//  are formatted there, and one hop to main delivers the page and the completion. A resolve of the text the last search
+//  ran takes its hits, otherwise it searches again; either way the hits are sorted by the library selection's sort
+//  pattern (sort_by_format_v2), or by the query's own SORT BY on the core. Every job holds a place in the shutdown gate
+//  and its own abort; on_quit aborts them and no sink is called after it.
+//
+
+#include "LocalSearch.h"
+
+#include "../../../../shared/jl_source_api.h"
+#include "../Core/ConfigDefaults.h"
+#include "../Core/ConfigHelper.h"
+#include "../Core/LocalQuery.h"
+#include "../Core/PlaylistEditHost.h"
+#include "../Core/SearchFold.h"
+#include "../Core/ShutdownGate.h"
+#include "../Core/TextIndex.h"
+#include "../Core/TitleFormatHelper.h"
+#include "PlayRouterService.h"
+
+#import <Foundation/Foundation.h>
+
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using simplaylist::GateHeld;
+using simplaylist::hostShutdownGate;
+using simplaylist::PlaylistRole;
+using simplaylist::TitleFormatHelper;
+
+enum class Engine { Core, Own };
+
+constexpr size_t kSliceTracks = 8192;                          // per run-loop turn on main (S30)
+constexpr size_t kAddChunk = 4096;                             // add_tracks per step off main (S30)
+constexpr size_t kFoldAbortStride = 4096;                      // the own build's abort checks
+constexpr uint64_t kRebuildGapNs = 2000ull * 1000 * 1000;      // 5.5's rule
+constexpr uint32_t kCoreDebounceMs = 150;                      // S30
+
+// {0732080C-3AC9-4082-8CA7-0A7C7109481F}
+constexpr GUID kLocalGuid = {0x0732080c, 0x3ac9, 0x4082, {0x8c, 0xa7, 0x0a, 0x7c, 0x71, 0x09, 0x48, 0x1f}};
+constexpr const char *kLocalGuidText = "{0732080C-3AC9-4082-8CA7-0A7C7109481F}";
+
+// The own index's fields (S30), in TextIndex.h's order.
+constexpr const char *kOwnFields[] = {"artist",   "album artist", "album", "title",
+                                       "composer", "performer",    "genre", "date"};
+
+std::atomic<bool> g_quitting{false};
+
+uint64_t nowNs() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+double msSince(uint64_t startNs) { return (double)(nowNs() - startNs) / 1e6; }
+
+Engine engineSetting() {
+    const int64_t engine =
+        simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+    return engine == 1 ? Engine::Own : Engine::Core;
+}
+
+void logLocal(const char *what) { FB2K_console_formatter() << "[SimPlaylist] Local search: " << what; }
+
+// --- The corpus ---
+
+struct Build {
+    uint64_t id = 0;
+    std::shared_ptr<abort_callback_impl> abort = std::make_shared<abort_callback_impl>();  // its snapshot and engines
+    metadb_handle_list tracks;  // deduplicated, in the snapshot's order; fixed once the build queue has made it
+    search_index::ptr core;     // made on main, filled on the build queue, searched on the search queue
+    TextIndex own;              // filled on the build queue, then the search queue's alone
+    std::unordered_map<const metadb_handle *, TextIndex::Row> rowOf;  // with own
+    // Main's.
+    bool coreReady = false;
+    bool coreBuilding = false;
+    bool ownReady = false;
+    bool ownBuilding = false;
+    bool coreFailed = false;
+    bool ownFailed = false;
+    std::string coreError;
+    metadb_handle_list refold;  // own: tracks whose tags changed, folded again by the next own search
+};
+using BuildPtr = std::shared_ptr<Build>;
+
+// A Build is deleted on main, whoever lets go of it last: its core index's release must be there (U1-0).
+BuildPtr makeBuild() {
+    static uint64_t lastId = 0;
+    BuildPtr build(new Build, [](Build *b) {
+        if (core_api::is_main_thread()) {
+            delete b;
+            return;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            delete b;
+        });
+    });
+    build->id = ++lastId;
+    return build;
+}
+
+// One track's text for the own index: its eight fields' values, folded and joined.
+std::string ownText(const metadb_handle_ptr &track) {
+    metadb_info_container::ptr info;
+    if (!track->get_info_ref(info)) return std::string();
+    const file_info &fi = info->info();
+    std::vector<std::string> values;
+    for (const char *field : kOwnFields) {
+        const size_t count = fi.meta_get_count_by_name(field);
+        for (size_t i = 0; i < count; i++) {
+            const char *value = fi.meta_get(field, i);
+            if (value && *value) values.emplace_back(value);
+        }
+    }
+    std::vector<std::string_view> views(values.begin(), values.end());
+    return searchFold(TextIndex::joinFields(views));
+}
+
+// --- Tasks ---
+
+class LocalTask : public jl_source_task {
+public:
+    void cancel() override { m_abort.abort(); }
+    abort_callback_impl &abort() { return m_abort; }
+    bool aborted() const { return m_abort.is_aborting(); }
+
+private:
+    abort_callback_impl m_abort;
+};
+using LocalTaskPtr = service_ptr_t<LocalTask>;
+
+struct Row {
+    std::string id;
+    std::string location;
+    uint32_t subsong = 0;
+    std::string title;
+    std::string artist;
+    std::string album;
+    double duration = 0;
+    metadb_handle_ptr handle;
+};
+
+// A search or a resolve, from main to the search queue and back.
+struct Job {
+    LocalTaskPtr task;
+    BuildPtr build;
+    Engine engine = Engine::Core;
+    LocalQuery::Parsed parsed;
+    std::string query;  // core: LocalQuery::build's
+    uint32_t limit = 0;
+    bool page = true;  // search: deliver an on_page (not for a kind the host didn't ask for)
+    bool resolve = false;
+    jl_search_sink::ptr sink;
+    jl_resolve_notify::ptr notify;
+    metadb_handle_list refold;
+    titleformat_object::ptr titleScript, artistScript, albumScript, sortScript;
+    // The worker's answer.
+    jl_status status = jl_status_ok;
+    std::string message;
+    size_t total = 0;
+    std::vector<Row> rows;
+    metadb_handle_list hits;  // resolve: sorted
+};
+using JobPtr = std::shared_ptr<Job>;
+
+// The search queue's own: the last search's hits, for narrowing and for a resolve of the same text.
+struct Last {
+    uint64_t buildId = 0;
+    Engine engine = Engine::Core;
+    std::string key;  // the query (core) or the folded words joined by spaces (own)
+    std::vector<std::string> words;
+    std::vector<TextIndex::Row> rows;  // own
+    metadb_handle_list hits;
+    bool sorted = false;        // core: hits came with flag_sort
+    bool explicitSort = false;  // core: the query has a SORT BY
+    bool valid = false;
+};
+Last g_last;  // the search queue's alone
+
+// --- Main's state ---
+
+class LocalCallbacks;
+
+struct Snapshot {
+    BuildPtr build;
+    metadb_handle_list items;
+    size_t playlist = 0;
+    size_t item = 0;
+    size_t libraryItems = 0;
+    std::set<size_t> roles;  // mode 1: the role playlists, left out
+    double totalMs = 0;
+    double sliceMaxMs = 0;
+    double libItemsMs = 0;
+    bool engines[2] = {false, false};  // to build once taken: [core, own]
+};
+using SnapshotPtr = std::shared_ptr<Snapshot>;
+
+struct Pending {
+    JobPtr job;
+};
+
+struct State {
+    BuildPtr current;
+    SnapshotPtr snapshot;  // a snapshot or its deduplication in progress
+    BuildPtr next;         // a rebuild whose engines are being built
+    bool dirty = false;
+    uint64_t lastBuildNs = 0;
+    bool settingRead = false;
+    Engine setting = Engine::Core;
+    std::vector<Pending> pending;  // waiting for an engine of their build
+    std::vector<LocalTaskPtr> live;
+    std::unique_ptr<LocalCallbacks> callbacks;
+    std::set<size_t> roleChecks;  // playlists whose item events wait for a role check
+    bool roleCheckQueued = false;
+    dispatch_queue_t searchQueue = nil;
+    dispatch_queue_t buildQueue = nil;
+    titleformat_object::ptr titleScript, artistScript, albumScript;
+#if SIMPLAYLIST_PROBE
+    simplaylist::search::LocalSearchStats stats;
+#endif
+};
+
+State &state() {
+    static State *s = new State;  // main's, never destroyed: quit order is the shutdown callbacks'
+    if (!s->searchQueue) {
+        s->searchQueue = dispatch_queue_create(
+            "jl.search.local",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+        s->buildQueue = dispatch_queue_create(
+            "jl.search.local.build",
+            dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    }
+    return *s;
+}
+
+void markDirty() {
+    State &s = state();
+    if (s.current || s.snapshot || s.next) s.dirty = true;
+}
+
+// The snapshot's and every Build's work stops at its next check: for a dropped corpus, a release and the quit. A Build
+// a rebuild replaces is left to finish whatever a waiting job needs of it. Main.
+void abortBuilds() {
+    State &s = state();
+    for (const BuildPtr &build : {s.current, s.next, s.snapshot ? s.snapshot->build : BuildPtr()}) {
+        if (build) build->abort->abort();
+    }
+}
+
+void startSnapshot(bool core, bool own);
+void buildEngine(const BuildPtr &build, Engine engine);
+void maybeTakeOver();
+void runJob(const JobPtr &job);
+void flushPending();
+
+// Role playlists' item events never mark the corpus dirty. Their role is read one hop later, outside the callback: the
+// router's find may write its owner record, which a playlist callback mustn't.
+void queueRoleCheck(size_t playlist) {
+    State &s = state();
+    s.roleChecks.insert(playlist);
+    if (s.roleCheckQueued) return;
+    s.roleCheckQueued = true;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        State &st = state();
+        st.roleCheckQueued = false;
+        std::set<size_t> playlists;
+        playlists.swap(st.roleChecks);
+        if (g_quitting) return;
+        try {
+            for (size_t playlist : playlists) {
+                if (simplaylist::playlistRoleOfIndex(playlist) == PlaylistRole::None) {
+                    markDirty();
+                    return;
+                }
+            }
+        } catch (...) {
+            markDirty();
+        }
+    });
+}
+
+class LocalPlaylistCallback : public playlist_callback_impl_base {
+public:
+    LocalPlaylistCallback()
+        : playlist_callback_impl_base(flag_on_items_added | flag_on_items_removed | flag_on_items_replaced |
+                                      flag_on_playlists_removed) {}
+    void on_items_added(t_size playlist, t_size, metadb_handle_list_cref, const bit_array &) override {
+        queueRoleCheck(playlist);
+    }
+    void on_items_removed(t_size playlist, const bit_array &, t_size, t_size) override { queueRoleCheck(playlist); }
+    void on_items_replaced(t_size playlist, const bit_array &,
+                           const pfc::list_base_const_t<t_on_items_replaced_entry> &) override {
+        queueRoleCheck(playlist);
+    }
+    void on_playlists_removed(const bit_array &, t_size, t_size) override { markDirty(); }
+};
+
+class LocalLibraryCallback : public library_callback_v2_dynamic_impl_base {
+public:
+    void on_items_added(metadb_handle_list_cref) override { markDirty(); }
+    void on_items_removed(metadb_handle_list_cref) override { markDirty(); }
+    void on_items_modified_v2(metadb_handle_list_cref, metadb_io_callback_v2_data &) override {}
+    void on_library_initialized() override { markDirty(); }
+};
+
+// Tag edits: the own index folds the tracks again before its next search. A display hook's change (fromhook) leaves the
+// tags as they were.
+class LocalMetadbCallback : public metadb_io_callback_dynamic_impl_base {
+public:
+    void on_changed_sorted(metadb_handle_list_cref items, bool fromhook) override {
+        if (fromhook) return;
+        State &s = state();
+        for (const BuildPtr &build : {s.current, s.next}) {
+            if (build && (build->ownReady || build->ownBuilding)) build->refold.add_items(items);
+        }
+    }
+};
+
+class LocalCallbacks {
+    LocalPlaylistCallback m_playlists;
+    LocalLibraryCallback m_library;
+    LocalMetadbCallback m_metadb;
+};
+
+void ensureCallbacks() {
+    State &s = state();
+    if (!s.callbacks) s.callbacks = std::make_unique<LocalCallbacks>();
+}
+
+// --- Building ---
+
+void finishSnapshot(const SnapshotPtr &snap);
+
+// One run-loop turn's slice: the library first, whole, then playlists in ranges of at most kSliceTracks.
+void snapshotStep(SnapshotPtr snap) {
+    State &s = state();
+    if (g_quitting || s.snapshot != snap || snap->build->abort->is_aborting()) return;
+    const uint64_t start = nowNs();
+    size_t taken = 0;
+    try {
+        auto manager = playlist_manager::get();
+        const size_t count = manager->get_playlist_count();
+        while (taken < kSliceTracks && snap->playlist < count) {
+            const size_t playlist = snap->playlist;
+            if (snap->roles.count(playlist)) {
+                snap->playlist++;
+                snap->item = 0;
+                continue;
+            }
+            const size_t items = manager->playlist_get_item_count(playlist);
+            if (snap->item >= items) {
+                snap->playlist++;
+                snap->item = 0;
+                continue;
+            }
+            const size_t length = std::min(kSliceTracks - taken, items - snap->item);
+            manager->playlist_get_items(playlist, snap->items, pfc::bit_array_range(snap->item, length));
+            snap->item += length;
+            taken += length;
+        }
+    } catch (const std::exception &e) {
+        logLocal(e.what());
+        snap->playlist = SIZE_MAX;
+    }
+    const double ms = msSince(start);
+    snap->totalMs += ms;
+    snap->sliceMaxMs = std::max(snap->sliceMaxMs, ms);
+    size_t count = 0;
+    try {
+        count = playlist_manager::get()->get_playlist_count();
+    } catch (...) {
+    }
+    if (snap->playlist >= count) {
+        finishSnapshot(snap);
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        snapshotStep(snap);
+    });
+}
+
+// Starts a snapshot for a new Build with these engines. Main.
+void startSnapshot(bool core, bool own) {
+    State &s = state();
+    if (s.snapshot) {
+        s.snapshot->engines[0] = s.snapshot->engines[0] || core;
+        s.snapshot->engines[1] = s.snapshot->engines[1] || own;
+        return;
+    }
+    ensureCallbacks();
+    auto snap = std::make_shared<Snapshot>();
+    snap->build = makeBuild();
+    snap->engines[0] = core;
+    snap->engines[1] = own;
+    s.snapshot = snap;
+    s.dirty = false;
+    s.lastBuildNs = nowNs();
+#if SIMPLAYLIST_PROBE
+    s.stats.builds++;
+#endif
+    // The library, in one call (its cost at the daily count is lib_items_ms), and the role playlists to leave out.
+    const uint64_t start = nowNs();
+    try {
+        library_manager_v4::ptr library;
+        if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(snap->items);
+        snap->libraryItems = snap->items.get_count();
+        for (simplaylist::PanelRole role : {simplaylist::PanelRole::Browser, simplaylist::PanelRole::NowPlaying}) {
+            const std::optional<size_t> found = simplaylist::findRole(role);
+            if (found) snap->roles.insert(*found);
+        }
+    } catch (const std::exception &e) {
+        logLocal(e.what());
+    }
+    snap->libItemsMs = msSince(start);
+    snap->totalMs += snap->libItemsMs;
+    snap->sliceMaxMs = snap->libItemsMs;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        snapshotStep(snap);
+    });
+}
+
+void dedupDone(const SnapshotPtr &snap, bool ok);
+
+// The snapshot taken: its deduplication on the build queue, in the snapshot's own order.
+void finishSnapshot(const SnapshotPtr &snap) {
+    State &s = state();
+    struct Work {
+        SnapshotPtr snap;
+    };
+    auto work = std::make_shared<GateHeld<Work>>(hostShutdownGate(), Work{snap});
+    if (!*work) return;
+    dispatch_async(s.buildQueue, ^{
+        Work &w = work->value();
+        bool ok = true;
+        try {
+            Build &build = *w.snap->build;
+            const size_t count = w.snap->items.get_count();
+            std::unordered_set<const metadb_handle *> seen;
+            seen.reserve(count);
+            build.tracks.prealloc(count);
+            for (size_t i = 0; i < count; i++) {
+                if ((i % kAddChunk) == 0 && w.snap->build->abort->is_aborting()) {
+                    ok = false;
+                    break;
+                }
+                const metadb_handle_ptr &track = w.snap->items[i];
+                if (track.is_valid() && seen.insert(track.get_ptr()).second) build.tracks.add_item(track);
+            }
+            w.snap->items.remove_all();
+        } catch (...) {
+            ok = false;
+        }
+        SnapshotPtr done = w.snap;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            dedupDone(done, ok);
+        });
+    });
+}
+
+void dedupDone(const SnapshotPtr &snap, bool ok) {
+    State &s = state();
+    if (g_quitting || s.snapshot != snap) return;
+    s.snapshot.reset();
+#if SIMPLAYLIST_PROBE
+    s.stats.lastSnapMs = snap->totalMs;
+    s.stats.lastSliceMaxMs = snap->sliceMaxMs;
+    s.stats.lastLibItemsMs = snap->libItemsMs;
+#endif
+    if (!ok) {
+        flushPending();
+        return;
+    }
+    const BuildPtr &build = snap->build;
+    if (!s.current) {
+        s.current = build;  // the first: searches wait for its engines
+    } else {
+        s.next = build;  // a rebuild: searches use current until next's engines are ready
+    }
+    if (snap->engines[0]) buildEngine(build, Engine::Core);
+    if (snap->engines[1]) buildEngine(build, Engine::Own);
+    maybeTakeOver();
+    flushPending();
+}
+
+void engineDone(const BuildPtr &build, Engine engine, bool ok, std::string error, double ms);
+
+// An engine for this Build, once: on the build queue, or failed at once (no index service). Never completes a job by
+// itself: flushPending does, a hop later. Main.
+void buildEngine(const BuildPtr &build, Engine engine) {
+    State &s = state();
+    auto abort = build->abort;
+    if (engine == Engine::Core) {
+        if (build->coreReady || build->coreBuilding || build->coreFailed) return;
+        search_index_manager::ptr sim;
+        try {
+            if (!search_index_manager::tryGet(sim)) {
+                build->coreFailed = true;
+                build->coreError = "foobar2000's search index isn't available";
+                return;
+            }
+            build->core = sim->create_index(metadb_handle_list(), nullptr);  // main only (U1-0)
+        } catch (const std::exception &e) {
+            build->coreFailed = true;
+            build->coreError = e.what();
+            return;
+        }
+        build->coreBuilding = true;
+    } else {
+        if (build->ownReady || build->ownBuilding || build->ownFailed) return;
+        build->ownBuilding = true;
+    }
+    struct Work {
+        BuildPtr build;
+        Engine engine;
+        std::shared_ptr<abort_callback_impl> abort;
+    };
+    auto work = std::make_shared<GateHeld<Work>>(hostShutdownGate(), Work{build, engine, abort});
+    if (!*work) return;
+    dispatch_async(s.buildQueue, ^{
+        Work &w = work->value();
+        bool ok = true;
+        std::string error;
+        const uint64_t start = nowNs();
+        Build &b = *w.build;
+        try {
+            const size_t count = b.tracks.get_count();
+            if (w.engine == Engine::Core) {
+                for (size_t at = 0; at < count; at += kAddChunk) {
+                    w.abort->check();
+                    const size_t length = std::min(kAddChunk, count - at);
+                    b.core->add_tracks(pfc::list_partial_ref_t<metadb_handle_ptr>(b.tracks, at, length), nullptr);
+                }
+            } else {
+                b.own.reserve(count, count * 100);
+                b.rowOf.reserve(count);
+                for (size_t i = 0; i < count; i++) {
+                    if ((i % kFoldAbortStride) == 0) w.abort->check();
+                    const metadb_handle_ptr &track = b.tracks[i];
+                    const TextIndex::Row row = b.own.add(ownText(track));
+                    b.rowOf.emplace(track.get_ptr(), row);
+                }
+            }
+        } catch (const exception_aborted &) {
+            ok = false;
+            error = "aborted";
+        } catch (const std::exception &e) {
+            ok = false;
+            error = e.what();
+        } catch (...) {
+            ok = false;
+            error = "failed";
+        }
+        const double ms = msSince(start);
+        BuildPtr done = w.build;
+        const Engine engine = w.engine;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            engineDone(done, engine, ok, error, ms);
+        });
+    });
+}
+
+void engineDone(const BuildPtr &build, Engine engine, bool ok, std::string error, double ms) {
+    [[maybe_unused]] State &s = state();  // the probe's stats
+    if (engine == Engine::Core) {
+        build->coreBuilding = false;
+        build->coreReady = ok;
+        build->coreFailed = !ok;
+        build->coreError = std::move(error);
+        if (!ok) build->core.release();
+#if SIMPLAYLIST_PROBE
+        if (ok) s.stats.lastCoreBuildMs = ms;
+#endif
+    } else {
+        build->ownBuilding = false;
+        build->ownReady = ok;
+        build->ownFailed = !ok;
+#if SIMPLAYLIST_PROBE
+        if (ok) {
+            s.stats.lastOwnBuildMs = ms;
+            s.stats.lastOwnBytes = build->own.storedBytes();
+        }
+#endif
+    }
+    if (!ok && engine == Engine::Core && build->coreError != "aborted") logLocal(build->coreError.c_str());
+    if (g_quitting) return;
+    maybeTakeOver();
+    flushPending();
+}
+
+// A rebuild takes over once it has every engine the current Build has, or couldn't build one. An engine the current
+// Build finished after the rebuild began is started on the rebuild here, so it can't wait for it forever. Main.
+void maybeTakeOver() {
+    State &s = state();
+    if (!s.next || !s.current) return;
+    const BuildPtr next = s.next;
+    if (s.current->coreReady) buildEngine(next, Engine::Core);  // nothing once started, ready or failed
+    if (s.current->ownReady) buildEngine(next, Engine::Own);
+    const bool coreSettled = !s.current->coreReady || next->coreReady || next->coreFailed;
+    const bool ownSettled = !s.current->ownReady || next->ownReady || next->ownFailed;
+    if (coreSettled && ownSettled && !next->coreBuilding && !next->ownBuilding) {
+        s.current = next;  // the search queue's last hits are keyed by Build id, so they lapse with the old one
+        s.next.reset();
+    }
+}
+
+// --- Searching ---
+
+bool engineReady(const Build &build, Engine engine) {
+    return engine == Engine::Core ? build.coreReady : build.ownReady;
+}
+bool engineFailed(const Build &build, Engine engine) {
+    return engine == Engine::Core ? build.coreFailed : build.ownFailed;
+}
+
+void deliver(const JobPtr &job);
+void deliverNow(const JobPtr &job);
+
+// Jobs that waited for the first snapshot get its Build, and their engine starts; then jobs whose engine is ready go to
+// the search queue, and jobs whose engine failed, whose snapshot failed, or whose task was cancelled while waiting
+// complete, one hop later (deliver). Main; never re-entered (buildEngine and deliver complete nothing at once).
+void flushPending() {
+    State &s = state();
+    if (g_quitting) {
+        s.pending.clear();
+        return;
+    }
+    for (Pending &pending : s.pending) {
+        if (!pending.job->build && s.current) {
+            pending.job->build = s.current;
+            buildEngine(s.current, pending.job->engine);
+        }
+    }
+    std::vector<Pending> waiting;
+    waiting.swap(s.pending);
+    for (Pending &pending : waiting) {
+        const JobPtr &job = pending.job;
+        if (job->task->aborted()) {
+            job->status = jl_status_cancelled;
+            deliver(job);
+        } else if (!job->build) {
+            if (s.snapshot) {
+                s.pending.push_back(std::move(pending));  // the first snapshot is still being taken
+            } else {
+                job->status = jl_status_failed;
+                job->message = "Local search couldn't read the library and playlists";
+                deliver(job);
+            }
+        } else if (engineReady(*job->build, job->engine)) {
+            runJob(job);
+        } else if (engineFailed(*job->build, job->engine)) {
+            if (job->build->abort->is_aborting()) {
+                job->status = jl_status_cancelled;  // its corpus was dropped (a setting change, a release)
+            } else {
+                job->status = jl_status_failed;
+                job->message = job->engine == Engine::Core && !job->build->coreError.empty()
+                                   ? job->build->coreError
+                                   : "Local search couldn't build its index";
+            }
+            deliver(job);
+        } else {
+            s.pending.push_back(std::move(pending));
+        }
+    }
+}
+
+void formatRows(Job &job) {
+    const size_t count = std::min<size_t>(job.limit, job.hits.get_count());
+    job.rows.reserve(count);
+    pfc::string8 text;
+    for (size_t i = 0; i < count; i++) {
+        const metadb_handle_ptr &track = job.hits[i];
+        Row row;
+        const playable_location &location = track->get_location();
+        row.location = location.get_path();
+        row.subsong = location.get_subsong();
+        row.id = row.location;
+        if (row.subsong) row.id += "#" + std::to_string(row.subsong);
+        const auto format = [&](const titleformat_object::ptr &script, std::string &out) {
+            if (script.is_valid() && track->format_title(nullptr, text, script, nullptr)) out = text.c_str();
+        };
+        format(job.titleScript, row.title);
+        format(job.artistScript, row.artist);
+        format(job.albumScript, row.album);
+        row.duration = std::max(0.0, track->get_length());
+        row.handle = track;
+        job.rows.push_back(std::move(row));
+    }
+}
+
+// The own index's tag edits, before its next search, whether or not that search was cancelled meanwhile: the job took
+// them from its Build. Search queue; never throws.
+void applyRefold(Job &job) {
+    if (job.engine != Engine::Own || job.refold.get_count() == 0) return;
+    Build &build = *job.build;
+    try {
+        for (size_t i = 0; i < job.refold.get_count(); i++) {
+            const auto found = build.rowOf.find(job.refold[i].get_ptr());
+            if (found != build.rowOf.end()) build.own.replace(found->second, ownText(job.refold[i]));
+        }
+    } catch (...) {
+    }
+    if (g_last.buildId == build.id && g_last.engine == Engine::Own) g_last.valid = false;
+    job.refold.remove_all();
+}
+
+// The search queue's part of a job: the search, then the rows or the sort. Never throws.
+void searchOnQueue(Job &job) {
+    Build &build = *job.build;
+    abort_callback &abort = job.task->abort();
+    try {
+        abort.check();
+        bool sortedByQuery = false;
+        if (job.engine == Engine::Core) {
+            const std::string &key = job.query;
+            // The last hits serve unless a resolve needs the query's own SORT BY order and they came without it.
+            const bool same = g_last.valid && g_last.buildId == build.id && g_last.engine == Engine::Core &&
+                              g_last.key == key && !(job.resolve && g_last.explicitSort && !g_last.sorted);
+            if (same) {
+                job.hits = g_last.hits;
+                sortedByQuery = g_last.sorted;
+            } else {
+                search_filter_manager_v2::ptr sfm;
+                if (!search_filter_manager_v2::tryGet(sfm)) {
+                    job.status = jl_status_failed;
+                    job.message = "foobar2000's search isn't available";
+                    return;
+                }
+                search_filter_v2::ptr filter;
+                try {
+                    filter = sfm->create_ex(key.c_str(), nullptr,
+                                            search_filter_manager_v2::KFlagSuppressNotify |
+                                                search_filter_manager_v2::KFlagAllowSort);
+                } catch (const std::exception &e) {
+                    job.status = jl_status_query_error;
+                    job.message = e.what();
+                    return;
+                }
+                search_filter_v3::ptr v3;
+                const bool explicitSort = filter->service_query_t(v3) && v3->is_sort_explicit();
+                const uint32_t flags = job.resolve && explicitSort ? (uint32_t)search_index::flag_sort : 0u;
+                fb2k::arrayRef found = build.core->search(filter, nullptr, flags, abort);
+                job.hits.remove_all();
+                if (found.is_valid()) job.hits.add_items(found->as_list_of<metadb_handle>());
+                sortedByQuery = flags != 0;
+                g_last.buildId = build.id;
+                g_last.engine = Engine::Core;
+                g_last.key = key;
+                g_last.hits = job.hits;
+                g_last.sorted = sortedByQuery;
+                g_last.explicitSort = explicitSort;
+                g_last.valid = true;
+            }
+        } else {
+            std::vector<std::string> words;
+            std::string key;
+            for (const std::string &word : job.parsed.words) {
+                std::string folded = searchFold(word);
+                if (folded.empty()) continue;
+                if (!key.empty()) key += ' ';
+                key += folded;
+                words.push_back(std::move(folded));
+            }
+            const bool sameBuild = g_last.valid && g_last.buildId == build.id && g_last.engine == Engine::Own;
+            if (words.empty()) {
+                job.hits.remove_all();  // nothing left to match once folded: no rows, never every row
+            } else if (sameBuild && g_last.key == key) {
+                job.hits = g_last.hits;
+            } else {
+                const bool narrow = sameBuild && LocalQuery::narrows(g_last.words, words);
+                std::vector<TextIndex::Row> rows;
+                const bool done = build.own.search(words, narrow ? &g_last.rows : nullptr, rows,
+                                                   [&abort] { return abort.is_aborting(); });
+                if (!done) throw exception_aborted();
+                job.hits.remove_all();
+                job.hits.prealloc(rows.size());
+                for (TextIndex::Row row : rows) job.hits.add_item(build.tracks[row]);
+                g_last.buildId = build.id;
+                g_last.engine = Engine::Own;
+                g_last.key = key;
+                g_last.words = std::move(words);
+                g_last.rows = std::move(rows);
+                g_last.hits = job.hits;
+                g_last.sorted = false;
+                g_last.valid = true;
+            }
+        }
+        job.total = job.hits.get_count();
+        if (job.resolve) {
+            if (!sortedByQuery && job.sortScript.is_valid() && job.hits.get_count() > 1) {
+                metadb_handle_list_helper::sort_by_format_v2(job.hits, job.sortScript, nullptr, 1, abort);
+            }
+        } else {
+            formatRows(job);
+        }
+    } catch (const exception_aborted &) {
+        job.status = jl_status_cancelled;
+        job.rows.clear();
+        job.hits.remove_all();
+    } catch (const std::exception &e) {
+        job.status = jl_status_failed;
+        job.message = e.what();
+        job.rows.clear();
+        job.hits.remove_all();
+    } catch (...) {
+        job.status = jl_status_failed;
+        job.message = "Local search failed";
+        job.rows.clear();
+        job.hits.remove_all();
+    }
+}
+
+void runJob(const JobPtr &job) {
+    State &s = state();
+    if (job->engine == Engine::Own) {
+        job->refold = job->build->refold;
+        job->build->refold.remove_all();
+    }
+    auto work = std::make_shared<GateHeld<JobPtr>>(hostShutdownGate(), job);
+    if (!*work) return;  // quitting: no completion is due
+    dispatch_async(s.searchQueue, ^{
+        JobPtr j = work->value();
+        applyRefold(*j);
+        if (j->task->aborted()) {
+            j->status = jl_status_cancelled;
+        } else {
+            searchOnQueue(*j);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            deliverNow(j);
+        });
+    });
+}
+
+// Completes a job one hop later, so never inside the search() or resolve() that started it. Main.
+void deliver(const JobPtr &job) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        deliverNow(job);
+    });
+}
+
+// The job's completion, on main. Nothing after on_quit; a task cancelled meanwhile ends cancelled.
+void deliverNow(const JobPtr &job) {
+    State &s = state();
+    s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
+    if (g_quitting) return;
+    if (job->task->aborted()) job->status = jl_status_cancelled;
+    try {
+        if (job->resolve) {
+            metadb_handle_list none;
+            job->notify->on_resolved(job->status, job->status == jl_status_ok ? job->hits : none, job->message.c_str());
+            return;
+        }
+        if (job->status == jl_status_ok && job->page) {
+            std::vector<jl_entity_view> views(job->rows.size());
+            for (size_t i = 0; i < job->rows.size(); i++) {
+                const Row &row = job->rows[i];
+                jl_entity_view &view = views[i];
+                view.kind = jl_kind_track;
+                view.flags = 0;
+                view.id = row.id.c_str();
+                view.location = row.location.c_str();
+                view.subsong = row.subsong;
+                view.title = row.title.c_str();
+                view.subtitle = row.artist.c_str();
+                view.detail = row.album.c_str();
+                view.duration = row.duration;
+                view.isrc = "";
+                view.badge = "";
+                view.badge_note = "";
+                view.artwork = "";
+                view.handle = row.handle.get_ptr();
+            }
+            const uint32_t total = job->total > UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)job->total;
+            job->sink->on_page(jl_kind_track, views.data(), views.size(), total);
+        }
+        job->sink->on_done(job->status, job->message.c_str());
+    } catch (const std::exception &e) {
+        logLocal(e.what());
+    } catch (...) {
+        logLocal("a host sink threw");
+    }
+}
+
+// Every search and resolve comes through here. Main.
+LocalTaskPtr submit(JobPtr job) {
+    State &s = state();
+    auto task = fb2k::service_new<LocalTask>();
+    job->task = task;
+    if (g_quitting) {
+        task->cancel();
+        return task;
+    }
+    s.live.push_back(task);
+    const Engine setting = engineSetting();
+    if (s.settingRead && setting != s.setting) {
+        // Changing the setting drops the other engine's index (S30): the whole Build goes, and the next one has the new
+        // engine.
+        abortBuilds();
+        s.current.reset();
+        s.next.reset();
+        s.snapshot.reset();
+    }
+    s.settingRead = true;
+    s.setting = setting;
+#if SIMPLAYLIST_PROBE
+    s.stats.engine = setting == Engine::Own ? 1 : 0;
+#endif
+    job->engine = LocalQuery::needsCore(job->parsed) || setting == Engine::Core ? Engine::Core : Engine::Own;
+    job->query = LocalQuery::build(job->parsed);
+    if (!s.titleScript.is_valid()) {
+        s.titleScript = TitleFormatHelper::compileWithFallback("%title%", "%filename%");
+        s.artistScript = TitleFormatHelper::compileWithFallback("%artist%", "");
+        s.albumScript = TitleFormatHelper::compileWithFallback("%album%", "");
+    }
+    job->titleScript = s.titleScript;
+    job->artistScript = s.artistScript;
+    job->albumScript = s.albumScript;
+    if (job->resolve) {
+        const std::string pattern = simplaylist_config::getConfigString(
+            simplaylist_config::kLibrarySelectionSortPattern, simplaylist_config::kDefaultLibrarySelectionSortPattern);
+        if (!pattern.empty()) job->sortScript = TitleFormatHelper::compileWithFallback(pattern.c_str(), "");
+    }
+    // A dirty corpus is rebuilt at a search start, at least kRebuildGapNs after the last build began, with the engines
+    // the current one has; the current one serves until then.
+    if (s.current && s.dirty && !s.snapshot && !s.next && nowNs() - s.lastBuildNs >= kRebuildGapNs) {
+        startSnapshot(s.current->coreReady || job->engine == Engine::Core,
+                      s.current->ownReady || job->engine == Engine::Own);
+    }
+    if (!s.current) {
+        startSnapshot(job->engine == Engine::Core, job->engine == Engine::Own);
+        s.pending.push_back(Pending{job});  // its Build comes with the snapshot
+        return task;
+    }
+    job->build = s.current;
+    if (engineReady(*job->build, job->engine)) {
+        runJob(job);
+        return task;
+    }
+    buildEngine(job->build, job->engine);
+    s.pending.push_back(Pending{job});
+    flushPending();  // an engine that failed before completes the job, a hop later
+    return task;
+}
+
+class LocalSourceProvider : public jl_source_provider {
+public:
+    GUID get_guid() override { return kLocalGuid; }
+    void get_name(pfc::string_base &out) override { out = "Local"; }
+    uint32_t get_capabilities() override { return jl_cap_resolve | jl_cap_query_syntax | jl_cap_settings; }
+    uint32_t get_kinds() override { return jl_kind_bit(jl_kind_track); }
+    jl_context natural_context(jl_entity_kind) override { return jl_context_list; }
+    // Follows the engine setting (S30): the host reads it at each keystroke.
+    uint32_t debounce_ms() override { return engineSetting() == Engine::Own ? 0 : kCoreDebounceMs; }
+    uint32_t search_deadline_ms() override { return 0; }
+    uint32_t resolve_deadline_ms() override { return 0; }
+
+    jl_source_state get_state(pfc::string_base &reason) override {
+        reason = "";
+        try {
+            library_manager_v4::ptr library;
+            if (library_manager_v4::tryGet(library) && !library->is_initialized()) {
+                reason = "Library is loading\xE2\x80\xA6";
+                return jl_state_loading;
+            }
+            search_index_manager::ptr sim;
+            if (engineSetting() == Engine::Core && !search_index_manager::tryGet(sim)) {
+                reason = "foobar2000's search index isn't available";
+                return jl_state_needs_setup;
+            }
+            const State &s = state();
+            if (s.current && !s.snapshot && s.current->tracks.get_count() == 0) {
+                reason = "No Media Library folders";
+                return jl_state_needs_setup;
+            }
+        } catch (...) {
+        }
+        return jl_state_ready;
+    }
+
+    void open_settings() override {
+        try {
+            library_manager::get()->show_preferences();
+        } catch (const std::exception &e) {
+            logLocal(e.what());
+        }
+    }
+
+    jl_source_task::ptr search(const jl_search_query &query, jl_search_sink::ptr sink) override {
+        auto job = std::make_shared<Job>();
+        job->parsed = LocalQuery::parse(query.text ? query.text : "");
+        job->limit = query.limit;
+        job->sink = sink;
+        if (job->parsed.kind == LocalQuery::Kind::Empty || (query.kinds & jl_kind_bit(jl_kind_track)) == 0) {
+            auto task = fb2k::service_new<LocalTask>();
+            job->task = task;
+            job->page = job->parsed.kind == LocalQuery::Kind::Empty && (query.kinds & jl_kind_bit(jl_kind_track)) != 0;
+            state().live.push_back(task);
+            deliver(job);  // nothing to search: ok, no rows
+            return task;
+        }
+        return submit(job);
+    }
+
+    jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) override {
+        auto job = std::make_shared<Job>();
+        job->resolve = true;
+        job->notify = notify;
+        const jl_entity_ref *query = nullptr;
+        metadb_handle_list tracks;
+        size_t skipped = 0;
+        for (size_t i = 0; i < count; i++) {
+            if (refs[i].kind == jl_kind_query && !query) {
+                query = &refs[i];
+            } else if (refs[i].kind == jl_kind_track && refs[i].location && *refs[i].location) {
+                try {
+                    const make_playable_location location(refs[i].location, refs[i].subsong);
+                    tracks.add_item(metadb::get()->handle_create(location));
+                } catch (...) {
+                    skipped++;
+                }
+            } else {
+                skipped++;
+            }
+        }
+        if (query) {
+            job->parsed = LocalQuery::parse(query->id ? query->id : "");
+            if (job->parsed.kind != LocalQuery::Kind::Empty) return submit(job);
+        }
+        // Track refs alone: their own handles, in order, one hop later.
+        auto task = fb2k::service_new<LocalTask>();
+        job->task = task;
+        job->hits = tracks;
+        if (skipped) {
+            job->message = std::to_string(skipped) + (skipped == 1 ? " track" : " tracks") + " couldn't be found";
+        }
+        state().live.push_back(task);
+        deliver(job);
+        return task;
+    }
+};
+
+FB2K_SERVICE_FACTORY(LocalSourceProvider);
+
+}  // namespace
+
+namespace simplaylist::search {
+
+const char *localSourceGuidText() { return kLocalGuidText; }
+
+void releaseLocalCorpus() {
+    State &s = state();
+    abortBuilds();
+    s.snapshot.reset();
+    s.next.reset();
+    s.current.reset();
+    s.callbacks.reset();
+    s.dirty = false;
+    s.settingRead = false;
+    flushPending();  // jobs waiting for a Build complete, failed
+}
+
+void stopLocalSearchForQuit() {
+    State &s = state();
+    g_quitting = true;
+    for (const LocalTaskPtr &task : s.live) task->cancel();
+    s.live.clear();
+    abortBuilds();
+    s.pending.clear();
+    s.snapshot.reset();
+    s.next.reset();
+    s.current.reset();
+    s.callbacks.reset();
+}
+
+#if SIMPLAYLIST_PROBE
+LocalSearchStats localSearchStats() {
+    const State &s = state();
+    LocalSearchStats stats = s.stats;
+    stats.corpus = (bool)s.current;
+    stats.tracks = s.current ? s.current->tracks.get_count() : 0;
+    stats.coreReady = s.current && s.current->coreReady;
+    stats.ownReady = s.current && s.current->ownReady;
+    return stats;
+}
+#endif
+
+}  // namespace simplaylist::search

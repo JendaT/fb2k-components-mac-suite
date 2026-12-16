@@ -5841,3 +5841,24 @@ hit testing and rendered captions. The other 78 cases are unchanged.
 - **Not built:** `albumQuery` / `artistQuery`. S30 made album and artist ids formatted values, so there is no query
   text to build.
 - **Tests**: four suites, about 280 checks; `check_sdk_free` compiles the four headers as plain C++.
+
+## 2026-12-16: The source host and the Local provider (U1-3)
+
+- **`LocalSourceProvider.mm`**: Local as a `jl_source_provider`. Its corpus is the library plus every playlist but
+  the live role playlists, read on main in slices of at most 8,192 tracks and deduplicated off main. Each engine is
+  built the first time a search needs it: the core's index is made empty on main and filled off main in chunks of
+  4,096 (U1-0's path); the own one folds eight fields per track into a `TextIndex`. A dirty corpus is rebuilt at a
+  search start, 2 s or more after the last build, and the old one serves until the new one has every engine it had.
+- **`SourceHost.{h,mm}`**: the host. It enumerates providers at the first session, reads each one's state and
+  debounce at every keystroke, runs `SearchSession`'s schedule on timers, and sends Return through a resolve to
+  `showFound`, capped at 50,000. Every provider call is guarded; a provider that throws is hidden until restart.
+- **`SearchFold.{h,mm}`**: case, diacritic and width folding through `CFStringFold`, with an ASCII fast path.
+- **Rules the design left open** are its S32 (D483). Among them: `get_state` never starts a build, and the engine
+  setting's control waits for U2's Preferences card.
+- **Quit**: `stopSearchForQuit` runs after the header sorts' stop. It cancels every session's tasks, aborts Local's
+  builds and searches, and drops its callbacks.
+- **Reread fixes before the first build**: a rebuild that could never take over when the current corpus finished
+  an engine after it began; tag refolds lost when a search was cancelled before it ran; an aborted build reported
+  as a failure instead of a cancel; words that fold to nothing matching every row.
+- **Not run in the app yet**: the sandbox is held by the intake session. U1-4's fake-source trial and the search
+  trial's own-index numbers come after it.

@@ -20,6 +20,7 @@
 #include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "SourceHost.h"
 #import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #if SIMPLAYLIST_PROBE
@@ -644,6 +645,9 @@ void SimPlaylistCallbackManager::shutdownCallbacks() {
     // Every header sort whose order is out is aborted, so the wait below isn't its timeout (p9-design N3): its abort goes
     // off main, as the art loads' does just below, and its answer finds the gate closed.
     simplaylist::stopHeaderSortsForQuit();
+    // Every search session's tasks are cancelled, then Local's searches and builds are aborted and its callbacks go; no
+    // search sink or Local hop does anything from here on (unified-search design 5.5).
+    simplaylist::search::stopSearchForQuit();
     // The welcome sheet, if it's up, ends as Closed with nothing written, and nothing more is shown (p8-design 4.1, Z5).
     simplaylist::stopWelcome();
     // The status line host: its popover closes, it unregisters from its providers and drops them, and no provider is

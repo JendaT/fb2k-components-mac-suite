@@ -1,0 +1,49 @@
+//
+//  LocalSearch.h
+//  foo_simplaylist_mac
+//
+//  The Local search source's hooks for SimPlaylist's own source host (unified-search design 5.5, S30, U1-3). The
+//  provider itself is a jl_source_provider service (LocalSourceProvider.mm); these are what the host, the quit and the
+//  probe need beyond that interface.
+//
+//  SimPlaylist's own types only: no jl_router type in a signature (D218).
+//
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace simplaylist::search {
+
+// Local's provider GUID as text, "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}": the host's section order puts it first.
+const char *localSourceGuidText();
+
+// The host's last session closed: the corpus, both engines' indexes and the corpus's callbacks go, and any running
+// build is aborted. Searches already queued still complete (cancelled). Main.
+void releaseLocalCorpus();
+
+// on_quit, right after the shutdown gate closes: every Local task and build is aborted, the callbacks unregistered, and
+// no sink or notify is called from then on. Main.
+void stopLocalSearchForQuit();
+
+#if SIMPLAYLIST_PROBE
+// What the probe's # search_idle line and the search trial read. Main.
+struct LocalSearchStats {
+    bool corpus = false;        // a build exists
+    size_t tracks = 0;          // the current build's, deduplicated
+    bool coreReady = false;
+    bool ownReady = false;
+    int engine = 0;             // the setting as last read: 0 core, 1 own
+    size_t builds = 0;          // snapshots started since launch
+    double lastSnapMs = 0;      // the last snapshot's main-thread time, all slices
+    double lastSliceMaxMs = 0;  // its longest slice (snap_slice_ms)
+    double lastLibItemsMs = 0;  // its library get_all_items (lib_items_ms)
+    double lastCoreBuildMs = 0; // the last core engine's add_tracks, all chunks
+    double lastOwnBuildMs = 0;  // the last own engine's fold and add, all tracks
+    size_t lastOwnBytes = 0;    // the own index's store
+};
+LocalSearchStats localSearchStats();
+#endif
+
+}  // namespace simplaylist::search

@@ -1,0 +1,532 @@
+//
+//  SourceHost.mm
+//  foo_simplaylist_mac
+//
+//  SimPlaylist's host for search sources (SourceHost.h). Provider calls are guarded with catch (...), which in this
+//  64-bit Objective-C++ code also catches an Objective-C exception (DecorationCoordinator's pattern).
+//
+
+#include "SourceHost.h"
+
+#include "../../../../shared/jl_source_api.h"
+#include "../Core/LocalQuery.h"
+#include "../Core/SearchSession.h"
+#include "LocalSearch.h"
+#include "PlayRouterService.h"
+
+#import <Foundation/Foundation.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace simplaylist::search {
+
+namespace {
+
+constexpr int64_t kStatePollMs = 1000;  // a source not ready is asked again this often while text is typed
+
+int64_t nowMs() { return (int64_t)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
+
+std::string textOfGuid(const GUID &g) {
+    char out[40];
+    snprintf(out, sizeof out, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", (unsigned)g.Data1,
+             (unsigned)g.Data2, (unsigned)g.Data3, g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4],
+             g.Data4[5], g.Data4[6], g.Data4[7]);
+    return out;
+}
+
+void logHost(const std::string &what) { FB2K_console_formatter() << "[SimPlaylist] Search: " << what.c_str(); }
+
+struct Provider {
+    jl_source_provider::ptr service;
+    std::string guid;  // textOfGuid
+    std::string name;
+    uint32_t caps = 0;
+    uint32_t kinds = 0;
+    uint32_t searchDeadline = 0;
+    uint32_t resolveDeadline = 0;
+    bool broken = false;  // threw once: hidden for the process
+};
+
+struct Registry {
+    bool enumerated = false;
+    std::vector<Provider> providers;
+    size_t sessions = 0;
+    std::vector<std::weak_ptr<HostSession::Impl>> live;
+    bool quitting = false;
+};
+
+Registry &registry() {
+    static Registry *r = new Registry;  // main's, never destroyed
+    return *r;
+}
+
+// A provider call. On a throw the provider is broken for the process, logged once, and false comes back.
+template <typename F>
+bool guarded(Provider &provider, const char *what, F &&call) {
+    if (provider.broken) return false;
+    try {
+        call();
+        return true;
+    } catch (const std::exception &e) {
+        logHost(provider.name + " " + what + " threw: " + e.what() + "; hidden until foobar2000 restarts");
+    } catch (...) {
+        logHost(provider.name + " " + what + " threw; hidden until foobar2000 restarts");
+    }
+    provider.broken = true;
+    return false;
+}
+
+// Every jl_source_provider, once: Local first, the others by name. Main.
+void enumerateProviders() {
+    Registry &r = registry();
+    if (r.enumerated) return;
+    r.enumerated = true;
+    try {
+        for (auto service : jl_source_provider::enumerate()) {
+            Provider provider;
+            provider.service = service;
+            provider.name = "?";
+            const bool ok = guarded(provider, "get_name", [&] {
+                pfc::string8 name;
+                service->get_name(name);
+                provider.name = name.c_str();
+                provider.guid = textOfGuid(service->get_guid());
+                provider.caps = service->get_capabilities();
+                provider.kinds = service->get_kinds() & ~jl_kind_bit(jl_kind_query);
+                provider.searchDeadline = service->search_deadline_ms();
+                provider.resolveDeadline = service->resolve_deadline_ms();
+            });
+            if (!ok || provider.name.empty() || provider.kinds == 0) continue;
+            r.providers.push_back(std::move(provider));
+        }
+    } catch (...) {
+        logHost("the search sources couldn't be listed");
+    }
+    const std::string local = localSourceGuidText();
+    std::stable_sort(r.providers.begin(), r.providers.end(), [&local](const Provider &a, const Provider &b) {
+        if ((a.guid == local) != (b.guid == local)) return a.guid == local;
+        return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
+    });
+}
+
+// SearchSession's enums mirror the header's, so a value passes by a cast.
+using SearchSession::EntityKind;
+using SearchSession::SourceState;
+using SearchSession::Status;
+static_assert((uint32_t)EntityKind::Track == jl_kind_track && (uint32_t)EntityKind::Album == jl_kind_album &&
+              (uint32_t)EntityKind::Artist == jl_kind_artist && (uint32_t)EntityKind::Playlist == jl_kind_playlist &&
+              (uint32_t)EntityKind::Mix == jl_kind_mix && (uint32_t)EntityKind::Query == jl_kind_query);
+static_assert((uint32_t)Status::Ok == jl_status_ok && (uint32_t)Status::Cancelled == jl_status_cancelled &&
+              (uint32_t)Status::Failed == jl_status_failed && (uint32_t)Status::QueryError == jl_status_query_error &&
+              (uint32_t)Status::SignedOut == jl_status_signed_out && (uint32_t)Status::Offline == jl_status_offline &&
+              (uint32_t)Status::RateLimited == jl_status_rate_limited &&
+              (uint32_t)Status::Timeout == jl_status_timeout);
+static_assert((uint32_t)SourceState::Ready == jl_state_ready &&
+              (uint32_t)SourceState::SignedOut == jl_state_signed_out &&
+              (uint32_t)SourceState::Offline == jl_state_offline &&
+              (uint32_t)SourceState::NeedsSetup == jl_state_needs_setup &&
+              (uint32_t)SourceState::Loading == jl_state_loading);
+static_assert(SearchSession::kTotalUnknown == jl_total_unknown);
+
+SearchSession::Status statusOf(jl_status status) {
+    return status <= jl_status_timeout ? (SearchSession::Status)status : SearchSession::Status::Failed;
+}
+
+SearchSession::SourceState stateOf(jl_source_state state) {
+    return state <= jl_state_loading ? (SearchSession::SourceState)state : SearchSession::SourceState::Ready;
+}
+
+}  // namespace
+
+struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
+    std::function<void()> changed;
+    std::vector<size_t> providerOf;  // session source -> registry provider
+    SearchSession::Session session;
+    std::vector<jl_source_task::ptr> tasks;
+    std::vector<jl_source_state> states;  // as last read
+    std::string text;  // normalized, as the sources get it
+    std::string label;
+    bool enterFlag = false;
+    bool notReady = false;  // some source wasn't ready at the last read: its state is read again every kStatePollMs
+    std::optional<int64_t> timerAt;
+    bool closed = false;
+    // The Show: one resolve at a time.
+    jl_source_task::ptr showTask;
+    uint64_t showGeneration = 0;
+    std::function<void(ShowOutcome, std::string)> showDone;
+    size_t showSource = 0;
+
+    Impl(std::function<void()> c, std::vector<size_t> providers, std::vector<SearchSession::Source> sources)
+        : changed(std::move(c)), providerOf(std::move(providers)), session(std::move(sources)),
+          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready) {}
+
+    Provider &provider(size_t source) { return registry().providers[providerOf[source]]; }
+
+    void notifyChanged() {
+        if (closed || registry().quitting || !changed) return;
+        changed();
+    }
+
+    void cancelTask(size_t source) {
+        jl_source_task::ptr task = std::move(tasks[source]);
+        tasks[source].release();
+        if (task.is_valid()) guarded(provider(source), "cancel", [&] { task->cancel(); });
+    }
+
+    void hideBroken(size_t source) {
+        session.hide(source);
+        tasks[source].release();
+    }
+
+    void cancelShow() {
+        showGeneration++;
+        showDone = nullptr;
+        jl_source_task::ptr task = std::move(showTask);
+        showTask.release();
+        if (task.is_valid()) guarded(provider(showSource), "cancel", [&] { task->cancel(); });
+    }
+
+    // A Show's outcome without a resolve, one hop later as the header says: dropped if the session closed meanwhile.
+    void showLater(std::function<void(ShowOutcome, std::string)> done, ShowOutcome outcome, std::string text) {
+        std::weak_ptr<Impl> weak = weak_from_this();
+        auto call = std::make_shared<std::function<void()>>([done = std::move(done), outcome, text = std::move(text)] {
+            if (done) done(outcome, text);
+        });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            std::shared_ptr<Impl> live = weak.lock();
+            if (!live || live->closed || registry().quitting) return;
+            (*call)();
+        });
+    }
+
+    void finishShow(ShowOutcome outcome, std::string text) {
+        auto done = std::move(showDone);
+        showDone = nullptr;
+        showTask.release();
+        showGeneration++;
+        if (done) done(outcome, std::move(text));
+    }
+
+    // Each source's state and debounce, as "read before each query" asks; notReady says whether any isn't ready.
+    void readStates(int64_t now) {
+        bool waiting = false;
+        for (size_t i = 0; i < providerOf.size(); i++) {
+            Provider &p = provider(i);
+            if (p.broken) {
+                hideBroken(i);
+                continue;
+            }
+            jl_source_state state = jl_state_ready;
+            uint32_t debounce = 0;
+            pfc::string8 reason;
+            if (!guarded(p, "get_state", [&] {
+                    state = p.service->get_state(reason);
+                    debounce = p.service->debounce_ms();
+                })) {
+                hideBroken(i);
+                continue;
+            }
+            session.setDebounce(i, debounce);
+            session.setState(now, i, stateOf(state), reason.c_str());
+            states[i] = state;
+            if (state != jl_state_ready) waiting = true;
+        }
+        notReady = waiting;
+    }
+
+    // Starts what is due, cancels what expired, and sets the timer for the next of either.
+    void pump() {
+        if (closed || registry().quitting) return;
+        const int64_t now = nowMs();
+        for (size_t source : session.expire(now)) cancelTask(source);
+        for (const SearchSession::Start &start : session.due(now)) startSearch(start);
+        std::optional<int64_t> wake = session.nextWake();
+        if (!text.empty() && notReady && (!wake || *wake > now + kStatePollMs)) wake = now + kStatePollMs;
+        if (wake) setTimer(*wake);
+    }
+
+    void setTimer(int64_t at) {
+        if (timerAt && *timerAt <= at) return;
+        timerAt = at;
+        std::weak_ptr<Impl> weak = weak_from_this();
+        const int64_t delay = std::max<int64_t>(0, at - nowMs());
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+            std::shared_ptr<Impl> impl = weak.lock();
+            if (!impl || impl->closed || registry().quitting) return;
+            if (impl->timerAt && *impl->timerAt == at) impl->timerAt.reset();
+            impl->onTimer();
+        });
+    }
+
+    // A timer: states read again while some source isn't ready, then what is due. Lines may read differently on their
+    // own ("still searching…"), so the element hears of it.
+    void onTimer() {
+        if (!text.empty() && notReady) readStates(nowMs());
+        pump();
+        notifyChanged();
+    }
+
+    void startSearch(const SearchSession::Start &start);
+};
+
+namespace {
+
+class HostSearchSink : public jl_search_sink {
+public:
+    HostSearchSink(std::weak_ptr<HostSession::Impl> impl, size_t source, uint64_t generation)
+        : m_impl(std::move(impl)), m_source(source), m_generation(generation) {}
+
+    void on_page(jl_entity_kind kind, const jl_entity_view *, size_t count, uint32_t total) override {
+        if (registry().quitting) return;
+        std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
+        if (!impl || impl->closed) return;
+        const uint32_t rows = (uint32_t)std::min<size_t>(count, UINT32_MAX);
+        if (impl->session.page(m_source, m_generation, (SearchSession::EntityKind)kind, rows, total)) {
+            impl->notifyChanged();
+        }
+    }
+
+    void on_done(jl_status status, const char *message) override {
+        if (registry().quitting) return;
+        std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
+        if (!impl || impl->closed) return;
+        if (!impl->session.done(m_source, m_generation, statusOf(status), message ? message : "")) return;
+        impl->tasks[m_source].release();
+        impl->notifyChanged();
+    }
+
+private:
+    std::weak_ptr<HostSession::Impl> m_impl;
+    size_t m_source;
+    uint64_t m_generation;
+};
+
+class HostResolveNotify : public jl_resolve_notify {
+public:
+    HostResolveNotify(std::weak_ptr<HostSession::Impl> impl, uint64_t generation)
+        : m_impl(std::move(impl)), m_generation(generation) {}
+
+    void on_resolved(jl_status status, metadb_handle_list_cref tracks, const char *message) override {
+        if (registry().quitting) return;
+        std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
+        if (!impl || impl->closed || impl->showGeneration != m_generation || !impl->showDone) return;
+        const std::string name = impl->provider(impl->showSource).name;
+        if (status != jl_status_ok) {
+            std::string text = message && *message ? std::string(message) : std::string();
+            if (text.empty()) {
+                text = status == jl_status_timeout ? name + " isn't answering" : name + " couldn't show its results";
+            }
+            impl->finishShow(ShowOutcome::Failed, std::move(text));
+            return;
+        }
+        const size_t hits = tracks.get_count();
+        if (hits == 0) {
+            impl->finishShow(ShowOutcome::NoMatches, impl->session.noMatchesText(impl->showSource));
+            return;
+        }
+        const size_t shown = SearchSession::showCount(hits);
+        metadb_handle_list capped;
+        if (shown == hits) {
+            capped = tracks;
+        } else {
+            capped.prealloc(shown);
+            for (size_t i = 0; i < shown; i++) capped.add_item(tracks[i]);
+        }
+        FoundShow show;
+        show.label = impl->label;
+        show.query = impl->text;
+        show.entity = impl->provider(impl->showSource).guid;
+        if (!simplaylist::showFound(capped, show)) {
+            impl->finishShow(ShowOutcome::Refused, std::string());
+            return;
+        }
+        impl->finishShow(ShowOutcome::Shown, shown < hits ? SearchSession::showCapText(hits) : std::string());
+    }
+
+private:
+    std::weak_ptr<HostSession::Impl> m_impl;
+    uint64_t m_generation;
+};
+
+}  // namespace
+
+void HostSession::Impl::startSearch(const SearchSession::Start &start) {
+    Provider &p = provider(start.source);
+    jl_search_query query;
+    query.text = text.c_str();
+    query.kinds = p.kinds;
+    query.limit = SearchSession::kRowsPerKind;
+    query.flags = enterFlag ? jl_query_enter : 0u;
+    jl_search_sink::ptr sink = fb2k::service_new<HostSearchSink>(weak_from_this(), start.source, start.generation);
+    jl_source_task::ptr task;
+    if (!guarded(p, "search", [&] { task = p.service->search(query, sink); })) {
+        hideBroken(start.source);
+        return;
+    }
+    tasks[start.source] = task;
+}
+
+std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
+    Registry &r = registry();
+    enumerateProviders();
+    std::vector<size_t> providers;
+    std::vector<SearchSession::Source> sources;
+    for (size_t i = 0; i < r.providers.size(); i++) {
+        const Provider &p = r.providers[i];
+        if (p.broken) continue;
+        SearchSession::Source source;
+        source.name = p.name;
+        source.enterOnly = (p.caps & jl_cap_enter_only) != 0;
+        source.takesSyntax = (p.caps & jl_cap_query_syntax) != 0;
+        source.searchDeadlineMs = p.searchDeadline;
+        providers.push_back(i);
+        sources.push_back(std::move(source));
+    }
+    auto impl = std::make_shared<Impl>(std::move(changed), std::move(providers), std::move(sources));
+    r.sessions++;
+    r.live.push_back(impl);
+    return std::shared_ptr<HostSession>(new HostSession(impl));
+}
+
+HostSession::HostSession(std::shared_ptr<Impl> impl) : m_impl(std::move(impl)) {}
+
+HostSession::~HostSession() {
+    Impl &impl = *m_impl;
+    if (!impl.closed && !registry().quitting) {
+        impl.cancelShow();
+        for (size_t i = 0; i < impl.tasks.size(); i++) impl.cancelTask(i);
+    }
+    impl.closed = true;
+    Registry &r = registry();
+    r.live.erase(std::remove_if(r.live.begin(), r.live.end(),
+                                [this](const std::weak_ptr<Impl> &w) {
+                                    const std::shared_ptr<Impl> held = w.lock();
+                                    return !held || held == m_impl;
+                                }),
+                 r.live.end());
+    if (r.sessions > 0 && --r.sessions == 0 && !r.quitting) releaseLocalCorpus();
+}
+
+void HostSession::setText(const std::string &typed) {
+    Impl &impl = *m_impl;
+    if (impl.closed || registry().quitting) return;
+    const int64_t now = nowMs();
+    std::string text = LocalQuery::normalize(typed);
+    const bool syntax = LocalQuery::needsCore(LocalQuery::parse(text));
+    if (text != impl.text) impl.cancelShow();
+    impl.label = LocalQuery::searchLabel(typed);
+    impl.text = text;
+    if (!text.empty()) {
+        impl.readStates(now);
+    } else {
+        impl.notReady = false;
+    }
+    for (size_t source : impl.session.typed(now, std::move(text), syntax)) impl.cancelTask(source);
+    impl.pump();
+}
+
+void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> done) {
+    Impl &impl = *m_impl;
+    if (impl.closed || registry().quitting) return;
+    const int64_t now = nowMs();
+    const std::optional<size_t> target = impl.session.returnPressed(now);
+    impl.enterFlag = true;
+    impl.pump();
+    impl.enterFlag = false;
+    if (!target) {
+        impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
+        return;
+    }
+    if (impl.session.knownEmpty(*target)) {
+        impl.showLater(std::move(done), ShowOutcome::NoMatches, impl.session.noMatchesText(*target));
+        return;
+    }
+    Provider &p = impl.provider(*target);
+    // A source that can't resolve, or isn't ready (its line says why: Local's library still loading), shows nothing.
+    if ((p.caps & jl_cap_resolve) == 0 || p.broken || impl.states[*target] != jl_state_ready) {
+        impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
+        return;
+    }
+    impl.cancelShow();
+    impl.showSource = *target;
+    impl.showDone = std::move(done);
+    const uint64_t generation = impl.showGeneration;
+    jl_entity_ref ref;
+    ref.kind = jl_kind_query;
+    ref.id = impl.text.c_str();
+    ref.location = "";
+    ref.subsong = 0;
+    jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(impl.weak_from_this(), generation);
+    jl_source_task::ptr task;
+    if (!guarded(p, "resolve", [&] { task = p.service->resolve(&ref, 1, notify); })) {
+        impl.hideBroken(*target);
+        auto finish = std::move(impl.showDone);
+        impl.showDone = nullptr;
+        impl.showGeneration++;
+        impl.showLater(std::move(finish), ShowOutcome::Failed, p.name + " couldn't show its results");
+        return;
+    }
+    impl.showTask = task;
+    // The resolve's deadline: past it the task is cancelled and the Show fails.
+    std::weak_ptr<Impl> weak = impl.weak_from_this();
+    const int64_t deadline = SearchSession::resolveDeadlineMs(p.resolveDeadline);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, deadline * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        std::shared_ptr<Impl> live = weak.lock();
+        if (!live || live->closed || registry().quitting) return;
+        if (live->showGeneration != generation || !live->showDone) return;
+        const std::string name = live->provider(live->showSource).name;
+        jl_source_task::ptr running = std::move(live->showTask);
+        live->showTask.release();
+        if (running.is_valid()) guarded(live->provider(live->showSource), "cancel", [&] { running->cancel(); });
+        live->finishShow(ShowOutcome::Failed, name + " isn't answering");
+    });
+}
+
+bool HostSession::showing() const { return (bool)m_impl->showDone; }
+
+void HostSession::moveMark(int delta) { m_impl->session.moveMark(delta); }
+
+void HostSession::openSettings(size_t source) {
+    Impl &impl = *m_impl;
+    if (source >= impl.providerOf.size() || registry().quitting) return;
+    Provider &p = impl.provider(source);
+    if ((p.caps & jl_cap_settings) == 0) return;
+    if (!guarded(p, "open_settings", [&] { p.service->open_settings(); })) impl.hideBroken(source);
+}
+
+size_t HostSession::sourceCount() const { return m_impl->providerOf.size(); }
+
+HostLine HostSession::line(size_t source) const {
+    const SearchSession::Line line = m_impl->session.line(source, nowMs());
+    HostLine out;
+    out.visible = line.visible;
+    out.text = line.text;
+    out.action = line.action;
+    out.marked = line.marked;
+    return out;
+}
+
+void stopSearchForQuit() {
+    Registry &r = registry();
+    if (r.quitting) return;
+    for (const std::weak_ptr<HostSession::Impl> &weak : r.live) {
+        std::shared_ptr<HostSession::Impl> impl = weak.lock();
+        if (!impl || impl->closed) continue;
+        impl->cancelShow();
+        for (size_t i = 0; i < impl->tasks.size(); i++) impl->cancelTask(i);
+    }
+    r.quitting = true;
+    stopLocalSearchForQuit();
+}
+
+#if SIMPLAYLIST_PROBE
+bool providersEnumerated() { return registry().enumerated; }
+size_t providerCount() { return registry().providers.size(); }
+#endif
+
+}  // namespace simplaylist::search

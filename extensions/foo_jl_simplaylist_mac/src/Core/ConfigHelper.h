@@ -134,6 +134,10 @@ static const char* const kKeepPlayingPlaylist = "keep_playing_playlist";
 static const char* const kSortLibrarySelection = "sort_library_selection";
 static const char* const kLibrarySelectionSortPattern = "library_selection_sort_pattern";
 
+// The jl_search element's Local engine (unified-search design S30): 0 foobar2000's search index, 1 SimPlaylist's own
+// text index. Query syntax runs on foobar2000's whatever this says.
+static const char* const kSearchEngine = "search_engine";
+
 // Show total album duration appended to group header text
 static const char* const kShowGroupDuration = "show_group_duration";
 

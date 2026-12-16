@@ -13,6 +13,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/RoleReads.h"
+#include "../Core/SearchSession.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #if SIMPLAYLIST_PROBE
@@ -295,6 +296,19 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) {
     origin.kind = "playlist";
     origin.label = name.c_str();
     const jl_router::Result result = router.show(tracks, origin);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.shows++;
+    g_probeCounts.lastShowResult = (int)result;
+#endif
+    return result == jl_router::Result::Done;
+}
+
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show) {
+    if (!browsingOn() || tracks.get_count() == 0) return false;
+    metadb_handle_list items(tracks);
+    const jl_router::Origin origin =
+        SearchSession::searchOrigin(JL_COMPONENT_FILE, show.label, show.query, show.entity);
+    const jl_router::Result result = instance().router().show(items, origin);
 #if SIMPLAYLIST_PROBE
     g_probeCounts.shows++;
     g_probeCounts.lastShowResult = (int)result;

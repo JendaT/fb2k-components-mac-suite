@@ -91,6 +91,19 @@ bool queueTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // (a Browser locked against adds or removes). Main.
 bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
 
+// The jl_search element's Show (unified-search design 3.2, 5.5, U1-3; U3 adds the row verbs). The origin's text comes
+// in SimPlaylist's own type (D218, as below) and becomes the router's through Core/SearchSession.h's searchOrigin:
+// source the component's file name, kind "search", the query left out when the origin would pass 4 KiB.
+struct FoundShow {
+    std::string label;   // the text as typed, trimmed and collapsed
+    std::string query;   // the query the source ran
+    std::string entity;  // the provider's GUID text, or "<guid>/<kind>/<id>" for a container (U3)
+};
+
+// Enter's Show: the tracks, in order, into the router's Browser after one undo point there, as showTracksAt does. The
+// caller has capped them (SearchSession::showCount). False in mode 0, with no track, or when the router refuses. Main.
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show);
+
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
 

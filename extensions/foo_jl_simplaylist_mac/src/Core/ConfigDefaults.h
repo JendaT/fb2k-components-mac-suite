@@ -38,6 +38,7 @@ static const bool kDefaultKeepPlayingPlaylist = true;         // Default: guard 
 static const bool kDefaultSortLibrarySelection = true;        // Default: each artist's albums oldest first
 static const char* const kDefaultLibrarySelectionSortPattern =
     "%album artist% - %date% - %album% - %discnumber% - %tracknumber%";
+static const int64_t kDefaultSearchEngine = 0;  // foobar2000's index until U1-3's trial has measured the own one (S30)
 static const bool kDefaultShowGroupDuration = false;  // Default: don't show duration in group header
 static const int64_t kDefaultDisplayStyle = 0;      // 0=List, 1=Rows, 2=Grid (DisplayStyle.h)
 static const int64_t kDefaultRowsGroupHeaders = 1;  // Rows: 1=light, 0=none

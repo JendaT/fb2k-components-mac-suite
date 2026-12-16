@@ -85,8 +85,10 @@
 #include "PlayRouterService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
+#include "LocalSearch.h"
 #include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
+#include "SourceHost.h"
 #import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
@@ -18945,6 +18947,8 @@ void runNextTrial() {
 // Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
 // P13 S1: album_colors too, 0 (off) unless the plan pins it, so a daily profile with album colors on can't wash the shots,
 // and a plan that pins it 1 runs with them on (the flick and return trials with colors on).
+// U1-3 (unified-search S30): search_engine too, 0 (foobar2000's index) unless the plan pins it, so the daily profile's
+// engine can't change which index a search trial measures.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -18956,6 +18960,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kDisplaySize, simplaylist_config::kDefaultDisplaySize},
         {simplaylist_config::kWelcomeSeen, simplaylist::kWelcomeSheetVersion},
         {simplaylist_config::kAlbumColors, simplaylist_config::kDefaultAlbumColors ? 1 : 0},
+        {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
@@ -19142,6 +19147,15 @@ public:
         if (g_probeFields) g_probeFields->takeHeld();
         // A search trial cut short by the quit: its running search and longer work abort, so its worker leaves the gate.
         searchQuit();
+        // U1-3: whether anything of unified search ran. A run with no jl_search element lists no source and builds no
+        // corpus: classic is unchanged for anyone without it (sketch 4.4). builds counts since launch, so it reads the
+        // same whether SimPlaylist's own quit came first or not.
+        {
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            note("search_idle", "enumerated=%d providers=%lu builds=%lu engine=%d",
+                 simplaylist::search::providersEnumerated() ? 1 : 0,
+                 (unsigned long)simplaylist::search::providerCount(), (unsigned long)stats.builds, stats.engine);
+        }
         recordWindows();
         flush("quit");
     }

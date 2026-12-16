@@ -6,7 +6,7 @@
 //  the schedule (live, debounced, enter-only; typing cancels; the same text changes nothing; states and syntax keep a
 //  source from searching; Return starts enter-only sources and ends a debounce); generations (stale and finished
 //  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; the
-//  Enter target and its moves; knownEmpty; every line text; groupDigits; searchOrigin.
+//  Enter target and its moves; knownEmpty; every line text; groupDigits; the Show cap; searchOrigin.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -76,6 +76,17 @@ void testSchedule() {
     CHECK(sourcesOf(s.due(1100)) == std::vector<size_t>({kLocal, kTidal, kCloud}), "Return ends the debounce too");
     s.returnPressed(1200);
     CHECK(s.due(1200).empty(), "a second Return starts nothing new");
+
+    Session d = threeSources();
+    d.setDebounce(kLocal, 150);
+    d.typed(0, "x", false);
+    CHECK(d.due(149).empty(), "Local's debounce as set");
+    CHECK(sourcesOf(d.due(150)) == std::vector<size_t>({kLocal}), "and due after it");
+    d.setDebounce(kLocal, 0);
+    d.typed(200, "xy", false);
+    CHECK(sourcesOf(d.due(200)) == std::vector<size_t>({kLocal}), "set back to 0 at the next keystroke");
+    d.setDebounce(9, 10);
+    CHECK_EQ(d.sourceCount(), 3, "a source out of range is ignored");
 }
 
 void testStatesAndSyntax() {
@@ -290,6 +301,16 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
 }
 
+void testShowCap() {
+    g_context = "show cap";
+    CHECK_EQ(showCount(0), 0, "none");
+    CHECK_EQ(showCount(49999), 49999, "under the cap");
+    CHECK_EQ(showCount(50000), 50000, "at the cap");
+    CHECK_EQ(showCount(200000), 50000, "over the cap");
+    CHECK_STR(showCapText(50000), "", "nothing cut at the cap");
+    CHECK_STR(showCapText(61204), "Showing the first 50,000 of 61,204", "the strip's text");
+}
+
 void testOrigin() {
     g_context = "origin";
     const jl_router::Origin o =
@@ -324,6 +345,7 @@ int main() {
     testEnterTarget();
     testKnownEmpty();
     testLines();
+    testShowCap();
     testOrigin();
     TEST_MAIN_END();
 }

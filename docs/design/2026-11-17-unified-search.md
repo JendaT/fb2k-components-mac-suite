@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S31 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S32 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S31)
+## Corrections after 2.0.0 (S15-S32)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), and S31 the rules U1-2 chose where the design was open (D482). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S31 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), and S32 U1-3's (D483). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S32 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -182,6 +182,17 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **`SearchSession`:** a source not ready isn't searched and its line shows the provider's reason, or a fallback; one that turns ready searches the text already typed. Lines the design didn't word: "<name> — searching…", "<name> — no matches", "<name> — stopped", "<name> — couldn't search", "<name> is loading…", "<name> needs setting up". Counts read "1,204 tracks, 12 albums", "10+ tracks" when the total is unknown at the limit. Playlists have no section in v1. `searchElementMatches` sits in `SearchElementPolicy.h`, which U2's ⌘F rule joins.
 - **`TextIndex`:** rows in the caller's order; one byte store with spans; a shorter text replaced in place, a longer one appended, compacted when the old bytes pass half the store; longest word first; abort every 4,096 rows and once at the end. Ad hoc at 100k synthetic rows (64 bytes each, load about 10): 0.3-2 ms per search, not a gate.
 
+**S32 (U1-3 as built; D483): the source host and the Local provider.**
+- **Local:** GUID `{0732080C-3AC9-4082-8CA7-0A7C7109481F}`, name "Local", capabilities resolve, query syntax and settings, tracks only, natural context the list. `debounce_ms` follows the engine setting (150 core, 0 own) and the host reads it at each keystroke; `jl_source_api.h`'s Threads comment now allows that (amended after U1-1's sha went out). Deadlines are the host's defaults. Settings opens the Media Library's preferences.
+- **State:** loading ("Library is loading…") until the library is initialized; needs setup when the core engine is chosen and foobar2000's index service is missing, and "No Media Library folders" when a built corpus holds nothing. `get_state` never starts a build: the first search does.
+- **The corpus (Shape U):** the library's `get_all_items` in one call, then every playlist at most 8,192 tracks a run-loop turn, the live role playlists left out; deduplicated off main in its own order (the first place a track has wins). Each engine is built on a corpus the first time a search needs it; changing the setting drops the corpus, and the next one has the new engine.
+- **Freshness:** playlist items added, removed or replaced (not a role playlist's), playlists removed, and library adds, removes and initialization mark the corpus dirty; creation, reorder and rename don't. A search start rebuilds a dirty corpus at least 2 s after the last build began, with the engines the current one has; the current one serves until the new one has them. Tag edits reach the core's index by themselves (U1-0); the own index folds edited tracks again before its next search, even when that search was cancelled.
+- **Searching:** one serial queue. The last hits are kept per corpus and engine: the same text again, and Return's resolve of it, take them. The core reruns a resolve only for a query's own SORT BY. Words that fold to nothing find nothing. A row is %title% (else the file name), %artist%, %album%, the length and the handle; its id is the path, with `#subsong` when there is one.
+- **Resolve:** a query ref is sorted by the library selection's sort pattern (`sort_by_format_v2`), or by the query's own SORT BY on the core; an empty pattern keeps the search's order. Track refs become handles in order; one that can't is counted in the message.
+- **The host:** providers are enumerated when the first session opens; one that declares no searchable kind is skipped. Local comes first, then the others by name, case ignored. A provider that throws is hidden until foobar2000 restarts. States are read at each keystroke, and every second while one isn't ready. The sources get the normalized text; the origin's label is the text as typed, trimmed and collapsed, its query the normalized text, its entity the provider's GUID. Return shows nothing from a source that isn't ready or can't resolve, and its outcome always comes a hop later. A Show's resolve has its provider's resolve deadline (60 s by default), then "<name> isn't answering". When the last session closes, Local's corpus goes.
+- **Not yet:** the engine setting's control waits for U2's "Browsing and Search" card (S20); until then `search_engine` is a config key, 0 by default. U3's row verbs (play, queue, play next) come with U3.
+- **The probe:** `search_engine` is pinned to 0 unless a plan pins it, and the census names it. `# search_idle enumerated= providers= builds= engine=` at quit shows whether anything of search ran.
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -222,6 +233,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D458:** This design's fresh review (2026-12-14: 0 critical, 4 important, 8 minor findings) was applied: S16, S20-S24, S26 and S28 amended, S29 added, stale body facts fixed in place. Its decisions: Show in Browser only with a visible Browser panel (S21); the 50k cap in the host after `resolve()`, and W18b before U3-1 (S22); the seventh card's slot (S20); U1-3 waits for the user's item 2 answer, and ⌘F's registry counts only visible controllers (S29).
 - **D479:** U1-0's numbers and the user's answer (2026-12-16): the daily library holds tens of thousands of tracks; Shape U stays; both search engines are built, foobar2000's index and SimPlaylist's own text index, chosen by a setting, with query syntax always on the core's index (S30).
 - **D482:** U1-2's open rules, decided by the orchestrator (2026-12-16): capitals-only syntax keywords, prefix values, words beside a prefix in the own index's eight fields, double quotes split, narrowing on folded words for the own index only, no album or artist query text, and SearchSession's unworded lines (S31).
+- **D483:** U1-3's open rules, decided by the orchestrator (2026-12-16): Local's identity and states, the corpus built at the first search with each engine on demand, freshness by dirty marks and a 2 s gap, kept hits per corpus, resolve's sort, the host's discovery, polling and Show rules, and the engine setting's control deferred to U2 (S32).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
