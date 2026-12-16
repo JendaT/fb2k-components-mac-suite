@@ -5826,3 +5826,18 @@ hit testing and rendered captions. The other 78 cases are unchanged.
     declared" and isn't counted, so a bad value can't make the checker allocate.
 - **Tests**: `JLSourceContractTests.cpp`, each rule with a log that keeps it and one that breaks it; `check_sdk_free`
   compiles the contract header as plain C++.
+
+## 2026-12-16: Search's pure parts (U1-2)
+
+- **`LocalQuery.h`**: what the field's text means to Local. Kinds Empty, Words, Prefixed and Syntax; the core's query
+  for each; the words the own index matches; `narrows` over folded words; the label. The rules the design left open
+  are its S31 (D482): keywords count in capitals only, words beside a prefix search the own index's eight fields, and
+  a double quote splits a value, since U1-0 found no way to quote one.
+- **`TextIndex.{h,cpp}`**: the own engine's store and scan, no SDK. Ad hoc at 100k synthetic rows it searched in
+  0.3-2 ms, so a plain `string_view::find` is kept; U1-3's trial measures it on the daily library.
+- **`SearchSession.h`**: the host's schedule, generations, deadlines, fixed slots, Enter target and line texts, on a
+  fake clock, and `searchOrigin`. Its enums mirror `jl_source_api.h`'s; U1-3's host static_asserts them.
+- **`SearchElementPolicy.h`**: `searchElementMatches`, an exact compare with `jl_search`.
+- **Not built:** `albumQuery` / `artistQuery`. S30 made album and artist ids formatted values, so there is no query
+  text to build.
+- **Tests**: four suites, about 280 checks; `check_sdk_free` compiles the four headers as plain C++.

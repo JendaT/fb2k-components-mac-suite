@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S30 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S31 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S30)
+## Corrections after 2.0.0 (S15-S31)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S30 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), and S31 the rules U1-2 chose where the design was open (D482). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S31 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -172,6 +172,16 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **U1-3 adds:** both engines and the setting; the `--search` trial gains the corpus `own` (the same picks, typed at the same 80 ms) and logs the snapshot's slices (`snap_slice_ms`, the longest per turn, target 16 ms) and `lib_items_ms`. It runs when the sandbox is free.
 - **Amended rows:** 5.5's "Cost" line and section 7's "Keystroke target" read: `core` p95 within 0.6 s of the last key at N, the debounce included; `own` p95 < 30 ms at N and at the 100k fit. Section 7's "Local snapshot" row reads: the longest `snap_slice_ms` ≤ 16 ms. U1's exit row "Local through the host: p95 < 30 ms" applies to `own`. Section 9 item 2 is answered (D479). Section 11's U1-0 rows are answered here.
 
+**S31 (U1-2 as built; D482): the rules the design left open.**
+- **Syntax detection (5.5, U1-2):** a field reference (`%` then a non-space, a later `%`), an operator keyword standing alone in capitals (AND OR NOT HAS IS EQUAL GREATER LESS MISSING PRESENT DURING BEFORE AFTER SINCE), SORT then BY, ASCENDING or DESCENDING, or the whole text ALL. Capitals only, so "love is all" and "Not Fade Away" stay words. Syntax runs as typed; a prefix inside it isn't converted.
+- **Prefixes:** the name in any case; the value is the rest of the token, a double-quoted run, or the next token when the token ends at the colon. A prefix with no value (mid-typing "artist:") is dropped, and text left with nothing is Empty. `year:` is `date HAS`. Every clause value is quoted (U1-0's `quoted_plain` passed with IS; with HAS it is unverified until U1-3's trial).
+- **Words beside a prefix** become `"<the own index's eight fields>" HAS "w"` clauses: the core's own bare-word fields can't be named (S30), and the eight are the own engine's. Words alone still run as typed on the core.
+- **A double quote inside a value or word** (no rule quotes it, U1-0) splits it into pieces, each its own clause or word: wider than the text, never narrower. The own index splits its words the same way.
+- **`narrows(prev, next)`** works on folded words: every word of prev inside some word of next. It applies to the own index only; the core doesn't narrow (S30).
+- **`albumQuery` and `artistQuery` are not built:** S30 made album and artist ids formatted values, so U1-2 has no query text to build for them; U3 compares formatted values.
+- **`SearchSession`:** a source not ready isn't searched and its line shows the provider's reason, or a fallback; one that turns ready searches the text already typed. Lines the design didn't word: "<name> — searching…", "<name> — no matches", "<name> — stopped", "<name> — couldn't search", "<name> is loading…", "<name> needs setting up". Counts read "1,204 tracks, 12 albums", "10+ tracks" when the total is unknown at the limit. Playlists have no section in v1. `searchElementMatches` sits in `SearchElementPolicy.h`, which U2's ⌘F rule joins.
+- **`TextIndex`:** rows in the caller's order; one byte store with spans; a shorter text replaced in place, a longer one appended, compacted when the old bytes pass half the store; longest word first; abort every 4,096 rows and once at the end. Ad hoc at 100k synthetic rows (64 bytes each, load about 10): 0.3-2 ms per search, not a gate.
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -211,6 +221,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D455:** U2 ships with the 50k Show cap and its strip text. W18b is built after U2's hands-on and before U3-1 (D455 said U3-3; D458 moved it), and the cap goes only if W18b's 200k block is under 16 ms.
 - **D458:** This design's fresh review (2026-12-14: 0 critical, 4 important, 8 minor findings) was applied: S16, S20-S24, S26 and S28 amended, S29 added, stale body facts fixed in place. Its decisions: Show in Browser only with a visible Browser panel (S21); the 50k cap in the host after `resolve()`, and W18b before U3-1 (S22); the seventh card's slot (S20); U1-3 waits for the user's item 2 answer, and ⌘F's registry counts only visible controllers (S29).
 - **D479:** U1-0's numbers and the user's answer (2026-12-16): the daily library holds tens of thousands of tracks; Shape U stays; both search engines are built, foobar2000's index and SimPlaylist's own text index, chosen by a setting, with query syntax always on the core's index (S30).
+- **D482:** U1-2's open rules, decided by the orchestrator (2026-12-16): capitals-only syntax keywords, prefix values, words beside a prefix in the own index's eight fields, double quotes split, narrowing on folded words for the own index only, no album or artist query text, and SearchSession's unworded lines (S31).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
