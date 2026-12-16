@@ -430,7 +430,8 @@ void testAlbumColorsWash() {
           "both washes at the cover's hue");
     CHECK(wash.dark.topAlpha > 0 && wash.dark.topAlpha <= 0.45 && wash.light.topAlpha > 0 && wash.light.topAlpha <= 0.30,
           "the tops under their caps");
-    CHECK(std::fabs(wash.dark.floorAlpha - 0.6 * wash.dark.topAlpha) < 1e-9, "the floor 0.6 of the top");
+    CHECK(std::fabs(wash.dark.floorAlpha - 0.6 * 0.55 / 0.72 * wash.dark.topAlpha) < 1e-9,
+          "the album floor is subdued more than the glow");
     // The glow: a flat cover's cells are its wash's colour, and with floor and glow together at the top it passes.
     const double darkStart = 1 - (1 - wash.dark.topAlpha) / (1 - wash.dark.floorAlpha);
     CHECK(std::fabs(wash.dark.glow[0].r - wash.dark.r) < 0.01 && std::fabs(wash.dark.glow[15].g - wash.dark.g) < 0.01 &&

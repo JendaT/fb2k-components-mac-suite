@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [2.0.1] - 2026-12-16
+
+Refined look for List, Rows and Grid; Glass background adds soft highlights.
+
+#### Changed
+- **Refined look**: Clearer track titles, dimmer details, softer album colors, rounded covers and selections; applies to every panel.
+- **Glass background**: Soft highlights on the column header, selections and covers; off by default; respects Reduce transparency.
+- **Album spacing**: All List header styles default to Inset, 6 pt around each album; a saved Inline spacing applies to every header style.
+- **Built-in columns**: Shorter headings, sample rates in kHz, a dash for missing numbers and keys.
+
 ### [2.0.0] - 2026-12-08
 
 Long playlists open at once at their place; three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

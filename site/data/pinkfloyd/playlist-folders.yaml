@@ -1,0 +1,40 @@
+# Playlist Organizer Configuration
+node_format: "%node_name%"
+
+tree:
+ - folder: "Pink Floyd"
+   expanded: true
+   items:
+   - playlist: "Studio albums"
+   - playlist: "Early years"
+   - playlist: "The Wall"
+   - playlist: "Pulse · Live"
+   - playlist: "Deep cuts"
+ - folder: "On rotation"
+   expanded: true
+   items:
+   - playlist: "After midnight"
+   - playlist: "Sunday mornings"
+   - playlist: "Long drives"
+ - folder: "Record shelf"
+   expanded: true
+   items:
+   - folder: "Ambient"
+     expanded: true
+     items:
+     - playlist: "Biosphere"
+     - playlist: "Brian Eno"
+     - playlist: "Harold Budd"
+     - playlist: "Robert Rich"
+   - folder: "Electronic"
+     expanded: true
+     items:
+     - playlist: "Apparat"
+     - playlist: "Bonobo"
+     - playlist: "Jon Hopkins"
+     - playlist: "Telefon Tel Aviv"
+   - folder: "Art rock"
+     expanded: true
+     items:
+     - playlist: "Mike Oldfield"
+     - playlist: "Silver Apples"

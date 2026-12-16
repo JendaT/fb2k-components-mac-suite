@@ -7,7 +7,7 @@
 //  jl_chrome and jl_bind in any case, unknown values and keys, malformed guid: binds, jl_slot kept verbatim, and the
 //  probe's describe line. A guid bind's bindRef, the playlist it names (W5), set for that form alone: a bare GUID with no
 //  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
-//  table and the view's settings, settingsForView. And what jl_chrome does: showsHeader and headerAccent. The band
+//  table and the optional finish. And what jl_chrome does: showsHeader and headerAccent. The band
 //  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist; from W14
 //  for a role bind too, and Preferences' role lines (Core/BrowsingPrefs.h) parse back to their roles. jl_style (W8, D221):
 //  list, rows and grid in any case give the panel's style; anything else gives none, and describe's line stays as it was.
@@ -51,22 +51,6 @@ std::string refText(const std::optional<PlaylistRef> &ref) {
 
 PanelHostParams parseOne(NSString *key, NSString *value) {
     return parsePanelHostParams(@{key : value});
-}
-
-// Not the defaults, so a copy that dropped a field would show in diffSettings.
-SimPlaylistSettings someSettings(bool glass) {
-    SimPlaylistSettings s;
-    s.headerPattern = "%album artist% - %album%";
-    s.subgroupPattern = "Disc %discnumber%";
-    s.rowHeight = 28;
-    s.albumArtSize = 96;
-    s.headerStyle = 1;
-    s.queueStyle = 1;
-    s.displaySize = 2;
-    s.accentMode = 1;
-    s.showGroupDuration = true;
-    s.glass = glass;
-    return s;
 }
 
 }  // namespace
@@ -333,29 +317,10 @@ int main() {
                 const PanelBackground background = panelBackground(row.glass, *row.host);
                 CHECK(background.fill == row.fill, row.what);
                 CHECK(background.ownBlur == row.ownBlur, row.what);
+                CHECK(background.glassFinish == row.glass, "finish independent of the host");
+                const PanelBackground solid = panelBackground(row.glass, *row.host, true);
+                CHECK(solid.fill && !solid.ownBlur && !solid.glassFinish, "reduced transparency always opaque");
             }
-        }
-
-        {
-            g_context = "settingsForView";
-            PanelHostParams classic;
-            PanelHostParams shell;
-            shell.shell = true;
-            for (bool glass : {false, true}) {
-                const SimPlaylistSettings stored = someSettings(glass);
-                CHECK(diffSettings(settingsForView(stored, classic), stored) == 0,
-                      glass ? "classic, glass on: the same settings" : "classic, glass off: the same settings");
-            }
-
-            const SimPlaylistSettings opaque = someSettings(false);
-            SimPlaylistSettings forView = settingsForView(opaque, shell);
-            CHECK(forView.glass, "shell, glass off: the view gets no fill of its own");
-            CHECK(diffSettings(forView, opaque) == kAppearance, "shell, glass off: an appearance difference");
-            forView.glass = opaque.glass;
-            CHECK(diffSettings(forView, opaque) == 0, "shell, glass off: glass is the only field that differs");
-
-            const SimPlaylistSettings glassOn = someSettings(true);
-            CHECK(diffSettings(settingsForView(glassOn, shell), glassOn) == 0, "shell, glass on: the same settings");
         }
 
         {

@@ -378,9 +378,9 @@ int magentaCount(const Bitmap &bitmap, NSRect rect) {
 }
 
 bool coverShown(const Bitmap &bitmap, NSRect cover) {
-    return sameRGB(bitmap.at(NSMinX(cover) + 2, NSMinY(cover) + 2), kMagenta, 2) &&
+    return sameRGB(bitmap.at(NSMinX(cover) + 5, NSMinY(cover) + 5), kMagenta, 2) &&
            sameRGB(bitmap.at(NSMidX(cover), NSMidY(cover)), kMagenta, 2) &&
-           sameRGB(bitmap.at(NSMaxX(cover) - 3, NSMaxY(cover) - 3), kMagenta, 2);
+           sameRGB(bitmap.at(NSMaxX(cover) - 6, NSMaxY(cover) - 6), kMagenta, 2);
 }
 
 struct Anchor {
@@ -441,7 +441,7 @@ void testCoversAndEstimatedOutlines() {
                   "and its caption");
         } else {
             CHECK_EQ(magentaCount(bitmap, cover), 0, "an estimated tile has no cover");
-            CHECK_EQ(inkCount(bitmap, NSMinX(cover) + 2, NSMinY(cover) + 2, NSMaxX(cover) - 2, NSMaxY(cover) - 2, background, 2),
+            CHECK_EQ(inkCount(bitmap, NSMinX(cover) + 5, NSMinY(cover) + 5, NSMaxX(cover) - 5, NSMaxY(cover) - 5, background, 2),
                      0, "nor a placeholder: empty inside");
             CHECK(inkCount(bitmap, NSMinX(cover), NSMinY(cover), NSMaxX(cover), NSMinY(cover) + 1, background, 2) > 100,
                   "an outline along its top");
@@ -498,7 +498,7 @@ void testSelectionRing() {
         const NSRect whole = rectOf(grid.coverRect(1));
         CHECK(sameRGB(bitmap.at(NSMinX(whole) - 4.5, NSMidY(whole)), accent, 2), "a whole group: the ring 4 points out");
         CHECK(sameRGB(bitmap.at(NSMinX(whole) - 2.5, NSMidY(whole)), accent, 2), "from 2");
-        CHECK(sameRGB(bitmap.at(NSMinX(whole) - 4.5, NSMinY(whole) - 4.5), accent, 2), "round the corner");
+        CHECK(sameRGB(bitmap.at(NSMinX(whole) - 4.5, NSMinY(whole) - 4.5), background, 2), "the ring leaves the outer corner clear");
         CHECK(sameRGB(bitmap.at(NSMaxX(whole) + 3.5, NSMidY(whole)), accent, 2), "on the right");
         CHECK(sameRGB(bitmap.at(NSMinX(whole) - 1.5, NSMidY(whole)), background, 2), "with a gap at the cover");
         CHECK(sameRGB(bitmap.at(NSMinX(whole) - 5.5, NSMidY(whole)), background, 2), "and 3 points wide");
@@ -559,7 +559,7 @@ void testEchoBadge() {
     const RGBA inside = bitmap.at(NSMinX(echoed) + 9.5, NSMaxY(echoed) - 18.5);
     CHECK(!sameRGB(inside, accent, 30), "inside it, where the play badge is solid accent, no accent fill");
     CHECK(!sameRGB(inside, kMagenta, 30), "but a wash over the cover");
-    CHECK(sameRGB(bitmap.at(NSMinX(echoed) + 2, NSMinY(echoed) + 2), kMagenta, 2) &&
+    CHECK(sameRGB(bitmap.at(NSMinX(echoed) + 5, NSMinY(echoed) + 5), kMagenta, 2) &&
               sameRGB(bitmap.at(NSMidX(echoed), NSMidY(echoed)), kMagenta, 2),
           "the cover elsewhere as it was");
     for (long g = 0; g < 6; g++) {
@@ -762,8 +762,8 @@ void testNoGroupsDrawsRows() {
     CHECK(NSIsEmptyRect(host.view.artColumnRectInView), "no covers for an arrival to redraw");
     [host.view applySelection:[NSIndexSet indexSetWithIndex:4]];
     const Bitmap selected = drawSlice(host.view, NSMakeRect(0, 0, 400, 300), kLight);
-    CHECK(sameRGB(selected.at(1, 4 * kRow + 11), resolved([NSColor selectedContentBackgroundColor], kLight), 1),
-          "a selected row filled from x 0");
+    CHECK(sameRGB(selected.at(1, 4 * kRow + 11), refinedSelection(kLight), 1),
+          "a selected row filled from x 1");
 }
 
 // The art plan: GridLayout's art window for the visible rect, half a screen each way; the arrival redraws the visible
@@ -1656,8 +1656,8 @@ void testOpenBlockDraws() {
     CHECK(NSEqualRanges(prepared, NSMakeRange(5, 5)), "for the open group's rows, within the group");
     [in.view() applySelection:[NSIndexSet indexSetWithIndex:7]];
     const Bitmap selected = drawSlice(in.view(), NSMakeRect(0, 0, 400, 700), kLight);
-    CHECK(sameRGB(selected.at(1, row7 + kRow / 2), resolved([NSColor selectedContentBackgroundColor], kLight), 1),
-          "a selected open track filled from x 0, as a List row with no group column");
+    CHECK(sameRGB(selected.at(1, row7 + kRow / 2), refinedSelection(kLight), 1),
+          "a selected open track filled from x 1, as a List row with no group column");
 
     g_context = "the open block under glass";
     simplaylist::SimPlaylistSettings glass = gridSettings();

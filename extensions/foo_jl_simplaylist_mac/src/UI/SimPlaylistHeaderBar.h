@@ -42,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerSize;
 @property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
 @property (nonatomic, assign) BOOL glassBackground;
+@property (nonatomic, assign) BOOL glassFinish;
 
 // Sync horizontal scroll with main view
 - (void)setScrollOffset:(CGFloat)offset;

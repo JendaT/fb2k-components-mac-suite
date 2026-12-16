@@ -3698,9 +3698,8 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    rebuild and `groups_complete` since the click, the draw after it and quiet, up to the trial timeout). `group_presets`
    leaves the overlay after the second click. A box that can't be ticked (the active preset has no header pattern) is
    logged and not clicked.
-3. Sets Header display to Inline and reads which spacing pair the slot shows, then sets it back and reads again. Back is
-   the item the page held, or the first other item when it held Inline (a profile that stores Inline would otherwise
-   show Album spacing twice; `prefsRuleBackStyle`), and then the item it held again.
+3. Enables List controls and checks Album spacing alone for Inline, then both controls for
+   Above tracks or Album art aligned. Restores the original header style and display controls.
 
 Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted, so every panel reads the real settings
 again.
@@ -3731,7 +3730,7 @@ again.
 # prefs_click    <t_ns>  index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
                          flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
 # prefs_click    <t_ns>  index= control=group_pattern found=0          (or found=1 enabled=0, with no click)
-# prefs_rule     <t_ns>  index= header_display= spacing=album|group|both|none
+# prefs_rule     <t_ns>  index= header_display= spacing=album|both|none
 # prefs_drive    <t_ns>  index= rows= driven= skipped= ok=
 # trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
 ```
@@ -3798,8 +3797,8 @@ shown in the field, the tick storing `flag=1` with the field taking input and th
 least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
 and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
 
-The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, in every
-state of the spacing slot and at 2, 3 and 4 columns, the group pattern block in its place, and a report that fails on a
+The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, for every
+List header and at 2, 3 and 4 columns, the group pattern block in its place, and a report that fails on a
 control moved onto another, off the page, between the columns, into another card, or narrowed past its title, a hidden
 view out of its card and a view added after the build; in a borderless window as the host holds the scroll view, the
 count changes at the thresholds and only there, a field being edited keeps its editor while it moves, the gate stays on

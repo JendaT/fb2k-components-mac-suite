@@ -752,11 +752,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle {
-    const BOOL album = simplaylist::spacingSlotShowsAlbumSpacing(headerDisplayStyle);
-    _groupHeaderSpacingHeading.hidden = album;
-    _groupHeaderSpacingPopup.hidden = album;
-    _albumSpacingHeading.hidden = !album;
-    _inlineAlbumSpacingPopup.hidden = !album;
+    enableWithHeading(_groupHeaderSpacingPopup, _groupHeaderSpacingHeading,
+                      _headerStylePopup.enabled && simplaylist::groupHeaderSpacingEnabled(headerDisplayStyle));
 }
 
 - (void)enableSettingsForDisplayStyle:(long)displayStyle {
@@ -767,7 +764,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, rows);
     enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, grid);
     enableWithHeading(_headerStylePopup, _headerDisplayHeading, list);
-    enableWithHeading(_groupHeaderSpacingPopup, _groupHeaderSpacingHeading, list);
+    [self showSpacingForHeaderStyle:_headerStylePopup.indexOfSelectedItem];
     enableWithHeading(_inlineAlbumSpacingPopup, _albumSpacingHeading, list);
 }
 
@@ -1114,8 +1111,6 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [_cards addHint:ns(prefs_text::kHeaderDisplayHint) x:x y:&y width:w lines:1];
     y += kRowGap;
 
-    // The spacing slot: both pairs in one frame, one of them hidden.
-    const CGFloat slot = y;
     _c.groupHeaderSpacingHeading = [self addHeading:prefs_text::kGroupHeaderSpacingHeading x:x y:&y width:w];
     _c.groupHeaderSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kGroupHeaderSpacingItems)
                                            action:@selector(groupHeaderSpacingChanged:)
@@ -1123,8 +1118,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                                 y:&y
                                             width:w];
     _c.groupHeaderSpacingPopup.identifier = @"group_header_spacing";
-    const CGFloat afterSlot = y;
-    y = slot;
+    y += kRowGap;
     _c.albumSpacingHeading = [self addHeading:prefs_text::kAlbumSpacingHeading x:x y:&y width:w];
     _c.inlineAlbumSpacingPopup = [_cards addPopup:itemsOf(prefs_text::kAlbumSpacingItems)
                                            action:@selector(inlineAlbumSpacingChanged:)
@@ -1133,7 +1127,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                             width:w];
     _c.inlineAlbumSpacingPopup.identifier = @"inline_album_spacing";
     _c.inlineAlbumSpacingPopup.toolTip = ns(prefs_text::kAlbumSpacingTooltip);
-    y = std::max(y, afterSlot) + kRowGap;
+    y += kRowGap;
     _c.showGroupDurationCheckbox = [self addCheckbox:prefs_text::kShowGroupDurationCheckbox
                                                 hint:nullptr
                                                    x:x

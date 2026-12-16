@@ -65,13 +65,18 @@ doc 2 second for the tools worker.
 8. **Producers (source plugins) feed intake via the producer protocol** (doc
    5): one precache store with ephemeral/promoted states; promotion = hint
    file write; suggestion UI backed by the shared `assign` ranking.
+9. **First setup from the component** (amendment 005): a setup sheet writes a
+   new rules folder through `intake init`, can build the collection maps
+   through `intake bootstrap`, and lists missing requirements through `intake
+   doctor`. The setup sheet never edits or overwrites existing rules files.
 
 ## External state (private, rules repo on Forgejo)
 
 `genre-map.yaml`, `label-map.yaml`, `styles.yaml`, `income.yaml`,
 `structure.yaml`, `overrides.log.yaml` — layout specified in doc 2, appendix A.
 Canonical structure doc: `music.hq-structure.md` (drafted; lives in the rules
-repo, NOT here — it contains personal collection data).
+repo, NOT here — it contains personal collection data). A new user without
+such a repo gets a fresh rules folder from `intake init` (amendment 005).
 
 ## NAS-side state (proposal)
 

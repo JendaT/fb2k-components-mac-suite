@@ -5,8 +5,8 @@
 //  Which Preferences controls show or take input, from what the others hold (p9-design P9-3): the page (UI) asks these
 //  instead of deciding itself, so the rules are tested here.
 //
-//  - The spacing slot of Display Style's Group headers shows Album spacing for the Inline header display (2), whose
-//    header is a plain row, and Group header spacing otherwise.
+//  - All List headers use Album spacing. Only Above tracks and Album art aligned
+//    have an independently adjustable header height.
 //  - "Use different pattern for the group" (P9-6) can be ticked only while the group header pattern isn't empty, and its
 //    field takes input only while the box is ticked (and the header isn't empty). The option is on only with a pattern:
 //    what a save stores as its flag, and what the box shows for a preset. Clearing the field turns it off (N5): a save
@@ -25,8 +25,8 @@ namespace simplaylist {
 // header_display_style's Inline value (ConfigHelper.h: 0 above tracks, 1 album art aligned, 2 inline, 3 under album art).
 inline constexpr int64_t kHeaderDisplayInline = 2;
 
-inline bool spacingSlotShowsAlbumSpacing(int64_t headerDisplayStyle) {
-    return headerDisplayStyle == kHeaderDisplayInline;
+inline bool groupHeaderSpacingEnabled(int64_t headerDisplayStyle) {
+    return headerDisplayStyle == 0 || headerDisplayStyle == 1;
 }
 
 inline bool groupPatternCheckboxEnabled(bool headerPatternNonEmpty) {

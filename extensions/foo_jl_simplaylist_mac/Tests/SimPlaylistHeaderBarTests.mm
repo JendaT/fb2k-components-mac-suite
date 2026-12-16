@@ -72,10 +72,10 @@ const CGFloat kBarWidth = 500;
 const CGFloat kBarHeight = 28;
 const NSRect kSlice = NSMakeRect(0, 0, kBarWidth, kBarHeight);
 const CGFloat kMidY = 14;
-// Right of each cell's title and clear of its divider: nothing drawn here but the cell's background, or its hover.
+// Clear of each cell's title and clear of its divider: nothing drawn here but the cell's background, or its hover.
 const CGFloat kCell0InteriorX = 170;
 const CGFloat kCell1InteriorX = 320;
-const CGFloat kCell2InteriorX = 400;
+const CGFloat kCell2InteriorX = 340;  // Time is right-aligned.
 // The divider at each edge: the group column's, then each column's.
 const CGFloat kDividerXs[] = {79, 179, 329, 409};
 const CGFloat kBottomBorderY = kBarHeight - 1;
@@ -102,6 +102,14 @@ SimPlaylistHeaderBar *makeBar(bool glass) {
 RGBA copied(RGBA c) {
     return {(int)std::lround(c.r * c.a / 255.0), (int)std::lround(c.g * c.a / 255.0),
             (int)std::lround(c.b * c.a / 255.0), c.a};
+}
+
+// A translucent rule or hover must not cut a hole in the underlying material.
+RGBA overBackground(RGBA foreground, RGBA background) {
+    const RGBA top = copied(foreground);
+    const double remain = 1 - top.a / 255.0;
+    return {top.r + (int)std::lround(background.r * remain), top.g + (int)std::lround(background.g * remain),
+            top.b + (int)std::lround(background.b * remain), top.a + (int)std::lround(background.a * remain)};
 }
 
 RGBA withAlpha(RGBA c, double alpha) {
@@ -151,7 +159,7 @@ void testDrawing() {
             SimPlaylistHeaderBar *bar = makeBar(glass);
             const Bitmap bitmap = drawSlice(bar, kSlice, appearance);
             const RGBA inside = interior(appearance, glass);
-            const RGBA separator = copied(resolved([NSColor separatorColor], appearance));
+            const RGBA separator = overBackground(resolved([NSColor separatorColor], appearance), inside);
 
             if (!glass) {
                 const RGBA cell = bitmap.at(kCell0InteriorX, kMidY);
@@ -194,7 +202,7 @@ void testDrawing() {
     }
 }
 
-// A hovered cell is filled with labelColor at 0.06, copied, and only that cell.
+// A hovered cell is filled with labelColor at 0.06 over the background, and only that cell.
 void testHoveredCell() {
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         for (bool glass : {false, true}) {
@@ -203,7 +211,7 @@ void testHoveredCell() {
             [bar setValue:@1 forKey:@"hoveredColumn"];
             const Bitmap bitmap = drawSlice(bar, kSlice, appearance);
             const RGBA inside = interior(appearance, glass);
-            const RGBA hover = copied(withAlpha(resolved([NSColor labelColor], appearance), 0.06));
+            const RGBA hover = overBackground(withAlpha(resolved([NSColor labelColor], appearance), 0.06), inside);
 
             CHECK(sameRGBA(bitmap.at(kCell1InteriorX, kMidY), hover, 2), "the hovered cell is labelColor at 0.06");
             CHECK(sameRGBA(bitmap.at(kCell1InteriorX, 3), hover, 2), "from its top");
@@ -455,6 +463,15 @@ int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
         testDrawing();
+        {
+            g_context = "glass over a shell header";
+            SimPlaylistHeaderBar *bar = makeBar(true);
+            const Bitmap plain = drawSlice(bar, kSlice, NSAppearanceNameDarkAqua);
+            bar.glassFinish = YES;
+            const Bitmap glass = drawSlice(bar, kSlice, NSAppearanceNameDarkAqua);
+            CHECK(glass.at(40, 2).a > plain.at(40, 2).a, "finish adds a highlight");
+            CHECK(glass.at(40, 2).a > glass.at(40, 24).a, "highlight fades downward");
+        }
         testHoveredCell();
         testResizeHandles();
         testLockedColumn();

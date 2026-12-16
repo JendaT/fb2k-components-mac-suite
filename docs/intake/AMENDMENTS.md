@@ -272,3 +272,74 @@ rule, `gc --dry-run` paths and the status summary fields.
     inert-state rule; Delete sheet from `gc --dry-run` `paths`; status
     fields of 004.20.
   - COMPONENT.md: `replaced_spellings`, `files_from`; doc 04 follows.
+
+---
+
+## Amendment 005 — 2026-12-09
+
+**Files touched:**
+- `docs/intake/intake-03-contract-spec.md` (edit — bumped to v1.4)
+- `knowledge_base/14_INTAKE_SYSTEM_OVERVIEW.md` (edit — decision 9,
+  external state)
+
+**Summary:** Doc 03 v1.4 from the intake setup plan (2026-12-09). A new
+user's first setup enters the contract: `init` writes a new rules folder
+from a spec file and never overwrites; `bootstrap` joins the
+component-facing surface with its safety fixes (`E_EXISTS` before the
+walk and at publish, both maps or neither, `E_IO` instead of silently
+skipped folders, no maps from an empty walk, stop signals, pinned data);
+`E_NO_RULES` says which rules folder it looked at and what is in it; a
+read-only `doctor` lists missing requirements without printing the
+Discogs token; `version` gains `features`. No setup command uses a path
+on a share that is not mounted. Docs 01, 02 and 04 are worker-owned; each
+worker updates them after merging main. The user approved the setup
+plan's answers, all as recommended, on 2026-12-09. Two later answers,
+same day: the journal file may lie inside a library root (a library that
+is a whole share has no other place for it), and the Discogs token stays
+a file the user writes (`~/.config/intake/discogs_token`, mode 600);
+no token is passed by a consumer.
+
+**Decision table:**
+
+| Item | Decision | Rationale |
+|---|---|---|
+| 005.1 (`init`) | **Accept** | The user's answers on setup: a Set Up… button, new rules in `~/.config/intake/rules` with no `config.toml` (the component sets its own rules folder), two library fields (`music.hq`, `music.uhq`). Writes only `income.yaml` (last, so an interrupted run reads as incomplete), `structure.yaml` (tiers `music.hq` and `music.uhq`, `journal.path`) and `styles.yaml`; never overwrites, no `--force`; the spec is checked before anything is written; only its own options; never uses a path under an unmounted `/Volumes/<name>`. |
+| 005.2 (`bootstrap` component-facing) | **Accept** | The user's answer to build maps from the component. Replaces amendment 002's "human-only" (CR-001.2). `E_EXISTS` before the walk and at publish, a map never replaced; both maps or neither; `E_IO` for an unreadable tree root or collection folder, other unreadable entries counted; a walk with no release writes nothing, so the component can offer the build again; NAS recycle and snapshot folders are not collections; a kill during the walk leaves nothing; data pinned with `labels`, a full `unparsed` count and `report`. The naming report stays, replaced on each run. Consumers never pass `--force`, and start it only while no `assign`, `propose` or `execute` of theirs runs (those write the genre map unserialized). |
+| 005.3 (`E_NO_RULES` fields) | **Accept with modification** | On the error entry, not in `data`: exit 2 keeps `data: null` (doc 03 rule, kept by amendment 004), and today's component treats exit 2 with data as `E_NO_CLI`. `path`, `path_exists` and `found` tell a new user from a missing, stale or incomplete rules folder. |
+| 005.4 (`doctor`) | **Accept** | The user's answer to add a requirements check. Read-only, no network; says why Python could not be read; the token is reported only as `ok`, `missing` or `file_mode`, never printed; `discogs_token_file` says where it goes. |
+| 005.5 (`features`) | **Accept** | An older CLI already lists `bootstrap` in `commands`; `bootstrap-safe` tells the new one apart, so a consumer never runs the old one. |
+| 005.6 (timeouts) | **Accept** | Plain call: `bootstrap` 15 minutes, killed at it and on quit; `doctor` read-only, 10 s; `init` mutating; writing rules files makes a command mutating. |
+| 005.8 (album IDs fill only, CR-005) | **Accept** | The user's answer on mixed album IDs: an ID from a source fills only the files without one, in every `tag-apply` form; a typed ID still overwrites. A file that keeps its ID gets no row. Doc only: CLI 0.4.0 does this already. |
+
+**Versioning:** `schema` remains **1**: `init`, `doctor`, `features` and
+the `E_NO_RULES` members are additive; `bootstrap`'s data was never
+specified, so pinning it is a first specification, and its behaviour
+changes reach only Terminal use. CLI minor bump to **0.6.0**.
+
+**Affected workers:**
+- Tools worker (`feature/intake-cli`), CLI 0.6.0:
+  - per-command allow lists for `init`, `bootstrap` and `doctor`;
+  - `init`: templates in `tools/intake/templates/rules/` from the
+    DEFAULT_* constants; spec checks in the stated order; files
+    published without replacing, `income.yaml` last; the /Volumes path
+    rule;
+  - `bootstrap` per 005.2: checks before the walk (the /Volumes rule for
+    trees and output folder included), per-entry reads, `E_IO`, no maps
+    from an empty walk, `#recycle` and `#snapshot` skipped,
+    all-or-nothing publish, held stop signal in the write phase, the
+    report last, the new data members, refused arguments;
+  - `E_NO_RULES` members at every site, from one helper;
+  - `doctor` (with `python.error` and `shim_override`);
+    `features: ["bootstrap-safe"]`;
+  - tests per the setup plan (Feature 2 step 2) and the 005 notes;
+  - docs 01, 02 and the README.
+- Extension worker (`feature/intake-setup`):
+  - `CliCommand` Init, Bootstrap, Doctor; their classes; the
+    IntakeCommandArgs exemptions and checks;
+  - `init` and `doctor` gated on `commands`, Build maps on
+    `bootstrap-safe`, on a library with top-level folders, and on no
+    running `assign`, `propose` or `execute` the component started;
+  - `CliError` keeps the `E_NO_RULES` members; first-run states from
+    them;
+  - timeouts per 005.6; SIGTERM to a running `bootstrap` on quit;
+  - doc 04.

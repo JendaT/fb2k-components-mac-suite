@@ -124,7 +124,7 @@ t_ns	event	thread	a	b	c
 # prefs_click	4360000000	index=0 control=group_pattern found=1 enabled=1 on=1 field_enabled=1 keys=group_presets in_overlay=1 flag=1 pattern_set=1 field_same=1 kept=0 prefilled=1 completions=1 settle=ok
 # prefs_click	4380000000	index=0 control=group_pattern found=1 enabled=1 on=0 field_enabled=0 keys=group_presets in_overlay=1 flag=0 pattern_set=1 field_same=1 kept=1 prefilled=0 completions=1 settle=ok
 # prefs_rule	4400000000	index=0 header_display=2 spacing=album
-# prefs_rule	4400000001	index=0 header_display=0 spacing=group
+# prefs_rule	4400000001	index=0 header_display=0 spacing=both
 # prefs_drive	4400000002	index=0 rows=23 driven=22 skipped=1 ok=22
 # trial_end	4400000003	index=0 kind=prefs status=ok elapsed_ms=3000 guard_stops=0
 # census_pl	4400000004	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
