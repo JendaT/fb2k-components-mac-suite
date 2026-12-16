@@ -70,10 +70,12 @@ void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &envelop
 int tagFlowStuckPid();
 
 // Every published view (IntakeService): the open window's root status.
-void tagFlowViewPublished(const std::shared_ptr<const IntakeView> &view);
+// By value: the main-thread block keeps its own reference to the view.
+void tagFlowViewPublished(std::shared_ptr<const IntakeView> view);
 
 // on_init: deletes choices files a crash left in the output directory.
-void tagFlowInit(const std::string &outputDirectory);
+// By value: the block on the flow queue keeps its own copy.
+void tagFlowInit(std::string outputDirectory);
 
 // actionsShutdown.
 void tagFlowShutdown();
