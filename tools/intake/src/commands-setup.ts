@@ -209,8 +209,10 @@ export function cmdBootstrap(opts: BootstrapOpts, deps: SetupDeps = {}): Command
 function treeArgErrors(trees: readonly TreeSpec[]): JsonError[] {
   const errors: JsonError[] = [];
   for (const [i, t] of trees.entries()) {
-    // Any other weight would write counts the map loader refuses.
-    if (!Number.isFinite(round2(t.weight)) || round2(t.weight) <= 0) errors.push(badArgs(`--prior-weight must be a number above 0, got ${t.weight}`, t.path));
+    // Positive and finite once rounded (round2 of 1e307 overflows). A weight
+    // that rounds to 0 is allowed here: its zero counts load as inert. The
+    // argument parser refuses one a user types (setupargs.ts).
+    if (!Number.isFinite(round2(t.weight)) || !(t.weight > 0)) errors.push(badArgs(`--prior-weight must be a number above 0, got ${t.weight}`, t.path));
     for (const other of trees.slice(0, i)) {
       if (pathsOverlap(other.path, t.path)) errors.push(badArgs(`--tree ${other.path} and --tree ${t.path} are the same folder, or one inside the other`, t.path));
     }
