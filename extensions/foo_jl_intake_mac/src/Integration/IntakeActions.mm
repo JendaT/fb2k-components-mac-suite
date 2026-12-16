@@ -2043,7 +2043,9 @@ void onRunRefused(const std::string &stem, const std::string &refusal) {
 // detached run, and rewrites the run file with the pid and start time as
 // soon as the child exists. Nothing is spawned when the run file cannot be
 // written: a run the next session could not find must not start.
-void startRunOnQueue(const std::string &stem, std::shared_ptr<const CliConfig> config,
+// `stem` by value: the refusal blocks below run on the main thread after the
+// caller's block (whose copy a reference would point at) has been released.
+void startRunOnQueue(std::string stem, std::shared_ptr<const CliConfig> config,
                      std::shared_ptr<const CliRequest> request,
                      std::shared_ptr<const std::vector<std::string>> rootPaths, RunFollowUps followUps) {
     ActionsState &st = actionsState();
