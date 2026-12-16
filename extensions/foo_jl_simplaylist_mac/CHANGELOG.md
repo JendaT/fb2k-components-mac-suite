@@ -10,7 +10,7 @@ A refined look for List, Rows and Grid, and Glass background adds soft highlight
 - **Refined look**: Track titles stand out; artist, album and numbers are dimmer and numbers line up; album colors are softer; covers have rounded corners and a border; album headings use a new font.
 - **Selections**: Rounded, adjacent ones join, and grey while the window is in the background.
 - **List and Rows**: List headings follow their columns; Rows draws a rule between albums even with headers hidden.
-- **Album spacing** for all four List header styles now defaults to Inset, with 6 pt above and below each album and a fine divider between continuous album colors. Saved Inline spacing choices stay in effect.
+- **Album spacing**: All four List header styles share it and default to Inset, 6 pt above and below each album with a fine divider between continuous album colors; a saved Inline spacing now applies to every header style.
 - **Grid**: A pointer under the tile marks the expanded album.
 - **Glass background**: Adds a soft sheen to the column header, selections and larger covers; off by default; Reduce transparency in macOS turns off blur and highlights, also while the panel is open.
 - **JL Shell hosting**: The shell's backdrop still shows through; with Reduce transparency on, the panel draws its own solid background.
