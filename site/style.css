@@ -206,9 +206,12 @@ footer p a {color:var(--text)}
 .lead {max-width:44em}
 .gallery,.guide-head>.actions {margin-bottom:54px}
 .choices {display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}
-.choices button {border-radius:7px;padding:7px 15px;color:var(--sub);font-size:15px}
-.choices button:hover {color:white}
-.choices button[aria-pressed=true] {background:#232534;color:var(--accent)}
+.preview-version {margin:0 0 12px;color:var(--sub);font-size:14px}
+.color-toggle {display:flex;align-items:center;justify-content:center;gap:4px;padding:8px;background:var(--panel);font-size:15px}
+.color-toggle span {margin-right:8px}
+.choices button,.color-toggle button {border-radius:7px;padding:7px 15px;color:var(--sub);font-size:15px}
+.choices button:hover,.color-toggle button:hover {color:white}
+.choices button[aria-pressed=true],.color-toggle button[aria-pressed=true] {background:#232534;color:var(--accent)}
 #stage {background:#07070a;border:1px solid var(--line);overflow:hidden;border-radius:14px}
 .zoom {display:grid;width:100%;place-items:center;cursor:zoom-in;min-height:clamp(170px,22vw,350px)}
 .zoom:focus-visible {outline-offset:-3px}

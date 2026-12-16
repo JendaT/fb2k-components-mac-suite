@@ -42,6 +42,7 @@ function collection(key) {
 function demoCatalog(demo) {
   const shot = file => demo.key + '/' + file;
   const scene = file => demo.scenes + file;
+  const tintedList = scene('spl-list-colors.webp');
   const folders = demo.data+'playlist-folders.yaml';
   const example = dataFiles[folders]
     ? ` <a href="${folders}" download>Download the folder tree</a> as a YAML example. It contains playlist names and folders only.`
@@ -49,20 +50,20 @@ function demoCatalog(demo) {
   const components = [
     {
       id:'simplaylist', category:2, name:'SimPlaylist', version:'2.0.0', date:'8 Dec 2026',
-      layout:'simplaylist', credit:true,
+      layout:'simplaylist', credit:true, previewVersion:'2.0.1',
       summary:'Browse albums as a grouped list, individual tracks, or a grid of covers.',
       shots:[
+        [tintedList,'List','List view with Inset spacing and a soft background tint from each album cover.'],
         [scene('spl-grid.webp'),'Grid',`Fifteen ${demo.name} albums in Grid view with large tiles.`],
         [scene('spl-grid-open-colors.webp'),'Open album',`${demo.openAlbum} opens beneath its row, tinted by the cover.`],
-        [scene('spl-list.webp'),'List','The default view groups each album’s tracks beside its cover.'],
         [scene('spl-rows-colors.webp'),'Rows','One cover per track, with the artist below the title and album colors enabled.'],
-        [scene('spl-list-colors.webp'),'Album colors','Each album group takes a tint from its cover.'],
-        ['spl-prefs.webp','Preferences','Grouping, display style and behavior in one place.'],
+        [scene('spl-list.webp'),'Album colors','Switch between cover tints and a neutral background. Inset spacing stays the same.',tintedList],
+        ['spl-prefs.webp','Preferences','Under Display Style, set Album spacing to Inset and turn on Album colors under Panel.'],
         ['shell-demo','JL Shell','Explore JL Shell with SimPlaylist at the centre.']
       ],
       features:[
         ['Choose a view','Switch from the classic List to experimental Rows or the Grid prototype. Preview styles and row sizes from the Display Style menu.'],
-        ['Album colors','Optionally tint each album group with colors from its artwork. This experimental setting is off by default.'],
+        ['Album colors','These previews pair Album colors with Inset spacing. Turn off Album colors to keep the spacing on a neutral background.'],
         ['Sort and undo','Click a column header to sort, click again to reverse, or press ⌘Z to undo.'],
         ['Resume browsing','Long playlists reopen at the saved scroll position. A local cache keeps up to 1 GiB of artwork available.'],
         ['Group by metadata','Use a separate grouping pattern to keep a release together when its tracks credit different album artists.'],
@@ -295,7 +296,8 @@ function demoCatalog(demo) {
   for (const component of components) {
     if (!images.has(component.thumbnail)) delete component.thumbnail;
     if (!component.shots) continue;
-    const shots = component.shots.filter(([file]) => !file || file === 'shell-demo' || images.has(file));
+    const shots = component.shots.filter(([file,,,tinted]) =>
+      !file || file === 'shell-demo' || (images.has(file) && (!tinted || images.has(tinted))));
     if (shots.length) component.shots = shots;
     else delete component.shots;
   }

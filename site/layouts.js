@@ -42,7 +42,7 @@
     'listening-room': {
       description: 'Browse playlist folders, play an album in SimPlaylist and follow your Last.fm history alongside four visualizers.',
       plugins: ['plorg','simplaylist','scrobble','playback-controls','waveform','spectrum','vectorscope','levelmeter'],
-      appearance: 'Give SimPlaylist just over half the width. Leave a slim strip for the waveform and the bottom quarter for the visualizers. Enable album colors in SimPlaylist and analog VU meters in Level Meter.'
+      appearance: 'Give SimPlaylist just over half the width. Leave a slim strip for the waveform and the bottom quarter for the visualizers. In SimPlaylist 2.0.1, choose Inset for Album spacing and enable Album colors. Choose analog VU meters in Level Meter.'
     },
     'album-focus': {
       description: 'A wall of album covers with the waveform above and playback controls below.',
@@ -52,7 +52,7 @@
     'three-columns': {
       description: 'A JL Shell–inspired layout built with standard splitters. <a href="#shell">Try the interactive JL Shell demo →</a>',
       plugins: ['plorg','simplaylist','scrobble','spectrum','vectorscope','playback-controls','waveform'],
-      appearance: 'Drag the dividers to leave narrow columns for your playlists and Last.fm history. Give the middle column to SimPlaylist and its two visualizers. Enable album colors in SimPlaylist.'
+      appearance: 'Drag the dividers to leave narrow columns for your playlists and Last.fm history. Give the middle column to SimPlaylist and its two visualizers. In SimPlaylist 2.0.1, choose Inset for Album spacing and enable Album colors.'
     }
   };
   const gallery = document.querySelector('#layout');

@@ -93,13 +93,38 @@ $('#updates').innerHTML = updates.map(([id,note,version,date]) => {
     <p>${note}</p>${icon('external')}</a>`;
 }).join('');
 
+let albumColors = true;
+
 function showShot(c, index) {
-  const [file,label,description] = c.shots[index];
+  const [file,label,description,tinted] = c.shots[index];
   const shell = file === 'shell-demo';
-  $('#stage').innerHTML = shell ? '<shell-demo></shell-demo>' : file ? `<button class="zoom" aria-label="Enlarge ${label} screenshot">
-    <img src="img/${file}" alt="${c.name} — ${description}">
-  </button>` : `<playback-preview kind="${c.id}"></playback-preview>`;
-  if (file && !shell) $('#stage .zoom').onclick = preview;
+  $('#stage').innerHTML = shell ? '<shell-demo></shell-demo>' : file ? `
+    ${tinted ? `<div class="color-toggle" role="group" aria-label="Album colors">
+      <span>Album colors</span><button>On</button><button>Off</button>
+    </div>` : ''}
+    <button class="zoom" aria-label="Enlarge ${label} screenshot"><img alt=""></button>`
+    : `<playback-preview kind="${c.id}"></playback-preview>`;
+  if (file && !shell) {
+    $('#stage .zoom').onclick = preview;
+    const image = $('#stage img');
+    const alt = c.name + ' — ' + description;
+    if (tinted) {
+      const [on,off] = document.querySelectorAll('.color-toggle button');
+      function setColors(enabled) {
+        albumColors = enabled;
+        on.setAttribute('aria-pressed', enabled);
+        off.setAttribute('aria-pressed', !enabled);
+        image.src = 'img/' + (enabled ? tinted : file);
+        image.alt = alt + (enabled ? ' Album colors on.' : ' Album colors off.');
+      }
+      on.onclick = () => setColors(true);
+      off.onclick = () => setColors(false);
+      setColors(albumColors);
+    } else {
+      image.src = 'img/' + file;
+      image.alt = alt;
+    }
+  }
   $('#caption').textContent = (c.sample ? 'Sample data · ' : '') + description;
   if (c.id==='waveform' && file===demo.key+'/bpm-phrase.webp') $('#caption').insertAdjacentHTML('beforeend',' <a href="#bpm">BPM Analyzer guide →</a>');
   if (shell) $('#caption').insertAdjacentHTML('beforeend',' <a href="#shell">JL Shell guide →</a>');
@@ -149,6 +174,7 @@ function renderDetail(c, selected = 0) {
       <a class="button primary" href="${download}">${icon('download')} Download v${c.version}</a>
       <a class="button" href="${doc}">${c.doc===null?'Release notes':'Documentation'} ${icon('external')}</a>
     </div>
+    ${c.previewVersion ? `<p class="preview-version">Preview of ${c.name} ${c.previewVersion}</p>` : ''}
     ${c.id==='shell' ? '<shell-demo></shell-demo>' : gallery(c)}
     </div>
     <section class="section"><h2>${c.id==='simplaylist'?'What’s new in 2.0':'Features'}</h2>
