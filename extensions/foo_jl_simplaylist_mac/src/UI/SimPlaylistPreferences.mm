@@ -63,7 +63,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSSlider *albumArtSizeSlider;
 @property (nonatomic, strong) NSTextField *albumArtSizeLabel;
 @property (nonatomic, strong) NSTextField *artCacheSizeLabel;
-@property (nonatomic, strong) NSPopUpButton *headerStylePopup;  // enabled in List only, as the spacing slot's pop-ups
+@property (nonatomic, strong) NSPopUpButton *headerStylePopup;  // enabled in List only
 @property (nonatomic, strong) NSButton *nowPlayingShadingCheckbox;
 @property (nonatomic, strong) NSButton *showFirstSubgroupCheckbox;
 @property (nonatomic, strong) NSButton *hideSingleSubgroupCheckbox;
@@ -73,7 +73,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *headerSizePopup;
 @property (nonatomic, strong) NSPopUpButton *headerAccentPopup;
 @property (nonatomic, strong) NSPopUpButton *groupHeaderSpacingPopup;
-@property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot instead of the above for Inline
+@property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
 @property (nonatomic, strong) NSButton *albumColorsCheckbox;
 @property (nonatomic, strong) NSButton *debugRenderingCheckbox;
@@ -281,7 +281,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
         simplaylist_config::kDefaultHeaderDisplayStyle);
     selectClampedItem(_headerStylePopup, headerStyle);
 
-    // Load inline album spacing (0=close, 1=one row, 2=two rows)
+    // Load the shared List album spacing from the original Inline key.
     int64_t inlineAlbumSpacing = simplaylist_config::getConfigInt(
         simplaylist_config::kInlineAlbumSpacing,
         simplaylist_config::kDefaultInlineAlbumSpacing);
@@ -873,7 +873,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 - (void)headerStyleChanged:(id)sender {
     NSInteger style = _headerStylePopup.indexOfSelectedItem;
     simplaylist_config::setConfigInt(simplaylist_config::kHeaderDisplayStyle, style);
-    // Inline has no use for Group Header Spacing (its header is a plain row) and takes Album Spacing in its place.
     [_controls showSpacingForHeaderStyle:style];
 
     // Notify views to refresh

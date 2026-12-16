@@ -334,11 +334,11 @@ export interface DiscogsInput {
 }
 
 /** A catalogue number for comparison: upper case, without spaces, dashes, dots and underscores. */
-const catnoKey = (s: string | null): string | null => {
+export const catnoKey = (s: string | null): string | null => {
   const c = cleanCatno(s);
   return c === null ? null : c.toUpperCase().replace(/[\s\-_.]/g, "");
 };
-const yearOf = (s: string | null | undefined): string | null => s?.match(/^\s*(\d{4})/)?.[1] ?? null;
+export const yearOf = (s: string | null | undefined): string | null => s?.match(/^\s*(\d{4})/)?.[1] ?? null;
 
 /**
  * The hit's artist and title match the query's artist and album: normKey

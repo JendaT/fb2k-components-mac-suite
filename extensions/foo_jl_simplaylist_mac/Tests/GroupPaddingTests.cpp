@@ -14,36 +14,21 @@
 
 using namespace simplaylist;
 
-namespace {
-
-// The formula styles 0, 1 and 3 used before GroupPadding existed (moved
-// verbatim from SimPlaylistController). Those styles must not change.
-long legacyPadding(long trackCount, long subgroups, double artSize, double rowHeight, long style) {
-    artSize = std::min(std::max(artSize, 0.0), 1000.0);
-    const double padding = 6.0;
-    const long minContentRows = (rowHeight > 0) ? (long)std::ceil((artSize + padding * 2) / rowHeight) : 0;
-    const long minPadding = (style == 3) ? 1 : 0;
-    const long extraHeaderSpace = (style == 2) ? 1 : 0;
-    const long extraTextSpace = (style == 3) ? 1 : 0;
-    return std::max(minPadding, minContentRows - trackCount - subgroups - extraHeaderSpace + extraTextSpace);
-}
-
-} // namespace
-
 int main() {
     const double rowHeights[] = {18.0, 22.0, 26.0, 30.0};
     const double artSizes[] = {40.0, 64.0, 80.0, 100.0, 150.0, 200.0, 300.0};
 
-    // Styles 0, 1, 3 are unchanged.
-    g_context = "other styles unchanged";
+    g_context = "spacing follows both the tracks and the cover with its caption";
     for (long style : {0L, 1L, 3L}) {
         for (double rh : rowHeights) {
             for (double art : artSizes) {
                 for (long tracks = 0; tracks <= 20; tracks++) {
                     for (long subs = 0; subs <= 2; subs++) {
                         for (long spacing = 0; spacing <= 2; spacing++) {
-                            CHECK_EQ(paddingRowsForGroup(tracks, subs, art, rh, style, spacing),
-                                     legacyPadding(tracks, subs, art, rh, style), "same as before");
+                            const long padding = paddingRowsForGroup(tracks, subs, art, rh, style, spacing);
+                            const long cover = (long)std::ceil((art + 12) / rh) + (style == 3 ? 1 : 0);
+                            CHECK_EQ(tracks + subs + padding - std::max(tracks + subs, cover), spacing,
+                                     "only empty rows count toward album spacing");
                         }
                     }
                 }

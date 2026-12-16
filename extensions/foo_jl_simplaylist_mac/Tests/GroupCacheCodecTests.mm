@@ -203,7 +203,7 @@ int main() {
             other.albumArtSize = settings.albumArtSize + 10;
             other.rowHeight = settings.rowHeight + 2;
             other.headerStyle = settings.headerStyle + 1;
-            other.inlineSpacingRows = settings.inlineSpacingRows + 1;
+            other.inlineSpacing = settings.inlineSpacing == 0 ? 1 : 0;
             other.showGroupDuration = !settings.showGroupDuration;
             CHECK(groupSpec(settings).key() == groupSpec(other).key(), "display settings don't");
         }

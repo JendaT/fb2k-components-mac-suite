@@ -124,17 +124,9 @@ std::string describe(const PanelHostParams &params) {
     return text;
 }
 
-PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host) {
-    PanelBackground background;
-    background.fill = !(glassPreference || host.shell);
-    background.ownBlur = glassPreference && !host.shell;
-    return background;
-}
-
-SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const PanelHostParams &host) {
-    SimPlaylistSettings forView = settings;
-    forView.glass = !panelBackground(settings.glass, host).fill;
-    return forView;
+PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host, bool reduceTransparency) {
+    if (reduceTransparency) return {};
+    return {!(glassPreference || host.shell), glassPreference && !host.shell, glassPreference};
 }
 
 bool showsHeader(const PanelHostParams &host) {

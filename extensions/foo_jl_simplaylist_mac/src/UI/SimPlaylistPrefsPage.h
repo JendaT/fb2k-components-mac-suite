@@ -36,9 +36,8 @@
 //  Try JL Shell (P9-10) is the last card at every count: 620 wide at the left, kCardGap under the lowest column (P10-D4).
 //  The page is as tall as its bottom plus kMargin.
 //  Display Style took in what was the Headers and Groups card (P10-1, D339), whose group header settings only List reads.
-//  The spacing slot holds Group header spacing and, for the Inline header display, Album spacing, in one frame with one
-//  of them hidden (-showSpacingForHeaderStyle:), and the settings the selected style doesn't read are disabled rather
-//  than hidden (-enableSettingsForDisplayStyle:), so the page is never rebuilt and no field editor or pending save is lost
+//  The page dims settings the selected style doesn't use. Changing styles keeps
+//  the controls in place and preserves pending edits and saves.
 //  (P9-D6).
 //
 //  The column count (P10-D1, Core-free in SimPlaylistPrefsCards.h's columnsForWidth): from the scroll view's frame width
@@ -243,7 +242,7 @@ typedef struct {
 @property (nonatomic, readonly) NSTextField *groupHeaderSpacingHeading;
 @property (nonatomic, readonly) NSPopUpButton *groupHeaderSpacingPopup;
 @property (nonatomic, readonly) NSTextField *albumSpacingHeading;
-@property (nonatomic, readonly) NSPopUpButton *inlineAlbumSpacingPopup;  // in the spacing slot for Inline
+@property (nonatomic, readonly) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, readonly) NSButton *showGroupDurationCheckbox;
 // Display Style: Column header
 @property (nonatomic, readonly) NSPopUpButton *headerSizePopup;
@@ -307,12 +306,11 @@ typedef struct {
 // The row's button for that kind, nil when the row has none.
 - (nullable NSButton *)shellButton:(simplaylist::ShellCardButton)button;
 
-// The spacing slot: Album spacing for the Inline header display (Core/PrefsRules.h), Group header spacing for the others,
-// each pop-up with its heading; the other pair hidden.
+// Dim Group header spacing when the selected List header has no adjustable height.
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle;
 
 // The Display Style card's settings for the style selected (Core/DisplayStyleOptions.h): Rows' and Grid's pop-ups
-// enabled only under their own style, and List's own settings (Header display, and both pop-ups of the spacing slot)
+// enabled only under their own style, and List's own settings (Header display and spacing)
 // only under List, each heading dimmed with its pop-up. The card's other settings are read in every style and stay
 // enabled. Moves and hides nothing. The controller calls it as it loads and on a style change.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;

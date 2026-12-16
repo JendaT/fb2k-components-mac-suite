@@ -128,6 +128,70 @@ test("ambiguous Discogs results fall through to candidates/needs_review", async 
   expect(out.needs_review).toBe(true);
 });
 
+// Real test 2026-12-16 (11 albums, one confirmed): Discogs' artist suffixes,
+// several pressings of one album, folder words left in the album.
+test("Discogs artist suffixes (n) and * still match, and are not recorded", async () => {
+  const suffixed = { ...POLLEN_HIT, artist: "Aes Dana (2)*" };
+  const other = { ...POLLEN_HIT, release_id: "999", artist: "Someone Else" };
+  const out = await identifyRoot(pollenDir, pollen, deps({ discogs: discogsReturning([suffixed, other]) }));
+  expect(out.identification.status).toBe("fast_path");
+  expect(out.identification.release_id).toBe("3579221");
+  expect(out.identification.artist).toBe("Aes Dana");
+  expect(out.needs_review).toBe(false);
+});
+
+test("pressings: the folder's catalogue number picks the pressing", async () => {
+  const vinyl = { ...POLLEN_HIT, release_id: "v", catno: "INRE 042V", year: "2011", format: ["Vinyl", "LP"] };
+  const cd = { ...POLLEN_HIT, release_id: "c", catno: "inre-042", year: "2012", format: ["CD", "Album"] };
+  const out = await identifyRoot(pollenDir, pollen, deps({ discogs: discogsReturning([vinyl, cd]) }));
+  expect(out.identification.status).toBe("fast_path");
+  expect(out.identification.release_id).toBe("c");
+  expect(out.identification.catno).toBe("inre-042");
+  expect(out.needs_review).toBe(false);
+  expect(out.identification.candidates ?? null).toBeNull();
+});
+
+test("pressings with one label and catno: the earliest year, then a download, no review", async () => {
+  const noFolderCatno: Sidecar = structuredClone(pollen);
+  const dir = join(corpus.income, "downloads", "Aes Dana - Pollen");
+  const reissue = { ...POLLEN_HIT, release_id: "r", catno: "INRE 099", year: "2020", format: ["File", "FLAC"] };
+  const vinyl = { ...POLLEN_HIT, release_id: "v", catno: "INRE 099", year: "2012", format: ["Vinyl"] };
+  const file = { ...POLLEN_HIT, release_id: "f", catno: "inre099", year: "2012", format: ["File", "FLAC"] };
+  const out = await identifyRoot(dir, noFolderCatno, deps({ discogs: discogsReturning([reissue, vinyl, file]) }));
+  expect(out.identification.status).toBe("fast_path");
+  expect(out.identification.release_id).toBe("f");
+  expect(out.identification.year).toBe("2012");
+  expect(out.needs_review).toBe(false);
+});
+
+test("pressings on different labels: the earliest, flagged for review with the others", async () => {
+  const dir = join(corpus.income, "downloads", "Aes Dana - Pollen");
+  const first = { ...POLLEN_HIT, release_id: "a", label: "Label A", catno: "A1", year: "2012" };
+  const later = { ...POLLEN_HIT, release_id: "b", label: "Label B", catno: "B1", year: "2013" };
+  const out = await identifyRoot(dir, structuredClone(pollen), deps({ discogs: discogsReturning([later, first]) }));
+  expect(out.identification.status).toBe("fast_path");
+  expect(out.identification.release_id).toBe("a");
+  expect(out.needs_review).toBe(true);
+  expect(out.identification.candidates?.map((c) => c.release_id)).toEqual(["b"]);
+});
+
+test("no result: a second search without folder words in the album", async () => {
+  const vinyl: Sidecar = structuredClone(pollen);
+  vinyl.cluster.album = "Pollen (Vinyl)";
+  const asked: string[] = [];
+  const discogs: DiscogsProvider = {
+    searchRelease: async (q) => {
+      asked.push(q.album ?? "");
+      return q.album === "Pollen" ? [POLLEN_HIT] : [];
+    },
+    artistAliases: async () => null,
+  };
+  const out = await identifyRoot(pollenDir, vinyl, deps({ discogs }));
+  expect(asked).toEqual(["Pollen (Vinyl)", "Pollen"]);
+  expect(out.identification.status).toBe("fast_path");
+  expect(out.identification.album).toBe("Pollen");
+});
+
 test("iso stub (no files): unidentified, needs_review", async () => {
   const isoSidecarPath = join(corpus.income, "downloads", "Ambient Collection (1997)");
   const names = readdirSync(isoSidecarPath).filter((n) => /^\.intake\..*\.json$/.test(n));

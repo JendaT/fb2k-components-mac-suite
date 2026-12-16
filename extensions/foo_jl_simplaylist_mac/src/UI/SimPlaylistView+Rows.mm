@@ -117,26 +117,26 @@ CGFloat lineHeight(NSFont *font) {
     return font.ascender - font.descender;
 }
 
-RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX, BOOL iconSlot) {
+RowsText makeRowsText(NSInteger displaySize, BOOL dimParentheses, CGFloat textX, BOOL iconSlot, NSWindow *window) {
     RowsText text;
     text.textX = textX;
     text.dimParentheses = dimParentheses;
     text.iconSlot = iconSlot;
     const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(displaySize);
-    text.titleFont = fb2k_ui::rowFont(size);
+    text.titleFont = simplaylist::drawing::titleFont(size);
     NSFont *artistFont = [NSFont systemFontOfSize:text.titleFont.pointSize - 1];
     NSFont *lengthFont = fb2k_ui::monospacedDigitFont(size);
     text.titleHeight = lineHeight(text.titleFont);
     text.artistHeight = lineHeight(artistFont);
     text.lengthHeight = lineHeight(lengthFont);
 
-    NSColor *selectedText = fb2k_ui::selectedTextColor();
+    NSColor *selectedText = simplaylist::drawing::selectionText(window);
     text.textColor[0] = fb2k_ui::textColor();
     text.textColor[1] = selectedText;
-    NSColor *secondary[2] = {fb2k_ui::secondaryTextColor(), [selectedText colorWithAlphaComponent:0.75]};
+    NSColor *secondary[2] = {simplaylist::drawing::supportingText(), selectedText};
     if (dimParentheses) {
         text.dimmedColor[0] = fb2k_ui::secondaryTextColor();
-        text.dimmedColor[1] = [selectedText colorWithAlphaComponent:0.5];
+        text.dimmedColor[1] = [selectedText colorWithAlphaComponent:0.78];
     }
     NSParagraphStyle *left = rowsParagraphStyle(NSTextAlignmentLeft);
     NSParagraphStyle *right = rowsParagraphStyle(NSTextAlignmentRight);
@@ -300,7 +300,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     // The icon slot only while a provider exists (G1), so with none every row draws as before.
     const RowsText text = onlyCell ? RowsText{}
                                    : makeRowsText(self.displaySize, self.dimParentheses, rowsTextX(grouped, side),
-                                                  self.decorationGutterWidth > 0);
+                                                  self.decorationGutterWidth > 0, self.window);
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playingIndex = self.playingIndex;
     const NSInteger echoIndex = self.echoIndex;
@@ -338,21 +338,17 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                 NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
             }
         }
-        if (isSelected || (isPlaying && shading)) {
-            [(isSelected ? fb2k_ui::selectedBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
-            if (isSelected || !albumColors) {
-                NSRectFill(rect);
-            } else {
-                // Album colors: the playing row's tint over its group's wash, which shows through.
-                NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+        // Without headers a short rule separates albums while preserving the thumbnail rhythm.
+        if (!onlyCell && grouped && layout.headerDisplayStyle == 3 && !isSelected && NSWidth(rect) > text.textX + 8) {
+            const NSInteger group = [self groupIndexForRow:row];
+            if (group > 0 && [layout isGroupDetected:group] && [layout.groupStarts[group] integerValue] == index) {
+                [fb2k_ui::separatorColor() setFill];
+                NSRectFillUsingOperation(NSMakeRect(text.textX, NSMinY(rect), NSWidth(rect) - text.textX - 8,
+                                                     1 / MAX([self artScale], 1.0)), NSCompositingOperationSourceOver);
             }
-        } else if (isEcho && shading) {
-            [simplaylist::drawing::echoBackgroundColor() setFill];
-            if (albumColors) {
-                NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
-            } else {
-                NSRectFill(rect);
-            }
+        }
+        if (isSelected || (shading && (isPlaying || isEcho))) {
+            [self drawTrackBackground:rect row:row index:index selected:isSelected echo:isEcho];
         }
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
@@ -384,12 +380,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                 [self artRectAtX:kArtColumnGap y:NSMinY(rect) + (NSHeight(rect) - side) / 2 points:side];
             SPL_NOTE_ART_RECT(self, group, artRect, cover);
             if (cover) {
-                [cover drawInRect:artRect
-                         fromRect:NSZeroRect
-                        operation:NSCompositingOperationSourceOver
-                         fraction:1.0
-                   respectFlipped:YES
-                            hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
+                simplaylist::drawing::drawCover(cover, artRect, [self artScale], false);
             } else {
                 [self drawAlbumArtPlaceholderInRect:artRect];
             }
@@ -450,7 +441,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     }
 }
 
-// The light group header: the header's text, duration and badge in the secondary colour, from the covers' left edge,
+// The light group header: the album name, quieter duration and badge, from the covers' left edge,
 // with a 1 px rule along its top (none at the document's top). An estimated group's is a blank band, as in List.
 - (void)rows_drawHeaderForGroup:(NSInteger)groupIndex inRect:(NSRect)rect {
     if (groupIndex < 0 || groupIndex >= (NSInteger)self.groupHeaders.count) return;
@@ -464,11 +455,10 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                                  NSCompositingOperationSourceOver);
     }
 
-    const fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(self.displaySize);
-    NSFont *font = [NSFont systemFontOfSize:fb2k_ui::rowFontSize(size) weight:NSFontWeightSemibold];
+    NSFont *font = simplaylist::drawing::albumFont(self.displaySize);
     NSDictionary *attrs = @{
         NSFontAttributeName: font,
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
+        NSForegroundColorAttributeName: fb2k_ui::textColor(),
         NSParagraphStyleAttributeName: rowsParagraphStyle(NSTextAlignmentLeft)
     };
     NSAttributedString *header = [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
@@ -579,7 +569,7 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     if (!values) return NSZeroRect;
     const BOOL grouped = self.layout.groupStarts.count > 0;
     const RowsText text = makeRowsText(self.displaySize, self.dimParentheses,
-                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES);
+                                       rowsTextX(grouped, simplaylist::rowsArtSide(self.displaySize)), YES, self.window);
     const NSRect rect = [self rectForRow:row];
     NSString *length = values.count > 2 ? values[2] : @"";
     const NSRect slot = rowsIconSlot(rect, rowsTrailing(rect, length, text.length[0], text.lengthHeight).textRight);

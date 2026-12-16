@@ -1103,7 +1103,7 @@ def prefs_trial(index, trial):
                          "keys=group_presets in_overlay=1 flag=%d pattern_set=1 field_same=1 kept=%d prefilled=%d "
                          "completions=1 settle=ok" % (now, index, on, field_enabled, flag, kept, prefilled))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=2 spacing=album" % (now, index))
-        lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=group" % (now, index))
+        lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=both" % (now, index))
         lines.append("# prefs_drive\t%d\tindex=%d rows=%d driven=%d skipped=1 ok=%d"
                      % (now, index, len(PREFS_ROWS), len(PREFS_ROWS) - 1, len(PREFS_ROWS) - 1))
     lines.append("# trial_end\t%d\tindex=%d kind=prefs status=ok elapsed_ms=3000 guard_stops=0" % (now, index))

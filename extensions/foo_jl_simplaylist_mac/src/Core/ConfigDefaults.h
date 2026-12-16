@@ -27,7 +27,9 @@ static const int64_t kDefaultHeaderAccentColor = 0;  // 0=none, 1=tinted
 static const bool kDefaultGlassBackground = false;   // Opaque background by default
 static const bool kDefaultAlbumColors = false;       // Album colors are opt-in (experimental)
 static const int64_t kDefaultGroupHeaderSpacing = 1; // 0=compact, 1=normal, 2=larger
-static const int64_t kDefaultInlineAlbumSpacing = 1; // empty rows between albums (Inline style)
+// Existing popup indices 0, 1 and 2 are saved as the number of empty rows.
+static const int64_t kInlineSpacingInset = 3;
+static const int64_t kDefaultInlineAlbumSpacing = kInlineSpacingInset;
 static const bool kDefaultDebugRendering = false;     // Hide debug diagnostics by default
 static const bool kDefaultDragToFinderMove = false;   // Copy files by default when dragging to Finder
 static const int64_t kDefaultQueueDisplayStyle = 0;   // 0=brackets [1], 1=accent color

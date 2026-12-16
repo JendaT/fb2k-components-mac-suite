@@ -56,6 +56,69 @@ static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *
     return copy;
 }
 
+// Resolve this once per column, outside the scrolling/drawing path. Custom
+// columns can have the same names or patterns as built-ins and keep their text.
+- (void)setIdentifier:(NSString *)identifier {
+    _identifier = [identifier copy];
+    _presentation = ColumnPresentationDefault;
+    _shortHeading = nil;
+    if (![identifier hasPrefix:ColumnIdPrefixBuiltin]) return;
+    if ([identifier isEqualToString:@"builtin.title"] || [identifier isEqualToString:@"builtin.title_track_artist"]) {
+        _presentation = ColumnPresentationTitle;
+    } else if ([identifier isEqualToString:@"builtin.artist"] || [identifier isEqualToString:@"builtin.album"] ||
+               [identifier isEqualToString:@"builtin.artist_album"]) {
+        _presentation = ColumnPresentationCredit;
+    } else if ([identifier isEqualToString:@"builtin.duration"]) {
+        _presentation = ColumnPresentationDuration;
+        _shortHeading = @"Time";
+    } else if ([identifier isEqualToString:@"builtin.samplerate"]) {
+        _presentation = ColumnPresentationSampleRate;
+        _shortHeading = @"Rate";
+    } else if ([identifier isEqualToString:@"builtin.key"]) {
+        _presentation = ColumnPresentationMusicalKey;
+    } else if ([identifier isEqualToString:@"builtin.codec"]) {
+        _presentation = ColumnPresentationMetadata;
+        _shortHeading = @"Fmt";
+    } else if ([identifier isEqualToString:@"builtin.bitrate"]) {
+        _presentation = ColumnPresentationNumber;
+        _shortHeading = @"kbps";
+    } else if ([identifier isEqualToString:@"builtin.list_index"]) {
+        _presentation = ColumnPresentationNumber;
+        _shortHeading = @"Index";
+    } else if ([identifier isEqualToString:@"builtin.tracknumber"] || [identifier isEqualToString:@"builtin.date"] ||
+               [identifier isEqualToString:@"builtin.bpm"] || [identifier isEqualToString:@"builtin.filesize"]) {
+        _presentation = ColumnPresentationNumber;
+    } else if ([identifier isEqualToString:@"builtin.queue_position"]) {
+        _shortHeading = @"Q";
+    }
+}
+
+- (NSString *)displayValue:(NSString *)value {
+    switch (_presentation) {
+        case ColumnPresentationNumber:
+        case ColumnPresentationDuration:
+        case ColumnPresentationMusicalKey:
+            return [value isEqualToString:@"?"] ? @"–" : value;
+        case ColumnPresentationSampleRate: {
+            // Shift the decimal point without rounding. Leave unusual values
+            // and any following bit depth intact.
+            const NSRange unit = [value rangeOfString:@" Hz"];
+            if (unit.location == NSNotFound || unit.location < 4 || unit.location > 7) return value;
+            for (NSUInteger i = 0; i < unit.location; ++i) {
+                const unichar c = [value characterAtIndex:i];
+                if (c < '0' || c > '9') return value;
+            }
+            const NSUInteger split = unit.location - 3;
+            NSUInteger end = unit.location;
+            while (end > split && [value characterAtIndex:end - 1] == '0') --end;
+            NSString *khz = [value substringToIndex:split];
+            if (end > split) khz = [khz stringByAppendingFormat:@".%@", [value substringWithRange:NSMakeRange(split, end - split)]];
+            return [khz stringByAppendingFormat:@" kHz%@", [value substringFromIndex:NSMaxRange(unit)]];
+        }
+        default: return value;
+    }
+}
+
 - (void)setPattern:(NSString *)pattern {
     _pattern = [pattern copy];
     _kind = [_pattern isEqualToString:kQueuePositionPattern] ? ColumnKindQueuePosition : ColumnKindTitleFormat;

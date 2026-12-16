@@ -28,7 +28,16 @@ cache feature in the tidal integration plugin, and by future downloaders.
 2. Merge with embedded tags (tags win for artist/title, folder wins for
    label/cat# when tags lack them).
 3. Confirm against Discogs API (search by artist+title+cat#). One confirmed
-   match → done (`identification.status: "fast_path"`).
+   match → done (`identification.status: "fast_path"`). The results naming
+   the artist and title are one release, often in several pressings: the
+   artist compares without Discogs' ` (n)` suffixes and word-final `*`
+   (also not recorded). The pick: the pressings with the folder's cat#
+   when one has it, then the earliest year, then a download (File) or CD
+   before other formats, then Discogs' order. When the pressings it was
+   picked from differ in label or cat#, `needs_review` is set and the others
+   are `identification.candidates`. A search with no result is tried once
+   more with trailing format, bit-depth and year words taken off the title
+   (`Pollen 2012 FLAC` → `Pollen`).
 
 ### Hard path — beets shim
 Python adapter `tools/intake/shim/beets_identify.py` (thin, ~100 lines):

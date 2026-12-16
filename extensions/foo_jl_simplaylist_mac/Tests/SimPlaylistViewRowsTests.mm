@@ -8,7 +8,7 @@
 //  track row's cell for detected groups and none for estimated groups or an ungrouped playlist; covers looked up only
 //  by group starts, once a draw; title and artist inked in their bands and the length in the right 60 points; no column
 //  values asked, and Rows text only for the rows a 300-point slice meets; a light header 28 points tall with its rule,
-//  and with none the first track at 0; the selection and the playing row filled from x 0; the art plan with no group
+//  and with none the first track at 0; the selection and the playing row filled from x 1; the art plan with no group
 //  column to gate it; the cell column a cover's arrival redraws and marks, and a draw inside it that lays out no text;
 //  and List's bytes the same after a round trip through Rows in the same process; the echo (W17): -1 draws as before it
 //  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row;
@@ -167,7 +167,7 @@ bool coverInCell(const Bitmap &bitmap, NSRect row) {
     const CGFloat top = NSMinY(row) + 4;
     return sameRGB(bitmap.at(kCoverLeft + 2, top + 2), kMagenta, 2) &&
            sameRGB(bitmap.at(kCoverLeft + kCoverSide / 2, top + kCoverSide / 2), kMagenta, 2) &&
-           sameRGB(bitmap.at(kCoverLeft + kCoverSide - 2, top + kCoverSide - 2), kMagenta, 2);
+           sameRGB(bitmap.at(kCoverLeft + kCoverSide - 3, top + kCoverSide - 3), kMagenta, 2);
 }
 
 int magentaCount(const Bitmap &bitmap, CGFloat x0, CGFloat y0, CGFloat x1, CGFloat y1) {
@@ -373,9 +373,9 @@ void testSelectionFromZero() {
         host.view.playingIndex = 4;
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
-        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA selection = refinedSelection(appearance);
         const NSRect selected = trackRect(host, 2);
-        CHECK(sameRGB(bitmap.at(1, NSMidY(selected)), selection, 1), "the selected row is filled from x 0");
+        CHECK(sameRGB(bitmap.at(1, NSMidY(selected)), selection, 1), "the selected row is filled from x 1");
         CHECK(sameRGB(bitmap.at(kCoverLeft + kCoverSide + 2, NSMidY(selected)), selection, 1), "past the cover");
         CHECK(sameRGB(bitmap.at(395, NSMinY(selected) + 2), selection, 1), "to the right edge");
         CHECK(coverInCell(bitmap, selected), "with its cover over it");
@@ -479,7 +479,7 @@ void testCellColumn() {
     CHECK_EQ(host.source.rowsAsked.count, (NSUInteger)0, "a draw inside the cell column lays out no text");
     const NSRect selected = trackRect(host, 6);
     CHECK(coverInCell(cell, selected), "it draws the covers");
-    CHECK(sameRGB(cell.at(1, NSMidY(selected)), resolved([NSColor selectedContentBackgroundColor], kLight), 1),
+    CHECK(sameRGB(cell.at(1, NSMidY(selected)), refinedSelection(kLight), 1),
           "and the rows' backgrounds");
     drawSlice(host.view, NSMakeRect(0, 300, kCell + 1, 300), kLight);
     CHECK(host.source.rowsAsked.count > 0, "one a point wider does");
@@ -620,7 +620,7 @@ void testDecoratorIconColour() {
         [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
-        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA selection = refinedSelection(appearance);
         const RGBA secondary = over(resolved(fb2k_ui::secondaryTextColor(), appearance), background);
         const RGBA selectedText = over(resolved(fb2k_ui::selectedTextColor(), appearance), selection);
         const NSRect plain = iconSlot(host, 3);

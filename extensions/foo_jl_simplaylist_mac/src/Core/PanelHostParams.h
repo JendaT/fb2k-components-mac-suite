@@ -24,7 +24,7 @@
 //  - Any other value gives the key's default: for jl_style none, so the panel goes by the stored display_style. Unknown keys
 //    are ignored.
 //
-//  What the panel does with them: panelBackground and settingsForView below (jl_host), showsHeader and headerAccent
+//  What the panel does with them: panelBackground below (jl_host), showsHeader and headerAccent
 //  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206), with
 //  showsBand its band above the header (D224). A role bind shows the play router's Browser or Now Playing with Browsing on,
 //  and an empty list with "Browsing is off" with it off (W14, D226). Unknown shows the active playlist, as with no jl_bind.
@@ -64,25 +64,14 @@ struct PanelHostParams {
 // browser, nowplaying, guid or unknown. jl_style isn't in it: the probe's panel line has its own field (style_pin).
 std::string describe(const PanelHostParams &params);
 
-// The panel's background, from the stored Glass background preference and the host. In classic the list, the column
-// header and the scroll view fill it, or with glass on they don't and the panel adds a blur of its own beneath them.
-// Hosted by the shell they do neither, glass or not, so the shell shows through. One exception, in the shell as in
-// classic glass mode: with no fill the column header draws fb2k_ui::headerBackgroundColorForGlass, which still fills,
-// translucent, with the Tinted accent or with the system's Reduce transparency on.
-//   glass  shell  fill  ownBlur
-//   off    no     yes   no
-//   on     no     no    yes
-//   off    yes    no    no
-//   on     yes    no    no
+// Shell supplies the backdrop, but the optional highlights still follow the user's preference.
+// Reduced transparency always gets a solid panel, including when hosted.
 struct PanelBackground {
-    bool fill = true;      // the list, the column header and the scroll view fill; false: none do (but see above)
-    bool ownBlur = false;  // the panel adds its own blur layer beneath them
+    bool fill = true;
+    bool ownBlur = false;
+    bool glassFinish = false;
 };
-PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host);
-
-// The settings the view is handed: a copy whose glass means "no fill of its own", !panelBackground(...).fill. The
-// controller keeps the stored preference for its diffs and its own blur. With a classic host it equals settings.
-SimPlaylistSettings settingsForView(const SimPlaylistSettings &settings, const PanelHostParams &host);
+PanelBackground panelBackground(bool glassPreference, const PanelHostParams &host, bool reduceTransparency = false);
 
 // The column header, from jl_chrome. none hides it: the list starts at the panel's top, and that panel has no column
 // menu, resize or reorder. minimal keeps it, all of that working, without the accent tint. full, or no jl_chrome, is

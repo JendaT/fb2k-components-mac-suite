@@ -369,8 +369,8 @@ int main() {
         const FakeTracks golden = goldenTracks();
 
         // Worked by hand from SubgroupDetector's rules and paddingRowsForGroup at art 64,
-        // row 22, spacing 1. Above the tracks: 4 content rows at least. Inline: art covers
-        // 3 rows, plus the spacing. Under the art: 1 row at least, plus 1 for its text.
+        // row 22, Close above tracks and One row for the others. Above the tracks: 4 content rows at least. Inline: art covers
+        // 3 rows, plus the spacing. Under the art: 4 cover rows, a caption and the spacing.
         //
         // With showFirst off, D's second disc is its only emitted subgroup, so hideSingle
         // takes that too. It's what the controller did, and it stays.
@@ -383,7 +383,7 @@ int main() {
             {false, true, 0, @[], @[], @[@0, @0, @0, @0], @[@0, @2, @2, @2]},
             {true, false, 2, allStarts, allHeaders, @[@2, @1, @0, @2], @[@1, @1, @1, @1]},
             {true, true, 2, @[@0, @2, @8, @9], @[@"Disc 1", @"Disc 2", @"Disc 1", @"Disc 2"], @[@2, @0, @0, @2], @[@1, @1, @1, @1]},
-            {true, false, 3, allStarts, allHeaders, @[@2, @1, @0, @2], @[@1, @2, @3, @1]},
+            {true, false, 3, allStarts, allHeaders, @[@2, @1, @0, @2], @[@1, @3, @4, @2]},
         };
         for (const GoldenRow &row : goldenRows) {
             g_context = "golden showFirst=" + std::to_string(row.showFirst) + " hideSingle=" +
@@ -393,7 +393,7 @@ int main() {
             p.albumArtSize = 64;
             p.rowHeight = 22;
             p.headerStyle = row.style;
-            p.inlineSpacingRows = 1;
+            p.inlineSpacingRows = row.style == 0 ? 0 : 1;
             const GroupLayout raw = detectAll(golden, row.showFirst);
             const DisplayLayout d = deriveDisplayLayout(raw, p);
             CHECK_EQ(d.itemCount, 10, "item count");
@@ -754,7 +754,7 @@ int main() {
             p.displayStyle = kDisplayStyleList;
             const DisplayLayout explicitList = deriveDisplayLayout(raw, p);
             CHECK_DISPLAY_EQ(explicitList, implicit, "List");
-            checkArray(explicitList.groupPaddingRows, @[@0, @2, @2, @0], "the golden table's padding");
+            checkArray(explicitList.groupPaddingRows, @[@1, @3, @3, @1], "the golden table plus one spacing row");
         }
     }
     TEST_MAIN_END();
