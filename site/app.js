@@ -7,6 +7,15 @@ const menu = $('.menu');
 const homeTitle = document.title;
 let filter = 0;
 
+// Resolve optional artwork before the first render, without probing missing URLs.
+for (const component of catalog) {
+  if (!images.has(component.thumbnail)) delete component.thumbnail;
+  if (!component.shots) continue;
+  const shots = component.shots.filter(([file]) => !file || file === 'shell-demo' || images.has(file));
+  if (shots.length) component.shots = shots;
+  else delete component.shots;
+}
+
 function release(c, version = c.version) {
   return `${c.tag || c.id}-v${version}`;
 }
@@ -202,28 +211,7 @@ function route() {
   if (['components','layout','news','install'].includes(hash)) document.getElementById(hash).scrollIntoView();
   else window.scrollTo(0,0);
 }
-// Album artwork stays outside Git. A checkout without the local captures
-// still offers the guides, downloads, and any screenshots it does have.
-document.addEventListener('error', event => {
-  const img = event.target;
-  if (!(img instanceof HTMLImageElement) || !img.getAttribute('src')?.startsWith('img/scenes/')) return;
-  if (img.closest('.thumb')) {
-    img.remove();
-    return;
-  }
-  if (img.closest('.layout-player')) {
-    img.closest('.layout-player').classList.add('no-art');
-    img.closest('button').disabled = true;
-    return;
-  }
-  const file = img.getAttribute('src').slice(4);
-  const c = catalog.find(item=>item.shots?.some(([path])=>path===file));
-  if (!c) return;
-  c.shots = c.shots.filter(([path])=>!path?.startsWith('scenes/'));
-  if (!c.shots.length) delete c.shots;
-  renderCatalog();
-  if (location.hash==='#'+c.id) renderDetail(c);
-},true);
+
 renderCatalog();
 window.addEventListener('hashchange',route);
 route();

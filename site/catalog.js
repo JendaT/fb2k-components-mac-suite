@@ -242,7 +242,7 @@ const catalog = [
     guideOnly:true, split:true,
     shots:[['scenes/shell-bio.webp','Artist profile','Pink Floyd in the Biography panel. Scroll through the artist profile with genre tags at the bottom.']],
     summary:'Read about the artist playing now, with biographies and tags from Last.fm.',
-    features:[['Artist profiles','Follow the biography as the playing artist changes. Scroll through genre and style tags in the panel.'],['Local cache','Recently loaded biographies stay available offline for 24 hours.']]
+    features:[['Artist profiles','Follow the biography as the playing artist changes. Scroll through genre and style tags in the panel.'],['Local cache','Recently loaded biographies stay available offline for 7 days.']]
   }
 ];
 

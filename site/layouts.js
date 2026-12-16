@@ -90,10 +90,12 @@
   function showLayout(id, name) {
     const kinds = id==='album-focus' ? [] : ['spectrum','vectorscope'];
     if (id==='listening-room') kinds.push('levelmeter');
+    const image = 'scenes/'+id+'.webp';
+    const available = images.has(image);
     slot.innerHTML = `
-      <div class="layout-player ${id}">
-        <button class="layout-preview" aria-label="Enlarge the foobar2000 layout">
-          <img loading="lazy" src="img/scenes/${id}.webp" alt="foobar2000 with the ${name} layout and Pink Floyd albums">
+      <div class="layout-player ${id} ${available ? '' : 'no-art'}">
+        <button class="layout-preview" ${available ? '' : 'disabled'} aria-label="Enlarge the foobar2000 layout">
+          ${available ? `<img loading="lazy" src="img/${image}" alt="foobar2000 with the ${name} layout and Pink Floyd albums">` : ''}
           <span>${name} · Pink Floyd</span>
         </button>
         <playback-preview kind="waveform"></playback-preview>
@@ -132,6 +134,23 @@
   buttons.forEach(button => button.onclick = () => selectLayout(button));
   selectLayout(buttons[0]);
 
+  const fallback = {
+    sidebar: 'Playlists\nPink Floyd<b>Studio albums</b>Early years\nThe Wall\nPulse · Live\nDeep cuts\n\nOn rotation\nAfter midnight\nSunday mornings\nLong drives',
+    playlist: 'The Dark Side of the Moon · Pink Floyd\n\n01    Speak to Me\n02    On the Run<b>03    Time</b>04    The Great Gig in the Sky\n05    Money\n06    Us and Them\n07    Any Colour You Like\n08    Brain Damage\n09    Eclipse\n\nWish You Were Here · Pink Floyd\n\n01    Shine On You Crazy Diamond\n02    Welcome to the Machine\n03    Have a Cigar\n04    Wish You Were Here',
+    hero: '<strong>Time</strong>Pink Floyd\nThe Dark Side of the Moon',
+    queue: 'Queue · 9 tracks\n\nWish You Were Here\nPigs (Three Different Ones)\nMother\nBrain Damage\nWelcome to the Machine\nIn the Flesh\nThe Great Gig in the Sky\nPigs on the Wing\nAnother Brick in the Wall',
+    biography: '<b>Pink Floyd</b>London · 1965\nProgressive rock\nPsychedelic rock\n\nThe Dark Side of the Moon\nWish You Were Here\nAnimals\nThe Wall',
+    inspector: 'Last.fm · Recent tracks\n\nTime\nWish You Were Here\nDogs\nAnother Brick in the Wall\nHigh Hopes\nEchoes\nAstronomy Domine'
+  };
+
+  function panel(name, alt, hidden = false) {
+    const file = 'scenes/shell-'+name+'.webp';
+    const hide = hidden ? ' hidden' : '';
+    return images.has(file)
+      ? `<img src="img/${file}" alt="${alt}"${hide}>`
+      : `<div class="shell-fallback"${hide}>${fallback[name] || fallback.biography}</div>`;
+  }
+
   function side(name,title,top,drawer,label) {
     return `
       <div class="shell-${name} shell-side">
@@ -142,9 +161,9 @@
               <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 14h20"/></svg>
             </button>
           </div>
-          <div class="side-scroll"><img src="img/scenes/shell-${top}.webp" alt="${title}"></div>
+          <div class="side-scroll">${panel(top,title)}</div>
         </div>
-        <div class="shell-bottom"><img src="img/scenes/shell-${drawer}.webp" alt="${label}"></div>
+        <div class="shell-bottom">${panel(drawer,label)}</div>
       </div>`;
   }
 
@@ -170,8 +189,8 @@
                 <button class="fold" aria-pressed="true" aria-label="Visualizers" title="Toggle visualizers"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 14h20"/></svg></button>
               </div>
               <div class="shell-content">
-                <img src="img/scenes/shell-playlist.webp" alt="SimPlaylist playing Time by Pink Floyd">
-                <img src="img/scenes/shell-hero.webp" alt="Now Playing · Time from The Dark Side of the Moon" hidden>
+                ${panel('playlist','SimPlaylist playing Time by Pink Floyd')}
+                ${panel('hero','Now Playing · Time from The Dark Side of the Moon',true)}
               </div>
               <div class="shell-vis">
                 <playback-preview compact kind="spectrum" aria-label="Spectrum"></playback-preview>
@@ -226,8 +245,8 @@
         drawer.onclick = () => {
           bottom.hidden = !bottom.hidden;
           drawer.setAttribute('aria-expanded',!bottom.hidden);
-          const bio = side.querySelector('.shell-inspector .side-scroll img');
-          if (bio) bio.src = 'img/scenes/shell-'+(bottom.hidden ? 'biography' : 'bio')+'.webp';
+          const bio = side.querySelector('.shell-inspector .side-scroll');
+          if (bio) bio.innerHTML = panel(bottom.hidden ? 'biography' : 'bio','Biography');
         };
       });
       const pages = this.querySelectorAll('.shell-pages button:not(.fold)');
@@ -251,24 +270,6 @@
         mode.value = mode.value==='off' ? lastMode : 'off';
         mode.onchange();
       };
-      // Artwork is kept outside Git. Keep the demo usable on a fresh checkout.
-      const fallback = {
-        sidebar: 'Playlists\nPink Floyd<b>Studio albums</b>Early years\nThe Wall\nPulse · Live\nDeep cuts\n\nOn rotation\nAfter midnight\nSunday mornings\nLong drives',
-        playlist: 'The Dark Side of the Moon · Pink Floyd\n\n01    Speak to Me\n02    On the Run<b>03    Time</b>04    The Great Gig in the Sky\n05    Money\n06    Us and Them\n07    Any Colour You Like\n08    Brain Damage\n09    Eclipse\n\nWish You Were Here · Pink Floyd\n\n01    Shine On You Crazy Diamond\n02    Welcome to the Machine\n03    Have a Cigar\n04    Wish You Were Here',
-        hero: '<strong>Time</strong>Pink Floyd\nThe Dark Side of the Moon',
-        queue: 'Queue · 9 tracks\n\nWish You Were Here\nPigs (Three Different Ones)\nMother\nBrain Damage\nWelcome to the Machine\nIn the Flesh\nThe Great Gig in the Sky\nPigs on the Wing\nAnother Brick in the Wall',
-        biography: '<b>Pink Floyd</b>London · 1965\nProgressive rock\nPsychedelic rock\n\nThe Dark Side of the Moon\nWish You Were Here\nAnimals\nThe Wall',
-        inspector: 'Last.fm · Recent tracks\n\nTime\nWish You Were Here\nDogs\nAnother Brick in the Wall\nHigh Hopes\nEchoes\nAstronomy Domine'
-      };
-      for (const img of this.querySelectorAll('img')) {
-        img.onerror = () => {
-          const panel = document.createElement('div');
-          panel.className = 'shell-fallback';
-          panel.hidden = img.hidden;
-          panel.innerHTML = fallback[img.src.split('shell-').pop().split('.')[0]] || fallback.biography;
-          img.replaceWith(panel);
-        };
-      }
       updateLayout();
     }
   }
