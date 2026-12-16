@@ -25,10 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
-### [Unreleased]
+### [2.0.1] - 2026-12-16
+
+Refined look for List, Rows and Grid; Glass background adds soft highlights (untested in the app by hand).
 
 #### Changed
-- Refined is the default appearance in List, Rows and Grid, with clearer headings, softer album colors and joined selections. Glass background adds optional highlights and respects Reduce transparency.
+- **Refined look**: Clearer track titles, dimmer details, softer album colors, rounded covers and selections; applies to every panel.
+- **Glass background**: Soft highlights on the column header, selections and covers; off by default; respects Reduce transparency.
+- **Built-in columns**: Shorter headings, sample rates in kHz, a dash for missing numbers and keys.
 
 ### [2.0.0] - 2026-12-08
 

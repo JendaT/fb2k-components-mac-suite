@@ -107,7 +107,7 @@ inline constexpr const char *kCoverCacheHint =
     "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
-inline constexpr const char *kGlassBackgroundHint = "Add translucency and soft highlights to Refined.";
+inline constexpr const char *kGlassBackgroundHint = "Adds translucency and soft highlights to the column header, selections and covers.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
