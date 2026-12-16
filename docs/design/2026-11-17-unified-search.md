@@ -715,7 +715,9 @@ public:
 
 **Companion header `shared/jl_source_contract.h`** (U1-1):
 - Pure C++20, no SDK, hidden visibility, `inline namespace v1`, header-only. The new shared files add no .mm and no .cpp: Cloud Streamer compiles every top-level `shared/*.{cpp,mm}` (generate_xcode_project.rb ~:83) [map].
-- A provider's unit test records its sink calls as `Event{type: Page|Done|Resolved|Cancel|Quit, task, kind, count, status, onMain, insideCall}`.
+- A provider's unit test records its sink calls as `Event{type: Start|Page|Done|Resolved|Cancel|Quit, task, kind, count, status, onMain, insideCall}`.
+  `Start` is the host's `search()` or `resolve()` call (added at U1-1): without it a task that never delivers anything
+  couldn't be caught missing its completion.
 - `violations(events, Rules{kinds, limit})` returns the broken rules:
   - exactly one completion per task, unless Quit came first, and it comes last;
   - no Page after Cancel;
@@ -723,7 +725,7 @@ public:
   - every event on main;
   - none inside the starting call;
   - rows per kind ≤ limit;
-  - kinds within the declared mask.
+  - kinds within the declared mask (a kind past 31 never is).
 - TIDAL and Cloud prove their providers with it, since they can't run in the sandbox.
 
 ### 5.5 The host and the Local provider (SimPlaylist)
