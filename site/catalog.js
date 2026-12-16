@@ -4,6 +4,7 @@ const categories = ['All components', 'Visualizers', 'Library & playback', 'Audi
 // Only text and filenames vary between the two demo collections.
 const musicSets = {
   ultimae: {
+    scenes:'ultimae/',
     name: 'Ultimae', artist: 'Scann-Tec', album: 'Unyt', track: 'Scann-Tec · Quantum Evo',
     openAlbum: 'Elsewhere', squareAlbum: '9980', trackTitle: 'Quantum Evo',
     playlist: 'Label collection',
@@ -35,6 +36,7 @@ const musicSets = {
     }
   },
   pinkfloyd: {
+    scenes:'scenes/pinkfloyd/',
     name: 'Pink Floyd', artist: 'Pink Floyd', album: 'The Dark Side of the Moon', track: 'Pink Floyd · Time',
     openAlbum: 'Wish You Were Here', squareAlbum: 'Animals', trackTitle: 'Time',
     playlist: 'Studio albums',
@@ -67,7 +69,7 @@ const musicSets = {
 };
 
 function collection(key) {
-  return { ...musicSets[key], key, scenes: `scenes/${key}/`, data: `data/${key}/` };
+  return { ...musicSets[key], key, data: `data/${key}/` };
 }
 
 function demoCatalog(demo) {
