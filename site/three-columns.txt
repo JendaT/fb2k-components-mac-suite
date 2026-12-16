@@ -1,0 +1,12 @@
+splitter horizontal style=thin
+ splitter vertical style=thin
+  plorg
+  splitter horizontal style=thin
+   simplaylist
+   splitter vertical style=thin
+    spectrum
+    vectorscope
+  lastfm_scrobbler
+ splitter vertical style=thin
+  playback_controls
+  waveform-seekbar

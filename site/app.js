@@ -1,0 +1,229 @@
+const $ = selector => document.querySelector(selector);
+const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+const detail = $('#detail');
+const query = $('.find input');
+const modal = $('dialog');
+const menu = $('.menu');
+const homeTitle = document.title;
+let filter = 0;
+
+function release(c, version = c.version) {
+  return `${c.tag || c.id}-v${version}`;
+}
+
+// The package basename doubles as the component’s searchable identifier.
+const stub = c => 'foo_jl_' + (c.asset || c.id);
+const identifier = c => `<span class="stub">${stub(c)}</span>`;
+
+function card(c) {
+  const first = c.shots?.[0][0];
+  const visual = first === null
+    ? `<playback-preview kind="${c.id}" compact aria-hidden="true"></playback-preview>`
+    : first ? `<img alt="" src="img/${first}">`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.icon}"/></svg>`;
+  return `<a class="card" href="#${c.id}">
+    <div class="art ${c.id}">${visual}</div>
+    <div class="blurb"><h3>${c.name}<span class="version">v${c.version}</span></h3>${identifier(c)}<p>${c.summary}</p></div>
+  </a>`;
+}
+
+function row(c) {
+  const shot = c.thumbnail || c.shots?.[0][0];
+  return `<a class="row" href="#${c.id}">
+    <div class="thumb ${c.id}" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="${c.icon}"/></svg>
+      ${shot ? `<img loading="lazy" src="img/${shot}" alt="">` : ''}
+    </div>
+    <div><h3>${c.name}</h3>${identifier(c)}<p>${c.summary}</p></div>
+    <span class="version">v${c.version}</span>${icon('arrow')}
+  </a>`;
+}
+
+function hasCard(c) {
+  return c.featured || (c.shots && !c.guideOnly);
+}
+
+function renderCatalog() {
+  const text = query.value.toLowerCase().trim();
+  const matches = catalog.filter(c => (!filter || filter === c.category) &&
+    [c.name, stub(c), c.summary, c.layout, c.id, c.lead, ...c.features.map(([title])=>title), categories[c.category]].join(' ').toLowerCase().includes(text));
+  $('#count').textContent = matches.length;
+  $('#status').textContent = `${matches.length} component${matches.length===1 ? '' : 's'} found`;
+  $('#planned').hidden = !!filter || !!text;
+  document.querySelectorAll('#filters button').forEach((el,i) => el.setAttribute('aria-pressed',i===filter));
+  $('#results').innerHTML = matches.length
+    ? `<div class="grid">${matches.filter(hasCard).map(card).join('')}</div>
+       <div class="rows">${matches.filter(c=>!hasCard(c)).map(row).join('')}</div>`
+    : '<div class="empty"><p>No components match this search.</p><button class="button">Clear filters</button></div>';
+}
+
+const shortLabels = ['All', 'Visualizers', 'Library', 'Audio'];
+$('#filters').innerHTML = categories.map((name,i)=>`
+  <button aria-label="${name}"><span>${name}</span><span>${shortLabels[i]}</span></button>
+`).join('');
+document.querySelectorAll('#filters button').forEach((el,i) => {
+  el.onclick = () => { filter = i; renderCatalog(); };
+});
+query.oninput = renderCatalog;
+$('#results').onclick = event => {
+  if (event.target.closest('.empty button')) {
+    filter = 0;
+    query.value = '';
+    renderCatalog();
+    query.focus();
+  }
+};
+$('#updates').innerHTML = updates.map(([id,note,version,date]) => {
+  const c = catalog.find(item=>item.id===id);
+  return `<a class="update" href="${github}/releases/tag/${release(c,version)}">
+    <span>${date || c.date}</span><b>${c.name} <span class="version">v${version || c.version}</span></b>
+    <p>${note}</p>${icon('external')}</a>`;
+}).join('');
+
+function showShot(c, index) {
+  const [file,label,description] = c.shots[index];
+  const shell = file === 'shell-demo';
+  $('#stage').innerHTML = shell ? '<shell-demo></shell-demo>' : file ? `<button class="zoom" aria-label="Enlarge ${label} screenshot">
+    <img src="img/${file}" alt="${c.name} — ${description}">
+  </button>` : `<playback-preview kind="${c.id}"></playback-preview>`;
+  if (file && !shell) $('#stage .zoom').onclick = preview;
+  $('#caption').textContent = (c.sample ? 'Sample data · ' : '') + description;
+  if (c.id==='waveform' && file==='bpm-phrase.webp') $('#caption').insertAdjacentHTML('beforeend',' <a href="#bpm">BPM Analyzer guide →</a>');
+  if (shell) $('#caption').insertAdjacentHTML('beforeend',' <a href="#shell">JL Shell guide →</a>');
+  document.querySelectorAll('.choices button').forEach((b,i)=>b.setAttribute('aria-pressed',index===i));
+}
+
+function preview(event) {
+  const img = event.currentTarget.querySelector('img');
+  $('dialog img').src = img.src;
+  $('dialog img').alt = img.alt;
+  modal.showModal();
+}
+
+
+function gallery(c) {
+  if (!c.shots) return '';
+  return `<figure class="gallery gallery-${c.id}">
+    ${c.id==='effects_dsp'
+      ? `<label class="effect-picker">Effect <select>${c.shots.map(([,label])=>`<option>${label}</option>`).join('')}</select></label>`
+      : `<div class="choices" role="group" aria-label="Preview style">${c.shots.map(([,label])=>`<button>${label}</button>`).join('')}</div>`}
+    <div id="stage"></div>
+    <figcaption id="caption" aria-live="polite"></figcaption>
+  </figure>`;
+}
+
+function spectrumHistory() {
+  return `<section class="section"><h2>Release history</h2><div class="tline">${spectrumReleases.map(r => {
+    const groups = r.g.map(([title,items])=>`<h4>${title}</h4><ul>${items.map(item=>`<li>${item}</li>`).join('')}</ul>`).join('');
+    return `<div class="rel"><div>${r.v}<div class="dt">${r.d}</div></div>
+      <details ${r.open?'open':''}><summary>Changes</summary>${r.p || ''}${groups}</details></div>`;
+  }).join('')}</div></section>`;
+}
+
+function renderDetail(c) {
+  const download = `${github}/releases/download/${release(c)}/${stub(c)}.fb2k-component`;
+  const notes = `${github}/releases/tag/${release(c)}`;
+  const doc = c.doc === null ? notes : `${github}/blob/${release(c)}/${c.doc || 'docs/'+c.id+'.md'}`;
+  const layout = c.layout && c.id !== 'shell'
+    ? `<p>In <b>View › Layout › Edit Layout</b>, add <code>${c.layout}</code> on a new line where you want the panel and click <b>Apply</b>.</p>` : '';
+  detail.classList.toggle('split',!!(c.shots && (c.sample || c.split || c.id==='plorg')));
+  detail.innerHTML = `
+    <a class="back" href="#components">${icon('arrow')} All components</a>
+    <div class="guide-head">
+    <div class="guide-name"><h1>${c.name}</h1>${identifier(c)}</div>
+    <p class="lead">${c.lead || c.summary}</p>
+    <div class="actions">
+      <a class="button primary" href="${download}">${icon('download')} Download v${c.version}</a>
+      <a class="button" href="${doc}">${c.doc===null?'Release notes':'Documentation'} ${icon('external')}</a>
+    </div>
+    ${c.id==='shell' ? '<shell-demo></shell-demo>' : gallery(c)}
+    </div>
+    <section class="section"><h2>${c.id==='simplaylist'?'What’s new in 2.0':'Features'}</h2>
+      <dl class="features">${c.features.map(([title,body])=>`<div><dt>${title}</dt><dd>${body}</dd></div>`).join('')}</dl>
+    </section>
+    <section class="section setup"><div><h2>Setup</h2><a href="#install">Installation guide ${icon('arrow')}</a></div>
+      <div>${c.setup ? `<p>${c.setup}</p>`:''}${layout}
+        ${c.layout && c.shots && !c.sample && !c.guideOnly ? `<p>Settings are in <b>Preferences › Display › ${c.name}</b>.</p>` : ''}
+        <p><a href="${notes}">Release v${c.version} ${icon('external')}</a> · ${c.date}</p>
+        ${c.credit ? '<p>With contributions from <a href="https://github.com/Scannou">@Scannou</a>.</p>':''}
+      </div>
+    </section>
+    ${$('#'+c.id+'-reference')?.innerHTML || ''}
+    ${c.id==='spectrum' ? spectrumHistory() : ''}
+    <a class="back" href="#components">${icon('arrow')} All components</a>`;
+  if (c.shots) {
+    document.querySelectorAll('.choices button').forEach((el,i)=>el.onclick = () => showShot(c,i));
+    const picker = $('.effect-picker select');
+    if (picker) picker.onchange = () => showShot(c,picker.selectedIndex);
+    showShot(c,0);
+  }
+}
+
+function toggleMenu(open) {
+  menu.setAttribute('aria-expanded',open);
+  $('#links').classList.toggle('open',open);
+}
+menu.onclick = () => toggleMenu(menu.getAttribute('aria-expanded')!=='true');
+$('header').addEventListener('click', e=>{ if(e.target.closest('a')) toggleMenu(false); });
+modal.onclick = e => {
+  if (e.target===modal || e.target.closest('dialog > button, dialog > img')) modal.close();
+};
+document.addEventListener('keydown', e => {
+  if (e.key==='Escape') toggleMenu(false);
+  if (e.key==='/' && detail.hidden && !e.metaKey && !e.ctrlKey && e.target!==query) {
+    e.preventDefault();
+    query.focus();
+  }
+});
+
+// Preserve a visitor's place when they return from a guide using Back.
+$('#results').addEventListener('click', event => {
+  const link = event.target.closest('a');
+  if (link && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+    history.replaceState({ from: link.hash, y: window.scrollY }, '');
+  }
+});
+function route() {
+  const hash = location.hash.slice(1);
+  const c = catalog.find(item=>item.id===hash);
+  modal.close();
+  detail.hidden = !c;
+  $('#home').hidden = !!c;
+  document.title = c ? c.name+' — JL Components' : homeTitle;
+  if (c) renderDetail(c);
+  else detail.replaceChildren();
+  if (!c && history.state?.from) {
+    const link = document.querySelector('#results a[href="'+history.state.from+'"]');
+    link?.focus({preventScroll:true});
+    window.scrollTo(0,history.state.y);
+    return;
+  }
+  if (c) detail.focus({preventScroll:true});
+  if (['components','layout','news','install'].includes(hash)) document.getElementById(hash).scrollIntoView();
+  else window.scrollTo(0,0);
+}
+// Album artwork stays outside Git. A checkout without the local captures
+// still offers the guides, downloads, and any screenshots it does have.
+document.addEventListener('error', event => {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.getAttribute('src')?.startsWith('img/scenes/')) return;
+  if (img.closest('.thumb')) {
+    img.remove();
+    return;
+  }
+  if (img.closest('.layout-player')) {
+    img.closest('.layout-player').classList.add('no-art');
+    img.closest('button').disabled = true;
+    return;
+  }
+  const file = img.getAttribute('src').slice(4);
+  const c = catalog.find(item=>item.shots?.some(([path])=>path===file));
+  if (!c) return;
+  c.shots = c.shots.filter(([path])=>!path?.startsWith('scenes/'));
+  if (!c.shots.length) delete c.shots;
+  renderCatalog();
+  if (location.hash==='#'+c.id) renderDetail(c);
+},true);
+renderCatalog();
+window.addEventListener('hashchange',route);
+route();
