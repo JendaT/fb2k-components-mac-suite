@@ -1,7 +1,6 @@
-// Display measurements of Time, in the same 40 ms frames as the seekbar.
+// Display the selected track, in the same 40 ms frames as the seekbar.
 // The card and guide share the decoded data. No audio is loaded.
-const visualizers = (() => {
-  const count = trackLevels.length / 4;
+function createVisualizers(data, count) {
   const frame = i => (i + count) % count;
   const mix = (a,b,t) => a+(b-a)*t;
   const hz = value => value >= 1000 ? value/1000+'k' : value;
@@ -25,7 +24,7 @@ const visualizers = (() => {
 
   async function loadBands() {
     // Each column holds 224 logarithmically spaced bands from 20 Hz to 20 kHz.
-    const img = await image('data/frequencies.webp');
+    const img = await image(data+'frequencies.webp');
     const ctx = surface(img.width,img.height);
     ctx.drawImage(img,0,0);
     const pixels = ctx.getImageData(0,0,img.width,img.height).data;
@@ -231,12 +230,14 @@ const visualizers = (() => {
 
   return async name => {
     if(name==='spectrum' || name==='spectrogram'){
+      if (!dataFiles[data+'frequencies.webp']) throw Error('Missing frequency measurements');
       const bands = await (frequencies ??= loadBands());
       if(name==='spectrum')return spectrum(bands);
       heat ??= heatMap(bands);
       return spectrogram;
     }
-    stereo ??= fetch('data/stereo.bin').then(async response => {
+    if (!dataFiles[data+'stereo.bin']) throw Error('Missing stereo measurements');
+    stereo ??= fetch(data+'stereo.bin').then(async response => {
       const bytes=new Uint8Array(await response.arrayBuffer());
       if(bytes.length!==count*stride)throw Error('Missing stereo measurements');
       return bytes;
@@ -245,4 +246,4 @@ const visualizers = (() => {
     meters ??= image('img/vu-faces.webp');
     return levelmeter(await stereo,await meters);
   };
-})();
+}

@@ -43,6 +43,26 @@ nav {gap:36px;font-size:15px;color:#c5c6cf;font-weight:500}
 .github svg:first-child {width:19px;height:19px}
 .github svg:last-child,.heading>a svg,footer svg {width:14px;height:14px}
 .menu {display:none}
+.music {display:flex;align-items:center;font-size:13px;font-weight:500;white-space:nowrap;color:var(--sub)}
+.music span {margin-right:12px}
+.music button {padding:6px 10px;border-radius:7px}
+.music button:hover {color:var(--text)}
+.music button[aria-pressed=true] {background:#232534;color:var(--accent)}
+@media (max-width:1220px) {
+  .music span {display:none}
+}
+@media (min-width:761px) and (max-width:1000px) {
+  header .brand {font-size:0;gap:0}
+  header nav {gap:16px;font-size:14px}
+  header .github {padding-left:16px}
+}
+@media (max-width:430px) {
+  header .brand {font-size:15px;gap:5px}
+  .music button {padding:9px 6px;font-size:12px}
+}
+@media (max-width:355px) {
+  header .brand {font-size:0;gap:0}
+}
 .hero {overflow:hidden;border-bottom:1px solid var(--line);background:#0b0c10}
 .hero .wrap {position:relative}
 .signal {position:absolute;top:0;left:34%;mask-image:linear-gradient(to right,transparent 1%,black 26%);width:max(78%,calc(50vw + 16%));height:100%;pointer-events:none;background:radial-gradient(ellipse at 63% 51%,#29205160,transparent 58%)}
@@ -499,7 +519,7 @@ shell-demo .copy {margin-top:12px}
 .layout-player .length {display:block;font-size:clamp(10px,1.1cqw,14px)}
 .three-columns .transport {display:grid;grid-template-columns:auto 1fr;grid-template-rows:1fr 1fr;row-gap:0}
 .three-columns .transport button {grid-row:span 2}
-.three-columns .transport span {align-self:end}
+.three-columns .transport span {align-self:end;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .three-columns .transport .length {align-self:start}
 .gallery-bpm .zoom {min-height:0}
 .layout-dialog {width:min(96vw,142dvh);overscroll-behavior:contain;cursor:default}

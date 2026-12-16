@@ -1,250 +1,306 @@
 // Versioned downloads use the exact tag and asset names published on GitHub.
 const github = 'https://github.com/JendaT/fb2k-components-mac-suite';
 const categories = ['All components', 'Visualizers', 'Library & playback', 'Audio & services'];
-const catalog = [
-  {
-    id:'simplaylist', category:2, name:'SimPlaylist', version:'2.0.0', date:'8 Dec 2026',
-    layout:'simplaylist', credit:true,
-    summary:'Browse albums as a grouped list, individual tracks, or a grid of covers.',
-    shots:[
-      ['scenes/spl-grid.webp','Grid','Fifteen Pink Floyd albums in Grid view with large tiles.'],
-      ['scenes/spl-grid-open-colors.webp','Open album','Wish You Were Here opens beneath its row, tinted by the cover.'],
-      ['scenes/spl-list.webp','List','The default view groups each album’s tracks beside its cover.'],
-      ['scenes/spl-rows-colors.webp','Rows','One cover per track, with the artist below the title and album colors enabled.'],
-      ['scenes/spl-list-colors.webp','Album colors','Each album group takes a tint from its cover.'],
-      ['spl-prefs.webp','Preferences','Grouping, display style and behavior in one place.'],
-      ['shell-demo','JL Shell','Explore JL Shell with SimPlaylist at the centre.']
-    ],
-    features:[
-      ['Choose a view','Switch from the classic List to experimental Rows or the Grid prototype. Preview styles and row sizes from the Display Style menu.'],
-      ['Album colors','Optionally tint each album group with colors from its artwork. This experimental setting is off by default.'],
-      ['Sort and undo','Click a column header to sort, click again to reverse, or press ⌘Z to undo.'],
-      ['Resume browsing','Long playlists reopen at the saved scroll position. A local cache keeps up to 1 GiB of artwork available.'],
-      ['Group by metadata','Use a separate grouping pattern to keep a release together when its tracks credit different album artists.'],
-      ['Try JL Shell','Install the experimental layout in Preferences. Switching saves the current layout so you can restore it later.']
-    ]
+// Only text and filenames vary between the two demo collections.
+const musicSets = {
+  ultimae: {
+    name: 'Ultimae', artist: 'Scann-Tec', album: 'Unyt', track: 'Scann-Tec · Quantum Evo',
+    openAlbum: 'Elsewhere', squareAlbum: '9980', trackTitle: 'Quantum Evo',
+    playlist: 'Label collection',
+    beatTrack: 'Scann-Tec · Quantum Evo', tempo: '120 BPM', interval: 'eight seconds',
+    phrase: 'Phrase 19 starts at bar 76, with an offset of −1 ms.',
+    fallback: {
+      sidebar: 'Playlists\nUltimae Records<b>Label collection</b>In focus\nUnyt\nElsewhere\nCompilations\n\nOn rotation\nAfter midnight\nFirst light\nLong drives',
+      playlist: 'Unyt · Scann-Tec\n\n01    Snova I Snova\n02    Unyt<b>03    Quantum Evo</b>04    Ne Viden\n05    Svet\n06    Klinostat\n07    Parsec\n08    Delta-V\n09    Nadezhda\n10    Turgenev\n\nElsewhere · Miktek\n\n01    False Dawn\n02    Elephants\n03    Incompressible Flow',
+      hero: '<strong>Quantum Evo</strong>Scann-Tec\nUnyt',
+      queue: 'Queue · 9 tracks\n\nIncompressible Flow\nSong Of The Burning Mountain\n9980\nDelta-V\nFalse Dawn\nMagnificient Desolation\nNe Viden\nHuman Theory\nTime Or Place',
+      biography: '<b>Scann-Tec</b>Electronic\nPsychill\nDowntempo\n\nUnyt\nQuantum Evo\nNe Viden\nSvet',
+      inspector: 'Last.fm · Recent tracks\n\nQuantum Evo\nAbismo 2.0\nSnow Park\nAftermath # 03\nHolloways\nGeosmin\nVertigo\nEmerge'
+    }
   },
-  {
-    id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.4.1', date:'12 Oct 2026',
-    layout:'lastfm_scrobbler', doc:'extensions/foo_jl_scrobble_mac/README.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
-    summary:'See your charts, listening streak, and recent tracks in a Last.fm widget.',
-    lead:'The Last.fm widget puts your listening history next to your playlist. Switch from the track playing now to the albums you’ve had on repeat this month.',
-    setup:'Connect your account in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget.',
-    shots:[
-      ['scenes/history.webp','Recent tracks','Now Playing sits above your listening history. The footer shows your streak and today’s scrobbles.'],
-      ['scenes/charts.webp','Charts','Compare your most played albums, artists, or tracks by week, month, or all time.'],
-      ['scenes/bubbles.webp','Bubbles','The Playback 2025 view arranges your top albums as bubbles.']
-    ],
-    sample:true, featured:true,
-    features:[
-      ['Recent tracks','See the last 10, 30, or 50 tracks with cover art and timestamps. The current track appears as soon as playback starts.'],
-      ['Personal charts','Switch between albums, artists, and tracks. Choose a weekly, monthly, or all-time chart and open an entry on Last.fm.'],
-      ['Daily listening','See today’s scrobble count and your current listening streak at the bottom of the widget.'],
-      ['Two chart styles','Browse a ranked grid of covers or switch to bubbles and hover to see each item’s rank.'],
-      ['Offline listening','Scrobbles wait in a local queue when you’re offline. Open Preferences to inspect the queue or remove a pending entry.'],
-      ['Now Playing','The widget updates immediately from local playback. The scrobbler submits eligible listens when you change tracks, pause, stop, or quit.']
-    ]
-  },
-  {
-    id:'tidal', category:3, name:'TIDAL', version:'0.4.1', date:'16 Nov 2026',
-    layout:'tidal-browser', doc:null, icon:'M1 9l4-4 4 4-4 4zM9 9l4-4 4 4-4 4zM17 9l3-3 3 3-3 3zM9 17l4-4 4 4-4 4z',
-    summary:'Search TIDAL, stream lossless audio, and sync playlists with your foobar2000 library.',
-    lead:'Browse the TIDAL catalog inside foobar2000. Drag an album into a local playlist, queue a favorite, or sync playlists in both directions.',
-    setup:'Sign in to TIDAL under <b>Preferences › Tools › Tidal</b>. Streaming quality depends on your subscription and the available release.',
-    shots:[
-      ['scenes/tidal.webp','Search','Search by track, album, or artist. Quality badges distinguish lossless and high-resolution releases.'],
-      ['scenes/favorites.webp','Library','Browse favorites, saved albums, and playlists. Pull and Push sync playlists between TIDAL and foobar2000.']
-    ],
-    sample:true, featured:true,
-    features:[
-      ['Search and browse','Open an artist’s discography, explore albums and EPs, then go back to your previous scroll position and selection.'],
-      ['Mix local and streamed music','Drag whole albums into a foobar2000 playlist or send individual tracks to the playback queue.'],
-      ['Lossless playback','Hear FLAC by default when available. Choose a different quality for a particular playlist entry or switch to AAC to use less bandwidth.'],
-      ['Playlist sync','Pull TIDAL playlists into foobar2000 or push playlists back. Playlist Organizer mirrors your TIDAL folder structure on import.'],
-      ['Hi-res streaming','Playback begins with the first segment. The component prepares the next queued track while you listen.'],
-      ['Track information','See credited artists, version names, and BPM tags. ReplayGain can match playback levels across tracks.']
-    ]
-  },
-  {
-    id:'waveform', category:1, name:'Waveform Seekbar', version:'2.1.1', date:'4 Dec 2026',
-    tag:'waveform-seekbar', asset:'wave_seekbar', layout:'waveform-seekbar',
-    summary:'See the whole track, zoom into a passage, and click to seek.',
-    setup:'To match the playback preview, choose <b>Keep the cursor centred</b> under <b>Zoom</b> in Waveform Seekbar preferences. Pinch or scroll up on the waveform to zoom in.',
-    shots:[
-      [null,'Playback','Silent preview · Click the waveform to seek or drag the slider to explore the whole track.'],
-      ['bpm-phrase.webp','Beat grid','Phrase markers from BPM Analyzer on Bonobo’s Cirrus. This view marks every 16 beats.'],
-      ['wave-glow.webp','Glow','A bright RMS core fades out to the peaks.'],
-      ['wave.webp','Heat','Color intensity follows the amplitude.'],
-      ['waveform-layered-split.png','Layered','The gap between peak and loudness shows the crest factor.'],
-      ['waveform-twotone-split.png','Two-tone','The left and right channels sit on opposite sides of the center line.']
-    ],
-    features:[
-      ['Seek by sight','Click a quiet intro, a breakdown, or a peak to jump straight to it. An optional label shows elapsed time at the cursor.'],
-      ['Zoom and pan','Pinch or scroll vertically over a passage to zoom. Scroll sideways to pan, or let the waveform follow playback.'],
-      ['Compare channels','Switch between stereo, mono and split views. In split mode the left channel extends up and the right channel down.']
-    ]
-  },
-  {
-    id:'spectrum', category:1, name:'Spectrum Analyzer', version:'1.1.2', date:'4 Dec 2026',
-    layout:'spectrum', credit:true,
-    summary:'Follow frequencies in real time with bars or a continuous curve.',
-    shots:[
-      [null,'Playback','Silent preview · The amber line traces the level of each frequency from bass to treble.'],
-      ['spec-curve.webp','Curve','Line and color bars in the P3 amber theme.'],
-      ['spec-bars.webp','Bars','Peak caps and frequency labels for each bar.'],
-      ['spec-window.webp','Filled','Filled curve and peak line below Waveform Seekbar.'],
-      ['vscope-window.webp','Layout','Spectrum Analyzer alongside Vectorscope.'],
-      ['spec-settings.webp','Settings','Preferences hide settings that don’t apply to the current view.']
-    ],
-    features:[
-      ['Frequency analysis','Choose a Blackman-Harris or Hann window with an FFT size from 1,024 to 32,768 points.'],
-      ['Curve or bars','Draw four curve styles at full width or up to 2,048 bars with per-bar frequency labels.'],
-      ['Fixed dB range','Set the top and range. A given level always sits at the same height, even during a quiet passage.'],
-      ['Hover readout','Point at the graph to read frequency, level and the nearest note with its offset in cents.'],
-      ['Mid and side','Add the side channel as a second line in a complementary color.'],
-      ['Fourteen themes','Pick a phosphor color, follow the system appearance or double-click to go full screen.']
-    ]
-  },
-  {
-    id:'spectrogram', category:1, name:'Spectrogram', version:'0.1.1', date:'4 Dec 2026',
-    layout:'spectrogram', credit:true,
-    summary:'Watch bass lines and transients unfold on a scrolling frequency map.',
-    shots:[
-      [null,'Playback','Silent preview · Brighter colors show louder sounds. Bass sits at the bottom and treble at the top.'],
-      ['sgram.webp','Inferno','Higher levels appear in brighter colors.'],
-      ['spectrogram-viridis.png','Viridis','Bass frequencies at the bottom, treble at the top.'],
-      ['spectrogram-p3-amber.png','P3 amber','A single-hue display for an amber layout.']
-    ],
-    features:[
-      ['Read the track','Time runs left to right and color shows level. Sustained notes form horizontal lines while sharp attacks appear as vertical streaks.'],
-      ['Pause to inspect','Pause or stop playback to hold the image. Seeking resumes the trace from the new playback position.'],
-      ['Align the axes','Rotate the plot or reverse the scroll direction to match a neighboring Spectrum Analyzer panel.']
-    ]
-  },
-  {
-    id:'vectorscope', category:1, name:'Vectorscope', version:'1.1.2', date:'4 Dec 2026',
-    layout:'vectorscope', credit:true,
-    summary:'Inspect stereo width and phase correlation with a glowing trace.',
-    shots:[
-      [null,'Playback','Silent preview · The trace widens as the channels diverge. The three bars show low, mid and high frequency correlation.'],
-      ['vscope.webp','Stereo','Stereo trace and correlation meter.'],
-      ['vscope-bands.webp','Bands','Three frequency bands with separate correlation readings.'],
-      ['vscope-window.webp','Layout','Vectorscope beside Spectrum Analyzer.']
-    ],
-    features:[
-      ['Stereo image','A narrow vertical trace shows a centered image. Wider shapes reveal differences between the left and right channels.'],
-      ['Afterglow','Fading traces keep short changes visible as the music plays.'],
-      ['Band colors','Separate bass, mids and treble by color and compare the correlation of each band.']
-    ]
-  },
-  {
-    id:'levelmeter', category:1, name:'Level Meter', version:'0.1.1', date:'4 Dec 2026',
-    layout:'level_meter', credit:true,
-    summary:'Monitor peak, RMS, and loudness levels or switch to analog VU meters.',
-    shots:[
-      [null,'Playback','Silent preview · Separate left and right needles follow the track with the 300 ms response of a VU meter.'],['meter.webp','Analog','Separate VU needles for the left and right channels.'],['levelmeter-digital.png','Digital','Peak and RMS bars beside loudness readings.']],
-    features:[
-      ['Peak and RMS','A slim peak indicator rises above the wider RMS bar. Show either reading on its own or both together.'],
-      ['Catch clipping','A light stays on after a peak crosses 0 dBFS. Reset it to start checking a new passage.'],
-      ['Loudness','Use LUFS readings to compare perceived loudness across tracks.']
-    ]
-  },
-  {
-    id:'plorg', category:2, name:'Playlist Organizer', version:'1.5.2', date:'15 Nov 2026',
-    layout:'plorg', icon:'M3 6V4h7l2 3h9v13H3z M3 10h18',
-    summary:'Import playlists from other players and organize them in nested folders.',
-    setup:'<a href="#layout">See the full layout</a> with Playlist Organizer beside SimPlaylist. <a href="playlist-folders.yaml" download>Download the folder tree</a> as a YAML example. It contains playlist names and folders only.',
-    lead:'Bring playlists over from Strawberry, DeaDBeeF or Vox. Group them by artist, genre or occasion and drag them between folders.',
-    shots:[['plorg.webp','Folder tree','The play icon marks Studio albums. The numbers count tracks in a playlist or entries directly inside a folder.']],
-    features:[
-      ['Organize your collection','Keep studio albums and live sets in an artist folder. Drag an entire folder to move its playlists together. Use Export Tree to save the structure as YAML.'],
-      ['Import playlists','Right-click in Playlist Organizer and choose Import. Pick Strawberry, DeaDBeeF or Vox, load a YAML tree, or bring over a Windows foo_plorg layout from theme.fth.'],
-      ['Traktor playlist sync','In development · Link a foobar2000 playlist to one in Traktor. Review changes made in Traktor before bringing them back into foobar2000.']
-    ]
-  },
-  {
-    id:'queuemanager', category:2, name:'Queue Manager', version:'1.2.1', date:'7 Nov 2026',
-    asset:'queue_manager', layout:'queue_manager', icon:'M3 5h18M3 11h10M3 17h8m5-4 6 4-6 4z',
-    guideOnly:true, split:true,
-    shots:[['queue-manager.webp','Queue','Nine requests in play order. Drag a row in Queue Manager to move it up or down.']],
-    summary:'See what plays next and drag tracks into a new order.',
-    features:[['Drop into position','Drag a track from SimPlaylist straight to the place where it should play.'],['Live queue','The panel updates when you add or remove a track elsewhere in foobar2000.']]
-  },
-  {
-    id:'albumart', category:2, name:'Album Art', version:'1.2.0', date:'5 Dec 2026',
-    asset:'album_art', layout:'albumart_ext', icon:'M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M15 7h1v1h-1z',
-    guideOnly:true, split:true,
-    shots:[
-      ['scenes/album-wide.webp','Wish You Were Here','In a wide panel, Hero puts the track details to the left of the cover.'],
-      ['scenes/album-square.webp','Animals','In a square panel, the text moves below the cover. The background picks up the colors of the artwork.'],
-      ['scenes/album-time.webp','Time','The cover stays in proportion, with the title, artist and album underneath.']
-    ],
-    summary:'Show the artwork of the playing or selected track.',
-    features:[['Classic view','Choose which kind of artwork each panel displays. Place multiple panels side by side to see different covers.'],['Hero view','Show the cover against a backdrop derived from it, along with the title, artist and album.']]
-  },
-  {
-    id:'playback-controls', category:2, name:'Playback Controls', version:'0.2.0', date:'5 Dec 2026',
-    asset:'playback_controls', layout:'playback_controls', doc:'extensions/foo_jl_playback_controls_ext/README.md',
-    icon:'M3 6v12M8 5v14l10-7zM21 6v12',
-    guideOnly:true, split:true, thumbnail:'controls-stacked.webp',
-    shots:[
-      ['controls-full.webp','Full','Transport and volume sit alongside the playing track and elapsed time.'],
-      ['controls-compact.webp','Compact','Previous, play or pause, next and volume fit in a narrow strip.'],
-      ['controls-stacked.webp','JL Shell','JL Shell gives the track name its own row above the controls.']
-    ],
-    summary:'Put transport, volume, and track information in one panel.',
-    features:[['Arrange the controls','Right-click the standalone panel to change the display mode and button order.'],['Player bar','In JL Shell, the track title sits above the transport buttons, time and volume. Click the title to jump to the playing track.']]
-  },
-  {
-    id:'shell', category:2, name:'JL Shell', version:'0.2.1', date:'8 Dec 2026',
-    layout:'jl_shell', doc:'extensions/foo_jl_shell_mac/README.md', icon:'M3 4h18v16H3zM3 15h18M9 4v11',
-    thumbnail:'scenes/shell-overview.webp',
-    summary:'An experimental full-window layout with a sidebar, inspector, and player bar.',
-    setup:'Save a copy of your layout first. Use Try JL Shell in SimPlaylist Preferences, or replace the entire layout with <code>jl_shell</code>.',
-    features:[['Switch pages','Keep the sidebar and player bar in place while switching between Playlist and Now Playing.'],['Make room','Fold away the visualization pane to see more tracks. Right-click its button to choose the visualizers.'],['Choose your panels','Use the panel switches in JL Shell Preferences with the built-in presets. For a custom sidebar and inspector, select From the layout line.']]
-  },
-  {
-    id:'effects_dsp', category:3, name:'Effects DSP', version:'1.0.0', date:'16 Feb 2026',
-    doc:'README.md#effects-dsp', icon:'M5 3v5m0 4v9m7-18v10m0 4v4m7-18v3m0 4v11M2 8h6v4H2zm7 5h6v4H9zm7-7h6v4h-6z',
-    guideOnly:true, split:true,
-    shots:[
-      ['effects/reverb.webp','Reverb','Set the size and damping of the room, then balance the reverb against the original signal.'],
-      ['effects/echo.webp','Echo','Choose the delay between repeats, how quickly they fade and the balance with the original sound.'],
-      ['effects/chorus.webp','Chorus','Blend the original with a delayed copy. Adjust the modulation rate and depth to change the movement.'],
-      ['effects/phaser.webp','Phaser','Choose the number of stages and adjust the rate, depth and feedback of the sweep.'],
-      ['effects/wahwah.webp','Wah-wah','Set the center frequency and range of the sweep. Increase resonance for a more pronounced peak.'],
-      ['effects/tremolo.webp','Tremolo','Rate controls how fast the volume pulses. Depth sets the size of each pulse.'],
-      ['effects/vibrato.webp','Vibrato','Change how fast the pitch oscillates and how far it moves.'],
-      ['effects/iir-filter.webp','IIR filter','Choose a filter type, then adjust the frequency and bandwidth. The available controls depend on the filter.'],
-      ['effects/pitch-shift.webp','Pitch Shift','Move the pitch up or down in semitones while keeping the tempo.'],
-      ['effects/tempo-shift.webp','Tempo Shift','Change the tempo by a percentage while keeping the pitch.'],
-      ['effects/rate-shift.webp','Rate Shift','Change the playback rate. Pitch and tempo move together.']
-    ],
-    summary:'Add any of eleven effects to your DSP chain, from reverb to pitch shift.',
-    setup:'Open <b>Preferences › Playback › DSP Manager</b> and add the effects you want to the active chain.',
-    features:[['Space and modulation','Choose echo, reverb, tremolo, phaser, wah-wah, chorus, vibrato or an IIR filter.'],['Speed and pitch','Use Pitch Shift, Tempo Shift or Rate Shift to change playback. Each effect has its own settings.']]
-  },
-  {
-    id:'bpm', category:3, name:'BPM Analyzer', version:'0.1.0', date:'3 Nov 2026',
-    icon:'M2 12h5l3-9 4 18 3-9h5',
-    summary:'Detect tempo, review BPM tags, and find the beat grid for Waveform Seekbar.',
-    guideOnly:true,
-    shots:[
-      ['bpm-grid.webp','Beat grid','Bonobo · Cirrus. Waveform Seekbar shows a marker every 16 beats. At 119 BPM that’s just over eight seconds between lines.'],
-      ['bpm-phrase.webp','Phrase detail','In Waveform Seekbar, hover a line to read the phrase, bar and timing offset. Phrase 22 starts at bar 85, with an offset of −1 ms.']
-    ],
-    setup:'Right-click selected tracks and choose <b>BPM › Analyze BPM…</b>. Review the results before writing tags.</p><p>To see the grid in <a href="#waveform">Waveform Seekbar</a>, turn on <b>Phrase Markers</b> in its preferences. Choose 16 or 32 beats. For the hover readout, open the waveform’s gear menu and choose <b>Analytics: Loudness and Readout</b>.',
-    features:[['Review the tempo','Check the proposed tempo for each track. Double or halve a BPM value from the track menu.'],['Beat grid','The grid follows the music’s tempo. In 4/4, the 16-beat setting marks every four bars and the 32-beat setting marks every eight.']]
-  },
-  {
-    id:'biography', category:3, name:'Biography', version:'1.0.0', date:'30 Dec 2025',
-    tag:'foo_jl_biography', layout:'biography', doc:null, icon:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
-    guideOnly:true, split:true,
-    shots:[['scenes/shell-bio.webp','Artist profile','Pink Floyd in the Biography panel. Scroll through the artist profile with genre tags at the bottom.']],
-    summary:'Read about the artist playing now, with biographies and tags from Last.fm.',
-    features:[['Artist profiles','Follow the biography as the playing artist changes. Scroll through genre and style tags in the panel.'],['Local cache','Recently loaded biographies stay available offline for 7 days.']]
+  pinkfloyd: {
+    name: 'Pink Floyd', artist: 'Pink Floyd', album: 'The Dark Side of the Moon', track: 'Pink Floyd · Time',
+    openAlbum: 'Wish You Were Here', squareAlbum: 'Animals', trackTitle: 'Time',
+    playlist: 'Studio albums',
+    beatTrack: 'Bonobo · Cirrus', tempo: '119 BPM', interval: 'just over eight seconds',
+    phrase: 'Phrase 22 starts at bar 85, with an offset of −1 ms.',
+    fallback: {
+      sidebar: 'Playlists\nPink Floyd<b>Studio albums</b>Early years\nThe Wall\nPulse · Live\nDeep cuts\n\nOn rotation\nAfter midnight\nSunday mornings\nLong drives',
+      playlist: 'The Dark Side of the Moon · Pink Floyd\n\n01    Speak to Me\n02    On the Run<b>03    Time</b>04    The Great Gig in the Sky\n05    Money\n06    Us and Them\n07    Any Colour You Like\n08    Brain Damage\n09    Eclipse\n\nWish You Were Here · Pink Floyd\n\n01    Shine On You Crazy Diamond\n02    Welcome to the Machine\n03    Have a Cigar\n04    Wish You Were Here',
+      hero: '<strong>Time</strong>Pink Floyd\nThe Dark Side of the Moon',
+      queue: 'Queue · 9 tracks\n\nWish You Were Here\nPigs (Three Different Ones)\nMother\nBrain Damage\nWelcome to the Machine\nIn the Flesh\nThe Great Gig in the Sky\nPigs on the Wing\nAnother Brick in the Wall',
+      biography: '<b>Pink Floyd</b>London · 1965\nProgressive rock\nPsychedelic rock\n\nThe Dark Side of the Moon\nWish You Were Here\nAnimals\nThe Wall',
+      inspector: 'Last.fm · Recent tracks\n\nTime\nWish You Were Here\nDogs\nAnother Brick in the Wall\nHigh Hopes\nEchoes\nAstronomy Domine'
+    }
   }
-];
+};
+
+function collection(key) {
+  return { ...musicSets[key], key, scenes: `scenes/${key}/`, data: `data/${key}/` };
+}
+
+function demoCatalog(demo) {
+  const shot = file => demo.key + '/' + file;
+  const scene = file => demo.scenes + file;
+  const folders = demo.data+'playlist-folders.yaml';
+  const example = dataFiles[folders]
+    ? ` <a href="${folders}" download>Download the folder tree</a> as a YAML example. It contains playlist names and folders only.`
+    : '';
+  const components = [
+    {
+      id:'simplaylist', category:2, name:'SimPlaylist', version:'2.0.0', date:'8 Dec 2026',
+      layout:'simplaylist', credit:true,
+      summary:'Browse albums as a grouped list, individual tracks, or a grid of covers.',
+      shots:[
+        [scene('spl-grid.webp'),'Grid',`Fifteen ${demo.name} albums in Grid view with large tiles.`],
+        [scene('spl-grid-open-colors.webp'),'Open album',`${demo.openAlbum} opens beneath its row, tinted by the cover.`],
+        [scene('spl-list.webp'),'List','The default view groups each album’s tracks beside its cover.'],
+        [scene('spl-rows-colors.webp'),'Rows','One cover per track, with the artist below the title and album colors enabled.'],
+        [scene('spl-list-colors.webp'),'Album colors','Each album group takes a tint from its cover.'],
+        ['spl-prefs.webp','Preferences','Grouping, display style and behavior in one place.'],
+        ['shell-demo','JL Shell','Explore JL Shell with SimPlaylist at the centre.']
+      ],
+      features:[
+        ['Choose a view','Switch from the classic List to experimental Rows or the Grid prototype. Preview styles and row sizes from the Display Style menu.'],
+        ['Album colors','Optionally tint each album group with colors from its artwork. This experimental setting is off by default.'],
+        ['Sort and undo','Click a column header to sort, click again to reverse, or press ⌘Z to undo.'],
+        ['Resume browsing','Long playlists reopen at the saved scroll position. A local cache keeps up to 1 GiB of artwork available.'],
+        ['Group by metadata','Use a separate grouping pattern to keep a release together when its tracks credit different album artists.'],
+        ['Try JL Shell','Install the experimental layout in Preferences. Switching saves the current layout so you can restore it later.']
+      ]
+    },
+    {
+      id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.4.1', date:'12 Oct 2026',
+      layout:'lastfm_scrobbler', doc:'extensions/foo_jl_scrobble_mac/README.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
+      summary:'See your charts, listening streak, and recent tracks in a Last.fm widget.',
+      lead:'The Last.fm widget puts your listening history next to your playlist. Switch from the track playing now to the albums you’ve had on repeat this month.',
+      setup:'Connect your account in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget.',
+      shots:[
+        [scene('history.webp'),'Recent tracks','Now Playing sits above your listening history. The footer shows your streak and today’s scrobbles.'],
+        [scene('charts.webp'),'Charts','Compare your most played albums, artists, or tracks by week, month, or all time.'],
+        [scene('bubbles.webp'),'Bubbles','The Playback 2025 view arranges your top albums as bubbles.']
+      ],
+      sample:true, featured:true,
+      features:[
+        ['Recent tracks','See the last 10, 30, or 50 tracks with cover art and timestamps. The current track appears as soon as playback starts.'],
+        ['Personal charts','Switch between albums, artists, and tracks. Choose a weekly, monthly, or all-time chart and open an entry on Last.fm.'],
+        ['Daily listening','See today’s scrobble count and your current listening streak at the bottom of the widget.'],
+        ['Two chart styles','Browse a ranked grid of covers or switch to bubbles and hover to see each item’s rank.'],
+        ['Offline listening','Scrobbles wait in a local queue when you’re offline. Open Preferences to inspect the queue or remove a pending entry.'],
+        ['Now Playing','The widget updates immediately from local playback. The scrobbler submits eligible listens when you change tracks, pause, stop, or quit.']
+      ]
+    },
+    {
+      id:'tidal', category:3, name:'TIDAL', version:'0.4.1', date:'16 Nov 2026',
+      layout:'tidal-browser', doc:null, icon:'M1 9l4-4 4 4-4 4zM9 9l4-4 4 4-4 4zM17 9l3-3 3 3-3 3zM9 17l4-4 4 4-4 4z',
+      summary:'Search TIDAL, stream lossless audio, and sync playlists with your foobar2000 library.',
+      lead:'Browse the TIDAL catalog inside foobar2000. Drag an album into a local playlist, queue a favorite, or sync playlists in both directions.',
+      setup:'Sign in to TIDAL under <b>Preferences › Tools › Tidal</b>. Streaming quality depends on your subscription and the available release.',
+      shots:[
+        [scene('tidal.webp'),'Search','Search by track, album, or artist. Quality badges distinguish lossless and high-resolution releases.'],
+        [scene('favorites.webp'),'Library','Browse favorites, saved albums, and playlists. Pull and Push sync playlists between TIDAL and foobar2000.']
+      ],
+      sample:true, featured:true,
+      features:[
+        ['Search and browse','Open an artist’s discography, explore albums and EPs, then go back to your previous scroll position and selection.'],
+        ['Mix local and streamed music','Drag whole albums into a foobar2000 playlist or send individual tracks to the playback queue.'],
+        ['Lossless playback','Hear FLAC by default when available. Choose a different quality for a particular playlist entry or switch to AAC to use less bandwidth.'],
+        ['Playlist sync','Pull TIDAL playlists into foobar2000 or push playlists back. Playlist Organizer mirrors your TIDAL folder structure on import.'],
+        ['Hi-res streaming','Playback begins with the first segment. The component prepares the next queued track while you listen.'],
+        ['Track information','See credited artists, version names, and BPM tags. ReplayGain can match playback levels across tracks.']
+      ]
+    },
+    {
+      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.1.1', date:'4 Dec 2026',
+      tag:'waveform-seekbar', asset:'wave_seekbar', layout:'waveform-seekbar',
+      summary:'See the whole track, zoom into a passage, and click to seek.',
+      setup:'To match the playback preview, choose <b>Keep the cursor centred</b> under <b>Zoom</b> in Waveform Seekbar preferences. Pinch or scroll up on the waveform to zoom in.',
+      shots:[
+        [null,'Playback','Silent preview · Click the waveform to seek or drag the slider to explore the whole track.'],
+        [shot('bpm-phrase.webp'),'Beat grid',`Phrase markers from BPM Analyzer on ${demo.beatTrack}. This view marks every 16 beats.`],
+        ['wave-glow.webp','Glow','A bright RMS core fades out to the peaks.'],
+        ['wave.webp','Heat','Color intensity follows the amplitude.'],
+        ['waveform-layered-split.png','Layered','The gap between peak and loudness shows the crest factor.'],
+        ['waveform-twotone-split.png','Two-tone','The left and right channels sit on opposite sides of the center line.']
+      ],
+      features:[
+        ['Seek by sight','Click a quiet intro, a breakdown, or a peak to jump straight to it. An optional label shows elapsed time at the cursor.'],
+        ['Zoom and pan','Pinch or scroll vertically over a passage to zoom. Scroll sideways to pan, or let the waveform follow playback.'],
+        ['Compare channels','Switch between stereo, mono and split views. In split mode the left channel extends up and the right channel down.']
+      ]
+    },
+    {
+      id:'spectrum', category:1, name:'Spectrum Analyzer', version:'1.1.2', date:'4 Dec 2026',
+      layout:'spectrum', credit:true,
+      summary:'Follow frequencies in real time with bars or a continuous curve.',
+      shots:[
+        [null,'Playback','Silent preview · The amber line traces the level of each frequency from bass to treble.'],
+        ['spec-curve.webp','Curve','Line and color bars in the P3 amber theme.'],
+        ['spec-bars.webp','Bars','Peak caps and frequency labels for each bar.'],
+        ['spec-window.webp','Filled','Filled curve and peak line below Waveform Seekbar.'],
+        ['vscope-window.webp','Layout','Spectrum Analyzer alongside Vectorscope.'],
+        ['spec-settings.webp','Settings','Preferences hide settings that don’t apply to the current view.']
+      ],
+      features:[
+        ['Frequency analysis','Choose a Blackman-Harris or Hann window with an FFT size from 1,024 to 32,768 points.'],
+        ['Curve or bars','Draw four curve styles at full width or up to 2,048 bars with per-bar frequency labels.'],
+        ['Fixed dB range','Set the top and range. A given level always sits at the same height, even during a quiet passage.'],
+        ['Hover readout','Point at the graph to read frequency, level and the nearest note with its offset in cents.'],
+        ['Mid and side','Add the side channel as a second line in a complementary color.'],
+        ['Fourteen themes','Pick a phosphor color, follow the system appearance or double-click to go full screen.']
+      ]
+    },
+    {
+      id:'spectrogram', category:1, name:'Spectrogram', version:'0.1.1', date:'4 Dec 2026',
+      layout:'spectrogram', credit:true,
+      summary:'Watch bass lines and transients unfold on a scrolling frequency map.',
+      shots:[
+        [null,'Playback','Silent preview · Brighter colors show louder sounds. Bass sits at the bottom and treble at the top.'],
+        ['sgram.webp','Inferno','Higher levels appear in brighter colors.'],
+        ['spectrogram-viridis.png','Viridis','Bass frequencies at the bottom, treble at the top.'],
+        ['spectrogram-p3-amber.png','P3 amber','A single-hue display for an amber layout.']
+      ],
+      features:[
+        ['Read the track','Time runs left to right and color shows level. Sustained notes form horizontal lines while sharp attacks appear as vertical streaks.'],
+        ['Pause to inspect','Pause or stop playback to hold the image. Seeking resumes the trace from the new playback position.'],
+        ['Align the axes','Rotate the plot or reverse the scroll direction to match a neighboring Spectrum Analyzer panel.']
+      ]
+    },
+    {
+      id:'vectorscope', category:1, name:'Vectorscope', version:'1.1.2', date:'4 Dec 2026',
+      layout:'vectorscope', credit:true,
+      summary:'Inspect stereo width and phase correlation with a glowing trace.',
+      shots:[
+        [null,'Playback','Silent preview · The trace widens as the channels diverge. The three bars show low, mid and high frequency correlation.'],
+        ['vscope.webp','Stereo','Stereo trace and correlation meter.'],
+        ['vscope-bands.webp','Bands','Three frequency bands with separate correlation readings.'],
+        ['vscope-window.webp','Layout','Vectorscope beside Spectrum Analyzer.']
+      ],
+      features:[
+        ['Stereo image','A narrow vertical trace shows a centered image. Wider shapes reveal differences between the left and right channels.'],
+        ['Afterglow','Fading traces keep short changes visible as the music plays.'],
+        ['Band colors','Separate bass, mids and treble by color and compare the correlation of each band.']
+      ]
+    },
+    {
+      id:'levelmeter', category:1, name:'Level Meter', version:'0.1.1', date:'4 Dec 2026',
+      layout:'level_meter', credit:true,
+      summary:'Monitor peak, RMS, and loudness levels or switch to analog VU meters.',
+      shots:[
+        [null,'Playback','Silent preview · Separate left and right needles follow the track with the 300 ms response of a VU meter.'],['meter.webp','Analog','Separate VU needles for the left and right channels.'],['levelmeter-digital.png','Digital','Peak and RMS bars beside loudness readings.']],
+      features:[
+        ['Peak and RMS','A slim peak indicator rises above the wider RMS bar. Show either reading on its own or both together.'],
+        ['Catch clipping','A light stays on after a peak crosses 0 dBFS. Reset it to start checking a new passage.'],
+        ['Loudness','Use LUFS readings to compare perceived loudness across tracks.']
+      ]
+    },
+    {
+      id:'plorg', category:2, name:'Playlist Organizer', version:'1.5.2', date:'15 Nov 2026',
+      layout:'plorg', icon:'M3 6V4h7l2 3h9v13H3z M3 10h18',
+      summary:'Import playlists from other players and organize them in nested folders.',
+      setup:`<a href="#layout">See the full layout</a> with Playlist Organizer beside SimPlaylist.${example}`,
+      lead:'Bring playlists over from Strawberry, DeaDBeeF or Vox. Group them by artist, genre or occasion and drag them between folders.',
+      shots:[[shot('plorg.webp'),'Folder tree',`The play icon marks ${demo.playlist}. The numbers count tracks in a playlist or entries directly inside a folder.`]],
+      features:[
+        ['Organize your collection','Keep studio albums and live sets in an artist folder. Drag an entire folder to move its playlists together. Use Export Tree to save the structure as YAML.'],
+        ['Import playlists','Right-click in Playlist Organizer and choose Import. Pick Strawberry, DeaDBeeF or Vox, load a YAML tree, or bring over a Windows foo_plorg layout from theme.fth.'],
+        ['Traktor playlist sync','In development · Link a foobar2000 playlist to one in Traktor. Review changes made in Traktor before bringing them back into foobar2000.']
+      ]
+    },
+    {
+      id:'queuemanager', category:2, name:'Queue Manager', version:'1.2.1', date:'7 Nov 2026',
+      asset:'queue_manager', layout:'queue_manager', icon:'M3 5h18M3 11h10M3 17h8m5-4 6 4-6 4z',
+      guideOnly:true, split:true,
+      shots:[[shot('queue-manager.webp'),'Queue','Nine requests in play order. Drag a row in Queue Manager to move it up or down.']],
+      summary:'See what plays next and drag tracks into a new order.',
+      features:[['Drop into position','Drag a track from SimPlaylist straight to the place where it should play.'],['Live queue','The panel updates when you add or remove a track elsewhere in foobar2000.']]
+    },
+    {
+      id:'albumart', category:2, name:'Album Art', version:'1.2.0', date:'5 Dec 2026',
+      asset:'album_art', layout:'albumart_ext', icon:'M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M15 7h1v1h-1z',
+      guideOnly:true, split:true,
+      shots:[
+        [scene('album-wide.webp'),demo.openAlbum,'In a wide panel, Hero puts the track details to the left of the cover.'],
+        [scene('album-square.webp'),demo.squareAlbum,'In a square panel, the text moves below the cover. The background picks up the colors of the artwork.'],
+        [scene('album-time.webp'),demo.trackTitle,'The cover stays in proportion, with the title, artist and album underneath.']
+      ],
+      summary:'Show the artwork of the playing or selected track.',
+      features:[['Classic view','Choose which kind of artwork each panel displays. Place multiple panels side by side to see different covers.'],['Hero view','Show the cover against a backdrop derived from it, along with the title, artist and album.']]
+    },
+    {
+      id:'playback-controls', category:2, name:'Playback Controls', version:'0.2.0', date:'5 Dec 2026',
+      asset:'playback_controls', layout:'playback_controls', doc:'extensions/foo_jl_playback_controls_ext/README.md',
+      icon:'M3 6v12M8 5v14l10-7zM21 6v12',
+      guideOnly:true, split:true, thumbnail:shot('controls-stacked.webp'),
+      shots:[
+        [shot('controls-full.webp'),'Full','Transport and volume sit alongside the playing track and elapsed time.'],
+        [shot('controls-compact.webp'),'Compact','Previous, play or pause, next and volume fit in a narrow strip.'],
+        [shot('controls-stacked.webp'),'JL Shell','JL Shell gives the track name its own row above the controls.']
+      ],
+      summary:'Put transport, volume, and track information in one panel.',
+      features:[['Arrange the controls','Right-click the standalone panel to change the display mode and button order.'],['Player bar','In JL Shell, the track title sits above the transport buttons, time and volume. Click the title to jump to the playing track.']]
+    },
+    {
+      id:'shell', category:2, name:'JL Shell', version:'0.2.1', date:'8 Dec 2026',
+      layout:'jl_shell', doc:'extensions/foo_jl_shell_mac/README.md', icon:'M3 4h18v16H3zM3 15h18M9 4v11',
+      thumbnail:scene('shell-overview.webp'),
+      summary:'An experimental full-window layout with a sidebar, inspector, and player bar.',
+      setup:'Save a copy of your layout first. Use Try JL Shell in SimPlaylist Preferences, or replace the entire layout with <code>jl_shell</code>.',
+      features:[['Switch pages','Keep the sidebar and player bar in place while switching between Playlist and Now Playing.'],['Make room','Fold away the visualization pane to see more tracks. Right-click its button to choose the visualizers.'],['Choose your panels','Use the panel switches in JL Shell Preferences with the built-in presets. For a custom sidebar and inspector, select From the layout line.']]
+    },
+    {
+      id:'effects_dsp', category:3, name:'Effects DSP', version:'1.0.0', date:'16 Feb 2026',
+      doc:'README.md#effects-dsp', icon:'M5 3v5m0 4v9m7-18v10m0 4v4m7-18v3m0 4v11M2 8h6v4H2zm7 5h6v4H9zm7-7h6v4h-6z',
+      guideOnly:true, split:true,
+      shots:[
+        ['effects/reverb.webp','Reverb','Set the size and damping of the room, then balance the reverb against the original signal.'],
+        ['effects/echo.webp','Echo','Choose the delay between repeats, how quickly they fade and the balance with the original sound.'],
+        ['effects/chorus.webp','Chorus','Blend the original with a delayed copy. Adjust the modulation rate and depth to change the movement.'],
+        ['effects/phaser.webp','Phaser','Choose the number of stages and adjust the rate, depth and feedback of the sweep.'],
+        ['effects/wahwah.webp','Wah-wah','Set the center frequency and range of the sweep. Increase resonance for a more pronounced peak.'],
+        ['effects/tremolo.webp','Tremolo','Rate controls how fast the volume pulses. Depth sets the size of each pulse.'],
+        ['effects/vibrato.webp','Vibrato','Change how fast the pitch oscillates and how far it moves.'],
+        ['effects/iir-filter.webp','IIR filter','Choose a filter type, then adjust the frequency and bandwidth. The available controls depend on the filter.'],
+        ['effects/pitch-shift.webp','Pitch Shift','Move the pitch up or down in semitones while keeping the tempo.'],
+        ['effects/tempo-shift.webp','Tempo Shift','Change the tempo by a percentage while keeping the pitch.'],
+        ['effects/rate-shift.webp','Rate Shift','Change the playback rate. Pitch and tempo move together.']
+      ],
+      summary:'Add any of eleven effects to your DSP chain, from reverb to pitch shift.',
+      setup:'Open <b>Preferences › Playback › DSP Manager</b> and add the effects you want to the active chain.',
+      features:[['Space and modulation','Choose echo, reverb, tremolo, phaser, wah-wah, chorus, vibrato or an IIR filter.'],['Speed and pitch','Use Pitch Shift, Tempo Shift or Rate Shift to change playback. Each effect has its own settings.']]
+    },
+    {
+      id:'bpm', category:3, name:'BPM Analyzer', version:'0.1.0', date:'3 Nov 2026',
+      icon:'M2 12h5l3-9 4 18 3-9h5',
+      summary:'Detect tempo, review BPM tags, and find the beat grid for Waveform Seekbar.',
+      guideOnly:true,
+      shots:[
+        [shot('bpm-grid.webp'),'Beat grid',`${demo.beatTrack}. Waveform Seekbar shows a marker every 16 beats. At ${demo.tempo} that’s ${demo.interval} between lines.`],
+        [shot('bpm-phrase.webp'),'Phrase detail',`In Waveform Seekbar, hover a line to read the phrase, bar and timing offset. ${demo.phrase}`]
+      ],
+      setup:'Right-click selected tracks and choose <b>BPM › Analyze BPM…</b>. Review the results before writing tags.</p><p>To see the grid in <a href="#waveform">Waveform Seekbar</a>, turn on <b>Phrase Markers</b> in its preferences. Choose 16 or 32 beats. For the hover readout, open the waveform’s gear menu and choose <b>Analytics: Loudness and Readout</b>.',
+      features:[['Review the tempo','Check the proposed tempo for each track. Double or halve a BPM value from the track menu.'],['Beat grid','The grid follows the music’s tempo. In 4/4, the 16-beat setting marks every four bars and the 32-beat setting marks every eight.']]
+    },
+    {
+      id:'biography', category:3, name:'Biography', version:'1.0.0', date:'30 Dec 2025',
+      tag:'foo_jl_biography', layout:'biography', doc:null, icon:'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+      guideOnly:true, split:true,
+      shots:[[scene('shell-bio.webp'),'Artist profile',`${demo.artist} in the Biography panel. Scroll through the artist profile with genre tags at the bottom.`]],
+      summary:'Read about the artist playing now, with biographies and tags from Last.fm.',
+      features:[['Artist profiles','Follow the biography as the playing artist changes. Scroll through genre and style tags in the panel.'],['Local cache','Recently loaded biographies stay available offline for 7 days.']]
+    }
+  ];
+
+  // The image index is complete before rendering, even on a checkout without covers.
+  for (const component of components) {
+    if (!images.has(component.thumbnail)) delete component.thumbnail;
+    if (!component.shots) continue;
+    const shots = component.shots.filter(([file]) => !file || file === 'shell-demo' || images.has(file));
+    if (shots.length) component.shots = shots;
+    else delete component.shots;
+  }
+  return components;
+}
 
 const updates = [
   ['simplaylist','Three display styles and faster opening for long playlists.'],

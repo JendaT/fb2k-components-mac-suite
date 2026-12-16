@@ -90,13 +90,13 @@
   function showLayout(id, name) {
     const kinds = id==='album-focus' ? [] : ['spectrum','vectorscope'];
     if (id==='listening-room') kinds.push('levelmeter');
-    const image = 'scenes/'+id+'.webp';
+    const image = demo.scenes+id+'.webp';
     const available = images.has(image);
     slot.innerHTML = `
       <div class="layout-player ${id} ${available ? '' : 'no-art'}">
         <button class="layout-preview" ${available ? '' : 'disabled'} aria-label="Enlarge the foobar2000 layout">
-          ${available ? `<img loading="lazy" src="img/${image}" alt="foobar2000 with the ${name} layout and Pink Floyd albums">` : ''}
-          <span>${name} · Pink Floyd</span>
+          ${available ? `<img loading="lazy" src="img/${image}" alt="foobar2000 with the ${name} layout and ${demo.name} albums">` : ''}
+          <span>${name} · ${demo.name}</span>
         </button>
         <playback-preview kind="waveform"></playback-preview>
         ${kinds.length ? `<div class="layout-vis">${kinds.map(kind=>
@@ -133,18 +133,13 @@
   }
   buttons.forEach(button => button.onclick = () => selectLayout(button));
   selectLayout(buttons[0]);
-
-  const fallback = {
-    sidebar: 'Playlists\nPink Floyd<b>Studio albums</b>Early years\nThe Wall\nPulse · Live\nDeep cuts\n\nOn rotation\nAfter midnight\nSunday mornings\nLong drives',
-    playlist: 'The Dark Side of the Moon · Pink Floyd\n\n01    Speak to Me\n02    On the Run<b>03    Time</b>04    The Great Gig in the Sky\n05    Money\n06    Us and Them\n07    Any Colour You Like\n08    Brain Damage\n09    Eclipse\n\nWish You Were Here · Pink Floyd\n\n01    Shine On You Crazy Diamond\n02    Welcome to the Machine\n03    Have a Cigar\n04    Wish You Were Here',
-    hero: '<strong>Time</strong>Pink Floyd\nThe Dark Side of the Moon',
-    queue: 'Queue · 9 tracks\n\nWish You Were Here\nPigs (Three Different Ones)\nMother\nBrain Damage\nWelcome to the Machine\nIn the Flesh\nThe Great Gig in the Sky\nPigs on the Wing\nAnother Brick in the Wall',
-    biography: '<b>Pink Floyd</b>London · 1965\nProgressive rock\nPsychedelic rock\n\nThe Dark Side of the Moon\nWish You Were Here\nAnimals\nThe Wall',
-    inspector: 'Last.fm · Recent tracks\n\nTime\nWish You Were Here\nDogs\nAnother Brick in the Wall\nHigh Hopes\nEchoes\nAstronomy Domine'
-  };
+  document.addEventListener('musicchange', () => {
+    showLayout(selected, gallery.querySelector('.preset-name').textContent);
+  });
 
   function panel(name, alt, hidden = false) {
-    const file = 'scenes/shell-'+name+'.webp';
+    const file = demo.scenes+'shell-'+name+'.webp';
+    const fallback = demo.fallback;
     const hide = hidden ? ' hidden' : '';
     return images.has(file)
       ? `<img src="img/${file}" alt="${alt}"${hide}>`
@@ -168,6 +163,19 @@
   }
 
   class ShellDemo extends HTMLElement {
+    restore(previous) {
+      for (const selector of ['[data-panel]', '.drawer', '.shell-pages button:not(.fold)']) {
+        const old = previous.querySelectorAll(selector);
+        this.querySelectorAll(selector).forEach((button,i) => {
+          const attr = button.matches('.drawer') ? 'aria-expanded' : 'aria-pressed';
+          if (button.getAttribute(attr) !== old[i].getAttribute(attr)) button.click();
+        });
+      }
+      const mode = this.querySelector('select');
+      mode.value = previous.querySelector('select').value;
+      mode.onchange();
+    }
+
     connectedCallback() {
       this.innerHTML = `
         <div class="shell-tools" role="group" aria-label="Configure JL Shell">
@@ -189,8 +197,8 @@
                 <button class="fold" aria-pressed="true" aria-label="Visualizers" title="Toggle visualizers"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 14h20"/></svg></button>
               </div>
               <div class="shell-content">
-                ${panel('playlist','SimPlaylist playing Time by Pink Floyd')}
-                ${panel('hero','Now Playing · Time from The Dark Side of the Moon',true)}
+                ${panel('playlist',`SimPlaylist playing ${demo.track}`)}
+                ${panel('hero',`Now Playing · ${demo.track} from ${demo.album}`,true)}
               </div>
               <div class="shell-vis">
                 <playback-preview compact kind="spectrum" aria-label="Spectrum"></playback-preview>

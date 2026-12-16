@@ -8,7 +8,6 @@
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
   <script defer src="wave.js"></script>
-  <script defer src="levels.js"></script>
   <script defer src="visualizers.js"></script>
   <script defer src="playback.js"></script>
   <script defer src="images.js"></script>
@@ -31,6 +30,11 @@
   <header>
     <div class="wrap bar">
       <a class="brand" href="#"><svg aria-hidden="true"><use href="#brand-mark"/></svg>JL Components</a>
+      <div class="music" role="group" aria-label="Demo music">
+        <span>Demo music</span>
+        <button data-music="ultimae" aria-pressed="true">Ultimae</button>
+        <button data-music="pinkfloyd" aria-pressed="false">Pink Floyd</button>
+      </div>
       <button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24"><path d="M2 7h20M2 16h20"/></svg></button>
       <nav id="links">
         <a href="#components">Components</a>

@@ -1,0 +1,43 @@
+# Playlist Organizer Configuration
+node_format: "%node_name%"
+
+tree:
+ - folder: "Ultimae Records"
+   expanded: true
+   items:
+   - playlist: "Label collection"
+   - playlist: "In focus"
+   - playlist: "Unyt"
+   - playlist: "Elsewhere"
+   - playlist: "Compilations"
+ - folder: "On rotation"
+   expanded: true
+   items:
+   - playlist: "After midnight"
+   - playlist: "First light"
+   - playlist: "Long drives"
+ - folder: "Record shelf"
+   expanded: true
+   items:
+   - folder: "Artists"
+     expanded: true
+     items:
+     - playlist: "Scann-Tec"
+     - playlist: "Miktek"
+     - playlist: "Connect.Ohm"
+     - playlist: "Aes Dana"
+     - playlist: "James Murray"
+     - playlist: "H.U.V.A. Network"
+     - playlist: "Cell"
+     - playlist: "Asura"
+   - folder: "Collections"
+     expanded: true
+     items:
+     - playlist: "Opia"
+     - playlist: "Digiseeds"
+     - playlist: "Greenosophy"
+   - folder: "Selections"
+     expanded: true
+     items:
+     - playlist: "Slow burn"
+     - playlist: "Orbital"

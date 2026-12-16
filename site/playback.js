@@ -1,14 +1,29 @@
 // The same silent track runs on the catalog card and in the seekbar guide.
 (() => {
   const hz = 25;
-  const duration = trackLevels.length / 4 / hz;
+  const tracks = new Map();
+
+  // Each 40 ms frame contains four bytes: left peak/RMS, then right peak/RMS.
+  function measurements(data) {
+    if (!tracks.has(data)) {
+      const file = data+'levels.bin';
+      const count = dataFiles[file] / 4;
+      if (!count) return null;
+      const strip = fetch(file).then(async response => {
+        const levels = new Uint8Array(await response.arrayBuffer());
+        if (levels.length !== count*4) throw Error('Missing waveform measurements');
+        return renderStrip(levels);
+      }).catch(() => null);
+      tracks.set(data, { duration: count / hz, strip, visualizers: createVisualizers(data,count) });
+    }
+    return tracks.get(data);
+  }
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const clock = seconds => Math.floor(seconds/60) + ':' + String(Math.floor(seconds%60)).padStart(2,'0');
-  const wrap = seconds => (seconds + duration) % duration;
-  let strip;
+  const wrap = (seconds, duration) => (seconds + duration) % duration;
 
   // Paint split stereo once. Left rises above the axis, right falls below it.
-  function renderStrip() {
+  function renderStrip(trackLevels) {
     const canvas = document.createElement('canvas');
     canvas.width = trackLevels.length / 4;
     canvas.height = 320;
@@ -23,7 +38,7 @@
         ctx.beginPath();
         ctx.moveTo(0,0);
         for (let x=0; x<canvas.width; x++) {
-          const value = trackLevels.charCodeAt(x*4 + channel + layer);
+          const value = trackLevels[x*4 + channel + layer];
           ctx.lineTo(x,direction * value * .8);
         }
         ctx.lineTo(canvas.width,0);
@@ -40,7 +55,7 @@
   let active, frame, last, hovered, focused;
 
   function tick(now) {
-    if(last != null) active.time = wrap(active.time + (now-last)/1000);
+    if(last != null) active.time = wrap(active.time + (now-last)/1000,active.duration);
     last = now;
     for(const preview of visible) if(preview.state === active) preview.paint();
     frame = requestAnimationFrame(tick);
@@ -71,8 +86,15 @@
       const wave = kind==='waveform';
       const card = this.card = this.closest('.card');
       const player = this.closest('shell-demo, .layout-player');
-      const key = player ? (player.matches('shell-demo') ? 'shell' : 'layouts') : kind;
-      if (!positions.has(key)) positions.set(key,{time:174,playing:!motion.matches});
+      const track = measurements(demo.data);
+      if (!track) {
+        this.textContent = 'Preview unavailable';
+        return;
+      }
+      const { duration, visualizers } = track;
+      const group = player ? (player.matches('shell-demo') ? 'shell' : 'layouts') : kind;
+      const key = demo.key + '/' + group;
+      if (!positions.has(key)) positions.set(key,{time:174,duration,playing:!motion.matches});
       const state = this.state = positions.get(key);
       this.innerHTML = `
         <div class="timeline" aria-hidden="true">
@@ -80,7 +102,7 @@
         </div>` + (compact ? '' : `
         <div class="transport">
           <button type="button"></button>
-          <span>Pink Floyd · Time</span>
+          <span>${demo.track}</span>
           <input type="range" min="0" max="${duration}" step="0.1" aria-label="Seek in silent preview">
           <span class="length"></span>
         </div>`);
@@ -96,14 +118,18 @@
       }
       const button = this.querySelector('button');
       const length = this.querySelector('.length');
-      let width, height, speed, render, loading;
+      let width, height, speed, render, loading, strip;
+      if (wave) track.strip.then(result => {
+        strip = result;
+        if (visible.has(this)) this.paint();
+      });
 
       function drawWave(position) {
-        strip ??= renderStrip();
+        if (!strip) return;
         if (player) {
           const x = width * position / duration;
           ctx.clearRect(0,0,width,height);
-          const ruler = key==='layouts' && height>=65 && width>440;
+          const ruler = group==='layouts' && height>=65 && width>440;
           const h = ruler ? height-18 : height;
           ctx.drawImage(strip,0,0,width,h);
           ctx.fillStyle = '#14141a80';
@@ -186,7 +212,7 @@
         };
         button.onclick = () => { state.playing = !state.playing; this.updateButton(); sync(); };
         slider.oninput = () => seek(slider.valueAsNumber);
-        if(wave && !player)canvas.onclick = e => seek(wrap(state.time + (e.offsetX-width/2)/speed));
+        if(wave && !player)canvas.onclick = e => seek(wrap(state.time + (e.offsetX-width/2)/speed,duration));
       }
       const events = new AbortController();
       if(card){
@@ -217,6 +243,7 @@
               render = fn;
               if(visible.has(this)) this.paint();
             }).catch(()=>{
+              if (events.signal.aborted) return;
               // A file-only checkout may not allow fetching the measurements.
               const still = catalog.find(c=>c.id===kind).shots[1][0];
               this.innerHTML = `<img class="still" src="img/${still}" alt="Static ${kind} preview">`;
@@ -242,7 +269,7 @@
         sync();
       };
     }
-    disconnectedCallback() { this.cleanup(); }
+    disconnectedCallback() { this.cleanup?.(); }
   }
   customElements.define('playback-preview', PlaybackPreview);
 })();

@@ -7,14 +7,18 @@ const menu = $('.menu');
 const homeTitle = document.title;
 let filter = 0;
 
-// Resolve optional artwork before the first render, without probing missing URLs.
-for (const component of catalog) {
-  if (!images.has(component.thumbnail)) delete component.thumbnail;
-  if (!component.shots) continue;
-  const shots = component.shots.filter(([file]) => !file || file === 'shell-demo' || images.has(file));
-  if (shots.length) component.shots = shots;
-  else delete component.shots;
+const musicButtons = document.querySelectorAll('[data-music]');
+const preference = 'jl-demo-music';
+let initial = 'ultimae';
+try {
+  if (localStorage.getItem(preference) === 'pinkfloyd') initial = 'pinkfloyd';
+} catch { /* Storage is optional in private windows. */ }
+let demo = collection(initial);
+let catalog = demoCatalog(demo);
+function markMusic() {
+  for (const button of musicButtons) button.setAttribute('aria-pressed', button.dataset.music === demo.key);
 }
+markMusic();
 
 function release(c, version = c.version) {
   return `${c.tag || c.id}-v${version}`;
@@ -97,7 +101,7 @@ function showShot(c, index) {
   </button>` : `<playback-preview kind="${c.id}"></playback-preview>`;
   if (file && !shell) $('#stage .zoom').onclick = preview;
   $('#caption').textContent = (c.sample ? 'Sample data · ' : '') + description;
-  if (c.id==='waveform' && file==='bpm-phrase.webp') $('#caption').insertAdjacentHTML('beforeend',' <a href="#bpm">BPM Analyzer guide →</a>');
+  if (c.id==='waveform' && file===demo.key+'/bpm-phrase.webp') $('#caption').insertAdjacentHTML('beforeend',' <a href="#bpm">BPM Analyzer guide →</a>');
   if (shell) $('#caption').insertAdjacentHTML('beforeend',' <a href="#shell">JL Shell guide →</a>');
   document.querySelectorAll('.choices button').forEach((b,i)=>b.setAttribute('aria-pressed',index===i));
 }
@@ -129,7 +133,7 @@ function spectrumHistory() {
   }).join('')}</div></section>`;
 }
 
-function renderDetail(c) {
+function renderDetail(c, selected = 0) {
   const download = `${github}/releases/download/${release(c)}/${stub(c)}.fb2k-component`;
   const notes = `${github}/releases/tag/${release(c)}`;
   const doc = c.doc === null ? notes : `${github}/blob/${release(c)}/${c.doc || 'docs/'+c.id+'.md'}`;
@@ -164,7 +168,8 @@ function renderDetail(c) {
     document.querySelectorAll('.choices button').forEach((el,i)=>el.onclick = () => showShot(c,i));
     const picker = $('.effect-picker select');
     if (picker) picker.onchange = () => showShot(c,picker.selectedIndex);
-    showShot(c,0);
+    if (picker) picker.selectedIndex = selected;
+    showShot(c,selected);
   }
 }
 
@@ -211,6 +216,36 @@ function route() {
   if (['components','layout','news','install'].includes(hash)) document.getElementById(hash).scrollIntoView();
   else window.scrollTo(0,0);
 }
+
+// Match shots by basename so a missing optional file cannot shift the selection.
+const shotKey = file => file?.split('/').pop() ?? 'playback';
+for (const button of musicButtons) button.onclick = () => {
+  const key = button.dataset.music;
+  if (key === demo.key) return;
+  const y = window.scrollY;
+  const id = location.hash.slice(1);
+  const old = catalog.find(c => c.id === id);
+  const index = $('.effect-picker select')?.selectedIndex ??
+    [...detail.querySelectorAll('.choices button')].findIndex(b => b.getAttribute('aria-pressed') === 'true');
+  const current = old?.shots?.[index];
+  const shell = detail.querySelector('shell-demo');
+  const expanded = [...detail.querySelectorAll('details')].map(d => d.open);
+
+  demo = collection(key);
+  catalog = demoCatalog(demo);
+  try { localStorage.setItem(preference, key); } catch { /* Session-only selection. */ }
+  markMusic();
+  renderCatalog();
+  const component = catalog.find(c => c.id === id);
+  if (component) {
+    const next = current && component.shots?.findIndex(([file]) => shotKey(file) === shotKey(current[0]));
+    renderDetail(component, next >= 0 ? next : 0);
+    detail.querySelectorAll('details').forEach((d,i) => d.open = !!expanded[i]);
+    if (shell) detail.querySelector('shell-demo')?.restore(shell);
+  }
+  document.dispatchEvent(new Event('musicchange'));
+  window.scrollTo(0, y);
+};
 
 renderCatalog();
 window.addEventListener('hashchange',route);
