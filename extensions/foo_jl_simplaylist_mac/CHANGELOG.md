@@ -2,6 +2,22 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [2.0.1] - 2026-12-16
+
+A refined look for List, Rows and Grid, and Glass background adds soft highlights. The new look applies to every panel, with no switch back to 2.0.0's.
+
+### Changed
+- **Refined look**: Track titles stand out; artist, album and numbers are dimmer and numbers line up; album colors are softer; covers have rounded corners and a border; album headings use a new font.
+- **Selections**: Rounded, adjacent ones join, and grey while the window is in the background.
+- **List and Rows**: List headings follow their columns; Rows draws a rule between albums even with headers hidden.
+- **Album spacing**: All four List header styles share it and default to Inset, 6 pt above and below each album with a fine divider between continuous album colors; a saved Inline spacing now applies to every header style.
+- **Grid**: A pointer under the tile marks the expanded album.
+- **Glass background**: Adds a soft sheen to the column header, selections and larger covers; off by default; Reduce transparency in macOS turns off blur and highlights, also while the panel is open.
+- **JL Shell hosting**: The shell's backdrop still shows through; with Reduce transparency on, the panel draws its own solid background.
+- **Built-in columns**: Shorter headings with the full name on hover, sample rates in kHz (44.1 kHz) and a dash for missing numbers and musical keys; custom columns and sort values are unchanged.
+- **Album art aligned headers**: Hovering a cover shows its album's full heading.
+- **Cover placeholders**: New colors matching the refined look.
+
 ## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

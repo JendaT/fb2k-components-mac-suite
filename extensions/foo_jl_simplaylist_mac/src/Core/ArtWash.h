@@ -17,7 +17,7 @@
 //    none (followWashWanted: on the way on it clears the memory cache once, so covers come back with washes).
 //
 //  Colours are sRGB: the dark scheme's for a dark drawing appearance, the light one's otherwise. Each scheme has:
-//  - the wash: ArtPalette.h's, with its topAlpha and floorAlpha (its wash contrast rule keeps labels readable over both);
+//  - the wash: 72% of the palette's topAlpha and 55% of its floorAlpha (its wash contrast rule keeps labels readable over both);
 //  - the glow: 4 x 4 cells, row-major from the cover's top-left. Each is the alpha-weighted mean colour of its
 //    quarter-by-quarter block of the cover (from the 32 x 32 sample the palette reads, one draw for both), moved to the
 //    scheme's wash L with chroma min(1.8 x its own, the scheme's wash chroma cap) at its own hue. A cell with chroma
@@ -159,7 +159,11 @@ inline palette::RGB glowCellColour(const CoverCells &cells, int i, const palette
     return palette::fromOKLCh(spec.washL, std::min(palette::detail::kWashChromaBoost * C, spec.washCap), h);
 }
 
-inline WashColor washColorOf(const palette::Scheme &s, const CoverCells &cells, const palette::detail::SchemeSpec &spec) {
+inline WashColor washColorOf(palette::Scheme s, const CoverCells &cells, const palette::detail::SchemeSpec &spec) {
+    // Reserve most of the color for the vicinity of the sleeve. Scale down
+    // the palette's contrast-tested limits before deriving the residual glow.
+    s.washTopAlpha *= 0.72;
+    s.washFloorAlpha *= 0.55;
     WashColor c;
     c.r = (CGFloat)s.wash.r;
     c.g = (CGFloat)s.wash.g;

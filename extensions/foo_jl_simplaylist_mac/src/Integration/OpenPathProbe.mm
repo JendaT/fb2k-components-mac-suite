@@ -12848,34 +12848,33 @@ void prefsRemoveFromOverlay(const std::string &keys) {
     }
 }
 
-// Which spacing pair the slot shows.
-const char *prefsSpacingShown(SimPlaylistPrefsControls *controls) {
-    NSView *group = [controls viewWithIdentifier:@"group_header_spacing"];
-    NSView *album = [controls viewWithIdentifier:@"inline_album_spacing"];
-    const bool groupShown = group && !group.hidden;
-    const bool albumShown = album && !album.hidden;
-    return groupShown && albumShown ? "both" : albumShown ? "album" : groupShown ? "group" : "none";
+// Exercise both states of Group header spacing while Album spacing stays available.
+const char *prefsSpacingEnabled(SimPlaylistPrefsControls *controls) {
+    NSPopUpButton *group = controls.groupHeaderSpacingPopup;
+    NSPopUpButton *album = controls.inlineAlbumSpacingPopup;
+    if (!album.enabled || album.hidden || !group || group.hidden) return "none";
+    return group.enabled ? "both" : "album";
 }
 
-// 3. The rule: Inline puts Album spacing in the slot, and back puts Group header spacing. Back is the item the page held,
-// or another when it held Inline (prefsRuleBackStyle); then the item it held again, before its key leaves the overlay.
 void prefsRule(PrefsRunPtr run) {
     SimPlaylistPrefsControls *controls = [run->controller probeControls];
     NSPopUpButton *header = (NSPopUpButton *)[controls viewWithIdentifier:@"header_display_style"];
     if ([header isKindOfClass:[NSPopUpButton class]] && header.numberOfItems > 2) {
         const NSInteger original = header.indexOfSelectedItem;
+        [controls enableSettingsForDisplayStyle:simplaylist::kDisplayStyleList];
         const NSInteger back = (NSInteger)spl_probe::prefsRuleBackStyle(original, header.numberOfItems);
         [header selectItemAtIndex:2];
         [NSApp sendAction:header.action to:header.target from:header];
-        note("prefs_rule", "index=%lu header_display=2 spacing=%s", (unsigned long)run->index, prefsSpacingShown(controls));
+        note("prefs_rule", "index=%lu header_display=2 spacing=%s", (unsigned long)run->index, prefsSpacingEnabled(controls));
         [header selectItemAtIndex:back];
         [NSApp sendAction:header.action to:header.target from:header];
         note("prefs_rule", "index=%lu header_display=%ld spacing=%s", (unsigned long)run->index, (long)back,
-             prefsSpacingShown(controls));
+             prefsSpacingEnabled(controls));
         if (original >= 0 && back != original) {
             [header selectItemAtIndex:original];
             [NSApp sendAction:header.action to:header.target from:header];
         }
+        [controls enableSettingsForDisplayStyle:controls.displayStylePopup.indexOfSelectedItem];
         configOverlay().remove(simplaylist_config::kHeaderDisplayStyle);
     } else {
         note("prefs_rule", "index=%lu header_display=- spacing=none", (unsigned long)run->index);

@@ -1009,6 +1009,26 @@ int main(void) {
         CHECK_FLOAT_EQ(other.width, 480, "the other stretch column takes 400 of 500");
     }
 
+    {
+        g_context = "built-in display values";
+        ColumnDefinition *rate = col(@"Sample Rate", @"%samplerate%", 60);
+        rate.identifier = @"builtin.samplerate";
+        CHECK([rate.shortHeading isEqual:@"Rate"], "compact header");
+        CHECK([[rate displayValue:@"44100 Hz, 16-bit"] isEqual:@"44.1 kHz, 16-bit"], "bit depth preserved");
+        CHECK([[rate displayValue:@"96000 Hz"] isEqual:@"96 kHz"], "whole kHz");
+        CHECK([[rate displayValue:@"11025 Hz"] isEqual:@"11.025 kHz"], "no rounding");
+        CHECK([[rate displayValue:@"music Hz"] isEqual:@"music Hz"], "unexpected input preserved");
+        ColumnDefinition *copy = [rate copy];
+        CHECK(copy.presentation == ColumnPresentationSampleRate, "fitted columns keep their presentation");
+        rate.identifier = @"custom.rate";
+        CHECK(!rate.shortHeading && [[rate displayValue:@"44100 Hz"] isEqual:@"44100 Hz"], "custom values verbatim");
+        for (NSString *identifier in @[@"builtin.key", @"builtin.bpm", @"builtin.tracknumber"]) {
+            copy.identifier = identifier;
+            CHECK([[copy displayValue:@"?"] isEqual:@"–"], "missing metadata");
+        }
+        copy.identifier = @"builtin.title";
+        CHECK([[copy displayValue:@"?"] isEqual:@"?"], "a literal question mark title");
+    }
     }
     TEST_MAIN_END();
 }

@@ -55,8 +55,7 @@ class SdkPlaylistHost;
     // The list on screen: which playlist, its groups, the work out for it and where its viewport lands. Made in
     // -initWithParameters:, never null after.
     std::unique_ptr<simplaylist::PlaylistViewportSession> _session;
-    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyBackground,
-    // settingsForView), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
+    // The layout parameters, parsed once in -initWithParameters:. jl_host decides the background (-applyViewSettings), jl_chrome the column header (-layoutHeaderAndScrollView, headerAccent).
     simplaylist::PanelHostParams _hostParams;
     // The scroll view's live scroll and whether its knob is held (SimPlaylistPanelSide.h), which the session asks
     // through the panel side. Made in -initWithParameters:, after the session it tells, never nil after. The knob

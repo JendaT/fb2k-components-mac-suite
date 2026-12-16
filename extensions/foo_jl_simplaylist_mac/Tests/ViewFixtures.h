@@ -273,6 +273,9 @@ namespace fixtures {
 // The defaults, with this header style and glass, and the header height the settings loader works out for them.
 inline simplaylist::SimPlaylistSettings settings(long headerStyle = 0, bool glass = false) {
     simplaylist::SimPlaylistSettings s;
+    // Preserve the fixtures' original whole-row geometry. Inset tests use
+    // derived layouts with a real final padding row for every album.
+    s.inlineSpacing = headerStyle < 2 ? 0 : 1;
     s.headerStyle = headerStyle;
     s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, headerStyle, s.groupHeaderSpacing);
     s.glass = glass;
@@ -427,6 +430,12 @@ inline RGBA resolved(NSColor *color, NSAppearanceName appearanceName) {
         p.a = (int)std::lround(srgb.alphaComponent * 255);
     }];
     return p;
+}
+
+// Active selection retains the system accent at 87% brightness in sRGB.
+inline RGBA refinedSelection(NSAppearanceName appearance) {
+    const RGBA c = resolved([NSColor selectedContentBackgroundColor], appearance);
+    return {(int)std::lround(c.r * .87), (int)std::lround(c.g * .87), (int)std::lround(c.b * .87), 255};
 }
 
 inline bool sameRGB(RGBA a, RGBA b, int tolerance) {

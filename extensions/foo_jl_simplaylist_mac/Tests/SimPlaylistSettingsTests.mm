@@ -41,7 +41,7 @@ std::vector<FieldRow> fieldRows() {
         {"albumArtSize", kLayout, [](SimPlaylistSettings &s) { s.albumArtSize += 1; }},
         {"headerHeight", kLayout, [](SimPlaylistSettings &s) { s.headerHeight += 1; }},
         {"headerStyle", kLayout, [](SimPlaylistSettings &s) { s.headerStyle += 1; }},
-        {"inlineSpacingRows", kLayout, [](SimPlaylistSettings &s) { s.inlineSpacingRows += 1; }},
+        {"inlineSpacing", kLayout, [](SimPlaylistSettings &s) { s.inlineSpacing = 2; }},
         {"displayStyle", kLayout, [](SimPlaylistSettings &s) { s.displayStyle += 1; }},
         {"rowsGroupHeaders", kLayout, [](SimPlaylistSettings &s) { s.rowsGroupHeaders = !s.rowsGroupHeaders; }},
         {"gridTileSize", kLayout, [](SimPlaylistSettings &s) { s.gridTileSize += 1; }},
@@ -124,7 +124,7 @@ int main() {
         projected.albumArtSize = 154;
         projected.rowHeight = 26;
         projected.headerStyle = 2;
-        projected.inlineSpacingRows = 2;
+        projected.inlineSpacing = 2;
         projected.displayStyle = 2;
         const GroupSpec spec = groupSpec(projected);
         CHECK(spec.headerPattern == "%album%", "header pattern");
@@ -190,7 +190,20 @@ int main() {
         CHECK_FLOAT_EQ(base.headerHeight, 28, "header height");
         CHECK_FLOAT_EQ(base.albumArtSize, 64, "art size");
         CHECK_EQ(base.headerStyle, 0, "header style");
-        CHECK_EQ(base.inlineSpacingRows, 1, "inline spacing");
+        CHECK_EQ(base.inlineSpacing, 3, "Album spacing defaults to Inset");
+        auto inset = base;
+        for (long style : {0L, 1L, 2L, 3L}) {
+            inset.headerStyle = style;
+            CHECK(inset.usesAlbumInset(), "Inset applies to all List headers");
+            CHECK_EQ(displayPolicy(inset).inlineSpacingRows, 1, "one short padding row");
+        }
+        for (long saved : {0L, 1L, 2L}) {
+            auto old = inset;
+            old.inlineSpacing = saved;
+            CHECK(!old.usesAlbumInset(), "stored whole-row options keep their old meaning");
+            CHECK_EQ(displayPolicy(old).inlineSpacingRows, saved, "stored spacing row count");
+            CHECK_EQ(diffSettings(inset, old), kLayout, "switching to Inset reflows without detection");
+        }
         CHECK_EQ(base.displaySize, 1, "display size");
         CHECK_EQ(base.groupHeaderSpacing, 1, "header spacing");
         CHECK(base.headerPattern.empty(), "no pattern, no grouping, until loaded");

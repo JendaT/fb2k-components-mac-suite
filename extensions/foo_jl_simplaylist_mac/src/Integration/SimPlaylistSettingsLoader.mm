@@ -70,7 +70,8 @@ SimPlaylistSettings loadSettings() {
     s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(s.displaySize));
     s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
     s.albumArtSize = getConfigInt(kAlbumArtSize, kDefaultAlbumArtSize);
-    s.inlineSpacingRows = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
+    s.inlineSpacing = getConfigInt(kInlineAlbumSpacing, kDefaultInlineAlbumSpacing);
+    if (s.inlineSpacing < 0 || s.inlineSpacing > kInlineSpacingInset) s.inlineSpacing = kDefaultInlineAlbumSpacing;
     s.hideSingleSubgroup = getConfigBool(kHideSingleSubgroup, kDefaultHideSingleSubgroup);
     // A style this build can't draw reads as List, and the options clamp (DisplayStyle.h).
     s.displayStyle = acceptedDisplayStyle(getConfigInt(kDisplayStyle, kDefaultDisplayStyle));

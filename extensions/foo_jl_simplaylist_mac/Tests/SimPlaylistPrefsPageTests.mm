@@ -6,15 +6,15 @@
 //  a stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
 //  never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control with its id, of its
 //  kind, whose action reaches the target; the other ids are there once; no two shown controls overlap and no two cards,
-//  every control lies inside a card and everything inside the 660 pt page, in both states of the spacing slot; the
+//  every control lies inside a card and everything inside the 660 pt page, for every List header; the
 //  cards are where the design puts them, in reading order, Display Style holding List's group headers, the column
 //  header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it reads and
 //  disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each (?)
 //  button holds its text, formatted (P11-1: the markup's markers gone), shown whole in a selectable text view 340 wide
 //  in its 368 wide popover (the Keep playing one today's, unchanged; the group pattern's with its warning sign, D339),
 //  each popover rendered light and dark for eyes, and Try JL Shell's shows a profile path holding the markup's
-//  characters as it is; the spacing slot shows Album spacing for Inline and Group header spacing otherwise, in one
-//  frame. The group pattern block (P9-6): under the header pattern's line, the box with its action and (?), the field
+//  characters as it is; Album spacing is available for all List headers and Group header spacing
+//  only for separate headings. The group pattern block (P9-6): under the header pattern's line, the box with its action and (?), the field
 //  indented under it with PR #26's pattern as its placeholder, its line, the warning box with its lead and text, then
 //  the subgroup pattern. -layoutReport fails a page with a control moved onto another or out of its card. Each card's
 //  labels fit (P9-Q): the library sort note shows whole, and every text a pattern's line can show but a preview (each
@@ -37,7 +37,7 @@
 //  given don't resolve, with its tooltip, and its click shows nothing with no window; once the page is in a window it
 //  asks the gate to refresh, and so on a gate laid onto a page in one (P9-L). Two, three and four columns (P10-2): at each count every card where a copy of the reading order's table
 //  puts it, the column bottoms, Try JL Shell 620 wide under the lowest, the page as wide as its columns, the report
-//  clean in every state of the spacing slot (each view inside its own card, hidden ones too), the controls in their
+//  clean for every header style (each view inside its own card, hidden ones too), the controls in their
 //  cards, the info button at the right edge, the (?) buttons in order; every Try JL Shell layout at each count; the
 //  same views across counts, back where they were at two; the report fails a control moved into another card, a hidden
 //  one out of its own, a view added after the build. In a borderless window, as the host holds the scroll view: its
@@ -502,7 +502,7 @@ void checkMainPage() {
         CHECK(all, "each in Display Style");
         CHECK(ordered, "in that order, top to bottom");
         CHECK(cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.albumSpacingHeading) == style,
-              "the spacing slot's other pair too");
+              "Album spacing is in Display Style");
         CHECK([c.headerDisplayHeading.stringValue isEqualToString:ns(prefs_text::kHeaderDisplayHeading)],
               "Header display's heading");
         CHECK(findLabel(page, ns(prefs_text::kDisplayStyleHint)) != nil &&
@@ -585,10 +585,10 @@ void checkMainPage() {
                   cardOf(c.cards, c.showGroupDurationCheckbox) == style && cardOf(c.cards, c.headerSizePopup) == style &&
                   cardOf(c.cards, c.headerAccentPopup) == style,
               "Welcome Sheet, Header display, Show album duration, Size and Accent in Display Style");
-        CHECK(NSEqualRects(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame) &&
-                  NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame) &&
+        CHECK(!NSIntersectsRect(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame) &&
+                  !NSIntersectsRect(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame) &&
                   cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.groupHeaderSpacingPopup) == style,
-              "the spacing pairs in one frame inside Display Style");
+              "the spacing controls have separate rows in Display Style");
         CHECK(cardOf(c.cards, c.displaySizePopup) == cardTitled(page, c.cards, prefs_text::kTrackLinesCard),
               "Row size in Track Lines");
         CHECK(cardOf(c.cards, c.albumArtSizeSlider) == cardTitled(page, c.cards, prefs_text::kAlbumArtCard),
@@ -656,18 +656,16 @@ void checkMainPage() {
         CHECK(sameFrames(page, framesAtStart, 0.001), "where it started");
     }
 
-    g_context = "the spacing slot (Inline)";
-    [c showSpacingForHeaderStyle:2];
-    CHECK(!c.albumSpacingHeading.hidden && !c.inlineAlbumSpacingPopup.hidden, "Album spacing shows for Inline");
-    CHECK(c.groupHeaderSpacingHeading.hidden && c.groupHeaderSpacingPopup.hidden, "Group header spacing hides");
-    CHECK([c.albumSpacingHeading.stringValue isEqualToString:ns(prefs_text::kAlbumSpacingHeading)], "its heading");
-    for (int64_t style : {0, 1, 3}) {
+    g_context = "List spacing controls";
+    [c enableSettingsForDisplayStyle:simplaylist::kDisplayStyleList];
+    for (NSInteger style : {2, 3, 1, 0}) {
+        [c.headerStylePopup selectItemAtIndex:style];
         [c showSpacingForHeaderStyle:style];
-        CHECK(c.albumSpacingHeading.hidden && c.inlineAlbumSpacingPopup.hidden, "Album spacing hides otherwise");
-        CHECK(!c.groupHeaderSpacingHeading.hidden && !c.groupHeaderSpacingPopup.hidden, "Group header spacing shows");
+        CHECK(!c.albumSpacingHeading.hidden && !c.inlineAlbumSpacingPopup.hidden && c.inlineAlbumSpacingPopup.enabled,
+              "Album spacing is available for every List header");
+        CHECK(!c.groupHeaderSpacingHeading.hidden && !c.groupHeaderSpacingPopup.hidden, "Header spacing stays in place");
+        CHECK_EQ((bool)c.groupHeaderSpacingPopup.enabled, style < 2, "Only separate headings have adjustable spacing");
     }
-    CHECK(NSEqualRects(c.groupHeaderSpacingPopup.frame, c.inlineAlbumSpacingPopup.frame), "one frame for both pop-ups");
-    CHECK(NSEqualRects(c.groupHeaderSpacingHeading.frame, c.albumSpacingHeading.frame), "and both headings");
 
     g_context = "the settings each style reads (P10-1)";
     {

@@ -2,8 +2,8 @@
 //  PrefsRulesTests.cpp
 //  foo_simplaylist_mac
 //
-//  Which Preferences controls show or take input (Core/PrefsRules.h, p9-design P9-3): the spacing slot shows Album
-//  spacing for Inline only, as the page did before P9 (style == 2); the group pattern's checkbox needs a header pattern
+//  Which Preferences controls take input (Core/PrefsRules.h): only a separate
+//  heading has adjustable height, the group pattern's checkbox needs a header pattern
 //  and its field the box ticked too, and the option is on only with a pattern (P9-6, N5); the library sort field follows
 //  its checkbox. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
@@ -16,13 +16,13 @@
 using namespace simplaylist;
 
 int main() {
-    g_context = "the spacing slot";
-    CHECK(!spacingSlotShowsAlbumSpacing(0), "Above tracks: Group header spacing");
-    CHECK(!spacingSlotShowsAlbumSpacing(1), "Album art aligned: Group header spacing");
-    CHECK(spacingSlotShowsAlbumSpacing(2), "Inline: Album spacing");
-    CHECK(!spacingSlotShowsAlbumSpacing(3), "Under album art: Group header spacing");
+    g_context = "adjustable header spacing";
+    CHECK(groupHeaderSpacingEnabled(0), "Above tracks");
+    CHECK(groupHeaderSpacingEnabled(1), "Album art aligned");
+    CHECK(!groupHeaderSpacingEnabled(2), "Inline");
+    CHECK(!groupHeaderSpacingEnabled(3), "Under album art");
     for (int64_t style : {int64_t(-1), int64_t(4), INT64_MAX, INT64_MIN}) {
-        CHECK(!spacingSlotShowsAlbumSpacing(style), "a value out of range: Group header spacing");
+        CHECK(!groupHeaderSpacingEnabled(style), "a value out of range");
     }
     CHECK_EQ(kHeaderDisplayInline, 2, "Inline is 2 (ConfigHelper.h)");
 

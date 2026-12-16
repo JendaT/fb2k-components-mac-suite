@@ -98,7 +98,7 @@ inline constexpr const char *kGroupPatternPlaceholder = "['['%date%']' ][%album%
 inline constexpr const char *kPreviewPrefix = "Preview: ";
 inline constexpr const char *kHeaderDisplayHint = "How List shows a group's header. Rows and Grid draw their own.";
 inline constexpr const char *kAlbumSpacingTooltip =
-    "Empty rows between albums, after the tracks or the album art, whichever ends lower";
+    "Inset keeps album colors continuous with 6 pt above and below each album. Close removes that space.";
 // The value right of Album Art's Size heading (a long long), and the cover cache's size in MB (an unsigned long long).
 inline constexpr const char *kAlbumArtSizeFormat = "%lld px";
 inline constexpr const char *kCoverCacheFormat = "Cover cache: %llu MB";
@@ -107,7 +107,7 @@ inline constexpr const char *kCoverCacheHint =
     "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
-inline constexpr const char *kGlassBackgroundHint = "A translucent panel background.";
+inline constexpr const char *kGlassBackgroundHint = "Adds translucency and soft highlights to the column header, selections and covers.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
@@ -347,7 +347,7 @@ inline constexpr const char *kTryShellHelp =
 // Pop-up items, by stored value
 inline constexpr const char *kSizeItems[] = {"Compact", "Normal", "Large"};  // Row size, and the column header's Size
 inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", "Larger"};
-inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows"};
+inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows", "Inset"};
 inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
 inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",

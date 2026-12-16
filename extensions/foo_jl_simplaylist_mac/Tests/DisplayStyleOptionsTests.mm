@@ -59,7 +59,7 @@ SimPlaylistSettings loaded(const Store &store) {
     s.subgroupPattern = "[Disc %discnumber%]";
     s.showFirstSubgroup = true;
     s.albumArtSize = 96;
-    s.inlineSpacingRows = 2;
+    s.inlineSpacing = 2;
     s.queueStyle = 1;
     s.accentMode = 1;
     s.glass = true;

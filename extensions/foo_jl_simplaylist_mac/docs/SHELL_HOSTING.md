@@ -12,9 +12,9 @@ Where the code is:
 
 | File | What it does here |
 |---|---|
-| `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `settingsForView`, `showsHeader`, `headerAccent`, `showsBand` |
+| `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `showsHeader`, `headerAccent`, `showsBand` |
 | `Core/ColumnFitter.{h,mm}` | The stored column list, the display list the header and the view draw, and the fill |
-| `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyBackground`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
+| `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyViewSettings`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
 | `UI/SimPlaylistColumnsController.mm` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
 | `UI/SimPlaylistHeaderBar.mm` | `lockedColumnIndex`; the header's fill through `fb2k_ui::headerBackgroundColorForGlass` |
 | `UI/SimPlaylistRoleBand.mm` | A bound panel's band, filled as the header is, and the panel's stack (W7) |
@@ -44,30 +44,25 @@ or `jl_bind` other than those.
 
 ## The background
 
-From the stored Glass background preference and the host (`panelBackground`). "Fill" is the list, the column header and the
-scroll view drawing a background of their own; "own blur" is the `NSVisualEffectView` the panel puts beneath them.
+The controller calls `panelBackground` with the stored Glass preference, host parameters and macOS Reduce transparency
+setting. `-applyViewSettings` updates the list, header, band, scroll view and optional blur together on load, on style
+or preference changes and when the system accessibility settings change.
 
-| Glass background | Host | Fill | Own blur |
-|---|---|---|---|
-| off | classic | yes | no |
-| on | classic | no | yes |
-| off | shell | no | no |
-| on | shell | no | no |
+| Glass background | Host | Panel fills its background | Panel owns a blur layer | Highlights |
+|---|---|---|---|---|
+| Off | Classic | Yes | No | No |
+| On | Classic | No | Yes | Yes |
+| Off | Shell | No | No | No |
+| On | Shell | No | No | Yes |
 
-- **In the shell the panel is transparent**: no fill and no blur of its own, glass or not, so what the shell draws behind it
-  shows through. The shell owns glass (KB 15 §4.2).
-- **The column header's exception.** With no fill, the header draws `fb2k_ui::headerBackgroundColorForGlass`, which is
-  nothing except in two cases, in the shell as in classic glass mode: with Header Accent set to Tinted it fills with the
-  accent colour at alpha 0.15, and with the system's Reduce transparency on it fills with the colour it has in classic at
-  alpha 0.8. `jl_chrome=minimal` drops the tint, so there only Reduce transparency fills it.
-- **How it is applied.** `-applyBackground` sets the blur layer, the header's `glassBackground` and the scroll view
-  (`fb2k_ui::configureScrollViewForGlass`) from one `panelBackground`. The view gets `settingsForView(_settings,
-  _hostParams)`, a copy of the settings whose `glass` means "no fill of its own". The controller keeps the stored preference
-  for its diffs, and reads its `glass` only in `-applyBackground`. With a classic host the copy equals the settings.
-- [measured 2026-11-15, P5-3, D160] Shell panels print `fill=0 blur=0` at both glass steps; offscreen, 87-94% of the
-  list's pixels are alpha 0 where classic has none; the shell set's glass shot equals its non-glass shot, pixel for pixel.
-- Tests: `PanelHostParamsTests` (the table, the copy), `SimPlaylistViewDrawTests` (the view's no-fill),
-  `SimPlaylistHeaderBarTests` (the header, glass off and on, branching on Reduce transparency).
+Reduce transparency overrides every row. The panel draws a solid background and disables its blur and highlights.
+The stored preference stays intact.
+
+With a transparent panel, Tinted adds a 15% accent to the column header. `jl_chrome=minimal` drops that tint.
+The shell provides the backdrop for either Glass preference. Highlights follow the preference independently.
+
+`PanelHostParamsTests` checks the table and accessibility override. `SimPlaylistHeaderBarTests` and
+`SimPlaylistViewAlbumColorsTests` exercise the two finishes over the same transparent background.
 
 ## Columns fill the width
 
@@ -243,7 +238,7 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 ## A typed jl_host=shell in a classic layout
 
 The layout editor passes whatever the line says, so `simplaylist jl_host=shell` works without the shell. It is harmless
-and visible: the panel draws no background (what is behind it in the window shows), Glass background adds no blur, and
+and visible: the panel stays transparent unless Reduce transparency is on, Glass background adds no blur, and
 the columns fill the width for display. Nothing it saves differs: the fill is a display copy and the stored widths stay
 the user's (read in code; the P5-1 panels run, D156, showed only that no layout adds a prefs key). With the parameter taken off the line, the next instantiate makes a classic
 panel.

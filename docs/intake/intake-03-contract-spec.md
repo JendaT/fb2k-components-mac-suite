@@ -3,7 +3,7 @@
 **Repo destination:** `docs/intake/intake-03-contract-spec.md`
 **Owner:** SHARED — tools worker and extension worker both comply.
 Changes require repo-overseer sign-off; this document is the interface.
-**Status:** v1.3 — 2026-12-09
+**Status:** v1.4 — 2026-12-09
 
 ## Boundary principle
 
@@ -62,10 +62,12 @@ intake tag-apply (<root> | --release-dir <abs>)
 intake status   [--filter k=v...]             # sidecar inventory
 intake collections                            # genre map folder list (picker)
 intake income                                 # income folders (income.yaml)
-intake version                                # {cli, schema, engine, commands}
+intake version                                # {cli, schema, engine, commands, features}
+intake doctor                                 # requirements check (read-only)
+intake init      --rules-dir <abs> --spec <file> [--dry-run]
+                                              # write a new rules folder
 intake bootstrap --tree <path>... [--prior-weight <w>] [--out <dir>] [--force]
-                                              # human-only; not part of the
-                                              # component-facing contract
+                                              # build the collection maps from library trees
 ```
 
 `reject` semantics: legal from `new`, `resolved`, `proposed`, `approved`;
@@ -162,7 +164,8 @@ an error.
 | `tag-apply --choices`, `--all-better`, `--recover` | `resolved`, `proposed`, `approved` (stored); `placed`, `gc_done`, a journal-found release (written) | `new`, `placing`, `rejected` |
 | `tag-apply --clear` | `resolved`, `proposed`, `approved` | every other status |
 | `tag-apply --undo` | `placed`, `gc_done`, a journal-found release | every other status |
-| `status`, `collections`, `income`, `version` | read-only, no root status | — |
+| `status`, `collections`, `income`, `version`, `doctor` | read-only, no root status | — |
+| `init`, `bootstrap` | no root (they write rules files only) | — |
 
 A release found only in the journal has `status: null`.
 
@@ -206,6 +209,153 @@ already has an identification or a proposal is kept: `scan` sets
 itself a root, and never write `<income folder>/.intake.json`. Loose audio
 files at an income folder's top level are not resolved.
 
+### Setup commands (normative)
+
+`init`, `bootstrap` and `doctor` serve a first setup (amendment 005). A
+consumer runs `init` and `doctor` only when `version.commands` lists them,
+and `bootstrap` only when `version.features` lists `bootstrap-safe`. None of
+them addresses a root or takes an album lock.
+
+**Arguments.** Each setup command accepts only the options listed for it,
+plus `--json`. Anything else is `E_BAD_ARGS` (exit 2, `data: null`): a
+positional argument, an unknown option, and an option of another command
+(`--force` on `init`, `--offline` on `bootstrap`). A value option without a
+value, or given twice, is `E_BAD_ARGS` (`bootstrap`'s `--tree` and
+`--prior-weight` repeat per tree, as its Options say); an option in the
+place of a value counts as no value (`--tree --json`).
+
+**Paths under /Volumes.** No setup command creates, writes or reads anything
+under a `/Volumes/<name>` that is missing or not a mount point (a leftover
+local folder where a share should be mounted), and none creates
+`/Volumes/<name>` itself. Such a path is `E_NOT_FOUND`, `path` the
+`/Volumes/<name>` dir. This covers `init`'s rules folder and the spec's
+income folders, library roots and journal folder (which `execute` creates
+later), and `bootstrap`'s trees and output folder.
+
+**`init`** writes a new rules folder from a spec file ("Setup command
+data").
+- Options: `--rules-dir`, `--spec`, `--dry-run`.
+- It writes exactly `income.yaml`, `structure.yaml` and `styles.yaml` in
+  `--rules-dir`, and nothing else anywhere: no `config.toml`, no maps, no
+  journal. It reads neither `INTAKE_RULES_DIR` nor `config.toml`.
+  - `income.yaml`: the spec's income folders, in spec order.
+  - `structure.yaml`: tiers `music.hq` (root: `library`) and `music.uhq`
+    (root: `hires_library`, else `library`), and `journal.path`. Every other
+    setting stays at the CLI's defaults; doc 02 lists the template.
+  - `styles.yaml`: empty `styles` and `genres`.
+  - The files hold only the spec's values and the CLI's defaults. Each loads
+    back, through the loaders every command uses, to exactly the spec's
+    values.
+- It creates `--rules-dir` and its missing parents ("Paths under /Volumes").
+- **It never overwrites.** When any of the three files exists (a dangling
+  symlink counts), it answers `E_EXISTS` once per such file (`path`: the
+  file) and writes nothing, on `--dry-run` too. A file that appears during
+  the run is never replaced: it gives `E_EXISTS`, and the files this run
+  already published are removed. There is no `--force`.
+- **Order.** It publishes `structure.yaml`, then `styles.yaml`, then
+  `income.yaml`. A write failure is `E_IO` (`path`: the file). A failed run
+  leaves no file behind; a folder it created may remain, empty. Only SIGKILL
+  during the writing can leave some of the files, and then never
+  `income.yaml` alone: the set reads as incomplete (`E_NO_RULES` with
+  `found`), not as working rules.
+- Temporary files are hidden files in `--rules-dir`, removed on every exit
+  except SIGKILL. No command reads them.
+- A stop signal while it writes is held until the writing ends.
+- `--dry-run` runs every check, writes nothing, and lists the files it would
+  write.
+- **Errors, in the order checked.** Only the first failing step is reported
+  (`E_EXISTS` lists every existing file):
+  1. `E_BAD_ARGS`: "Arguments"; `--rules-dir` missing, not absolute and
+     normalized, or an existing non-directory; `--spec` missing. `--spec`
+     may be relative to the working directory.
+  2. `E_NOT_FOUND`: the spec file cannot be read (`path`: the file).
+  3. `E_NOT_FOUND`: "Paths under /Volumes", checked on the spec's paths
+     before the spec rules, so a share that is not mounted is
+     `E_NOT_FOUND`, never "not an existing directory".
+  4. `E_BAD_ARGS`: a spec that breaks a rule under "Spec file".
+  5. `E_EXISTS`.
+
+**`bootstrap`** builds `genre-map.yaml` and `label-map.yaml` from library
+trees laid out as `<tree>/<Collection>/<Artist>/<release>` (doc 02
+"Bootstrap"), plus a naming report. It reads only the trees and writes only
+in its output folder: `--out`, default the rules folder.
+- Options: `--tree` (repeatable), `--prior-weight` (applies to the `--tree`
+  before it), `--out`, `--force`, `--dry-run`.
+- **Collection folders** are the folders directly in a tree root. Hidden
+  folders (a leading `.`) and junk folders are neither collections nor read,
+  at any level: `@eaDir` (doc 01's resolver junk list; its file entries
+  `.DS_Store`, `._*` and `Thumbs.db` are never folders), plus `#recycle`
+  and `#snapshot` (a NAS's recycle bin and snapshots), in any case.
+- **Before the walk**, each of these answers at once and writes nothing.
+  They are checked in this order, and only the first failing kind is
+  reported:
+  - `E_BAD_ARGS`: "Arguments"; no `--tree`; `--prior-weight` before any
+    `--tree`, or given twice for one tree; a weight that is not, as a whole,
+    a number above 0; the same tree twice, or one tree inside another
+    (compared as the spec's paths are: after NFC, and by real path);
+  - `E_NO_RULES`: no `--out` and no rules folder;
+  - `E_NOT_FOUND`: a tree that is not a directory (`path`: the tree); a tree
+    or the output folder under a `/Volumes/<name>` that is missing or not
+    mounted ("Paths under /Volumes");
+  - `E_EXISTS`: a map already exists in the output folder (any file system
+    entry, a dangling symlink too; one entry per map, `path`: the map),
+    unless `--force`. On `--dry-run` too.
+- **The walk** only reads.
+  - A tree root or a collection folder that cannot be listed is `E_IO`:
+    `path` is the first such folder, `msg` gives how many, and nothing is
+    written.
+  - So is a tree root that, when the walk ends, can no longer be listed or
+    lists other collection folders (a share that went away).
+  - Any other entry that cannot be read (an artist or slot folder, one
+    entry's stat) is skipped and counted in `read_errors`.
+  - A walk that counted no release writes nothing: `E_NOT_FOUND` ("no
+    release found under the trees"), `path` the first tree. On `--dry-run`
+    and with `--force` too.
+- **The write phase** starts only after a complete walk, and never on
+  `--dry-run`.
+  - The output folder is checked again ("Paths under /Volumes") before
+    anything is written.
+  - Both maps are published, or neither. A map is never replaced: one that
+    appeared during the walk gives `E_EXISTS` (`path`: that map), and a map
+    this run already published is removed again.
+  - A write failure is `E_IO` (`path`: the file), with the same cleanup.
+  - Then the naming report goes to `<out>/docs/naming-variants-report.md`,
+    replacing an earlier report. If that fails, the maps stay and `report`
+    is null.
+  - The output folder and `docs/` are created when missing.
+  - Temporary files are as for `init`.
+- **Stop signals.** One during the walk ends the CLI at once, with nothing
+  written. One during the write phase is held until the phase ends; the CLI
+  then prints its normal envelope and exits as usual. Only SIGKILL in the
+  write phase can leave a single map; consumers send SIGTERM first and wait
+  at least 10 s ("Killing a command").
+- **Other map writers.** `assign` and `propose` (feedback, learned aliases)
+  and `execute` (placement counts) also write `genre-map.yaml`, with no lock
+  against `bootstrap` ("E_LOCKED", Scope). One that loaded the map before
+  `bootstrap` published it replaces the new map with its own content. A
+  consumer starts `bootstrap` only while no `assign`, `propose` or `execute`
+  it started is running.
+- **`--force`** is for Terminal use; consumers never pass it. It skips both
+  `E_EXISTS` checks and replaces existing maps, each atomically; the pair is
+  then not all or nothing.
+
+**`doctor`** reports what the CLI needs from the system, so a consumer can
+say what is missing.
+- Options: `--dry-run`, accepted and ignored, as for `tags`.
+- It is read-only. It needs no rules folder, makes no network request and
+  changes nothing. It exits 0 whatever it finds: a missing tool is a value,
+  not an error.
+- It finds each thing the way the commands do: the Python interpreter of the
+  beets shim and the tag helper (in the order `python.source` lists below),
+  the helper scripts, and the tools on `PATH`.
+- It starts that interpreter once, with a 5 s limit, to read the Python,
+  beets and mutagen versions. It does not start the macOS `/usr/bin/python3`
+  placeholder while the developer tools are missing: that opens an install
+  dialog.
+- **The Discogs token is never printed.** `doctor` reports only whether a
+  usable token exists, by the rule the Discogs client applies
+  (`discogs_token` below). It does not try the token on Discogs.
+
 ## JSON conventions
 
 - **Envelope (universal).** Every `--json` invocation emits exactly one
@@ -216,6 +366,9 @@ files at an income folder's top level are not resolved.
   `false`, `data` carries the successful subset, and `errors[]` is
   non-empty. On exit 2 (error) `data` is `null` and `errors[]` is
   non-empty. `errors[]` is `[]` whenever `ok` is `true`.
+- **Error entries** may carry more members than `code`, `msg` and `path`,
+  defined per code in this document (amendment 005 item 3). Consumers ignore
+  members they do not know.
 - Roots are addressed by sidecar `id` OR absolute path (CLI accepts both).
 - **Tag command addressing.** The tag commands also accept two more forms.
   - **A sidecar id whose sidecar is gone.** It is found in the journal: the
@@ -404,6 +557,12 @@ Alternative = {release_id, distance, title, date, country, format, catno, track_
   - a file that takes no tag writes (`not_writable`).
 - **Album changes:** `expect` is the album's `current` list as `tags`
   showed it. Each file is checked against its own entry.
+- **Album IDs fill only:** a MUSICBRAINZ_ALBUMID or DISCOGS_RELEASE_ID
+  change from `mb`, `discogs` or `canonical` sets only the files without
+  one. A file that had one when shown and has one now keeps it: no row and
+  no `conflict`, even when the two differ. `expect` still covers every
+  file, and a file that gained or lost its ID since is still a `conflict`.
+  `source: "user"` overwrites and `value: []` removes.
 - **`releases`:** the releases the window showed. They are stored with the
   choices.
 
@@ -458,10 +617,10 @@ depends on why nothing applied:
 - **`E_TAG_CONFLICT`** (`E_UNDO_CONFLICT` for `--undo`): at least one
   skipped change is `conflict` or `changed_since`, or a file changed during
   a library write. In that last case the write is rolled back as a whole.
-- **`E_NO_CHANGES`:** any other case. Either `--all-better` found no better
-  row, or every change was skipped for another reason (`ambiguous`,
+- **`E_NO_CHANGES`:** any other case. `--all-better` found no better row,
+  or each change was either skipped for another reason (`ambiguous`,
   `weak_match`, `not_writable`, `bad_path`, `unknown_field` or
-  `bad_expect`).
+  `bad_expect`) or an album ID with no file left to fill.
 
 `msg` lists the skipped rows for display only; consumers do not parse it.
 To show why, a consumer re-reads `tags --offline`.
@@ -470,14 +629,129 @@ To show why, a consumer re-reads `tags --offline`.
 and it means the write may be complete. `tags` then shows
 `recovery_pending`, and `tag-apply --recover` finishes the write.
 
+### Setup command data
+
+**Spec file** (`init --spec <file>`), JSON:
+
+```
+{ "income": [ {"name": <string>, "path": <abs dir>, "source_type": <word>}, ... ],
+  "library": <abs dir>,
+  "hires_library": <abs dir> | null,          optional; null, absent or equal to library: the same as library
+  "journal_path": <abs file path> }
+```
+
+Example: `{"income": [{"name": "downloads", "path":
+"/Users/x/Music/fixture-income", "source_type": "web"}], "library":
+"/Volumes/music/fixture-library/music.hq", "hires_library": null,
+"journal_path":
+"/Volumes/music/fixture-library/music.meta/intake-journal.ndjson"}`
+
+The whole file is refused (`E_BAD_ARGS`, nothing written) when:
+- it is not JSON, a key is missing or mistyped, or it has a key not listed
+  above (later keys come with a `features` entry, so nothing is dropped
+  silently);
+- `income` is empty;
+- a `name` is empty, longer than 64 Unicode code points, contains `/` or a
+  control character, starts with `-`, or is given twice (compared after
+  NFC);
+- a `source_type` does not match `^[a-z][a-z0-9_]*$`;
+- a path is not absolute and normalized (no `.` or `..` segment, no empty
+  segment, no trailing `/`);
+- an income path, `library` or `hires_library` is not an existing directory;
+- two income folders are equal or nested;
+- an income folder and a library root are equal or nested;
+- `hires_library` is spelled differently from `library` and the two are
+  equal or nested (to use one folder for both, leave `hires_library` out);
+- `journal_path` is an existing directory or lies inside an income folder.
+  It may lie inside a library root.
+
+Paths are compared after NFC normalization and, where they exist, also by
+real path; equality or nesting found either way counts. The files get the
+paths as given. `msg` names the key and the rule.
+
+**`init --json`** → `data`: `{rules_dir, dry_run, files: [<abs path>],
+found: [<file name>]}`.
+- `rules_dir`: absolute.
+- `files`: the files written, in publish order (`structure.yaml`,
+  `styles.yaml`, `income.yaml`); on `--dry-run`, the files it would write.
+- `found`: as for `E_NO_RULES` ("Error surfaces"), read before the run.
+  After a successful `init` only the maps can be listed. A consumer offers
+  `bootstrap` only when neither map is.
+
+**`bootstrap --json`** → `data`:
+
+```
+{ out, dry_run, trees: [{path, weight}],
+  collections, artists, labels, releases, unparsed,
+  read_errors, read_error_paths: [<abs path>], report: <abs path> | null }
+```
+
+- `out` and `trees[].path` are absolute.
+- `collections`: distinct collection folder names over all trees. `artists`
+  and `labels`: the keys written to the two maps. `releases`: every release
+  dir counted (doc 02); at least 1, since an empty walk is an error.
+  `unparsed`: release dir names no grammar parsed; the report lists the
+  first 30.
+- `read_errors`: entries skipped because they could not be read.
+  `read_error_paths`: the first 10 of them.
+- `report`: the naming report written; null on `--dry-run` or when it could
+  not be written.
+- On `--dry-run` the counts are those a real run would write.
+
+**`doctor --json`** → `data`:
+
+```
+{ python:  {path, source: "env" | "config" | "beet" | "default", version: string | null, error: string | null},
+  beets:   string | null,
+  mutagen: string | null,
+  scripts: {shim: <abs path> | null, tag_io: <abs path> | null},
+  shim_override: bool,
+  tools:   {flac, metaflac, 7z, unar},             each <abs path> | null
+  discogs_token: "ok" | "missing" | "file_mode",
+  discogs_token_file: <abs path> }
+```
+
+- `python.path`: the interpreter the CLI starts, absolute when found, else
+  the bare name. `source`, first match wins: `env` (`INTAKE_PYTHON`),
+  `config` (`config.toml` `python`), `beet` (the interpreter on the first
+  line of `beet`, looked up on `PATH`, then in `/opt/homebrew/bin` and
+  `/usr/local/bin`), `default` (`python3`).
+- `python.version`: null when it could not be read; `python.error` then says
+  why, else it is null. Values: `not_found` (could not be started), `failed`
+  (exited with an error or gave no usable answer), `timeout` (no answer
+  within 5 s), `placeholder` (the placeholder above, not started). An open
+  set: consumers show a value they do not know as given.
+- `beets`, `mutagen`: the module versions in that interpreter; null when not
+  importable, or when `python.version` is null.
+- `scripts`: the beets shim script and the tag helper script the CLI would
+  run; null when the file is missing.
+- `shim_override`: true when `INTAKE_BEETS_SHIM` is set. The shim then runs
+  that command instead of the script under `python.path`, so `beets`
+  describes the tag helper's interpreter, not the shim's.
+- `tools`: `7z` is `7zz`, else `7z`. An open set: consumers show a key they
+  do not know as given.
+- `discogs_token`: `ok`, a non-empty `DISCOGS_TOKEN`, else a non-empty first
+  line in the token file; `file_mode`, the file exists but group or others
+  can read it, so it is refused (`chmod 600` fixes it); `missing`, neither.
+  The token appears nowhere in the output.
+- `discogs_token_file`: the file the CLI reads (`INTAKE_DISCOGS_TOKEN_FILE`,
+  else `~/.config/intake/discogs_token`), so a consumer can say where the
+  token goes.
+
 ## Versioning
 
-- `intake version --json` → `data: {cli, schema, engine, commands}`. `cli`
-  and `engine` are semver strings (`engine` MAY be `null` when the beets
-  shim is absent); **`schema` is an integer**, currently **1**. `commands`
-  is an array of the command names this CLI accepts; consumers detect
-  optional commands (e.g. `reject`, `income`, `tags`, `tag-apply`) with
-  it, not from `E_BAD_ARGS` text.
+- `intake version --json` → `data: {cli, schema, engine, commands,
+  features}`. `cli` and `engine` are semver strings (`engine` MAY be `null`
+  when the beets shim is absent); **`schema` is an integer**, currently
+  **1**. `commands` is an array of the command names this CLI accepts;
+  consumers detect optional commands (e.g. `reject`, `income`, `tags`,
+  `tag-apply`, `init`, `doctor`) with it, not from `E_BAD_ARGS` text.
+- `features` (CLI 0.6.0 and later) is an array of strings naming behaviours
+  that `commands` cannot show. Absent means none. An open set: consumers
+  ignore entries they do not know. Defined:
+  - `bootstrap-safe`: `bootstrap` behaves as "Setup commands" states. A
+    consumer runs `bootstrap` only when it is listed, so it never runs the
+    older `bootstrap`, which `commands` lists too.
 - `schema` versions this document's JSON surface: the sidecar schema plus
   the `--json` `data` shapes specified here. It is bumped by the overseer
   in the amendment that makes a breaking change — removal, rename, type
@@ -571,6 +845,8 @@ shadows are relocated into the dj zone along with the primary files
 `/volume1/music/music.meta/intake-journal.ndjson` *(location pending
 confirmation)* — deliberately a sibling of ALL `music.*` tiers: one journal
 for the whole share; the tier is encoded in each record's `target_path`.
+A setup written by `init` may put it inside a library root (amendment 005
+item 1): a library that is a whole share has no other place on it.
 Append-only, one JSON object per line:
 `{seq, ts, event, sidecar_id, audio_hashes[], target_path, cli_version}`.
 Journal is the authority for "is it in the library"; sidecars are working
@@ -629,9 +905,24 @@ Error codes are of two kinds.
 **open** — consumers MUST render unrecognised codes generically from
 `msg`/`path` rather than failing. Consumers must handle four codes
 specifically: `E_NO_RULES`, `E_BAD_RULES`, `E_NO_JOURNAL` and
-`E_BAD_STATUS`. Any other code, `E_BAD_ARGS` included, is rendered
+`E_BAD_STATUS`, plus `E_EXISTS` and `E_IO` from `init` and `bootstrap`
+(amendment 005). Any other code, `E_BAD_ARGS` included, is rendered
 generically. The current full inventory stays discoverable in docs 01/02
 without being frozen into this contract.
+
+**`E_NO_RULES`:** the command found no usable rules: no rules folder is
+configured, or `income.yaml` lists no income folder (the folder or the file
+is missing, or the file has no usable `income` entry). Every `E_NO_RULES`
+entry carries:
+- `path`: the rules folder in use (`INTAKE_RULES_DIR`, else `config.toml`
+  `rules_dir`), absolute; null when none is configured;
+- `path_exists`: true when `path` is an existing directory;
+- `found`: which of `income.yaml`, `structure.yaml`, `styles.yaml`,
+  `genre-map.yaml` and `label-map.yaml` exist in `path` (any file system
+  entry), in that order; `[]` when `path` is null or missing.
+
+`data` stays null. A broken `income.yaml` is `E_BAD_RULES`, not
+`E_NO_RULES`.
 
 **`E_LOCKED`:** another intake process holds the release's lock. The CLI
 waits 5 s before reporting it.
@@ -674,6 +965,17 @@ consumer inert.
 anything changed. Nothing changed. For `execute --resume`, the root stays
 `placing`.
 
+**`E_EXISTS`** (`init`, `bootstrap`): a file the command would create
+already exists. One entry per file, `path` the file. Nothing was written.
+
+**`E_IO`** (`init`, `bootstrap`): a folder the command must read, or a file
+it must write, could not be read or written. `path` is the first one; for an
+unreadable folder `msg` gives how many. Nothing was written, except under
+`bootstrap --force`, where a map already replaced stays replaced.
+
+A consumer that runs `init` or `bootstrap` shows these two specifically for
+those commands.
+
 **Host-synthesized**, produced by a consumer when no envelope can exist:
 `E_NO_CLI` (binary not found, not executable, spawn failed, or stdout is
 not a parseable envelope — a CLI that cannot be understood is functionally
@@ -684,21 +986,26 @@ CLI MUST NOT emit these two; they are reserved.
 exited after its report budget. Reporting the timeout does not end the
 command.
 - **Report budgets:**
-  - 10 s for most commands;
+  - 10 s for most commands, `doctor` and `init` included;
   - `tags` and `tag-apply --dry-run`: 60 s with `--offline` when the
     release is addressed by its sidecar, and 5 minutes otherwise. They may
     run a MusicBrainz lookup and rate-limited Discogs requests. A release
     found through the journal or `--release-dir` has its audio hashed, even
     offline;
+  - `bootstrap`: 15 minutes;
   - none for `execute`, which runs detached.
 - **Read-only commands** (`status`, `collections`, `income`, `version`,
-  `tags` and `tag-apply --dry-run`) MAY be killed at their report budget.
-- **Mutating commands** write sidecars, tags or the journal: `scan`,
-  `resolve`, `identify`, `assign`, `propose`, `approve`, `reject`,
-  `execute`, `gc` and `tag-apply`. They are classified by command,
-  whatever the flags, except `tag-apply --dry-run`. A mutating command
-  MUST NOT be killed before a 15-minute cap. The consumer lets it run and
-  refreshes when it exits.
+  `doctor`, `tags` and `tag-apply --dry-run`) MAY be killed at their report
+  budget.
+- **Mutating commands** write sidecars, tags, the journal or rules files:
+  `scan`, `resolve`, `identify`, `assign`, `propose`, `approve`, `reject`,
+  `execute`, `gc`, `tag-apply`, `init` and `bootstrap`. They are classified
+  by command, whatever the flags, except `tag-apply --dry-run`. A mutating
+  command other than `bootstrap` MUST NOT be killed before a 15-minute cap.
+  The consumer lets it run and refreshes when it exits.
+- **`bootstrap`** MAY be killed at any time: a kill during the walk leaves
+  nothing, and its write phase holds SIGTERM until it ends. A consumer kills
+  it at its 15-minute budget and when the consumer quits.
 - **Never killed by a consumer:**
   - `execute`. It runs detached and survives the consumer quitting. An
     interrupted run leaves `placing` roots for `execute --resume`.
@@ -712,7 +1019,9 @@ SIGTERM first, then SIGKILL no sooner than 10 s later.
   shim, tag helper), the CLI kills that helper's process group and waits
   up to 5 s for it. It then removes the helper's partial output, best
   effort.
-- A stop signal outside a helper run ends the CLI at once.
+- A stop signal outside a helper run ends the CLI at once, except in the
+  write phase of `init` or `bootstrap`, which holds it until the phase ends
+  ("Setup commands").
 - The next `scan` removes anything an unpack left behind.
 
 **Inert state.** A consumer renders an inert state (explanatory tooltip)
@@ -867,3 +1176,43 @@ output, and a v1.2 consumer copes with any row in `written` and ignores
 and `--files-from`), then **0.5.0** for the scan budget, the `new`-root
 rebuild, the income-folder rule, `gc --dry-run` paths and the status
 summary fields.
+
+## v1.4 changes (amendment 005, 2026-12-09)
+
+Decision table in `AMENDMENTS.md` entry 005. Items are numbered as in the
+amendment ("amendment 005 item N" elsewhere in this document).
+
+- **Item 1** — `init` writes a new rules folder (`structure.yaml`,
+  `styles.yaml`, then `income.yaml`) from a spec file and never
+  overwrites; the spec rules; each setup command accepts only its own
+  options; no setup command uses a path under a `/Volumes/<name>` that is
+  not mounted.
+- **Item 2** — `bootstrap` joins the component-facing surface, replacing
+  amendment 002's "human-only" (CR-001.2): `E_EXISTS` before the walk and
+  at publish, a map never replaced, both maps or neither; `E_IO` for an
+  unreadable tree root or collection folder, other unreadable entries
+  counted in `read_errors`; a walk with no release writes nothing; NAS
+  recycle and snapshot folders are not collections; stop signals; other
+  commands' genre-map writes are not serialized with it; data pinned,
+  with `labels`, a full `unparsed` count and `report`. `E_EXISTS` and
+  `E_IO` described.
+- **Item 3** — error entries may carry more members; `E_NO_RULES` carries
+  `path`, `path_exists` and `found`. `data` stays null on exit 2.
+- **Item 4** — `doctor`, read-only; it says why Python could not be read;
+  the Discogs token is never printed.
+- **Item 5** — `features` in `version` data; `bootstrap-safe`.
+- **Item 6** — timeouts: `doctor` read-only (10 s); `init` mutating;
+  `bootstrap` 15 minutes, killed at it and on quit; writing rules files
+  makes a command mutating; the write phases of `init` and `bootstrap`
+  hold a stop signal.
+- **Item 8** — "Choices file" and "Nothing applicable": an album ID from a
+  source fills only the files without one (CR-005).
+
+Item 7 is this section and the status line. Item 2 changes behaviour for
+Terminal use (refusals before the walk, `E_IO`, refused arguments, no maps
+from an empty walk); `bootstrap`'s data was never specified before, so
+pinning it changes no shape a consumer relied on. `schema` remains **1**:
+every other change is additive, and a v1.3 consumer ignores the new
+error-entry members and `features`. CLI minor bump to **0.6.0** for
+`init`, `doctor`, the `bootstrap` changes, the `E_NO_RULES` members and
+`features`.

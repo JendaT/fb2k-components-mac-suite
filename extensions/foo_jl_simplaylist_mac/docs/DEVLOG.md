@@ -5746,3 +5746,10 @@ Each is measured in its subsection below; in short:
   changes re-read only around them. Kept as it is: the cost is off main and small at this size. Several narrow spans would be
   the change if much larger lists with scattered refreshes ever show it.
 
+## 2026-12-16 — Album spacing across List headers
+
+Under album art now reserves caption space before adding the selected gap. The One row
+fixture previously shared that row with the caption on short albums, so subsequent
+groups, scroll positions and mouse targets moved. Updated only the 18 grouped and
+windowed h3 cases in both List golden tables after checking the row arithmetic,
+hit testing and rendered captions. The other 78 cases are unchanged.

@@ -26,6 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistView (ListParts)
 
 // Drawing. Each draws from the group column's right edge, which the styles have at 0 (D173), so from x 0.
+- (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo;
 - (void)drawSparseRow:(NSInteger)row inRect:(NSRect)rect;
 - (void)drawDropIndicatorAtRow:(NSInteger)row;
 - (void)drawFocusRingForRect:(NSRect)rect;
