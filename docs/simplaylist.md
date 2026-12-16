@@ -54,10 +54,12 @@ In List, a group's header shows in one of four ways (**Header display** in the D
 |-------|-------------|
 | **Above tracks** | Header row appears above track rows with separator line |
 | **Album art aligned** | Header text starts at left edge, aligned with album art |
-| **Inline** | Header is the album's first row, beside the top of the album art, no separator line |
+| **Inline** | The album title sits beside the top of the cover, in a single track-height row |
 | **Under album art** | The caption wraps below the cover. Hover over the artwork for the full name and optional duration |
 
-With **Inline**, **Album spacing** replaces Group header spacing. The default **Inset** adds 6 pt above and below each album. A fine line separates albums and the background colors meet at that line. **Close** removes the extra space. **One row** and **Two rows** leave an untinted gap after the last track or the cover, whichever ends lower. Existing spacing choices are preserved.
+**Album spacing** applies to all four List headers. The default **Inset** adds 6 pt above and below each album. A fine line separates albums and the background colors meet at that line. **Close** removes the extra space. **One row** and **Two rows** leave an untinted gap below the tracks, cover and caption. SimPlaylist keeps your saved Inline spacing choice when you switch headers.
+
+For **Above tracks** and **Album art aligned**, **Group header spacing** also adjusts the height of the title row independently.
 
 <!-- Screenshot: Comparison of header styles -->
 
@@ -186,7 +188,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
-| Album spacing | Inline only. Choose Close, One row, Two rows or Inset | Inset |
+| Album spacing | All List headers. Choose Close, One row, Two rows or Inset | Inset |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
 | Glass background | Add translucency and highlights to Refined across all three styles | Off |

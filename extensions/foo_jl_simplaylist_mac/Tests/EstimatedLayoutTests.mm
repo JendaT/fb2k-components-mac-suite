@@ -292,7 +292,7 @@ int main() {
             DisplayLayout d = deriveDisplayLayout(window, policyOf(0, false, 64, 22), 2);
             checkArray(d.groupStarts, @[@0, @2, @4, @6, @8, @10, @14, @18, @20, @22, @24, @26, @28], "a group every 2 tracks around them");
             checkArray(d.groupHeaders, @[@"", @"", @"", @"", @"", @"A", @"B", @"", @"", @"", @"", @"", @""], "headers");
-            checkArray(d.groupPaddingRows, @[@2, @2, @2, @2, @2, @0, @0, @2, @2, @2, @2, @2, @2], "padding for 2 tracks, and the real groups' own");
+            checkArray(d.groupPaddingRows, @[@3, @3, @3, @3, @3, @1, @1, @3, @3, @3, @3, @3, @3], "one spacing row after each real or estimated group");
             checkArray(d.subgroupCountPerGroup, @[@0, @0, @0, @0, @0, @0, @1, @0, @0, @0, @0, @0, @0], "subgroups only in real groups");
             checkArray(d.subgroupStarts, @[@14], "the subgroup");
             CHECK(NSEqualRanges(d.detectedGroups, NSMakeRange(5, 2)), "the two real groups");
@@ -303,9 +303,9 @@ int main() {
             d = deriveDisplayLayout(window, policyOf(2, false, 64, 22), 2);
             CHECK_EQ(d.groupPaddingRows[0].integerValue, 1, "inline: the spacing");
 
-            // Style 3: under the art, 4 rows, 2 tracks and 1 for its text.
+            // Style 3: 4 cover rows minus 2 tracks, plus 1 caption and 1 spacing row.
             d = deriveDisplayLayout(window, policyOf(3, false, 64, 22), 2);
-            CHECK_EQ(d.groupPaddingRows[0].integerValue, 3, "under the art");
+            CHECK_EQ(d.groupPaddingRows[0].integerValue, 4, "under the art");
 
             // hideSingle takes B's lone subgroup, and estimated groups change nothing about that.
             d = deriveDisplayLayout(window, policyOf(0, true, 64, 22), 2);

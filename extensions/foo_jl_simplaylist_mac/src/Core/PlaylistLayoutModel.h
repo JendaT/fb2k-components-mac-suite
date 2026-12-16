@@ -50,9 +50,10 @@ NS_ASSUME_NONNULL_BEGIN
 // --- Pixel metrics (for offset/height queries) ---
 @property (nonatomic, assign) CGFloat rowHeight;
 @property (nonatomic, assign) CGFloat headerHeight;
-// Inline Inset only. The heading includes the top inset. The group's last
+// The heading includes the top inset, or consists solely of the inset
+// when the caption is under the cover. The group's last
 // padding row occupies the bottom inset instead of a full track height.
-@property (nonatomic, assign) CGFloat inlineGroupInset;
+@property (nonatomic, assign) CGFloat albumInset;
 
 // --- Cache rebuilds (compute the *Cached properties from the raw arrays) ---
 - (void)rebuildPaddingCache;       // Computes totalPaddingRowsCached + cumulativePaddingCache from groupPaddingRows

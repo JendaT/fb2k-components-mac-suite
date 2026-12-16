@@ -263,7 +263,7 @@ constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displa
 }
 
 // Whether List's own settings in Preferences' Display Style card (P10-1, D339) are enabled with this style selected: Header
-// display and the spacing slot (Group header spacing, Album spacing), only under List, as an option pop-up only under its
+// display and both spacing controls, only under List, as an option pop-up only under its
 // own style. Rows and Grid never read them: styledViewSettings (DisplayStyle.h) gives Rows its own header style and header
 // height and Grid header style 3, which has no header row, so neither the header style nor the height group_header_spacing
 // gives reaches them, and the styled derive (GroupLayout.mm) pads no group, so Album spacing doesn't either. The card's

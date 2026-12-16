@@ -190,15 +190,17 @@ int main() {
         CHECK_FLOAT_EQ(base.headerHeight, 28, "header height");
         CHECK_FLOAT_EQ(base.albumArtSize, 64, "art size");
         CHECK_EQ(base.headerStyle, 0, "header style");
-        CHECK_EQ(base.inlineSpacing, 3, "Inline defaults to Inset");
+        CHECK_EQ(base.inlineSpacing, 3, "Album spacing defaults to Inset");
         auto inset = base;
-        inset.headerStyle = 2;
-        CHECK(inset.usesInlineInset(), "Inset applies to Inline");
-        CHECK_EQ(displayPolicy(inset).inlineSpacingRows, 1, "one short padding row");
+        for (long style : {0L, 1L, 2L, 3L}) {
+            inset.headerStyle = style;
+            CHECK(inset.usesAlbumInset(), "Inset applies to all List headers");
+            CHECK_EQ(displayPolicy(inset).inlineSpacingRows, 1, "one short padding row");
+        }
         for (long saved : {0L, 1L, 2L}) {
             auto old = inset;
             old.inlineSpacing = saved;
-            CHECK(!old.usesInlineInset(), "stored whole-row options keep their old meaning");
+            CHECK(!old.usesAlbumInset(), "stored whole-row options keep their old meaning");
             CHECK_EQ(displayPolicy(old).inlineSpacingRows, saved, "stored spacing row count");
             CHECK_EQ(diffSettings(inset, old), kLayout, "switching to Inset reflows without detection");
         }

@@ -7906,8 +7906,8 @@ def prefs_checks(launch):
         # Back is another item than Inline even when the profile stores Inline: the trial then sets the first other one.
         rules = [r.get("spacing", "-") for r in launch.prefs_rules]
         styles = [r.get("header_display", "-") for r in launch.prefs_rules]
-        checks.append(("Header display Inline shows Album spacing in the slot, and back Group header spacing",
-                       rules == ["album", "group"] and styles[0] == "2" and styles[1] not in ("2", "-"),
+        checks.append(("Inline enables Album spacing and a separate heading enables both spacing controls",
+                       rules == ["album", "both"] and styles[0] == "2" and styles[1] in ("0", "1"),
                        "; ".join("header_display=%s spacing=%s" % (r.get("header_display", "-"), r.get("spacing", "-"))
                                  for r in launch.prefs_rules) or "no prefs_rule line"))
     checks.append(("Nothing played: no guard stop (K2)",

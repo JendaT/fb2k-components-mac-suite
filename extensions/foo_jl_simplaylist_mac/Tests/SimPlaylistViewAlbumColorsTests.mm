@@ -13,7 +13,7 @@
 //  the background: in List and Rows even at the floor alpha (its top, middle and bottom alike) with the cover's glow
 //  around the cover (through the round mask, gone past its radius), in Grid's open block falling from the top alpha;
 //  across the full width, the group column included, and nothing outside the bands, the glow included: the gap Group
-//  Header Spacing leaves above a header, Inline's Album Spacing rows; the glow keeps the cover's top at the top; a
+//  Header Spacing leaves above a header, the full Album Spacing rows; the glow keeps the cover's top at the top; a
 //  selected row is exactly the selection colour; the playing row's tint goes over the wash; Rows washes each group from
 //  its light header's top to its last track's bottom, glowing around its first track's cell; Grid washes the open
 //  group's block over its band, and no tile; under glass the wash alone, over transparent pixels; a label over the
@@ -598,19 +598,19 @@ void testInlineSpacing() {
 
 // The short padding row belongs to the preceding album, the extra header space
 // to the following one. Both must draw even when only the boundary is dirty.
-void testInlineInset() {
+void testAlbumInset(long style) {
     NSArray<NSImage *> *washed = covers(true);
     for (long size : {0L, 1L, 2L}) {
         for (NSInteger tracks : {1L, 12L}) {
             for (bool glass : {false, true}) {
                 @autoreleasepool {
-                    g_context = "Inset, size " + std::to_string(size) + ", tracks " + std::to_string(tracks) +
+                    g_context = "Inset, style " + std::to_string(style) + ", size " + std::to_string(size) + ", tracks " + std::to_string(tracks) +
                                 (glass ? ", glass" : ", opaque");
                     simplaylist::SimPlaylistSettings s;
-                    s.headerStyle = 2;
+                    s.headerStyle = style;
                     s.displaySize = size;
                     s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(size));
-                    s.headerHeight = s.rowHeight;
+                    s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, style, s.groupHeaderSpacing);
                     s.albumArtSize = 148;
                     s.albumColors = true;
                     s.glass = glass;
@@ -618,13 +618,16 @@ void testInlineInset() {
                     SimPlaylistView *v = host.view;
                     v.groupColumnWidth = 160;
                     const CGFloat h = s.rowHeight;
-                    const CGFloat span = std::max<CGFloat>(tracks + 1, std::round(154 / h)) * h + 12;
+                    const CGFloat heading = style == 3 ? 0 : s.headerHeight;
+                    const CGFloat cover = style == 2 ? std::round(154 / h) * h
+                                                     : heading + (std::ceil(160 / h) + (style == 3)) * h;
+                    const CGFloat span = std::max(heading + tracks * h, cover) + 12;
                     const NSInteger header = [v rowForGroupHeader:1];
                     const NSRect pad = [v rectForRow:header - 1];
                     CHECK_DOUBLE_EQ(NSMinY(pad), span - 6, "six points below the lower of cover and tracks");
                     CHECK_DOUBLE_EQ(NSHeight(pad), 6, "short final padding row");
                     CHECK_DOUBLE_EQ(NSMinY([v rectForRow:header]), span, "next header at the boundary");
-                    CHECK_DOUBLE_EQ(NSMinY([v rectForRow:[v rowForPlaylistIndex:tracks]]), span + 6 + h, "six above");
+                    CHECK_DOUBLE_EQ(NSMinY([v rectForRow:[v rowForPlaylistIndex:tracks]]), span + 6 + heading, "six above");
                     CHECK_DOUBLE_EQ(NSHeight(v.bounds), 3 * span, "all insets included in scrolling");
                     CHECK_EQ([v playlistIndexForRow:header - 1], -1, "the inset is not a track");
                     CHECK_EQ([v insertionPlaylistIndexForDropRow:header - 1], tracks, "drop between groups");
@@ -643,10 +646,11 @@ void testInlineInset() {
                         CHECK_PIXEL(b.at(395, span - 1), b.at(395, 2), 1, "previous tint fills the bottom inset");
                         CHECK_PIXEL(b.at(395, span + 1), b.at(395, span + 15), 1, "next tint fills the top inset");
                         CHECK(!samePixel(b.at(395, span - 1), b.at(395, span + 1), 2), "color changes at the boundary");
-                        CHECK_PIXEL(b.at(106, span + 10), (RGBA{0, 128, 128, 255}), 2, "art starts after inset and 3 pt gap");
+                        const CGFloat artTop = span + 6 + (style < 2 ? heading : 0) + (style == 2 ? 3 : 6);
+                        CHECK_PIXEL(b.at(106, artTop + 1), (RGBA{0, 128, 128, 255}), 2, "cover below the inset");
                     }
 
-                    // A stored one-row gap and Inset share the same logical row count.
+                    // A stored one-row gap and Inset both reserve a final padding row.
                     // Switching in either direction must still update the pixel geometry.
                     for (long spacing : {1L, 0L, 2L, 3L}) {
                         s.inlineSpacing = spacing;
@@ -854,7 +858,7 @@ void testFinishes() {
                         } else if (s.displayStyle == simplaylist::kDisplayStyleRows) {
                             CHECK(sameRegionBytes(plain, glass, 6, y + 4, 38, y + 36), "no reflection on thumbnails");
                         } else {
-                            const double coverTop = choice.headerStyle < 2 ? s.headerHeight + 6 : choice.headerStyle == 2 ? 9 : 6;
+                            const double coverTop = choice.headerStyle < 2 ? s.headerHeight + 12 : choice.headerStyle == 2 ? 9 : 12;
                             CHECK(!samePixel(plain.at(20, coverTop + 10), glass.at(20, coverTop + 10), 1),
                                   "a large list sleeve has an upper glint");
                         }
@@ -873,20 +877,21 @@ void testSingleTrackCovers() {
     NSArray<NSImage *> *washed = covers(true);
     for (long style : {0L, 1L, 2L, 3L}) {
         for (long side : {40L, 64L, 148L, 300L}) {
-            for (long spacing : {0L, 1L, 2L}) {
+            for (long spacing : {0L, 1L, 2L, 3L}) {
                 @autoreleasepool {
                     g_context = "single, style " + std::to_string(style) + ", art " + std::to_string(side) +
                                 ", spacing " + std::to_string(spacing);
                     auto s = settings(style, true);
                     s.albumArtSize = side;
-                    s.groupHeaderSpacing = s.inlineSpacing = spacing;
-                    s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, style, spacing);
+                    s.inlineSpacing = spacing;
+                    s.groupHeaderSpacing = spacing % 3;
+                    s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, style, s.groupHeaderSpacing);
                     s.showGroupDuration = true;
                     HostedView host = styledHost(s, washed, 2, 1, NSMakeSize(600, 400));
                     SimPlaylistView *view = host.view;
                     view.groupColumnWidth = side + 32;
                     view.groupDurations = @[@180, @240];
-                    const double top = style < 2 ? s.headerHeight + 6 : style == 2 ? 3 : 6;
+                    const double top = (spacing == 3 ? 6 : 0) + (style < 2 ? s.headerHeight + 6 : style == 2 ? 3 : 6);
                     const double x = view.groupColumnWidth / 2;
                     const double next = NSMinY([view rectForRow:[view rowForGroupHeader:1]]);
                     const Bitmap bitmap = drawSlice(view, NSMakeRect(0, 0, 600, next), NSAppearanceNameDarkAqua);
@@ -895,7 +900,7 @@ void testSingleTrackCovers() {
                         CHECK_EQ(opaqueCount(bitmap, 0, 0, 15, top - 6), 0, "heading follows actual art inset");
                         CHECK(opaqueCount(bitmap, 16, 0, 66, top - 6) > 20, "heading over the cover");
                     }
-                    if (style == 2 && spacing > 0) {
+                    if (spacing == 1 || spacing == 2) {
                         CHECK_EQ(opaqueCount(bitmap, 0, next - spacing * s.rowHeight, 600, next), 0,
                                  "art and highlights stay out of the empty rows");
                     }
@@ -952,7 +957,7 @@ int main(int argc, const char *argv[]) {
         testGlowOrientation();
         testListRowsOverTheWash();
         testInlineSpacing();
-        testInlineInset();
+        for (long style : {0L, 1L, 2L, 3L}) testAlbumInset(style);
         testGlass();
         testRows();
         testOffGridIsByteIdentical();

@@ -300,7 +300,7 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   the menu choice's own write, then posts SettingsChanged. No hover preview. From P9-4 the box is the Display Style card,
   with Glass background and the Welcome Sheet… button beside the style; its hint points to Headers and Groups for List's group
   headers and says a panel whose layout line sets `jl_style` keeps its own style. From P10-1 (D339) that card is gone: Display
-  Style holds, after the style and its options, List's group headers (Header display, the spacing slot, Show album
+  Style holds, after the style and its options, List's group headers (Header display, spacing controls, Show album
   duration), the column header (Size, Accent), then Glass background and the Welcome Sheet… button. Header display and both
   spacing pop-ups are enabled only under List, as Rows' and Grid's options only under their style
   (`prefsListHeaderSettingsEnabled`, `-enableSettingsForDisplayStyle:`): `styledViewSettings` replaces Rows' header style

@@ -24,7 +24,7 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
     policy.albumArtSize = settings.albumArtSize;
     policy.rowHeight = settings.rowHeight;
     policy.headerStyle = settings.headerStyle;
-    policy.inlineSpacingRows = settings.inlinePaddingRows();
+    policy.inlineSpacingRows = settings.albumPaddingRows();
     policy.displayStyle = settings.displayStyle;
     return policy;
 }

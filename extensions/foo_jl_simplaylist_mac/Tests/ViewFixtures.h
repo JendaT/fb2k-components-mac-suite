@@ -275,7 +275,7 @@ inline simplaylist::SimPlaylistSettings settings(long headerStyle = 0, bool glas
     simplaylist::SimPlaylistSettings s;
     // Preserve the fixtures' original whole-row geometry. Inset tests use
     // derived layouts with a real final padding row for every album.
-    s.inlineSpacing = 1;
+    s.inlineSpacing = headerStyle < 2 ? 0 : 1;
     s.headerStyle = headerStyle;
     s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, headerStyle, s.groupHeaderSpacing);
     s.glass = glass;

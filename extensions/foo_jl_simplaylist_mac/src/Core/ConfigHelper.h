@@ -101,8 +101,7 @@ static const char* const kAlbumColors = "album_colors";
 // (matches kDefaultGroupHeaderSpacing below and the preferences popup)
 static const char* const kGroupHeaderSpacing = "group_header_spacing";
 
-// Inline header style only: empty rows between albums, 0 = close, 1, 2.
-// Replaces Group Header Spacing there (the Inline header row is a plain row).
+// All List header styles share the original Inline key. 0 = Close, 1/2 = full rows, 3 = Inset.
 static const char* const kInlineAlbumSpacing = "inline_album_spacing";
 
 // Display style (Core/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.

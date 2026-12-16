@@ -62,8 +62,8 @@ struct SimPlaylistSettings {
     long headerStyle = simplaylist_config::kDefaultHeaderDisplayStyle;
     long inlineSpacing = simplaylist_config::kDefaultInlineAlbumSpacing;
     // Inset reuses the final spacing row for a short, non-selectable bottom margin.
-    bool usesInlineInset() const { return headerStyle == 2 && inlineSpacing == simplaylist_config::kInlineSpacingInset; }
-    long inlinePaddingRows() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset ? 1 : inlineSpacing; }
+    bool usesAlbumInset() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset; }
+    long albumPaddingRows() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset ? 1 : inlineSpacing; }
     // DisplayStyle.h. kLayout whether or not their style is showing, and never in groupSpec(): a switch derives again and
     // never detects. The loader accepts the style and clamps the two options.
     long displayStyle = simplaylist_config::kDefaultDisplayStyle;

@@ -110,6 +110,17 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
     _groupHeaderRowsValid = NO;
 }
 
+- (void)setAlbumInset:(CGFloat)albumInset {
+    _albumInset = albumInset;
+    _groupHeaderRowsValid = NO;
+}
+
+// Under album art uses a thin, textless header for its top inset. This
+// keeps the first track (or disc header) a full row with its own hit area.
+- (BOOL)hasHeaderRow {
+    return _headerDisplayStyle != 3 || _albumInset > 0;
+}
+
 - (void)setHeaderDisplayStyle:(NSInteger)headerDisplayStyle {
     _headerDisplayStyle = headerDisplayStyle;
     _groupHeaderRowsValid = NO;
@@ -127,6 +138,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
     const NSInteger subgroupCount = (NSInteger)_subgroupStarts.count;
     NSInteger subgroupsBefore = 0;
+    const BOOL hasHeader = self.hasHeaderRow;
 
     for (NSInteger g = 0; g < groupCount; g++) {
         const NSInteger groupStart = [_groupStarts[g] integerValue];
@@ -138,9 +150,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
         }
 
         const NSInteger cumulativePadding = [self cumulativePaddingBeforeGroup:g];
-        _groupHeaderRows[(size_t)g] = (_headerDisplayStyle == 3)
-            ? groupStart + subgroupsBefore + cumulativePadding
-            : groupStart + g + subgroupsBefore + cumulativePadding;
+        _groupHeaderRows[(size_t)g] = groupStart + subgroupsBefore + cumulativePadding + (hasHeader ? g : 0);
     }
 
     _groupHeaderRowsValid = YES;
@@ -199,13 +209,12 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
     _groupHeaderRows.assign(groupCount, 0);
     _groupFirstSubgroup.assign(groupCount + 1, (NSInteger)subgroupCount);
+    const BOOL hasHeader = self.hasHeaderRow;
     size_t before = 0;
     for (size_t g = 0; g < groupCount; g++) {
         while (before < subgroupCount && subgroupStarts[before] < groupStarts[g]) before++;
         _groupFirstSubgroup[g] = (NSInteger)before;
-        _groupHeaderRows[g] = (_headerDisplayStyle == 3)
-            ? groupStarts[g] + (NSInteger)before + padding[g]
-            : groupStarts[g] + (NSInteger)g + (NSInteger)before + padding[g];
+        _groupHeaderRows[g] = groupStarts[g] + (NSInteger)before + padding[g] + (hasHeader ? (NSInteger)g : 0);
     }
     _groupHeaderRowsValid = YES;
 
@@ -221,7 +230,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
         const NSInteger start = subgroupStarts[i];
         while (group + 1 < groupCount && groupStarts[group + 1] <= start) group++;
         while (before < subgroupCount && subgroupStarts[before] < start) before++;
-        const NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (NSInteger)group + 1;
+        const NSInteger headerRowsOffset = hasHeader ? (NSInteger)group + 1 : 0;
         _subgroupRows[i] = start + headerRowsOffset + (NSInteger)before + padding[group];
     }
 }
@@ -252,7 +261,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 #pragma mark - Row mapping
 
 - (NSInteger)rowCount {
-    NSInteger groupHeaderRows = (_headerDisplayStyle == 3) ? 0 : (NSInteger)_groupStarts.count;
+    NSInteger groupHeaderRows = self.hasHeaderRow ? (NSInteger)_groupStarts.count : 0;
     return _itemCount + groupHeaderRows + (NSInteger)_subgroupStarts.count + _totalPaddingRowsCached;
 }
 
@@ -273,7 +282,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
     NSInteger trackCount = groupEnd - groupStart;
     NSInteger padding = (groupIndex < (NSInteger)_groupPaddingRows.count)
         ? [_groupPaddingRows[groupIndex] integerValue] : 0;
-    NSInteger headerRows = (_headerDisplayStyle == 3) ? 0 : 1;
+    NSInteger headerRows = self.hasHeaderRow ? 1 : 0;
 
     NSInteger subgroupCount = (groupIndex < (NSInteger)_subgroupCountPerGroup.count)
         ? [_subgroupCountPerGroup[groupIndex] integerValue] : 0;
@@ -309,7 +318,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
 - (BOOL)isRowGroupHeader:(NSInteger)row {
     if (_groupStarts.count == 0) return NO;
-    if (_headerDisplayStyle == 3) return NO;
+    if (!self.hasHeaderRow) return NO;
 
     NSInteger groupIndex = [self groupIndexForRow:row];
     return row == [self rowForGroupHeader:groupIndex];
@@ -334,12 +343,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
     NSInteger contentRows = trackCount + subgroupsInGroup;
 
-    // Styles 0-2: rowWithinGroup 0 is the header row, content occupies
-    // 1..contentRows, so padding starts at contentRows + 1. Style 3 has no
-    // header row: content occupies 0..contentRows-1 and padding starts at
-    // contentRows. (The style-3 case was off by one historically, leaving the
-    // first padding row of each group classified as an unmapped blank row.)
-    NSInteger firstPaddingOffset = (_headerDisplayStyle == 3) ? contentRows : contentRows + 1;
+    NSInteger firstPaddingOffset = contentRows + (self.hasHeaderRow ? 1 : 0);
     return (rowWithinGroup >= firstPaddingOffset);
 }
 
@@ -357,7 +361,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
         return -1;
     }
 
-    if (_headerDisplayStyle != 3 && row == groupStartRow) {
+    if (self.hasHeaderRow && row == groupStartRow) {
         return -1;  // This is a header row
     }
 
@@ -368,7 +372,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
     NSInteger subgroupsInGroup = 0;
 
-    if (_headerDisplayStyle == 3 && [self subgroupRowAt:groupStartRow lo:lo hi:hi]) {
+    if (!self.hasHeaderRow && [self subgroupRowAt:groupStartRow lo:lo hi:hi]) {
         subgroupsInGroup = 1;
     }
 
@@ -381,7 +385,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
     NSInteger rowWithinGroup = row - groupStartRow - subgroupsInGroup;
 
-    if (_headerDisplayStyle != 3) {
+    if (self.hasHeaderRow) {
         rowWithinGroup -= 1;
     }
 
@@ -417,7 +421,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
         subgroupsBefore++;
     }
 
-    NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (groupIndex + 1);
+    NSInteger headerRowsOffset = self.hasHeaderRow ? (groupIndex + 1) : 0;
 
     NSInteger cumulativePadding = [self cumulativePaddingBeforeGroup:groupIndex];
     NSInteger result = playlistIndex + headerRowsOffset + subgroupsBefore + cumulativePadding;
@@ -508,7 +512,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
     NSInteger cumulativePadding = [self cumulativePaddingBeforeGroup:groupIndex];
     NSInteger subgroupsBefore = [self subgroupCountBeforePlaylistIndex:subgroupPlaylistIndex];
 
-    NSInteger headerRowsOffset = (_headerDisplayStyle == 3) ? 0 : (groupIndex + 1);
+    NSInteger headerRowsOffset = self.hasHeaderRow ? (groupIndex + 1) : 0;
 
     return subgroupPlaylistIndex + headerRowsOffset + subgroupsBefore + cumulativePadding;
 }
@@ -529,18 +533,18 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
 #pragma mark - Pixel geometry
 
-// Inset keeps one logical padding row at the end of each Inline group,
+// Inset keeps one logical padding row at the end of each List group,
 // including estimated groups. Only its height changes.
 static inline CGFloat paddingDelta(CGFloat inset, CGFloat rowHeight) {
     return inset > 0 ? inset - rowHeight : 0;
 }
 
 - (CGFloat)heightForRow:(NSInteger)row {
-    if (_inlineGroupInset > 0 && _groupStarts.count > 0) {
+    if (_albumInset > 0 && _groupStarts.count > 0) {
         const NSInteger g = [self groupIndexForRow:row];
         if (row == [self rowForGroupHeader:g]) return _headerHeight;
         const NSInteger end = g + 1 < (NSInteger)_groupStarts.count ? [self rowForGroupHeader:g + 1] : [self rowCount];
-        return row + 1 == end ? _inlineGroupInset : _rowHeight;
+        return row + 1 == end ? _albumInset : _rowHeight;
     }
     return [self isRowGroupHeader:row] ? _headerHeight : _rowHeight;
 }
@@ -552,7 +556,7 @@ static inline CGFloat paddingDelta(CGFloat inset, CGFloat rowHeight) {
 
     NSInteger headerRowsBefore = 0;
     CGFloat paddingAdjustment = 0;
-    if (_headerDisplayStyle != 3 && _groupStarts.count > 0) {
+    if (self.hasHeaderRow && _groupStarts.count > 0) {
         // groupIndexForRow: binary-searches for the last group whose header
         // row is <= row (clamped to 0 when row precedes the first header).
         // Headers strictly before row: g + 1 when g's header is above row,
@@ -561,7 +565,7 @@ static inline CGFloat paddingDelta(CGFloat inset, CGFloat rowHeight) {
         NSInteger headerRow = [self rowForGroupHeader:g];
         headerRowsBefore = (headerRow < row) ? g + 1 : g;
         // Only completed groups have a short bottom row before this row.
-        paddingAdjustment = g * paddingDelta(_inlineGroupInset, _rowHeight);
+        paddingAdjustment = g * paddingDelta(_albumInset, _rowHeight);
     }
 
     CGFloat extraHeaderHeight = headerRowsBefore * (_headerHeight - _rowHeight);
@@ -570,16 +574,16 @@ static inline CGFloat paddingDelta(CGFloat inset, CGFloat rowHeight) {
 
 - (CGFloat)totalContentHeightCached {
     NSInteger totalRows = [self rowCount];
-    NSInteger headerRowCount = (_headerDisplayStyle == 3) ? 0 : (NSInteger)_groupStarts.count;
+    NSInteger headerRowCount = self.hasHeaderRow ? (NSInteger)_groupStarts.count : 0;
     CGFloat extraHeaderHeight = headerRowCount * (_headerHeight - _rowHeight);
-    const CGFloat paddingAdjustment = headerRowCount * paddingDelta(_inlineGroupInset, _rowHeight);
+    const CGFloat paddingAdjustment = headerRowCount * paddingDelta(_albumInset, _rowHeight);
     return totalRows * _rowHeight + extraHeaderHeight + paddingAdjustment;
 }
 
 - (CGFloat)pixelHeightForGroup:(NSInteger)groupIndex {
     NSInteger totalRows = [self totalRowsInGroup:groupIndex];
-    NSInteger headerRows = (_headerDisplayStyle == 3) ? 0 : 1;
-    const CGFloat paddingAdjustment = paddingDelta(_inlineGroupInset, _rowHeight);
+    NSInteger headerRows = self.hasHeaderRow ? 1 : 0;
+    const CGFloat paddingAdjustment = paddingDelta(_albumInset, _rowHeight);
     return headerRows * _headerHeight + (totalRows - headerRows) * _rowHeight + paddingAdjustment;
 }
 

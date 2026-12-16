@@ -299,7 +299,7 @@ struct Case {
 simplaylist::SimPlaylistSettings caseSettings(long headerStyle, long displaySize, double art, bool hideSingle) {
     simplaylist::SimPlaylistSettings s;
     s.displaySize = displaySize;
-    s.inlineSpacing = 1;  // Golden captures predate Inset.
+    s.inlineSpacing = headerStyle < 2 ? 0 : 1;  // Golden captures predate Inset.
     s.headerStyle = headerStyle;
     s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(displaySize));
     s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, headerStyle, s.groupHeaderSpacing);
@@ -713,7 +713,8 @@ struct Recorded {
     uint64_t input;
 };
 
-// Recorded with SPL_GOLDEN_RECORD=1 on c624231's product code. Re-recording takes a logged decision.
+// Recorded with SPL_GOLDEN_RECORD=1 on c624231. Both tables' grouped and
+// window h3 cases updated for separate caption and spacing rows (DEVLOG, 2026-12-16).
 const Recorded kRecorded[] = {
     {"flat/h0/d0/a64", 0x55bf22b4610322acull, 0x73ac4546a5bb9f3aull},
     {"flat/h0/d0/a154", 0xa7d8d046aabc9e75ull, 0xbdf9db3318561412ull},
@@ -757,12 +758,12 @@ const Recorded kRecorded[] = {
     {"grouped/h2/d1/a154", 0x07494b39e59b5a77ull, 0xaa696659c598a931ull},
     {"grouped/h2/d2/a64", 0x02fb8560f6e7752eull, 0x8c313db83cb79d03ull},
     {"grouped/h2/d2/a154", 0xcdf3bb754e11a358ull, 0x236edf19f1193ad7ull},
-    {"grouped/h3/d0/a64", 0x4a0bad290621db43ull, 0x6226718afc1232ceull},
-    {"grouped/h3/d0/a154", 0xe30303b19e7a97d7ull, 0x8dd579da111a0325ull},
-    {"grouped/h3/d1/a64", 0x2f498285ff57c151ull, 0x1ade33a7f9e95222ull},
-    {"grouped/h3/d1/a154", 0x4d090d10fe78ed1cull, 0xdb697f9892eac113ull},
-    {"grouped/h3/d2/a64", 0x23d536f7c57a5634ull, 0x9d8d131421dab159ull},
-    {"grouped/h3/d2/a154", 0x01b950a7b55e593eull, 0x4fbaa0ae8b2e0779ull},
+    {"grouped/h3/d0/a64", 0x53a54d48385a5d6cull, 0xeb734fd9def47a3full},
+    {"grouped/h3/d0/a154", 0x5d74ef14c23d03f3ull, 0xb9ecaf0eb24a9069ull},
+    {"grouped/h3/d1/a64", 0x08ea76f408ef2daaull, 0x195c69bb34b0d585ull},
+    {"grouped/h3/d1/a154", 0x05b077a4470728bcull, 0x6c2742656d1a27bfull},
+    {"grouped/h3/d2/a64", 0x694909edb8459c73ull, 0x263cb668aee5b65bull},
+    {"grouped/h3/d2/a154", 0x4d291cff06f21ae9ull, 0x796b990204bcc446ull},
     {"grouped-hide1/h0/d0/a64", 0x03fcdf24b7359535ull, 0xe034d363168fd1baull},
     {"grouped-hide1/h0/d0/a154", 0xb413bb869f2f1304ull, 0xdf76c9959c36eee0ull},
     {"grouped-hide1/h0/d1/a64", 0xd57a56ba999d3121ull, 0x3e4199720bacd78aull},
@@ -781,12 +782,12 @@ const Recorded kRecorded[] = {
     {"grouped-hide1/h2/d1/a154", 0xaa352cb9f25ad954ull, 0x06d4f98b6dbc9456ull},
     {"grouped-hide1/h2/d2/a64", 0x966a1073ab99394bull, 0xe25dccf849892bd4ull},
     {"grouped-hide1/h2/d2/a154", 0x34719bd01a96c979ull, 0xaedbf21349ffeaccull},
-    {"grouped-hide1/h3/d0/a64", 0xaa7f4ecd90e8d11bull, 0x2073ed45f613cbf3ull},
-    {"grouped-hide1/h3/d0/a154", 0x885308ac3d4278beull, 0x82530b2b63b5133dull},
-    {"grouped-hide1/h3/d1/a64", 0x6ae93d609c614bddull, 0xc3e3eb85211b6cadull},
-    {"grouped-hide1/h3/d1/a154", 0x3c25e084fbb6a959ull, 0xad4df70f24a88749ull},
-    {"grouped-hide1/h3/d2/a64", 0x46ccbfb6a98523a8ull, 0x73bd87d9184f9e1aull},
-    {"grouped-hide1/h3/d2/a154", 0xfcdcffdac111f5b4ull, 0x9d5f51ea555fba66ull},
+    {"grouped-hide1/h3/d0/a64", 0x7d60985ae24d9021ull, 0x06dbfd1d442c9dbdull},
+    {"grouped-hide1/h3/d0/a154", 0x2b7dc93ddf4911b3ull, 0x2ec92f006fd6ef4aull},
+    {"grouped-hide1/h3/d1/a64", 0x34e2b0d7452cdab9ull, 0xf3cc694418ae8a58ull},
+    {"grouped-hide1/h3/d1/a154", 0x848a12b280354d56ull, 0xa2a93ca6ec51c58dull},
+    {"grouped-hide1/h3/d2/a64", 0x68314aafa7730126ull, 0x248cc778a54c2a17ull},
+    {"grouped-hide1/h3/d2/a154", 0x07f9239376ad45e0ull, 0x205232266b53658dull},
     {"window/h0/d0/a64", 0x3f6eac75a315468bull, 0x0d9a6e666b9abbdbull},
     {"window/h0/d0/a154", 0xccebabeb6e8e135dull, 0xf11fd0698fdc80b2ull},
     {"window/h0/d1/a64", 0x23a750daf45a44b8ull, 0xe0217ef453bfcecdull},
@@ -805,12 +806,12 @@ const Recorded kRecorded[] = {
     {"window/h2/d1/a154", 0xe682eea2464ad3c2ull, 0xbf63182dc37ce049ull},
     {"window/h2/d2/a64", 0x79a0c0679ac3fa48ull, 0xe28c227d4f695440ull},
     {"window/h2/d2/a154", 0x0bbf6eca0097423aull, 0xf6998098b882a04dull},
-    {"window/h3/d0/a64", 0x6e6584b0ec584610ull, 0xeb79ae33df0e2facull},
-    {"window/h3/d0/a154", 0x1146bbd1f02ef1c3ull, 0x9c427fe34b65c24bull},
-    {"window/h3/d1/a64", 0xa7bd73fef449e692ull, 0x26608fca5167dedcull},
-    {"window/h3/d1/a154", 0x1f44a47017691a44ull, 0x78de1608fb8cceeaull},
-    {"window/h3/d2/a64", 0xf031993ac0b88142ull, 0x05b26e617804c472ull},
-    {"window/h3/d2/a154", 0x4eb670543c88a900ull, 0x688ddb80d02e8d63ull},
+    {"window/h3/d0/a64", 0xace9ee3c7b11b566ull, 0x107b545cbff983f4ull},
+    {"window/h3/d0/a154", 0x82750e14e24fd6f6ull, 0x30248acd74d1b6f6ull},
+    {"window/h3/d1/a64", 0x4122bb335e36410aull, 0x6f2524314ed544bbull},
+    {"window/h3/d1/a154", 0x6ed8f0dc65d57648ull, 0x6662b104b774f8a5ull},
+    {"window/h3/d2/a64", 0x090b27cbcb4ae7a0ull, 0xfde2674d71ad283full},
+    {"window/h3/d2/a154", 0x21365ecc0487dbe1ull, 0x4e1811a8d54a9c0bull},
 };
 
 // The art at 2x, a row per case. Recorded with SPL_GOLDEN_RECORD=1 on c624231's product code, compiled from its sources
@@ -863,12 +864,12 @@ const Recorded2x kRecorded2x[] = {
     {"grouped/h2/d1/a154", 0xdd76c7bf24f10ba8ull},
     {"grouped/h2/d2/a64", 0x4fe954ad160691b3ull},
     {"grouped/h2/d2/a154", 0x79e4080427234a78ull},
-    {"grouped/h3/d0/a64", 0x1771aa668e83dab9ull},
-    {"grouped/h3/d0/a154", 0x4b287e7c00524b65ull},
-    {"grouped/h3/d1/a64", 0xa854b1956cdafb85ull},
-    {"grouped/h3/d1/a154", 0xb2018e154b3753f9ull},
-    {"grouped/h3/d2/a64", 0x9e993d8ee26afcf9ull},
-    {"grouped/h3/d2/a154", 0xf652e0096d5093e5ull},
+    {"grouped/h3/d0/a64", 0x8fadc3bd33973565ull},
+    {"grouped/h3/d0/a154", 0x9882c9a98f46364dull},
+    {"grouped/h3/d1/a64", 0x5a2e4ab33b8ed11dull},
+    {"grouped/h3/d1/a154", 0xd5babbf741e2c155ull},
+    {"grouped/h3/d2/a64", 0xf4534a93bb55712dull},
+    {"grouped/h3/d2/a154", 0xbc032c15f695c61dull},
     {"grouped-hide1/h0/d0/a64", 0xd731bbcdb7843905ull},
     {"grouped-hide1/h0/d0/a154", 0x1b17b9e39039a595ull},
     {"grouped-hide1/h0/d1/a64", 0x3956d65c0b9493e1ull},
@@ -887,12 +888,12 @@ const Recorded2x kRecorded2x[] = {
     {"grouped-hide1/h2/d1/a154", 0x2e1785e330955484ull},
     {"grouped-hide1/h2/d2/a64", 0xe4559ac558a78373ull},
     {"grouped-hide1/h2/d2/a154", 0x0e1a6b03b2b9d250ull},
-    {"grouped-hide1/h3/d0/a64", 0x0d4bb9144d13c5b9ull},
-    {"grouped-hide1/h3/d0/a154", 0xd0375ca6f4e4bc85ull},
-    {"grouped-hide1/h3/d1/a64", 0x2cbc17f16d3d5b6dull},
-    {"grouped-hide1/h3/d1/a154", 0xe9d67f704c856fd1ull},
-    {"grouped-hide1/h3/d2/a64", 0x4632157dc61f9d01ull},
-    {"grouped-hide1/h3/d2/a154", 0x11a834d3596d78e5ull},
+    {"grouped-hide1/h3/d0/a64", 0x6e3364f41a94d499ull},
+    {"grouped-hide1/h3/d0/a154", 0x9d510561065d3e65ull},
+    {"grouped-hide1/h3/d1/a64", 0x2e953738032ad0a9ull},
+    {"grouped-hide1/h3/d1/a154", 0xe9ed0870c9518605ull},
+    {"grouped-hide1/h3/d2/a64", 0xec432fff3ff2598dull},
+    {"grouped-hide1/h3/d2/a154", 0x0299a62c8e603a81ull},
     {"window/h0/d0/a64", 0xb4d1ff2bc2d0a27dull},
     {"window/h0/d0/a154", 0x9de12cdb449b0c05ull},
     {"window/h0/d1/a64", 0xc1dd87f2d00c895dull},
@@ -911,12 +912,12 @@ const Recorded2x kRecorded2x[] = {
     {"window/h2/d1/a154", 0x341251a7fbed86f4ull},
     {"window/h2/d2/a64", 0xf3a25401ea0f9c93ull},
     {"window/h2/d2/a154", 0x9f475d7616a22ce8ull},
-    {"window/h3/d0/a64", 0xbb5392339b3038b9ull},
-    {"window/h3/d0/a154", 0xe3f1531e42e929d1ull},
-    {"window/h3/d1/a64", 0x070158b6878014c9ull},
-    {"window/h3/d1/a154", 0x04b49e7c65613189ull},
-    {"window/h3/d2/a64", 0xb3b3f746e2dfc075ull},
-    {"window/h3/d2/a154", 0x1ccac2cef03530f5ull},
+    {"window/h3/d0/a64", 0xfb5c79e5fce2475dull},
+    {"window/h3/d0/a154", 0xb849fe97793a8381ull},
+    {"window/h3/d1/a64", 0x05364b074b15722dull},
+    {"window/h3/d1/a154", 0xff36884ac362484dull},
+    {"window/h3/d2/a64", 0x050fb148dc3b7de9ull},
+    {"window/h3/d2/a154", 0xd44a7c8fefcc5c81ull},
 };
 
 bool recording() {
