@@ -7,11 +7,15 @@ const menu = $('.menu');
 const homeTitle = document.title;
 let filter = 0;
 
+// Pink Floyd covers stay local, so the public site offers only Ultimae.
+// The switch appears where the local Pink Floyd captures exist.
+const pinkFloyd = [...images].some(file => file.startsWith('scenes/pinkfloyd/'));
+if (!pinkFloyd) $('.music').remove();
 const musicButtons = document.querySelectorAll('[data-music]');
 const preference = 'jl-demo-music';
 let initial = 'ultimae';
 try {
-  if (localStorage.getItem(preference) === 'pinkfloyd') initial = 'pinkfloyd';
+  if (pinkFloyd && localStorage.getItem(preference) === 'pinkfloyd') initial = 'pinkfloyd';
 } catch { /* Storage is optional in private windows. */ }
 let demo = collection(initial);
 let catalog = demoCatalog(demo);
