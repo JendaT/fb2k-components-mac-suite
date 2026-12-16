@@ -12,12 +12,12 @@ const musicSets = {
     albums: [
       {title:'Unyt', artist:'Scann-Tec', tracks:[
         ['Snova I Snova','6:34'],['Unyt','7:39'],['Quantum Evo','7:00'],['Ne Viden','8:47'],
-        ['Svet','6:53'],['Klinostat','6:08'],['Parsec','7:15'],['Delta-V','6:41'],['Nadezhda','9:00'],['Turgenev','3:03']
+        ['Svet','6:53'],['Klinostat','6:08'],['Parsec','7:18'],['Delta-V','6:47'],['Nadezhda','9:00'],['Turgenev','3:03']
       ]},
       {title:'Elsewhere', artist:'Miktek', tracks:[
         ['False Dawn','6:29'],['Elephants','5:58'],['Incompressible Flow','5:20'],['Ominous Ride (Album Edit)','6:09'],
-        ['Human Theory','5:24'],['Abismo 2.0','5:30'],['Song Of The Burning Mountain','7:03'],['Purity','7:04'],
-        ['Elsewhere (The Fade Edit)','5:45'],['Magnificient Desolation','8:06'],['Nascency','6:10'],['Time Or Place','5:43']
+        ['Human Theory','6:29'],['Abismo 2.0','5:14'],['Song Of The Burning Mountain','7:03'],['Purity','5:36'],
+        ['Elsewhere (The Fade Edit)','6:32'],['Magnificient Desolation','8:06'],['Nascency','6:10'],['Time Or Place','5:43']
       ]}
     ],
     gridTitles: ['9980','Aftermath 2.0','Eyes to the Height','Opia','Digiseeds','Greenosophy','Ephemeris',
