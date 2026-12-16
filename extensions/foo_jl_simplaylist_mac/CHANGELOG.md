@@ -2,6 +2,13 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Refined is the default look for List, Rows and Grid. It gives track names more emphasis, softens album colors, rounds artwork and joins adjacent selections. List headings follow their columns, Rows separates albums even with headers hidden, and Grid points to the expanded album.
+- The existing **Glass background** option adds a subtle sheen to the column header, selections and larger covers. JL Shell keeps its own backdrop. Reduce transparency in macOS turns off blur and highlights.
+- Built-in columns can show shorter headings, exact kHz sample rates and dashes for missing numbers and musical keys. Custom columns and sort values stay unchanged.
+
 ## [2.0.0] - 2026-12-08
 
 Long playlists now open at once at their place, and SimPlaylist gains three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

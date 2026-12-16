@@ -24,7 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 
-@interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination>
+@interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination, NSViewToolTipOwner>
 
 // What the rows show that the view doesn't hold, asked while drawing. With none, rows draw with no text, covers as
 // the placeholder, and no decorations.
@@ -95,6 +95,7 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 @property (nonatomic, readonly) BOOL showGroupDuration;  // Show total duration in group headers
 @property (nonatomic, readonly) NSInteger queueDisplayStyle;  // 0 = brackets [1], 1 = accent color
 @property (nonatomic, readonly) NSInteger displaySize;  // 0 = compact, 1 = normal, 2 = large
+@property (nonatomic, readonly) BOOL glassFinish;  // User choice, independent of the host backdrop
 @property (nonatomic, readonly) BOOL glassBackground;  // No fill of its own: glass mode, or hosted by the shell
 @property (nonatomic, readonly) NSInteger inlineAlbumSpacing;  // Inline style: empty rows between albums (0-2)
 // Album colors (P13 S1, experimental, off by default): each album group washed in a colour from its cover, which the cover
@@ -201,6 +202,8 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // which has its own writer (above). It doesn't size itself: if the rows move,
 // -applyDisplayLayout: follows, and that sizes once, with everything in.
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings;
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings
+           transparent:(BOOL)transparent glassFinish:(BOOL)glassFinish;
 
 @end
 

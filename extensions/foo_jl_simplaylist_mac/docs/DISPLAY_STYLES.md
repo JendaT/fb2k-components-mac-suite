@@ -53,8 +53,8 @@ field of the derive's policy, not of the groups, so a switch changes what is der
 - **`styledViewSettings(settings)`**, the one fold the view's pixel metrics come from. The identity for List, tested field by
   field (`DisplayStyleTests`). Rows: `rowHeight` 40, 48 or 56 pt by display size, `headerHeight` 25, 28 or 32, and the
   model's header style 0 (light) or 3 (none). Grid: header style 3, List's `rowHeight` kept for the open group's rows. The
-  controller passes `styledViewSettings(settingsForView(_settings, _hostParams))` at both view handoffs (`-loadView` and
-  `applySettings:classes:anchor:`), keeps and diffs the settings as loaded, and derives with `displayPolicy(_settings)`.
+  controller passes `styledViewSettings(_settings)` through `-applyViewSettings` with separate background and finish
+  flags. It keeps and diffs the settings as loaded and derives with `displayPolicy(_settings)`.
 - **`PlaylistLayoutModel` is shared.** Rows feeds it Rows' metrics (D171): a row is a track or a light header, so hit
   testing, keys, selection, drops, the anchor API and the benchmark checksum carry over. Grid feeds it header style 3 with
   no padding and no subgroups (D172), so a model row is a playlist index and every outside user of the row API (the

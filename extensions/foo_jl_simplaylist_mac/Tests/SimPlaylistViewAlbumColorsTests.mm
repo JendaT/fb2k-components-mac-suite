@@ -36,7 +36,8 @@
 #import "../src/Core/ArtWash.h"
 #include "../src/Core/ArtColumnMarks.h"
 #include "../src/Core/ArtPalette.h"
-#include "../src/Core/DisplayStyle.h"
+#include "../src/Core/DisplayStyleOptions.h"
+#import "../../../shared/UIStyles.h"
 
 #include <algorithm>
 #include <cmath>
@@ -550,7 +551,7 @@ void testListRowsOverTheWash() {
         const bool dark = appearance == NSAppearanceNameDarkAqua;
         g_context = std::string("rows over the wash, ") + appearanceLabel(appearance);
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
-        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA selection = refinedSelection(appearance);
         const RGBA yellow = resolved([NSColor systemYellowColor], appearance);
         Bitmap bitmaps[2];
         for (int on = 0; on < 2; on++) {
@@ -720,9 +721,125 @@ void testGrid() {
                         "the block: the open group's wash over its band");
             CHECK(!sameRGB(on.at(kEmptyX, y), off.at(kEmptyX, y), 2), "unlike the band alone");
         }
-        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA selection = refinedSelection(appearance);
         CHECK_PIXEL(on.at(kEmptyX, blockTop + 32 + 11), selection, 1, "its selected tracks exactly the selection colour");
         CHECK(sameRegionBytes(on, off, 0, 0, 400, blockTop - 1), "the tiles above it as they are");
+    }
+}
+
+// Exercise each choice with the same transparent shell backdrop, switching the finish
+// in place. A partial redraw must keep the join with the selected row above it.
+void testFinishes() {
+    NSArray<NSImage *> *washed = covers(true);
+    const NSRect slice = NSMakeRect(0, 0, 440, 460);
+    for (const auto &choice : simplaylist::kDisplayStyleChoices) {
+        for (long size : {0L, 1L, 2L}) {
+            for (bool colors : {false, true}) {
+                @autoreleasepool {
+                    auto s = settings();
+                    s.displaySize = size;
+                    s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(size));
+                    s.groupHeaderSpacing = size;
+                    s.albumArtSize = 110;
+                    s.albumColors = colors;
+                    s.showGroupDuration = colors;
+                    s = simplaylist::applyChoice(s, choice);
+                    HostedView host = styledHost(s, washed, 4, 10, slice.size);
+                    SimPlaylistView *view = host.view;
+                    if (s.displayStyle == simplaylist::kDisplayStyleList) view.groupColumnWidth = 124;
+                    view.groupDurations = @[@3210, @960, @2000, @3600];
+                    if (s.displayStyle == simplaylist::kDisplayStyleGrid) {
+                        const auto tile = view.grid_layout->coverRect(0);
+                        const NSPoint p = NSMakePoint(tile.x + 10, tile.y + 10);
+                        [view mouseDown:mouseEvent(NSEventTypeLeftMouseDown, host, p)];
+                        [view mouseUp:mouseEvent(NSEventTypeLeftMouseUp, host, p)];
+                        CHECK_EQ(view.grid_layout->openGroup(), 0, "first album open");
+                    }
+                    [view applySelection:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(1, 2)]];
+                    const NSRect first = [view rectForRow:[view rowForPlaylistIndex:1]];
+                    const NSRect second = [view rectForRow:[view rowForPlaylistIndex:2]];
+                    const CGFloat x = view.groupColumnWidth + 1;
+                    const CGFloat y = NSMinY(first), join = NSMinY(second);
+                    for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+                        g_context = std::string(choice.title) + ", size " + std::to_string(size) +
+                                    (colors ? ", wash, " : ", plain, ") + appearanceLabel(appearance);
+                        auto styled = simplaylist::styledViewSettings(s);
+                        [view applySettings:styled transparent:YES glassFinish:NO];
+                        const Bitmap plain = drawSlice(view, slice, appearance);
+                        [view applySettings:styled transparent:YES glassFinish:YES];
+                        const Bitmap glass = drawSlice(view, slice, appearance);
+                        CHECK(NSEqualRects(first, [view rectForRow:[view rowForPlaylistIndex:1]]), "no reflow");
+                        CHECK(!samePixel(plain.at(400, y), glass.at(400, y), 2), "highlight on the first row");
+                        CHECK(plain.at(x, y).a < 255, "rounded start");
+                        const RGBA fill = refinedSelection(appearance);
+                        CHECK_PIXEL(glass.at(x, join - 1), fill, 1, "square join above");
+                        CHECK_PIXEL(glass.at(x, join), fill, 1, "square join below");
+                        CHECK_PIXEL(glass.at(400, join), fill, 1, "no highlight across the join");
+                        CHECK_PIXEL(plain.at(400, join), fill, 1, "same solid selection without the finish");
+                        CHECK(glass.at(x, NSMaxY(second) - 1).a < 255, "rounded end");
+                        if (s.displayStyle == simplaylist::kDisplayStyleGrid) {
+                            const auto tile = view.grid_layout->coverRect(0);
+                            CHECK(samePixel(plain.at(tile.x + 12, tile.y + 12), glass.at(tile.x + 12, tile.y + 12), 1)
+                                      == (choice.gridTileSize != 2), "only large tiles receive a reflection");
+                            CHECK(samePixel(plain.at(tile.x + tile.width / 2, tile.y + tile.height / 2), glass.at(tile.x + tile.width / 2, tile.y + tile.height / 2), 1),
+                                  "the reflection leaves the artwork centre unchanged");
+                        } else if (s.displayStyle == simplaylist::kDisplayStyleRows) {
+                            CHECK(sameRegionBytes(plain, glass, 6, y + 4, 38, y + 36), "no reflection on thumbnails");
+                        } else {
+                            const double coverTop = choice.headerStyle < 2 ? s.headerHeight + 6 : choice.headerStyle == 2 ? 3 : 6;
+                            CHECK(!samePixel(plain.at(20, coverTop + 10), glass.at(20, coverTop + 10), 1),
+                                  "a large list sleeve has an upper glint");
+                        }
+                        const Bitmap partial = drawSlice(view, second, appearance);
+                        CHECK_PIXEL(partial.at(x, join), fill, 1, "join survives a partial redraw");
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One-track albums are shorter than most covers. Exercise the padding, the
+// artwork's position in a wider column and the caption's limited room.
+void testSingleTrackCovers() {
+    NSArray<NSImage *> *washed = covers(true);
+    for (long style : {0L, 1L, 2L, 3L}) {
+        for (long side : {40L, 64L, 148L, 300L}) {
+            for (long spacing : {0L, 1L, 2L}) {
+                @autoreleasepool {
+                    g_context = "single, style " + std::to_string(style) + ", art " + std::to_string(side) +
+                                ", spacing " + std::to_string(spacing);
+                    auto s = settings(style, true);
+                    s.albumArtSize = side;
+                    s.groupHeaderSpacing = s.inlineSpacingRows = spacing;
+                    s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, style, spacing);
+                    s.showGroupDuration = true;
+                    HostedView host = styledHost(s, washed, 2, 1, NSMakeSize(600, 400));
+                    SimPlaylistView *view = host.view;
+                    view.groupColumnWidth = side + 32;
+                    view.groupDurations = @[@180, @240];
+                    const double top = style < 2 ? s.headerHeight + 6 : style == 2 ? 3 : 6;
+                    const double x = view.groupColumnWidth / 2;
+                    const double next = NSMinY([view rectForRow:[view rowForGroupHeader:1]]);
+                    const Bitmap bitmap = drawSlice(view, NSMakeRect(0, 0, 600, next), NSAppearanceNameDarkAqua);
+                    CHECK_PIXEL(bitmap.at(x, top + side / 2), (RGBA{220, 40, 40, 255}), 1, "cover centred");
+                    if (style == 1) {
+                        CHECK_EQ(opaqueCount(bitmap, 0, 0, 15, top - 6), 0, "heading follows actual art inset");
+                        CHECK(opaqueCount(bitmap, 16, 0, 66, top - 6) > 20, "heading over the cover");
+                    }
+                    if (style == 2 && spacing > 0) {
+                        CHECK_EQ(opaqueCount(bitmap, 0, next - spacing * s.rowHeight, 600, next), 0,
+                                 "art and highlights stay out of the empty rows");
+                    }
+                    if (style == 3) {
+                        CHECK(opaqueCount(bitmap, 0, top + side + 3, view.groupColumnWidth, next) > 10, "caption fits");
+                        id<NSViewToolTipOwner> owner = view;
+                        NSString *tip = [owner view:view stringForToolTip:0 point:NSMakePoint(x, top + 5) userData:nullptr];
+                        CHECK([tip containsString:@"Album 0"] && [tip containsString:@"3:00"], "full caption on hover");
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -771,6 +888,8 @@ int main(int argc, const char *argv[]) {
         testRows();
         testOffGridIsByteIdentical();
         testGrid();
+        testFinishes();
+        testSingleTrackCovers();
         writeRenders();
     }
     TEST_MAIN_END();

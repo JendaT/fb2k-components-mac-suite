@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [Unreleased]
+
+#### Changed
+- Refined is the default appearance in List, Rows and Grid, with clearer headings, softer album colors and joined selections. Glass background adds optional highlights and respects Reduce transparency.
+
 ### [2.0.0] - 2026-12-08
 
 Long playlists open at once at their place; three display styles, a redesigned Preferences page, header-click sorting, a group pattern and an experimental Try JL Shell card. An updated install looks and plays as before until you choose otherwise in the welcome sheet or Preferences.

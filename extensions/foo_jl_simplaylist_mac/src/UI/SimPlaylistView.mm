@@ -44,14 +44,7 @@ struct GroupArtPlace {
     NSRect rect;
 };
 
-// Decoration RGBA (0xRRGGBBAA from jl_decorator_api) to NSColor; 0 = nil.
-static NSColor *colorFromRGBA(uint32_t rgba) {
-    if (rgba == 0) return nil;
-    return [NSColor colorWithSRGBRed:((rgba >> 24) & 0xFF) / 255.0
-                               green:((rgba >> 16) & 0xFF) / 255.0
-                                blue:((rgba >> 8) & 0xFF) / 255.0
-                               alpha:(rgba & 0xFF) / 255.0];
-}
+using simplaylist::drawing::colorFromRGBA;
 
 // Format total seconds as M:SS or H:MM:SS for display in group headers
 static NSString *formatGroupDuration(double seconds) {
@@ -304,7 +297,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _showNowPlayingShading = settings.nowPlayingShading;
     _dimParentheses = settings.dimParentheses;
     _showGroupDuration = settings.showGroupDuration;
-    _glassBackground = settings.glass;
+
     _debugRendering = settings.debugRendering;
     _dragToFinderMove = settings.dragToFinderMove;
     _albumColors = settings.albumColors;
@@ -313,7 +306,16 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings {
+    [self applySettings:settings transparent:settings.glass glassFinish:settings.glass];
+}
+
+- (void)applySettings:(const simplaylist::SimPlaylistSettings &)settings
+           transparent:(BOOL)transparent glassFinish:(BOOL)glassFinish {
+    const BOOL usedCaption = [self showsArtCaption];
     [self takeSettings:settings];
+    if (usedCaption != [self showsArtCaption]) [self updateTrackingAreas];
+    _glassBackground = transparent;
+    _glassFinish = glassFinish;
     [self setNeedsDisplay:YES];
 }
 
@@ -348,6 +350,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 // scroll offset. The height inputs don't: they change only inside -applyDisplayLayout:, which sizes once with
 // everything in, and -applySettings:, which a layout follows.
 - (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
+    if (_columns != columns) [_formattedValuesCache removeAllObjects];
     _columns = columns;
     [self updateDocumentSize];
 }
@@ -362,27 +365,44 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     [self updateDocumentSize];
 }
 
-// The hover NSTrackingArea was removed with _hoveredRow; this override now
-// only manages the decorator tooltip rect (NSToolTipOwner, no tracking area).
+- (BOOL)showsArtCaption {
+    return _displayStyle == simplaylist::kDisplayStyleList && _layout.headerDisplayStyle == 3;
+}
+
+// The caption can have as little as one line beneath a small sleeve. Keep the
+// complete title and optional total available without expanding the group.
+- (NSString *)artCaptionForRow:(NSInteger)row {
+    const NSInteger group = [_layout groupIndexForRow:row];
+    if (group < 0 || group >= (NSInteger)_groupHeaders.count || ![_layout isGroupDetected:group]) return nil;
+    NSString *title = _groupHeaders[group];
+    if (_showGroupDuration && group < (NSInteger)_groupDurations.count) {
+        const double seconds = _groupDurations[group].doubleValue;
+        if (seconds > 0) return [title stringByAppendingFormat:@"  •  %@", formatGroupDuration(seconds)];
+    }
+    return title;
+}
+
+- (NSString *)accessibilityHelp {
+    if ([self showsArtCaption] && _groupColumnWidth > 0 && self.focusIndex >= 0) {
+        NSString *caption = [self artCaptionForRow:[self rowForPlaylistIndex:self.focusIndex]];
+        if (caption.length) return caption;
+    }
+    return [super accessibilityHelp];
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
-
-    // Decorator tooltips: one dynamic full-bounds tooltip rect; the string is
-    // resolved per point in view:stringForToolTip:point:userData:. Registered
-    // only when a provider exists (zero-provider guard).
     [self removeAllToolTips];
-    if (_decorationsEnabled) {
+    if (_decorationsEnabled || [self showsArtCaption]) {
         [self addToolTipRect:self.bounds owner:self userData:NULL];
     }
 }
 
-// NSToolTipOwner: resolve the decoration tooltip for the row under the cursor.
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
-    if (!_decorationsEnabled) {
-        return nil;
-    }
     NSInteger row = [self rowAtPoint:point];
     if (row < 0) return nil;
+    if ([self showsArtCaption] && point.x < _groupColumnWidth) return [self artCaptionForRow:row];
+    if (!_decorationsEnabled) return nil;
     NSInteger playlistIndex = [self playlistIndexForRow:row];
     if (playlistIndex < 0) return nil;
     RowDecoration *decoration = [_dataSource playlistView:self rowDecorationForIndex:playlistIndex];
@@ -503,7 +523,16 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    for (NSNotificationName name : @[NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification]) {
+        [center removeObserver:self name:name object:nil];
+        if (self.window) [center addObserver:self selector:@selector(windowKeyChanged:) name:name object:self.window];
+    }
     postRevealedIfShown(self);
+}
+
+- (void)windowKeyChanged:(NSNotification *)notification {
+    if (_selectedIndices.count) [self setNeedsDisplay:YES];
 }
 
 #pragma mark - Layout Calculations
@@ -930,32 +959,9 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         }
     }
 
-    // Selection/playing background - only in columns area, not album art column
-    BOOL shouldDrawBackground = isSelected || (isPlaying && _showNowPlayingShading);
-    if (shouldDrawBackground) {
-        NSRect contentRect = NSMakeRect(_groupColumnWidth, rect.origin.y,
-                                        rect.size.width - _groupColumnWidth, rect.size.height);
-        if (isSelected) {
-            [fb2k_ui::selectedBackgroundColor() setFill];
-        } else {
-            [fb2k_ui::nowPlayingBackgroundColor() setFill];
-        }
-        if (isSelected || !_albumColors) {
-            NSRectFill(contentRect);
-        } else {
-            // Album colors: the playing row's tint over its group's wash, which shows through.
-            NSRectFillUsingOperation(contentRect, NSCompositingOperationSourceOver);
-        }
-    } else if (isEcho && _showNowPlayingShading) {
-        // The playing row's fill at half its alpha, where the playing row's would go, and with the same setting.
-        [simplaylist::drawing::echoBackgroundColor() setFill];
-        const NSRect echoRect =
-            NSMakeRect(_groupColumnWidth, rect.origin.y, rect.size.width - _groupColumnWidth, rect.size.height);
-        if (_albumColors) {
-            NSRectFillUsingOperation(echoRect, NSCompositingOperationSourceOver);
-        } else {
-            NSRectFill(echoRect);
-        }
+    if (isSelected || (_showNowPlayingShading && (isPlaying || isEcho))) {
+        NSRect content = NSMakeRect(_groupColumnWidth, rect.origin.y, NSWidth(rect) - _groupColumnWidth, NSHeight(rect));
+        [self drawTrackBackground:content row:row index:playlistIndex selected:isSelected echo:isEcho];
     }
 
     if (isHeader) {
@@ -970,6 +976,26 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     }
 }
 
+// List, Rows and the expanded Grid share one selection and playback treatment.
+- (void)drawTrackBackground:(NSRect)rect row:(NSInteger)row index:(NSInteger)index selected:(BOOL)selected echo:(BOOL)echo {
+    using namespace simplaylist::drawing;
+    if (selected) {
+        const auto joins = [&](NSInteger delta) {
+            if (index + delta < 0 || ![_selectedIndices containsIndex:index + delta]) return false;
+            if (_displayStyle == simplaylist::kDisplayStyleGrid) {
+                // In Grid only the open album's tracks can be contiguous.
+                return [_layout groupIndexForRow:row] == [_layout groupIndexForRow:row + delta];
+            }
+            return [_layout playlistIndexForRow:row + delta] == index + delta;
+        };
+        drawSelection(rect, selectionFill(self.window), !joins(-1), !joins(1), _glassFinish);
+    } else {
+        [(echo ? echoBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
+        if (_albumColors) NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+        else NSRectFill(rect);
+    }
+}
+
 // Draw group header row - text position depends on headerDisplayStyle
 // Style 0: Above tracks (text in content area after album art column)
 // Style 1: Album art aligned (text aligned with album art left edge)
@@ -980,65 +1006,20 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return;
     if (![_layout isGroupDetected:groupIndex]) return;
 
-    // Text attributes: bold, primary color. Fixed contents, so one allocation
-    // for the process lifetime instead of one per header row per frame
-    // (textColor()'s labelColor stays dynamic — the appearance is resolved at draw time).
-    static NSDictionary *attrs;  // dynamic system colours; per view when jl_theme lands
-    static dispatch_once_t headerAttrsOnce;
-    dispatch_once(&headerAttrsOnce, ^{
-        attrs = @{
-            NSFontAttributeName: [NSFont boldSystemFontOfSize:12],
-            NSForegroundColorAttributeName: fb2k_ui::textColor()
-        };
-    });
-
-    // Build attributed string: title + optional duration
-    NSAttributedString *displayString = [self headerAttributedStringForGroup:groupIndex
-                                                                  titleAttrs:attrs];
-    NSSize textSize = displayString.size;
-
-    CGFloat textX;
-    CGFloat textY;
-    CGFloat lineStartX;
-    CGFloat lineEndX = rect.size.width - 8;
-    CGFloat lineY;
-
+    NSDictionary *attrs = @{NSFontAttributeName: simplaylist::drawing::albumFont(_displaySize),
+                            NSForegroundColorAttributeName: fb2k_ui::textColor()};
+    NSAttributedString *text = [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
+    CGFloat left = _groupColumnWidth + _decorationGutterWidth + 8;
     if (_layout.headerDisplayStyle == 1) {
-        // Style 1 (Album art aligned): text aligned with album art left edge, where a draw puts a cover at this
-        // size. One in a group too short for that is smaller, and centred.
-        const CGFloat artSide = MAX([self configuredArtSize], kMinArtSize);
-        textX = NSMinX([self artRectAtX:simplaylist::art::artColumnX(_groupColumnWidth, artSide) y:0 points:artSide]);
-        // Center text vertically in the (now variable height) row
-        textY = rect.origin.y + (rect.size.height - textSize.height) / 2;
-        lineStartX = textX + textSize.width + 12;
-        lineY = rect.origin.y + rect.size.height / 2;
-    } else if (_layout.headerDisplayStyle == 2) {
-        // Style 2 (Inline): a plain row, text centred like the tracks below it
-        textX = _groupColumnWidth + _decorationGutterWidth + 8;
-        textY = rect.origin.y + (rect.size.height - textSize.height) / 2;
-        lineStartX = lineEndX + 1;  // No line for style 2
-        lineY = 0;
-    } else {
-        // Style 0: text starts after album art column
-        textX = _groupColumnWidth + _decorationGutterWidth + 8;
-        // Center text vertically in the (now variable height) row
-        textY = rect.origin.y + (rect.size.height - textSize.height) / 2;
-        lineStartX = textX + textSize.width + 12;
-        lineY = rect.origin.y + rect.size.height / 2;
+        left = _groupColumnWidth > 0 ? NSMinX([self artPlaceForGroup:groupIndex].rect) : 8;
     }
-
-    // Draw header text (title + optional duration)
-    [displayString drawAtPoint:NSMakePoint(textX, textY)];
-
-    // Draw horizontal line after text (not for style 2 - inline mode)
-    if (_layout.headerDisplayStyle != 2 && lineStartX < lineEndX) {
-        [fb2k_ui::separatorColor() setStroke];
-        NSBezierPath *line = [NSBezierPath bezierPath];
-        [line moveToPoint:NSMakePoint(lineStartX, lineY)];
-        [line lineToPoint:NSMakePoint(lineEndX, lineY)];
-        line.lineWidth = 1.0;
-        [line stroke];
+    const CGFloat scale = [self artScale];
+    if (_layout.headerDisplayStyle == 2 && !_inlineAlbumSpacing && groupIndex > 0 && NSWidth(rect) > left + 8) {
+        [fb2k_ui::separatorColor() setFill];
+        NSRectFillUsingOperation(NSMakeRect(left, NSMinY(rect), NSWidth(rect) - left - 8, 1 / MAX(scale, 1.0)),
+                                 NSCompositingOperationSourceOver);
     }
+    simplaylist::drawing::drawHeading(text, rect, left, _layout.headerDisplayStyle != 2, scale);
 }
 
 // Draw inline header text for style 3 - draws in the group column area below album art
@@ -1050,8 +1031,8 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     CGFloat textY = artBottom + 4;  // Below album art with small padding
 
     // Available height for text (from artBottom to groupBottom, minus padding)
-    CGFloat availableHeight = (groupTop + groupHeight) - textY - 8;
-    if (availableHeight < 14) availableHeight = 14;  // Minimum one line
+    CGFloat availableHeight = (groupTop + groupHeight) - textY - 2;
+    if (availableHeight <= 0 || _groupColumnWidth <= 8) return;
 
     // Text rect for word-wrapped, centered text
     NSRect textRect = NSMakeRect(4, textY, _groupColumnWidth - 8, availableHeight);
@@ -1061,14 +1042,15 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     style.lineBreakMode = NSLineBreakByWordWrapping;  // Wrap to multiple lines
 
     NSDictionary *titleAttrs = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor(),
+        NSFontAttributeName: [NSFont systemFontOfSize:_displaySize == 2 ? 12 : 11 weight:NSFontWeightSemibold],
+        NSForegroundColorAttributeName: fb2k_ui::textColor(),
         NSParagraphStyleAttributeName: style
     };
 
     NSAttributedString *displayString = [self headerAttributedStringForGroup:groupIndex
                                                                   titleAttrs:titleAttrs];
-    [displayString drawInRect:textRect];
+    [displayString drawWithRect:textRect options:NSStringDrawingUsesLineFragmentOrigin |
+                                               NSStringDrawingTruncatesLastVisibleLine context:nil];
 }
 
 // Returns attributed string for a group header: bold title + optional " • duration" appended in dimmer style
@@ -1081,11 +1063,14 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     BOOL wantDuration = _showGroupDuration && groupIndex < (NSInteger)_groupDurations.count;
     double seconds = wantDuration ? [_groupDurations[groupIndex] doubleValue] : 0;
     if (wantDuration && seconds > 0) {
-        NSString *durStr = [NSString stringWithFormat:@"  •  %@", formatGroupDuration(seconds)];
+        // Grid captions have two lines. Reserve the second for the total only
+        // when the title fits on the first. The open heading stays on one line.
+        const bool tile = _displayStyle == simplaylist::kDisplayStyleGrid && titleAttrs[NSParagraphStyleAttributeName];
+        NSString *durStr = [(tile ? @"\n" : @"  •  ") stringByAppendingString:formatGroupDuration(seconds)];
         NSFont *titleFont = titleAttrs[NSFontAttributeName] ?: [NSFont systemFontOfSize:12];
         NSDictionary *durAttrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:titleFont.pointSize],
-            NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
+            NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:MAX(10, titleFont.pointSize - 1) weight:NSFontWeightRegular],
+            NSForegroundColorAttributeName: simplaylist::drawing::metadataText()
         };
         if (titleAttrs[NSParagraphStyleAttributeName]) {
             NSMutableDictionary *m = [durAttrs mutableCopy];
@@ -1132,38 +1117,11 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 - (void)drawSparseSubgroupRow:(NSString *)subgroupText inRect:(NSRect)rect {
     if (!subgroupText || subgroupText.length == 0) return;
 
-    // Subgroup text attributes - smaller and secondary color. Fixed contents,
-    // so allocated once rather than per subgroup row per frame.
-    static NSDictionary *attrs;  // dynamic system colours; per view when jl_theme lands
-    static dispatch_once_t subgroupAttrsOnce;
-    dispatch_once(&subgroupAttrsOnce, ^{
-        attrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
-            NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
-        };
-    });
-
-    // Calculate text size - indented more than group header
-    NSSize textSize = [subgroupText sizeWithAttributes:attrs];
-    CGFloat textX = _groupColumnWidth + _decorationGutterWidth + 24;  // More indent than group header
-    CGFloat textY = rect.origin.y + (rect.size.height - textSize.height) / 2;
-
-    // Draw subgroup text
-    [subgroupText drawAtPoint:NSMakePoint(textX, textY) withAttributes:attrs];
-
-    // Draw horizontal line after text (centered vertically)
-    CGFloat lineY = rect.origin.y + rect.size.height / 2;
-    CGFloat lineStartX = textX + textSize.width + 8;
-    CGFloat lineEndX = rect.size.width - 8;
-
-    if (lineStartX < lineEndX) {
-        [fb2k_ui::separatorColor() setStroke];  // Same color as main header line
-        NSBezierPath *line = [NSBezierPath bezierPath];
-        [line moveToPoint:NSMakePoint(lineStartX, lineY)];
-        [line lineToPoint:NSMakePoint(lineEndX, lineY)];
-        line.lineWidth = 1.0;  // Same width as main header line
-        [line stroke];
-    }
+    const CGFloat left = _groupColumnWidth + _decorationGutterWidth + 24;
+    NSFont *font = [NSFont systemFontOfSize:_displaySize == 2 ? 12 : 11 weight:NSFontWeightMedium];
+    NSDictionary *attrs = @{NSFontAttributeName: font, NSForegroundColorAttributeName: simplaylist::drawing::supportingText()};
+    NSAttributedString *text = [[NSAttributedString alloc] initWithString:subgroupText attributes:attrs];
+    simplaylist::drawing::drawHeading(text, rect, left, true, [self artScale]);
 }
 
 // Helper: Create attributed string with dimmed parentheses
@@ -1283,6 +1241,16 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     if (!columnValues && _dataSource) {
         columnValues = [_dataSource playlistView:self columnValuesForIndex:playlistIndex];
         if (columnValues) {
+            // Format built-in numeric fields once, never mutate provider-owned strings.
+            NSMutableArray<NSString *> *display = nil;
+            for (NSUInteger i = 0; i < MIN(columnValues.count, _columns.count); ++i) {
+                NSString *value = [_columns[i] displayValue:columnValues[i]];
+                if (value != columnValues[i]) {
+                    if (!display) display = [columnValues mutableCopy];
+                    display[i] = value;
+                }
+            }
+            if (display) columnValues = display;
             [_formattedValuesCache setObject:columnValues forKey:indexKey];
         }
     }
@@ -1301,17 +1269,21 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     // Draw columns (shifted right by the decoration gutter when providers exist)
     CGFloat x = _groupColumnWidth + _decorationGutterWidth;
-    NSColor *textColor = selected ? fb2k_ui::selectedTextColor() : fb2k_ui::textColor();
+    NSColor *textColor = selected ? simplaylist::drawing::selectionText(self.window) : fb2k_ui::textColor();
+    NSColor *credit = selected ? textColor : simplaylist::drawing::supportingText();
+    NSColor *metadata = selected ? textColor : simplaylist::drawing::metadataText();
     // Only the dim-parentheses path reads this; deriving it unconditionally
     // allocated a color per selected row per frame that was never used.
     NSColor *dimmedColor = nil;
     if (_dimParentheses) {
-        dimmedColor = selected ? [fb2k_ui::selectedTextColor() colorWithAlphaComponent:0.5]
+        dimmedColor = selected ? [textColor colorWithAlphaComponent:0.78]
                                : fb2k_ui::secondaryTextColor();
     }
     // Font size from shared UIStyles
     fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(_displaySize);
     NSFont *font = fb2k_ui::rowFont(size);
+    NSFont *titleFont = simplaylist::drawing::titleFont(size);
+    NSFont *digits = fb2k_ui::monospacedDigitFont(size);
 
     // Calculate vertical centering with equal top/bottom padding
     CGFloat textHeight = font.ascender - font.descender;
@@ -1322,7 +1294,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         NSString *glyph = glyphForIconId(decoration.iconId);
         if (glyph) {
             NSColor *iconColor = colorFromRGBA(decoration.iconRGBA)
-                ?: (selected ? fb2k_ui::selectedTextColor() : fb2k_ui::secondaryTextColor());
+                ?: (selected ? textColor : fb2k_ui::secondaryTextColor());
             NSDictionary *iconAttrs = @{
                 NSFontAttributeName: [NSFont systemFontOfSize:font.pointSize],
                 NSForegroundColorAttributeName: iconColor
@@ -1356,12 +1328,25 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         BOOL isQueueAccent = (_queueDisplayStyle == 1 &&
                               col.kind == ColumnKindQueuePosition &&
                               value.length > 0);
-        NSColor *cellColor = isQueueAccent ? fb2k_ui::accentColor() : textColor;
+        NSColor *cellColor = textColor;
+        NSFont *cellFont = font;
+        switch (col.presentation) {
+            case ColumnPresentationTitle: cellFont = titleFont; break;
+            case ColumnPresentationCredit: cellColor = credit; break;
+            case ColumnPresentationDuration: cellColor = credit; cellFont = digits; break;
+            case ColumnPresentationNumber:
+            case ColumnPresentationSampleRate: cellColor = metadata; cellFont = digits; break;
+            case ColumnPresentationMetadata:
+            case ColumnPresentationMusicalKey: cellColor = metadata; break;
+            default: break;
+        }
+        if (isQueueAccent && !selected) cellColor = fb2k_ui::accentColor();
+        if (colIndex == 0 && (playing || echo)) cellColor = textColor;
 
         if (_dimParentheses && !isQueueAccent) {
             // Draw with dimmed parentheses
             NSAttributedString *attrStr = [self attributedString:value
-                                                            font:font
+                                                            font:cellFont
                                                        textColor:cellColor
                                                       dimmedColor:dimmedColor
                                                   paragraphStyle:style];
@@ -1376,7 +1361,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         } else {
             // Draw normally (or queue accent)
             NSDictionary *attrs = @{
-                NSFontAttributeName: font,
+                NSFontAttributeName: cellFont,
                 NSForegroundColorAttributeName: cellColor,
                 NSParagraphStyleAttributeName: style
             };
@@ -1404,7 +1389,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
     NSRect visibleRect = [self visibleRect];
 
-    // Style 1: Leave header row area unfilled so header text at x=8 is visible
+    // Style 1: Leave the header row unfilled so the cover-aligned title is visible
     // Styles 0, 2, 3: Fill entire column
 
     if (_layout.headerDisplayStyle == 1) {
@@ -1617,12 +1602,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
         SPL_NOTE_ART_RECT(self, g, artRect, albumArt);
 
         if (albumArt) {
-            [albumArt drawInRect:artRect
-                        fromRect:NSZeroRect
-                       operation:NSCompositingOperationSourceOver
-                        fraction:1.0
-                  respectFlipped:YES
-                           hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
+            simplaylist::drawing::drawCover(albumArt, artRect, [self artScale], _glassFinish && NSWidth(artRect) >= 90);
         } else {
             [self drawAlbumArtPlaceholderInRect:artRect];
         }
@@ -1836,13 +1816,15 @@ static const CGFloat kAlbumGlowScale = 4.5;
 
 - (void)drawFocusRingForRect:(NSRect)rect {
     // Only draw focus ring in columns area, not album art column
-    // Use same color as selection background for consistency
-    [fb2k_ui::selectedBackgroundColor() setStroke];
+    const BOOL selected = _selection.focusIndex >= 0 && [_selectedIndices containsIndex:_selection.focusIndex];
+    NSColor *stroke = selected ? [simplaylist::drawing::selectionText(self.window) colorWithAlphaComponent:0.55]
+                               : fb2k_ui::selectedBackgroundColor();
+    [stroke setStroke];
     NSRect focusRect = NSMakeRect(_groupColumnWidth, rect.origin.y,
                                   rect.size.width - _groupColumnWidth, rect.size.height);
-    focusRect = NSInsetRect(focusRect, 1, 1);
-    NSBezierPath *path = [NSBezierPath bezierPathWithRect:focusRect];
-    path.lineWidth = 2;
+    focusRect = NSInsetRect(focusRect, 2, 1);
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:focusRect xRadius:3 yRadius:3];
+    path.lineWidth = selected ? 1 : 2;
     [path stroke];
 }
 
@@ -1852,12 +1834,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     // Pre-rendered once by AlbumArtPlaceholder. Building the font, the attributes
     // dictionary and laying out the glyph here ran a full Core Text pass per
     // artless group per frame.
-    [[AlbumArtPlaceholder placeholderImage] drawInRect:rect
-                                              fromRect:NSZeroRect
-                                             operation:NSCompositingOperationSourceOver
-                                              fraction:1.0
-                                        respectFlipped:YES
-                                                 hints:nil];
+    simplaylist::drawing::drawCover(AlbumArtPlaceholder.placeholderImage, rect, [self artScale], false);
 }
 
 #pragma mark - Selection Management (state math in PlaylistSelectionModel)

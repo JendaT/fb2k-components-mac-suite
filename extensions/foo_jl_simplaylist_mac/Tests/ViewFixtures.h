@@ -429,6 +429,12 @@ inline RGBA resolved(NSColor *color, NSAppearanceName appearanceName) {
     return p;
 }
 
+// Active selection retains the system accent at 87% brightness in sRGB.
+inline RGBA refinedSelection(NSAppearanceName appearance) {
+    const RGBA c = resolved([NSColor selectedContentBackgroundColor], appearance);
+    return {(int)std::lround(c.r * .87), (int)std::lround(c.g * .87), (int)std::lround(c.b * .87), 255};
+}
+
 inline bool sameRGB(RGBA a, RGBA b, int tolerance) {
     return std::abs(a.r - b.r) <= tolerance && std::abs(a.g - b.g) <= tolerance && std::abs(a.b - b.b) <= tolerance;
 }
