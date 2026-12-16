@@ -217,6 +217,16 @@ test("search results also carry country and format; the other fields are as befo
   });
 });
 
+test("search sends composed (NFC) text: an SMB share's names come decomposed", async () => {
+  const s = stub(() => json(SEARCH_HIT));
+  const nfd = (t: string) => t.normalize("NFD");
+  await httpDiscogs(TOKEN, { fetch: s.fetch, baseUrl: BASE, cacheDir: freshDir() })
+    .searchRelease({ artist: nfd("El B\u00faho"), album: nfd("Gangnam Style (\uac15\ub0a8\uc2a4\ud0c0\uc77c)") });
+  const params = new URL(s.calls[0]!.url).searchParams;
+  expect(params.get("artist")).toBe("El B\u00faho");
+  expect(params.get("release_title")).toBe("Gangnam Style (\uac15\ub0a8\uc2a4\ud0c0\uc77c)");
+});
+
 // ---- limiter --------------------------------------------------------------------
 
 test("limiter: 1 request/s across clients that share the state file", async () => {

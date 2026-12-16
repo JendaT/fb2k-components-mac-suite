@@ -22,6 +22,18 @@ typedef NS_ENUM(NSInteger, ColumnKind) {
     ColumnKindQueuePosition
 };
 
+// Only built-in IDs get specialized typography or abbreviated values.
+typedef NS_ENUM(NSInteger, ColumnPresentation) {
+    ColumnPresentationDefault,
+    ColumnPresentationTitle,
+    ColumnPresentationCredit,
+    ColumnPresentationDuration,
+    ColumnPresentationNumber,
+    ColumnPresentationMetadata,
+    ColumnPresentationSampleRate,
+    ColumnPresentationMusicalKey
+};
+
 // What a column's id starts with, and so what it is:
 //   builtin.<key>   a template below, by its explicit key
 //   sdk.<GUID>      a provider's column, by playlistColumnProvider::columnID
@@ -37,6 +49,11 @@ extern NSString *const ColumnIdPrefixLegacy;
 
 // Stable id, stored as "id". Nil until something gives it one. See ColumnMigration.h.
 @property (nonatomic, copy, nullable) NSString *identifier;
+
+@property (nonatomic, readonly) ColumnPresentation presentation;
+@property (nonatomic, readonly, nullable) NSString *shortHeading;
+// Display only. The provider and the sort still see their original values.
+- (NSString *)displayValue:(NSString *)value;
 
 // Column name (displayed in header)
 @property (nonatomic, copy) NSString *name;

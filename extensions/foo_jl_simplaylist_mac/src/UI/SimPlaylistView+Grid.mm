@@ -63,6 +63,7 @@
 #import "SimPlaylistView.h"
 #import "SimPlaylistView+Styles.h"
 #import "SimPlaylistView+ListParts.h"
+#import "SimPlaylistViewDrawing.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/GridLayout.h"
 #include "../Core/OpenPathTimers.h"
@@ -108,10 +109,9 @@ NSRect outwardToPixels(NSRect rect, CGFloat scale) {
 }
 
 // The caption's font: the row font's size for the display size (normal's for anything but compact or large), semibold.
-// The duration and the badge take its size, regular (headerAttributedStringForGroup:titleAttrs:).
+// The duration uses smaller monospaced digits (headerAttributedStringForGroup:titleAttrs:).
 NSFont *captionFont(NSInteger displaySize) {
-    return [NSFont systemFontOfSize:fb2k_ui::rowFontSize(static_cast<fb2k_ui::SizeVariant>(displaySize))
-                             weight:NSFontWeightSemibold];
+    return simplaylist::drawing::albumFont(displaySize);
 }
 
 // A caption line, as the text system lays out that font, on whole points. Fonts don't change, so once per size; the
@@ -140,20 +140,10 @@ NSParagraphStyle *captionParagraphStyle() {
 }
 
 void strokeRect(NSRect rect, CGFloat width) {
-    NSBezierPath *path = [NSBezierPath bezierPathWithRect:rect];
+    const CGFloat radius = simplaylist::drawing::coverRadius(NSWidth(rect));
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius];
     path.lineWidth = width;
     [path stroke];
-}
-
-// The open group's header text: List's header row's, bold 12 points in the text colour. Fixed, so once for the process
-// (the colour is dynamic, resolved at draw time).
-NSDictionary *openHeaderAttributes() {
-    static NSDictionary *attributes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        attributes = @{NSFontAttributeName: [NSFont boldSystemFontOfSize:12], NSForegroundColorAttributeName: fb2k_ui::textColor()};
-    });
-    return attributes;
 }
 
 // A tile's place as an item: its column of its tile row, the gap above the cover included, as -grid_rectForIndex: gives a
@@ -467,12 +457,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
         SPL_NOTE_ART(image);
         SPL_NOTE_ART_RECT(self, (NSInteger)g, artRect, image);
         if (image) {
-            [image drawInRect:artRect
-                     fromRect:NSZeroRect
-                    operation:NSCompositingOperationSourceOver
-                     fraction:1.0
-               respectFlipped:YES
-                        hints:@{NSImageHintInterpolation: @(NSImageInterpolationHigh)}];
+            simplaylist::drawing::drawCover(image, artRect, [self artScale], self.glassFinish && side >= 200);
         } else {
             [self drawAlbumArtPlaceholderInRect:artRect];
         }
@@ -591,6 +576,18 @@ constexpr unichar kEscapeCharacter = 0x1B;
         [self fillWashOfCover:cover band:block coverRect:NSZeroRect dirtyRect:dirtyRect dark:[self drawsDarkAppearance]];
     }
 
+    // Mark the originating tile inside the existing block, without changing its hit area.
+    if (grid.isDetected(open) && NSMinY(dirtyRect) < NSMinY(block) + 4) {
+        const GridRect tile = grid.coverRect(open);
+        const CGFloat x = tile.x + tile.width / 2, y = NSMinY(block);
+        NSBezierPath *pointer = [NSBezierPath bezierPath];
+        [pointer moveToPoint:NSMakePoint(x - 5, y + 4)];
+        [pointer lineToPoint:NSMakePoint(x, y)];
+        [pointer lineToPoint:NSMakePoint(x + 5, y + 4)];
+        [pointer closePath];
+        [fb2k_ui::accentColor() setFill];
+        [pointer fill];
+    }
     const NSRect header = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.metrics().openHeaderHeight);
     if (NSIntersectsRect(header, dirtyRect) && open < (long)self.groupHeaders.count) {
         [self grid_drawOpenHeaderForGroup:open inRect:header];
@@ -620,20 +617,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // As List's header row in its style 0: the text from the gutter's edge and 8, centred down the row, then a line to 8 from
 // the right edge.
 - (void)grid_drawOpenHeaderForGroup:(long)group inRect:(NSRect)rect {
-    NSAttributedString *text = [self headerAttributedStringForGroup:(NSInteger)group titleAttrs:openHeaderAttributes()];
-    const NSSize size = text.size;
-    const CGFloat x = self.decorationGutterWidth + 8;
-    [text drawAtPoint:NSMakePoint(x, NSMinY(rect) + (NSHeight(rect) - size.height) / 2)];
-    const CGFloat lineStart = x + size.width + 12;
-    const CGFloat lineEnd = NSWidth(rect) - 8;
-    if (lineStart < lineEnd) {
-        [fb2k_ui::separatorColor() setStroke];
-        NSBezierPath *line = [NSBezierPath bezierPath];
-        [line moveToPoint:NSMakePoint(lineStart, NSMidY(rect))];
-        [line lineToPoint:NSMakePoint(lineEnd, NSMidY(rect))];
-        line.lineWidth = 1.0;
-        [line stroke];
-    }
+    NSDictionary *attrs = @{NSFontAttributeName: simplaylist::drawing::albumFont(self.displaySize),
+                            NSForegroundColorAttributeName: fb2k_ui::textColor()};
+    NSAttributedString *text = [self headerAttributedStringForGroup:group titleAttrs:attrs];
+    simplaylist::drawing::drawHeading(text, rect, self.decorationGutterWidth + 8, true, [self artScale]);
 }
 
 // The play badge in the cover's bottom left corner: an accent disc with a white triangle pointing right.

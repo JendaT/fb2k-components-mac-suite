@@ -1402,13 +1402,11 @@ inline bool prefsDriveKeysMatch(const std::string &expected, const std::string &
     return !want.empty() && want == split(recorded);
 }
 
-// The Header display item the rule's second step sets, whose slot must show Group header spacing: the item the page
-// held, or the first item that isn't Inline when it held Inline (a profile that stores Inline would set Inline twice and
-// show Album spacing both times). Items are the config values 0 to count - 1; -1 when no item fits.
+// Return to a heading with adjustable height to exercise both spacing controls.
 inline int64_t prefsRuleBackStyle(int64_t held, int64_t count) {
-    if (held >= 0 && held < count && !simplaylist::spacingSlotShowsAlbumSpacing(held)) return held;
+    if (held >= 0 && held < count && simplaylist::groupHeaderSpacingEnabled(held)) return held;
     for (int64_t item = 0; item < count; item++) {
-        if (!simplaylist::spacingSlotShowsAlbumSpacing(item)) return item;
+        if (simplaylist::groupHeaderSpacingEnabled(item)) return item;
     }
     return -1;
 }

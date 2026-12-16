@@ -3,8 +3,10 @@
 // path; graceful offline degradation to "unconfirmed"/"unidentified".
 
 import { basename } from "node:path";
+import { cleanCatno, type DiscogsSearchResult } from "./discogs.ts";
 import { parseDirName } from "./naming.ts";
 import type { DiscogsProvider, ShimProvider } from "./providers.ts";
+import { catnoKey, sameArtistTitle, yearOf } from "./tagsources.ts";
 import type { IdentCandidate, Identification, Sidecar } from "./types.ts";
 import { isoLocal, normKey } from "./util.ts";
 
@@ -42,6 +44,77 @@ function majorityDate(sidecar: Sidecar): string | null {
   for (const [y, c] of counts) if (c > n) { best = y; n = c; }
   return best;
 }
+
+/**
+ * A search result's artist as identify records it: without Discogs' ` (n)`
+ * disambiguation suffixes and word-final `*` name-variation marks, in every
+ * credit of a multi-artist name ("Aes Dana (2) & Asura*" -> "Aes Dana & Asura").
+ */
+export function searchArtistName(artist: string): string {
+  return artist.replace(/\s+\(\d+\)/g, "").replace(/\*+(?=\s|$)/g, "").trim();
+}
+
+/**
+ * The album as a second Discogs search tries it when the first finds
+ * nothing: without trailing format, bit-depth and year words a folder name
+ * leaves in it ("Pollen 2012 FLAC", "Pollen (Vinyl)"). null when
+ * nothing comes off.
+ */
+export function searchAlbumRetry(album: string): string | null {
+  const junk = /\s*(?:[([](?:vinyl|cd|lp|flac|mp3|wav|web|\d{2}\s*-?\s*bit|\d{4})[)\]]|\b(?:flac|mp3|wav|web|\d{2}\s*-?\s*bit)|\b(?:19|20)\d{2})\s*$/i;
+  let s = album.trim();
+  for (let prev = ""; prev !== s;) {
+    prev = s;
+    s = s.replace(junk, "").trim();
+  }
+  return s !== "" && s !== album.trim() ? s : null;
+}
+
+const formatRank = (format: string[] | undefined): number =>
+  format?.includes("File") ? 0 : format?.includes("CD") ? 1 : 2;
+
+const pressingKey = (r: DiscogsSearchResult): string => `${normKey(r.label)}|${catnoKey(r.catno) ?? ""}`;
+
+/**
+ * Doc 02 fast path step 3, "one confirmed match": the results naming the
+ * root's artist and album (sameArtistTitle) are one release, often in several
+ * pressings (vinyl, CD, download). The pick: the pressings with the folder's
+ * catalogue number when one has it, then the earliest year, then a download
+ * or CD before other formats, then Discogs' order. `disagree`: another
+ * pressing the pick was chosen from has a different label or catalogue
+ * number, so the pick needs a look (needs_review, the others as candidates).
+ * null when no result names the artist and album.
+ */
+export function pickPressing(
+  results: DiscogsSearchResult[],
+  artist: string | null,
+  album: string | null,
+  catno: string | null,
+): { hit: DiscogsSearchResult; others: DiscogsSearchResult[]; disagree: boolean } | null {
+  const matches = results.filter((r) => sameArtistTitle(r, artist, album));
+  if (matches.length === 0) return null;
+  const want = catnoKey(catno);
+  const withCatno = want ? matches.filter((r) => catnoKey(r.catno) === want) : [];
+  const pool = withCatno.length > 0 ? withCatno : matches;
+  const ranked = pool
+    .map((r, i) => ({ r, i, year: yearOf(r.year) ?? "9999", format: formatRank(r.format) }))
+    .sort((a, b) => a.year.localeCompare(b.year) || a.format - b.format || a.i - b.i);
+  const hit = ranked[0]!.r;
+  const disagree = pool.some((r) => pressingKey(r) !== pressingKey(hit));
+  return { hit, others: pool.filter((r) => r !== hit), disagree };
+}
+
+const discogsCandidate = (r: DiscogsSearchResult): IdentCandidate => ({
+  source: "discogs" as const,
+  release_id: r.release_id,
+  artist: r.artist ? searchArtistName(r.artist) : null,
+  album: r.album,
+  year: r.year,
+  label: r.label,
+  catno: cleanCatno(r.catno),
+  distance: null,
+  track_mapping: null,
+});
 
 export async function identifyRoot(dir: string, sidecar: Sidecar, deps: IdentifyDeps): Promise<IdentifyOutcome> {
   const ts = isoLocal(deps.now());
@@ -91,46 +164,39 @@ export async function identifyRoot(dir: string, sidecar: Sidecar, deps: Identify
   if (deps.discogsIssue && base.artist && base.album) {
     issues.push(deps.discogsIssue);
   } else if (deps.discogs && base.artist && base.album) {
-    const results = await deps.discogs.searchRelease({
-      artist: base.artist,
-      album: base.album,
-      catno: base.catno ?? undefined,
-    });
+    let album = base.album;
+    let results = await deps.discogs.searchRelease({ artist: base.artist, album, catno: base.catno ?? undefined });
+    const retry = results !== null && results.length === 0 ? searchAlbumRetry(album) : null;
+    if (retry !== null) {
+      album = retry;
+      results = await deps.discogs.searchRelease({ artist: base.artist, album, catno: base.catno ?? undefined });
+    }
     if (results === null) {
       issues.push("discogs_unreachable");
     } else {
-      const matches = results.filter(
-        (r) => normKey(r.artist ?? "") === normKey(base.artist!) && normKey(r.album ?? "") === normKey(base.album!),
-      );
-      const hit = matches.length === 1 ? matches[0]! : results.length === 1 ? results[0]! : null;
+      const pick = pickPressing(results, base.artist, album, base.catno);
+      // One result that names something else is still taken (as before).
+      const hit = pick?.hit ?? (results.length === 1 ? results[0]! : null);
       if (hit) {
+        const disagree = pick?.disagree ?? false;
         return done({
           ...base,
           status: "fast_path",
           source: "discogs",
           release_id: hit.release_id,
-          artist: hit.artist ?? base.artist,
+          artist: hit.artist ? searchArtistName(hit.artist) : base.artist,
           album: hit.album ?? base.album,
           year: hit.year ?? base.year,
           label: hit.label ?? base.label,
-          catno: hit.catno ?? base.catno,
+          catno: cleanCatno(hit.catno) ?? base.catno,
           styles: hit.styles,
           genres: hit.genres,
-        }, false);
+          ...(disagree ? { candidates: pick!.others.slice(0, 3).map(discogsCandidate) } : {}),
+        }, disagree);
       }
       if (results.length > 1) {
         // Ambiguous confirmation: keep the top hits as candidates for review.
-        base.candidates = results.slice(0, 3).map((r) => ({
-          source: "discogs" as const,
-          release_id: r.release_id,
-          artist: r.artist,
-          album: r.album,
-          year: r.year,
-          label: r.label,
-          catno: r.catno,
-          distance: null,
-          track_mapping: null,
-        }));
+        base.candidates = results.slice(0, 3).map(discogsCandidate);
       }
     }
   }

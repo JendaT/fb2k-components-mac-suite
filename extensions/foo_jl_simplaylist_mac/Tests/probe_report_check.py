@@ -5401,7 +5401,7 @@ PF_DEP = ("Opening writes or changes no jl_dependency key, by name and value, an
 PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D7)"
 PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
             "stored off with the pattern kept (P9-6)")
-PF_RULE = "Header display Inline shows Album spacing in the slot, and back Group header spacing"
+PF_RULE = "Inline enables Album spacing and a separate heading enables both spacing controls"
 PF_PLAYED = "Nothing played: no guard stop (K2)"
 
 
@@ -5733,20 +5733,20 @@ check("preferences: the box not found", pf_case(edit_file("events-1.tsv", lambda
 check("preferences: the box disabled", pf_case(edit_file("events-1.tsv", lambda lines: [
     "# prefs_click\t4360000000\tindex=0 control=group_pattern found=1 enabled=0" if "# prefs_click" in l and "on=1" in l
     else l for l in lines if not ("# prefs_click" in l and "on=0" in l)])), "fail: " + PF_GROUP)
-check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rule", "spacing", "both")),
+check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rule", "spacing", "both", "header_display=2")),
       "fail: " + PF_RULE)
 check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),
       "fail: " + PF_RULE)
 check("preferences: no rule lines", pf_case(pf_drop("# prefs_rule")), "fail: " + PF_RULE)
 # A profile that stores Inline: the trial sets back the first other item (prefsok's lines); the one before this fix set
 # Inline again and showed Album spacing twice. Back must be another item than Inline, whichever it is.
-check("preferences: back at another item than the first", pf_case(pf_field("prefs_rule", "header_display", "3",
-                                                                           "spacing=group")), "pass")
+check("preferences: back at another item than the first", pf_case(pf_field("prefs_rule", "header_display", "1",
+                                                                           "spacing=both")), "pass")
 check("preferences: back at Inline again, from a profile that stores it", pf_case(edit_file("events-1.tsv", lambda lines: [
-    l.replace("header_display=0 spacing=group", "header_display=2 spacing=album") for l in lines])), "fail: " + PF_RULE)
+    l.replace("header_display=0 spacing=both", "header_display=2 spacing=album") for l in lines])), "fail: " + PF_RULE)
 check("preferences: back at Inline showing Group header spacing", pf_case(pf_field("prefs_rule", "header_display", "2",
-                                                                                   "spacing=group")), "fail: " + PF_RULE)
-check("preferences: back with no item", pf_case(pf_field("prefs_rule", "header_display", "-", "spacing=group")),
+                                                                                   "spacing=both")), "fail: " + PF_RULE)
+check("preferences: back with no item", pf_case(pf_field("prefs_rule", "header_display", "-", "spacing=both")),
       "fail: " + PF_RULE)
 check("preferences: an error", pf_case(pf_field("trial_end", "status", "error")), "fail: " + PF_RAN)
 check("preferences: a guard stop", pf_case(pf_field("trial_end", "guard_stops", "1")), "fail: " + PF_PLAYED)

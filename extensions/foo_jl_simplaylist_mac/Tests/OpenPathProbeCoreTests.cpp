@@ -1782,14 +1782,14 @@ void testPrefsRuleBack() {
     using spl_probe::prefsRuleBackStyle;
     CHECK_EQ(prefsRuleBackStyle(0, 4), 0, "above tracks stays");
     CHECK_EQ(prefsRuleBackStyle(1, 4), 1, "album art aligned stays");
-    CHECK_EQ(prefsRuleBackStyle(3, 4), 3, "under album art stays");
+    CHECK_EQ(prefsRuleBackStyle(3, 4), 0, "under album art has no adjustable header");
     CHECK_EQ(prefsRuleBackStyle(simplaylist::kHeaderDisplayInline, 4), 0, "Inline goes to the first other item");
     CHECK_EQ(prefsRuleBackStyle(-1, 4), 0, "no item selected");
     CHECK_EQ(prefsRuleBackStyle(7, 4), 0, "an item past the list");
     CHECK_EQ(prefsRuleBackStyle(0, 0), -1, "no items");
     for (int64_t held = -1; held < 5; held++) {
         const int64_t back = prefsRuleBackStyle(held, 4);
-        CHECK(back >= 0 && back < 4 && !simplaylist::spacingSlotShowsAlbumSpacing(back), "never Inline");
+        CHECK(back >= 0 && back < 4 && simplaylist::groupHeaderSpacingEnabled(back), "adjustable header");
     }
 }
 

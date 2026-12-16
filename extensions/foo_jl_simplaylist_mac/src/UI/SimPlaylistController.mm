@@ -71,11 +71,11 @@
     SimPlaylistStyleMenu *_styleMenu;
     // The settings as last loaded, in -loadView and -handleSettingsChanged:. A detection job
     // gets what it needs from it by value, so no worker reads config. glass is the stored
-    // preference, read only by -applyBackground: the view gets settingsForView's copy. With
+    // preference. The host can supply a backdrop even with Glass turned off. With
     // jl_style, displayStyle is that style, not the stored one (withLayoutStyle, D221).
     simplaylist::SimPlaylistSettings _settings;
     // Blur layer behind the header and scroll view while glass mode is on and the shell
-    // isn't the host (-applyBackground). A subview of the controller's permanent root view — see
+    // isn't the host (-applyViewSettings). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
     // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
@@ -248,13 +248,13 @@
     // as after a settings change. commonInit has only plain defaults, so without
     // this Compact and Large users would get 22 pt rows after every launch.
     // The style's metrics are the view's alone (DisplayStyle.h): List's are its settings as they are.
-    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
-
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
     [container addSubview:_scrollView];
-    // With both subviews in: the blur layer, when there is one, goes beneath them.
-    [self applyBackground];
+    // With both subviews in, the blur layer goes beneath them.
+    [self applyViewSettings];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
+        selector:@selector(displayOptionsChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
 
     // Observe scroll changes to sync header
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -357,15 +357,23 @@
     return simplaylist::showsHeader(_hostParams) && simplaylist::styleShowsColumnHeader(settings.displayStyle);
 }
 
-// The background, from the stored Glass background preference and the host (Core/PanelHostParams.h). Classic fills
-// it, or with glass on adds its own blur beneath a header and list with no fill; hosted by the shell it does neither,
-// so the shell shows through. The view's own fill comes with its settings: settingsForView.
-- (void)applyBackground {
-    const simplaylist::PanelBackground background = simplaylist::panelBackground(_settings.glass, _hostParams);
+// Only the controller knows whether the shell owns the backdrop. A style preview and an
+// accessibility change must make the same decision as the initial load and a live toggle.
+- (void)applyViewSettings {
+    const auto background = simplaylist::panelBackground(_settings.glass, _hostParams, fb2k_ui::shouldReduceTransparency());
+    [_playlistView applySettings:simplaylist::styledViewSettings(_settings)
+                     transparent:!background.fill glassFinish:background.glassFinish];
     [self updateGlassEffectView:background.ownBlur];
     _headerBar.glassBackground = !background.fill;
+    _headerBar.glassFinish = background.glassFinish;
     _band.glassBackground = !background.fill;
     fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
+}
+
+- (void)displayOptionsChanged:(NSNotification *)notification {
+    [self applyViewSettings];
+    [_headerBar setNeedsDisplay:YES];
+    [_band setNeedsDisplay:YES];
 }
 
 // Add or remove the blur layer behind the header and scroll view.
@@ -454,7 +462,7 @@
         [self layoutHeaderAndScrollView];
     }
     // As in -loadView. The push derives from _settings, whose displayStyle picks the styled derive.
-    [_playlistView applySettings:simplaylist::styledViewSettings(simplaylist::settingsForView(_settings, _hostParams))];
+    [self applyViewSettings];
 
     if (classes & simplaylist::kAppearance) {
         [self applyAppearanceChangedFrom:previous];
@@ -517,9 +525,6 @@
         if (NSHeight(_scrollView.frame) != scrollHeight) [_playlistView reloadData];
     }
 
-    // Handle glass background toggle without requiring restart
-    [self applyBackground];
-
     // Album colors (experimental): the view has taken the flag and asked for its redraw. The art cache follows the
     // stored option itself, from the same SettingsChanged, panel or none (AlbumArtCache.h).
 
@@ -565,6 +570,7 @@
     [_knobWatcher stopKnobWatch];
     [self cancelGroupDetection];
     // Remove notification observers, the knob watcher's live scroll ones with this controller's
+    [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_knobWatcher stopObserving];
     // Unregister from callbacks

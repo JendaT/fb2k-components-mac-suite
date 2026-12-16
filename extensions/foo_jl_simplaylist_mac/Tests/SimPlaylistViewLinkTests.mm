@@ -87,6 +87,7 @@ void testTheStyleCategoriesLink() {
 
     // Not -layout: NSView answers that selector itself, so asking proves nothing; every Rows draw test reads it.
     const Entry listParts[] = {
+        {@selector(drawTrackBackground:row:index:selected:echo:), "drawTrackBackground:row:index:selected:echo:"},
         {@selector(drawSparseRow:inRect:), "drawSparseRow:inRect:"},
         {@selector(drawDropIndicatorAtRow:), "drawDropIndicatorAtRow:"},
         {@selector(drawFocusRingForRect:), "drawFocusRingForRect:"},

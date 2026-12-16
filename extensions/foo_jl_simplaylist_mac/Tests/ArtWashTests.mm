@@ -279,11 +279,13 @@ void testWashFromImage() {
     for (int k = 0; k < 2; k++) {
         const bool light = k == 1;
         const WashColor &c = light ? wash.light : wash.dark;
-        const palette::Scheme &s = light ? p.light : p.dark;
+        palette::Scheme s = light ? p.light : p.dark;
+        s.washTopAlpha *= 0.72;
+        s.washFloorAlpha *= 0.55;
         const palette::detail::SchemeSpec &spec = light ? palette::detail::kLightSpec : palette::detail::kDarkSpec;
         const char *name = light ? "light" : "dark";
         char what[128];
-        snprintf(what, sizeof what, "%s: the wash paletteFromImage gives, bit for bit", name);
+        snprintf(what, sizeof what, "%s: palette hue, reduced top and floor alpha", name);
         CHECK(sameRGB(rgbOf(c), s.wash) && c.topAlpha == s.washTopAlpha && c.floorAlpha == s.washFloorAlpha, what);
         // Cell 0 is the cover's top-left (red), 3 its top-right (green), 12 its bottom-left (blue), 15 its bottom-right.
         double h0 = 0, h3 = 0, h12 = 0, L0 = 0, C0 = 0;

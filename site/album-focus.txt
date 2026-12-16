@@ -1,0 +1,4 @@
+splitter horizontal style=thin
+  waveform-seekbar
+  simplaylist jl_style=grid
+  playback_controls

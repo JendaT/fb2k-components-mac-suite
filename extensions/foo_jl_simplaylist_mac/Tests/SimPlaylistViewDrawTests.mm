@@ -116,7 +116,7 @@ void testGroupColumnSelectionAndPlaying() {
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
 
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
-        const RGBA selection = resolved([NSColor selectedContentBackgroundColor], appearance);
+        const RGBA selection = refinedSelection(appearance);
         CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(5)), background, 1), "an unselected track row is the background");
         CHECK(bitmap.at(kEmptyX, trackMidY(5)).a == 255, "and opaque");
         // Below the cover (y 34-98) and left of it: nothing but the column's fill.
@@ -244,6 +244,8 @@ void testHeaderStyles() {
               "the header's text is in the content area of its row");
         CHECK(inkCount(bitmap, 0, 0, kGroupColumn, kHeader, background, 4) == 0,
               "the group column beside the header row is empty: the cover starts below it");
+        CHECK_EQ(inkCount(bitmap, kGroupColumn + 8, 0, 200, 4, background, 24), 0, "title clears the top edge");
+        CHECK(inkCount(bitmap, kGroupColumn + 8, 9, 155, 20, background, 24) > 20, "title centred vertically");
         CHECK(inkCount(bitmap, 370, 10, 390, 18, background, 4) > 0, "a line runs after the text");
     }
     {
@@ -271,6 +273,8 @@ void testHeaderStyles() {
         [host.view applyDisplayLayout:groupedLayout(40, 8)];
         const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
         CHECK_EQ(host.view.rowCount, 40, "no header rows: every row is a track");
+        NSString *tip = [(id<NSViewToolTipOwner>)host.view view:host.view stringForToolTip:0 point:NSMakePoint(10, 80) userData:nullptr];
+        CHECK([tip isEqual:@"Album 0"], "a full album title on hover even without a decorator");
         CHECK(inkCount(bitmap, kGroupColumn + 4, 0, 200, kRow, background, 24) > 10,
               "the first row is the first track's");
         // The cover is y 6-70, and the text starts 4 points under it, in the group column.
@@ -457,7 +461,7 @@ void testHostSelectionWriteSendsNothing() {
     host.view.playingIndex = 6;
     CHECK_EQ(host.delegate.selectionChanges, 0, "a host-side write sends no selectionDidChange:");
     const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
-    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(1)), resolved([NSColor selectedContentBackgroundColor], appearance), 1),
+    CHECK(sameRGB(bitmap.at(kEmptyX, trackMidY(1)), refinedSelection(appearance), 1),
           "and the write took: the tracks draw selected");
 
     // Track 5 is row 6, under the group's header row.

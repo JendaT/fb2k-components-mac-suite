@@ -75,6 +75,7 @@ static const CGFloat kChevronTitleCut = 12;
 // a different column or run off the end.
 - (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
     _columns = columns;
+    self.toolTip = nil;
 
     if (_resizingColumn >= 0) {
         // Balances the push in mouseDown:; the group-column resize (kGroupColumn)
@@ -206,14 +207,25 @@ static const CGFloat kChevronTitleCut = 12;
         : fb2k_ui::headerTopHighlightColor(_accentMode);
     if (highlight) {
         [highlight setFill];
-        NSRectFill(NSMakeRect(0, 0, width, 1));
+        NSRectFillUsingOperation(NSMakeRect(0, 0, width, 1), NSCompositingOperationSourceOver);
     }
 
+    if (_glassFinish) {
+        static NSGradient *shine;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            shine = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:1 alpha:0.09]
+                                                 endingColor:[NSColor colorWithWhite:1 alpha:0]];
+        });
+        [shine drawInRect:self.bounds angle:90];
+    }
+
+    const CGFloat hairline = 1 / MAX(self.window.backingScaleFactor, 1.0);
     // Group column area is empty (no header cell needed)
     // Just draw a subtle separator at the right edge
     if (_groupColumnWidth > 0) {
         [fb2k_ui::headerDividerColor() setFill];
-        NSRectFill(NSMakeRect([self groupColumnEdge] - 1, 5, 1, height - 10));
+        NSRectFillUsingOperation(NSMakeRect([self groupColumnEdge] - hairline, 5, hairline, height - 10), NSCompositingOperationSourceOver);
     }
 
     // Draw column headers - start right after group column
@@ -229,12 +241,12 @@ static const CGFloat kChevronTitleCut = 12;
             BOOL isDragging = (i == _draggingColumn);
 
             if (!isDragging) {
-                [self drawHeaderCell:col.name inRect:colRect highlighted:isHighlighted sorted:[self showsSortIndicatorFor:col]];
+                [self drawHeaderCell:col inRect:colRect highlighted:isHighlighted sorted:[self showsSortIndicatorFor:col]];
             }
 
             // Draw column divider
             [fb2k_ui::headerDividerColor() setFill];
-            NSRectFill(NSMakeRect(x + col.width - 1, 5, 1, height - 10));
+            NSRectFillUsingOperation(NSMakeRect(x + col.width - hairline, 5, hairline, height - 10), NSCompositingOperationSourceOver);
         }
 
         x += col.width;
@@ -257,7 +269,7 @@ static const CGFloat kChevronTitleCut = 12;
         [[fb2k_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:0.9] setFill];
         NSRectFill(dragRect);
 
-        [self drawHeaderCell:dragCol.name inRect:dragRect highlighted:YES sorted:[self showsSortIndicatorFor:dragCol]];
+        [self drawHeaderCell:dragCol inRect:dragRect highlighted:YES sorted:[self showsSortIndicatorFor:dragCol]];
 
         // Border
         [fb2k_ui::focusRingColor() setStroke];
@@ -267,7 +279,7 @@ static const CGFloat kChevronTitleCut = 12;
 
     // Bottom border (darker separator line)
     [fb2k_ui::headerBottomBorderColor() setFill];
-    NSRectFill(NSMakeRect(0, height - 1, width, 1));
+    NSRectFillUsingOperation(NSMakeRect(0, height - hairline, width, hairline), NSCompositingOperationSourceOver);
 }
 
 - (void)setSortIndicatorIdentifier:(NSString *)identifier {
@@ -326,10 +338,10 @@ static const CGFloat kChevronTitleCut = 12;
         respectFlipped:YES hints:nil];
 }
 
-- (void)drawHeaderCell:(NSString *)title inRect:(NSRect)rect highlighted:(BOOL)highlighted sorted:(BOOL)sorted {
+- (void)drawHeaderCell:(ColumnDefinition *)column inRect:(NSRect)rect highlighted:(BOOL)highlighted sorted:(BOOL)sorted {
     if (highlighted) {
         [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
-        NSRectFill(rect);
+        NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
     }
 
     // Native header: 4px left padding, text vertically centered
@@ -341,6 +353,8 @@ static const CGFloat kChevronTitleCut = 12;
         textRect.size.width -= kChevronTitleCut;
         [self drawSortChevronInRect:rect];
     }
+
+    if (NSWidth(textRect) <= 0) return;
 
     // Rebuilt only when the header size changes: drawRect: reaches this method
     // once per column per frame, on a live resize/drag path. The stored colour
@@ -358,8 +372,18 @@ static const CGFloat kChevronTitleCut = 12;
     }
     NSDictionary *attrs = _headerTextAttrs;
 
-    // Calculate vertical centering
+    // Shorten only known built-ins and keep the original name for menus and sorting.
+    NSString *title = column.name;
     NSSize textSize = [title sizeWithAttributes:attrs];
+    if (textSize.width > NSWidth(textRect) && column.shortHeading &&
+        [column.shortHeading sizeWithAttributes:attrs].width < textSize.width) {
+        title = column.shortHeading;
+        textSize = [title sizeWithAttributes:attrs];
+    }
+    const CGFloat spare = MAX(0, NSWidth(textRect) - ceil(textSize.width));
+    if (column.alignment == ColumnAlignmentRight) textRect.origin.x += spare;
+    if (column.alignment == ColumnAlignmentCenter) textRect.origin.x += floor(spare / 2);
+    textRect.size.width -= spare;
     CGFloat yOffset = (rect.size.height - textSize.height) / 2.0;
     textRect.origin.y = yOffset;
     textRect.size.height = textSize.height;
@@ -564,6 +588,7 @@ static const CGFloat kChevronTitleCut = 12;
     NSInteger newHovered = [self columnAtX:location.x];
     if (newHovered != _hoveredColumn) {
         _hoveredColumn = newHovered;
+        self.toolTip = newHovered >= 0 ? _columns[newHovered].name : nil;
         [self setNeedsDisplay:YES];
     }
 }
@@ -573,6 +598,7 @@ static const CGFloat kChevronTitleCut = 12;
     _resizeCursorShown = NO;
     if (_hoveredColumn >= 0) {
         _hoveredColumn = kNoColumn;
+        self.toolTip = nil;
         [self setNeedsDisplay:YES];
     }
 }

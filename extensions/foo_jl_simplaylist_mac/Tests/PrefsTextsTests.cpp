@@ -173,7 +173,7 @@ int main() {
     g_context = "items per stored value";
     CHECK_EQ(std::size(kSizeItems), 3, "row size and column header size: 0 compact, 1 normal, 2 large");
     CHECK_EQ(std::size(kGroupHeaderSpacingItems), 3, "group header spacing: 0-2");
-    CHECK_EQ(std::size(kAlbumSpacingItems), 3, "album spacing: 0-2 rows");
+    CHECK_EQ(std::size(kAlbumSpacingItems), 4, "album spacing: 0-2 rows and Inset");
     CHECK_EQ(std::size(kAccentItems), 2, "accent: 0 none, 1 tinted");
     CHECK_EQ(std::size(kQueueColumnItems), 2, "queue column: 0 brackets, 1 accent color");
     CHECK_EQ(std::size(kFinderOpenItems), 3, "open from Finder: 0 replace, 1 append, 2 named");
