@@ -288,10 +288,12 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)takeSettings:(const simplaylist::SimPlaylistSettings &)settings {
     // Row metrics live on the layout model
     _layout.rowHeight = settings.rowHeight;
-    _layout.headerHeight = settings.headerHeight;
+    _layout.inlineGroupInset = settings.displayStyle == simplaylist::kDisplayStyleList && settings.usesInlineInset() ? 6 : 0;
+    _layout.headerHeight = settings.headerHeight + _layout.inlineGroupInset;
     _layout.headerDisplayStyle = settings.headerStyle;
     _albumArtSize = settings.albumArtSize;
-    _inlineAlbumSpacing = settings.inlineSpacingRows;
+    // Only whole empty rows interrupt the album wash.
+    _inlineAlbumSpacing = _layout.inlineGroupInset > 0 ? 0 : settings.inlinePaddingRows();
     _displaySize = settings.displaySize;
     _queueDisplayStyle = settings.queueStyle;
     _showNowPlayingShading = settings.nowPlayingShading;
@@ -1019,6 +1021,10 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         NSRectFillUsingOperation(NSMakeRect(left, NSMinY(rect), NSWidth(rect) - left - 8, 1 / MAX(scale, 1.0)),
                                  NSCompositingOperationSourceOver);
     }
+    // Keep the rule at the color boundary. The text sits on the same baseline
+    // relative to the cover and first track as in the other Inline spacings.
+    rect.origin.y += _layout.inlineGroupInset;
+    rect.size.height -= _layout.inlineGroupInset;
     simplaylist::drawing::drawHeading(text, rect, left, _layout.headerDisplayStyle != 2, scale);
 }
 
@@ -1555,7 +1561,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     CGFloat headerOffset = (_layout.headerDisplayStyle == 0 || _layout.headerDisplayStyle == 1) ? _layout.headerHeight : 0;
 
     const BOOL inlineStyle = (_layout.headerDisplayStyle == 2);
-    CGFloat inset = inlineStyle ? simplaylist::kInlineArtInset : padding;
+    CGFloat inset = inlineStyle ? simplaylist::kInlineArtInset + _layout.inlineGroupInset : padding;
     CGFloat configuredSize = [self configuredArtSize];
 
     // Calculate available height for album art (below header if present, minus padding)
@@ -1644,8 +1650,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
 
 // A List group's band, across the full width. From its header row's top less half the room Group Header Spacing adds
 // (0, 3 or 6 points down, so the gap above the header stays clear; in styles 2 and 3 the group's first row top), to its
-// last row's bottom, padding rows included; in style 2 less its Album Spacing rows, so the gap between albums stays
-// clear too.
+// last row's bottom, padding included. Inline excludes only full spacing rows.
+// With Inset, the tint spans the header and the short final padding row.
 - (NSRect)washBandForGroup:(NSInteger)g {
     const CGFloat groupTop = [self yOffsetForRow:[self rowForGroupHeader:g]];
     CGFloat top = groupTop;

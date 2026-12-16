@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Pure geometry/index model — see PlaylistLayoutModel.h.
-//  Algorithms moved verbatim from SimPlaylistView; behavior is unchanged.
+//  Keeps row placement, hit testing and drop positions in the same coordinate system.
 //
 
 #import "PlaylistLayoutModel.h"
@@ -529,11 +529,20 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
 
 #pragma mark - Pixel geometry
 
+// Inset keeps one logical padding row at the end of each Inline group,
+// including estimated groups. Only its height changes.
+static inline CGFloat paddingDelta(CGFloat inset, CGFloat rowHeight) {
+    return inset > 0 ? inset - rowHeight : 0;
+}
+
 - (CGFloat)heightForRow:(NSInteger)row {
-    if ([self isRowGroupHeader:row]) {
-        return _headerHeight;
+    if (_inlineGroupInset > 0 && _groupStarts.count > 0) {
+        const NSInteger g = [self groupIndexForRow:row];
+        if (row == [self rowForGroupHeader:g]) return _headerHeight;
+        const NSInteger end = g + 1 < (NSInteger)_groupStarts.count ? [self rowForGroupHeader:g + 1] : [self rowCount];
+        return row + 1 == end ? _inlineGroupInset : _rowHeight;
     }
-    return _rowHeight;
+    return [self isRowGroupHeader:row] ? _headerHeight : _rowHeight;
 }
 
 - (CGFloat)yOffsetForRow:(NSInteger)row {
@@ -542,6 +551,7 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
     if (row >= totalRows) return [self totalContentHeightCached];
 
     NSInteger headerRowsBefore = 0;
+    CGFloat paddingAdjustment = 0;
     if (_headerDisplayStyle != 3 && _groupStarts.count > 0) {
         // groupIndexForRow: binary-searches for the last group whose header
         // row is <= row (clamped to 0 when row precedes the first header).
@@ -550,23 +560,27 @@ static inline size_t firstRowAtOrAfter(const std::vector<NSInteger> &rows, size_
         NSInteger g = [self groupIndexForRow:row];
         NSInteger headerRow = [self rowForGroupHeader:g];
         headerRowsBefore = (headerRow < row) ? g + 1 : g;
+        // Only completed groups have a short bottom row before this row.
+        paddingAdjustment = g * paddingDelta(_inlineGroupInset, _rowHeight);
     }
 
     CGFloat extraHeaderHeight = headerRowsBefore * (_headerHeight - _rowHeight);
-    return row * _rowHeight + extraHeaderHeight;
+    return row * _rowHeight + extraHeaderHeight + paddingAdjustment;
 }
 
 - (CGFloat)totalContentHeightCached {
     NSInteger totalRows = [self rowCount];
     NSInteger headerRowCount = (_headerDisplayStyle == 3) ? 0 : (NSInteger)_groupStarts.count;
     CGFloat extraHeaderHeight = headerRowCount * (_headerHeight - _rowHeight);
-    return totalRows * _rowHeight + extraHeaderHeight;
+    const CGFloat paddingAdjustment = headerRowCount * paddingDelta(_inlineGroupInset, _rowHeight);
+    return totalRows * _rowHeight + extraHeaderHeight + paddingAdjustment;
 }
 
 - (CGFloat)pixelHeightForGroup:(NSInteger)groupIndex {
     NSInteger totalRows = [self totalRowsInGroup:groupIndex];
     NSInteger headerRows = (_headerDisplayStyle == 3) ? 0 : 1;
-    return headerRows * _headerHeight + (totalRows - headerRows) * _rowHeight;
+    const CGFloat paddingAdjustment = paddingDelta(_inlineGroupInset, _rowHeight);
+    return headerRows * _headerHeight + (totalRows - headerRows) * _rowHeight + paddingAdjustment;
 }
 
 - (NSInteger)rowAtPoint:(NSPoint)point {

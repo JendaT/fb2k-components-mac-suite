@@ -299,6 +299,7 @@ struct Case {
 simplaylist::SimPlaylistSettings caseSettings(long headerStyle, long displaySize, double art, bool hideSingle) {
     simplaylist::SimPlaylistSettings s;
     s.displaySize = displaySize;
+    s.inlineSpacing = 1;  // Golden captures predate Inset.
     s.headerStyle = headerStyle;
     s.rowHeight = fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(displaySize));
     s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, headerStyle, s.groupHeaderSpacing);

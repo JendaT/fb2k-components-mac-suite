@@ -57,7 +57,7 @@ In List, a group's header shows in one of four ways (**Header display** in the D
 | **Inline** | Header is the album's first row, beside the top of the album art, no separator line |
 | **Under album art** | The caption wraps below the cover. Hover over the artwork for the full name and optional duration |
 
-With **Inline**, **Album Spacing** (Close / One row / Two rows) replaces Group Header Spacing. The spacing follows whichever ends lower, the tracks or the album art, so every album is separated by the same gap. The art is sized to whole rows for this, within half a row of the Album Art Size setting.
+With **Inline**, **Album spacing** replaces Group header spacing. The default **Inset** adds 6 pt above and below each album. A fine line separates albums and the background colors meet at that line. **Close** removes the extra space. **One row** and **Two rows** leave an untinted gap after the last track or the cover, whichever ends lower. Existing spacing choices are preserved.
 
 <!-- Screenshot: Comparison of header styles -->
 
@@ -186,7 +186,7 @@ Custom columns have their own page, **Custom Columns**, beside it.
 | Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
-| Album Spacing | Inline only: empty rows between albums (Close/One row/Two rows) | One row |
+| Album spacing | Inline only. Choose Close, One row, Two rows or Inset | Inset |
 | Use different pattern for the group | A second pattern decides which tracks form a group | Off |
 | Highlight now playing row | Show yellow highlight on playing track | On |
 | Glass background | Add translucency and highlights to Refined across all three styles | Off |

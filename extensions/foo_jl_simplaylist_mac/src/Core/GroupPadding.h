@@ -39,8 +39,9 @@ inline double inlineArtSize(double albumArtSize, double rowHeight) {
 //
 // Style 2 (Inline): the header row is the group's first row and the art starts
 // beside it. Padding fills up to the art's last row, then adds
-// `inlineSpacingRows` empty rows, so the gap to the next group is the same
-// whether the tracks or the art end lower.
+// `inlineSpacingRows` spacing rows after whichever ends lower. Inset uses
+// one such row, drawn at 6 pt by PlaylistLayoutModel. The art overhang
+// always uses full track heights.
 inline long paddingRowsForGroup(long trackCount, long subgroupCount, double albumArtSize,
                                 double rowHeight, long headerStyle, long inlineSpacingRows) {
     albumArtSize = std::clamp(albumArtSize, 0.0, 1000.0);

@@ -24,7 +24,7 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings) {
     policy.albumArtSize = settings.albumArtSize;
     policy.rowHeight = settings.rowHeight;
     policy.headerStyle = settings.headerStyle;
-    policy.inlineSpacingRows = settings.inlineSpacingRows;
+    policy.inlineSpacingRows = settings.inlinePaddingRows();
     policy.displayStyle = settings.displayStyle;
     return policy;
 }
@@ -46,7 +46,7 @@ unsigned diffSettings(const SimPlaylistSettings &a, const SimPlaylistSettings &b
         a.albumArtSize != b.albumArtSize ||
         a.headerHeight != b.headerHeight ||
         a.headerStyle != b.headerStyle ||
-        a.inlineSpacingRows != b.inlineSpacingRows ||
+        a.inlineSpacing != b.inlineSpacing ||
         a.displayStyle != b.displayStyle ||
         a.rowsGroupHeaders != b.rowsGroupHeaders ||
         a.gridTileSize != b.gridTileSize) {

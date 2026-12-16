@@ -37,7 +37,7 @@ void checkSameFieldsAt(const SimPlaylistSettings &got, const SimPlaylistSettings
         {"albumArtSize", got.albumArtSize == want.albumArtSize},
         {"headerHeight", got.headerHeight == want.headerHeight},
         {"headerStyle", got.headerStyle == want.headerStyle},
-        {"inlineSpacingRows", got.inlineSpacingRows == want.inlineSpacingRows},
+        {"inlineSpacing", got.inlineSpacing == want.inlineSpacing},
         {"displayStyle", got.displayStyle == want.displayStyle},
         {"rowsGroupHeaders", got.rowsGroupHeaders == want.rowsGroupHeaders},
         {"gridTileSize", got.gridTileSize == want.gridTileSize},
@@ -78,7 +78,7 @@ SimPlaylistSettings loaded(long displaySize, long headerStyle, long spacing, dou
     s.rowHeight = kRowHeights[displaySize];
     s.headerHeight = groupHeaderHeight(s.rowHeight, s.headerStyle, s.groupHeaderSpacing);
     s.albumArtSize = art;
-    s.inlineSpacingRows = 2;
+    s.inlineSpacing = 2;
     s.hideSingleSubgroup = true;
     s.displayStyle = kDisplayStyleList;
     s.rowsGroupHeaders = 0;

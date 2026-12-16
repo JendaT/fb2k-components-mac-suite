@@ -23,8 +23,8 @@ enum SettingsClass : unsigned {
     kGrouping = 4,    // Other groups, so detect again.
 };
 
-// Height of a group header row. The Inline header is a plain row: the space between
-// albums comes from Album Spacing instead (GroupPadding.h).
+// Height of the heading itself. Inline uses the track height. The view adds
+// the optional top inset independently of Group Header Spacing.
 constexpr double groupHeaderHeight(double rowHeight, long headerStyle, long spacing) {
     if (headerStyle == 2) return rowHeight;
     if (spacing == 0) return rowHeight;
@@ -60,7 +60,10 @@ struct SimPlaylistSettings {
                                             simplaylist_config::kDefaultHeaderDisplayStyle,
                                             simplaylist_config::kDefaultGroupHeaderSpacing);
     long headerStyle = simplaylist_config::kDefaultHeaderDisplayStyle;
-    long inlineSpacingRows = simplaylist_config::kDefaultInlineAlbumSpacing;
+    long inlineSpacing = simplaylist_config::kDefaultInlineAlbumSpacing;
+    // Inset reuses the final spacing row for a short, non-selectable bottom margin.
+    bool usesInlineInset() const { return headerStyle == 2 && inlineSpacing == simplaylist_config::kInlineSpacingInset; }
+    long inlinePaddingRows() const { return inlineSpacing == simplaylist_config::kInlineSpacingInset ? 1 : inlineSpacing; }
     // DisplayStyle.h. kLayout whether or not their style is showing, and never in groupSpec(): a switch derives again and
     // never detects. The loader accepts the style and clamps the two options.
     long displayStyle = simplaylist_config::kDefaultDisplayStyle;
