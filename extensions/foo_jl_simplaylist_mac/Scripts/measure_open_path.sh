@@ -43,8 +43,10 @@
 #   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search-host --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-flow --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search and --search-host also takes
+#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host and --search-flow also takes
 #   --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
@@ -516,6 +518,16 @@
 #                  probe_report.py --search-host-verdict over the launch's folder. The copy is the label's: no --reuse-run
 #                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial"
 #                  in docs/OPEN_PATH_PROBE.md.
+#   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
+#                  2026-11-17-unified-search.md, U2): three launches, each on a fresh copy with the 10k fixture active and
+#                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
+#                  pinned on: the strip's counts against the index's, Shows into the Browser, Cmd+Z, an empty Return,
+#                  Return in the Browser (recorded, nothing plays) and a drag. Launch 2, the same layout with Browsing
+#                  pinned off: typing, then Return says Browsing isn't available and writes nothing. Launch 3,
+#                  search-split.txt (jl_browser=none beside a role:browser panel) with Browsing on, the steps of launch 1.
+#                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
+#                  its launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component,
+#                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -726,6 +738,8 @@ SEARCH=0
 # --search-host (U1-4), and what the next launch takes for its fake sources.
 SEARCH_HOST=0
 FAKE_SOURCE_PROVIDER=()
+# --search-flow (U2-1).
+SEARCH_FLOW=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -866,7 +880,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1482,13 +1496,14 @@ set_run_owner() {
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
 # and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
 # --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
-# of its own, but is the label's all the same.
+# of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
+        *.search_flow|*.search_flow_off|*.search_flow_split) return 0 ;;
     esac
     return 1
 }
@@ -3107,6 +3122,76 @@ run_fields() {
     [ "$code" = 0 ] || fail_exit "a check of the fields trial failed. See the report's \"Fields refresh\"."
 }
 
+# ---------------------------------------------------------------------------------- search flow
+
+# U2-1 (docs/design/2026-11-17-unified-search.md, U2): one launch on a fresh copy, owned at once, with a jl_search layout,
+# the 10k fixture active (the picks come from it), the own engine pinned and Browsing pinned as asked, and a quit-check.
+# $1 the row, $2 the layout file, $3 jl.browsing.enabled.
+search_flow_attempt() {
+    local row="$1" layout="$2" browsing="$3" index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.$row"
+    ART_EXPECT=any
+    STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": $browsing}"
+    QUIT_CHECK=1
+    TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}}"
+    if [ "$browsing" = 1 ]; then
+        TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, an empty Return, Return in the Browser, a drag"
+    else
+        TRIALS_TEXT="search_flow with $layout, Browsing off: 8 picks typed at 80 ms a key against a reference index, then Return and its notice"
+    fi
+    run_launch "$LABEL.$row.r1.app" "$row" 1 app
+    result=$?
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+search_flow_on() { search_flow_attempt search_flow search-browser.txt 1; }
+search_flow_off() { search_flow_attempt search_flow_off search-browser.txt 0; }
+search_flow_split() { search_flow_attempt search_flow_split search-split.txt 1; }
+
+run_search_flow() {
+    local verdict latest code row failed=0
+    preflight
+    LAUNCHES_LEFT=3
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The search flow run: three launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 8 min, not measured yet."
+    for row in search_flow search_flow_off search_flow_split; do
+        if launch_done "$LABEL.$row.r1.app"; then
+            say "$row: nothing to run."
+            continue
+        fi
+        case "$row" in
+            search_flow) with_retry search_flow_on ;;
+            search_flow_off) with_retry search_flow_off ;;
+            search_flow_split) with_retry search_flow_split ;;
+        esac
+    done
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split>.r1.app.a<n>"
+        return 0
+    fi
+    : > "$OUTS/$LABEL.search_flow.md"
+    for row in search_flow search_flow_off search_flow_split; do
+        latest="$(roles_latest "$LABEL.$row.r1.app")"
+        [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
+        verdict="$("$REPORT" --search-flow-verdict "$latest")"
+        code=$?
+        [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+        say "Search flow, $row: $verdict"
+        "$REPORT" --search-flow-report "$latest" >> "$OUTS/$LABEL.search_flow.md"
+        [ "$code" = 0 ] || failed=1
+    done
+    say "The numbers: $OUTS/$LABEL.search_flow.md"
+    [ "$failed" = 0 ] || fail_exit "a check of the search flow trial failed. See the verdicts above."
+}
+
 # ---------------------------------------------------------------------------------- search host
 
 # U1-4 (docs/design/2026-11-17-unified-search.md, section 6): one launch on a fresh copy, owned at once, with the 10k fixture
@@ -3995,6 +4080,7 @@ main() {
             --fields) FIELDS=1 ;;
             --search) SEARCH=1 ;;
             --search-host) SEARCH_HOST=1 ;;
+            --search-flow) SEARCH_FLOW=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -4050,6 +4136,26 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --search-flow (U2-1) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH_FLOW" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search-flow takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search_flow
+        run_search_flow
+        return
+    fi
     # --search-host (U1-4) is a mode of its own: a label and nothing else.
     if [ "$SEARCH_HOST" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

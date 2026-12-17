@@ -50,6 +50,9 @@
 #import "../UI/SimPlaylistController+HeaderSort.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
+#import "../UI/JLSearchBar.h"
+#import "../UI/JLSearchController.h"
+#import "../UI/JLSearchStripView.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
@@ -19617,6 +19620,800 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
     });
 }
 
+// --- Trial kind "search_flow" (U2-1): the jl_search element driven through its field. ---
+//
+// docs/design/2026-11-17-unified-search.md, U2-1's probe and the U2 exit; "Search flow trial" in docs/OPEN_PATH_PROBE.md.
+// The layout's jl_search element (Scripts/layouts/search-browser.txt, or search-split.txt with jl_browser=none beside a
+// role:browser panel), typed into through its field editor's insertText: and Return through doCommandBySelector:
+// insertNewline:, as a key press reaches them. The steps, each a "# search_flow_<step>" line:
+//   ref      a reference index the trial builds itself over Local's corpus (the library and every playlist, as Local
+//            takes it), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
+//            main. Local's query for a text is the reference's: the core's LocalQuery::build, the own's folded words
+//   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
+//            first; once Local's last search has ended, the strip's Local count against the reference's hits
+//   typing   what the typing wrote: the playlist count, the Browser's list, its undo and redo, the active playlist
+//   prompt   mode 0 only: Return on the last pick's text says "Browsing isn't available yet" and writes nothing; the trial
+//            ends there
+//   show     mode 1: Shows at the candidates' hits (each pick's first characters, counted on the reference): the two
+//            nearest kFlowTarget alternating kFlowPairShows times, then the nearest kFlowTargetLarge, then the largest.
+//            Each: the Browser holds min(hits, the cap), its origin a search with the text's label and a new gen, the cap
+//            text when capped, the embedded Browser first responder at item 0. "# search_flow_return" is stamped at
+//            the Return, so the report finds the first grouped draw after it
+//   undo     Cmd+Z through the Browser panel: the Show before the last; Cmd+Shift+Z: the last again
+//   empty    Return on an empty field: the Browser's list and origin as they were, no notice
+//   fork     Return in the Browser panel on row kFlowForkItem: the router's fork, its start recorded at Now Playing's
+//            row, nothing playing (K2)
+//   drag     rows 0 to kFlowDragRows - 1 dragged from the Browser panel: the entity list read back, in order
+// Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
+
+constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
+constexpr uint64_t kFlowShowWaitNs = 30 * NSEC_PER_SEC;
+constexpr uint64_t kFlowBrowserWaitNs = 10 * NSEC_PER_SEC;
+constexpr int64_t kFlowHopMs = 60;     // after Local's on_done, the strip's redraw a hop later
+constexpr int64_t kFlowQuietMs = 400;  // after a Show, before its checks
+constexpr NSInteger kFlowForkItem = 3;
+constexpr NSUInteger kFlowDragRows = 5;
+const char *const kFlowUnavailable = "Browsing isn't available yet";
+
+struct FlowCandidate {
+    std::string text;  // never logged
+    long pick = -1;
+    size_t hits = 0;
+};
+
+struct FlowRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    JLSearchController *element = nil;
+    int64_t mode = 0;
+    int64_t engine = 0;
+    SearchRunPtr ref;  // the reference corpus, corpora[0]; its worker queue
+    bool refCore = false;
+    std::vector<std::vector<std::string>> prefixes;  // never logged
+    size_t pick = 0;
+    size_t key = 0;
+    uint64_t lastChangeNs = 0;  // the last key that changed the query: a trailing space starts no search
+    unsigned keyMatches = 0;
+    unsigned keyChecked = 0;
+    // Before the typing.
+    size_t playlistsBefore = 0;
+    size_t browserAt = SIZE_MAX;
+    RouterList browserBefore;
+    bool undoBefore = false;
+    bool redoBefore = false;
+    size_t activeBefore = SIZE_MAX;
+    // The Shows.
+    std::vector<FlowCandidate> candidates;
+    size_t candidateAt = 0;
+    std::vector<size_t> plan;  // indexes into candidates
+    size_t showAt = 0;
+    uint64_t lastGen = 0;
+    RouterList previousShow;
+    RouterList lastShow;
+    unsigned showsOk = 0;
+    unsigned steps = 0;
+    unsigned passed = 0;
+    RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
+};
+using FlowRunPtr = std::shared_ptr<FlowRun>;
+
+std::weak_ptr<FlowRun> g_flowRun;
+
+void flowFinish(const FlowRunPtr &run, const char *status);
+
+void flowGuard(const FlowRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        flowFinish(run, "error");
+    }
+}
+
+void flowAfter(const FlowRunPtr &run, int64_t ms, void (^body)(void)) {
+    afterMs(ms, ^{
+        flowGuard(run, body);
+    });
+}
+
+// Polls done every kSettledPollMs until it holds or waitNs has passed since sinceNs; then(whether it held).
+void flowWait(const FlowRunPtr &run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(void), void (^then)(bool)) {
+    flowGuard(run, ^{
+        if (done()) {
+            then(true);
+            return;
+        }
+        if (nowNs() - sinceNs >= waitNs) {
+            then(false);
+            return;
+        }
+        flowAfter(run, kSettledPollMs, ^{
+            flowWait(run, sinceNs, waitNs, done, then);
+        });
+    });
+}
+
+void flowStep(const FlowRunPtr &run, const char *step, bool ok, const std::string &fields) {
+    run->steps++;
+    if (ok) run->passed++;
+    note("search_flow_step", "index=%lu step=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, step,
+         ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+}
+
+// The layout's first jl_search element in a visible window: a view whose next responder is its controller.
+JLSearchController *flowFindElement() {
+    NSMutableArray<NSView *> *stack = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible && window.contentView) [stack addObject:window.contentView];
+    }
+    while (stack.count > 0) {
+        NSView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view.nextResponder isKindOfClass:[JLSearchController class]] && !view.isHiddenOrHasHiddenAncestor) {
+            return (JLSearchController *)view.nextResponder;
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
+// The panel that shows the Browser: the element's embedded one, or the layout's role:browser panel (search-split.txt).
+SimPlaylistController *flowBrowserPanel(const FlowRun &run) {
+    return run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
+}
+
+// The field's editor, the field first responder with its text selected.
+NSTextView *flowEditor(const FlowRun &run) {
+    [run.element.searchBar focusSelectingAll];
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    return [editor isKindOfClass:[NSTextView class]] ? (NSTextView *)editor : nil;
+}
+
+bool flowClear(const FlowRun &run) {
+    NSTextView *editor = flowEditor(run);
+    if (!editor) return false;
+    if (editor.string.length > 0) {
+        [editor selectAll:nil];
+        [editor deleteBackward:nil];
+    }
+    return run.element.searchBar.text.length == 0;
+}
+
+// Text typed at the caret, as a key press inserts it.
+bool flowType(const FlowRun &run, const std::string &text) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    NSString *typed = [NSString stringWithUTF8String:text.c_str()];
+    if (!typed) return false;
+    [(NSTextView *)editor insertText:typed replacementRange:NSMakeRange(NSNotFound, 0)];
+    return true;
+}
+
+bool flowReturn(const FlowRun &run) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) editor = flowEditor(run);
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(insertNewline:)];
+    return true;
+}
+
+// Local's last search since sinceNs, as the host recorded it: ended (on_done taken or not), and no later one running.
+bool flowLocalSettled(uint64_t sinceNs) {
+    const simplaylist::search::HostProbeTask *last = nullptr;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.startNs < sinceNs || simplaylist::search::providerName(task.provider) != "Local") continue;
+        if (!last || task.startNs >= last->startNs) last = &task;
+    }
+    return last && last->doneNs != 0;
+}
+
+// The strip's line for Local and its count, as the element shows them now.
+std::optional<size_t> flowStripLocal(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        const std::optional<size_t> count = spl_probe::flowStripCount(line.UTF8String ?: "", "Local");
+        if (count) return count;
+    }
+    return std::nullopt;
+}
+
+std::string flowStripLast(const FlowRun &run) {
+    NSString *last = [run.element.strip shownTexts].lastObject;
+    return last.UTF8String ?: "";
+}
+
+// The reference's hits for a typed text, on the trial's worker; then(hits, or none where the reference can't say: a
+// text Local would send to the core while the reference is the own engine's).
+void flowRefHits(const FlowRunPtr &run, const std::string &typed, long pick, void (^then)(std::optional<size_t>)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+        then(std::nullopt);
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    searchRunTask(run->ref, searchTask(0, text, "full", "typed", pick), ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            then(done->aborted || done->error ? std::nullopt : std::optional<size_t>(done->hits));
+        });
+    });
+}
+
+void flowKeys(FlowRunPtr run);
+void flowPrompt(FlowRunPtr run);
+void flowCandidates(FlowRunPtr run);
+void flowShowNext(FlowRunPtr run);
+
+// 1. The reference corpus: Local's corpus as the search trial's census takes it, with the plan's engine.
+void flowRef(FlowRunPtr run) {
+    auto ref = std::make_shared<SearchRun>();
+    ref->index = run->index;
+    ref->kind = "search_flow";
+    ref->queue = dispatch_queue_create(
+        "jl.search.flow", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+    search_filter_manager_v2::tryGet(ref->sfm);
+    search_index_manager::tryGet(ref->sim);
+    library_manager_v4::ptr library;
+    if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(ref->unionList);
+    auto manager = playlist_manager::get();
+    metadb_handle_list items;
+    for (size_t p = 0; p < manager->get_playlist_count(); p++) {
+        manager->playlist_get_all_items(p, items);
+        ref->unionList.add_items(items);
+    }
+    metadb_handle_list_helper::sort_by_pointer_remove_duplicates(ref->unionList);
+    run->ref = ref;
+    run->refCore = run->engine == 0;
+    const size_t count = ref->unionList.get_count();
+    if (run->refCore) {
+        double ms = 0;
+        search_index::ptr built = ref->sim.is_valid() ? searchCreateIndex(*ref, ref->unionList, ms) : search_index::ptr();
+        note("search_flow_ref", "index=%lu engine=core n=%zu ok=%d ms=%.2f", (unsigned long)run->index, count,
+             built.is_valid() ? 1 : 0, ms);
+        if (built.is_empty() || ref->sfm.is_empty()) {
+            flowFinish(run, "no_reference");
+            return;
+        }
+        SearchCorpus corpus;
+        corpus.name = "flow_core";
+        corpus.n = count;
+        corpus.index = built;
+        built.release();
+        ref->corpora.push_back(std::move(corpus));
+        flowKeys(run);
+        return;
+    }
+    auto own = std::make_shared<TextIndex>();
+    auto ms = std::make_shared<double>(0);
+    auto built = std::make_shared<bool>(false);
+    searchWork(ref, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        const size_t n = r.unionList.get_count();
+        own->reserve(n, n * 100);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            own->add(simplaylist::search::ownSearchText(r.unionList[i]));
+        }
+        *ms = searchMs(nowNs() - start);
+        *built = true;
+    }, ^{
+        flowGuard(run, ^{
+            note("search_flow_ref", "index=%lu engine=own n=%zu ok=%d ms=%.2f", (unsigned long)run->index, count,
+                 *built ? 1 : 0, *ms);
+            if (!*built) {
+                flowFinish(run, "no_reference");
+                return;
+            }
+            SearchCorpus corpus;
+            corpus.name = "flow_own";
+            corpus.kind = SearchKind::Own;
+            corpus.n = count;
+            corpus.text = own;
+            run->ref->corpora.push_back(std::move(corpus));
+            flowKeys(run);
+        });
+    });
+}
+
+void flowSnapshotBefore(FlowRun &run) {
+    auto manager = playlist_manager::get();
+    run.playlistsBefore = manager->get_playlist_count();
+    run.browserAt = rolePlaylist(jl_router::Role::Browser);
+    run.browserBefore = routerList(run.browserAt);
+    run.undoBefore = run.browserAt != SIZE_MAX && manager->playlist_is_undo_available(run.browserAt);
+    run.redoBefore = run.browserAt != SIZE_MAX && manager->playlist_is_redo_available(run.browserAt);
+    run.activeBefore = manager->get_active_playlist();
+}
+
+// What the typing (or an empty Return) left as it was.
+struct FlowWrites {
+    bool playlists = false;
+    bool browser = false;
+    bool undo = false;
+    bool active = false;
+    bool ok() const { return playlists && browser && undo && active; }
+};
+
+FlowWrites flowWritesSince(const FlowRun &run) {
+    auto manager = playlist_manager::get();
+    FlowWrites w;
+    w.playlists = manager->get_playlist_count() == run.playlistsBefore;
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    w.browser = browser == run.browserAt &&
+                (browser == SIZE_MAX ? !run.browserBefore.found : sameList(routerList(browser), run.browserBefore));
+    const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser);
+    const bool redo = browser != SIZE_MAX && manager->playlist_is_redo_available(browser);
+    w.undo = undo == run.undoBefore && redo == run.redoBefore;
+    w.active = manager->get_active_playlist() == run.activeBefore;
+    return w;
+}
+
+std::string flowWritesFields(const FlowWrites &w) {
+    return formatted("playlists_same=%d browser_same=%d undo_same=%d active_same=%d", w.playlists ? 1 : 0,
+                     w.browser ? 1 : 0, w.undo ? 1 : 0, w.active ? 1 : 0);
+}
+
+// 2. Each pick typed, then the strip's count against the reference's.
+void flowKeyNext(FlowRunPtr run);
+
+void flowPickSettled(FlowRunPtr run) {
+    const std::vector<std::string> typed = run->prefixes[run->pick];
+    const uint64_t since = run->lastChangeNs;
+    flowWait(run, since, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(since);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const std::optional<size_t> strip = flowStripLocal(*run);
+            const double settleMs = (double)(nowNs() - since) / 1e6;
+            const long pick = (long)run->pick;
+            flowRefHits(run, typed.back(), pick, ^(std::optional<size_t> ref) {
+                const bool comparable = ref.has_value();
+                const bool match = settled && strip && ref && *strip == *ref;
+                if (comparable) {
+                    run->keyChecked++;
+                    if (match) run->keyMatches++;
+                }
+                note("search_flow_key", "index=%lu pick=%ld qlen=%zu keys=%zu settled=%d strip=%s ref=%s match=%d settle_ms=%.1f",
+                     (unsigned long)run->index, pick, spl_probe::searchTextLength(typed.back()), typed.size(), settled ? 1 : 0,
+                     strip ? std::to_string(*strip).c_str() : "-", ref ? std::to_string(*ref).c_str() : "-",
+                     comparable ? (match ? 1 : 0) : -1, settleMs);
+                run->pick++;
+                run->key = 0;
+                flowAfter(run, kSearchPickGapMs, ^{
+                    flowKeyNext(run);
+                });
+            });
+        });
+    });
+}
+
+void flowKeyNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const size_t picks = std::min(run->prefixes.size(), spl_probe::kFlowPicks);
+        if (run->pick >= picks) {
+            const FlowWrites w = flowWritesSince(*run);
+            flowStep(run, "typing", w.ok() && run->keyChecked > 0 && run->keyMatches == run->keyChecked,
+                     formatted("keys_checked=%u keys_matched=%u %s", run->keyChecked, run->keyMatches,
+                               flowWritesFields(w).c_str()));
+            if (run->mode == 0) {
+                flowPrompt(run);
+            } else {
+                flowCandidates(run);
+            }
+            return;
+        }
+        const std::vector<std::string> &typed = run->prefixes[run->pick];
+        if (run->key == 0 && !flowClear(*run)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        const std::string before = run->key == 0 ? std::string() : typed[run->key - 1];
+        const std::string &now = typed[run->key];
+        // Taken before the key: with the own engine the host can start Local's search inside setText.
+        const uint64_t keyNs = nowNs();
+        if (LocalQuery::normalize(now) != LocalQuery::normalize(before)) run->lastChangeNs = keyNs;
+        if (!flowType(*run, now.substr(before.size()))) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->key++;
+        if (run->key >= typed.size()) {
+            flowPickSettled(run);
+            return;
+        }
+        flowAfter(run, spl_probe::kFlowKeyMs, ^{
+            flowKeyNext(run);
+        });
+    });
+}
+
+void flowKeys(FlowRunPtr run) {
+    flowSnapshotBefore(*run);
+    run->pick = 0;
+    run->key = 0;
+    flowKeyNext(run);
+}
+
+// 3 (mode 0). Return with Browsing off: the notice, nothing resolved or written.
+void flowPrompt(FlowRunPtr run) {
+    const uint64_t at = nowNs();
+    const bool returned = flowReturn(*run);
+    flowWait(run, at, kFlowBrowserWaitNs, ^bool {
+        return flowStripLast(*run) == kFlowUnavailable;
+    }, ^(bool shown) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const FlowWrites w = flowWritesSince(*run);
+            const bool showing = [run->element probeShowing];
+            flowStep(run, "prompt", returned && shown && !showing && w.ok(),
+                     formatted("returned=%d notice=%d showing=%d %s", returned ? 1 : 0, shown ? 1 : 0, showing ? 1 : 0,
+                               flowWritesFields(w).c_str()));
+            flowFinish(run, "ok");
+        });
+    });
+}
+
+// 3 (mode 1). The Shows' candidates: each pick's first characters, counted on the reference, distinct texts only.
+void flowCandidateNext(FlowRunPtr run) {
+    if (run->candidateAt >= run->candidates.size()) {
+        std::vector<size_t> hits;
+        for (const auto &c : run->candidates) hits.push_back(c.hits);
+        const size_t a = spl_probe::flowNearest(hits, spl_probe::kFlowTarget);
+        const size_t b = a == SIZE_MAX ? SIZE_MAX : spl_probe::flowNearest(hits, spl_probe::kFlowTarget, {a});
+        const size_t c = spl_probe::flowNearest(hits, spl_probe::kFlowTargetLarge, {a, b});
+        const size_t d = spl_probe::flowLargest(hits);
+        auto hitsOf = [&](size_t at) { return at == SIZE_MAX ? std::string("-") : std::to_string(hits[at]); };
+        note("search_flow_candidates", "index=%lu candidates=%zu a_hits=%s b_hits=%s large_hits=%s largest_hits=%s",
+             (unsigned long)run->index, run->candidates.size(), hitsOf(a).c_str(), hitsOf(b).c_str(), hitsOf(c).c_str(),
+             hitsOf(d).c_str());
+        if (a == SIZE_MAX || b == SIZE_MAX) {
+            flowStep(run, "show", false, "why=no_candidates");
+            flowFinish(run, "ok");
+            return;
+        }
+        for (size_t i = 0; i < spl_probe::kFlowPairShows; i++) run->plan.push_back(i % 2 == 0 ? a : b);
+        if (c != SIZE_MAX) run->plan.push_back(c);
+        if (d != SIZE_MAX && d != c && d != a && d != b) run->plan.push_back(d);
+        run->showAt = 0;
+        flowShowNext(run);
+        return;
+    }
+    const size_t at = run->candidateAt++;
+    flowRefHits(run, run->candidates[at].text, run->candidates[at].pick, ^(std::optional<size_t> hits) {
+        run->candidates[at].hits = hits.value_or(0);
+        flowCandidateNext(run);
+    });
+}
+
+void flowCandidates(FlowRunPtr run) {
+    std::set<std::string> seen;
+    for (size_t p = 0; p < run->prefixes.size(); p++) {
+        for (size_t k = 0; k < run->prefixes[p].size() && k < spl_probe::kFlowCandidatePrefix; k++) {
+            const std::string &text = run->prefixes[p][k];
+            if (!seen.insert(LocalQuery::normalize(text)).second) continue;
+            FlowCandidate candidate;
+            candidate.text = text;
+            candidate.pick = (long)p;
+            run->candidates.push_back(std::move(candidate));
+        }
+    }
+    run->candidateAt = 0;
+    flowCandidateNext(run);
+}
+
+void flowUndo(FlowRunPtr run);
+
+// 4. One Show: the text put in at once, Local settled on it, then Return, and the Browser read once the element's
+// resolve has ended and the Browser has drawn.
+void flowShowNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->showAt >= run->plan.size()) {
+            flowStep(run, "show", run->showsOk == run->plan.size(),
+                     formatted("shows=%zu shows_ok=%u", run->plan.size(), run->showsOk));
+            flowUndo(run);
+            return;
+        }
+        // Taken before the text goes in: with the own engine the host can start Local's search inside setText.
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan[run->showAt]].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                const FlowCandidate shown = run->candidates[run->plan[run->showAt]];
+                const size_t browserBefore = rolePlaylist(jl_router::Role::Browser);
+                const uint64_t returnNs = nowNs();
+                const bool returned = flowReturn(*run);
+                flowWait(run, returnNs, kFlowShowWaitNs, ^bool {
+                    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+                    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+                    return ![run->element probeShowing] && origin && origin->gen != run->lastGen;
+                }, ^(bool came) {
+                    const uint64_t cameNs = nowNs();
+                    flowAfter(run, kFlowQuietMs, ^{
+                        auto manager = playlist_manager::get();
+                        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+                        const RouterList after = routerList(browser);
+                        const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+                        const size_t want = std::min<size_t>(shown.hits, SearchSession::kShowCap);
+                        const bool countOk = after.found && after.count == want;
+                        const bool kindOk = origin && origin->kind == "search";
+                        const bool labelOk = origin && origin->label == LocalQuery::searchLabel(shown.text);
+                        const bool genOk = origin && origin->gen != 0 && origin->gen != run->lastGen;
+                        const bool holds = routerHolds(origin, after);
+                        const bool capped = shown.hits > SearchSession::kShowCap;
+                        const std::string notice = flowStripLast(*run);
+                        const bool capOk = capped ? notice == SearchSession::showCapText(shown.hits)
+                                                  : notice.rfind("Local", 0) == 0;
+                        SimPlaylistController *panel = flowBrowserPanel(*run);
+                        const bool embedded = run->element.browserController != nil;
+                        NSWindow *window = panel.playlistView.window;
+                        const bool responder = !embedded || (window && window.firstResponder == panel.playlistView);
+                        const bool focus = browser != SIZE_MAX && after.count > 0 && manager->playlist_get_focus_item(browser) == 0;
+                        const bool warm = run->showAt >= spl_probe::kFlowWarmShows;
+                        const bool pair = run->showAt < spl_probe::kFlowPairShows;
+                        const bool ok = returned && settled && came && countOk && kindOk && labelOk && genOk && holds && capOk &&
+                                        responder && (!embedded || focus) && browser == browserBefore;
+                        noteAt("search_flow_return", returnNs,
+                               "index=%lu show=%zu hits=%zu pair=%d warm=%d resolve_ms=%.1f", (unsigned long)run->index,
+                               run->showAt, shown.hits, pair ? 1 : 0, warm ? 1 : 0, (double)(cameNs - returnNs) / 1e6);
+                        note("search_flow_show",
+                             "index=%lu show=%zu ok=%d hits=%zu count=%zu count_ok=%d kind_ok=%d label_ok=%d gen_ok=%d holds=%d "
+                             "capped=%d cap_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu",
+                             (unsigned long)run->index, run->showAt, ok ? 1 : 0, shown.hits, after.count, countOk ? 1 : 0,
+                             kindOk ? 1 : 0, labelOk ? 1 : 0, genOk ? 1 : 0, holds ? 1 : 0, capped ? 1 : 0, capOk ? 1 : 0,
+                             embedded ? 1 : 0, responder ? 1 : 0, focus ? 1 : 0, browser == browserBefore ? 1 : 0,
+                             settled ? 1 : 0, came ? 1 : 0, spl_probe::searchTextLength(shown.text));
+                        if (ok) run->showsOk++;
+                        if (origin) run->lastGen = origin->gen;
+                        run->previousShow = run->lastShow;
+                        run->lastShow = after;
+                        run->showAt++;
+                        flowShowNext(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowEmpty(FlowRunPtr run);
+
+// 5. Cmd+Z in the Browser panel: the Show before the last; Cmd+Shift+Z: the last.
+void flowUndo(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX || !run->previousShow.found) {
+        flowStep(run, "undo", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "one_show"));
+        flowEmpty(run);
+        return;
+    }
+    const bool keyUndo = routerUndoKey(*run->router, panel.playlistView, false);
+    const RouterList afterUndo = routerList(browser);
+    const bool back = sameList(afterUndo, run->previousShow);
+    const bool keyRedo = routerUndoKey(*run->router, panel.playlistView, true);
+    const RouterList afterRedo = routerList(browser);
+    const bool again = sameList(afterRedo, run->lastShow);
+    routerRestoreResponder(*run->router);
+    flowStep(run, "undo", keyUndo && back && keyRedo && again,
+             formatted("key_undo=%d back_one_show=%d key_redo=%d redo_last=%d", keyUndo ? 1 : 0, back ? 1 : 0,
+                       keyRedo ? 1 : 0, again ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowEmpty(run);
+    });
+}
+
+void flowFork(FlowRunPtr run);
+
+// 6. Return on an empty field writes nothing.
+void flowEmpty(FlowRunPtr run) {
+    if (!flowClear(*run)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    flowSnapshotBefore(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+    const bool returned = flowReturn(*run);
+    flowAfter(run, kFlowQuietMs, ^{
+        const FlowWrites w = flowWritesSince(*run);
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        const bool genSame = (bool)origin == (bool)originBefore && (!origin || origin->gen == originBefore->gen);
+        const std::vector<std::string> texts = [&] {
+            std::vector<std::string> out;
+            for (NSString *line in [run->element.strip shownTexts]) out.push_back(line.UTF8String ?: "");
+            return out;
+        }();
+        const bool noNotice = texts.size() == 1;  // the empty field's line alone
+        const bool showing = [run->element probeShowing];
+        flowStep(run, "empty", returned && w.ok() && genSame && noNotice && !showing,
+                 formatted("returned=%d gen_same=%d no_notice=%d showing=%d %s", returned ? 1 : 0, genSame ? 1 : 0,
+                           noNotice ? 1 : 0, showing ? 1 : 0, flowWritesFields(w).c_str()));
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowFork(run);
+        });
+    });
+}
+
+void flowDrag(FlowRunPtr run);
+
+// 7. Return in the Browser panel on a row: the router's fork into Now Playing at that row, its start recorded (K2).
+void flowFork(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX || playlist_manager::get()->playlist_get_item_count(browser) <= (size_t)kFlowForkItem) {
+        flowStep(run, "fork", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "too_short"));
+        flowDrag(run);
+        return;
+    }
+    RouterRun &router = *run->router;
+    router.browser = playlist_manager_v5::get()->playlist_get_guid(browser);
+    router.haveBrowser = true;
+    auto manager = playlist_manager::get();
+    manager->queue_flush();
+    const std::string why = routerFocusRow(router, panel, kFlowForkItem);
+    if (!why.empty()) {
+        routerRestoreResponder(router);
+        flowStep(run, "fork", false, "why=" + why);
+        flowDrag(run);
+        return;
+    }
+    const RouterList browserBefore = routerList(browser);
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    SimPlaylistView *view = panel.playlistView;
+    [view keyDown:listopsKeyEvent(view, @"\r", 36, 0)];
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const RouterKeyPlay play = routerKeyPlay(router, at);
+    const RouterList np = routerList(nowPlaying);
+    const bool same = sameList(np, browserBefore);
+    routerRestoreResponder(router);
+    const bool ok = routerKeyPlayed(play, kFlowForkItem) && same && !routerPlaying() && g_guardStops == 0;
+    flowStep(run, "fork", ok, formatted("focus=%ld %s np_count=%zu np_same=%d", (long)kFlowForkItem, routerKeyFields(play).c_str(),
+                                        np.count, same ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowDrag(run);
+    });
+}
+
+// 8. A drag of the Browser panel's first rows: its entity list read back as another component's drop reads it.
+void flowDrag(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistView *view = panel.playlistView;
+    if (!view || (NSUInteger)view.itemCount < kFlowDragRows) {
+        flowStep(run, "drag", false, formatted("why=%s", !view ? "no_panel" : "too_short"));
+        flowFinish(run, "ok");
+        return;
+    }
+    SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kFlowDragRows)]];
+    DragEntitiesBack back;
+    if (start) back = readBackDragEntities(start.firstItem, start.snapshot);
+    [view probeEndDrag];
+    const bool ok = start && back.captured == kFlowDragRows && back.read == kFlowDragRows && back.same == kFlowDragRows;
+    flowStep(run, "drag", ok, formatted("rows=%lu captured=%zu read=%zu same=%zu first=%s local=%d", (unsigned long)kFlowDragRows,
+                                        back.captured, back.read, back.same, back.first, back.allLocal ? 1 : 0));
+    flowFinish(run, "ok");
+}
+
+// At on_quit: the trial stops, and the reference's search and build abort, so its worker leaves the gate.
+void flowQuit() {
+    if (FlowRunPtr run = g_flowRun.lock()) {
+        run->finished = true;
+        if (run->ref) {
+            run->ref->quit.abort();
+            if (run->ref->current) run->ref->current->abort.abort();
+        }
+    }
+}
+
+void flowFinish(const FlowRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    simplaylist::search::hostProbeRecord(false);
+    if (run->element) {
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        if ([editor isKindOfClass:[NSTextView class]] && editor.string.length > 0) {
+            [editor selectAll:nil];
+            [editor deleteBackward:nil];
+        }
+    }
+    if (run->router) routerRestoreResponder(*run->router);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string statusText = status;
+    FlowRunPtr held = run;
+    auto finish = ^{
+        note("trial_end", "index=%lu kind=search_flow status=%s elapsed_ms=%llu steps=%u passed=%u guard_stops=%u",
+             (unsigned long)held->index, statusText.c_str(), (nowNs() - held->startNs) / NSEC_PER_MSEC, held->steps,
+             held->passed, g_guardStops);
+        if (held->ref) {
+            held->ref->finished = true;
+            held->ref->corpora.clear();
+            held->ref->unionList.remove_all();
+            held->ref->sfm.release();
+            held->ref->sim.release();
+        }
+        g_flowRun.reset();
+        if (next) next();
+    };
+    if (run->ref) {
+        searchDrain(run->ref, finish);
+    } else {
+        finish();
+    }
+}
+
+void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<FlowRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->router = std::make_shared<RouterRun>();
+    run->router->index = index;
+    run->router->panels = true;
+    g_flowRun = run;
+    flowGuard(run, ^{
+        std::string resolvedBy;
+        SearchRun picks;
+        id f10k = spec[@"f10k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        run->element = flowFindElement();
+        run->mode = simplaylist::browsingModeRead();
+        run->engine =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+        SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
+        note("trial_begin",
+             "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
+             "f10k=%d",
+             (unsigned long)index, run->element ? 1 : 0,
+             run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
+                          : "-",
+             run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
+             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
+        if (!run->element) {
+            flowFinish(run, "no_element");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(picks, keywordSkips);
+        run->prefixes = std::move(picks.prefixes);
+        note("search_picks", "index=%lu picks=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(), keywordSkips);
+        if (run->prefixes.empty()) {
+            flowFinish(run, "no_picks");
+            return;
+        }
+        simplaylist::search::hostProbeRecord(true);
+        // Mode 1: the Browser exists once the role panel's open has asked for it (D211, one hop after its open).
+        if (run->mode == 0) {
+            flowRef(run);
+            return;
+        }
+        flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+            return rolePlaylist(jl_router::Role::Browser) != SIZE_MAX;
+        }, ^(bool made) {
+            if (!made) {
+                flowFinish(run, "no_browser");
+                return;
+            }
+            flowRef(run);
+        });
+    });
+}
+
+void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchFlow(index, spec, next);
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -19719,6 +20516,8 @@ void runNextTrial() {
         runSearchOffmainTrial(index, trial, next);
     } else if ([name isEqualToString:@"search_host"]) {
         runSearchHostTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_flow"]) {
+        runSearchFlowTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -19939,6 +20738,8 @@ public:
         searchQuit();
         // A search_host trial's session closes, and the fake sources deliver nothing more.
         hostQuit();
+        // A search_flow trial stops, and its reference index's work aborts.
+        flowQuit();
         // U1-3: whether anything of unified search ran. A run with no jl_search element lists no source and builds no
         // corpus: classic is unchanged for anyone without it (sketch 4.4). builds counts since launch, so it reads the
         // same whether SimPlaylist's own quit came first or not.

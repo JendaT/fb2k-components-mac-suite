@@ -7893,6 +7893,162 @@ with tempfile.TemporaryDirectory() as folder:
     check("search host: the label report says so", report.search_host_lines(launches_here)[-2],
           "- search_host r1 app: FAIL: " + SH_FLOOD + ".")
 
+# The search flow trial (U2-1): flowok (mode 1) and flowoff (mode 0) pass; each failing case is a copy with one thing broken.
+SF_OK = "flowok.search_flow.r1.app.a1"
+SF_OFF = "flowoff.search_flow.r1.app.a1"
+SF_RAN = "The trial ran: the element, its Browser panel, the plan's mode"
+SF_TYPING = "Typed keys: the strip's count is the index's hits, nothing written"
+SF_PROMPT = "Return with Browsing off says so and writes nothing"
+SF_SHOW = "Return shows the hits in the Browser and focuses it"
+SF_UNDO = "Cmd+Z goes back one Show, Cmd+Shift+Z forward"
+SF_EMPTY = "Empty Return leaves the Browser as it was"
+SF_FORK = "Return in the Browser forks into Now Playing (recorded, nothing plays)"
+SF_DRAG = "A drag from the Browser carries its rows' entities in order"
+SF_DRAW = "Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
+
+
+def sf_copy(folder, change=None, name=SF_OK):
+    copied = os.path.join(folder, name)
+    shutil.copytree(os.path.join(FIXTURES, name), copied)
+    if change:
+        change(copied)
+    return copied
+
+
+def sf_case(change=None, name=SF_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_flow_verdict(sf_copy(folder, change, name))
+
+
+def sf_evidence(what, change=None, name=SF_OK):
+    with tempfile.TemporaryDirectory() as folder:
+        launch = report.verdict_launch(sf_copy(folder, change, name))
+        return [evidence for check_what, _, evidence in report.search_flow_checks(launch) if check_what == what]
+
+
+def sf_events(edit):
+    return edit_file("events-1.tsv", edit)
+
+
+check("search flow: flowok passes", sf_case(), "pass")
+check("search flow: flowoff passes", sf_case(name=SF_OFF), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
+    checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
+check("search flow: mode 1's checks", [what for what, _, _ in checked],
+      [SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_DRAW])
+check("search flow: mode 0's checks", [what for what, _, _ in checked_off], [SF_RAN, SF_TYPING, SF_PROMPT])
+check("search flow: the run's evidence", sf_evidence(SF_RAN), ["ended ok; embedded Browser; mode 1, engine own"])
+check("search flow: the draw's evidence: the old list's draw before the flush isn't the Show's", sf_evidence(SF_DRAW),
+      ["p95 60.0 ms over 10 Shows at 9,800 and 10,200 hits"])
+check("search flow: a trial that ended in an error fails", sf_case(pf_field("trial_end", "status", "error")),
+      "fail: " + SF_RAN)
+check("search flow: no element fails", sf_case(pf_field("trial_begin", "element", "0")), "fail: " + SF_RAN)
+check("search flow: no Browser panel fails", sf_case(pf_field("trial_begin", "browser_panel", "0")), "fail: " + SF_RAN)
+check("search flow: the split layout says so", sf_evidence(SF_RAN, pf_field("trial_begin", "embedded", "0")),
+      ["ended ok; jl_browser=none beside a Browser panel; mode 1, engine own"])
+
+
+def sf_key_off(folder):
+    pf_field("search_flow_key", "match", "0", "pick=2 ")(folder)
+    pf_field("search_flow_key", "strip", "499", "pick=2 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=typing")(folder)
+    pf_field("search_flow_step", "keys_matched", "7", "step=typing")(folder)
+
+
+check("search flow: a strip count off the index's fails", sf_case(sf_key_off), "fail: " + SF_TYPING)
+check("search flow: and names the first", sf_evidence(SF_TYPING, sf_key_off),
+      ["7 of 8 picks the same as the index; playlists kept, Browser kept, undo kept, active kept; first off: pick 2 strip "
+       "499, index 502"])
+check("search flow: typing that wrote fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=typing")),
+      "fail: " + SF_TYPING)
+
+
+def sf_show_off(folder):
+    pf_field("search_flow_show", "ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "label_ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=show")(folder)
+    pf_field("search_flow_step", "shows_ok", "13", "step=show")(folder)
+
+
+check("search flow: a Show with the wrong label fails", sf_case(sf_show_off), "fail: " + SF_SHOW)
+check("search flow: and says which", sf_evidence(SF_SHOW, sf_show_off),
+      ["13 of 14 Shows: the Browser holds the hits as a search with its label; show 5: label_ok (hits 9800, count 9800)"])
+
+
+def sf_show_split(folder):
+    pf_field("search_flow_show", "ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "embedded", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "focus", "0", "show=5 ")(folder)
+    pf_field("search_flow_show", "count_ok", "0", "show=5 ")(folder)
+    pf_field("search_flow_step", "ok", "0", "step=show")(folder)
+
+
+check("search flow: with no embedded Browser, focus isn't a reason", sf_evidence(SF_SHOW, sf_show_split)[0].endswith(
+    "show 5: count_ok (hits 9800, count 9800)"), True)
+check("search flow: Cmd+Z that doesn't go back fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=undo")),
+      "fail: " + SF_UNDO)
+check("search flow: an empty Return that wrote fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=empty")),
+      "fail: " + SF_EMPTY)
+check("search flow: a fork not recorded fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=fork")),
+      "fail: " + SF_FORK)
+check("search flow: a drag out of order fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=drag")),
+      "fail: " + SF_DRAG)
+check("search flow: a missing step fails", sf_case(pf_drop("step=drag")), "fail: " + SF_DRAG)
+check("search flow: no flush after a Return: no grouped draw, so it fails", sf_case(pf_drop("\th_added\t")),
+      "fail: " + SF_DRAW)
+check("search flow: and says so", sf_evidence(SF_DRAW, pf_drop("\th_added\t")),
+      ["p95 - ms over 10 Shows at 9,800 and 10,200 hits; 10 with no grouped draw"])
+
+
+def sf_slow(folder):
+    # The warm pair's grouped draws 60 ms after the Return become 160 ms: every draw_e/r1..r3 at t+60 ms moves 100 ms on.
+    def edit(lines):
+        returns = [int(l.split("\t")[1]) for l in lines if l.startswith("# search_flow_return\t") and " pair=1 warm=1 " in l]
+        targets = {t + 60000000 for t in returns}
+        out = []
+        for line in lines:
+            parts = line.split("\t")
+            if not line.startswith("#") and len(parts) == 6 and parts[0].isdigit():
+                t = int(parts[0])
+                if t in targets or t + 2000000 in targets:
+                    parts[0] = str(t + 100000000)
+                    line = "\t".join(parts)
+            out.append(line)
+        return out
+    edit_file("events-1.tsv", edit)(folder)
+
+
+check("search flow: a slow grouped draw fails", sf_case(sf_slow), "fail: " + SF_DRAW)
+check("search flow: Browsing off with no notice fails",
+      sf_case(pf_field("search_flow_step", "ok", "0", "step=prompt"), SF_OFF), "fail: " + SF_PROMPT)
+check("search flow: and says what was missing",
+      sf_evidence(SF_PROMPT, pf_field("search_flow_step", "notice", "0", "step=prompt"), SF_OFF),
+      ["notice MISSING, resolving no; playlists kept, Browser kept"])
+check("search idle: a search flow launch ran it on purpose",
+      report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the report exits 0", done.returncode, 0)
+    check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
+                                                              (SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK,
+                                                               SF_DRAG, SF_DRAW)))
+    check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
+    pf_field("search_flow_step", "ok", "0", "step=fork")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: a fail exits 2", (done.returncode, done.stdout), (2, "fail: " + SF_FORK + "\n"))
+    launches_here, _ = report.load_launches(folder, "flowok")
+    check("search flow: the label report says so", report.search_flow_lines(launches_here)[-2],
+          "- search_flow r1 app: FAIL: " + SF_FORK + ".")
+
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

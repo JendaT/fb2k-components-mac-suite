@@ -28,6 +28,8 @@ Usage:
     probe_report.py --search-report <a launch's folder>... [--search-offmain <the off-main launch's folder>]
     probe_report.py --search-host-verdict <a launch's folder>
     probe_report.py --search-host-report <a launch's folder>
+    probe_report.py --search-flow-verdict <a launch's folder>
+    probe_report.py --search-flow-report <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -896,7 +898,10 @@ def read_events(launch):
                 elif tag == "welcome_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
                 elif tag.startswith("search_") and len(parts) > 2:
-                    launch.search_lines.append((tag, key_values(parts[2])))
+                    fields = key_values(parts[2])
+                    if tag == "search_flow_return":
+                        fields["t"] = parts[1]  # the Return, on the events' clock: the Show's draw is timed from it
+                    launch.search_lines.append((tag, fields))
                 elif tag.startswith("welcome_") and len(parts) > 2:
                     fields = key_values(parts[2])
                     fields["_text"] = parts[2]
@@ -10034,13 +10039,233 @@ def search_host_report(folder):
     return "\n".join(lines) + "\n"
 
 
+# --- The search flow (U2-1) ---
+#
+# One --search-flow launch: the jl_search element typed into through its field and Return pressed, Browsing pinned on
+# (mode 1) or off (mode 0). Its checks are the U2 exit's rows the trial answers (docs/design/2026-11-17-unified-search.md,
+# U2): typed keys give the strip's count equal to the index's hits; typing writes nothing; Return puts the hits in the
+# Browser as a search with one undo point each (Cmd+Z goes back one Show); an empty Return leaves the Browser as it was;
+# Return in the Browser is the router's fork (recorded, nothing plays); a drag carries the rows' entities in order;
+# Return to the first grouped draw under 100 ms at p95 near 10k hits, warm. Mode 0: Return says Browsing isn't
+# available and writes nothing.
+
+SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
+
+
+def search_flow_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search_flow"), None)
+
+
+def search_flow_steps(launch):
+    return {r.get("step"): r for r in search_records(launch, "search_flow_step")}
+
+
+def search_flow_draws(launch):
+    """Each Show's Return to its first grouped draw, by the timing tables' rule, from the Show's flush on: [{show, hits,
+    pair, warm, resolve_ms, ms}], ms None when no grouped draw came before the next Return."""
+    returns = search_records(launch, "search_flow_return")
+    records = [r for r in draw_records(launch.events, launch.main_thread) if r["flags"] & DRAW_WINDOW_VISIBLE]
+    out = []
+    for i, ret in enumerate(returns):
+        t = to_int(ret.get("t"))
+        if t is None:
+            continue
+        stop = to_int(returns[i + 1].get("t")) if i + 1 < len(returns) else None
+        flush = next((e for e in launch.events if e.t >= t and (stop is None or e.t < stop) and e.name in FLUSH_MARKS), None)
+        ms = None
+        if flush is not None:
+            window = [r for r in records if r["begin"] >= flush.t and (stop is None or r["begin"] < stop)]
+            grouped = first_where(window, lambda r: r["groups"] > 0 and 0 <= r["top"] < r["detected_upto"]
+                                  and not r["flags"] & DRAW_ESTIMATED_IN_VIEW)
+            if grouped is not None:
+                ms = (grouped["t"] - t) / 1e6
+        out.append({"show": ret.get("show"), "hits": to_int(ret.get("hits"), 0) or 0, "pair": ret.get("pair") == "1",
+                    "warm": ret.get("warm") == "1", "resolve_ms": to_float(ret.get("resolve_ms")), "ms": ms})
+    return out
+
+
+def search_flow_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("element") != "1":
+        problems.append("no jl_search element")
+    if begin.get("browser_panel") != "1":
+        problems.append("no Browser panel")
+    mode, engine = begin.get("mode", "-"), begin.get("engine", "-")
+    layout = "embedded Browser" if begin.get("embedded") == "1" else "jl_browser=none beside a Browser panel"
+    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s" % (
+        layout, mode, {"0": "core", "1": "own"}.get(engine, engine))
+    return ("The trial ran: the element, its Browser panel, the plan's mode", not problems, evidence)
+
+
+def search_flow_step_check(launch, step, what, words):
+    r = search_flow_steps(launch).get(step)
+    if r is None:
+        return (what, False, "no %s step" % step)
+    return (what, r.get("ok") == "1", words(r))
+
+
+def search_flow_check_typing(launch):
+    keys = search_records(launch, "search_flow_key")
+    off = [r for r in keys if r.get("match") == "0"]
+    unknown = sum(1 for r in keys if r.get("match") == "-1")
+
+    def words(r):
+        text = "%s of %s picks the same as the index%s; playlists %s, Browser %s, undo %s, active %s" % (
+            r.get("keys_matched", "-"), r.get("keys_checked", "-"),
+            " (%d not comparable: core syntax with the own engine)" % unknown if unknown else "",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED",
+            "kept" if r.get("undo_same") == "1" else "CHANGED", "kept" if r.get("active_same") == "1" else "CHANGED")
+        if off:
+            text += "; first off: pick %s strip %s, index %s" % (off[0].get("pick"), off[0].get("strip"), off[0].get("ref"))
+        return text
+
+    return search_flow_step_check(launch, "typing", "Typed keys: the strip's count is the index's hits, nothing written",
+                                  words)
+
+
+def search_flow_check_prompt(launch):
+    return search_flow_step_check(
+        launch, "prompt", "Return with Browsing off says so and writes nothing",
+        lambda r: "notice %s, resolving %s; playlists %s, Browser %s" % (
+            "shown" if r.get("notice") == "1" else "MISSING", "no" if r.get("showing") == "0" else "YES",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED"))
+
+
+def search_flow_check_show(launch):
+    shows = search_records(launch, "search_flow_show")
+    bad = [r for r in shows if r.get("ok") != "1"]
+
+    def words(r):
+        text = "%s of %s Shows: the Browser holds the hits as a search with its label" % (r.get("shows_ok", "-"),
+                                                                                        r.get("shows", "-"))
+        if bad:
+            b = bad[0]
+            reasons = [k for k in ("count_ok", "kind_ok", "label_ok", "gen_ok", "holds", "cap_ok", "responder", "focus",
+                                   "same_browser", "settled", "came") if b.get(k) == "0" and not (
+                                       k in ("responder", "focus") and b.get("embedded") == "0")]
+            text += "; show %s: %s (hits %s, count %s)" % (b.get("show"), ", ".join(reasons) or "-", b.get("hits"),
+                                                         b.get("count"))
+        return text
+
+    return search_flow_step_check(launch, "show", "Return shows the hits in the Browser and focuses it", words)
+
+
+def search_flow_check_undo(launch):
+    return search_flow_step_check(
+        launch, "undo", "Cmd+Z goes back one Show, Cmd+Shift+Z forward",
+        lambda r: r.get("why") or "undo %s, back one Show %s; redo %s, the last again %s" % tuple(
+            "yes" if r.get(k) == "1" else "NO" for k in ("key_undo", "back_one_show", "key_redo", "redo_last")))
+
+
+def search_flow_check_empty(launch):
+    return search_flow_step_check(
+        launch, "empty", "Empty Return leaves the Browser as it was",
+        lambda r: "Browser %s, origin %s, notice %s" % ("kept" if r.get("browser_same") == "1" else "CHANGED",
+                                                       "kept" if r.get("gen_same") == "1" else "CHANGED",
+                                                       "none" if r.get("no_notice") == "1" else "SHOWN"))
+
+
+def search_flow_check_fork(launch):
+    return search_flow_step_check(
+        launch, "fork", "Return in the Browser forks into Now Playing (recorded, nothing plays)",
+        lambda r: r.get("why") or "start %s, Now Playing %s tracks, the Browser's list %s, playing %s" % (
+            r.get("start", "-"), r.get("np_count", "-"), "yes" if r.get("np_same") == "1" else "NO", r.get("playing", "-")))
+
+
+def search_flow_check_drag(launch):
+    return search_flow_step_check(
+        launch, "drag", "A drag from the Browser carries its rows' entities in order",
+        lambda r: r.get("why") or "%s of %s the same, in order, %s read back" % (r.get("same", "-"), r.get("rows", "-"),
+                                                                                 r.get("read", "-")))
+
+
+def search_flow_check_draw(launch):
+    draws = search_flow_draws(launch)
+    timed = [d["ms"] for d in draws if d["pair"] and d["warm"]]
+    missing = sum(1 for d in draws if d["pair"] and d["warm"] and d["ms"] is None)
+    values = [SEARCH_INF if v is None else v for v in timed]
+    what = "Return to the first grouped draw: p95 < %.0f ms near 10k hits, warm" % SEARCH_FLOW_DRAW_MS
+    if not values:
+        return (what, False, "no warm Show timed")
+    p95 = nearest_rank_value(values, 0.95)
+    hits = sorted({d["hits"] for d in draws if d["pair"]})
+    evidence = "p95 %s ms over %d Shows at %s hits" % ("-" if p95 == SEARCH_INF else "%.1f" % p95, len(values),
+                                                       " and ".join("{:,}".format(h) for h in hits))
+    if missing:
+        evidence += "; %d with no grouped draw" % missing
+    return (what, p95 < SEARCH_FLOW_DRAW_MS, evidence)
+
+
+def nearest_rank_value(values, share):
+    ordered = sorted(values)
+    rank = max(1, int(math.ceil(share * len(ordered))))
+    return ordered[min(rank, len(ordered)) - 1]
+
+
+def search_flow_checks(launch):
+    trial = search_flow_trial_of(launch)
+    if trial is None:
+        return [("The trial ran", False, "no search_flow trial in this launch")]
+    checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch)]
+    if trial.fields.get("mode") == "0":
+        return checks + [search_flow_check_prompt(launch)]
+    return checks + [search_flow_check_show(launch), search_flow_check_undo(launch), search_flow_check_empty(launch),
+                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_draw(launch)]
+
+
+def search_flow_verdict(folder):
+    """One --search-flow launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    failed = [what for what, passed, _ in search_flow_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def search_flow_report(folder):
+    """The launch's checks, each Show's hits and times, and the reference index, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search flow (U2-1)", "", "Launch %s. \"Search flow trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_flow_checks(launch):
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    ref = search_host_one(launch, "search_flow_ref") or {}
+    lines += ["", "The reference index: %s engine over %s tracks, built in %s ms." % (
+        ref.get("engine", "-"), ref.get("n", "-"), ref.get("ms", "-"))]
+    draws = search_flow_draws(launch)
+    if draws:
+        lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]
+        for d in draws:
+            lines.append("| %s | %s | %s | %s | %s | %s |" % (
+                d["show"], "{:,}".format(d["hits"]), "yes" if d["pair"] else "no", "yes" if d["warm"] else "no",
+                "-" if d["resolve_ms"] is None else "%.1f" % d["resolve_ms"], "-" if d["ms"] is None else "%.1f" % d["ms"]))
+    return "\n".join(lines) + "\n"
+
+
+def search_flow_lines(launches):
+    """The label report's word on its search flow launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_flow_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Search flow", "",
+             "The jl_search element typed into and Return pressed (U2-1, \"Search flow trial\" in docs/OPEN_PATH_PROBE.md). "
+             "The numbers are probe_report.py --search-flow-report over the launch's folder.", ""]
+    for launch in taken:
+        failed = [what for what, passed, _ in search_flow_checks(launch) if not passed]
+        lines.append("- %s: %s." % (launch.describe(), "pass" if not failed else "FAIL: " + "; ".join(failed)))
+    return lines + [""]
+
+
 def search_idle_flags(launches):
-    """U1's exit (sketch 4.4): a launch with no search_host trial whose quit says the host listed providers or Local built
-    a corpus. Classic is unchanged for anyone without jl_search. A launch with no "# search_idle" (a probe from before
-    U1-3, or no quit) says nothing."""
+    """U1's exit (sketch 4.4): a launch with no search_host or search_flow trial whose quit says the host listed providers
+    or Local built a corpus. Classic is unchanged for anyone without jl_search. A launch with no "# search_idle" (a probe
+    from before U1-3, or no quit) says nothing."""
     flags = []
     for launch in launches:
-        if search_host_trial_of(launch) is not None:
+        if search_host_trial_of(launch) is not None or search_flow_trial_of(launch) is not None:
             continue
         for r in search_records(launch, "search_idle"):
             if r.get("enumerated", "0") != "0" or r.get("builds", "0") != "0":
@@ -11962,6 +12187,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(fields_lines(launches))
     lines.extend(search_lines(launches))
     lines.extend(search_host_lines(launches))
+    lines.extend(search_flow_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -12084,6 +12310,10 @@ def main():
                         "(U1-4): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-host-report", metavar="FOLDER", help="prints one --search-host launch's checks and "
                         "numbers (U1-4) as markdown; exits 2 if a check failed")
+    parser.add_argument("--search-flow-verdict", metavar="FOLDER", help="prints what one --search-flow launch came to "
+                        "(U2-1): pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-flow-report", metavar="FOLDER", help="prints one --search-flow launch's checks and "
+                        "numbers (U2-1) as markdown; exits 2 if a check failed")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -12160,6 +12390,18 @@ def main():
         verdict = search_host_verdict(folder)
         if args.search_host_report:
             sys.stdout.write(search_host_report(folder))
+        else:
+            print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_flow_verdict or args.search_flow_report:
+        folder = args.search_flow_verdict or args.search_flow_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_flow_verdict(folder)
+        if args.search_flow_report:
+            sys.stdout.write(search_flow_report(folder))
         else:
             print(verdict)
         if verdict != "pass":

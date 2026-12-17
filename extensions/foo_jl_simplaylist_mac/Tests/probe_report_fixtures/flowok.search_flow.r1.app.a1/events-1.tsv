@@ -1,0 +1,286 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=41	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=1 display_size=1 welcome_seen=1 album_colors=0 search_engine=1
+1000000000	instantiate	259	0	0	0
+# trial	index=0 kind=search_flow	loadavg=1.00 1.00 1.00
+# search_settle	1900000000	index=0 status=ok waited_ms=400 panels=1 work=0 changes=0 quiet=1
+# trial_begin	2010000000	index=0 kind=search_flow element=1 params=browser=embedded,shell=0,slot=-,chrome=full,style=- embedded=1 browser_panel=1 mode=1 engine=1 playlists=42 f10k=1
+# search_picks	2020000000	index=0 picks=12 keyword_skips=0
+# search_flow_ref	2030000000	index=0 engine=own n=80240 ok=1 ms=82.40
+# search_flow_key	2100000000	index=0 pick=0 qlen=6 keys=6 settled=1 strip=500 ref=500 match=1 settle_ms=40.0
+# search_flow_key	2110000000	index=0 pick=1 qlen=6 keys=6 settled=1 strip=501 ref=501 match=1 settle_ms=40.0
+# search_flow_key	2120000000	index=0 pick=2 qlen=6 keys=6 settled=1 strip=502 ref=502 match=1 settle_ms=40.0
+# search_flow_key	2130000000	index=0 pick=3 qlen=6 keys=6 settled=1 strip=503 ref=503 match=1 settle_ms=40.0
+# search_flow_key	2140000000	index=0 pick=4 qlen=6 keys=6 settled=1 strip=504 ref=504 match=1 settle_ms=40.0
+# search_flow_key	2150000000	index=0 pick=5 qlen=6 keys=6 settled=1 strip=505 ref=505 match=1 settle_ms=40.0
+# search_flow_key	2160000000	index=0 pick=6 qlen=6 keys=6 settled=1 strip=506 ref=506 match=1 settle_ms=40.0
+# search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0
+# search_flow_step	2180000000	index=0 step=typing ok=1 playing=0 guard_stops=0 keys_checked=8 keys_matched=8 playlists_same=1 browser_same=1 undo_same=1 active_same=1
+# search_flow_candidates	2190000000	index=0 candidates=30 a_hits=10200 b_hits=9800 large_hits=48000 largest_hits=61000
+3003000000	draw_b	259	0	0	0
+3005000000	draw_e	259	0	0	0
+3005000000	draw_r1	259	0	40	10
+3005000000	draw_r2	259	0	0	40
+3005000000	draw_r3	259	0	2	0
+3020000000	h_added	259	10200	0	0
+3108000000	draw_b	259	0	0	0
+3110000000	draw_e	259	0	0	0
+3110000000	draw_r1	259	0	40	0
+3110000000	draw_r2	259	0	0	40
+3110000000	draw_r3	259	0	2	0
+3138000000	draw_b	259	0	0	0
+3140000000	draw_e	259	0	0	0
+3140000000	draw_r1	259	0	40	10
+3140000000	draw_r2	259	0	0	40
+3140000000	draw_r3	259	0	2	0
+# search_flow_return	3000000000	index=0 show=0 hits=10200 pair=1 warm=0 resolve_ms=18.0
+# search_flow_show	3500000000	index=0 show=0 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+4003000000	draw_b	259	0	0	0
+4005000000	draw_e	259	0	0	0
+4005000000	draw_r1	259	0	40	10
+4005000000	draw_r2	259	0	0	40
+4005000000	draw_r3	259	0	2	0
+4020000000	h_added	259	9800	0	0
+4108000000	draw_b	259	0	0	0
+4110000000	draw_e	259	0	0	0
+4110000000	draw_r1	259	0	40	0
+4110000000	draw_r2	259	0	0	40
+4110000000	draw_r3	259	0	2	0
+4138000000	draw_b	259	0	0	0
+4140000000	draw_e	259	0	0	0
+4140000000	draw_r1	259	0	40	10
+4140000000	draw_r2	259	0	0	40
+4140000000	draw_r3	259	0	2	0
+# search_flow_return	4000000000	index=0 show=1 hits=9800 pair=1 warm=0 resolve_ms=18.0
+# search_flow_show	4500000000	index=0 show=1 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+5003000000	draw_b	259	0	0	0
+5005000000	draw_e	259	0	0	0
+5005000000	draw_r1	259	0	40	10
+5005000000	draw_r2	259	0	0	40
+5005000000	draw_r3	259	0	2	0
+5020000000	h_added	259	10200	0	0
+5028000000	draw_b	259	0	0	0
+5030000000	draw_e	259	0	0	0
+5030000000	draw_r1	259	0	40	0
+5030000000	draw_r2	259	0	0	40
+5030000000	draw_r3	259	0	2	0
+5058000000	draw_b	259	0	0	0
+5060000000	draw_e	259	0	0	0
+5060000000	draw_r1	259	0	40	10
+5060000000	draw_r2	259	0	0	40
+5060000000	draw_r3	259	0	2	0
+# search_flow_return	5000000000	index=0 show=2 hits=10200 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	5500000000	index=0 show=2 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+6003000000	draw_b	259	0	0	0
+6005000000	draw_e	259	0	0	0
+6005000000	draw_r1	259	0	40	10
+6005000000	draw_r2	259	0	0	40
+6005000000	draw_r3	259	0	2	0
+6020000000	h_added	259	9800	0	0
+6028000000	draw_b	259	0	0	0
+6030000000	draw_e	259	0	0	0
+6030000000	draw_r1	259	0	40	0
+6030000000	draw_r2	259	0	0	40
+6030000000	draw_r3	259	0	2	0
+6058000000	draw_b	259	0	0	0
+6060000000	draw_e	259	0	0	0
+6060000000	draw_r1	259	0	40	10
+6060000000	draw_r2	259	0	0	40
+6060000000	draw_r3	259	0	2	0
+# search_flow_return	6000000000	index=0 show=3 hits=9800 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	6500000000	index=0 show=3 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+7003000000	draw_b	259	0	0	0
+7005000000	draw_e	259	0	0	0
+7005000000	draw_r1	259	0	40	10
+7005000000	draw_r2	259	0	0	40
+7005000000	draw_r3	259	0	2	0
+7020000000	h_added	259	10200	0	0
+7028000000	draw_b	259	0	0	0
+7030000000	draw_e	259	0	0	0
+7030000000	draw_r1	259	0	40	0
+7030000000	draw_r2	259	0	0	40
+7030000000	draw_r3	259	0	2	0
+7058000000	draw_b	259	0	0	0
+7060000000	draw_e	259	0	0	0
+7060000000	draw_r1	259	0	40	10
+7060000000	draw_r2	259	0	0	40
+7060000000	draw_r3	259	0	2	0
+# search_flow_return	7000000000	index=0 show=4 hits=10200 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	7500000000	index=0 show=4 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+8003000000	draw_b	259	0	0	0
+8005000000	draw_e	259	0	0	0
+8005000000	draw_r1	259	0	40	10
+8005000000	draw_r2	259	0	0	40
+8005000000	draw_r3	259	0	2	0
+8020000000	h_added	259	9800	0	0
+8028000000	draw_b	259	0	0	0
+8030000000	draw_e	259	0	0	0
+8030000000	draw_r1	259	0	40	0
+8030000000	draw_r2	259	0	0	40
+8030000000	draw_r3	259	0	2	0
+8058000000	draw_b	259	0	0	0
+8060000000	draw_e	259	0	0	0
+8060000000	draw_r1	259	0	40	10
+8060000000	draw_r2	259	0	0	40
+8060000000	draw_r3	259	0	2	0
+# search_flow_return	8000000000	index=0 show=5 hits=9800 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	8500000000	index=0 show=5 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+9003000000	draw_b	259	0	0	0
+9005000000	draw_e	259	0	0	0
+9005000000	draw_r1	259	0	40	10
+9005000000	draw_r2	259	0	0	40
+9005000000	draw_r3	259	0	2	0
+9020000000	h_added	259	10200	0	0
+9028000000	draw_b	259	0	0	0
+9030000000	draw_e	259	0	0	0
+9030000000	draw_r1	259	0	40	0
+9030000000	draw_r2	259	0	0	40
+9030000000	draw_r3	259	0	2	0
+9058000000	draw_b	259	0	0	0
+9060000000	draw_e	259	0	0	0
+9060000000	draw_r1	259	0	40	10
+9060000000	draw_r2	259	0	0	40
+9060000000	draw_r3	259	0	2	0
+# search_flow_return	9000000000	index=0 show=6 hits=10200 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	9500000000	index=0 show=6 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+10003000000	draw_b	259	0	0	0
+10005000000	draw_e	259	0	0	0
+10005000000	draw_r1	259	0	40	10
+10005000000	draw_r2	259	0	0	40
+10005000000	draw_r3	259	0	2	0
+10020000000	h_added	259	9800	0	0
+10028000000	draw_b	259	0	0	0
+10030000000	draw_e	259	0	0	0
+10030000000	draw_r1	259	0	40	0
+10030000000	draw_r2	259	0	0	40
+10030000000	draw_r3	259	0	2	0
+10058000000	draw_b	259	0	0	0
+10060000000	draw_e	259	0	0	0
+10060000000	draw_r1	259	0	40	10
+10060000000	draw_r2	259	0	0	40
+10060000000	draw_r3	259	0	2	0
+# search_flow_return	10000000000	index=0 show=7 hits=9800 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	10500000000	index=0 show=7 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+11003000000	draw_b	259	0	0	0
+11005000000	draw_e	259	0	0	0
+11005000000	draw_r1	259	0	40	10
+11005000000	draw_r2	259	0	0	40
+11005000000	draw_r3	259	0	2	0
+11020000000	h_added	259	10200	0	0
+11028000000	draw_b	259	0	0	0
+11030000000	draw_e	259	0	0	0
+11030000000	draw_r1	259	0	40	0
+11030000000	draw_r2	259	0	0	40
+11030000000	draw_r3	259	0	2	0
+11058000000	draw_b	259	0	0	0
+11060000000	draw_e	259	0	0	0
+11060000000	draw_r1	259	0	40	10
+11060000000	draw_r2	259	0	0	40
+11060000000	draw_r3	259	0	2	0
+# search_flow_return	11000000000	index=0 show=8 hits=10200 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	11500000000	index=0 show=8 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+12003000000	draw_b	259	0	0	0
+12005000000	draw_e	259	0	0	0
+12005000000	draw_r1	259	0	40	10
+12005000000	draw_r2	259	0	0	40
+12005000000	draw_r3	259	0	2	0
+12020000000	h_added	259	9800	0	0
+12028000000	draw_b	259	0	0	0
+12030000000	draw_e	259	0	0	0
+12030000000	draw_r1	259	0	40	0
+12030000000	draw_r2	259	0	0	40
+12030000000	draw_r3	259	0	2	0
+12058000000	draw_b	259	0	0	0
+12060000000	draw_e	259	0	0	0
+12060000000	draw_r1	259	0	40	10
+12060000000	draw_r2	259	0	0	40
+12060000000	draw_r3	259	0	2	0
+# search_flow_return	12000000000	index=0 show=9 hits=9800 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	12500000000	index=0 show=9 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+13003000000	draw_b	259	0	0	0
+13005000000	draw_e	259	0	0	0
+13005000000	draw_r1	259	0	40	10
+13005000000	draw_r2	259	0	0	40
+13005000000	draw_r3	259	0	2	0
+13020000000	h_added	259	10200	0	0
+13028000000	draw_b	259	0	0	0
+13030000000	draw_e	259	0	0	0
+13030000000	draw_r1	259	0	40	0
+13030000000	draw_r2	259	0	0	40
+13030000000	draw_r3	259	0	2	0
+13058000000	draw_b	259	0	0	0
+13060000000	draw_e	259	0	0	0
+13060000000	draw_r1	259	0	40	10
+13060000000	draw_r2	259	0	0	40
+13060000000	draw_r3	259	0	2	0
+# search_flow_return	13000000000	index=0 show=10 hits=10200 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	13500000000	index=0 show=10 ok=1 hits=10200 count=10200 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+14003000000	draw_b	259	0	0	0
+14005000000	draw_e	259	0	0	0
+14005000000	draw_r1	259	0	40	10
+14005000000	draw_r2	259	0	0	40
+14005000000	draw_r3	259	0	2	0
+14020000000	h_added	259	9800	0	0
+14028000000	draw_b	259	0	0	0
+14030000000	draw_e	259	0	0	0
+14030000000	draw_r1	259	0	40	0
+14030000000	draw_r2	259	0	0	40
+14030000000	draw_r3	259	0	2	0
+14058000000	draw_b	259	0	0	0
+14060000000	draw_e	259	0	0	0
+14060000000	draw_r1	259	0	40	10
+14060000000	draw_r2	259	0	0	40
+14060000000	draw_r3	259	0	2	0
+# search_flow_return	14000000000	index=0 show=11 hits=9800 pair=1 warm=1 resolve_ms=18.0
+# search_flow_show	14500000000	index=0 show=11 ok=1 hits=9800 count=9800 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+15003000000	draw_b	259	0	0	0
+15005000000	draw_e	259	0	0	0
+15005000000	draw_r1	259	0	40	10
+15005000000	draw_r2	259	0	0	40
+15005000000	draw_r3	259	0	2	0
+15020000000	h_added	259	48000	0	0
+15028000000	draw_b	259	0	0	0
+15030000000	draw_e	259	0	0	0
+15030000000	draw_r1	259	0	40	0
+15030000000	draw_r2	259	0	0	40
+15030000000	draw_r3	259	0	2	0
+15058000000	draw_b	259	0	0	0
+15060000000	draw_e	259	0	0	0
+15060000000	draw_r1	259	0	40	10
+15060000000	draw_r2	259	0	0	40
+15060000000	draw_r3	259	0	2	0
+# search_flow_return	15000000000	index=0 show=12 hits=48000 pair=0 warm=1 resolve_ms=18.0
+# search_flow_show	15500000000	index=0 show=12 ok=1 hits=48000 count=48000 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+16003000000	draw_b	259	0	0	0
+16005000000	draw_e	259	0	0	0
+16005000000	draw_r1	259	0	40	10
+16005000000	draw_r2	259	0	0	40
+16005000000	draw_r3	259	0	2	0
+16020000000	h_added	259	61000	0	0
+16028000000	draw_b	259	0	0	0
+16030000000	draw_e	259	0	0	0
+16030000000	draw_r1	259	0	40	0
+16030000000	draw_r2	259	0	0	40
+16030000000	draw_r3	259	0	2	0
+16058000000	draw_b	259	0	0	0
+16060000000	draw_e	259	0	0	0
+16060000000	draw_r1	259	0	40	10
+16060000000	draw_r2	259	0	0	40
+16060000000	draw_r3	259	0	2	0
+# search_flow_return	16000000000	index=0 show=13 hits=61000 pair=0 warm=1 resolve_ms=18.0
+# search_flow_show	16500000000	index=0 show=13 ok=1 hits=61000 count=50000 count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=1 cap_ok=1 embedded=1 responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2
+# search_flow_step	17000000000	index=0 step=show ok=1 playing=0 guard_stops=0 shows=14 shows_ok=14
+# search_flow_step	17000000001	index=0 step=undo ok=1 playing=0 guard_stops=0 key_undo=1 back_one_show=1 key_redo=1 redo_last=1
+# search_flow_step	17000000002	index=0 step=empty ok=1 playing=0 guard_stops=0 returned=1 gen_same=1 no_notice=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
+# search_flow_step	17000000003	index=0 step=fork ok=1 playing=0 guard_stops=0 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=900 np_count=50000 np_same=1
+# search_flow_step	17000000004	index=0 step=drag ok=1 playing=0 guard_stops=0 rows=5 captured=5 read=5 same=5 first=item_url local=1
+# trial_end	17000000005	index=0 kind=search_flow status=ok elapsed_ms=20000 steps=6 passed=6 guard_stops=0
+# trial	quit	loadavg=1.00 1.00 1.00
+# search_idle	17000000006	enumerated=1 providers=1 builds=1 engine=1
+17000000007	quit_wait_b	259	0	0	0
+17000000008	quit_wait_e	259	0	0	0

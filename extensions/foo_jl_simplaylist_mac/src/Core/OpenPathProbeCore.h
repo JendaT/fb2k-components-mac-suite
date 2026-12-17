@@ -2135,4 +2135,74 @@ inline constexpr const char *kSearchQuotePlain = "zqsplprobeplain";
 inline constexpr const char *kSearchTagBefore = "zqsplprobetagone";
 inline constexpr const char *kSearchTagAfter = "zqsplprobetagtwo";
 
+// --- Trial kind "search_flow" (U2-1): the jl_search element driven through its field. ---
+
+// The search_flow trial's typing: this many of the search trial's picks, a character every kFlowKeyMs.
+inline constexpr size_t kFlowPicks = 8;
+inline constexpr int64_t kFlowKeyMs = 80;
+// The Shows' hits: the nearest to each target the candidates give. The 10k pair alternates for the p95, warm after the
+// first kFlowWarmShows; then one Show at the 50k candidate and one at the largest.
+inline constexpr size_t kFlowTarget = 10000;
+inline constexpr size_t kFlowTargetLarge = 50000;
+inline constexpr size_t kFlowPairShows = 12;
+inline constexpr size_t kFlowWarmShows = 2;
+// The candidates for the Shows: each pick's first characters, up to this many.
+inline constexpr size_t kFlowCandidatePrefix = 3;
+
+// The track count a settled strip line shows for a source: "<name> — 1,204 tracks" (the ↵ mark after it or not) gives
+// 1204, "<name> — no matches" gives 0; any other text (searching, a state, a kind other than tracks first) gives none.
+inline std::optional<size_t> flowStripCount(const std::string &line, const std::string &name) {
+    const std::string head = name + " \xe2\x80\x94 ";  // the em dash
+    if (line.compare(0, head.size(), head) != 0) return std::nullopt;
+    std::string rest = line.substr(head.size());
+    const std::string mark = " \xe2\x86\xb5";  // the Return mark
+    if (rest.size() >= mark.size() && rest.compare(rest.size() - mark.size(), mark.size(), mark) == 0) {
+        rest.erase(rest.size() - mark.size());
+    }
+    if (rest == "no matches") return 0;
+    size_t value = 0;
+    size_t digits = 0;
+    size_t at = 0;
+    for (; at < rest.size(); at++) {
+        const char c = rest[at];
+        if (c >= '0' && c <= '9') {
+            value = value * 10 + (size_t)(c - '0');
+            digits++;
+        } else if (c != ',' || digits == 0) {
+            break;
+        }
+    }
+    if (digits == 0) return std::nullopt;
+    const std::string tail = rest.substr(at);
+    if (tail != " tracks" && tail != " track" && tail.compare(0, 8, " tracks,") != 0 && tail.compare(0, 7, " track,") != 0) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+// The candidate whose hits are nearest target, skipping those in skip and those with no hits; SIZE_MAX for none. The
+// first of equals.
+inline size_t flowNearest(const std::vector<size_t> &hits, size_t target, const std::vector<size_t> &skip = {}) {
+    size_t best = SIZE_MAX;
+    size_t bestDistance = SIZE_MAX;
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] == 0 || std::find(skip.begin(), skip.end(), i) != skip.end()) continue;
+        const size_t distance = hits[i] > target ? hits[i] - target : target - hits[i];
+        if (distance < bestDistance) {
+            best = i;
+            bestDistance = distance;
+        }
+    }
+    return best;
+}
+
+// The candidate with the most hits; SIZE_MAX for none with any. The first of equals.
+inline size_t flowLargest(const std::vector<size_t> &hits) {
+    size_t best = SIZE_MAX;
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] > 0 && (best == SIZE_MAX || hits[i] > hits[best])) best = i;
+    }
+    return best;
+}
+
 }  // namespace spl_probe

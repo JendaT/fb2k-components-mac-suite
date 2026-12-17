@@ -5917,3 +5917,17 @@ hit testing and rendered captions. The other 78 cases are unchanged.
 - **`isVisibleBrowserPanel`** on the panel controller: a role:browser panel in a visible window, not hidden. Used
   for `jl_browser=none` ("This layout has no Browser panel" with Copy Browser Panel Line), and by S21 in U2-2.
 - **Not run in the app yet**: the sandbox is held by the intake session. The `search_flow` trial is the next commit.
+
+## 2026-12-17: The search flow trial (U2-1)
+
+- **Layouts**: `search-browser.txt` (`jl_search` alone) and `search-split.txt` (`jl_search jl_browser=none` beside a
+  role:browser panel).
+- **`search_flow` trial**: types the search trial's picks through the element's field editor (`insertText:`) and presses
+  Return through `doCommandBySelector:`. The strip's Local count is checked against a reference index the trial builds
+  over Local's corpus with the pinned engine. Then 14 Shows near 10k hits (alternating pair), 50k and the largest; Cmd+Z;
+  an empty Return; Return in the Browser (the router's fork, recorded); a drag read back through `readEntities`.
+  Browsing off: typing and the "isn't available" notice.
+- **Report**: `probe_report.py --search-flow-verdict` / `--search-flow-report`. Return to the first grouped draw is timed
+  from the Return to the first grouped draw after the Show's flush, so a redraw of the old list doesn't count.
+- **Driver**: `measure_open_path.sh --search-flow`, three launches (Browsing on, off, and the split layout), own engine.
+- **Not run in the app yet**: the sandbox is held by the intake session.

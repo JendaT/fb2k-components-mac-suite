@@ -2860,6 +2860,8 @@ Kinds:
   one metadb row for the tag-edit check's track.
 - `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k`. It writes
   nothing to the run copy; the own engine's pin goes in the config overlay.
+- `search_flow`: under "Search flow trial" (U2-1). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
+  jl_search layout. With Browsing on, its Shows write the run copy's Browser, and its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -4982,6 +4984,90 @@ holds the session's side of the flood: rows past the limit are dropped and a pag
 
 **Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Not run yet: the first run's
 numbers go in the DEVLOG.
+
+## Search flow trial
+
+U2-1 of `docs/design/2026-11-17-unified-search.md` (U2 and its exit): the jl_search element (`JLSearchController`) driven
+through its own field, as a user's keys reach it. Typing goes through the field editor's `insertText:`, Return through
+`doCommandBySelector:` with `insertNewline:`, as a key press arrives there. It answers the U2 exit's rows the element owns.
+
+**The layouts.** `Scripts/layouts/search-browser.txt` is a `jl_search` alone, its embedded Browser below the field.
+`Scripts/layouts/search-split.txt` is `jl_search jl_browser=none` beside a `simplaylist jl_bind=role:browser` panel.
+
+**The reference index.** Before typing, the trial builds its own index over Local's corpus, with the plan's engine. The
+corpus is the library and every playlist, deduplicated, as Local and the search trial's census take it. The own engine's
+`TextIndex` is built on the trial's worker; a core custom index on main (the Mac core's `create_index` is main only). A
+text's hits there are what the strip should show: the core gets `LocalQuery::build`'s query, the own engine `parse()`'s
+words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
+
+`measure_open_path.sh --search-flow --label <name>` runs three launches. Each is on a fresh run copy owned by the label,
+with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it:
+
+| Launch | Row | Layout | Browsing |
+|---|---|---|---|
+| 1 | `search_flow` | search-browser.txt | on (`jl.browsing.enabled` 1) |
+| 2 | `search_flow_off` | search-browser.txt | off (0) |
+| 3 | `search_flow_split` | search-split.txt | on |
+
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 8 min, not measured yet. The plan:
+
+```json
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}}
+```
+
+The trial (`search_flow`) starts from the first draw and a settled launch. It finds the layout's element: a view in a
+visible window whose next responder is a `JLSearchController`. The host's record (`hostProbeRecord`) is on for the trial,
+so the trial can tell when Local's last search for a text has ended. With Browsing on, the trial waits for the Browser the
+role panel's open makes. Each step writes `search_flow_step step= ok= playing= guard_stops=` and its fields:
+
+| Step | What it does | Fields |
+|---|---|---|
+| ref | builds the reference index | `search_flow_ref engine= n= ok= ms=` |
+| key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks" | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms=` (`match=-1`: not comparable) |
+| typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
+| prompt | Browsing off: Return on the last pick's text, the strip's last line read | `returned= notice= showing=` and the writes |
+| show | Browsing on: the candidates (each pick's first 1-3 characters, distinct, counted on the reference), then 14 Shows: the two nearest 10k alternating 12 times (the first 2 warm-up), the nearest 50k, the largest. Each: the text put in, Local settled, Return, the element's resolve ended and the Browser's origin a new gen, 400 ms, then the reads | `search_flow_candidates candidates= a_hits= b_hits= large_hits= largest_hits=`; per Show `search_flow_return show= hits= pair= warm= resolve_ms=`, stamped at the Return, and `search_flow_show show= ok= hits= count= count_ok= kind_ok= label_ok= gen_ok= holds= capped= cap_ok= embedded= responder= focus= same_browser= settled= came= qlen=`; the step `shows= shows_ok=` |
+| undo | Cmd+Z, then Cmd+Shift+Z, through the Browser panel's `performKeyEquivalent:` | `key_undo= back_one_show= key_redo= redo_last=` |
+| empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
+| fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same=` |
+| drag | rows 0-4 of the Browser panel dragged (`probeBeginDrag:`), the one item's entity list read back through `jl_pb::readEntities` | `rows= captured= read= same= first= local=` |
+
+A Show is ok when the Browser holds min(hits, 50,000) tracks, its origin is a `search` with the text's label and a new gen,
+and the origin holds the list. The strip's last line must be the cap text when capped, Local's line when not. With the
+embedded Browser, it must also be first responder with the Browser's focus at item 0. The Browser panel is the element's
+embedded one, or the layout's role:browser panel with `jl_browser=none`. The trial ends `trial_end kind=search_flow status=`
+`ok`, `no_element`, `no_picks`, `no_browser` (Browsing on and no Browser after 10 s), `no_reference`, `no_field` or
+`error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's number, never a typed text.
+
+`probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
+prints the checks with their evidence, the reference index and each Show's hits and times, as markdown; the driver appends
+the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first two and
+"Return with Browsing off"):
+
+| Check | Pass |
+|---|---|
+| The trial ran | `status=ok`, `element=1`, `browser_panel=1` |
+| Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
+| Return with Browsing off | the prompt step ok: "Browsing isn't available yet" shown, no resolve, nothing written |
+| Return shows the hits | the show step ok: every Show ok |
+| Cmd+Z | the undo step ok: one Cmd+Z gives the Show before the last (one undo point per Show), Cmd+Shift+Z the last |
+| Empty Return | the empty step ok: the Browser's list and origin unchanged, no notice, no resolve |
+| Return in the Browser | the fork step ok: the recorder's start at Now Playing's row 3, Now Playing the Browser's list, nothing playing |
+| A drag | the drag step ok: 5 captured, 5 read back, 5 the same in order |
+| Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |
+
+The 50k and largest Shows are reported, not judged. The label's own report has a "Search flow" section with each launch's
+verdict, and the `# search_idle` flag exempts a launch with a `search_flow` trial, as it does a `search_host` one.
+
+`Tests/probe_report_check.py` holds the verdict on two fixtures (`flowok`, Browsing on, and `flowoff`, synthetic). It
+checks each check's evidence, an old list's grouped draw before the flush not counted, and each check broken in turn: an
+error end, no element, no Browser panel, a strip count off, a write, a wrong label, focus not judged without the embedded
+Browser, the undo, the empty Return, the fork, the drag, a missing step, no flush, slow draws and the prompt. It also covers
+the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count and the
+candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans and layouts, the
+quit-check, the owned copy, the report's sections, and slow draws failing the Browsing-on launches.
+
+**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet: the first run's numbers go in the DEVLOG.
 
 ## Census
 

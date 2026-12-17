@@ -2328,6 +2328,46 @@ void testSearchTrial() {
     CHECK_EQ(spl_probe::searchAbortDelayMs(5), 1, "and round again");
 }
 
+// The search_flow trial (U2-1): the strip's settled track count, and the Shows' candidates by hits.
+void testSearchFlow() {
+    g_context = "search_flow";
+    const std::string dash = " \xe2\x80\x94 ";
+    const std::string mark = " \xe2\x86\xb5";
+    const struct {
+        std::string line;
+        long want;  // -1 for none
+        const char *what;
+    } lines[] = {
+        {"Local" + dash + "1,204 tracks", 1204, "grouped digits"},
+        {"Local" + dash + "1,204 tracks" + mark, 1204, "with the Return mark"},
+        {"Local" + dash + "1 track", 1, "one track"},
+        {"Local" + dash + "12 tracks, 3 albums", 12, "tracks first, then albums"},
+        {"Local" + dash + "no matches", 0, "no matches"},
+        {"Local" + dash + "no matches" + mark, 0, "no matches, marked"},
+        {"Local" + dash + "searching\xe2\x80\xa6", -1, "searching"},
+        {"Local" + dash + "10+ tracks", -1, "rows at the limit, no total"},
+        {"Local" + dash + "3 albums", -1, "albums alone"},
+        {"Local" + dash + ",12 tracks", -1, "a comma first"},
+        {"TIDAL" + dash + "12 tracks", -1, "another source's line"},
+        {"Local - 12 tracks", -1, "a hyphen, not the dash"},
+        {"", -1, "empty"},
+    };
+    for (const auto &row : lines) {
+        const std::optional<size_t> got = spl_probe::flowStripCount(row.line, "Local");
+        CHECK(row.want < 0 ? !got.has_value() : (got.has_value() && *got == (size_t)row.want), row.what);
+    }
+    const std::vector<size_t> hits = {0, 9000, 12000, 10500, 52000, 80000, 10500};
+    CHECK(spl_probe::flowNearest(hits, 10000) == 3, "nearest 10k: the first of equals");
+    CHECK(spl_probe::flowNearest(hits, 10000, {3}) == 6, "the second, skipping the first");
+    CHECK(spl_probe::flowNearest(hits, 10000, {3, 6}) == 1, "then the one below");
+    CHECK(spl_probe::flowNearest(hits, 50000) == 4, "nearest 50k");
+    CHECK(spl_probe::flowNearest({0, 0}, 10) == SIZE_MAX, "none with hits");
+    CHECK(spl_probe::flowNearest({}, 10) == SIZE_MAX, "no candidates");
+    CHECK(spl_probe::flowLargest(hits) == 5, "the largest");
+    CHECK(spl_probe::flowLargest({0}) == SIZE_MAX, "the largest of none");
+    CHECK(spl_probe::kFlowWarmShows < spl_probe::kFlowPairShows, "warm Shows leave some to time");
+}
+
 int main() {
     testPaths();
     testRingInOrder();
@@ -2383,5 +2423,6 @@ int main() {
     testPrefsDepHashes();
     testFieldsTrial();
     testSearchTrial();
+    testSearchFlow();
     TEST_MAIN_END();
 }

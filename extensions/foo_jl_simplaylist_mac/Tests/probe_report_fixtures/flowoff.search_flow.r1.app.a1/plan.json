@@ -1,0 +1,1 @@
+{"matrix": "search_flow", "label": "flowoff", "row": "search_flow", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "pin_settings": {"search_engine": 1, "jl.browsing.enabled": 0}, "trials": [{"kind": "search_flow", "f10k": {"name": "probe 10k"}}], "then": "quit"}
