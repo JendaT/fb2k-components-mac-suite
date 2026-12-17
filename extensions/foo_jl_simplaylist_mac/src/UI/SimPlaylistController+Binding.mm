@@ -244,4 +244,10 @@ static const int64_t kBandNoteSeconds = 3;
     }
 }
 
+- (BOOL)isVisibleBrowserPanel {
+    if (_hostParams.bind != simplaylist::PanelBindKind::Browser || !self.isViewLoaded) return NO;
+    NSView *view = self.view;
+    return view.window != nil && view.window.isVisible && !view.isHiddenOrHasHiddenAncestor;
+}
+
 @end

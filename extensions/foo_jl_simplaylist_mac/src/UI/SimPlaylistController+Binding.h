@@ -52,6 +52,11 @@ NS_ASSUME_NONNULL_BEGIN
 // "Now Playing" once it doesn't (D224). Nothing for any other panel.
 - (void)refreshBandForPlayback;
 
+// A Browser panel the user can see (unified-search design S21, 2.4): bound to role:browser, the embedded Browser of a
+// jl_search included, its view in a visible window and neither it nor an ancestor hidden (a hidden shell page's isn't).
+// Main thread.
+- (BOOL)isVisibleBrowserPanel;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -1,0 +1,319 @@
+//
+//  JLSearchController.mm
+//  foo_simplaylist_mac
+//
+
+#import "JLSearchController.h"
+
+#import "JLSearchBar.h"
+#import "JLSearchStripView.h"
+#import "SimPlaylistController.h"
+#import "SimPlaylistController+Binding.h"
+#import "SimPlaylistView.h"
+#import "../Integration/PlaylistCallbacks.h"
+#include "../fb2k_sdk.h"
+#include "../Core/BrowsingPrefs.h"
+#include "../Core/OpenPathTimers.h"
+#include "../Core/SearchHostParams.h"
+#include "../Integration/PlayRouterService.h"
+#include "../Integration/SourceHost.h"
+
+#include <memory>
+#include <string>
+
+using simplaylist::search::HostLine;
+using simplaylist::search::HostSession;
+using simplaylist::search::ShowOutcome;
+
+namespace {
+
+constexpr NSInteger kNoticeTag = -1;    // a notice with no button
+constexpr NSInteger kCopyLineTag = -2;  // [Copy Browser Panel Line]
+constexpr int64_t kSpinnerDelayMs = 150;  // design 3.2: the spinner shows when a Show's resolve takes longer
+
+NSString *const kEmptyFieldText = @"Type to search. Return shows everything in the Browser.";
+NSString *const kBrowsingUnavailableText = @"Browsing isn't available yet";
+NSString *const kNoBrowserPanelText = @"Results went to the Browser playlist. This layout has no Browser panel.";
+NSString *const kShowRefusedText = @"The Browser playlist couldn't take the results";
+
+NSString *stringOf(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+bool visibleBrowserPanelExists() {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        if ([controller isVisibleBrowserPanel]) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+// The element's root: flipped, no intrinsic size, hugging and compression resistance 1, no constraints. Its frame
+// changes lay the children out again (KB 15 section 1, S19).
+@interface JLSearchRootView : NSView
+@property (nonatomic, copy, nullable) void (^onLayout)(void);
+@end
+
+@implementation JLSearchRootView
+
+- (instancetype)initWithFrame:(NSRect)frameRect {
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        for (NSLayoutConstraintOrientation axis : {NSLayoutConstraintOrientationHorizontal,
+                                                   NSLayoutConstraintOrientationVertical}) {
+            [self setContentHuggingPriority:1 forOrientation:axis];
+            [self setContentCompressionResistancePriority:1 forOrientation:axis];
+        }
+    }
+    return self;
+}
+
+- (BOOL)isFlipped {
+    return YES;
+}
+
+- (NSSize)intrinsicContentSize {
+    return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
+}
+
+- (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
+    if (self.onLayout) {
+        self.onLayout();
+    } else {
+        [super resizeSubviewsWithOldSize:oldSize];
+    }
+}
+
+@end
+
+@implementation JLSearchController {
+    simplaylist::SearchHostParams _params;
+    JLSearchBar *_bar;
+    JLSearchStripView *_strip;
+    SimPlaylistController *_browser;
+    std::shared_ptr<HostSession> _session;  // opened at the first character typed
+    NSString *_notice;                      // what the last Return came to; cleared by the next change
+    NSString *_noticeAction;
+    NSInteger _noticeTag;
+    uint64_t _showToken;                    // the Return whose outcome is awaited; any change moves it on
+    BOOL _spinnerDue;
+}
+
+- (instancetype)initWithParameters:(NSDictionary *)params {
+    self = [super initWithNibName:nil bundle:nil];
+    if (self) {
+        _params = simplaylist::parseSearchHostParams(params);
+        _noticeTag = kNoticeTag;
+    }
+    return self;
+}
+
+- (JLSearchBar *)searchBar {
+    [self view];
+    return _bar;
+}
+
+- (JLSearchStripView *)strip {
+    [self view];
+    return _strip;
+}
+
+- (SimPlaylistController *)browserController {
+    [self view];
+    return _browser;
+}
+
+- (void)loadView {
+    JLSearchRootView *root = [[JLSearchRootView alloc] initWithFrame:NSMakeRect(0, 0, 480, 360)];
+    root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+    _bar = [[JLSearchBar alloc] initWithFrame:NSZeroRect];
+    [root addSubview:_bar];
+    _strip = [[JLSearchStripView alloc] initWithFrame:NSZeroRect];
+    _strip.showsBorder = simplaylist::showsStripBorder(_params);
+    [root addSubview:_strip];
+
+    if (_params.browser == simplaylist::SearchBrowser::Embedded) {
+        NSMutableDictionary *embedded = [NSMutableDictionary dictionary];
+        for (const auto &[key, value] : simplaylist::embeddedPanelParameters(_params)) {
+            embedded[stringOf(key)] = stringOf(value);
+        }
+        // Its own instantiate mark: the probe counts the embedded Browser as a panel.
+        SPL_MARK(instantiate);
+        _browser = [[SimPlaylistController alloc] initWithParameters:embedded];
+        [self addChildViewController:_browser];
+        [root addSubview:_browser.view];
+    }
+
+    __weak JLSearchController *weakSelf = self;
+    _bar.onTextChanged = ^(NSString *text) {
+        [weakSelf textChanged:text];
+    };
+    _bar.onReturn = ^{
+        [weakSelf returnPressed];
+    };
+    _bar.onEscapeWhenEmpty = ^{
+        [weakSelf focusBrowserAtFirstItem:NO];
+    };
+    _bar.onDown = ^{
+        [weakSelf focusBrowserAtFirstItem:NO];
+    };
+    _strip.onAction = ^(NSInteger tag) {
+        [weakSelf stripAction:tag];
+    };
+    root.onLayout = ^{
+        [weakSelf placeSubviews];
+    };
+    self.view = root;
+    [self refreshStrip];
+}
+
+// The field at its height, the strip at its content's, the Browser the rest; each clipped to what is there.
+- (void)placeSubviews {
+    NSView *root = self.view;
+    const NSRect bounds = root.bounds;
+    const CGFloat width = bounds.size.width;
+    CGFloat y = 0;
+    const CGFloat barHeight = MIN([JLSearchBar preferredHeight], bounds.size.height);
+    _bar.frame = NSMakeRect(0, y, width, barHeight);
+    y += barHeight;
+    const CGFloat stripHeight = MIN(_strip.preferredHeight, MAX(0, bounds.size.height - y));
+    _strip.frame = NSMakeRect(0, y, width, stripHeight);
+    y += stripHeight;
+    if (_browser) _browser.view.frame = NSMakeRect(0, y, width, MAX(0, bounds.size.height - y));
+}
+
+- (HostSession &)session {
+    if (!_session) {
+        __weak JLSearchController *weakSelf = self;
+        _session = HostSession::open([weakSelf] { [weakSelf refreshStrip]; });
+    }
+    return *_session;
+}
+
+- (void)setNotice:(NSString *)text action:(NSString *)action tag:(NSInteger)tag {
+    _notice = text.length > 0 ? [text copy] : nil;
+    _noticeAction = _notice ? [action copy] : nil;
+    _noticeTag = tag;
+}
+
+- (void)textChanged:(NSString *)text {
+    [self setNotice:nil action:nil tag:kNoticeTag];
+    const std::string typed = text.UTF8String ?: "";
+    if (_session || !typed.empty()) [self session].setText(typed);
+    // The host cancels a Show only when the query changes (a trailing space doesn't); a Show it keeps still reports.
+    if (!(_session && _session->showing())) {
+        _showToken++;
+        _spinnerDue = NO;
+    }
+    [self refreshStrip];
+}
+
+- (void)refreshStrip {
+    if (!self.isViewLoaded) return;
+    NSMutableArray<JLSearchStripLine *> *lines = [NSMutableArray array];
+    if (_bar.text.length == 0) {
+        [lines addObject:[JLSearchStripLine lineWithText:kEmptyFieldText action:nil tag:kNoticeTag]];
+    } else if (_session) {
+        for (size_t source = 0; source < _session->sourceCount(); source++) {
+            const HostLine line = _session->line(source);
+            if (!line.visible) continue;
+            [lines addObject:[JLSearchStripLine lineWithText:stringOf(line.text)
+                                                      action:line.action.empty() ? nil : stringOf(line.action)
+                                                         tag:(NSInteger)source]];
+        }
+    }
+    if (_notice) [lines addObject:[JLSearchStripLine lineWithText:_notice action:_noticeAction tag:_noticeTag]];
+    _strip.lines = lines;
+    _strip.spinning = _spinnerDue && _session && _session->showing();
+    [self placeSubviews];
+}
+
+- (void)returnPressed {
+    NSString *trimmed = [_bar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if (trimmed.length == 0) return;  // an empty Return writes nothing
+    if (!simplaylist::browsingOn()) {
+        // U2-2 adds the prompt's [Turn On Browsing]; nothing is resolved while Browsing is off.
+        [self setNotice:kBrowsingUnavailableText action:nil tag:kNoticeTag];
+        [self refreshStrip];
+        return;
+    }
+    [self setNotice:nil action:nil tag:kNoticeTag];
+    const uint64_t token = ++_showToken;
+    _spinnerDue = NO;
+    __weak JLSearchController *weakSelf = self;
+    [self session].returnPressed([weakSelf, token](ShowOutcome outcome, std::string message) {
+        [weakSelf showEnded:outcome message:message token:token];
+    });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kSpinnerDelayMs * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        JLSearchController *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_showToken != token) return;
+        strongSelf->_spinnerDue = YES;
+        [strongSelf refreshStrip];
+    });
+    [self refreshStrip];
+}
+
+- (void)showEnded:(ShowOutcome)outcome message:(const std::string &)message token:(uint64_t)token {
+    if (token != _showToken) return;
+    _showToken++;
+    _spinnerDue = NO;
+    NSString *text = stringOf(message);
+    if (outcome == ShowOutcome::Shown) {
+        if (_browser) {
+            [self focusBrowserAtFirstItem:YES];
+            [self setNotice:text action:nil tag:kNoticeTag];  // the cap's "Showing the first 50,000 of N", if any
+        } else if (!visibleBrowserPanelExists()) {
+            [self setNotice:kNoBrowserPanelText action:@(simplaylist::kCopyBrowserLineTitle) tag:kCopyLineTag];
+        } else {
+            [self setNotice:text action:nil tag:kNoticeTag];
+        }
+    } else if (outcome == ShowOutcome::Refused) {
+        // Browsing turned off during the resolve, or the router refused: the Browser playlist is locked or missing.
+        [self setNotice:(simplaylist::browsingOn() ? kShowRefusedText : kBrowsingUnavailableText) action:nil tag:kNoticeTag];
+    } else if (outcome != ShowOutcome::Nothing) {
+        [self setNotice:text action:nil tag:kNoticeTag];
+    }
+    [self refreshStrip];
+}
+
+- (void)stripAction:(NSInteger)tag {
+    if (tag == kCopyLineTag) {
+        NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+        [pasteboard clearContents];
+        [pasteboard setString:stringOf(simplaylist::roleLayoutLine(simplaylist::PanelRole::Browser))
+                      forType:NSPasteboardTypeString];
+        return;
+    }
+    if (tag >= 0 && _session) _session->openSettings((size_t)tag);
+}
+
+// The embedded Browser takes focus; after a Show, at its first item.
+- (void)focusBrowserAtFirstItem:(BOOL)first {
+    if (!_browser) return;
+    if (first) {
+        if (const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser)) {
+            auto manager = playlist_manager::get();
+            if (manager->playlist_get_item_count(*browser) > 0) manager->playlist_set_focus_item(*browser, 0);
+        }
+    }
+    NSWindow *window = self.view.window;
+    if (window) [window makeFirstResponder:_browser.playlistView];
+}
+
+- (void)focusField {
+    [self.searchBar focusSelectingAll];
+}
+
+#if SIMPLAYLIST_PROBE
+- (NSString *)probeHostParams {
+    return stringOf(simplaylist::describe(_params));
+}
+
+- (BOOL)probeShowing {
+    return _session && _session->showing();
+}
+#endif
+
+@end

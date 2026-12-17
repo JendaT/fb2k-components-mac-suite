@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S33 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S34 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S33)
+## Corrections after 2.0.0 (S15-S34)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), and S33 U1-4's (D488). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S33 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), and S34 U2-1's (D489). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S34 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -203,6 +203,15 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **Exit rows outside this trial:** "classic set and census unchanged" come from the classic reference run and every launch's census. "`# search_idle enumerated=0` on every classic launch" is a flag in every label's report: a launch with no `search_host` trial whose quit shows providers listed or a corpus built. The nm gates are OPEN_PATH_PROBE.md's, with a row for the fakes and the host's record; `posix_spawn` left that list, as the shared dependency gate imports it in every build.
 - **The status enum is renamed (amends 5.4 and 8.1):** `jl_status` is `jl_source_status` and `jl_status_*` is `jl_source_*`, values unchanged. `jl_status_api.h`, released with 2.0, already defines `jl_status_failed`, so a file including both headers didn't compile, and the probe includes both. 8.1's "error codes → `jl_status`" reads `jl_source_status`. TIDAL and Cloud keep their own copies of the numbers (`ts_*`, `cs_*`), so neither breaks; the note with U1-1's sha names the rename.
 
+**S34 (U2-1 as built; D489): the element's parameters, its strip and its Return.**
+- **GUID (2.1):** `{27278802-A1B0-41B6-92EA-49B477F2474A}`, final from U2-1. The element's name is "Search" (S17).
+- **jl_chrome (S18):** the element's `none` gives the embedded Browser `minimal`, so its band and the band's texts stay; `minimal` and `full` pass through. The strip's separator shows unless `none`. `jl_style`, `jl_host` and `jl_slot` pass to the embedded Browser; a `jl_bind` on a `jl_search` line is ignored (the Browser is always `role:browser`).
+- **The embedded Browser counts as a panel:** it gets its own instantiate mark, so the census sees one more SimPlaylist panel in a layout with `jl_search`.
+- **Strip (3.5):** the host's visible lines, then at most one notice saying what the last Return came to, each line with an optional button. On an empty field: "Type to search. Return shows everything in the Browser." Any typed change clears the notice.
+- **Return (3.3):** an empty or blank field does nothing. With Browsing off, until U2-2's prompt, the notice is "Browsing isn't available yet" with no button, and nothing is resolved. Shown: the Browser playlist's focus moves to its first item and the embedded Browser takes first responder; a capped Show's text is the notice. Refused while Browsing is on (the router found the Browser playlist locked or missing): "The Browser playlist couldn't take the results". A keystroke that leaves the normalized query unchanged (a trailing space) keeps the Show and its outcome, as the host does.
+- **Keys:** Esc with text clears it; Esc on an empty field, and Down, focus the embedded Browser.
+- **`jl_browser=none` (S21 prepared):** after a Show with no visible Browser panel in the process (a `role:browser` panel in a visible window, not hidden): "Results went to the Browser playlist. This layout has no Browser panel." with [Copy Browser Panel Line].
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -245,6 +254,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D482:** U1-2's open rules, decided by the orchestrator (2026-12-16): capitals-only syntax keywords, prefix values, words beside a prefix in the own index's eight fields, double quotes split, narrowing on folded words for the own index only, no album or artist query text, and SearchSession's unworded lines (S31).
 - **D483:** U1-3's open rules, decided by the orchestrator (2026-12-16): Local's identity and states, the corpus built at the first search with each engine on demand, freshness by dirty marks and a 2 s gap, kept hits per corpus, resolve's sort, the host's discovery, polling and Show rules, and the engine setting's control deferred to U2 (S32).
 - **D488:** U1-4's rules, decided by the orchestrator (2026-12-17): three fake sources registered from the environment, the trial's steps and pass bounds, the session's page cap, the classic `# search_idle` flag, and the status enum renamed `jl_source_status` (S33).
+- **D489:** U2-1's rules, decided by the orchestrator (2026-12-17): the element's GUID, the embedded Browser's chrome at most minimal, its own instantiate mark, the strip's notice, Return's texts and focus, and the `jl_browser=none` notice (S34).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.

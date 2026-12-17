@@ -1,0 +1,38 @@
+//
+//  JLSearchBar.h
+//  foo_simplaylist_mac
+//
+//  The jl_search element's field (unified-search design 2.3, 3.3; U2-1): an NSSearchField in a bar of fixed height.
+//  It reports the text on every change, and the field's own keys: Return, Esc on an empty field (Esc with text clears
+//  it, reported as a change), and Down. Typing goes through the field editor as anywhere in AppKit, so the probe's
+//  search_flow trial types with the field editor's insertText: and presses Return with insertNewline:.
+//
+//  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
+//
+
+#import <Cocoa/Cocoa.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface JLSearchBar : NSView
+
+// The bar's height; the field sits centred in it.
++ (CGFloat)preferredHeight;
+
+@property (nonatomic, readonly) NSSearchField *field;
+
+// The text. Setting it reports nothing.
+@property (nonatomic, copy) NSString *text;
+
+// Every change of the text, typed, pasted, cleared by Esc or by the field's cancel button. Once per change.
+@property (nonatomic, copy, nullable) void (^onTextChanged)(NSString *text);
+@property (nonatomic, copy, nullable) void (^onReturn)(void);
+@property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
+@property (nonatomic, copy, nullable) void (^onDown)(void);
+
+// Makes the field first responder with its text selected (2.5's ⌘F).
+- (void)focusSelectingAll;
+
+@end
+
+NS_ASSUME_NONNULL_END

@@ -5898,3 +5898,22 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   `jl_source_*`, values unchanged. TIDAL and Cloud keep their own copies of the values (`ts_*`, `cs_*`), so neither
   breaks.
 - **Not run in the app yet**: the sandbox is held by the intake session.
+
+## 2026-12-17: The jl_search element (U2-1)
+
+- **Element** (`Integration/SearchElement.mm`): a second `ui_element_mac`, "Search", answering only to `jl_search`.
+  GUID `{27278802-A1B0-41B6-92EA-49B477F2474A}`, final from here: the shell keys its one-of-each rule on it.
+- **Layout parameters** (`Core/SearchHostParams.{h,mm}`): `jl_browser` embedded (default) or none, plus the panel
+  keys as a panel parses them. The embedded Browser gets `jl_bind=role:browser`, `jl_chrome` at most minimal (an
+  element's `none` gives the Browser `minimal`, so its band stays), and the element's `jl_style`, `jl_host`, `jl_slot`.
+- **Views** (SDK-free, in `check_sdk_free.sh`): `JLSearchBar` (the field; Return, Esc, Down through the field
+  editor's commands) and `JLSearchStripView` (one line per source as the host words it, one notice, a button per
+  line, the spinner).
+- **Controller** (`UI/JLSearchController.{h,mm}`): field, strip and embedded Browser stacked by frames; the root has
+  no intrinsic size and hugs at 1. The host session opens at the first character typed. Return with Browsing off
+  says "Browsing isn't available yet" (U2-2 adds the button); with it on, the host's Show runs and focus moves to the
+  embedded Browser's first row. A typed change that leaves the query the same (a trailing space) doesn't drop the
+  Show's outcome, since the host keeps that Show.
+- **`isVisibleBrowserPanel`** on the panel controller: a role:browser panel in a visible window, not hidden. Used
+  for `jl_browser=none` ("This layout has no Browser panel" with Copy Browser Panel Line), and by S21 in U2-2.
+- **Not run in the app yet**: the sandbox is held by the intake session. The `search_flow` trial is the next commit.

@@ -68,6 +68,8 @@ fi
 # with the pill's header and Core/StatusLineModel.h): one line each, written below as the control is.
 # shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
 # SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
+# The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, are checked as the view
+# is; its controller's .mm is the SDK side, so JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
@@ -83,6 +85,7 @@ TEXT_INDEX=build/tests/check_sdk_free_text_index.cpp
 SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
 SEARCH_ELEMENT=build/tests/check_sdk_free_search_element.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
+SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
@@ -111,6 +114,9 @@ FILES=(
     "$CONTROLLER_HEADERSORT_HEADER"
     "$CONTROLLER_STATUS_HEADER"
     "$PASTEBOARD_HEADER"
+    src/UI/JLSearchBar.mm
+    src/UI/JLSearchStripView.mm
+    "$SEARCH_CONTROLLER_HEADER"
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -139,6 +145,7 @@ printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTR
 printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DIR/$CONTROLLER_PRIVATE_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
+printf '#import "../../src/UI/JLSearchController.h"\n' > "$PROJECT_DIR/$SEARCH_CONTROLLER_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Status.h"\n' > "$PROJECT_DIR/$CONTROLLER_STATUS_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
