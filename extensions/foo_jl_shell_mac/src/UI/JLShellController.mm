@@ -31,6 +31,45 @@
 static const NSTimeInterval kSideAnimation = 0.2;
 static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
 
+// Observe track boundaries only. Read the actual player state once the
+// callback has returned, so a track change never collapses the waveform.
+static NSString* const JLShellPlaybackChanged = @"JLShellPlaybackChanged";
+
+namespace {
+class ShellPlaybackCallback : public play_callback_static {
+    static void changed() {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!JLShellIsQuitting()) {
+                [NSNotificationCenter.defaultCenter postNotificationName:JLShellPlaybackChanged object:nil];
+            }
+        });
+    }
+public:
+    unsigned get_flags() override { return flag_on_playback_new_track | flag_on_playback_stop; }
+    void on_playback_new_track(metadb_handle_ptr) override { changed(); }
+    void on_playback_stop(play_control::t_stop_reason reason) override {
+        if (reason != play_control::stop_reason_starting_another && reason != play_control::stop_reason_shutting_down) changed();
+    }
+    void on_playback_starting(play_control::t_track_command, bool) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info&) override {}
+    void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_playback_time(double) override {}
+    void on_volume_change(float) override {}
+};
+FB2K_SERVICE_FACTORY(ShellPlaybackCallback);
+
+bool playerStopped() {
+    try {
+        return !playback_control::get()->is_playing();
+    } catch (...) {
+        return false;  // leave the seekbar visible if playback is unavailable
+    }
+}
+}  // namespace
+
 #pragma mark - Helpers
 
 static NSString* JLShellString(const std::string& text) {
@@ -354,6 +393,7 @@ static void JLShellShowPreferences(void) {
     BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
     // The Compact titlebar's top row (P13c), as updateTopRowChromeFor: last set it.
     JLShellOutputButton* _outputButton;  // the corner button, Compact only
+    BOOL _playerStopped;
     BOOL _compactRows;
     CGFloat _compactStrip;       // the top band's strip, 0 without one
     CGFloat _lightsRoom;         // the first column's room for the window buttons
@@ -414,6 +454,11 @@ static void JLShellShowPreferences(void) {
         _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_look.look];
         _canvas.dragsWindow = _compactRows;
         [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
+    }
+    if (!_plan.tabs) {
+        _playerStopped = playerStopped();
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(playbackChanged:)
+                                                  name:JLShellPlaybackChanged object:nil];
     }
     [self buildSplit];
     [self buildBandsForPlan:_plan];
@@ -715,6 +760,7 @@ static void JLShellShowPreferences(void) {
                                                                                      edge:edge
                                                                                     style:[self bandStyleFor:plan]];
     // Created with Compact's current strip and dragging (P13c).
+    band.idleWaveform = _playerStopped && edge == jlshell::Edge::Top;
     band.compactStrip = edge == jlshell::Edge::Top ? _compactStrip : 0;
     band.dragsWindow = _compactRows && edge == jlshell::Edge::Top;
     [self addChildViewController:band];
@@ -1096,6 +1142,7 @@ static void JLShellShowPreferences(void) {
 
 - (void)accessibilityDisplayOptionsChanged:(NSNotification*)notification {
     if (_plan.tabs || !_split) return;
+    [_canvas refreshTint];
     if ([self applyLook:_plan]) {
         JLShellLog([NSString stringWithFormat:@"accessibility: look=%@", JLShellLookText(_plan, _look)]);
     }
@@ -1174,7 +1221,22 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     NSWindow* window = root.window;
     const BOOL compact = window && [JLShellWindowChrome chromeOfWindow:window].compact;
     return jlshell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
-                                   [self compactStripFor:plan compact:compact]);
+                                   [self compactStripFor:plan compact:compact], _playerStopped);
+}
+
+- (void)playbackChanged:(NSNotification*)notification {
+    const BOOL stopped = playerStopped();
+    if (_playerStopped == stopped) return;
+    _playerStopped = stopped;
+    if (!JLShellHasTopBand(_plan)) return;
+    [self fitFoldsForPlan:_plan];
+    for (JLShellBandViewController* band in _bands) band.idleWaveform = stopped;
+}
+
+- (void)fitFoldsForPlan:(const jlshell::ShellPlan&)plan {
+    const CGFloat column = [self columnHeightFor:plan];
+    JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
+    for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
 }
 
 - (void)updateTopRowChrome {
@@ -1235,9 +1297,7 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     // The split changes height with the top row: an open fold fits first
     // (D381's class: never grow the window).
     if (compact != _compactRows || strip != _compactStrip) {
-        const CGFloat column = [self columnHeightFor:plan];
-        JLShellFoldViewController* const folds[] = {[self sideOfItem:_sidebarItem], _column, [self sideOfItem:_inspectorItem]};
-        for (JLShellFoldViewController* fold : folds) [fold fitOpenFoldToColumn:column];
+        [self fitFoldsForPlan:plan];
     }
     _compactRows = compact;
     _compactStrip = strip;

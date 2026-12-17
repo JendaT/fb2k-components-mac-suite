@@ -50,6 +50,7 @@ inline constexpr double kHeaderHeight = 36;   // content panel header (P11-9)
 
 inline constexpr double kBottomBarHeight = 76;
 inline constexpr double kTopBandHeight = 136;
+inline constexpr double kIdleBandHeight = 46;  // waveform placeholder including a normal Compact strip
 inline constexpr double kBandPaddingX = 12;
 inline constexpr double kBandPaddingY = 8;
 inline constexpr double kControlsWidth = 320;  // controls beside the seekbar in one band
@@ -106,7 +107,7 @@ inline constexpr double kControlsColumnMinWidth = kControlsFixedWidth + kControl
 double bandHeight(Edge edge);
 /// The same with a strip `strip` tall at the band's top (Compact's top
 /// band): the slots keep their size and sit below the strip. None stays 0.
-double bandHeight(Edge edge, double strip);
+double bandHeight(Edge edge, double strip, bool idle = false);
 /// A slot's height inside that band: the height less the vertical padding.
 double bandSlotHeight(Edge edge);
 
@@ -142,7 +143,7 @@ double topOffset(double safeAreaTop);
 /// whose callers pass safeAreaTop 0: the top row starts at kGap). Tabs
 /// mode: from the root's top to kGap above its bar (or the root's bottom).
 /// Never negative.
-double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip = 0);
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip = 0, bool idle = false);
 
 /// The height a column's fold (its panels and the gap between them) gets
 /// in a column `column` tall: all of it, or kColumnFooterReserve less with
@@ -161,12 +162,12 @@ inline constexpr double kCompactLightsGap = 8;
 /// the spacing is this many radii, for inner corners as round as the Corners
 /// setting.
 inline constexpr double kNotchGlassMerge = 3;
-/// The shell's corner button in a header: 28 x 24 (the fold toggle's size),
+/// The shell's corner button in a header: 42 x 24 (speaker and disclosure),
 /// kGap from the header's trailing edge; the header's own accessory moves
 /// left by this reserve, the button's width and the gap.
-inline constexpr double kCompactButtonWidth = 28;
+inline constexpr double kCompactButtonWidth = 42;
 inline constexpr double kCompactButtonHeight = 24;
-inline constexpr double kCompactButtonReserve = kCompactButtonWidth + kGap;  // 36
+inline constexpr double kCompactButtonReserve = kCompactButtonWidth + kGap;  // 50
 /// In a top band's strip the button is 20 tall.
 inline constexpr double kCompactStripButtonHeight = 20;
 
@@ -211,8 +212,8 @@ Notch compactLeadingNotch(double zoomMaxX, double zoomMaxY, bool fullScreen, boo
 /// The notch around the shell's corner button, which sits kGap in from the
 /// top-right panel's trailing edge, centred `centerFromTop` below the
 /// panel's top and `buttonHeight` tall: kCompactLightsGap past the button on
-/// its leading side and below it, 44 wide; whole points. In a header (18,
-/// 24): 44 x 38; in the top band's strip (lights mid - kGap, 20).
+/// its leading side and below it, 58 wide; whole points. In a header (18,
+/// 24): 58 x 38; in the top band's strip (lights mid - kGap, 20).
 Notch compactTrailingNotch(double centerFromTop, double buttonHeight);
 
 struct Notches {

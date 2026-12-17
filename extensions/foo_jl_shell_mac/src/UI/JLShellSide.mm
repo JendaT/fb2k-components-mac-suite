@@ -143,6 +143,12 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
         titles.emplace_back(title.UTF8String ?: "");
     }
     _drawerTitles = @(jlshell::joinedTitles(titles).c_str());
+    // A custom drawer may move the queue to the inspector or mix services.
+    BOOL library = _drawerElements.count > 0;
+    for (NSString* element in _drawerElements) {
+        if (![element isEqualToString:@"queue_manager"] && ![element isEqualToString:@"albumlist"]) library = NO;
+    }
+    [self.toggle useSymbol:library ? @"list.bullet.below.rectangle" : @"square.grid.2x2"];
     self.toggle.accessibilityLabel = _drawerTitles;
     self.showTip = [@"Show " stringByAppendingString:_drawerTitles];
     self.hideTip = [@"Hide " stringByAppendingString:_drawerTitles];

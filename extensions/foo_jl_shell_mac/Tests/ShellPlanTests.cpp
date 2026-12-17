@@ -65,7 +65,7 @@ static void testBarBottomDefaults() {
     CHECK(p.controlsColumn == Column::None);
     CHECK(p.seekbarEdge == Edge::Bottom);
     CHECK((p.pane == Names{"spectrum", "vectorscope"}));
-    CHECK(p.look == Look::Glass);
+    CHECK(p.look == Look::Solid);
     CHECK(p.corners == Corners::Standard && p.glass == GlassStyle::Frosted);
     CHECK(p.titlebar == Titlebar::FullBleed);
     CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
@@ -1030,20 +1030,20 @@ static void testDiffFromSettings() {
 
     CHECK(diff(base, base) == 0);
 
-    ShellSettings solid;
-    solid.look = Look::Solid;
-    CHECK(diff(base, makePlan(solid, none, all)) == Restyle);
+    ShellSettings glass;
+    glass.look = Look::Glass;
+    CHECK(diff(base, makePlan(glass, none, all)) == Restyle);
 
-    // The look variants restyle, each alone, and in Solid too.
+    // The look variants restyle, each alone, in Refined and Glass.
     ShellSettings large;
     large.corners = Corners::Large;
     CHECK(diff(base, makePlan(large, none, all)) == Restyle);
     ShellSettings clear;
     clear.glass = GlassStyle::Clear;
     CHECK(diff(base, makePlan(clear, none, all)) == Restyle);
-    ShellSettings solidClear = solid;
-    solidClear.glass = GlassStyle::Clear;
-    CHECK(diff(makePlan(solid, none, all), makePlan(solidClear, none, all)) == Restyle);
+    ShellSettings glassClear = glass;
+    glassClear.glass = GlassStyle::Clear;
+    CHECK(diff(makePlan(glass, none, all), makePlan(glassClear, none, all)) == Restyle);
     // Tabs mode reads no Preferences but the Playlist page's element, so the
     // variants change nothing there.
     const LayoutParams tabs = parseLayoutParams({{"mode", "tabs"}});
@@ -1134,7 +1134,7 @@ static void testDiffEachFlagAlone() {
 
     p = base; p.titlebar = Titlebar::Standard;            CHECK(diff(base, p) == Chrome);
     p = base; p.titlebar = Titlebar::Compact;             CHECK(diff(base, p) == Chrome);
-    p = base; p.look = Look::Solid;                       CHECK(diff(base, p) == Restyle);
+    p = base; p.look = Look::Glass;                       CHECK(diff(base, p) == Restyle);
     p = base; p.corners = Corners::Large;                 CHECK(diff(base, p) == Restyle);
     p = base; p.glass = GlassStyle::Clear;                CHECK(diff(base, p) == Restyle);
     p = base; p.sidebarShown = false;                     CHECK(diff(base, p) == SidebarShown);

@@ -39,7 +39,7 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
 static void testDefaults() {
     const ShellSettings s = parseSettings({});
     CHECK(s.preset == Preset::BarBottom);
-    CHECK(s.look == Look::Glass);
+    CHECK(s.look == Look::Solid);
     CHECK(s.sidebar);
     CHECK(s.inspector);
     // Existing installs keep the full-bleed titlebar (D402: default unchanged).
@@ -247,7 +247,7 @@ static void testTitlebarRoundTrip() {
     CHECK(fullBleedFlagFor(Titlebar::Compact));
     // One key never moves another.
     const ShellSettings s = parseSettings({{keys::kTitlebar, "compact"}});
-    CHECK(s.preset == Preset::BarBottom && s.look == Look::Glass && s.sidebar && s.inspector);
+    CHECK(s.preset == Preset::BarBottom && s.look == Look::Solid && s.sidebar && s.inspector);
 }
 
 static void testCandidates() {
@@ -500,7 +500,7 @@ static void testCornersParse() {
     }
     // One key never moves another.
     const ShellSettings s = parseSettings({{keys::kCornerRadius, "large"}});
-    CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Glass);
+    CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Solid);
 }
 
 static void testGlassParse() {

@@ -60,10 +60,34 @@ jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners
                                   JLShellHasLiquidGlass());
 }
 
+void JLShellDrawSymbol(NSString* name, NSRect box, NSColor* tint) {
+    NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    if (!image) return;
+    NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithPaletteColors:@[tint]];
+    image = [image imageWithSymbolConfiguration:config] ?: image;
+    const NSSize size = image.size;
+    if (size.width <= 0 || size.height <= 0) return;
+    const CGFloat scale = MIN(NSWidth(box) / size.width, NSHeight(box) / size.height);
+    NSRect rect = NSMakeRect(NSMidX(box) - size.width * scale / 2, NSMidY(box) - size.height * scale / 2,
+                             size.width * scale, size.height * scale);
+    [image drawInRect:rect fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1
+       respectFlipped:YES hints:nil];
+}
+
+void JLShellDrawButtonWell(NSRect bounds, NSColor* tint, CGFloat radius, BOOL selected) {
+    NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
+                                                        xRadius:radius yRadius:radius];
+    [[tint colorWithAlphaComponent:selected ? 0.15 : 0.055] setFill];
+    [path fill];
+    [[tint colorWithAlphaComponent:JLShellIncreaseContrast() ? 0.52 : selected ? 0.23 : 0.12] setStroke];
+    path.lineWidth = 0.75;
+    [path stroke];
+}
+
 NSColor* JLShellCanvasColor(void) {
     static NSColor* color = [NSColor colorWithName:@"JLShellCanvas"
                                    dynamicProvider:^NSColor*(NSAppearance* appearance) {
-        return JLShellAppearanceKind(appearance).dark ? JLShellRGB(0x0B0B0C) : JLShellRGB(0xE5E5EA);
+        return JLShellAppearanceKind(appearance).dark ? JLShellRGB(0x191B20) : JLShellRGB(0xE2E4E9);
     }];
     return color;
 }

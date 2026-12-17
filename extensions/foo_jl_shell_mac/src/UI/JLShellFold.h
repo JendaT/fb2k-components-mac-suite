@@ -39,13 +39,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The fold toggle: 28 x 24, borderless, push-on-push-off, the
-/// rectangle.bottomhalf.inset.filled symbol (chart.bar, then "Vis", where it
-/// is missing). Its frame is its alignment rect. A right-click, or
+/// A borderless 28 x 24 toggle with a symbol for its destination. Its
+/// frame is its alignment rect. A right-click, or
 /// VoiceOver's show menu, gives the shell menu, or the pane menu when
 /// offersPaneMenu is set.
 @interface JLShellFoldToggle : NSButton
 @property (nonatomic) BOOL offersPaneMenu;
+- (void)useSymbol:(NSString*)name;
 @end
 
 @class JLShellBandViewController;

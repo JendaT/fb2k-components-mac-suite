@@ -7,6 +7,7 @@
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
 #import "JLShellPanel.h"
+#import "JLShellTheme.h"
 #import "JLShellSlot.h"
 
 #include "../Core/ShellGeometry.h"
@@ -69,6 +70,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 /// one source that the tests cover.
 @interface JLShellBandContentView : NSView
 @property (nonatomic) jlshell::Edge edge;
+@property (nonatomic) BOOL idleWaveform;
 @property (nonatomic) BOOL footer;  // the controls alone in columnFooterSlot
 @property (nonatomic) BOOL dragsWindow;  // Compact: empty space drags the window
 @property (nonatomic, weak, nullable) NSView* controlsSlot;
@@ -76,6 +78,28 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @end
 
 @implementation JLShellBandContentView
+
+- (void)drawRect:(NSRect)dirtyRect {
+    if (!self.idleWaveform) return;
+    const CGFloat mid = NSMidX(self.bounds);
+    if (mid < 136) return;
+    const CGFloat y = NSMidY(self.bounds);
+    NSColor* tint = NSColor.secondaryLabelColor;
+    NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+                            NSForegroundColorAttributeName: tint};
+    NSString* label = @"No waveform";
+    const NSSize size = [label sizeWithAttributes:attrs];
+    const CGFloat start = floor(mid - (size.width + 21) / 2);
+    JLShellDrawSymbol(@"waveform", NSMakeRect(start, y - 7, 14, 14), tint);
+    [label drawAtPoint:NSMakePoint(start + 21, floor(y - size.height / 2)) withAttributes:attrs];
+    if (start > 130) {
+        [NSColor.separatorColor setFill];
+        const CGFloat pixel = 1 / MAX(self.window.backingScaleFactor, 1);
+        for (CGFloat x : {100.0, 2 * mid - start + 12}) {
+            NSRectFillUsingOperation(NSMakeRect(x, floor(y), start - 112, pixel), NSCompositingOperationSourceOver);
+        }
+    }
+}
 
 - (void)mouseDown:(NSEvent*)event {
     if (self.dragsWindow) {
@@ -350,6 +374,8 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
 
     content.controlsSlot = [self addSlotForElement:_controls toContent:content];
     content.seekbarSlot = [self addSlotForElement:_seekbar toContent:content];
+    content.seekbarSlot.hidden = _idleWaveform;
+    content.idleWaveform = _idleWaveform;
 
     NSMutableArray<NSString*>* regions = [NSMutableArray array];
     if (_controls.length) [regions addObject:_controls];
@@ -403,7 +429,17 @@ static NSString* JLShellBandStyleText(const jlshell::BandStyle& style) {
 
 /// The edge's height, with the strip for a top band.
 - (CGFloat)bandHeightNow {
-    return _edge == jlshell::Edge::Top ? jlshell::bandHeight(_edge, _compactStrip) : jlshell::bandHeight(_edge);
+    return _edge == jlshell::Edge::Top ? jlshell::bandHeight(_edge, _compactStrip, _idleWaveform) : jlshell::bandHeight(_edge);
+}
+
+- (void)setIdleWaveform:(BOOL)idle {
+    idle = idle && _edge == jlshell::Edge::Top && _seekbar.length && !_controls.length;
+    if (idle == _idleWaveform) return;
+    _idleWaveform = idle;
+    _contentView.seekbarSlot.hidden = idle;
+    _contentView.idleWaveform = idle;
+    _contentView.needsDisplay = YES;
+    _heightConstraint.constant = [self bandHeightNow];
 }
 
 - (void)setCompactStrip:(CGFloat)compactStrip {

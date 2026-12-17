@@ -1125,6 +1125,13 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
+### [0.2.2] - 2026-12-17
+
+#### Changed
+- **Refined** is the default window style. Side headers identify their panels, the page switcher adds icons when space allows, and drawer buttons show what they open and highlight when open. Compact adds a disclosure arrow to the audio output button.
+- **Glass** adds a subtle tint over the window blur and a brighter header highlight. Existing Glass and Solid choices carry over as Glass and Refined.
+- **Waveform on top** shrinks to a slim strip when playback stops. Pausing keeps the full waveform and time ruler visible.
+
 ### [0.2.1] - 2026-12-08
 
 #### Changed

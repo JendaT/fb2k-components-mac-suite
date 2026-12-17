@@ -37,10 +37,10 @@ constexpr CGFloat kHelperGap = 4;     // control bottom to its helper
 constexpr CGFloat kHelperLine = 13;
 constexpr CGFloat kBottomMargin = 20;
 constexpr CGFloat kPopupWidth = 260;
-// The second radio of the Style, Glass and Corners rows (Solid, Clear, Large):
+// The second radio of the Style, Glass and Corners rows (Glass, Clear, Large):
 // "Standard" needs all of its 78 pt, so this leaves it a 14 pt gap.
 constexpr CGFloat kSecondRadioX = 236;
-constexpr CGFloat kRadioWidth = 72;
+constexpr CGFloat kRadioWidth = 80;
 constexpr CGFloat kVariantRadioWidth = 78;  // Frosted, Clear, Standard, Large
 constexpr CGFloat kTabPopupWidth = 106;
 constexpr CGFloat kTabPopupGap = 9;   // three pop-ups end at the page's right margin (480)
@@ -114,7 +114,7 @@ const struct {
 };
 
 NSString* const kNoLiquidGlassNote = @"Before macOS 26, Glass is a translucent window without Liquid Glass.";
-NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Solid is used.";
+NSString* const kReduceTransparencyNote = @"Reduce transparency is on in System Settings, so Refined is used.";
 NSString* const kIncreaseContrastNote = @"Increase contrast is on in System Settings, so Frosted is used.";
 
 /// The title of the choice whose element is `element`; the first choice's
@@ -287,20 +287,20 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // --- Appearance ---------------------------------------------------------
     [self addSectionHeader:@"Appearance"];
     const CGFloat styleRow = [self takeRow];
-    _glassRadio = [NSButton radioButtonWithTitle:@"Glass" target:self action:@selector(styleChanged:)];
-    _glassRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
-    [page addSubview:_glassRadio];
-    _solidRadio = [NSButton radioButtonWithTitle:@"Solid" target:self action:@selector(styleChanged:)];
-    _solidRadio.frame = NSMakeRect(kSecondRadioX, styleRow + 2, kRadioWidth, 18);
+    _solidRadio = [NSButton radioButtonWithTitle:@"Refined" target:self action:@selector(styleChanged:)];
+    _solidRadio.frame = NSMakeRect(kControlX, styleRow + 2, kRadioWidth, 18);
     [page addSubview:_solidRadio];
-    [self addLabel:@"Style:" beside:_glassRadio];
+    _glassRadio = [NSButton radioButtonWithTitle:@"Glass" target:self action:@selector(styleChanged:)];
+    _glassRadio.frame = NSMakeRect(kSecondRadioX, styleRow + 2, kRadioWidth, 18);
+    [page addSubview:_glassRadio];
+    [self addLabel:@"Style:" beside:_solidRadio];
     // Shown only when something overrides or limits Glass. The space for the
     // notes this system can show is kept either way, so the rows below never
     // move; the macOS version can't change while running, Reduce
     // Transparency can.
     NSArray<NSString*>* styleNotes = JLShellHasLiquidGlass() ? @[kReduceTransparencyNote]
                                                              : @[kNoLiquidGlassNote, kReduceTransparencyNote];
-    _styleHelper = [self addHelperBelow:_glassRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
+    _styleHelper = [self addHelperBelow:_solidRadio x:kControlX width:kControlHelperWidth texts:styleNotes maxLines:2];
 
     // The look variants (P12-6): each radio writes one key and applies live.
     // Clear changes the panels and the bar's glass; the window's blurred
@@ -408,7 +408,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     return popups;
 }
 
-/// A labelled row of two radios at the Glass and Solid positions, kVariantRadioWidth
+/// A labelled row of two radios at the Refined and Glass positions, kVariantRadioWidth
 /// wide. The radios of one row share `action`, which groups them.
 - (NSArray<NSButton*>*)addRadioRow:(NSString*)label titles:(NSArray<NSString*>*)titles action:(SEL)action {
     const CGFloat row = [self takeRow];

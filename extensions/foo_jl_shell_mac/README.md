@@ -42,7 +42,7 @@ Back out: Try JL Shell › Back to My Layout, or restore your saved layout text.
 | Preset | What you get |
 |---|---|
 | **Player bar at the bottom** (default) | A 76 pt bar along the bottom. Playback Controls takes 320 pt, with the track name above the buttons; a compact waveform without a time ruler fills the rest. |
-| **Waveform on top** | A 136 pt band across the top holds a large waveform with its time ruler. Playback Controls spans the bar at the bottom, so the track name gets the window's width, or sits at the bottom of a column instead ([Preferences](#preferences), Playback controls). The middle column is 144 pt shorter than in the default preset. |
+| **Waveform on top** | A 136 pt band shows the waveform and time ruler while playing or paused. When stopped, it shrinks to 46 pt or enough to accommodate a taller Compact titlebar. Playback Controls spans the bar at the bottom, so the track name gets the window's width, or sits at the bottom of a column instead ([Preferences](#preferences), Playback controls). While playing with the bottom bar, the middle column is 144 pt shorter than in the default preset. |
 | **From the layout line** | The `jl_shell` line sets the regions (see [Parameters](#parameters)). The bar is at the bottom. |
 
 Switching between the first two presets rebuilds only the bars; the pages, sidebar, inspector, drawers and pane stay as they are. Switching to or from "From the layout line" also rebuilds each region the line sets differently, and the sidebar and inspector follow the line instead of their checkboxes, or the other way round.
@@ -81,8 +81,8 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
   - The rows stay enabled in every preset and with a side off, so the tabs can be set ahead. Under "From the layout line" the line's `sidebar_drawer=` and `inspector_drawer=` come first.
 - **Visualisation pane**: Spectrum and Vectorscope, each on or off. With neither, the first mode has no pane and no button; the shell menu still switches to a Spectrogram mode when Spectrogram is installed.
 - **Appearance**:
-  - **Style**: Glass (default) or Solid.
-  - **Glass**: Frosted (default) or Clear, see [Look variants](#look-variants). Disabled under Solid and while Reduce Transparency is on. With Increase Contrast on, Frosted is used, and a note says so.
+  - **Style** offers Refined (default) and Glass. Existing Solid selections now appear as Refined.
+  - **Glass**: Frosted (default) or Clear, see [Look variants](#look-variants). Disabled under Refined and while Reduce Transparency is on. With Increase Contrast on, Frosted is used, and a note says so.
   - **Corners**: Standard (default, 12 pt) or Large (18 pt).
   - **Titlebar**:
     - **Standard**: foobar2000's title bar and toolbar; the panels start below them.
@@ -93,14 +93,16 @@ The sidebar and inspector widths are remembered after you drag a divider (sideba
 
 ## Look
 
-- **Glass**: the window background blurs what lies behind the window, and the regions are rounded panels (12 pt corners, 8 pt apart) with a translucent fill. On macOS 26 and later the player bar and the top band are Liquid Glass; nothing else is, so glass never sits on glass. Before macOS 26 the bars get the translucent panel fill.
-- **Solid**: an opaque background with opaque panels and bars.
-- **System settings**: light and dark follow the system, and the shell never forces an appearance on itself or on a component. Reduce Transparency switches to Solid whatever the style says, Increase Contrast draws stronger panel outlines, and Reduce Motion turns off the fold animations.
+The sidebar and inspector headers identify the component below them. The Playlist and Now Playing tabs include icons when space allows. Open drawers and the visualisation pane highlight their buttons in the system accent colour.
+
+- **Refined** uses opaque panels and bars on a neutral background with a fine divider under each header.
+- **Glass** adds a soft tint over the window blur, translucent panels and brighter header highlights. On macOS 26 and later the player bar and the top band are Liquid Glass; nothing else is, so glass never sits on glass. Before macOS 26 the bars get the translucent panel fill.
+- **System settings**: light and dark follow the system, and the shell never forces an appearance on itself or on a component. Reduce Transparency switches to Refined whatever the style says, Increase Contrast draws stronger panel outlines, and Reduce Motion turns off the fold animations.
 
 ### Look variants
 
-- **Clear glass**: the panels' fill goes from 62 % to 40 % opacity and their outlines get a little firmer; on macOS 26 and later the player bar and the top band use Liquid Glass's Clear style, and before macOS 26 they get the lighter panel fill. The window's blurred background is the same as in Frosted: macOS offers no less blurred background, so the gaps between the panels look the same in both. Solid ignores the choice, and Increase Contrast keeps Frosted.
-- **Large corners**: 18 pt instead of 12 pt on every panel and bar, in Glass and in Solid.
+- **Clear glass**: the panels' fill goes from 62 % to 40 % opacity and their outlines get a little firmer; on macOS 26 and later the player bar and the top band use Liquid Glass's Clear style, and before macOS 26 they get the lighter panel fill. The window's blurred background is the same as in Frosted: macOS offers no less blurred background, so the gaps between the panels look the same in both. Refined ignores the choice, and Increase Contrast keeps Frosted.
+- **Large corners**: 18 pt instead of 12 pt on every panel and bar, in Glass and in Refined.
 - Both apply at once to every open shell. Tabs mode keeps Standard corners and Frosted glass.
 
 ## Visualisation pane
@@ -129,7 +131,7 @@ The button at the top right of the pages panel, or Show Visualisations in the sh
 
 The sidebar and the inspector each have a drawer with tabs that folds open below their component.
 
-- **Button**: at the top right of the side, in a 36 pt header above its component, with the same symbol as the pane's button: the button at a column's top right opens that column's bottom part. Show or Hide with the tab names ("Show Queue and Library") in the shell menu does the same. The header and the button are there only while the drawer has a tab that is installed.
+- **Drawer buttons** sit at the right of the 36 pt side headers. A list icon opens Queue or Library, and a grid opens drawers that include services. The waveform button opens the visualisation pane. Show or Hide with the tab names ("Show Queue and Library") in the shell menu does the same. The header and the button are there only while the drawer has a tab that is installed.
 - **Tabs**: switched with a control at the top of the drawer, as the pages are; with one tab there is no control. Defaults: Queue (Queue Manager) and Library (foobar2000's Album List) in the sidebar; Last.fm (Last.fm Scrobbler), Tidal and Cloud (Cloud Streamer) in the inspector. Preferences pick up to 3 per drawer from these five; under "From the layout line" the line can list any hostable elements, with no cap (see [Parameters](#parameters)).
 - **One of each**: a tab is left out when its component is already shown as a side's component, a page, or (in the inspector's drawer) a sidebar tab, under any name the component answers to. A tab that isn't installed is left out too. The console names both, at start and whenever a Preferences change alters the list.
 - **Created when first shown**: a tab's component is created only when the drawer is open, that tab is selected and the side is on, so Tidal and Cloud start their saved search, and Last.fm its fetch, only once their tab shows. A created tab stays loaded, hidden, while the drawer is folded, another tab is selected or the side is off. Changing the drawer's tabs or the side's component, or closing the shell, removes them.
@@ -253,7 +255,7 @@ Stored in foobar2000's configuration under `foo_jl_shell.`. Settings, written by
 | `inspector_drawer` | the same | `lastfm_scrobbler,tidal-browser,cloud_browser` |
 | `vis_elements` | `spectrum`, `vectorscope`, comma-separated, or `none` | `spectrum,vectorscope` |
 | `pane_mode` | `vis`, `spectrogram`, `spectrogram_over_pages` | `vis` |
-| `appearance` | `glass`, `solid` | `glass` |
+| `appearance` | `solid` (Refined), `glass` | `solid` |
 | `glass` | `frosted`, `clear` | `frosted` |
 | `corner_radius` | `standard`, `large` | `standard` |
 | `titlebar` | `standard`, `full_bleed`, `compact` | `full_bleed` |

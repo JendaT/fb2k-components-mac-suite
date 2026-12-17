@@ -4,6 +4,7 @@
 //
 
 #import "JLShellFold.h"
+#import "JLShellTheme.h"
 #import "JLShellGapSplitView.h"
 #import "JLShellHost.h"
 #import "JLShellMenu.h"
@@ -53,6 +54,23 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 /// the image's alignment rect doesn't help; the frame is the alignment rect
 /// here.
 @implementation JLShellFoldToggle
+
+- (void)useSymbol:(NSString*)name {
+    NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+                     ?: [NSImage imageWithSystemSymbolName:@"rectangle.bottomhalf.inset.filled" accessibilityDescription:nil];
+    NSImageSymbolConfiguration* config =
+        [NSImageSymbolConfiguration configurationWithPointSize:kToggleSymbolSize weight:NSFontWeightMedium];
+    self.image = [image imageWithSymbolConfiguration:config] ?: image;
+    self.imagePosition = NSImageOnly;
+    self.title = @"";
+}
+
+- (void)drawRect:(NSRect)dirtyRect {
+    if (self.state == NSControlStateValueOn || self.highlighted) {
+        JLShellDrawButtonWell(self.bounds, NSColor.controlAccentColor, 7, YES);
+    }
+    [super drawRect:dirtyRect];
+}
 
 - (NSEdgeInsets)alignmentRectInsets {
     return NSEdgeInsetsZero;
@@ -173,17 +191,9 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     JLShellFoldToggle* toggle = [[JLShellFoldToggle alloc] initWithFrame:NSMakeRect(0, 0, kToggleWidth, kToggleHeight)];
     [toggle setButtonType:NSButtonTypePushOnPushOff];
     toggle.bordered = NO;
-    NSImage* symbol = [NSImage imageWithSystemSymbolName:@"rectangle.bottomhalf.inset.filled" accessibilityDescription:nil]
-                          ?: [NSImage imageWithSystemSymbolName:@"chart.bar" accessibilityDescription:nil];
-    if (symbol) {
-        NSImageSymbolConfiguration* config =
-            [NSImageSymbolConfiguration configurationWithPointSize:kToggleSymbolSize weight:NSFontWeightRegular];
-        toggle.image = [symbol imageWithSymbolConfiguration:config] ?: symbol;
-        toggle.imagePosition = NSImageOnly;
-        toggle.title = @"";
-    } else {
-        toggle.title = @"Vis";
-    }
+    [toggle useSymbol:@"waveform"];
+    // The well and tint show the state. Keep native button tracking and AX.
+    ((NSButtonCell*)toggle.cell).showsStateBy = NSNoCellMask;
     toggle.target = self;
     toggle.action = @selector(toggleFold:);
     // A push-on-push-off button is a toggle to accessibility, with its
@@ -200,6 +210,7 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
     _toggle.state = _open ? NSControlStateValueOn : NSControlStateValueOff;
     _toggle.contentTintColor = _open ? NSColor.controlAccentColor : NSColor.secondaryLabelColor;
     _toggle.toolTip = _open ? _hideTip : _showTip;
+    _toggle.needsDisplay = YES;
 }
 
 - (void)setShowTip:(NSString*)showTip {

@@ -141,7 +141,7 @@ const std::vector<ElementChoice>& playlistElementChoices();
 
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
-    Look look = Look::Glass;
+    Look look = Look::Solid;  // Refined by default. Preserve both stored names.
     bool sidebar = true, inspector = true;
     Titlebar titlebar = Titlebar::FullBleed;
     std::vector<std::string> vis{"spectrum", "vectorscope"};  // candidate order, no duplicates

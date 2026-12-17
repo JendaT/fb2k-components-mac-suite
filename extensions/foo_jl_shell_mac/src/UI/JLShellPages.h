@@ -69,6 +69,8 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) BOOL pinsToBounds;
 /// The header shows even with one page and no accessory (Compact's top row).
 @property (nonatomic) BOOL forcesHeader;
+/// The owning panel passes its effective finish, including accessibility overrides.
+@property (nonatomic) BOOL glassHeader;
 /// A mouse-down on the header's empty space drags the window (Compact's top
 /// row); a double-click follows the system's titlebar setting.
 @property (nonatomic) BOOL dragsWindow;

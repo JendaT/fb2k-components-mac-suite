@@ -27,7 +27,13 @@ BOOL JLShellIncreaseContrast(void);
 /// right now (Reduce Transparency, Increase Contrast, Liquid Glass).
 jlshell::EffectiveLook JLShellCurrentLook(jlshell::Look stored, jlshell::Corners corners, jlshell::GlassStyle glass);
 
-/// Solid canvas: #E5E5EA light, #0B0B0C dark.
+/// Draw a template symbol centered in a square without changing the source image.
+void JLShellDrawSymbol(NSString* name, NSRect box, NSColor* tint);
+
+/// A soft highlight behind a selected drawer button or the audio menu.
+void JLShellDrawButtonWell(NSRect bounds, NSColor* tint, CGFloat radius, BOOL selected);
+
+/// The opaque Refined canvas.
 NSColor* JLShellCanvasColor(void);
 
 /// Panel fill: controlBackgroundColor, Album Art Classic's own fill (so its

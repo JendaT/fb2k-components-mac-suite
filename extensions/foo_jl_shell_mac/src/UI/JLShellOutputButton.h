@@ -24,9 +24,9 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JLShellOutputButton : NSButton
-/// kCompactButtonWidth x kCompactButtonHeight (28 x 24), sized by constraints.
+/// kCompactButtonWidth x kCompactButtonHeight (42 x 24), sized by constraints.
 - (instancetype)init;
-/// 24 in a header, 20 in a top band's strip; the width stays 28.
+/// 24 in a header, 20 in a top band's strip; the width stays 42.
 @property (nonatomic) CGFloat buttonHeight;
 /// The open menu (for tests and offscreen renders): built as on open.
 - (NSMenu*)builtMenu;

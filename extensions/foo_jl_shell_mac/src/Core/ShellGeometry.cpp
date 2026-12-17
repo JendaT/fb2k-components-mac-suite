@@ -19,7 +19,9 @@ double bandHeight(Edge edge) {
     return 0;
 }
 
-double bandHeight(Edge edge, double strip) {
+double bandHeight(Edge edge, double strip, bool idle) {
+    // Leave room beneath even an unusually tall titlebar for the idle label.
+    if (idle && edge == Edge::Top) return std::max(kIdleBandHeight, strip + 22.0);
     const double height = bandHeight(edge);
     return height > 0 ? height + std::max(0.0, strip) : 0;
 }
@@ -67,10 +69,10 @@ bool hasBand(const ShellPlan& plan, Edge edge) {
 
 }  // namespace
 
-double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip) {
+double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip, bool idle) {
     double top = 0;
     if (hasBand(plan, Edge::Top)) {
-        top = topOffset(safeAreaTop) + bandHeight(Edge::Top, topStrip) + kGap;
+        top = topOffset(safeAreaTop) + bandHeight(Edge::Top, topStrip, idle) + kGap;
     } else if (!plan.tabs) {
         top = topOffset(safeAreaTop);
     }
