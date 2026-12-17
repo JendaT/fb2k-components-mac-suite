@@ -80,18 +80,21 @@ static const std::string kBjorkNFD = "Bjo\xCC\x88rk";  // o + combining diaeresi
 static const std::string kCafeNFC = "Caf\xC3\xA9";
 static const std::string kCafeNFD = "Cafe\xCC\x81";
 
-static Mount mount(const std::string &point, const std::string &source, const std::string &fsType) {
+static Mount mount(const std::string &point, const std::string &source, const std::string &fsType,
+                   uint64_t capacity = 0) {
     Mount m;
     m.point = point;
     m.source = source;
     m.fsType = fsType;
+    m.capacity = capacity;
     return m;
 }
 
-static const Mount kRoot = mount("/", "/dev/disk3s1s1", "apfs");
-static const Mount kData = mount("/System/Volumes/Data", "/dev/disk3s5", "apfs");
-static const Mount kHomeMount = mount("/Volumes/music", "//user@nas._smb._tcp.local/music", "smbfs");
-static const Mount kAwayMount = mount("/Volumes/music-1", "//user@192.0.2.10/music", "smbfs");
+static const uint64_t kCap = 4000000000000ULL;   // made-up share size
+static const Mount kRoot = mount("/", "/dev/disk3s1s1", "apfs", 994662584320ULL);
+static const Mount kData = mount("/System/Volumes/Data", "/dev/disk3s5", "apfs", 994662584320ULL);
+static const Mount kHomeMount = mount("/Volumes/music", "//user@nas._smb._tcp.local/music", "smbfs", kCap);
+static const Mount kAwayMount = mount("/Volumes/music-1", "//user@192.0.2.10/music", "smbfs", kCap);
 
 // --- temp tree helpers (POSIX, so names keep their exact bytes) --------------------------------------------------------
 
@@ -264,9 +267,27 @@ int main(void) {
                    (std::vector<std::string>{"/Volumes/music-1", "/Volumes/music"}), "from the away mount");
 
         const std::vector<Mount> otherShare = {kRoot, kHomeMount,
-                                               mount("/Volumes/video", "//user@nas._smb._tcp.local/video", "smbfs")};
+                                               mount("/Volumes/video", "//user@nas._smb._tcp.local/video", "smbfs",
+                                                     kCap)};
         CHECK_LIST(aliases("/Volumes/music", otherShare), (std::vector<std::string>{"/Volumes/music"}),
-                   "another share on the same host is not an alias");
+                   "another share on the same host is not an alias, even with the same capacity");
+
+        const std::vector<Mount> otherServer = {kRoot, kHomeMount,
+                                                mount("/Volumes/music-1", "//guest@192.0.2.20/music", "smbfs",
+                                                      kCap + 4096)};
+        CHECK_LIST(aliases("/Volumes/music", otherServer), (std::vector<std::string>{"/Volumes/music"}),
+                   "same share name, other capacity: another server's share, not an alias");
+        CHECK_LIST(aliases("/Volumes/music-1", otherServer), (std::vector<std::string>{"/Volumes/music-1"}),
+                   "same share name, other capacity: not an alias either way round");
+
+        const std::vector<Mount> unknownSize = {kRoot, mount("/Volumes/music", kHomeMount.source, "smbfs", 0),
+                                                mount("/Volumes/music-1", kAwayMount.source, "smbfs", 0)};
+        CHECK_LIST(aliases("/Volumes/music", unknownSize), (std::vector<std::string>{"/Volumes/music"}),
+                   "both capacities unknown (0): not an alias");
+        const std::vector<Mount> oneUnknown = {kRoot, kHomeMount, mount("/Volumes/music-1", kAwayMount.source,
+                                                                        "smbfs", 0)};
+        CHECK_LIST(aliases("/Volumes/music", oneUnknown), (std::vector<std::string>{"/Volumes/music"}),
+                   "one capacity unknown (0): not an alias");
 
         const std::vector<Mount> local = {kRoot, kHomeMount, mount("/Volumes/music-2", "/dev/disk5s1", "apfs"),
                                           mount("/Volumes/music-3", "//user@nas._smb._tcp.local/music", "apfs"),
@@ -274,33 +295,35 @@ int main(void) {
         CHECK_LIST(aliases("/Volumes/music", local), (std::vector<std::string>{"/Volumes/music"}),
                    "local volumes are never aliases, whatever their source");
 
-        const std::vector<Mount> encoded = {kRoot, mount("/Volumes/My Music", "//user@nas.local/My%20Music", "smbfs"),
-                                            mount("/Volumes/My Music-1", "//guest@192.0.2.10/my%20music", "smbfs"),
-                                            mount("/Volumes/My Music-2", "//guest@192.0.2.11/MY MUSIC", "smbfs"),
-                                            mount("/Volumes/My Music-3", "//guest@192.0.2.12/%4dy%20Music", "smbfs")};
+        const std::vector<Mount> encoded = {
+            kRoot, mount("/Volumes/My Music", "//user@nas.local/My%20Music", "smbfs", kCap),
+            mount("/Volumes/My Music-1", "//guest@192.0.2.10/my%20music", "smbfs", kCap),
+            mount("/Volumes/My Music-2", "//guest@192.0.2.11/MY MUSIC", "smbfs", kCap),
+            mount("/Volumes/My Music-3", "//guest@192.0.2.12/%4dy%20Music", "smbfs", kCap)};
         CHECK_LIST(aliases("/Volumes/My Music/a", encoded),
                    (std::vector<std::string>{"/Volumes/My Music/a", "/Volumes/My Music-1/a", "/Volumes/My Music-2/a",
                                              "/Volumes/My Music-3/a"}),
                    "percent-encoded share names, compared ignoring case");
 
-        const std::vector<Mount> unicode = {kRoot, mount("/Volumes/b", "//user@nas.local/" + kBjorkNFC, "smbfs"),
-                                            mount("/Volumes/b-1", "//user@192.0.2.10/" + kBjorkNFD, "smbfs")};
+        const std::vector<Mount> unicode = {kRoot, mount("/Volumes/b", "//user@nas.local/" + kBjorkNFC, "smbfs", kCap),
+                                            mount("/Volumes/b-1", "//user@192.0.2.10/" + kBjorkNFD, "smbfs", kCap)};
         CHECK_LIST(aliases("/Volumes/b", unicode), (std::vector<std::string>{"/Volumes/b", "/Volumes/b-1"}),
                    "NFC and NFD share names are one share");
 
         const std::vector<Mount> sameSource = {kRoot, kHomeMount,
-                                               mount("/Volumes/music-1", kHomeMount.source, "smbfs")};
+                                               mount("/Volumes/music-1", kHomeMount.source, "smbfs", 0)};
         CHECK_LIST(aliases("/Volumes/music/x", sameSource),
-                   (std::vector<std::string>{"/Volumes/music/x", "/Volumes/music-1/x"}), "the same source mounted twice");
+                   (std::vector<std::string>{"/Volumes/music/x", "/Volumes/music-1/x"}),
+                   "the same source mounted twice: an alias whatever the capacity");
 
-        const std::vector<Mount> nfs = {kRoot, mount("/Volumes/nfs", "nas.local:/export/music", "nfs"),
-                                        mount("/Volumes/nfs-1", "192.0.2.10:/export/music", "nfs"),
-                                        mount("/Volumes/nfs-2", "192.0.2.10:/export/video", "nfs")};
+        const std::vector<Mount> nfs = {kRoot, mount("/Volumes/nfs", "nas.local:/export/music", "nfs", kCap),
+                                        mount("/Volumes/nfs-1", "192.0.2.10:/export/music", "nfs", kCap),
+                                        mount("/Volumes/nfs-2", "192.0.2.10:/export/video", "nfs", kCap)};
         CHECK_LIST(aliases("/Volumes/nfs", nfs), (std::vector<std::string>{"/Volumes/nfs", "/Volumes/nfs-1"}),
                    "nfs: same export path");
 
         const std::vector<Mount> duplicatePoint = {kRoot, kHomeMount, kAwayMount,
-                                                   mount("/Volumes/music-1/", kAwayMount.source, "smbfs")};
+                                                   mount("/Volumes/music-1/", kAwayMount.source, "smbfs", kCap)};
         CHECK_LIST(aliases("/Volumes/music", duplicatePoint),
                    (std::vector<std::string>{"/Volumes/music", "/Volumes/music-1"}), "each alias once");
 
@@ -464,8 +487,13 @@ int main(void) {
         g_context = "mount table";
         std::vector<Mount> mounts = currentMounts();
         bool hasRoot = false;
-        for (const Mount &m : mounts) hasRoot = hasRoot || m.point == "/";
+        bool rootSized = false;
+        for (const Mount &m : mounts) {
+            hasRoot = hasRoot || m.point == "/";
+            rootSized = rootSized || (m.point == "/" && m.capacity > 0);
+        }
         CHECK(!mounts.empty() && hasRoot, "the current table has the root");
+        CHECK(rootSized, "the root's capacity is read from the table");
     }
 
     // --- The link on disk ---
@@ -555,8 +583,8 @@ int main(void) {
                         makeLink(vol + "/music", links + "/share");
         CHECK(volReady, "volumes set up");
         std::vector<Mount> twice = allLocal;
-        twice.push_back(mount(vol + "/music", "//user@nas._smb._tcp.local/music", "smbfs"));
-        twice.push_back(mount(vol + "/music-1", "//user@192.0.2.10/music", "smbfs"));
+        twice.push_back(mount(vol + "/music", "//user@nas._smb._tcp.local/music", "smbfs", kCap));
+        twice.push_back(mount(vol + "/music-1", "//user@192.0.2.10/music", "smbfs", kCap));
         Link shared = currentLink(links + "/share/", twice);
         CHECK(shared.usable() && shared.folder == links + "/share", "folder normalized");
         CHECK_LIST(shared.roots, (std::vector<std::string>{vol + "/music", vol + "/music-1"}), "target and alias");

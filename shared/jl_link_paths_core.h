@@ -54,6 +54,7 @@
 #include <unistd.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -339,12 +340,13 @@ inline bool isNetworkFsType(const char *fsType) {
     return false;
 }
 
-// One mount table entry: where it is mounted, what from, its file system type, and its MNT_LOCAL flag.
+// One mount table entry: where it is mounted, what from, its file system type, its MNT_LOCAL flag and its size.
 struct Mount {
-    std::string point;   // f_mntonname, "/Volumes/music"
-    std::string source;  // f_mntfromname, "//user@nas.local/music"
-    std::string fsType;  // f_fstypename, "smbfs"
-    bool local = true;   // MNT_LOCAL
+    std::string point;      // f_mntonname, "/Volumes/music"
+    std::string source;     // f_mntfromname, "//user@nas.local/music"
+    std::string fsType;     // f_fstypename, "smbfs"
+    bool local = true;      // MNT_LOCAL
+    uint64_t capacity = 0;  // f_bsize * f_blocks in bytes, as the table has it; 0 when unknown
 };
 
 // A network file system type, or a mount the kernel doesn't flag local.
@@ -364,6 +366,7 @@ inline std::vector<Mount> currentMounts() {
         m.source = table[i].f_mntfromname;
         m.fsType = table[i].f_fstypename;
         m.local = (table[i].f_flags & MNT_LOCAL) != 0;
+        m.capacity = static_cast<uint64_t>(table[i].f_bsize) * static_cast<uint64_t>(table[i].f_blocks);
         out.push_back(std::move(m));
     }
     free(table);
@@ -381,9 +384,11 @@ inline bool isOnNetworkMount(const std::string &path, const std::vector<Mount> &
 // The target and the folders that show the same files: target first, then for every other network mount (smbfs,
 // afpfs, nfs, webdav) of the same share as the mount that holds the target, the same subfolder below that mount's
 // point. Same share: the same source, or the same share part (detail::sharePart, compared ignoring case and Unicode
-// normalization) whatever the host, so the home and the away mount of one share are both found. The mount that holds
-// the target is the deepest one whose point contains it; when it is local, no folder is added. Empty when target is
-// not an absolute path.
+// normalization) AND the same capacity in the mount table, so the home and the away mount of one share are both
+// found but a share of the same name on another server is not. Both come from the table without asking the share
+// (MNT_NOWAIT); when either capacity is 0 (unknown) or they differ, say just after the volume was resized, the mount
+// is not an alias and its paths stay as they are. The mount that holds the target is the deepest one whose point
+// contains it; when it is local, no folder is added. Empty when target is not an absolute path.
 inline std::vector<std::string> aliases(const std::string &target, const std::vector<Mount> &mounts) {
     std::vector<std::string> out;
     const std::string folder = lexicalAbsolute(target);
@@ -407,7 +412,7 @@ inline std::vector<std::string> aliases(const std::string &target, const std::ve
     for (const Mount &m : mounts) {
         if (&m == holder || !isNetworkFsType(m.fsType.c_str())) continue;
         bool same = m.source == holder->source;
-        if (!same && !share.empty()) {
+        if (!same && !share.empty() && holder->capacity != 0 && m.capacity == holder->capacity) {
             const std::string other = detail::sharePart(m.source);
             same = !other.empty() && detail::sameSharePart(other, share);
         }
