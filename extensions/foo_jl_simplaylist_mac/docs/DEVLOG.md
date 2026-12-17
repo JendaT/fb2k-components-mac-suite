@@ -5880,3 +5880,21 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   now lands in a scratch list and is appended. The trial's slice loop had the same bug; both found on reread, before
   any run.
 - **Not run in the app yet.**
+
+## 2026-12-17: The fake sources and the search host trial (U1-4)
+
+- **Fake sources** (`SearchProbeFake.{h,mm}`, probe build only): three `jl_source_provider`s, Fake A, B and C,
+  registered when the launch has `SPL_PROBE_FAKE_SOURCE=1` (`probe_sandbox.sh launch --fake-source`). Each follows
+  a script the trial sets: pages, a hang, an error, signed out, a racy late page, a C++ or Objective-C throw.
+- **Host record**: in a probe build `SourceHost.mm` records each task and every call in `jl_source_contract.h`'s
+  form, and runs `violations()` with the provider's kinds and the host's limit.
+- **`search_host` trial**: one host session, Local first, then the fakes. Steps: warm, Local typed through the host,
+  a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, two throws. Verdict and report
+  in `probe_report.py --search-host-verdict` / `--search-host-report`; driver `measure_open_path.sh --search-host`.
+- **Session fix**: `SearchSession::page` kept counting rows past the limit and reported every page as a change, so
+  a flood redrew the line per page. It now takes rows up to `kRowsPerKind` and returns whether anything changed.
+- **Status enum rename**: `jl_source_api.h`'s `jl_status` and `jl_status_*` clashed with the released
+  `jl_status_api.h`'s `jl_status_failed`; a file including both didn't compile. Now `jl_source_status` and
+  `jl_source_*`, values unchanged. TIDAL and Cloud keep their own copies of the values (`ts_*`, `cs_*`), so neither
+  breaks.
+- **Not run in the app yet**: the sandbox is held by the intake session.

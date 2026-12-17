@@ -47,9 +47,13 @@ BIN=build/Release/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist
 nm "$BIN" | grep -c spl_probe                                # 0
 nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
-nm -u "$BIN" | grep -cE 'CFRunLoopObserverCreate|posix_spawn$' # 0: no observers and no sample in a normal build
+nm -u "$BIN" | grep -c CFRunLoopObserverCreate               # 0: no run-loop observers in a normal build
+nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs' # 0: the fake sources and the host's record (U1-4)
 nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb'                # 0: the shared headers export nothing (D218, from W12)
 ```
+
+`posix_spawn` is no sign of the probe's sampler any more: the shared dependency gate
+(`shared/jl_dependency/JLDependencyGate.mm`) imports it in every build.
 
 ## Arming and the interlock
 
@@ -2852,6 +2856,10 @@ Kinds:
   `rounds` (each a `layout`, `contiguous`, `scattered` or `all`, and a `k` but for `all`) and its `storm` (`rounds`, `k`,
   `gap_ms`). It edits no list; its group header goes in the config overlay, and the fixtures' layout files under that header
   stay in the run copy.
+- `search`, `search_offmain`: under "Search trial" (U1-0). `measure_open_path.sh --search` writes them. Custom indexes only;
+  one metadb row for the tag-edit check's track.
+- `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k`. It writes
+  nothing to the run copy; the own engine's pin goes in the config overlay.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
 - `edits`: under "Edits on a large list". `measure_open_path.sh --edits` writes it. It edits the run copy's list and puts it back.
@@ -4888,6 +4896,92 @@ rule, the quoting, the slice count and the nearest rank.
 
 **Before it runs** (S24): the classic reference is recorded from the 8ebce19d probe archive on the current base. Not measured
 yet: aba7a9b2's run crashed in every search launch (above). The DEVLOG entry with numbers comes with the first run that ends.
+
+## Search host trial
+
+U1-4 of `docs/design/2026-11-17-unified-search.md` (sections 5.5 and 6): the real source host (`SourceHost.mm`), driven by the
+probe as a jl_search element would drive it, against Local and three fake sources, before any search UI exists. It answers
+U1's exit rows the host owns: a cancel storm leaves no late page and one `on_done` per task, a hung source reads "isn't
+answering" at its deadline without blocking main, a throwing source is isolated and logged once, a flood stops at the limit,
+and Local through the host stays under 30 ms at p95. Probe only: none of it is in a normal build (the `nm` rows above).
+
+**The fake sources.** `probe_sandbox.sh launch --fake-source` sets `SPL_PROBE_FAKE_SOURCE=1`, and the probe's arming then
+registers three `jl_source_provider`s, Fake A, Fake B and Fake C (`SearchProbeFake.mm`, a GUID each), as local statics, as the
+status and field providers are: the core takes a component's services as it loads it, and the host lists providers once,
+at the first session, so they are there or not for the whole launch, and every other launch has none. Each is a track source,
+debounce 0, answering whatever script the trial sets for it: pages (how many, rows each, total, the first page's delay, the
+gap), a hang (never answers), an error, signed out, a racy provider (`Late`: a page still goes out after a cancel), or a throw
+from `search()`, C++ (`std::runtime_error`) or Objective-C (`NSException`). Every answer comes on main and a hop later, as the
+contract asks; `on_done` goes once per task. They ignore the text they are given: their rows are "Fake row" with ids
+`fake-<slot>-<n>`.
+
+**The host's record.** In a probe build `SourceHost.mm` records each task (its start, cancel and `on_done`, its pages, those
+after the cancel, those that changed the session, its rows and last total, whether its `on_done` was taken) and every call
+in `shared/jl_source_contract.h`'s form, so `violations()` checks each provider's calls with its declared kinds and the
+host's limit (`kRowsPerKind`, 10). `hostProbeRecord(true)` starts it afresh at each step. The record is the probe's only:
+the session behaves the same with it on.
+
+`measure_open_path.sh --search-host --label <name>` runs it: one launch on a fresh run copy owned by the label, the 10k
+fixture active (its picks are the search trial's, seed and prefixes), the own engine pinned (`{"search_engine": 1}`),
+`--fake-source` to the launch, a quit-check after it. A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing
+else. About 3 min, not measured yet (the hang step alone is 15 s). The plan:
+
+```json
+{"kind": "search_host", "f10k": {"name": "probe 10k"}}
+```
+
+The trial (`search_host`), from the first draw and a settled launch (`# search_settle`), one host session, each step with
+the record afresh, the fakes' scripts set for it and the longest main-thread pass (two run-loop observers, wake to sleep,
+installed for the trial only):
+
+| Step | What it does | Line |
+|---|---|---|
+| enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
+| warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it) | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's `on_done` | `search_host_key pick= qlen= engine= ms= hits= status= aborted=` |
+| storm | 300 keys 2 ms apart, every source searching each; Fake A in pages, Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
+| flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
+| hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |
+| throw | Fake B throws C++, Fake C Objective-C, at one text; a second text 300 ms later; a second session opened | `search_host_throw source= kind= hidden= searches= logs= line_visible=`, one per thrower, and `search_host_isolated local= fake_a= fake_a_line_ok= second_sources= second_fakes=` |
+
+Each step ends with `search_host_busy step= busy_max_ms= passes=`. A key is aborted when its search has no `on_done` by the
+next key, ended other than ok, or was cancelled. A source's name in a line has its spaces as `_`. The trial ends
+`trial_end kind=search_host status=` `ok`, `no_fake` (the launch had no `--fake-source`), `no_sources` (Local or a fake
+missing from the session) or `error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's
+number, never a typed text.
+
+`probe_report.py --search-host-verdict <folder>` prints pass, or fail and which checks; `--search-host-report <folder>` the
+checks with their evidence, Local's corpus, the abort latency, each step's longest main pass and the storm by source, as
+markdown (the driver writes it to `<label>.search_host.md`). Both exit 2 on a fail. The checks:
+
+| Check | Pass |
+|---|---|
+| The trial ran | `status=ok`, `fake=1` and engine own at `trial_begin`; `local_first=1` and `fakes=1` |
+| Cancel storm | every source `late_taken=0`, `done_missing=0`, `done_extra=0`; no violation but Fake B's `page_after_cancel` (its script); Fake B `late_offered` over 0, else the drop went untested; all four sources reported |
+| Hang | `answering_ms` from the deadline to 500 ms past it; the hang step's longest main pass under 16 ms; the hung task's `on_done` came once and wasn't taken; no violation |
+| Throw | each thrower hidden, asked once, logged once, its line gone; Local and Fake A answered the second text, Fake A's line reads "Fake A — 3 tracks"; a second session lists one fake |
+| Flood | one page changed the line (the rest past the limit cost no redraw), the line reads "Fake C — 10+ tracks", the contract's `rows over the limit` caught it, the flood ended |
+| Local through the host | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |
+
+The abort latency is reported against the design's 10 ms (section 7), not judged; so are the other steps' main passes. The
+label's own report has a "Search host" section with each launch's verdict, and in every label it flags a launch with no
+`search_host` trial whose `# search_idle` at quit says the host listed providers (`enumerated=1`) or Local built a corpus
+(`builds` over 0): U1's exit row, classic unchanged without jl_search. A launch with no such line, from an older probe or
+with no quit, says nothing.
+
+`Tests/probe_report_check.py` holds the verdict on a fixture (`hostok`, synthetic): each check's evidence, and each broken in
+turn (an error end, no fakes, the core engine, Local not first, a late page taken, a task with no `on_done` and one with two,
+a racy page from Local, Fake B sending none, a source missing, an answer late, early and never, a long pass in the hang and
+one elsewhere that isn't judged, the hung task's `on_done` taken, a throw logged twice, a thrower asked again or still shown,
+Local silent after the throws, a second session listing a thrower, a flood that redrew per page, wasn't capped or wasn't
+caught, an aborted key, a slow key, the fit at 100k, two failures in order, abort latency over 10 ms), the command line,
+and the `# search_idle` flag (no line, a quiet one, providers listed, a corpus built, the search host launch exempt).
+`probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the plan, `--fake-source` on that launch alone, the
+quit-check, the owned copy, the report's section, and a late page taken failing the run. `Tests/SearchSessionTests.cpp`
+holds the session's side of the flood: rows past the limit are dropped and a page that changes nothing says so.
+
+**Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Not run yet: the first run's
+numbers go in the DEVLOG.
 
 ## Census
 

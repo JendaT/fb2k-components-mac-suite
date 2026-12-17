@@ -7747,6 +7747,152 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search: the label report flags that too",
                "search, search r1 os: the settle timeout" in report.search_flags(launches_here))
 
+# The search host trial (U1-4): hostok passes; each failing case is a copy of it with one thing broken.
+SH_OK = "hostok.search_host.r1.app.a1"
+SH_RAN = "The trial ran: Local first, three fakes, the own engine"
+SH_STORM = "Cancel storm: 0 late pages, one on_done per task"
+SH_HANG = "Hang: \"isn't answering\" at 15 s, no main pass over 16 ms"
+SH_THROW = "Throw: isolated, logged once"
+SH_FLOOD = "Flood: capped at the limit"
+SH_LOCAL = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+
+
+def sh_copy(folder, change=None):
+    copied = os.path.join(folder, SH_OK)
+    shutil.copytree(os.path.join(FIXTURES, SH_OK), copied)
+    if change:
+        change(copied)
+    return copied
+
+
+def sh_case(change=None):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_host_verdict(sh_copy(folder, change))
+
+
+def sh_evidence(what, change=None):
+    with tempfile.TemporaryDirectory() as folder:
+        launch = report.verdict_launch(sh_copy(folder, change))
+        return [evidence for check_what, _, evidence in report.search_host_checks(launch) if check_what == what]
+
+
+def sh_edit(old, new):
+    return edit_file("events-1.tsv", lambda lines: [l.replace(old, new) for l in lines])
+
+
+check("search host: hostok passes", sh_case(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder)))
+check("search host: its checks", [what for what, _, _ in checked], [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL])
+check("search host: the storm's evidence", sh_evidence(SH_STORM),
+      ["1200 tasks; each ended once; Fake B sent 299 late pages, none taken"])
+check("search host: the hang's evidence", sh_evidence(SH_HANG),
+      ["at 15004 ms (deadline 15000), cancelled at 15003.90 ms; longest main pass 3.10 ms"])
+check("search host: Local's evidence", sh_evidence(SH_LOCAL),
+      ["p95 7.10 ms over 6 keys (0 aborted) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host: a trial that ended in an error fails", sh_case(pf_field("trial_end", "status", "error")),
+      "fail: " + SH_RAN)
+check("search host: no fake sources fails", sh_case(pf_field("trial_begin", "fake", "0")), "fail: " + SH_RAN)
+check("search host: the core engine isn't the one U1's exit holds to 30 ms", sh_case(pf_field("trial_begin", "engine", "0")),
+      "fail: " + SH_RAN)
+check("search host: Local not first fails", sh_case(pf_field("search_host_enum", "local_first", "0")), "fail: " + SH_RAN)
+check("search host: a late page taken fails", sh_case(pf_field("search_host_storm", "late_taken", "1", "source=Local ")),
+      "fail: " + SH_STORM)
+check("search host: and says whose", sh_evidence(SH_STORM, pf_field("search_host_storm", "late_taken", "1", "source=Local ")),
+      ["Local took 1 late pages"])
+check("search host: a task with no on_done fails", sh_case(pf_field("search_host_storm", "done_missing", "2", "source=Fake_A ")),
+      "fail: " + SH_STORM)
+check("search host: a task with two fails", sh_case(pf_field("search_host_storm", "done_extra", "1", "source=Fake_C ")),
+      "fail: " + SH_STORM)
+check("search host: a racy page from Local is a broken rule",
+      sh_case(pf_field("search_host_storm", "violations", "page_after_cancel:1", "source=Local ")), "fail: " + SH_STORM)
+check("search host: Fake B's racy pages are on purpose", sh_evidence(SH_STORM)[0].startswith("1200 tasks"), True)
+check("search host: Fake B sending no late page leaves the drop untested",
+      sh_evidence(SH_STORM, pf_field("search_host_storm", "late_offered", "0", "source=Fake_B ")),
+      ["Fake B sent no late page, so the drop wasn't exercised"])
+check("search host: a missing source fails", sh_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not ("search_host_storm" in l and "source=Fake_C " in l)])), "fail: " + SH_STORM)
+check("search host: a late answer fails", sh_case(pf_field("search_host_hang", "answering_ms", "15600.00")), "fail: " + SH_HANG)
+check("search host: an early one too", sh_case(pf_field("search_host_hang", "answering_ms", "14990.00")), "fail: " + SH_HANG)
+check("search host: never answering fails", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "-1.00")),
+      ["the line never read \"isn't answering\""])
+check("search host: a long main pass in the hang fails", sh_case(pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")),
+      "fail: " + SH_HANG)
+check("search host: a long pass elsewhere is reported, not judged",
+      sh_case(pf_field("search_host_busy", "busy_max_ms", "40.00", "step=warm ")), "pass")
+check("search host: the hung fake's on_done taken fails", sh_case(pf_field("search_host_hang", "done_taken", "1")),
+      "fail: " + SH_HANG)
+check("search host: a throw logged twice fails", sh_case(pf_field("search_host_throw", "logs", "2", "kind=objc ")),
+      "fail: " + SH_THROW)
+check("search host: a thrower asked again fails", sh_case(pf_field("search_host_throw", "searches", "2", "kind=cpp ")),
+      "fail: " + SH_THROW)
+check("search host: a thrower's line still shown fails", sh_case(pf_field("search_host_throw", "line_visible", "1", "kind=cpp ")),
+      "fail: " + SH_THROW)
+check("search host: Local silent after the throws fails", sh_case(pf_field("search_host_isolated", "local", "0")),
+      "fail: " + SH_THROW)
+check("search host: a second session listing a thrower fails", sh_case(pf_field("search_host_isolated", "second_fakes", "2")),
+      "fail: " + SH_THROW)
+check("search host: a flood that redrew per page fails", sh_case(pf_field("search_host_flood", "changed", "500")),
+      "fail: " + SH_FLOOD)
+check("search host: a flood whose line isn't capped fails", sh_case(pf_field("search_host_flood", "line_ok", "0")),
+      "fail: " + SH_FLOOD)
+check("search host: a flood the contract didn't catch fails", sh_case(pf_field("search_host_flood", "violations", "none")),
+      "fail: " + SH_FLOOD)
+check("search host: an aborted key counts as infinite", sh_case(pf_field("search_host_key", "aborted", "1", " pick=1 qlen=1 ")),
+      "fail: " + SH_LOCAL)
+check("search host: a slow key fails", sh_case(pf_field("search_host_key", "ms", "31.00", " pick=0 qlen=2 ")), "fail: " + SH_LOCAL)
+check("search host: and the fit at 100k (7.10 ms x 5)", sh_case(sh_edit("tracks=80240", "tracks=20000")),
+      "fail: " + SH_LOCAL)
+check("search host: two failures, in order", sh_case(lambda f: (pf_field("search_host_flood", "changed", "2")(f),
+                                                                 pf_field("search_host_hang", "done_taken", "1")(f))),
+      "fail: %s; %s" % (SH_HANG, SH_FLOOD))
+check("search host: abort latency within the proposed 10 ms",
+      report.search_host_abort_text(report.verdict_launch(os.path.join(FIXTURES, SH_OK))),
+      "299 cancelled searches: p50 0.40, p95 3.20, max 8.90 ms, within the proposed 10 ms")
+with tempfile.TemporaryDirectory() as folder:
+    slow = sh_copy(folder, pf_field("search_host_abort", "p95_ms", "12.50"))
+    check("search host: over it is reported, not judged", report.search_host_verdict(slow), "pass")
+    check_true("search host: and says over", "over the proposed 10 ms" in
+               report.search_host_abort_text(report.verdict_launch(slow)))
+# U1's exit row "# search_idle enumerated=0 on every classic launch": a launch with no search_host trial is flagged when its
+# quit says unified search ran; the search_host launch itself never is.
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, FL_OK)
+    shutil.copytree(os.path.join(FIXTURES, FL_OK), copied)
+    idle = lambda text: edit_file("events-1.tsv", lambda lines: lines + ["# search_idle\t31700000000\t" + text])
+    check("search idle: no line says nothing", report.search_idle_flags([report.verdict_launch(copied)]), [])
+    idle("enumerated=0 providers=0 builds=0 engine=0")(copied)
+    check("search idle: classic quiet", report.search_idle_flags([report.verdict_launch(copied)]), [])
+    idle("enumerated=1 providers=1 builds=0 engine=0")(copied)
+    check("search idle: the host listed providers in a classic launch",
+          report.search_idle_flags(report.load_launches(folder, "fieldsok")[0]),
+          ["unified search ran in fields r1 app with no jl_search: enumerated=1 builds=0"])
+    idle("enumerated=0 providers=0 builds=2 engine=1")(copied)
+    check("search idle: or Local built a corpus", report.search_idle_flags([report.verdict_launch(copied)])[-1].endswith(
+        "enumerated=0 builds=2"), True)
+host = report.verdict_launch(os.path.join(FIXTURES, SH_OK))
+check("search idle: the search host launch ran it on purpose", report.search_idle_flags([host]), [])
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sh_copy(folder)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: the report exits 0", done.returncode, 0)
+    check_true("search host: its table has every check", all("| %s | pass |" % what in done.stdout for what in
+                                                              (SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL)))
+    check_true("search host: and every step's main pass", all("| %s |" % step in done.stdout
+                                                              for step in report.SEARCH_HOST_STEPS))
+    pf_field("search_host_flood", "changed", "3")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search host: a fail exits 2", (done.returncode, done.stdout), (2, "fail: " + SH_FLOOD + "\n"))
+    launches_here, _ = report.load_launches(folder, "hostok")
+    check("search host: the label report says so", report.search_host_lines(launches_here)[-2],
+          "- search_host r1 app: FAIL: " + SH_FLOOD + ".")
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

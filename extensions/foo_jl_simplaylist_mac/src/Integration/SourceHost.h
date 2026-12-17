@@ -23,9 +23,12 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace simplaylist::search {
 
@@ -68,6 +71,11 @@ public:
     size_t sourceCount() const;
     HostLine line(size_t source) const;
 
+#if SIMPLAYLIST_PROBE
+    // The provider (providerName's index) behind a source of this session.
+    size_t probeProvider(size_t source) const;
+#endif
+
     struct Impl;
 
 private:
@@ -82,6 +90,33 @@ void stopSearchForQuit();
 // The probe's # search_idle line: whether the providers were enumerated, and how many. Main.
 bool providersEnumerated();
 size_t providerCount();
+
+// The search_host trial's view (U1-4). Main throughout.
+std::string providerName(size_t provider);
+bool providerHidden(size_t provider);  // threw: hidden for the process
+size_t providerThrowLogs(size_t provider);  // its "threw" console lines
+
+// Every search the host starts while recording is on, one record each, with the provider's calls on it.
+struct HostProbeTask {
+    size_t provider = 0;
+    uint64_t startNs = 0;     // the host called search() (CLOCK_UPTIME_RAW, as the probe's nowNs)
+    uint64_t cancelNs = 0;    // the host called cancel(); 0 never
+    uint64_t doneNs = 0;      // the first on_done; 0 none
+    uint32_t doneStatus = 0;  // its jl_source_status
+    uint32_t dones = 0;       // on_done calls
+    uint32_t pages = 0;       // on_page calls
+    uint32_t pagesAfterCancel = 0;  // on_page calls after the host's cancel()
+    uint32_t pagesChanged = 0;      // the session took and changed something (SearchSession::page)
+    uint32_t pagesChangedAfterCancel = 0;  // never, if the host drops a cancelled task's deliveries
+    uint32_t rows = 0;        // rows offered, all kinds
+    uint32_t lastTotal = 0;   // the last page's total
+    bool doneTaken = false;   // the session took the on_done
+};
+void hostProbeRecord(bool on);  // on clears what was recorded
+const std::vector<HostProbeTask> &hostProbeTasks();
+// A provider's recorded calls checked by shared/jl_source_contract.h (kinds as declared, the host's limit): each broken
+// rule's name and count, in the header's rule order.
+std::vector<std::pair<std::string, size_t>> hostProbeViolations(size_t provider);
 #endif
 
 }  // namespace simplaylist::search

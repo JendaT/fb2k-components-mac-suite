@@ -41,8 +41,11 @@
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-host --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status, --decorated, --fields and --search also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search and --search-host also takes
+#   --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -503,6 +506,16 @@
 #                  beside the label's report, its exit verdicts printed. The copy is the label's: no --reuse-run runs
 #                  on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search trial" in
 #                  docs/OPEN_PATH_PROBE.md.
+#   --search-host  U1-4, the source host driven through Local and the probe's fake sources (docs/design/
+#                  2026-11-17-unified-search.md, 5.5 and section 6): one launch on a fresh copy with the 10k fixture
+#                  active, the own engine pinned (search_engine 1) and the three fake sources registered (probe_sandbox.sh
+#                  launch --fake-source). The trial opens one host session, as a jl_search element would, lets Local
+#                  build its corpus, types the search trial's picks through the host a character every 80 ms, then a
+#                  cancel storm (300 keys 2 ms apart, one fake a racy provider), a flood past the limit, a hang to the
+#                  15 s deadline and two throws (C++ and Objective-C). Nothing is written to the profile. The verdict is
+#                  probe_report.py --search-host-verdict over the launch's folder. The copy is the label's: no --reuse-run
+#                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial"
+#                  in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -710,6 +723,9 @@ FIELDS=0
 FIELDS_PROVIDER=()
 # --search (U1-0).
 SEARCH=0
+# --search-host (U1-4), and what the next launch takes for its fake sources.
+SEARCH_HOST=0
+FAKE_SOURCE_PROVIDER=()
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -850,7 +866,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1333,7 +1349,8 @@ run_launch() {
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
     if sandbox launch "$name" --plan-file "$OUTS/$name/plan-input.json" ${DAILY_OK[@]+"${DAILY_OK[@]}"} ${DECORATOR[@]+"${DECORATOR[@]}"} \
-        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"} ${FIELDS_PROVIDER[@]+"${FIELDS_PROVIDER[@]}"}; then
+        ${STATUS_PROVIDER[@]+"${STATUS_PROVIDER[@]}"} ${FIELDS_PROVIDER[@]+"${FIELDS_PROVIDER[@]}"} \
+        ${FAKE_SOURCE_PROVIDER[@]+"${FAKE_SOURCE_PROVIDER[@]}"}; then
         sandbox wait "$name" --timeout "$((WAIT_SECONDS + EDITS_TRIAL * EDITS_WAIT_SECONDS + LAUNCH_EXTRA_WAIT))" \
             ${WAIT_ARGS[@]+"${WAIT_ARGS[@]}"} || status=$?
     else
@@ -1464,13 +1481,14 @@ set_run_owner() {
 # fixtures sorted and undone, and with --bound bound-pair's layout, with --quit the scratch playlist till its second launch;
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
 # and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
-# --search had (U1-0), the metadb row of the location its tag-edit check hints.
+# --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
+# of its own, but is the label's all the same.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
-        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent) return 0 ;;
+        *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
     esac
     return 1
 }
@@ -3089,6 +3107,59 @@ run_fields() {
     [ "$code" = 0 ] || fail_exit "a check of the fields trial failed. See the report's \"Fields refresh\"."
 }
 
+# ---------------------------------------------------------------------------------- search host
+
+# U1-4 (docs/design/2026-11-17-unified-search.md, section 6): one launch on a fresh copy, owned at once, with the 10k fixture
+# active (the picks come from it), the own engine pinned and the probe's fake sources registered, and a quit-check.
+search_host_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --active "${index:-0}" || return $?
+    set_run_owner "$LABEL.search_host"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"search_engine": 1}'
+    QUIT_CHECK=1
+    FAKE_SOURCE_PROVIDER=(--fake-source)
+    TRIALS_JSON="{\"kind\": \"search_host\", \"f10k\": {$(target_fields 10k)}}"
+    TRIALS_TEXT="search_host: one host session over Local (own engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    run_launch "$LABEL.search_host.r1.app" search_host 1 app
+    result=$?
+    FAKE_SOURCE_PROVIDER=()
+    STYLE_PIN_JSON=""
+    return "$result"
+}
+
+run_search_host() {
+    local verdict latest code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    if launch_done "$LABEL.search_host.r1.app"; then
+        say "Nothing to run."
+    else
+        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the own engine pinned and the probe's fake sources. Estimate: about 3 min, not measured yet."
+        with_retry search_host_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --search-host-verdict $OUTS/$LABEL.search_host.r1.app.a<n>"
+        return 0
+    fi
+    latest="$(roles_latest "$LABEL.search_host.r1.app")"
+    [ -n "$latest" ] || fail_exit "no finished search_host launch for $LABEL"
+    verdict="$("$REPORT" --search-host-verdict "$latest")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
+    say "Search host: $verdict"
+    "$REPORT" --search-host-report "$latest" > "$OUTS/$LABEL.search_host.md"
+    say "The numbers: $OUTS/$LABEL.search_host.md"
+    [ "$code" = 0 ] || fail_exit "a check of the search host trial failed. See the verdict above."
+}
+
 # ---------------------------------------------------------------------------------- search
 
 # U1-0 (docs/design/2026-11-17-unified-search.md, section 6): a search launch's plan, os or app its cold. The trial reads both
@@ -3923,6 +3994,7 @@ main() {
             --decorated) DECORATED=1 ;;
             --fields) FIELDS=1 ;;
             --search) SEARCH=1 ;;
+            --search-host) SEARCH_HOST=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -3978,6 +4050,26 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --search-host (U1-4) is a mode of its own: a label and nothing else.
+    if [ "$SEARCH_HOST" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=search_host
+        run_search_host
+        return
+    fi
     # --search (U1-0) is a mode of its own: a label and nothing else.
     if [ "$SEARCH" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

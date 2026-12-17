@@ -270,22 +270,26 @@ public:
                m_runs[source].phase == Phase::Searching;
     }
 
-    // on_page: true when taken. Rows fill the kind's count and, in delivery order, its section's empty slots.
+    // on_page: true when it was the current generation's and changed what the source has (U1-4's flood: a provider
+    // that sends past the limit costs the element no redraw). Rows fill the kind's count up to kRowsPerKind, the limit
+    // the host asked for; rows past it are dropped. In delivery order they fill the section's empty slots.
     bool page(size_t source, uint64_t generation, EntityKind kind, uint32_t count, uint32_t total) {
         if (!current(source, generation) || (size_t)kind >= kKindCount) return false;
         Run &run = m_runs[source];
         const size_t k = (size_t)kind;
         const uint32_t first = run.rows[k];
-        run.rows[k] = (uint32_t)std::min<uint64_t>((uint64_t)first + count, UINT32_MAX);
+        const uint32_t taken = first < kRowsPerKind ? std::min(count, kRowsPerKind - first) : 0;
+        const bool changed = taken > 0 || run.totals[k] != total;
+        run.rows[k] = first + taken;
         run.totals[k] = total;
         const Section section = sectionFor(kind);
         if (section != Section::None) {
             std::vector<SlotRef> &slots = m_slots[source][(size_t)section];
-            for (uint32_t i = 0; i < count && slots.size() < slotCount(section); i++) {
+            for (uint32_t i = 0; i < taken && slots.size() < slotCount(section); i++) {
                 slots.push_back(SlotRef{kind, first + i});
             }
         }
-        return true;
+        return changed;
     }
 
     // on_done: true when taken.

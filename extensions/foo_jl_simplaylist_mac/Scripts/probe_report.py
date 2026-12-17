@@ -26,6 +26,8 @@ Usage:
     probe_report.py --decorated-verdict <a launch's folder>
     probe_report.py --fields-verdict <a launch's folder>
     probe_report.py --search-report <a launch's folder>... [--search-offmain <the off-main launch's folder>]
+    probe_report.py --search-host-verdict <a launch's folder>
+    probe_report.py --search-host-report <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -9794,6 +9796,273 @@ def search_offmain_launches(launches):
     return [l for l in launches if any(t.fields.get("kind") == "search_offmain" for t in l.trials)]
 
 
+# --- The search host trial (U1-4) ---
+#
+# One --search-host launch: the real source host driven through Local (the own engine) and the probe's three fake
+# sources. Its checks are U1's exit rows the trial answers (docs/design/2026-11-17-unified-search.md, section 6, U1-4):
+# a cancel storm leaves no late page and one on_done per task; a hang reads "isn't answering" at 15 s with no main-thread
+# pass over 16 ms; a throw is isolated and logged once; a flood is capped at the limit; Local through the host is under
+# 30 ms at p95, at N and scaled to 100k. Local's abort latency is reported against its proposed 10 ms, not judged.
+
+SEARCH_HOST_TARGET_MS = 30.0      # Local through the host, the own engine (S30)
+SEARCH_HOST_SCALE_N = 100000
+SEARCH_HOST_BUSY_MS = 16.0        # the hang step's longest main-thread pass
+SEARCH_HOST_LATE_MS = 500.0       # "isn't answering" no later than this past the deadline
+SEARCH_HOST_ABORT_MS = 10.0       # Local's cancelled searches end within this (target, proposed; not judged)
+SEARCH_HOST_FAKES = ("Fake_A", "Fake_B", "Fake_C")
+SEARCH_HOST_STEPS = ("warm", "local", "storm", "flood", "hang", "throw")
+
+
+def search_host_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "search_host"), None)
+
+
+def search_host_one(launch, tag):
+    records = search_records(launch, tag)
+    return records[-1] if records else None
+
+
+def search_host_key_ms(record):
+    """A key's time from setText to Local's on_done; infinite for one aborted, as its user waited past it."""
+    if record.get("aborted") != "0":
+        return SEARCH_INF
+    return to_float(record.get("ms"))
+
+
+def search_host_keys(launch):
+    """Every typed key's ms, and each pick's last key's."""
+    keys = search_records(launch, "search_host_key")
+    values = [v for v in (search_host_key_ms(r) for r in keys) if v is not None]
+    last = {}
+    for r in keys:
+        pick, qlen = r.get("pick"), to_int(r.get("qlen"), 0) or 0
+        if pick is not None and (pick not in last or qlen >= last[pick][0]):
+            last[pick] = (qlen, search_host_key_ms(r))
+    return values, [ms for _, ms in last.values() if ms is not None]
+
+
+def search_host_storm(launch):
+    return {r.get("source"): r for r in search_records(launch, "search_host_storm")}
+
+
+def search_host_busy(launch):
+    return {r.get("step"): r for r in search_records(launch, "search_host_busy")}
+
+
+def search_host_violations(record):
+    """A line's violations field as {rule: count}; {} for none."""
+    text = (record or {}).get("violations", "none")
+    if text in ("none", "", None):
+        return {}
+    out = {}
+    for item in text.split(","):
+        rule, _, count = item.partition(":")
+        out[rule] = to_int(count, 0) or 0
+    return out
+
+
+def search_host_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    enum = search_host_one(launch, "search_host_enum") or {}
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("fake") != "1":
+        problems.append("no fake sources (fake=%s)" % begin.get("fake", "-"))
+    if enum.get("local_first") != "1" or enum.get("fakes") != "1":
+        problems.append("sources %s" % enum.get("order", "-"))
+    if begin.get("engine") != "1":
+        problems.append("engine %s, not own" % begin.get("engine", "-"))
+    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine own" % enum.get("order", "-")
+    return ("The trial ran: Local first, three fakes, the own engine", not problems, evidence)
+
+
+def search_host_check_storm(launch):
+    storm = search_host_storm(launch)
+    problems = []
+    tasks = 0
+    for source, r in sorted(storm.items()):
+        tasks += to_int(r.get("tasks"), 0) or 0
+        if r.get("late_taken") != "0":
+            problems.append("%s took %s late pages" % (source, r.get("late_taken")))
+        if r.get("done_missing") != "0" or r.get("done_extra") != "0":
+            problems.append("%s: %s with no on_done, %s with two" % (source, r.get("done_missing"), r.get("done_extra")))
+        rules = search_host_violations(r)
+        allowed = {"page_after_cancel"} if source == "Fake_B" else set()
+        wrong = sorted(set(rules) - allowed)
+        if wrong:
+            problems.append("%s broke %s" % (source, ", ".join(wrong)))
+    racy = storm.get("Fake_B") or {}
+    if (to_int(racy.get("late_offered"), 0) or 0) == 0:
+        problems.append("Fake B sent no late page, so the drop wasn't exercised")
+    if "Local" not in storm or len(storm) < 4:
+        problems.append("%d of 4 sources reported" % len(storm))
+    evidence = "; ".join(problems) if problems else "%d tasks; each ended once; Fake B sent %s late pages, none taken" % (
+        tasks, racy.get("late_offered"))
+    return ("Cancel storm: 0 late pages, one on_done per task", not problems, evidence)
+
+
+def search_host_check_hang(launch):
+    hang = search_host_one(launch, "search_host_hang")
+    busy = search_host_busy(launch).get("hang") or {}
+    if hang is None:
+        return ("Hang: \"isn't answering\" at 15 s, no main pass over 16 ms", False, "no hang line")
+    deadline = to_float(hang.get("deadline_ms")) or 15000.0
+    answering = to_float(hang.get("answering_ms"))
+    busy_ms = to_float(busy.get("busy_max_ms"))
+    problems = []
+    if answering is None or answering < 0:
+        problems.append("the line never read \"isn't answering\"")
+    elif answering < deadline or answering > deadline + SEARCH_HOST_LATE_MS:
+        problems.append("at %.0f ms" % answering)
+    if busy_ms is None or busy_ms >= SEARCH_HOST_BUSY_MS:
+        problems.append("main pass %s ms" % busy.get("busy_max_ms", "-"))
+    if hang.get("dones") != "1" or hang.get("done_taken") != "0":
+        problems.append("its on_done: %s, taken %s" % (hang.get("dones"), hang.get("done_taken")))
+    if search_host_violations(hang):
+        problems.append("broke %s" % hang.get("violations"))
+    evidence = "; ".join(problems) if problems else "at %.0f ms (deadline %.0f), cancelled at %s ms; longest main pass %.2f ms" % (
+        answering, deadline, hang.get("cancel_ms"), busy_ms)
+    return ("Hang: \"isn't answering\" at 15 s, no main pass over 16 ms", not problems, evidence)
+
+
+def search_host_check_throw(launch):
+    throws = search_records(launch, "search_host_throw")
+    isolated = search_host_one(launch, "search_host_isolated") or {}
+    problems = []
+    if len(throws) != 2:
+        problems.append("%d of 2 throws reported" % len(throws))
+    for r in throws:
+        if r.get("hidden") != "1" or r.get("searches") != "1" or r.get("logs") != "1" or r.get("line_visible") != "0":
+            problems.append("%s (%s): hidden %s, asked %s times, logged %s times, line shown %s" % (
+                r.get("source"), r.get("kind"), r.get("hidden"), r.get("searches"), r.get("logs"), r.get("line_visible")))
+    if isolated.get("local") != "1" or isolated.get("fake_a") != "1" or isolated.get("fake_a_line_ok") != "1":
+        problems.append("the others after the throws: Local %s, Fake A %s, its line %s" % (
+            isolated.get("local", "-"), isolated.get("fake_a", "-"), isolated.get("fake_a_line_ok", "-")))
+    if isolated.get("second_fakes") != "1":
+        problems.append("a second session lists %s fakes" % isolated.get("second_fakes", "-"))
+    evidence = "; ".join(problems) if problems else ("C++ and Objective-C: each hidden, asked once, logged once; Local and "
+                                                     "Fake A answered after; a second session lists Fake A only")
+    return ("Throw: isolated, logged once", not problems, evidence)
+
+
+def search_host_check_flood(launch):
+    flood = search_host_one(launch, "search_host_flood")
+    if flood is None:
+        return ("Flood: capped at the limit", False, "no flood line")
+    problems = []
+    if flood.get("changed") != "1":
+        problems.append("%s pages changed the line" % flood.get("changed"))
+    if flood.get("line_ok") != "1":
+        problems.append("the line doesn't read %s+ tracks" % flood.get("limit"))
+    if set(search_host_violations(flood)) != {"rows_over_the_limit"}:
+        problems.append("violations %s, not rows_over_the_limit alone" % flood.get("violations"))
+    if flood.get("timed_out") != "0":
+        problems.append("the flood didn't end")
+    evidence = "; ".join(problems) if problems else "%s pages, %s rows sent; 1 page changed the line, which reads %s+" % (
+        flood.get("pages"), flood.get("rows"), flood.get("limit"))
+    return ("Flood: capped at the limit", not problems, evidence)
+
+
+def search_host_check_local(launch):
+    warm = search_host_one(launch, "search_host_warm") or {}
+    values, last = search_host_keys(launch)
+    n = to_int(warm.get("tracks"), 0) or 0
+    what = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+    if not values or n <= 0:
+        return (what, False, "no keys" if not values else "no corpus (tracks=%s)" % warm.get("tracks", "-"))
+    p95 = search_percentile(values, 0.95)
+    scale = max(1.0, SEARCH_HOST_SCALE_N / float(n))
+    scaled = p95 * scale if p95 != SEARCH_INF else SEARCH_INF
+    passed = p95 < SEARCH_HOST_TARGET_MS and scaled < SEARCH_HOST_TARGET_MS
+    aborted = sum(1 for v in values if v == SEARCH_INF)
+    evidence = "p95 %s ms over %d keys (%d aborted) at %d tracks, %s ms scaled to 100k; last keys' p95 %s ms" % (
+        search_ms_text(p95), len(values), aborted, n, search_ms_text(scaled), search_ms_text(search_percentile(last, 0.95)))
+    return (what, passed, evidence)
+
+
+def search_host_checks(launch):
+    trial = search_host_trial_of(launch)
+    if trial is None:
+        return [("The trial ran", False, "no search_host trial in this launch")]
+    return [search_host_check_ran(launch, trial), search_host_check_storm(launch), search_host_check_hang(launch),
+            search_host_check_throw(launch), search_host_check_flood(launch), search_host_check_local(launch)]
+
+
+def search_host_abort_text(launch):
+    abort = search_host_one(launch, "search_host_abort")
+    if abort is None or (to_int(abort.get("n"), 0) or 0) == 0:
+        return "no cancelled Local search ended in the storm"
+    p95 = to_float(abort.get("p95_ms"))
+    word = "within" if p95 is not None and p95 < SEARCH_HOST_ABORT_MS else "over"
+    return "%s cancelled searches: p50 %s, p95 %s, max %s ms, %s the proposed %.0f ms" % (
+        abort.get("n"), abort.get("p50_ms"), abort.get("p95_ms"), abort.get("max_ms"), word, SEARCH_HOST_ABORT_MS)
+
+
+def search_host_verdict(folder):
+    """One --search-host launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    failed = [what for what, passed, _ in search_host_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def search_host_report(folder):
+    """The launch's checks, Local's typing, abort latency and each step's longest main-thread pass, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search host (U1-4)", "", "Launch %s. \"Search host trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_host_checks(launch):
+        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+    warm = search_host_one(launch, "search_host_warm") or {}
+    lines += ["", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s ms)."
+              % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"), warm.get("slice_max_ms", "-"),
+                 warm.get("own_build_ms", "-")),
+              "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
+              "| Step | Longest main pass ms | Passes |", "|---|---|---|"]
+    busy = search_host_busy(launch)
+    for step in SEARCH_HOST_STEPS:
+        r = busy.get(step) or {}
+        lines.append("| %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("passes", "-")))
+    lines += ["", "| Source | Tasks | Cancelled | One on_done | Pages | Late sent | Late taken | Violations |",
+              "|---|---|---|---|---|---|---|---|"]
+    for source, r in sorted(search_host_storm(launch).items()):
+        lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            source.replace("_", " "), r.get("tasks"), r.get("cancelled"), r.get("done_once"), r.get("pages"),
+            r.get("late_offered"), r.get("late_taken"), r.get("violations")))
+    return "\n".join(lines) + "\n"
+
+
+def search_idle_flags(launches):
+    """U1's exit (sketch 4.4): a launch with no search_host trial whose quit says the host listed providers or Local built
+    a corpus. Classic is unchanged for anyone without jl_search. A launch with no "# search_idle" (a probe from before
+    U1-3, or no quit) says nothing."""
+    flags = []
+    for launch in launches:
+        if search_host_trial_of(launch) is not None:
+            continue
+        for r in search_records(launch, "search_idle"):
+            if r.get("enumerated", "0") != "0" or r.get("builds", "0") != "0":
+                flags.append("unified search ran in %s with no jl_search: enumerated=%s builds=%s" % (
+                    launch.describe(), r.get("enumerated", "-"), r.get("builds", "-")))
+    return flags
+
+
+def search_host_lines(launches):
+    """The label report's word on its search host launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_host_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Search host", "",
+             "The source host driven through Local and the probe's fake sources (U1-4, \"Search host trial\" in "
+             "docs/OPEN_PATH_PROBE.md). The numbers are probe_report.py --search-host-report over the launch's folder.", ""]
+    for launch in taken:
+        failed = [what for what, passed, _ in search_host_checks(launch) if not passed]
+        lines.append("- %s: %s." % (launch.describe(), "pass" if not failed else "FAIL: " + "; ".join(failed)))
+    return lines + [""]
+
+
 def search_lines(launches):
     """The label report's word on its search launches: how each ended, and where the numbers are."""
     taken = search_launches(launches)
@@ -11692,6 +11961,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(decorated_lines(launches))
     lines.extend(fields_lines(launches))
     lines.extend(search_lines(launches))
+    lines.extend(search_host_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -11703,7 +11973,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
              status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + search_flags(launches) +
-             group_flags(launches) +
+             search_idle_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -11810,6 +12080,10 @@ def main():
     parser.add_argument("--search-report", metavar="FOLDER", nargs="+", help="prints the search census and keystroke "
                         "cost (U1-0) over a --search run's launches, the OS-cold and the app-cold, as markdown with its exit "
                         "verdicts; exits 2 if a launch didn't settle or its search trial didn't end ok")
+    parser.add_argument("--search-host-verdict", metavar="FOLDER", help="prints what one --search-host launch came to "
+                        "(U1-4): pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-host-report", metavar="FOLDER", help="prints one --search-host launch's checks and "
+                        "numbers (U1-4) as markdown; exits 2 if a check failed")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -11876,6 +12150,18 @@ def main():
             sys.exit("no such folder: " + args.fields_verdict)
         verdict = fields_verdict(args.fields_verdict)
         print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_host_verdict or args.search_host_report:
+        folder = args.search_host_verdict or args.search_host_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_host_verdict(folder)
+        if args.search_host_report:
+            sys.stdout.write(search_host_report(folder))
+        else:
+            print(verdict)
         if verdict != "pass":
             sys.exit(2)
         return

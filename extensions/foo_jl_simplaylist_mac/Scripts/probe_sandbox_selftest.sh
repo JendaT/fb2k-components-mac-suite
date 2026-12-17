@@ -1060,6 +1060,55 @@ def search_offmain_trial(index, trial):
     note("trial_end", "kind=search_offmain status=ok elapsed_ms=900 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=2 "
                       "guard_stops=0")
 
+# U1-4: the search host trial, as the probe writes it with the fake sources registered (launch --fake-source, recorded in
+# fake_source_env) and the own engine pinned: Local first, the keys, the storm (Fake B's racy late pages dropped), the flood,
+# the hang read at its deadline, the two throws, each step's longest main pass. With none registered it ends at once,
+# status=no_fake. With app_mode host_late a late page of Local's reached the session, as a host that missed a cancel would.
+search_host_plan = any(t.get("kind") == "search_host" for t in plan["trials"])
+def search_host_trial(index, trial):
+    global now
+    registered = os.environ.get("SPL_PROBE_FAKE_SOURCE") == "1"
+    with open(os.path.join(fake, "fake_source_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset"))
+    engine = pinned.get("search_engine", 0) if pin else 0
+    def note(tag, text):
+        global now
+        now += 1000000
+        lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
+    note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
+    note("trial_begin", "kind=search_host fake=%d engine=%d playlists=4 f10k=1" % (1 if registered else 0, engine))
+    if not registered:
+        note("trial_end", "kind=search_host status=no_fake elapsed_ms=0 keys=0 key_aborted=0")
+        return
+    note("search_picks", "picks=2 keys=4 keyword_skips=0")
+    note("search_host_enum", "providers=4 sources=4 order=Local,Fake_A,Fake_B,Fake_C local_first=1 fakes=1")
+    note("search_host_warm", "ms=300.00 timed_out=0 tracks=10000 engine=%d snap_ms=40.00 slice_max_ms=8.00 lib_items_ms=0.10 "
+         "own_build_ms=20.00 core_build_ms=0.00" % engine)
+    note("search_host_busy", "step=warm busy_max_ms=8.00 passes=20")
+    for pick in range(2):
+        for qlen in (1, 2):
+            note("search_host_key", "pick=%d qlen=%d engine=%d ms=2.00 hits=40 status=0 aborted=0" % (pick, qlen, engine))
+    note("search_host_busy", "step=local busy_max_ms=3.00 passes=40")
+    note("search_host_busy", "step=storm busy_max_ms=5.00 passes=300")
+    late = 1 if mode == "host_late" else 0
+    for source in ("Local", "Fake_A", "Fake_B", "Fake_C"):
+        racy = source == "Fake_B"
+        note("search_host_storm", "source=%s tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=300 "
+             "late_offered=%d late_taken=%d violations=%s" % (source, 299 if racy else late, late if source == "Local" else 0,
+                                                              "page_after_cancel:299" if racy else "none"))
+    note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=299 p50_ms=0.30 p95_ms=1.00 max_ms=2.00")
+    note("search_host_busy", "step=flood busy_max_ms=2.00 passes=500")
+    note("search_host_flood", "pages=500 rows=10000 changed=1 limit=10 line_ok=1 timed_out=0 violations=rows_over_the_limit:1")
+    now += 15000000000
+    note("search_host_busy", "step=hang busy_max_ms=1.00 passes=300")
+    note("search_host_hang", "deadline_ms=15000 answering_ms=15002.00 cancel_ms=15001.00 tasks=1 dones=1 done_taken=0 "
+         "violations=none")
+    note("search_host_busy", "step=throw busy_max_ms=1.00 passes=20")
+    note("search_host_throw", "source=Fake_B kind=cpp hidden=1 searches=1 logs=1 line_visible=0")
+    note("search_host_throw", "source=Fake_C kind=objc hidden=1 searches=1 logs=1 line_visible=0")
+    note("search_host_isolated", "local=1 fake_a=1 fake_a_line_ok=1 second_sources=2 second_fakes=1")
+    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=4 key_aborted=0")
+
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
 # launch's SPL_PROBE_FIELDS (launch --fields), recorded in fields_env; with none, provider=0 and nothing else runs. With
@@ -1383,6 +1432,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "search_offmain":
         search_offmain_trial(index, trial)
+        continue
+    if kind == "search_host":
+        search_host_trial(index, trial)
         continue
     if kind == "sort":
         sort_trial(index, trial)
@@ -2190,7 +2242,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan or search_plan or search_offmain_plan:
+if decorated_plan or fields_plan or search_plan or search_offmain_plan or search_host_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2290,7 +2342,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|search|search_offmain)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|search|search_offmain|search_host)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
     # after that step's begin line, no plan_done, and a crash report of this pid.
@@ -5110,7 +5162,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host)"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -5152,7 +5204,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -5252,7 +5304,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -5331,7 +5383,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wdo --compare <that label>"
@@ -5483,7 +5535,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -5580,7 +5632,7 @@ if report_of stl1 | grep -q '^## Status line'; then ok; else bad "the report has
 expect_measure "a rerun has nothing to do" 0 -- --status --label stl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stl1x --reuse-run
-output_has "says so" "--sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 expect_measure "no provider" 0 -- --status --no-provider --label stl2
 output_has "its verdict" "Status line (no provider): pass"
 same "none asked for" "$(cat "$FAKE/status_env")" "0"
@@ -5668,7 +5720,7 @@ if report_of fl1 | grep -q '^Storm over 10 rounds: main ms p50 1.20, max 1.20'; 
 expect_measure "a rerun has nothing to do" 0 -- --fields --label fl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label fl1x --reuse-run
-output_has "says so" "--shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo fields_stale > "$FAKE/app_mode"
 expect_measure "a round whose headers never showed its value fails it" 2 -- --fields --label fl2
 output_has "says which" "Fields refresh: fail: Every round's headers showed its new value within the cap"
@@ -5743,11 +5795,51 @@ expect_measure "a rerun after the crash has nothing to do" 0 -- --search --label
 output_has "says so" "Nothing to run."
 /bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
 expect_measure "no timing on that copy" 1 -- --matrix hit --label se1x --reuse-run
-output_has "says so" "--shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo search_nofilter > "$FAKE/app_mode"
 expect_measure "a core with no filter manager ends the trial early, and the run fails" 2 -- --search --label se2
 output_has "says so" "a search launch's trial didn't end ok"
 if report_of se2 | grep -q "^- search, search r1 os: the trial no_filter"; then ok; else bad "the report doesn't flag the search launch that didn't end ok"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: search host (U1-4)"
+plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
+expect_measure "it needs a label" 1 -- --search-host
+expect_measure "not with the search census" 1 -- --search-host --search --label sh0
+output_has "says so" "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the fields trial" 1 -- --search-host --fields --label sh0
+output_has "says so" "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor a reused copy" 1 -- --search-host --reuse-run --label sh0
+expect_measure "nor a style" 1 -- --search-host --style rows --label sh0
+expect_measure "nor a matrix" 1 -- --search-host --matrix hit --label sh0
+expect_measure "a dry run" 0 -- --search-host --label shdry --dry-run
+output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
+output_has "the fake sources registered" "--plan-file $ROOT/out/shdry.search_host.r1.app.a1/plan-input.json --fake-source"
+output_has "the launch" "shdry.search_host.r1.app.a1: search_host: one host session over Local (own engine) and the three fake sources"
+output_has "the quit's check" "probe_sandbox.sh quit-check shdry.search_host.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --search-host-verdict"
+same "it writes nothing" "$(launch_folders shdry)" "0"
+expect_measure "the launch" 0 -- --search-host --label sh1
+output_has "its verdict" "Search host: pass"
+output_has "where the numbers are" "The numbers: $ROOT/out/sh1.search_host.md"
+same "the plan: the trial, its fixture, the own engine pinned" "$(plan_search_host "$ROOT/out/sh1.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['f10k', 'kind'] {'search_engine': 1} search_host app"
+same "with the fake sources asked for" "$(cat "$FAKE/fake_source_env")" "1"
+same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=1' "$FAKE/open.log")" "1"
+same "its quit checked" "$(inflight_status sh1.search_host.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sh1.search_host"
+if grep -q '^| Throw: isolated, logged once | pass |' "$ROOT/out/sh1.search_host.md"; then ok; else bad "the numbers have no throw row"; fi
+if report_of sh1 | grep -q '^- search_host r1 app: pass\.$'; then ok; else bad "the label report has no search host line"; fi
+expect_measure "a rerun has nothing to do" 0 -- --search-host --label sh1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label sh1x --reuse-run
+output_has "says so" "--shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
+echo host_late > "$FAKE/app_mode"
+expect_measure "a late page the session took fails it" 2 -- --search-host --label sh2
+output_has "says which" "Search host: fail: Cancel storm: 0 late pages, one on_done per task"
+output_has "and exits" "a check of the search host trial failed"
+if report_of sh2 | grep -q '^- search_host r1 app: FAIL: Cancel storm: 0 late pages, one on_done per task\.$'; then ok; else bad "the label report doesn't flag the failed search host launch"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
@@ -5829,7 +5921,7 @@ same "and with the arms the wrong way round, no gain" \
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
-output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 echo sort_bad > "$FAKE/app_mode"
 expect_measure "an unverified sort fails it" 2 -- --sort --label so2
 output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
@@ -5915,7 +6007,7 @@ if report_of stm | grep -q '^- the shell trial run'; then bad "the report flags 
 expect_measure "a rerun has nothing to do" 0 -- --shell-trial main --label stm
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stmx --reuse-run
-output_has "says so" "--sort, --shell-trial, --status, --fields or --search): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search or --search-host): no timing runs on its layout or with its keys"
 expect_measure "edited" 0 -- --shell-trial edited --label ste
 output_has "its verdict" "Shell trial (edited): pass"
 same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"

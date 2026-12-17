@@ -74,6 +74,7 @@
 #include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/SearchFold.h"
+#include "../Core/SearchSession.h"
 #include "../Core/TextIndex.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
@@ -91,12 +92,14 @@
 #include "LocalSearch.h"
 #include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
+#include "SearchProbeFake.h"
 #include "SourceHost.h"
 #import "StatusHost.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
 #import "../../../../shared/jl_status_api.h"
 #include "../../../../shared/jl_pasteboard.h"
+#include "../../../../shared/jl_source_api.h"
 
 #include <SDK/menu_helpers.h>
 
@@ -18992,6 +18995,628 @@ void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_b
     });
 }
 
+// --- Trial kind "search_host" (U1-4): the source host driven through Local and the probe's fake sources. ---
+//
+// docs/design/2026-11-17-unified-search.md, 5.5's fake provider and U1-4; "Search host trial" in docs/OPEN_PATH_PROBE.md.
+// One session of the real host (SourceHost.h), opened as a jl_search element would, which lists the providers: Local
+// first, then the three fakes (SearchProbeFake.h, registered by probe_sandbox.sh launch --fake-source). Its steps, each
+// with the host's record on afresh (hostProbeRecord) and the fakes' scripts set for it:
+// 1. warm:  one text, so Local builds its corpus (snapshot slices, then the engine) before anything is timed.
+// 2. local: the search trial's picks (the 10k fixture, its seed), each one's field typed a character every 80 ms, the
+//           field cleared between picks. Per key, from setText to Local's on_done: what typing costs through the host.
+// 3. storm: kHostStormKeys keystrokes kHostStormGapMs apart, every source searching each. Fake A answers in pages, Fake
+//           B as a racy provider whose queued page still goes out after cancel (the host must drop it), Fake C quickly.
+//           Then each provider's calls against jl_source_contract.h, and how soon Local's cancelled searches end.
+// 4. flood: Fake C sends kHostFloodPages pages of kHostFloodRows rows with no total: the host takes the limit and no
+//           more, and redraws for the first page only.
+// 5. hang:  Fake A never answers: its line reads "isn't answering" at its deadline, the host's default 15 s.
+// 6. throw: Fake B throws a C++ exception from search(), Fake C raises an Objective-C one; each is hidden, logged once
+//           and never asked again, while Local and Fake A go on answering, and a second session lists neither.
+// The longest main-thread busy pass of each step comes from two run-loop observers (wake to sleep), installed for the
+// trial only. Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
+
+constexpr int64_t kHostKeyMs = 80;            // as the search trial's typing
+constexpr int64_t kHostPickGapMs = 200;
+constexpr int64_t kHostSettleMs = 1000;       // the longest a step waits for its last searches to end
+constexpr int64_t kHostWarmWaitMs = 60000;    // the corpus build, at the daily library's size
+constexpr size_t kHostStormKeys = 300;
+constexpr int64_t kHostStormGapMs = 2;
+constexpr uint32_t kHostFloodPages = 500;
+constexpr uint32_t kHostFloodRows = 20;
+constexpr int64_t kHostHangWaitMs = 20000;
+constexpr int64_t kHostThrowGapMs = 300;
+
+namespace fake = simplaylist::search::probe_fake;
+
+struct HostRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    std::shared_ptr<simplaylist::search::HostSession> session;
+    std::vector<std::vector<std::string>> prefixes;  // never logged
+    size_t local = SIZE_MAX;                         // Local's source in the session
+    size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
+    // The run-loop watch: the step's longest busy pass, wake to sleep.
+    const char *step = "-";
+    uint64_t wokeNs = 0;
+    double busyMaxMs = 0;
+    size_t passes = 0;
+    // The hang step's line watch.
+    bool watchHang = false;
+    uint64_t hangKeyNs = 0;
+    uint64_t hangAnsweredNs = 0;
+    // The local step's keys.
+    size_t pick = 0;
+    size_t key = 0;
+    uint64_t keyNs = 0;
+    size_t keys = 0;
+    size_t keysAborted = 0;
+    size_t storm = 0;
+};
+using HostRunPtr = std::shared_ptr<HostRun>;
+
+std::weak_ptr<HostRun> g_hostRun;
+CFRunLoopObserverRef g_hostWatch = nullptr;
+
+void hostWatchActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
+    HostRunPtr run = g_hostRun.lock();
+    if (!run) return;
+    const uint64_t now = nowNs();
+    if (activity == kCFRunLoopAfterWaiting) {
+        run->wokeNs = now;
+        return;
+    }
+    if (run->wokeNs == 0) return;
+    const double busy = (double)(now - run->wokeNs) / 1e6;
+    run->wokeNs = 0;
+    run->passes++;
+    run->busyMaxMs = std::max(run->busyMaxMs, busy);
+}
+
+void hostWatchStart() {
+    if (g_hostWatch) return;
+    g_hostWatch = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, 0,
+                                          hostWatchActivity, nullptr);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_hostWatch, kCFRunLoopCommonModes);
+}
+
+void hostWatchStop() {
+    if (!g_hostWatch) return;
+    CFRunLoopObserverInvalidate(g_hostWatch);
+    CFRelease(g_hostWatch);
+    g_hostWatch = nullptr;
+}
+
+// A step begins: its busy maximum from 0, the host's record and the fakes' counts afresh.
+void hostStep(HostRun &run, const char *step) {
+    run.step = step;
+    run.busyMaxMs = 0;
+    run.passes = 0;
+    run.wokeNs = 0;
+    simplaylist::search::hostProbeRecord(true);
+    fake::resetStats();
+}
+
+void hostBusyLine(const HostRun &run) {
+    note("search_host_busy", "index=%lu step=%s busy_max_ms=%.2f passes=%zu", (unsigned long)run.index, run.step,
+         run.busyMaxMs, run.passes);
+}
+
+void hostFinish(const HostRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    simplaylist::search::hostProbeRecord(false);
+    hostWatchStop();
+    run->watchHang = false;
+    run->session.reset();
+    g_hostRun.reset();
+    note("trial_end", "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu", (unsigned long)run->index,
+         status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->keys, run->keysAborted);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+// At on_quit: the fakes go quiet and the session closes, so nothing of the trial answers after.
+void hostQuit() {
+    fake::quit();
+    if (HostRunPtr run = g_hostRun.lock()) {
+        run->finished = true;
+        run->watchHang = false;
+        run->session.reset();
+    }
+    hostWatchStop();
+}
+
+// As searchGuard: libdispatch isn't exception-transparent.
+void hostGuard(const HostRunPtr &run, void (^body)(void)) {
+    if (run->finished) return;
+    try {
+        body();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, e.what());
+        hostFinish(run, "error");
+    }
+}
+
+void hostAfter(const HostRunPtr &run, int64_t ms, void (^body)(void)) {
+    afterMs(ms, ^{
+        hostGuard(run, body);
+    });
+}
+
+// The step's records of one provider.
+std::vector<simplaylist::search::HostProbeTask> hostTasksOf(size_t provider) {
+    std::vector<simplaylist::search::HostProbeTask> out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.provider == provider) out.push_back(task);
+    }
+    return out;
+}
+
+bool hostAllDone() {
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.dones == 0) return false;
+    }
+    return true;
+}
+
+// Waits until every recorded search has its on_done, or limitMs; then runs then.
+void hostWaitDone(const HostRunPtr &run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
+    hostGuard(run, ^{
+        if (hostAllDone()) {
+            then(false);
+            return;
+        }
+        if ((int64_t)((nowNs() - sinceNs) / NSEC_PER_MSEC) >= limitMs) {
+            then(true);
+            return;
+        }
+        hostAfter(run, 5, ^{
+            hostWaitDone(run, sinceNs, limitMs, then);
+        });
+    });
+}
+
+size_t hostProviderOf(const HostRun &run, size_t source) {
+    return run.session ? run.session->probeProvider(source) : SIZE_MAX;
+}
+
+std::string hostViolationsText(size_t provider) {
+    std::string out;
+    for (const auto &[rule, count] : simplaylist::search::hostProbeViolations(provider)) {
+        std::string name = rule;
+        for (char &c : name) {
+            if (c == ' ') c = '_';
+        }
+        out += (out.empty() ? "" : ",") + name + ":" + std::to_string(count);
+    }
+    return out.empty() ? "none" : out;
+}
+
+fake::Script hostQuiet() {
+    fake::Script script;
+    script.mode = fake::Mode::Pages;
+    script.pages = 1;
+    script.rows = 2;
+    script.total = 2;
+    script.firstDelayMs = 1;
+    return script;
+}
+
+void hostLocalStep(HostRunPtr run);
+void hostStormStep(HostRunPtr run);
+void hostFloodStep(HostRunPtr run);
+void hostHangStep(HostRunPtr run);
+void hostThrowStep(HostRunPtr run);
+
+// The session's changed callback: the hang step's watch for its line.
+void hostChanged() {
+    HostRunPtr run = g_hostRun.lock();
+    if (!run || !run->watchHang || run->hangAnsweredNs != 0 || !run->session) return;
+    const simplaylist::search::HostLine line = run->session->line(run->fakes[0]);
+    if (line.text.rfind(std::string(fake::name(0)) + " isn't answering", 0) == 0) run->hangAnsweredNs = nowNs();
+}
+
+void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<HostRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    g_hostRun = run;
+    hostGuard(run, ^{
+        std::string resolvedBy;
+        SearchRun picks;
+        id f10k = spec[@"f10k"];
+        if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        // The setting as Local reads it at each search (the plan's pin), not localSearchStats' last read: none yet.
+        const int64_t engine =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+        note("trial_begin", "index=%lu kind=search_host fake=%d engine=%lld playlists=%zu f10k=%d", (unsigned long)index,
+             fake::registered() ? 1 : 0, (long long)engine, playlist_manager::get()->get_playlist_count(),
+             picks.refs.f10k.empty() ? 0 : 1);
+        if (!fake::registered()) {
+            hostFinish(run, "no_fake");
+            return;
+        }
+        size_t keywordSkips = 0;
+        searchPickTexts(picks, keywordSkips);
+        run->prefixes = std::move(picks.prefixes);
+        size_t keys = 0;
+        for (const auto &typed : run->prefixes) keys += typed.size();
+        note("search_picks", "index=%lu picks=%zu keys=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(),
+             keys, keywordSkips);
+        for (size_t slot = 0; slot < fake::kSlots; slot++) {
+            fake::setIdentity(slot, fake::Identity{});
+            fake::setScript(slot, hostQuiet());
+        }
+        hostWatchStart();
+        run->session = simplaylist::search::HostSession::open([] { hostChanged(); });
+        std::string order;
+        for (size_t source = 0; source < run->session->sourceCount(); source++) {
+            const size_t provider = hostProviderOf(*run, source);
+            const std::string name = simplaylist::search::providerName(provider);
+            order += (order.empty() ? "" : ",") + name;
+            if (name == "Local") run->local = source;
+            for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                if (name == fake::name(slot)) run->fakes[slot] = source;
+            }
+        }
+        for (char &c : order) {
+            if (c == ' ') c = '_';
+        }
+        bool fakesFound = true;
+        for (size_t slot = 0; slot < fake::kSlots; slot++) fakesFound = fakesFound && run->fakes[slot] != SIZE_MAX;
+        note("search_host_enum", "index=%lu providers=%zu sources=%zu order=%s local_first=%d fakes=%d",
+             (unsigned long)index, simplaylist::search::providerCount(), run->session->sourceCount(), order.c_str(),
+             run->local == 0 ? 1 : 0, fakesFound ? 1 : 0);
+        if (run->local == SIZE_MAX || !fakesFound) {
+            hostFinish(run, "no_sources");
+            return;
+        }
+        // 1. warm: Local's corpus, built by the first search.
+        hostStep(*run, "warm");
+        const uint64_t warmNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("a") : run->prefixes[0][0]);
+        hostWaitDone(run, warmNs, kHostWarmWaitMs, ^(bool timedOut) {
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            const auto tasks = hostTasksOf(hostProviderOf(*run, run->local));
+            const double ms = tasks.empty() || tasks.back().doneNs == 0 ? -1 : (double)(tasks.back().doneNs - warmNs) / 1e6;
+            note("search_host_warm",
+                 "index=%lu ms=%.2f timed_out=%d tracks=%zu engine=%d snap_ms=%.2f slice_max_ms=%.2f lib_items_ms=%.2f "
+                 "own_build_ms=%.2f core_build_ms=%.2f",
+                 (unsigned long)run->index, ms, timedOut ? 1 : 0, stats.tracks, stats.engine, stats.lastSnapMs,
+                 stats.lastSliceMaxMs, stats.lastLibItemsMs, stats.lastOwnBuildMs, stats.lastCoreBuildMs);
+            hostBusyLine(*run);
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostStep(*run, "local");
+                run->pick = 0;
+                run->key = 0;
+                hostLocalStep(run);
+            });
+        });
+    });
+}
+
+// 2. local: the key just typed's Local search, once it ended or the next key comes.
+void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs) {
+    const auto tasks = hostTasksOf(hostProviderOf(run, run.local));
+    const simplaylist::search::HostProbeTask *task = nullptr;
+    for (const auto &candidate : tasks) {
+        if (candidate.startNs >= keyNs) {
+            task = &candidate;
+            break;
+        }
+    }
+    const bool ended = task && task->dones > 0;
+    const bool aborted = !task || !ended || task->doneStatus != jl_source_ok || task->cancelNs != 0;
+    const double ms = ended ? (double)(task->doneNs - keyNs) / 1e6 : -1;
+    run.keys++;
+    if (aborted) run.keysAborted++;
+    const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+    note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=%.2f hits=%s status=%u aborted=%d",
+         (unsigned long)run.index, pick, spl_probe::searchTextLength(run.prefixes[pick][key]), stats.engine, ms,
+         task && task->lastTotal != jl_total_unknown ? std::to_string(task->lastTotal).c_str() : "-",
+         task ? task->doneStatus : 0u, aborted ? 1 : 0);
+}
+
+void hostLocalStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        if (run->pick >= run->prefixes.size()) {
+            hostBusyLine(*run);
+            hostAfter(run, kHostPickGapMs, ^{
+                hostStormStep(run);
+            });
+            return;
+        }
+        const std::vector<std::string> &typed = run->prefixes[run->pick];
+        run->keyNs = nowNs();
+        run->session->setText(typed[run->key]);
+        const size_t pick = run->pick;
+        const size_t key = run->key;
+        const uint64_t keyNs = run->keyNs;
+        if (key + 1 < typed.size()) {
+            hostAfter(run, kHostKeyMs, ^{
+                hostLocalKeyLine(*run, pick, key, keyNs);
+                run->key++;
+                hostLocalStep(run);
+            });
+            return;
+        }
+        // The pick's last key: its search waits as long as it takes, up to kHostSettleMs.
+        hostWaitDone(run, keyNs, kHostSettleMs, ^(bool) {
+            hostLocalKeyLine(*run, pick, key, keyNs);
+            run->session->setText("");
+            run->pick++;
+            run->key = 0;
+            hostAfter(run, kHostPickGapMs, ^{
+                hostLocalStep(run);
+            });
+        });
+    });
+}
+
+// 3. storm.
+void hostStormKey(HostRunPtr run, uint64_t stormNs);
+
+void hostStormStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script pages;
+        pages.mode = fake::Mode::Pages;
+        pages.pages = 3;
+        pages.rows = 4;
+        pages.total = 12;
+        pages.firstDelayMs = 3;
+        pages.gapMs = 5;
+        fake::Script late = pages;
+        late.mode = fake::Mode::Late;
+        fake::setScript(0, pages);
+        fake::setScript(1, late);
+        fake::setScript(2, hostQuiet());
+        hostStep(*run, "storm");
+        run->storm = 0;
+        hostStormKey(run, nowNs());
+    });
+}
+
+void hostStormKey(HostRunPtr run, uint64_t stormNs) {
+    hostGuard(run, ^{
+        if (run->storm >= kHostStormKeys) {
+            hostWaitDone(run, nowNs(), kHostSettleMs, ^(bool timedOut) {
+                hostBusyLine(*run);
+                std::vector<double> abortMs;
+                for (size_t source = 0; source < run->session->sourceCount(); source++) {
+                    const size_t provider = hostProviderOf(*run, source);
+                    size_t cancelled = 0, once = 0, missing = 0, extra = 0, pages = 0, lateOffered = 0, lateTaken = 0;
+                    const auto tasks = hostTasksOf(provider);
+                    for (const auto &task : tasks) {
+                        if (task.cancelNs != 0) cancelled++;
+                        if (task.dones == 1) once++;
+                        if (task.dones == 0) missing++;
+                        if (task.dones > 1) extra++;
+                        pages += task.pages;
+                        lateOffered += task.pagesAfterCancel;
+                        lateTaken += task.pagesChangedAfterCancel;
+                        if (source == run->local && task.cancelNs != 0 && task.doneNs > task.cancelNs) {
+                            abortMs.push_back((double)(task.doneNs - task.cancelNs) / 1e6);
+                        }
+                    }
+                    std::string name = simplaylist::search::providerName(provider);
+                    for (char &c : name) {
+                        if (c == ' ') c = '_';
+                    }
+                    note("search_host_storm",
+                         "index=%lu source=%s tasks=%zu cancelled=%zu done_once=%zu done_missing=%zu done_extra=%zu "
+                         "pages=%zu late_offered=%zu late_taken=%zu violations=%s",
+                         (unsigned long)run->index, name.c_str(), tasks.size(), cancelled, once, missing, extra, pages,
+                         lateOffered, lateTaken, hostViolationsText(provider).c_str());
+                }
+                const double maxMs = abortMs.empty() ? 0 : *std::max_element(abortMs.begin(), abortMs.end());
+                note("search_host_abort", "index=%lu keys=%zu gap_ms=%lld timed_out=%d n=%zu p50_ms=%.2f p95_ms=%.2f max_ms=%.2f",
+                     (unsigned long)run->index, kHostStormKeys, (long long)kHostStormGapMs, timedOut ? 1 : 0,
+                     abortMs.size(), spl_probe::searchNearestRank(abortMs, 0.5), spl_probe::searchNearestRank(abortMs, 0.95),
+                     maxMs);
+                run->session->setText("");
+                hostAfter(run, kHostPickGapMs, ^{
+                    hostFloodStep(run);
+                });
+            });
+            return;
+        }
+        // Up and down the first pick's prefixes, so each key differs from the one before.
+        const std::vector<std::string> &typed = run->prefixes.empty() ? std::vector<std::string>{"a", "ab"} : run->prefixes[0];
+        const size_t span = std::max<size_t>(typed.size(), 2);
+        const size_t cycle = 2 * (span - 1);
+        const size_t at = run->storm % cycle;
+        const size_t which = at < span ? at : cycle - at;
+        run->session->setText(typed[std::min(which, typed.size() - 1)] + (typed.size() < 2 && which == 1 ? "b" : ""));
+        run->storm++;
+        hostAfter(run, kHostStormGapMs, ^{
+            hostStormKey(run, stormNs);
+        });
+    });
+}
+
+// 4. flood.
+void hostFloodStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script flood;
+        flood.mode = fake::Mode::Pages;
+        flood.pages = kHostFloodPages;
+        flood.rows = kHostFloodRows;
+        flood.total = jl_total_unknown;
+        fake::Script none = hostQuiet();
+        fake::setScript(0, none);
+        fake::setScript(1, none);
+        fake::setScript(2, flood);
+        hostStep(*run, "flood");
+        const uint64_t startNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("fl") : run->prefixes.back().front());
+        hostWaitDone(run, startNs, 10000, ^(bool timedOut) {
+            hostBusyLine(*run);
+            const size_t provider = hostProviderOf(*run, run->fakes[2]);
+            const auto tasks = hostTasksOf(provider);
+            uint64_t pages = 0, rows = 0, changed = 0;
+            for (const auto &task : tasks) {
+                pages += task.pages;
+                rows += task.rows;
+                changed += task.pagesChanged;
+            }
+            const simplaylist::search::HostLine line = run->session->line(run->fakes[2]);
+            const std::string expected = std::string(fake::name(2)) + " — " +
+                                         std::to_string(SearchSession::kRowsPerKind) + "+ tracks";
+            note("search_host_flood",
+                 "index=%lu pages=%llu rows=%llu changed=%llu limit=%u line_ok=%d timed_out=%d violations=%s",
+                 (unsigned long)run->index, (unsigned long long)pages, (unsigned long long)rows,
+                 (unsigned long long)changed, SearchSession::kRowsPerKind, line.text == expected ? 1 : 0, timedOut ? 1 : 0,
+                 hostViolationsText(provider).c_str());
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostHangStep(run);
+            });
+        });
+    });
+}
+
+// 5. hang.
+void hostHangWait(HostRunPtr run);
+
+void hostHangStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script hang;
+        hang.mode = fake::Mode::Hang;
+        fake::setScript(0, hang);
+        fake::setScript(1, hostQuiet());
+        fake::setScript(2, hostQuiet());
+        hostStep(*run, "hang");
+        run->hangAnsweredNs = 0;
+        run->watchHang = true;
+        run->hangKeyNs = nowNs();
+        run->session->setText(run->prefixes.empty() ? std::string("hang") : run->prefixes.front().back());
+        hostHangWait(run);
+    });
+}
+
+void hostHangWait(HostRunPtr run) {
+    hostGuard(run, ^{
+        const int64_t waited = (int64_t)((nowNs() - run->hangKeyNs) / NSEC_PER_MSEC);
+        if (run->hangAnsweredNs == 0 && waited < kHostHangWaitMs) {
+            hostChanged();  // as a poll too, in case no change was signalled
+            hostAfter(run, 50, ^{
+                hostHangWait(run);
+            });
+            return;
+        }
+        run->watchHang = false;
+        // A hop more, so the fake's on_done(cancelled) after the host's cancel has come.
+        hostAfter(run, 50, ^{
+            hostBusyLine(*run);
+            const size_t provider = hostProviderOf(*run, run->fakes[0]);
+            const auto tasks = hostTasksOf(provider);
+            const fake::Stats stats = fake::stats(0);
+            const double answering = run->hangAnsweredNs ? (double)(run->hangAnsweredNs - run->hangKeyNs) / 1e6 : -1;
+            const double cancel = stats.lastCancelNs > run->hangKeyNs ? (double)(stats.lastCancelNs - run->hangKeyNs) / 1e6 : -1;
+            note("search_host_hang",
+                 "index=%lu deadline_ms=%u answering_ms=%.2f cancel_ms=%.2f tasks=%zu dones=%u done_taken=%d violations=%s",
+                 (unsigned long)run->index, SearchSession::searchDeadlineMs(0), answering, cancel, tasks.size(),
+                 tasks.empty() ? 0u : tasks.back().dones, !tasks.empty() && tasks.back().doneTaken ? 1 : 0,
+                 hostViolationsText(provider).c_str());
+            run->session->setText("");
+            hostAfter(run, kHostPickGapMs, ^{
+                hostThrowStep(run);
+            });
+        });
+    });
+}
+
+// 6. throw.
+void hostThrowEnd(HostRunPtr run, uint64_t secondNs);
+
+void hostThrowStep(HostRunPtr run) {
+    hostGuard(run, ^{
+        fake::Script answer;
+        answer.mode = fake::Mode::Pages;
+        answer.pages = 1;
+        answer.rows = 3;
+        answer.total = 3;
+        answer.firstDelayMs = 1;
+        fake::Script cpp;
+        cpp.mode = fake::Mode::ThrowCpp;
+        fake::Script objc;
+        objc.mode = fake::Mode::ThrowObjc;
+        fake::setScript(0, answer);
+        fake::setScript(1, cpp);
+        fake::setScript(2, objc);
+        hostStep(*run, "throw");
+        const std::string first = run->prefixes.empty() ? std::string("t") : run->prefixes.front().front();
+        run->session->setText(first);
+        hostAfter(run, kHostThrowGapMs, ^{
+            const std::string second = run->prefixes.empty() ? std::string("th")
+                                                             : run->prefixes.front()[std::min<size_t>(1, run->prefixes.front().size() - 1)];
+            const uint64_t secondNs = nowNs();
+            run->session->setText(second == first ? first + " x" : second);
+            hostWaitDone(run, secondNs, kHostSettleMs, ^(bool) {
+                hostThrowEnd(run, secondNs);
+            });
+        });
+    });
+}
+
+void hostThrowEnd(HostRunPtr run, uint64_t secondNs) {
+    hostGuard(run, ^{
+        hostBusyLine(*run);
+        const char *kinds[fake::kSlots] = {"-", "cpp", "objc"};
+        for (size_t slot = 1; slot < fake::kSlots; slot++) {
+            const size_t provider = hostProviderOf(*run, run->fakes[slot]);
+            const simplaylist::search::HostLine line = run->session->line(run->fakes[slot]);
+            std::string name = fake::name(slot);
+            for (char &c : name) {
+                if (c == ' ') c = '_';
+            }
+            note("search_host_throw", "index=%lu source=%s kind=%s hidden=%d searches=%llu logs=%zu line_visible=%d",
+                 (unsigned long)run->index, name.c_str(), kinds[slot],
+                 simplaylist::search::providerHidden(provider) ? 1 : 0, (unsigned long long)fake::stats(slot).searches,
+                 simplaylist::search::providerThrowLogs(provider), line.visible ? 1 : 0);
+        }
+        // Whether the others answered the second text, after the throws.
+        auto answered = [&](size_t source) {
+            for (const auto &task : hostTasksOf(hostProviderOf(*run, source))) {
+                if (task.startNs >= secondNs && task.doneTaken && task.doneStatus == jl_source_ok) return true;
+            }
+            return false;
+        };
+        const bool local = answered(run->local);
+        const bool fakeA = answered(run->fakes[0]);
+        const simplaylist::search::HostLine lineA = run->session->line(run->fakes[0]);
+        const std::string expectedA = std::string(fake::name(0)) + " — 3 tracks";
+        auto second = simplaylist::search::HostSession::open([] {});
+        size_t secondFakes = 0;
+        for (size_t source = 0; source < second->sourceCount(); source++) {
+            const std::string name = simplaylist::search::providerName(second->probeProvider(source));
+            for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                if (name == fake::name(slot)) secondFakes++;
+            }
+        }
+        const size_t secondSources = second->sourceCount();
+        second.reset();
+        note("search_host_isolated", "index=%lu local=%d fake_a=%d fake_a_line_ok=%d second_sources=%zu second_fakes=%zu",
+             (unsigned long)run->index, local ? 1 : 0, fakeA ? 1 : 0, lineA.text == expectedA ? 1 : 0, secondSources,
+             secondFakes);
+        run->session->setText("");
+        hostFinish(run, "ok");
+    });
+}
+
+void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        waitForLaunchSettled(index, nowNs(), "search_settle", ^{
+            startSearchHost(index, spec, next);
+        });
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -19092,6 +19717,8 @@ void runNextTrial() {
         runSearchTrial(index, trial, next);
     } else if ([name isEqualToString:@"search_offmain"]) {
         runSearchOffmainTrial(index, trial, next);
+    } else if ([name isEqualToString:@"search_host"]) {
+        runSearchHostTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -19310,6 +19937,8 @@ public:
         if (g_probeFields) g_probeFields->takeHeld();
         // A search trial cut short by the quit: its running search and longer work abort, so its worker leaves the gate.
         searchQuit();
+        // A search_host trial's session closes, and the fake sources deliver nothing more.
+        hostQuit();
         // U1-3: whether anything of unified search ran. A run with no jl_search element lists no source and builds no
         // corpus: classic is unchanged for anyone without it (sketch 4.4). builds counts since launch, so it reads the
         // same whether SimPlaylist's own quit came first or not.
@@ -19407,6 +20036,9 @@ __attribute__((constructor)) void armFromEnvironment() {
     if (fields && strcmp(fields, "1") == 0) {
         static service_factory_single_t<probe_fields> fieldsFactory;
     }
+    // The same for the search_host trial's fake sources (U1-4): only with SPL_PROBE_FAKE_SOURCE=1 (probe_sandbox.sh launch
+    // --fake-source), here, at dlopen, as the source host lists the providers once.
+    simplaylist::search::probe_fake::registerFromEnvironment();
     // The same, armed only: the list-operations trial's console lines. It keeps nothing unless a step of that trial runs.
     static service_factory_single_t<probe_console_receiver> consoleReceiver;
 

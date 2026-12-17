@@ -5,8 +5,9 @@
 //  src/Core/SearchSession.h (unified-search design 3.2-3.5, 5.5, U1-2), on a fake clock: deadlines' defaults and caps;
 //  the schedule (live, debounced, enter-only; typing cancels; the same text changes nothing; states and syntax keep a
 //  source from searching; Return starts enter-only sources and ends a debounce); generations (stale and finished
-//  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; the
-//  Enter target and its moves; knownEmpty; every line text; groupDigits; the Show cap; searchOrigin.
+//  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; a flood
+//  (rows past the limit dropped, a page that changes nothing says so, U1-4); the Enter target and its moves;
+//  knownEmpty; every line text; groupDigits; the Show cap; searchOrigin.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -203,6 +204,26 @@ void testSlots() {
     CHECK(s.slots(kTidal, Section::Tracks).empty(), "a new text empties the slots");
 }
 
+// U1-4: a provider's rows past the limit are dropped, and a page that changes nothing says so.
+void testFlood() {
+    g_context = "flood";
+    Session s({Source{"Fake", 0, false, false, 0}});
+    s.typed(0, "x", false);
+    const uint64_t g = s.due(0)[0].generation;
+    CHECK(s.page(0, g, EntityKind::Track, 7, kTotalUnknown), "7 rows taken");
+    CHECK(s.page(0, g, EntityKind::Track, 20, kTotalUnknown), "3 more fill the limit");
+    CHECK(!s.page(0, g, EntityKind::Track, 20, kTotalUnknown), "past the limit, nothing changes");
+    CHECK(!s.page(0, g, EntityKind::Track, 0, kTotalUnknown), "an empty page with the same total changes nothing");
+    CHECK_STR(s.line(0, 0).text, "Fake — 10+ tracks ↵", "capped at the limit");
+    CHECK(s.page(0, g, EntityKind::Track, 5, 61204), "a new total is taken with no room left");
+    CHECK_STR(s.line(0, 0).text, "Fake — 61,204 tracks ↵", "the total read");
+    CHECK(s.page(0, g, EntityKind::Album, 1, 1), "another kind has its own limit");
+    CHECK(!s.page(0, g, EntityKind::Album, 0, 1), "the same total again changes nothing");
+    CHECK(s.page(0, g, EntityKind::Track, 0, 0), "a total back to 0 is a change");
+    CHECK_EQ(s.slots(0, Section::Tracks).size(), 4, "slots from the first rows only");
+    CHECK(s.slots(0, Section::Tracks)[3] == (SlotRef{EntityKind::Track, 3}), "the fourth slot is the fourth row");
+}
+
 void testEnterTarget() {
     g_context = "enter target";
     Session s = threeSources();
@@ -342,6 +363,7 @@ int main() {
     testGenerations();
     testExpireAndWake();
     testSlots();
+    testFlood();
     testEnterTarget();
     testKnownEmpty();
     testLines();

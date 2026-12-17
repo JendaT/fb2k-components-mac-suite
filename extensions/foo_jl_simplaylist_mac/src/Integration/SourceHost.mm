@@ -16,6 +16,12 @@
 
 #import <Foundation/Foundation.h>
 
+#if SIMPLAYLIST_PROBE
+#include "../../../../shared/jl_source_contract.h"
+
+#include <pthread.h>
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -50,6 +56,9 @@ struct Provider {
     uint32_t searchDeadline = 0;
     uint32_t resolveDeadline = 0;
     bool broken = false;  // threw once: hidden for the process
+#if SIMPLAYLIST_PROBE
+    size_t throwLogs = 0;
+#endif
 };
 
 struct Registry {
@@ -77,6 +86,9 @@ bool guarded(Provider &provider, const char *what, F &&call) {
     } catch (...) {
         logHost(provider.name + " " + what + " threw; hidden until foobar2000 restarts");
     }
+#if SIMPLAYLIST_PROBE
+    provider.throwLogs++;
+#endif
     provider.broken = true;
     return false;
 }
@@ -141,6 +153,70 @@ SearchSession::SourceState stateOf(jl_source_state state) {
     return state <= jl_state_loading ? (SearchSession::SourceState)state : SearchSession::SourceState::Ready;
 }
 
+#if SIMPLAYLIST_PROBE
+// The search_host trial's record (U1-4): a HostProbeTask per search started while on, and each provider's calls as
+// jl_source_contract.h's events. Ids only grow, so a sink of a cleared record finds none.
+struct ProbeLog {
+    bool on = false;
+    uint32_t base = 0;    // ids up to this one were cleared
+    uint32_t nextId = 0;
+    uint32_t inside = 0;  // the task whose search() call is running
+    std::vector<HostProbeTask> tasks;
+    std::vector<std::vector<jl_source_contract::Event>> events;  // by provider
+};
+
+ProbeLog &probeLog() {
+    static ProbeLog *log = new ProbeLog;  // main's, never destroyed
+    return *log;
+}
+
+uint64_t probeNow() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+
+HostProbeTask *probeTaskOf(uint32_t id) {
+    ProbeLog &log = probeLog();
+    if (!log.on || id <= log.base || id - log.base > log.tasks.size()) return nullptr;
+    return &log.tasks[id - log.base - 1];
+}
+
+void probeEvent(uint32_t id, jl_source_contract::EventType type, uint32_t kind = 0, uint32_t count = 0,
+                uint32_t status = 0) {
+    ProbeLog &log = probeLog();
+    HostProbeTask *task = probeTaskOf(id);
+    if (!task) return;
+    if (log.events.size() <= task->provider) log.events.resize(task->provider + 1);
+    jl_source_contract::Event event;
+    event.type = type;
+    event.task = id;
+    event.kind = kind;
+    event.count = count;
+    event.status = status;
+    event.onMain = pthread_main_np() != 0;
+    event.insideCall = type != jl_source_contract::EventType::Start && log.inside == id;
+    log.events[task->provider].push_back(event);
+}
+
+// A search about to start: its record and Start event; 0 while not recording.
+uint32_t probeStart(size_t provider) {
+    ProbeLog &log = probeLog();
+    if (!log.on) return 0;
+    HostProbeTask task;
+    task.provider = provider;
+    task.startNs = probeNow();
+    log.tasks.push_back(task);
+    const uint32_t id = log.base + (uint32_t)log.tasks.size();
+    log.nextId = id;
+    probeEvent(id, jl_source_contract::EventType::Start);
+    return id;
+}
+
+void probeCancel(uint32_t id) {
+    HostProbeTask *task = probeTaskOf(id);
+    if (!task) return;
+    if (task->cancelNs == 0) task->cancelNs = probeNow();
+    probeEvent(id, jl_source_contract::EventType::Cancel);
+}
+#endif
+
 }  // namespace
 
 struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
@@ -161,9 +237,17 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     std::function<void(ShowOutcome, std::string)> showDone;
     size_t showSource = 0;
 
+#if SIMPLAYLIST_PROBE
+    std::vector<uint32_t> probeTask;  // each source's running search's record (ProbeLog), 0 for none
+#endif
+
     Impl(std::function<void()> c, std::vector<size_t> providers, std::vector<SearchSession::Source> sources)
         : changed(std::move(c)), providerOf(std::move(providers)), session(std::move(sources)),
-          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready) {}
+          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready) {
+#if SIMPLAYLIST_PROBE
+        probeTask.assign(providerOf.size(), 0);
+#endif
+    }
 
     Provider &provider(size_t source) { return registry().providers[providerOf[source]]; }
 
@@ -175,12 +259,19 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     void cancelTask(size_t source) {
         jl_source_task::ptr task = std::move(tasks[source]);
         tasks[source].release();
+#if SIMPLAYLIST_PROBE
+        if (task.is_valid()) probeCancel(probeTask[source]);
+        probeTask[source] = 0;
+#endif
         if (task.is_valid()) guarded(provider(source), "cancel", [&] { task->cancel(); });
     }
 
     void hideBroken(size_t source) {
         session.hide(source);
         tasks[source].release();
+#if SIMPLAYLIST_PROBE
+        probeTask[source] = 0;
+#endif
     }
 
     void cancelShow() {
@@ -282,23 +373,57 @@ public:
         : m_impl(std::move(impl)), m_source(source), m_generation(generation) {}
 
     void on_page(jl_entity_kind kind, const jl_entity_view *, size_t count, uint32_t total) override {
+        const uint32_t rows = (uint32_t)std::min<size_t>(count, UINT32_MAX);
+#if SIMPLAYLIST_PROBE
+        HostProbeTask *record = probeTaskOf(m_probeTask);
+        if (record) {
+            record->pages++;
+            if (record->cancelNs != 0) record->pagesAfterCancel++;
+            record->rows += rows;
+            record->lastTotal = total;
+        }
+        probeEvent(m_probeTask, jl_source_contract::EventType::Page, (uint32_t)kind, rows);
+#endif
         if (registry().quitting) return;
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed) return;
-        const uint32_t rows = (uint32_t)std::min<size_t>(count, UINT32_MAX);
         if (impl->session.page(m_source, m_generation, (SearchSession::EntityKind)kind, rows, total)) {
+#if SIMPLAYLIST_PROBE
+            if (record) {
+                record->pagesChanged++;
+                if (record->cancelNs != 0) record->pagesChangedAfterCancel++;
+            }
+#endif
             impl->notifyChanged();
         }
     }
 
     void on_done(jl_source_status status, const char *message) override {
+#if SIMPLAYLIST_PROBE
+        HostProbeTask *record = probeTaskOf(m_probeTask);
+        if (record) {
+            if (record->dones++ == 0) {
+                record->doneNs = probeNow();
+                record->doneStatus = (uint32_t)status;
+            }
+        }
+        probeEvent(m_probeTask, jl_source_contract::EventType::Done, 0, 0, (uint32_t)status);
+#endif
         if (registry().quitting) return;
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed) return;
         if (!impl->session.done(m_source, m_generation, statusOf(status), message ? message : "")) return;
         impl->tasks[m_source].release();
+#if SIMPLAYLIST_PROBE
+        if (record) record->doneTaken = true;
+        if (impl->probeTask[m_source] == m_probeTask) impl->probeTask[m_source] = 0;
+#endif
         impl->notifyChanged();
     }
+
+#if SIMPLAYLIST_PROBE
+    uint32_t m_probeTask = 0;  // its ProbeLog record, 0 for none
+#endif
 
 private:
     std::weak_ptr<HostSession::Impl> m_impl;
@@ -362,13 +487,26 @@ void HostSession::Impl::startSearch(const SearchSession::Start &start) {
     query.kinds = p.kinds;
     query.limit = SearchSession::kRowsPerKind;
     query.flags = enterFlag ? jl_query_enter : 0u;
-    jl_search_sink::ptr sink = fb2k::service_new<HostSearchSink>(weak_from_this(), start.source, start.generation);
+    auto made = fb2k::service_new<HostSearchSink>(weak_from_this(), start.source, start.generation);
+#if SIMPLAYLIST_PROBE
+    const uint32_t record = probeStart(providerOf[start.source]);
+    made->m_probeTask = record;
+    probeLog().inside = record;
+#endif
+    jl_search_sink::ptr sink = made;
     jl_source_task::ptr task;
-    if (!guarded(p, "search", [&] { task = p.service->search(query, sink); })) {
+    const bool ok = guarded(p, "search", [&] { task = p.service->search(query, sink); });
+#if SIMPLAYLIST_PROBE
+    probeLog().inside = 0;
+#endif
+    if (!ok) {
         hideBroken(start.source);
         return;
     }
     tasks[start.source] = task;
+#if SIMPLAYLIST_PROBE
+    probeTask[start.source] = task.is_valid() ? record : 0;
+#endif
 }
 
 std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
@@ -501,6 +639,12 @@ void HostSession::openSettings(size_t source) {
 
 size_t HostSession::sourceCount() const { return m_impl->providerOf.size(); }
 
+#if SIMPLAYLIST_PROBE
+size_t HostSession::probeProvider(size_t source) const {
+    return source < m_impl->providerOf.size() ? m_impl->providerOf[source] : SIZE_MAX;
+}
+#endif
+
 HostLine HostSession::line(size_t source) const {
     const SearchSession::Line line = m_impl->session.line(source, nowMs());
     HostLine out;
@@ -527,6 +671,52 @@ void stopSearchForQuit() {
 #if SIMPLAYLIST_PROBE
 bool providersEnumerated() { return registry().enumerated; }
 size_t providerCount() { return registry().providers.size(); }
+
+std::string providerName(size_t provider) {
+    const Registry &r = registry();
+    return provider < r.providers.size() ? r.providers[provider].name : std::string();
+}
+
+bool providerHidden(size_t provider) {
+    const Registry &r = registry();
+    return provider < r.providers.size() && r.providers[provider].broken;
+}
+
+size_t providerThrowLogs(size_t provider) {
+    const Registry &r = registry();
+    return provider < r.providers.size() ? r.providers[provider].throwLogs : 0;
+}
+
+void hostProbeRecord(bool on) {
+    ProbeLog &log = probeLog();
+    if (on) {
+        log.base = log.nextId;
+        log.tasks.clear();
+        log.events.clear();
+    }
+    log.on = on;
+}
+
+const std::vector<HostProbeTask> &hostProbeTasks() { return probeLog().tasks; }
+
+std::vector<std::pair<std::string, size_t>> hostProbeViolations(size_t provider) {
+    std::vector<std::pair<std::string, size_t>> out;
+    const ProbeLog &log = probeLog();
+    const Registry &r = registry();
+    if (provider >= log.events.size() || provider >= r.providers.size()) return out;
+    jl_source_contract::Rules rules;
+    rules.kinds = r.providers[provider].kinds;
+    rules.limit = SearchSession::kRowsPerKind;
+    constexpr uint8_t kRules = (uint8_t)jl_source_contract::Rule::KindNotDeclared + 1;
+    size_t counts[kRules] = {};
+    for (const jl_source_contract::Violation &v : jl_source_contract::violations(log.events[provider], rules)) {
+        counts[(uint8_t)v.rule]++;
+    }
+    for (uint8_t i = 0; i < kRules; i++) {
+        if (counts[i] > 0) out.emplace_back(jl_source_contract::ruleName((jl_source_contract::Rule)i), counts[i]);
+    }
+    return out;
+}
 #endif
 
 }  // namespace simplaylist::search
