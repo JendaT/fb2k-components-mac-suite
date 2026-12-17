@@ -1521,6 +1521,10 @@ and the cards' sections (`src/UI/IntakePrefsSetup`) render what these give.
   `bootstrap` get SIGTERM (a build in its write phase finishes both maps);
   a real `init` runs on, and its settings steps do not run; the hold is
   released.
+  A quit while the sheet is attached is cancelled (the quit Apple event
+  answers "User canceled"; foobar2000 has no quit handler of its own), so
+  a quit comes after Close or Cancel: a build goes on behind a closed
+  sheet, and the quit stops it as above.
 - **Requirements** (`doctor`): run on Checking in Full mode and on Check
   Again in the sheet; on the Command-line tool card while a CLI is in use
   and lists `doctor`, through the Test CLI runner (killed at quit). One

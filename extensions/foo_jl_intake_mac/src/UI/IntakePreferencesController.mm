@@ -421,6 +421,7 @@ static BOOL g_savedShowsAlpha = NO;
 @property (nonatomic, assign) NSUInteger doctorGeneration;
 // The CLI the last doctor ran for; nil: run at the next refresh.
 @property (nonatomic, copy, nullable) NSString *doctorKey;
+@property (nonatomic, assign) BOOL shownBefore;  // viewWillAppear has run once
 
 @property (nonatomic, assign) BOOL observingStatus;
 @property (nonatomic, assign) NSUInteger reloadToken;  // the latest Reload now click
@@ -846,7 +847,11 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)viewWillAppear {
     [super viewWillAppear];
     self.flowWatch.pageShown = YES;
-    self.doctorKey = nil;  // card 1's requirements are checked again
+    // Card 1's requirements are checked again when the page is shown again.
+    // Not at the first show: viewDidLoad's refreshStatus has just run doctor
+    // (two doctor calls at once otherwise).
+    if (self.shownBefore) self.doctorKey = nil;
+    self.shownBefore = YES;
     if (!self.observingStatus) {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(statusChanged:)
@@ -1129,8 +1134,8 @@ static BOOL g_savedShowsAlpha = NO;
     [self.rulesSetup show:rulesCardState(in)];
 }
 
-// Card 1's requirements: doctor once per CLI in use (and when the page
-// appears, which forgets the key); while the CLI has not answered
+// Card 1's requirements: doctor once per CLI in use (and when the page is
+// shown again, which forgets the key); while the CLI has not answered
 // `version` yet, no call.
 - (void)refreshRequirements {
     if (!self.isViewLoaded) return;
