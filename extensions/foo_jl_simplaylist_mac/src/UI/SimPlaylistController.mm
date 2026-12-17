@@ -899,8 +899,9 @@
 }
 
 // Option+Return (W16, K14): Show in Browser, the view's selection into the router's Browser, when it applies in this panel
-// (Browsing on, not the Browser: PlaylistCommands). Otherwise NO, with nothing read past the mode in mode 0, and the view
-// plays the focus as Return does, as before.
+// (Browsing on, not the Browser: PlaylistCommands). With no Browser panel the user can see (S21) it writes nothing and
+// beeps, the key taken. Otherwise NO, with nothing read past the mode in mode 0, and the view plays the focus as Return
+// does, as before.
 - (BOOL)playlistView:(SimPlaylistView *)view
     handleReturnWithModifiers:(NSEventModifierFlags)modifiers
                    focusIndex:(NSInteger)focusIndex {
@@ -909,14 +910,24 @@
     simplaylist::runGuarded("Show in Browser", ^{
         if (![self->_commands mayShowInBrowser]) return;
         taken = YES;
+        if (!SimPlaylistVisibleBrowserPanelExists()) {
+            NSBeep();
+            return;
+        }
         [self->_commands showIndices:selection];
     });
     return taken;
 }
 
-// Cmd+F: the first search item in foobar2000's main menu, its action sent (SimPlaylistMenuSearch.h). NO if there's none
-// or nothing took the action, and then the menu bar gets its turn.
+// Cmd+F (SimPlaylistMenuSearch.h): with a jl_search the user can see in this window, its field, the text selected (U2-3,
+// design 2.5). Otherwise the first search item in foobar2000's main menu, its action sent; NO if there's none or nothing
+// took the action, and then the menu bar gets its turn.
 - (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
+    id<SimPlaylistSearchFieldOwner> owner = simplaylist::visibleSearchFieldOwner(view.window);
+    if (simplaylist::searchKeyAction(owner != nil) == simplaylist::SearchKeyAction::FocusField) {
+        [owner focusField];
+        return YES;
+    }
     NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
     if (!item) return NO;
     return [NSApp sendAction:item.action to:item.target from:item];
@@ -1094,7 +1105,7 @@
 @implementation SimPlaylistController (OpenPathProbeCommands)
 
 - (BOOL)probeShowsShowInBrowser {
-    return [_commands mayShowInBrowser];
+    return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
 }
 
 @end

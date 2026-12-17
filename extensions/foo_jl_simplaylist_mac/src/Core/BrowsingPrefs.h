@@ -4,12 +4,12 @@
 //
 //  Browsing's switch as SimPlaylist reads it, and what Preferences' Browsing box said (p7-design W14, 3.12, D210).
 //
-//  D250 (p9-design P9-1): Browsing is built but hidden. kBrowsingOffered (Core/BrowsingOffered.h) is false, so
-//  effectiveBrowsingMode makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a
-//  probe's value when there is one and as 0 otherwise, never from the store: a profile that holds 1 from testing behaves
-//  as mode 0. Integration/PlayRouterService.mm's browsingModeRead is the one caller. The Browsing box is gone from the
-//  page (P9-D3); its texts, the two role layout lines and the box's rules stay here with their tests, for the card
-//  Browsing comes back with (unified search). The Welcome Sheet button's title (p8-design Z7, 4.6) is the page's.
+//  D250 (p9-design P9-1) hid Browsing in 2.0: with kBrowsingOffered (Core/BrowsingOffered.h) false, effectiveBrowsingMode
+//  makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a probe's value when there
+//  is one and as 0 otherwise. Unified search brings it back (U2-2, design 4.2): kBrowsingOffered is true, so the stored
+//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine and the three
+//  panel lines. Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome
+//  Sheet button's title (p8-design Z7, 4.6) is the page's.
 //
 //  The router reads the switch as on only at 1, and any other value as off (jl_router::Router::browsingOn), so the box
 //  was checked exactly then, and a click wrote 1 or 0 and nothing else.
@@ -29,7 +29,8 @@
 
 namespace simplaylist {
 
-inline constexpr const char *kBrowsingBoxTitle = "Browsing";
+// S20: the seventh column card, after the other column cards and before Try JL Shell.
+inline constexpr const char *kBrowsingSearchCardTitle = "Browsing and Search";
 inline constexpr const char *kBrowsingCheckboxTitle =
     "Play from the Browser in a Now Playing playlist (your playlists stay untouched)";
 inline constexpr const char *kBrowsingNote =
@@ -38,6 +39,22 @@ inline constexpr const char *kBrowsingNote =
     "they support it.";
 inline constexpr const char *kCopyBrowserLineTitle = "Copy Browser Panel Line";
 inline constexpr const char *kCopyNowPlayingLineTitle = "Copy Now Playing Panel Line";
+inline constexpr const char *kCopySearchLineTitle = "Copy Search Panel Line";
+// The search engine (S30): the config key search_engine, 0 foobar2000's index, 1 SimPlaylist's own. The pop-up's items are
+// in the key's order.
+inline constexpr const char *kSearchEngineHeading = "Search engine";
+inline constexpr const char *kSearchEngineItems[] = {"foobar2000", "SimPlaylist (fast)"};
+inline constexpr const char *kSearchEngineHint =
+    "A search with field syntax, such as artist HAS bach, always uses foobar2000's.";
+inline constexpr const char *kPanelLinesHeading = "Panel lines";
+inline constexpr const char *kPanelLinesHint = "Copies a line to paste into the layout editor or a JL Shell layout.";
+// jl_search's prompt at the first verb while Browsing is off (unified-search design 3.2, line 433). [Turn On Browsing]
+// writes what the card's checkbox writes; [Not Now] clears the prompt.
+inline constexpr const char *kSearchBrowsingPrompt =
+    "Search results go into a Browser playlist, and playing from it fills a Now Playing playlist. Your own playlists stay "
+    "untouched. A Browser playlist is added now, and a Now Playing playlist when you first play.";
+inline constexpr const char *kTurnOnBrowsingTitle = "Turn On Browsing";
+inline constexpr const char *kNotNowTitle = "Not Now";
 // Z7 (p8-design 4.6): shows the welcome sheet again, on the Preferences window.
 inline constexpr const char *kWelcomeSheetButtonTitle = "Welcome Sheet…";
 
@@ -64,6 +81,16 @@ inline int64_t browsingModeOfBox(bool checked) {
 // "simplaylist jl_bind=role:nowplaying". Core/PanelHostParams.h's parse reads it back to that role.
 inline std::string roleLayoutLine(PanelRole role) {
     return role == PanelRole::Browser ? "simplaylist jl_bind=role:browser" : "simplaylist jl_bind=role:nowplaying";
+}
+
+// The search element's layout line (U2-2): its name alone, which match_name takes (Integration/SearchElement.mm).
+inline std::string searchLayoutLine() {
+    return "jl_search";
+}
+
+// The engine pop-up's item for the key's value: 1 SimPlaylist's own, any other value foobar2000's, as Local reads it.
+inline int searchEngineItem(int64_t value) {
+    return value == 1 ? 1 : 0;
 }
 
 }  // namespace simplaylist

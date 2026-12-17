@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Every pop-up, checkbox and slider of the Preferences page that stores one setting (p9-design P9-3, P9-D7; N14 adds
-//  album_art_size, P13 S1 album_colors): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
+//  album_art_size, P13 S1 album_colors, U2-2 search_engine): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
 //  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, and what
 //  the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
 //  controls for the page, the tests and the probe.
@@ -18,7 +18,8 @@
 //  fit changes it.
 //
 //  The group presets (group_presets, the pattern fields), the library sort pattern and the Layout Lines playlist aren't
-//  rows: no single control stores them.
+//  rows: no single control stores them. Nor is the "Browsing and Search" card's checkbox: it writes the suite key
+//  jl.browsing.enabled, not one of SimPlaylist's (Integration/PlayRouterService.h, storeBrowsingMode).
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsControlsTests.cpp.
 //
@@ -96,6 +97,9 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings},
     {"album_colors", "album_colors", simplaylist_config::kDefaultAlbumColors, PrefsControl::Kind::Checkbox,
      PrefsControl::Notify::Settings},
+    // U2-2: the "Browsing and Search" card's engine. Local reads it at each search, and drops the other engine's index.
+    {"search_engine", "search_engine", simplaylist_config::kDefaultSearchEngine, PrefsControl::Kind::Popup,
+     PrefsControl::Notify::None},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);
 

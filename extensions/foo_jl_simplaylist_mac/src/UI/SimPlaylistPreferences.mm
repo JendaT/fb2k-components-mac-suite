@@ -25,6 +25,7 @@
 #include "../Core/PrefsText.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
+#include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #import "../Integration/ShellDependency.h"
@@ -92,6 +93,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
+@property (nonatomic, strong) NSButton *browsingCheckbox;         // jl.browsing.enabled (S20, Core/BrowsingPrefs.h)
+@property (nonatomic, strong) NSPopUpButton *searchEnginePopup;  // search_engine
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
@@ -210,6 +213,8 @@ static std::string shellDateText(int64_t seconds) {
     _debugRenderingCheckbox = c.debugRenderingCheckbox;
     _layoutLinePlaylistPopup = c.layoutLinePlaylistPopup;
     _layoutLineCopyButton = c.layoutLineCopyButton;
+    _browsingCheckbox = c.browsingCheckbox;
+    _searchEnginePopup = c.searchEnginePopup;
 
     _headerPatternField.delegate = self;
     _subgroupPatternField.delegate = self;
@@ -232,6 +237,12 @@ static std::string shellDateText(int64_t seconds) {
                                              selector:@selector(shellSwitchedFromInstall:)
                                                  name:SimPlaylistShellSwitchedNotification
                                                object:simplaylistShellDependency()];
+    // The play router's event (p7-design K4): the switch as it is now, whoever changed it (jl_search's prompt, a band's
+    // Turn On, another component).
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(browsingModeApplied:)
+                                                 name:SimPlaylistBrowsingChangedNotification
+                                               object:nil];
 }
 
 // Popup indices come from persisted config; an out-of-range value (corrupt or
@@ -353,6 +364,12 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
                                                                simplaylist_config::kDefaultAlbumColors);
     _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
 
+    // Browsing and Search (S20): the switch as the key reads, and the engine. Reads; writes nothing.
+    [self refreshBrowsingCheckbox];
+    selectClampedItem(_searchEnginePopup,
+                      simplaylist::searchEngineItem(simplaylist_config::getConfigInt(
+                          simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine)));
+
     // Load debug rendering
     bool debugRendering = simplaylist_config::getConfigBool(
         simplaylist_config::kDebugRendering,
@@ -471,6 +488,48 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
     [pasteboard clearContents];
     [pasteboard setString:@(simplaylist::bindLayoutLine(*ref).c_str()) forType:NSPasteboardTypeString];
+}
+
+#pragma mark - Browsing and Search (S20, U2-2)
+
+// The checkbox as the key reads (Core/BrowsingPrefs.h: checked at 1 only). Reads; writes nothing.
+- (void)refreshBrowsingCheckbox {
+    const int64_t mode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
+    _browsingCheckbox.state = simplaylist::browsingBoxChecked(mode) ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)browsingModeApplied:(NSNotification *)notification {
+    [self refreshBrowsingCheckbox];
+}
+
+// A click: 1 or 0 into jl.browsing.enabled, then the router applies it one hop later (K4), through storeBrowsingMode, the
+// path jl_search's [Turn On Browsing] takes too (design 4.2).
+- (void)browsingChanged:(id)sender {
+    const bool checked = _browsingCheckbox.state == NSControlStateValueOn;
+    simplaylist::storeBrowsingMode(simplaylist::browsingModeOfBox(checked));
+}
+
+// The engine's key alone; Local reads it at its next search and drops the other engine's index then (S30).
+- (void)searchEngineChanged:(id)sender {
+    simplaylist_config::setConfigInt(simplaylist_config::kSearchEngine, _searchEnginePopup.indexOfSelectedItem == 1 ? 1 : 0);
+}
+
+- (void)copyPanelLine:(const std::string &)line {
+    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
+    [pasteboard clearContents];
+    [pasteboard setString:@(line.c_str()) forType:NSPasteboardTypeString];
+}
+
+- (void)copySearchPanelLine:(id)sender {
+    [self copyPanelLine:simplaylist::searchLayoutLine()];
+}
+
+- (void)copyBrowserPanelLine:(id)sender {
+    [self copyPanelLine:simplaylist::roleLayoutLine(simplaylist::PanelRole::Browser)];
+}
+
+- (void)copyNowPlayingPanelLine:(id)sender {
+    [self copyPanelLine:simplaylist::roleLayoutLine(simplaylist::PanelRole::NowPlaying)];
 }
 
 - (void)updateFieldsForPreset:(GroupPreset *)preset {

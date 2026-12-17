@@ -10,6 +10,7 @@
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistPreferences.h"
 #import "SimPlaylistRoleBand.h"
+#import "../Integration/PlaylistCallbacks.h"
 #include "../fb2k_sdk.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/PlaylistViewportSession.h"
@@ -251,3 +252,10 @@ static const int64_t kBandNoteSeconds = 3;
 }
 
 @end
+
+BOOL SimPlaylistVisibleBrowserPanelExists(void) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        if ([controller isVisibleBrowserPanel]) return YES;
+    }
+    return NO;
+}

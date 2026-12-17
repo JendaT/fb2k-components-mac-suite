@@ -9,11 +9,15 @@
 //
 //  - Typing only reads: each change goes to the element's source-host session (Integration/SourceHost.h), opened at
 //    the first character typed, and the strip shows the lines the host words.
-//  - Return with text: while Browsing is off the strip reads "Browsing isn't available yet" and nothing is resolved;
-//    otherwise the host resolves the marked source's full result and shows it in the Browser (PlayRouterService's
+//  - Return with text: while Browsing is off the strip shows Browsing's prompt (design 3.2, U2-2) and nothing is resolved
+//    or written; its [Turn On Browsing] writes jl.browsing.enabled = 1 alone, as Preferences' checkbox does, and once the
+//    router has applied it the same Return goes on, if the field still holds its text; [Not Now] clears the prompt.
+//    Otherwise the host resolves the marked source's full result and shows it in the Browser (PlayRouterService's
 //    showFound), and focus moves to the embedded Browser at its first row. No matches, a failure or a cap (the first
 //    50,000) are said on the strip. Return on an empty field does nothing.
 //  - Esc clears the text; on an empty field, and Down at any time, it focuses the embedded Browser.
+//  - Cmd+F inside the element, or in any SimPlaylist panel of its window while it shows there, focuses the field with the
+//    text selected (U2-3, design 2.5; SimPlaylistMenuSearch.h's registry).
 //  - jl_browser=none: no embedded panel. A Show with no visible Browser panel in the process says so, with
 //    [Copy Browser Panel Line].
 //

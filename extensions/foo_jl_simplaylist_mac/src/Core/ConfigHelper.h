@@ -383,8 +383,27 @@ inline int64_t getSharedConfigInt(const char* key, int64_t defaultValue) {
     return defaultValue;
 }
 
-// No shared int writer: the switch, jl.browsing.enabled, was the only suite int this component wrote, and nothing writes it
-// since P9-1 took Preferences' Browsing box out and P9-2 the welcome sheet's Browsing choice (D250).
+// storeBrowsingMode (Integration/PlayRouterService.h: Preferences' "Browsing and Search" card and jl_search's prompt, U2-2)
+// writes jl.browsing.enabled through this; nothing else writes a suite key.
+inline void setSharedConfigInt(const char* key, int64_t value) {
+#if SIMPLAYLIST_PROBE
+    if (spl_probe::configOverlayWriteInt(key, value)) return;
+#endif
+    try {
+        auto store = fb2k::configStore::get();
+        if (store.is_valid()) store->setConfigInt(key, value);
+    } catch (const std::exception& e) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key << ": " << e.what();
+    } catch (...) {
+        FB2K_console_formatter() << "[SimPlaylist] Config write error for key: " << key;
+    }
+}
+
+// setSharedConfigInt and its read back, as setConfigIntConfirmed: true only if the key now reads as value.
+inline bool setSharedConfigIntConfirmed(const char* key, int64_t value) {
+    setSharedConfigInt(key, value);
+    return getSharedConfigInt(key, value ^ 1) == value;
+}
 
 inline std::string getSharedConfigString(const char* key, const char* defaultValue) {
     const std::string fallback = defaultValue ? defaultValue : "";

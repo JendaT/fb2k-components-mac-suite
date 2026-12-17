@@ -49,15 +49,21 @@ bool browsingOn();
 bool routerApplied();
 
 // The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; in a probe
-// build, so does a trial that pins the mode. Nothing in this component writes the switch (P9-2 took the welcome sheet's
-// write out, D250).
+// build, so does a trial that pins the mode; and storeBrowsingMode after its write.
 void browsingChanged();
+
+// The one writer of the switch in this component (U2-2, design 4.2; p8-design 3.2's L2 path, restored): Preferences'
+// "Browsing and Search" checkbox and jl_search's [Turn On Browsing] store the mode here. It writes mode to
+// jl.browsing.enabled through simplaylist_config's shared write (the probe's overlay and pin included), reads it back,
+// then calls browsingChanged(), whatever the read says. True when the key reads back as mode. Makes no playlist call
+// itself: the router's hop, one later, may (D211, K4, K17). Main.
+bool storeBrowsingMode(int64_t mode);
 
 // The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
 // (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then Core/BrowsingPrefs.h's
 // effectiveBrowsingMode, with offered kBrowsingOffered, or in a probe build also the plan's browsing_offered
 // (spl_probe::browsingOfferedByPlan), and the stored value read through simplaylist_config's shared read only while
-// offered. So a normal build reads 0 and never reads the store. The router's readInt hook answers this for kModeKey, and
+// offered. Since U2-2 Browsing is offered, so a normal build reads the store. The router's readInt hook answers this for kModeKey, and
 // the probe's lines log it. Any thread.
 int64_t browsingModeRead();
 

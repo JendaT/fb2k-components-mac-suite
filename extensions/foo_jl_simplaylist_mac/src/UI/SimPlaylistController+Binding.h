@@ -59,4 +59,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+// Whether any panel in the process is one (S21): Show in Browser is offered, and Option+Return shows, only then. A
+// jl_search with jl_browser=none has no panel of its own, so it doesn't count. Main thread.
+BOOL SimPlaylistVisibleBrowserPanelExists(void);
+
 NS_ASSUME_NONNULL_END

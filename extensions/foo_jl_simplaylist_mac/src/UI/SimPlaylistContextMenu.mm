@@ -7,6 +7,7 @@
 
 #import "SimPlaylistContextMenu.h"
 #import "SimPlaylistTrackMenu.h"
+#import "SimPlaylistController+Binding.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/PlaylistCommands.h"
 #import "../Integration/DecorationCoordinator.h"
@@ -114,7 +115,8 @@ struct ReloadOperation {
 
 // W16: Show in Browser applies here (Browsing on, not the Browser); NO with Browsing off, with nothing read past the mode.
 - (BOOL)trackMenuShowsShowInBrowser {
-    return [_commands mayShowInBrowser];
+    // S21: only with a Browser panel the user can see, so a Show never lands out of sight.
+    return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
 }
 
 // The rows for in-flight reload operations, completed operations compacted out first.

@@ -33,8 +33,8 @@ bool routerOn(int64_t mode) {
 }  // namespace
 
 int main() {
-    g_context = "Browsing isn't offered (D250)";
-    CHECK(!kBrowsingOffered, "kBrowsingOffered is false: Browsing is hidden until unified search");
+    g_context = "Browsing is offered again (U2-2, design 4.2)";
+    CHECK(kBrowsingOffered, "kBrowsingOffered is true: unified search brings Browsing back (2.0 hid it, D250)");
 
     g_context = "the switch as the router reads it (P9-D2)";
     {
@@ -60,8 +60,11 @@ int main() {
         CHECK_EQ(calls, 1, "the one read of the store");
         CHECK_EQ(effectiveBrowsingMode(std::optional<int64_t>(0), true, stored), 0, "offered, probe value 0: 0");
         CHECK_EQ(calls, 1, "a probe value still wins, with no read");
+        CHECK(routerOn(effectiveBrowsingMode(std::nullopt, kBrowsingOffered, stored)),
+              "this build: a stored 1 turns Browsing on");
+        storedValue = 0;
         CHECK(!routerOn(effectiveBrowsingMode(std::nullopt, kBrowsingOffered, stored)),
-              "this build: a stored 1 doesn't turn Browsing on");
+              "and a stored 0, or none, leaves it off");
     }
 
     g_context = "the box reflects the key";
@@ -94,7 +97,7 @@ int main() {
     CHECK(std::strcmp(jl_router::kModeKey, "jl.browsing.enabled") == 0, "the suite key, renamed in P9-1 (N16, D276)");
 
     g_context = "texts (3.12)";
-    CHECK(std::string(kBrowsingBoxTitle) == "Browsing", "the box");
+    CHECK(std::string(kBrowsingSearchCardTitle) == "Browsing and Search", "the card (S20)");
     CHECK(std::string(kBrowsingCheckboxTitle) ==
               "Play from the Browser in a Now Playing playlist (your playlists stay untouched)",
           "the checkbox");
@@ -105,11 +108,28 @@ int main() {
           "the note, with the command key sign");
     CHECK(std::string(kCopyBrowserLineTitle) == "Copy Browser Panel Line", "the first button");
     CHECK(std::string(kCopyNowPlayingLineTitle) == "Copy Now Playing Panel Line", "the second button");
-    CHECK(std::string(kWelcomeSheetButtonTitle) == "Welcome Sheet\xE2\x80\xA6", "the third button, with an ellipsis (Z7)");
+    CHECK(std::string(kCopySearchLineTitle) == "Copy Search Panel Line", "the search element's button (U2-2)");
+    CHECK(std::string(kWelcomeSheetButtonTitle) == "Welcome Sheet\xE2\x80\xA6", "the welcome sheet's, with an ellipsis (Z7)");
+    CHECK(std::string(kSearchEngineHeading) == "Search engine", "the engine's heading");
+    CHECK(sizeof(kSearchEngineItems) / sizeof(kSearchEngineItems[0]) == 2, "two engines");
+    CHECK(std::string(kTurnOnBrowsingTitle) == "Turn On Browsing" && std::string(kNotNowTitle) == "Not Now",
+          "the prompt's two buttons, design 3.2");
+    CHECK(std::string(kSearchBrowsingPrompt).find("Your own playlists stay untouched.") != std::string::npos,
+          "the prompt says the user's playlists stay untouched");
+    CHECK(std::string(kSearchEngineItems[0]) == "foobar2000" && std::string(kSearchEngineItems[1]) == "SimPlaylist (fast)",
+          "in the key's order: 0 foobar2000's index, 1 the own one (S30)");
+
+    g_context = "the engine pop-up reflects the key as Local reads it";
+    CHECK_EQ(searchEngineItem(0), 0, "0: foobar2000");
+    CHECK_EQ(searchEngineItem(1), 1, "1: SimPlaylist's own");
+    for (int64_t other : {int64_t(-1), int64_t(2), int64_t(7), INT64_MAX, INT64_MIN}) {
+        CHECK_EQ(searchEngineItem(other), 0, "any other value: foobar2000, as Local uses the core for it");
+    }
 
     g_context = "the layout lines";
     CHECK(roleLayoutLine(PanelRole::Browser) == "simplaylist jl_bind=role:browser", "Browser");
     CHECK(roleLayoutLine(PanelRole::NowPlaying) == "simplaylist jl_bind=role:nowplaying", "Now Playing");
+    CHECK(searchLayoutLine() == "jl_search", "the search element, by its name alone");
 
     TEST_MAIN_END();
 }

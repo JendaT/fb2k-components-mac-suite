@@ -25,7 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistContextMenuHost <NSObject>
 - (void)contextMenuRemoveSelection;
 // Show in Browser (W16): the view's selection at the click into the router's Browser, through the commands. The menu
-// offers it only while the commands' -mayShowInBrowser holds.
+// offers it only while the commands' -mayShowInBrowser holds and a Browser panel the user can see exists (S21).
 - (void)contextMenuShowSelectionInBrowser;
 // Center this track, switching to its playlist first if another one is on screen. A bound panel centres only its own
 // playlist and switches to none.

@@ -55,6 +55,7 @@
 #import "../src/UI/SimPlaylistPrefsCards.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #import "../src/UI/SimPlaylistShellPreview.h"
+#include "../src/Core/BrowsingPrefs.h"
 #include "../src/Core/ConfigDefaults.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/HelpMarkup.h"
@@ -115,6 +116,11 @@ RECORD(finderOpenBehaviorChanged)
 RECORD(dragToFinderMoveChanged)
 RECORD(debugRenderingChanged)
 RECORD(copyLayoutLine)
+RECORD(browsingChanged)
+RECORD(searchEngineChanged)
+RECORD(copySearchPanelLine)
+RECORD(copyBrowserPanelLine)
+RECORD(copyNowPlayingPanelLine)
 RECORD(switchToShell)
 RECORD(backToMyLayout)
 RECORD(showSavedLayout)
@@ -265,14 +271,15 @@ bool writePNG(NSBitmapImageRep *rep, const char *name) {
 
 // The reading order's table (P10-2, P10-D2), copied on purpose from SimPlaylistPrefsPage.mm's kCardColumn: the column
 // cards in build order, and each one's column at 2, 3 and 4 columns.
-const char *const kColumnCardTitles[] = {prefs_text::kGroupingCard,  prefs_text::kDisplayStyleCard,
-                                         prefs_text::kTrackLinesCard, prefs_text::kBehaviorCard,
-                                         prefs_text::kAlbumArtCard,   prefs_text::kLayoutLinesCard};
-constexpr int kColumnCards = 6;
+const char *const kColumnCardTitles[] = {prefs_text::kGroupingCard,     prefs_text::kDisplayStyleCard,
+                                         prefs_text::kTrackLinesCard,    prefs_text::kBehaviorCard,
+                                         prefs_text::kAlbumArtCard,      prefs_text::kLayoutLinesCard,
+                                         simplaylist::kBrowsingSearchCardTitle};
+constexpr int kColumnCards = 7;
 constexpr int kTableColumn[3][kColumnCards] = {
-    {0, 0, 1, 1, 1, 1},  // Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
-    {0, 1, 2, 2, 0, 0},  // Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
-    {0, 1, 2, 3, 0, 2},  // Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+    {0, 0, 1, 1, 1, 1, 1},  // Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines, Browsing and Search
+    {0, 1, 2, 2, 0, 0, 2},  // Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior, Browsing and Search
+    {0, 1, 2, 3, 0, 2, 2},  // Grouping, Album Art | Display Style | Track Lines, Layout Lines, Browsing and Search | Behavior
 };
 
 CGFloat lowestBottom(SimPlaylistPrefsControls *c) {
@@ -451,7 +458,7 @@ void checkMainPage() {
     }
 
     g_context = "the cards";
-    CHECK_EQ(c.cards.count, 7u, "seven cards: six in the columns, Try JL Shell under them");
+    CHECK_EQ(c.cards.count, 8u, "eight cards: seven in the columns, Try JL Shell under them");
     struct Placed {
         const char *title;
         CGFloat x;
@@ -518,6 +525,52 @@ void checkMainPage() {
           "the art size in Album Art");
     CHECK(cardOf(c.cards, c.layoutLineCopyButton) == cardTitled(page, c.cards, prefs_text::kLayoutLinesCard),
           "Copy Line in Layout Lines");
+    {
+        // Browsing and Search (S20, U2-2): the switch, the engine and the three panel lines in one card, each control with
+        // its id and its action, the buttons at the inner right edge and in this order top to bottom.
+        g_context = "Browsing and Search";
+        NSBox *card = cardTitled(page, c.cards, simplaylist::kBrowsingSearchCardTitle);
+        CHECK(card != nil && c.cards.count > 6 && c.cards[6] == card, "the seventh card, the last column card");
+        NSButton *box = c.browsingCheckbox;
+        CHECK(box != nil && cardOf(c.cards, box) == card && [box.title isEqualToString:ns(simplaylist::kBrowsingCheckboxTitle)],
+              "the Browsing checkbox, with D210's wording");
+        CHECK([box.identifier isEqualToString:SimPlaylistPrefsBrowsingId] && box.action == @selector(browsingChanged:),
+              "its id and action");
+        CHECK(findLabel(page, ns(simplaylist::kBrowsingNote)) != nil, "D210's note under it");
+        NSPopUpButton *engine = c.searchEnginePopup;
+        CHECK(engine != nil && cardOf(c.cards, engine) == card && engine.numberOfItems == 2 &&
+                  [engine.itemTitles[0] isEqualToString:@"foobar2000"] &&
+                  [engine.itemTitles[1] isEqualToString:@"SimPlaylist (fast)"] &&
+                  engine.action == @selector(searchEngineChanged:),
+              "the engine pop-up: foobar2000, SimPlaylist (fast)");
+        CHECK(findLabel(page, ns(simplaylist::kSearchEngineHint)) != nil, "the engine's hint");
+        struct Expected {
+            NSButton *button;
+            const char *title;
+            NSString *identifier;
+            SEL action;
+        };
+        const Expected lines[] = {
+            {c.searchLineCopyButton, simplaylist::kCopySearchLineTitle, SimPlaylistPrefsCopySearchLineId,
+             @selector(copySearchPanelLine:)},
+            {c.browserLineCopyButton, simplaylist::kCopyBrowserLineTitle, SimPlaylistPrefsCopyBrowserLineId,
+             @selector(copyBrowserPanelLine:)},
+            {c.nowPlayingLineCopyButton, simplaylist::kCopyNowPlayingLineTitle, SimPlaylistPrefsCopyNowPlayingLineId,
+             @selector(copyNowPlayingPanelLine:)},
+        };
+        CGFloat above = NSMaxY(engine.frame);
+        for (const Expected &line : lines) {
+            NSButton *button = line.button;
+            CHECK(button != nil && cardOf(c.cards, button) == card && [button.title isEqualToString:ns(line.title)] &&
+                      [button.identifier isEqualToString:line.identifier] && button.action == line.action,
+                  line.title);
+            CHECK(card != nil && std::fabs(NSMaxX(button.frame) - (NSMaxX(card.frame) - kCardPad)) < 0.001,
+                  "at the card's inner right edge");
+            CHECK(NSMinY(button.frame) >= above - 0.001, "under the one before");
+            above = NSMaxY(button.frame);
+        }
+        g_context = "the cards";
+    }
     CHECK(NSMinY(c.albumArtSizeLabel.frame) == NSMinY(findLabel(page, ns(prefs_text::kAlbumArtSizeHeading)).frame) ||
               findLabel(page, ns(prefs_text::kAlbumArtSizeHeading)) != nil,
           "the value label on the heading's row");
@@ -537,11 +590,11 @@ void checkMainPage() {
     CHECK(cardTitled(page, c.cards, prefs_text::kTryShellCard) == c.shellCard, "its title in it");
     CHECK(c.shellGate == nil && c.shellGateHint == nil && c.shellRowLines.count == 0 && c.shellButtons.count == 0,
           "no gate and no row until the controller lays it out");
-    CHECK_EQ(c.cardViews.count, 6u, "the six column cards' views recorded");
+    CHECK_EQ(c.cardViews.count, 7u, "the seven column cards' views recorded");
     {
         // Every page view is the title row's, one card's, or Try JL Shell's, once; each card's views hold its box.
         NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
-        bool boxes = c.cardViews.count == 6;
+        bool boxes = c.cardViews.count == 7;
         for (NSUInteger i = 0; i < c.cardViews.count && i < c.cards.count; i++) {
             boxes = boxes && [c.cardViews[i] indexOfObjectIdenticalTo:c.cards[i]] != NSNotFound;
             [seen addObjectsFromArray:c.cardViews[i]];
@@ -570,7 +623,7 @@ void checkMainPage() {
             CHECK_EQ(report.overlaps, 0u, "no overlap");
             CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
             CHECK_EQ(report.cut, 0u, "no text cut");
-            CHECK_EQ(report.cards, 7u, "seven cards");
+            CHECK_EQ(report.cards, 8u, "eight cards");
             CHECK_EQ(report.help, 5u, "five (?) buttons");
             CHECK_EQ(report.helpTexts, 5u, "each with a text");
             CHECK_EQ(report.columns, (NSUInteger)n, "its columns");
@@ -984,7 +1037,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK_EQ(report.overlaps, 0u, "no overlap");
     CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
     CHECK_EQ(report.cut, 0u, "no text cut");
-    CHECK(report.cards == 7 && report.help == 5 && report.helpTexts == 5, "seven cards, five (?) with their texts");
+    CHECK(report.cards == 8 && report.help == 5 && report.helpTexts == 5, "eight cards, five (?) with their texts");
     CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
     CHECK(report.columns == (NSUInteger)c.columns && report.width == pageWidth((int)c.columns), "the page's columns and width");
 

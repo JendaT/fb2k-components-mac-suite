@@ -8,6 +8,10 @@
 //  runs, and is the first the probe's M8 step logs, as both go through the same walk; a stop ends it. Each case is the
 //  walk as it was in SimPlaylistView's performKeyEquivalent:. Run by Scripts/build.sh.
 //
+//  U2-3 (unified-search design 2.5, S29): searchKeyAction, the registry of jl_search elements and which one counts in a
+//  window (its view in that window, the window visible, nothing on the way up hidden, the element still alive), and the
+//  key equivalent. The windows here are never ordered in: their visibility is a property the test sets.
+//
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
@@ -17,9 +21,58 @@
 #include <string>
 #include <vector>
 
+// A window whose isVisible the test sets, so nothing is put on screen.
+@interface MenuSearchTestWindow : NSWindow
+@property (nonatomic) BOOL shown;
+@end
+
+@implementation MenuSearchTestWindow
+- (BOOL)isVisible {
+    return self.shown;
+}
+@end
+
+// A jl_search as the registry sees it: a view, and how often its field was focused.
+@interface MenuSearchTestOwner : NSObject <SimPlaylistSearchFieldOwner>
+@property (nonatomic, strong, nullable) NSView *view;
+@property (nonatomic) int focused;
+@end
+
+@implementation MenuSearchTestOwner
+- (NSView *)searchFieldOwnerView {
+    return self.view;
+}
+- (void)focusField {
+    self.focused++;
+}
+@end
+
 using namespace simplaylist;
 
 namespace {
+
+MenuSearchTestWindow *testWindow(BOOL shown) {
+    MenuSearchTestWindow *window = [[MenuSearchTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
+                                                                           styleMask:NSWindowStyleMaskTitled
+                                                                             backing:NSBackingStoreBuffered
+                                                                               defer:YES];
+    window.releasedWhenClosed = NO;
+    window.shown = shown;
+    return window;
+}
+
+NSEvent *keyEvent(NSString *characters, NSEventModifierFlags flags) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:3];
+}
 
 #define CHECK_STR(actual, expected, what)                                        \
     do {                                                                         \
@@ -157,6 +210,85 @@ int main(void) {
             if (visits == 2) *stop = YES;
         });
         CHECK_EQ(visits, 2, "stopped at the second, inside the first submenu, and the next submenu not walked");
+    }
+
+    {
+        g_context = "searchKeyAction (design 2.5)";
+        CHECK(searchKeyAction(true) == SearchKeyAction::FocusField, "a jl_search in the window: its field");
+        CHECK(searchKeyAction(false) == SearchKeyAction::CoreSearch, "none: the core's search item, as before");
+    }
+
+    {
+        g_context = "the key equivalent";
+        CHECK(isSearchKeyEquivalent(keyEvent(@"f", NSEventModifierFlagCommand)), "Cmd+F");
+        CHECK(isSearchKeyEquivalent(keyEvent(@"F", NSEventModifierFlagCommand | NSEventModifierFlagCapsLock)),
+              "Cmd+F with Caps Lock");
+        CHECK(!isSearchKeyEquivalent(keyEvent(@"f", NSEventModifierFlagCommand | NSEventModifierFlagShift)), "not Cmd+Shift+F");
+        CHECK(!isSearchKeyEquivalent(keyEvent(@"f", NSEventModifierFlagCommand | NSEventModifierFlagOption)), "not Cmd+Option+F");
+        CHECK(!isSearchKeyEquivalent(keyEvent(@"f", 0)), "not F alone");
+        CHECK(!isSearchKeyEquivalent(keyEvent(@"g", NSEventModifierFlagCommand)), "not Cmd+G");
+        CHECK(!isSearchKeyEquivalent(nil), "no event");
+    }
+
+    {
+        g_context = "the registry (S29)";
+        MenuSearchTestWindow *window = testWindow(YES);
+        MenuSearchTestWindow *other = testWindow(YES);
+        CHECK(visibleSearchFieldOwner(window) == nil, "nothing registered for this window: none");
+        CHECK(visibleSearchFieldOwner(nil) == nil, "no window: none");
+
+        MenuSearchTestOwner *owner = [[MenuSearchTestOwner alloc] init];
+        registerSearchFieldOwner(owner);
+        CHECK(visibleSearchFieldOwner(window) == nil, "registered, its view not loaded: none");
+
+        NSView *page = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+        owner.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
+        [page addSubview:owner.view];
+        CHECK(visibleSearchFieldOwner(window) == nil, "its view in no window: none");
+        [window.contentView addSubview:page];
+        CHECK(visibleSearchFieldOwner(window) == owner, "in the window, the window visible: it");
+        CHECK(visibleSearchFieldOwner(other) == nil, "another window: none");
+        window.shown = NO;
+        CHECK(visibleSearchFieldOwner(window) == nil, "the window not visible: none");
+        window.shown = YES;
+        page.hidden = YES;
+        CHECK(visibleSearchFieldOwner(window) == nil, "a hidden ancestor, as a shell page out of sight: none");
+        page.hidden = NO;
+        owner.view.hidden = YES;
+        CHECK(visibleSearchFieldOwner(window) == nil, "its view hidden: none");
+        owner.view.hidden = NO;
+        CHECK(visibleSearchFieldOwner(window) == owner, "shown again: it");
+
+        // Two in one window: the first registered the user can see.
+        MenuSearchTestOwner *second = [[MenuSearchTestOwner alloc] init];
+        second.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 100, 200, 100)];
+        [window.contentView addSubview:second.view];
+        registerSearchFieldOwner(second);
+        registerSearchFieldOwner(second);
+        CHECK(visibleSearchFieldOwner(window) == owner, "two: the first that shows");
+        page.hidden = YES;
+        CHECK(visibleSearchFieldOwner(window) == second, "the first hidden: the second");
+        page.hidden = NO;
+
+        // The registry holds them weakly: an element released is gone from it, though its view stays in the window.
+        __weak MenuSearchTestOwner *gone = nil;
+        NSView *left = nil;
+        @autoreleasepool {
+            MenuSearchTestOwner *brief = [[MenuSearchTestOwner alloc] init];
+            brief.view = [[NSView alloc] initWithFrame:NSZeroRect];
+            [other.contentView addSubview:brief.view];
+            registerSearchFieldOwner(brief);
+            CHECK(visibleSearchFieldOwner(other) == brief, "the other window's own");
+            left = brief.view;
+            gone = brief;
+        }
+        CHECK(gone == nil, "the element released");
+        CHECK(left.window == other, "its view still in the window");
+        CHECK(visibleSearchFieldOwner(other) == nil, "released: none");
+        [left removeFromSuperview];
+        [second.view removeFromSuperview];
+        [page removeFromSuperview];
+        CHECK(visibleSearchFieldOwner(window) == nil, "both views out of the window: none");
     }
 
     }

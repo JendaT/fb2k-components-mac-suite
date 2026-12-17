@@ -25,14 +25,14 @@
 //  JL Shell move by the difference (moved, never rebuilt, as a change of column count moves them), so a field being
 //  edited keeps its editor. A whole note runs to six lines, which every pattern field would otherwise keep empty.
 //
-//  Reading order. The six column cards are built in this order, and within a column they stack in it, kCardGap apart:
+//  Reading order. The seven column cards are built in this order, and within a column they stack in it, kCardGap apart:
 //  Grouping, Display Style (the style with Rows' and Grid's options, then Group headers, Column header and Panel), Track
-//  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines. Which column holds which is a
-//  fixed table (P10-D2), so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never
-//  move:
-//    2 columns: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
-//    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
-//    4 columns: Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+//  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines, Browsing and Search (S20, U2-2:
+//  the Browsing checkbox, the search engine, the three panel lines). Which column holds which is a fixed table (P10-D2),
+//  so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never move:
+//    2 columns: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines, Browsing and Search
+//    3 columns: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior, Browsing and Search
+//    4 columns: Grouping, Album Art | Display Style | Track Lines, Layout Lines, Browsing and Search | Behavior
 //  Try JL Shell (P9-10) is the last card at every count: 620 wide at the left, kCardGap under the lowest column (P10-D4).
 //  The page is as tall as its bottom plus kMargin.
 //  Display Style took in what was the Headers and Groups card (P10-1, D339), whose group header settings only List reads.
@@ -98,6 +98,10 @@ extern NSString *const SimPlaylistPrefsClearArtCacheId;          // [Clear]
 extern NSString *const SimPlaylistPrefsWelcomeSheetId;           // [Welcome Sheet…]
 extern NSString *const SimPlaylistPrefsLayoutLinePlaylistId;     // Layout Lines' playlist pop-up
 extern NSString *const SimPlaylistPrefsCopyLineId;               // [Copy Line]
+extern NSString *const SimPlaylistPrefsBrowsingId;               // Browsing and Search's checkbox (jl.browsing.enabled)
+extern NSString *const SimPlaylistPrefsCopySearchLineId;         // [Copy Search Panel Line]
+extern NSString *const SimPlaylistPrefsCopyBrowserLineId;        // [Copy Browser Panel Line]
+extern NSString *const SimPlaylistPrefsCopyNowPlayingLineId;     // [Copy Now Playing Panel Line]
 extern NSString *const SimPlaylistPrefsCustomColumnsTableId;     // the Custom Columns table
 extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- control
 extern NSString *const SimPlaylistPrefsShellGateId;              // Try JL Shell's install gate, as given
@@ -153,6 +157,12 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)dragToFinderMoveChanged:(id)sender;
 - (void)debugRenderingChanged:(id)sender;
 - (void)copyLayoutLine:(id)sender;
+// Browsing and Search (U2-2)
+- (void)browsingChanged:(id)sender;
+- (void)searchEngineChanged:(id)sender;
+- (void)copySearchPanelLine:(id)sender;
+- (void)copyBrowserPanelLine:(id)sender;
+- (void)copyNowPlayingPanelLine:(id)sender;
 // Try JL Shell's buttons
 - (void)switchToShell:(id)sender;
 - (void)backToMyLayout:(id)sender;
@@ -274,6 +284,12 @@ typedef struct {
 // Layout Lines
 @property (nonatomic, readonly) NSPopUpButton *layoutLinePlaylistPopup;  // no items: the controller fills it
 @property (nonatomic, readonly) NSButton *layoutLineCopyButton;
+// Browsing and Search (S20, U2-2)
+@property (nonatomic, readonly) NSButton *browsingCheckbox;  // writes jl.browsing.enabled, not one of the rows
+@property (nonatomic, readonly) NSPopUpButton *searchEnginePopup;
+@property (nonatomic, readonly) NSButton *searchLineCopyButton;
+@property (nonatomic, readonly) NSButton *browserLineCopyButton;
+@property (nonatomic, readonly) NSButton *nowPlayingLineCopyButton;
 // Try JL Shell, as laid out last
 @property (nonatomic, readonly) NSBox *shellCard;
 @property (nonatomic, readonly) NSButton *shellHelpButton;

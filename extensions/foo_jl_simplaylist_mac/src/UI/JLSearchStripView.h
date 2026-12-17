@@ -6,8 +6,12 @@
 //  ("Local — 1,204 tracks ↵"), then at most one notice (what Return came to), each with an optional button after its
 //  text, and a spinner on the first line while a Show's resolve runs. U3 adds the sections below the lines.
 //
-//  Its height is its content's (preferredHeight), which the element reads when it places the strip; the strip itself
-//  sets no constraint, so it never sizes the element (S19). Frames only.
+//  A prompt line (U2-2, design 3.2: Browsing's prompt) wraps its text over as many lines as the strip's width needs, and
+//  puts its buttons on a row of their own under it, at the right: the second action left of the first, so the first is
+//  where macOS puts the default button.
+//
+//  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
+//  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.
 //
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //
@@ -20,7 +24,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *text;
 @property (nonatomic, copy, nullable) NSString *actionTitle;  // a button after the text; nil for none
 @property (nonatomic) NSInteger tag;                          // given back to onAction
+@property (nonatomic, copy, nullable) NSString *secondActionTitle;  // a prompt's second button; nil for none
+@property (nonatomic) NSInteger secondTag;
+@property (nonatomic) BOOL prompt;  // wraps, its buttons on a row under the text
 + (instancetype)lineWithText:(NSString *)text action:(nullable NSString *)actionTitle tag:(NSInteger)tag;
++ (instancetype)promptWithText:(NSString *)text
+                        action:(NSString *)actionTitle
+                           tag:(NSInteger)tag
+                  secondAction:(nullable NSString *)secondTitle
+                     secondTag:(NSInteger)secondTag;
 @end
 
 @interface JLSearchStripView : NSView
@@ -30,11 +42,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL showsBorder;  // a separator under the strip (jl_chrome, SearchHostParams.h)
 @property (nonatomic, copy, nullable) void (^onAction)(NSInteger tag);
 
-// The height its lines need: 0 with none.
-- (CGFloat)preferredHeight;
+// The height its lines need at this width: 0 with none.
+- (CGFloat)preferredHeightForWidth:(CGFloat)width;
 
 // The lines' texts as shown, one per line, for the probe.
 - (NSArray<NSString *> *)shownTexts;
+
+// The buttons shown, by title, for the probe: nil for none with that title.
+- (nullable NSButton *)buttonTitled:(NSString *)title;
 
 @end
 

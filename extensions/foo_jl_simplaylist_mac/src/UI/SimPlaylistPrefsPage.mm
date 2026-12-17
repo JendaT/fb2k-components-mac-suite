@@ -35,6 +35,10 @@ NSString *const SimPlaylistPrefsClearArtCacheId = @"clear_art_cache";
 NSString *const SimPlaylistPrefsWelcomeSheetId = @"welcome_sheet";
 NSString *const SimPlaylistPrefsLayoutLinePlaylistId = @"layout_line_playlist";
 NSString *const SimPlaylistPrefsCopyLineId = @"copy_layout_line";
+NSString *const SimPlaylistPrefsBrowsingId = @"jl.browsing.enabled";
+NSString *const SimPlaylistPrefsCopySearchLineId = @"copy_search_line";
+NSString *const SimPlaylistPrefsCopyBrowserLineId = @"copy_browser_line";
+NSString *const SimPlaylistPrefsCopyNowPlayingLineId = @"copy_nowplaying_line";
 NSString *const SimPlaylistPrefsCustomColumnsTableId = @"custom_columns_table";
 NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId = @"custom_columns_add_remove";
 NSString *const SimPlaylistPrefsShellGateId = @"shell_gate";
@@ -77,12 +81,23 @@ constexpr CGFloat kWideInnerWidth = kWideCardWidth - 2 * kCardPad;  // 592
 
 // The column cards in build order (the controls' cards, but the last) and each one's column at 2, 3 and 4 columns
 // (P10-D2). Within a column the cards stack in build order from kCardsTop, kCardGap apart. Grouping stays top left, so
-// its three fields never move; Layout Lines and Behavior are the cards that move between 3 and 4.
-enum : int { kGroupingAt, kDisplayStyleAt, kTrackLinesAt, kBehaviorAt, kAlbumArtAt, kLayoutLinesAt, kColumnCardCount };
+// its three fields never move; Layout Lines and Behavior are the cards that move between 3 and 4. Browsing and Search
+// (S20, U2-2) is built last, so it ends its column: the shortest column's at each count, and at 4 under Layout Lines, the
+// two cards of panel lines together. Try JL Shell stays under every column.
+enum : int {
+    kGroupingAt,
+    kDisplayStyleAt,
+    kTrackLinesAt,
+    kBehaviorAt,
+    kAlbumArtAt,
+    kLayoutLinesAt,
+    kBrowsingSearchAt,
+    kColumnCardCount
+};
 constexpr int kCardColumn[kMaxColumns - kMinColumns + 1][kColumnCardCount] = {
-    {0, 0, 1, 1, 1, 1},  // 2: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines
-    {0, 1, 2, 2, 0, 0},  // 3: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior
-    {0, 1, 2, 3, 0, 2},  // 4: Grouping, Album Art | Display Style | Track Lines, Layout Lines | Behavior
+    {0, 0, 1, 1, 1, 1, 1},  // 2: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines, Browsing and Search
+    {0, 1, 2, 2, 0, 0, 2},  // 3: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior, Browsing and Search
+    {0, 1, 2, 3, 0, 2, 2},  // 4: Grouping, Album Art | Display Style | Track Lines, Layout Lines, Browsing and Search | Behavior
 };
 
 // Every row puts each card in one of its n columns and uses each of them, Grouping in the first.
@@ -530,6 +545,11 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *debugRenderingCheckbox;
 @property (nonatomic, readwrite) NSPopUpButton *layoutLinePlaylistPopup;
 @property (nonatomic, readwrite) NSButton *layoutLineCopyButton;
+@property (nonatomic, readwrite) NSButton *browsingCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *searchEnginePopup;
+@property (nonatomic, readwrite) NSButton *searchLineCopyButton;
+@property (nonatomic, readwrite) NSButton *browserLineCopyButton;
+@property (nonatomic, readwrite) NSButton *nowPlayingLineCopyButton;
 @property (nonatomic, readwrite) NSBox *shellCard;
 @property (nonatomic, readwrite) NSButton *shellHelpButton;
 @property (nonatomic, readwrite) SimPlaylistShellPreviewButton *shellPreview;
@@ -961,7 +981,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.titleLabel = [self addTitle:prefs_text::kPageTitle info:&info];
     _c.infoButton = info;
 
-    // 1-6, in build order (kCardColumn's): each card built at the first column's top, the views it added to the page
+    // 1-7, in build order (kCardColumn's): each card built at the first column's top, the views it added to the page
     // recorded (its box, labels, hints, controls, (?) buttons and both spacing pairs), so -showColumns: can move them
     // together (P10-D3). Until they are placed they overlap; nothing reads them in between.
     NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray arrayWithCapacity:kColumnCardCount];
@@ -974,6 +994,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
             case kBehaviorAt: [self buildBehaviorAtX:kMargin y:kCardsTop]; break;
             case kAlbumArtAt: [self buildAlbumArtAtX:kMargin y:kCardsTop]; break;
             case kLayoutLinesAt: [self buildLayoutLinesAtX:kMargin y:kCardsTop]; break;
+            case kBrowsingSearchAt: [self buildBrowsingSearchAtX:kMargin y:kCardsTop]; break;
         }
         NSMutableArray<NSView *> *added = [NSMutableArray array];
         for (NSView *view in _page.subviews) {
@@ -993,7 +1014,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     }
     _c.helpButtons = [_help copy];
     [_c showColumns:kMinColumns];
-    // 7. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
+    // 8. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
     // mode; it sets the page's height and frame.
     _c.layoutHelper = _cards;
     [_c layoutShellCard:simplaylist::ShellCardRow{}
@@ -1334,6 +1355,63 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     copy.frameOrigin = NSMakePoint(copy.frame.origin.x, row + (popupHeight - button.height) / 2);
     y = row + std::max(popupHeight, button.height);
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
+}
+
+// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note), the search engine, and the three panel
+// lines, each on its own row with its button at the right.
+- (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
+    const CGFloat x = cardX + kCardPad, w = kInnerWidth;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:simplaylist::kBrowsingSearchCardTitle x:x y:&y];
+
+    _c.browsingCheckbox = [self addCheckbox:simplaylist::kBrowsingCheckboxTitle
+                                       hint:simplaylist::kBrowsingNote
+                                          x:x
+                                          y:&y
+                                     action:@selector(browsingChanged:)
+                                 identifier:SimPlaylistPrefsBrowsingId];
+
+    [self addHeading:simplaylist::kSearchEngineHeading x:x y:&y width:w];
+    _c.searchEnginePopup = [_cards addPopup:itemsOf(simplaylist::kSearchEngineItems)
+                                     action:@selector(searchEngineChanged:)
+                                          x:x
+                                          y:&y
+                                      width:w];
+    _c.searchEnginePopup.identifier = @"search_engine";
+    [_cards addHint:ns(simplaylist::kSearchEngineHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+
+    [self addHeading:simplaylist::kPanelLinesHeading x:x y:&y width:w];
+    [_cards addHint:ns(simplaylist::kPanelLinesHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+    struct LineButton {
+        const char *title;
+        SEL action;
+        NSString *identifier;
+    };
+    const LineButton buttons[] = {
+        {simplaylist::kCopySearchLineTitle, @selector(copySearchPanelLine:), SimPlaylistPrefsCopySearchLineId},
+        {simplaylist::kCopyBrowserLineTitle, @selector(copyBrowserPanelLine:), SimPlaylistPrefsCopyBrowserLineId},
+        {simplaylist::kCopyNowPlayingLineTitle, @selector(copyNowPlayingPanelLine:), SimPlaylistPrefsCopyNowPlayingLineId},
+    };
+    NSMutableArray<NSButton *> *made = [NSMutableArray array];
+    for (const LineButton &line : buttons) {
+        NSButton *button = [_cards addRightButton:ns(line.title) action:line.action x:x y:y width:w];
+        button.identifier = line.identifier;
+        [made addObject:button];
+        y += button.frame.size.height + 4;
+    }
+    // One width, the widest's, so the three read as a set; still at the inner right edge.
+    CGFloat widest = 0;
+    for (NSButton *button in made) widest = std::max(widest, NSWidth(button.frame));
+    for (NSButton *button in made) {
+        const NSRect frame = button.frame;
+        button.frame = NSMakeRect(NSMaxX(frame) - widest, NSMinY(frame), widest, NSHeight(frame));
+    }
+    _c.searchLineCopyButton = made[0];
+    _c.browserLineCopyButton = made[1];
+    _c.nowPlayingLineCopyButton = made[2];
+    return [self closeCardAtX:cardX top:top bottom:y - 4 width:kColumnWidth];
 }
 
 // The Custom Columns page: one full-width card around the table.
