@@ -23,9 +23,6 @@
 
 // For playlist_manager access
 #include "../fb2k_sdk.h"
-// [plorg activate selftest] begin (temporary, revert before merge)
-#include "../Integration/ActivateSelfTest.h"
-// [plorg activate selftest] end
 
 static const char *kTreeNodeKey = "treeNode";
 
@@ -698,10 +695,6 @@ static NSString *leafNameForNode(TreeNode *node) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf selectActivePlaylist];
     });
-
-    // [plorg activate selftest] begin (temporary, revert before merge)
-    PlorgActivateSelfTestControllerReady(self);
-    // [plorg activate selftest] end
 }
 
 - (void)activePlaylistDidChange:(NSNotification *)notification {
@@ -1074,9 +1067,6 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     _followingActivePlaylist = YES;
     [self.outlineView selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
     _followingActivePlaylist = wasFollowing;
-    // [plorg activate selftest] begin (temporary, revert before merge)
-    PlorgActivateSelfTestFollowSelected();
-    // [plorg activate selftest] end
     [self.outlineView scrollRowToVisible:row];
 }
 
@@ -1718,12 +1708,7 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 
 - (void)outlineViewSelectionDidChange:(NSNotification *)notification {
     // The tree is following foobar2000's active playlist (revealNode:)
-    if (_followingActivePlaylist) {
-        // [plorg activate selftest] begin (temporary, revert before merge)
-        PlorgActivateSelfTestSelectionIgnored();
-        // [plorg activate selftest] end
-        return;
-    }
+    if (_followingActivePlaylist) return;
 
     // If selection changed during a drag operation, revert to pre-drag selection
     if (_hasDragSource && _preDragSelection) {
@@ -1817,9 +1802,6 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 }
 
 - (void)activatePlaylistNamed:(NSString *)name {
-    // [plorg activate selftest] begin (temporary, revert before merge)
-    PlorgActivateSelfTestActivateNamed();
-    // [plorg activate selftest] end
     if (!name) return;
 
     @try {
@@ -4116,16 +4098,3 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 }
 
 @end
-
-// [plorg activate selftest] begin (temporary, revert before merge)
-@implementation PlaylistOrganizerController (PlorgActivateSelfTest)
-
-- (NSString *)plorgSelfTestBusyReason {
-    if (self.isImporting) return @"import in progress";
-    if ([self isRenamingInTree]) return @"a node is being renamed";
-    if ([self isDragInProgress]) return @"drag in progress";
-    return nil;
-}
-
-@end
-// [plorg activate selftest] end
