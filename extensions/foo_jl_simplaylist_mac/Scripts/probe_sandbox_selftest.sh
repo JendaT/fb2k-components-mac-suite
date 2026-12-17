@@ -1070,7 +1070,7 @@ def search_host_trial(index, trial):
     registered = os.environ.get("SPL_PROBE_FAKE_SOURCE") == "1"
     with open(os.path.join(fake, "fake_source_env"), "w") as f:
         f.write(os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset"))
-    engine = pinned.get("search_engine", 0) if pin else 0
+    engine = pinned.get("search_engine", 1) if pin else 1
     def note(tag, text):
         global now
         now += 1000000
@@ -1119,7 +1119,7 @@ search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
     browsing = pinned.get("jl.browsing.enabled", 0) or 0
-    engine = (pin or {}).get("search_engine", 0)
+    engine = (pin or {}).get("search_engine", 1)
     layout = os.path.join(home, "Library/foobar2000-v2/UI-Layout.txt")
     text = open(layout).read() if os.path.exists(layout) else ""
     element = 1 if "jl_search" in text else 0
@@ -1638,17 +1638,18 @@ for index, trial in enumerate(plan["trials"]):
         # W12's router trial, as the probe writes it: each step's record, a recorder's line for each Play, a fork span; from
         # W13 the Finder step passing with a role skip in each of its 4 parts. router_bad: the first fork fails;
         # router_finder: W12's Finder step, the policy acting in each part and nothing skipped. From W15 the second launch
-        # (the plan's "panels": 1, role-pair.txt) has its own steps, each key's Play recorded and the Q step's queue_map
+        # (the plan's "panels": 1, role-trio.txt) has its own steps, each key's Play recorded and the Q step's queue_map
         # mark; router_panels_bad: Return in the Browser panel reaches the default action instead (a recorded
         # default_action), with its record still saying ok. From W16 the first launch's key_show step, after its
-        # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step.
+        # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step. Since S21
+        # (U2-2) key_show runs in both launches, browser_panel=0 in the first and 1 in the second, before its cleanup.
         now += 1000000
         panels = trial.get("panels") == 1
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d panels=%d"
                      % (now, index, pinned["jl.browsing.enabled"], 1 if panels else 0))
         passed = 0
         router_steps = (("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
-                         "key_queue", "cleanup") if panels else
+                         "key_queue", "key_show", "cleanup") if panels else
                         ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show",
                          "finder", "queue", "mode_off", "cleanup"))
         for step in router_steps:
@@ -1682,7 +1683,8 @@ for index, trial in enumerate(plan["trials"]):
             passed += ok
             lines.append("# router_step\t%d\tindex=%d step=%s ok=%d why=%s playing=0 guard_stops=0%s"
                          % (now, index, step, ok, "policy_acted" if finder_acts else "menu_keys" if menu_bound else "-",
-                            (" menu_keys=%d" % (1 if menu_bound else 0)) if step == "key_show" else
+                            (" browser_panel=%d menu_keys=%d" % (1 if panels else 0, 1 if menu_bound else 0))
+                            if step == "key_show" else
                             " panels=1 echoes=0" if step == "mode_off" else
                             " label_second=1 holds_after_undo=0 band=plain" if step == "browser_undo" else ""))
         now += 1000000
@@ -5248,13 +5250,15 @@ expect_measure "nor a style" 1 -- --router --style grid --label ro0
 expect_measure "it needs a label" 1 -- --router
 expect_measure "a dry run" 0 -- --router --label rodry --dry-run
 output_has "launch 1" "Launch 1 on a fresh run copy with the 10k fixture active and Browsing pinned on"
-output_has "launch 2 (W15)" "Launch 2 on a fresh run copy with role-pair.txt, the 10k fixture active and Browsing pinned on"
+output_has "launch 2 (W15)" "Launch 2 on a fresh run copy with role-trio.txt, the 10k fixture active and Browsing pinned on"
 output_has "launch 1: the 10k fixture made active, and nothing else prepared" "probe_sandbox.sh prepare-run --active"
-output_has "launch 2 with role-pair.txt (W15)" "probe_sandbox.sh prepare-run --layout $PL/role-pair.txt --active"
+output_has "launch 2 with role-trio.txt (W15, S21)" "probe_sandbox.sh prepare-run --layout $PL/role-trio.txt --active"
+same "role-trio.txt: browsing-hidden.txt's plain panel and role-pair's two" "$(cat "$PL/role-trio.txt")" "$(cat "$PL/browsing-hidden.txt")"
 if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the router"; else ok; fi
 same "one layout, launch 2's" "$(printf '%s\n' "$OUTPUT" | grep -c -e '--layout')" "1"
 output_has "the launch" "rodry.router.r1.app.a1: router: ensure, show, forks through the lock"
-output_has "the second launch" "rodry.router.r2.app.a1: router with role-pair.txt: the panels' playlists, Return and Space"
+output_has "launch 1's Option+Return (S21)" "Option+Return with no Browser panel in view"
+output_has "the second launch" "rodry.router.r2.app.a1: router with role-trio.txt: the panels' playlists, Return and Space"
 output_has "the verdict to come" "probe_report.py --router-verdict"
 output_has "on each" "rodry.router.r2.app.a<n>"
 same "it writes nothing" "$(launch_folders rodry)" "0"
@@ -5266,9 +5270,9 @@ same "launch 2's plan: the router trial with its panels (W15)" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"]; print([x["kind"] for x in t], t[0].get("panels"), t[0]["f10k"], t[0]["f50k"], p["pin_settings"], p["matrix"])' "$ROOT/out/ro1.router.r2.app.a1/plan.json")" \
     "['router'] 1 {'name': 'probe 10k'} {'name': 'probe 50k'} {'jl.browsing.enabled': 1} router"
 output_has "its verdict, the Finder step gated (W13)" "Router: pass"
-output_has "launch 2's verdict (W15)" "Router with role-pair.txt: pass"
+output_has "launch 2's verdict (W15)" "Router with role-trio.txt: pass"
 same "both launches' verdicts in the report" "$(report_of ro1 | grep -c '^The router verdict: pass\.$')" "2"
-same "launch 2 named as the panels' launch" "$(report_of ro1 | grep -c "(with role-pair.txt's panels)")" "1"
+same "launch 2 named as the panels' launch" "$(report_of ro1 | grep -c "(with role-trio.txt's panels)")" "1"
 same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "0"
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
@@ -5284,12 +5288,12 @@ output_has "says which" "Router: fail: The Finder-open policy left the role play
 echo router_panels_bad > "$FAKE/app_mode"
 expect_measure "Return in the Browser panel reaching the default action fails it (W15)" 2 -- --router --label ro4
 output_has "launch 1 passes" "Router: pass"
-output_has "says which" "Router with role-pair.txt: fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or play/pause of SimPlaylist's own reached the host"
+output_has "says which" "Router with role-trio.txt: fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or play/pause of SimPlaylist's own reached the host"
 output_has "and exits" "a check of the router trial failed"
 echo router_menu_keys > "$FAKE/app_mode"
 expect_measure "a main-menu item on Option+Return fails key_show (W16)" 2 -- --router --label ro5
 output_has "says which" "Router: fail: Option+Return in a panel showing the fixture"
-output_has "launch 2 passes" "Router with role-pair.txt: pass"
+output_has "launch 2 fails it too (S21)" "Router with role-trio.txt: fail: Option+Return in the plain panel showing the fixture"
 output_has "and exits" "a check of the router trial failed"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"

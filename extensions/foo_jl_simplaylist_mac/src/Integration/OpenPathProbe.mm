@@ -48,6 +48,7 @@
 
 #import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistController+HeaderSort.h"
+#import "../UI/SimPlaylistController+Binding.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/JLSearchBar.h"
@@ -7104,7 +7105,7 @@ struct RouterRun {
     bool overlaySet = false;
     NSResponder *responderBefore = nil;
     NSWindow *responderWindow = nil;
-    bool panels = false;          // W15: the second launch, with role-pair.txt's panels
+    bool panels = false;          // W15: the second launch, with browsing-hidden.txt's role panels
     NSInteger eventNumber = 0;    // its clicks'
 };
 using RouterRunPtr = std::shared_ptr<RouterRun>;
@@ -7916,6 +7917,9 @@ void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
 // (compared in process, never printed) and holding the list; one undo point: undo gives back the Browser's list before,
 // redo the 3; the fixture still active, the Browser not, the fixture's own list unchanged; nothing recorded or playing.
 // First "# menu_keys": the main menu's items bound to Option+Return, none expected (the host would take the key first).
+// S21 (U2-2) splits it by launch. The first has no Browser panel in view (base's layout): the track menu has no Show in
+// Browser, and Option+Return is taken and shows nothing, plays nothing, writes nothing (browser_panel=0 show_item=0). W15's
+// launch has one (browsing-hidden.txt's role panels beside a plain one): the menu offers it and the Show runs as W16 wants.
 void routerStepKeyShow(RouterRunPtr run) {
     std::vector<std::string> bound;
     routerOptionReturnItems([NSApp mainMenu], bound);
@@ -7946,6 +7950,9 @@ void routerStepKeyShow(RouterRunPtr run) {
             routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound.size()));
             return;
         }
+        const bool wantPanel = run->panels;
+        const bool panelInView = SimPlaylistVisibleBrowserPanelExists();
+        const bool showItem = [panel probeShowsShowInBrowser];
         auto pm = playlist_manager::get();
         const size_t browser = routerBrowser(*run);
         const RouterList before = routerList(browser);
@@ -7972,20 +7979,42 @@ void routerStepKeyShow(RouterRunPtr run) {
         const unsigned shows = counts.shows - at.shows;
         const unsigned starts = counts.starts - at.starts;
         const size_t browserNow = routerBrowser(*run);
+        if (!wantPanel) {
+            // No Browser panel in view: the key taken (no Play: starts 0), nothing shown, the Browser and its origin as
+            // they were. No undo here: nothing should have made an undo point, and the steps after need the Browser as is.
+            const bool originSame = (!originBefore && !origin) ||
+                                    (originBefore && origin && origin->gen == originBefore->gen);
+            routerRestoreResponder(*run);
+            const bool ok = !panelInView && !showItem && shows == 0 && sameList(shown, before) && originSame &&
+                            fixtureActive && !browserActive && fixtureSame && starts == 0 && bound.empty() &&
+                            !routerPlaying() && g_guardStops == 0;
+            const char *why = panelInView ? "browser_panel" : showItem ? "show_item" : shows ? "shown" : starts ? "played"
+                            : !bound.empty() ? "menu_keys" : "";
+            routerDone(run, "key_show", ok, why,
+                       formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u browser_same=%d origin_same=%d "
+                                 "fixture_active=%d browser_active=%d fixture_same=%d starts_delta=%u menu_keys=%zu",
+                                 panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, sameList(shown, before) ? 1 : 0,
+                                 originSame ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0, fixtureSame ? 1 : 0,
+                                 starts, bound.size()));
+            return;
+        }
         const bool undone = browserNow != SIZE_MAX && pm->playlist_undo_restore(browserNow);
         const RouterList afterUndo = routerList(browserNow);
         const bool redone = browserNow != SIZE_MAX && pm->playlist_redo_restore(browserNow);
         const RouterList afterRedo = routerList(browserNow);
         routerRestoreResponder(*run);
-        const bool ok = shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done && sameList(shown, want) && label &&
-                        kind && genNew && holds && fixtureActive && !browserActive && fixtureSame && undone &&
+        const bool ok = panelInView && showItem && shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done &&
+                        sameList(shown, want) && label && kind && genNew && holds && fixtureActive && !browserActive &&
+                        fixtureSame && undone &&
                         sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound.empty() &&
                         !routerPlaying() && g_guardStops == 0;
-        routerDone(run, "key_show", ok, !bound.empty() ? "menu_keys" : shows == 0 ? "key_not_taken" : "",
-                   formatted("panel=1 selected=%ld shows=%u result=%d count=%zu same=%d label=%d kind=%d gen_new=%d holds=%d "
-                             "fixture_active=%d browser_active=%d fixture_same=%d undo_ok=%d undo_before=%d redo_ok=%d "
-                             "redo_shown=%d starts_delta=%u menu_keys=%zu",
-                             (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
+        routerDone(run, "key_show", ok,
+                   !panelInView ? "no_browser_panel" : !showItem ? "no_show_item" : !bound.empty() ? "menu_keys"
+                   : shows == 0 ? "key_not_taken" : "",
+                   formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u result=%d count=%zu same=%d "
+                             "label=%d kind=%d gen_new=%d holds=%d fixture_active=%d browser_active=%d fixture_same=%d "
+                             "undo_ok=%d undo_before=%d redo_ok=%d redo_shown=%d starts_delta=%u menu_keys=%zu",
+                             panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
                              kind ? 1 : 0, genNew ? 1 : 0, holds ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0,
                              fixtureSame ? 1 : 0, undone ? 1 : 0, sameList(afterUndo, before) ? 1 : 0, redone ? 1 : 0,
                              sameList(afterRedo, want) ? 1 : 0, starts, bound.size()));
@@ -8183,12 +8212,14 @@ const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
 };
 constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
 
-// W15's launch, with role-pair.txt: the role panels' own playlists, then Return, Space, Cmd+Z and Q through them.
+// W15's launch, with browsing-hidden.txt (role-pair's two role panels and a plain one, S21): the role panels' own
+// playlists, then Return, Space, Cmd+Z and Q through them, then Option+Return in the plain panel (key_show, with a Browser
+// panel in view).
 const std::pair<const char *, void (*)(RouterRunPtr)> kRouterPanelSteps[] = {
     {"start", routerStepStart},           {"panels", routerStepPanels},         {"show1", routerStepShow1},
     {"key_return", routerStepKeyReturn},  {"key_space", routerStepKeySpace},    {"key_return2", routerStepKeyReturn2},
     {"np_undo", routerStepNpUndo},        {"browser_undo", routerStepBrowserUndo}, {"key_queue", routerStepKeyQueue},
-    {"cleanup", routerStepCleanup},
+    {"key_show", routerStepKeyShow},      {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterPanelStepCount = sizeof(kRouterPanelSteps) / sizeof(kRouterPanelSteps[0]);
 
@@ -20648,14 +20679,15 @@ void runNextTrial() {
 // number, is refused and logged, and that key keeps its default.
 // D230 (W12): the suite switch jl.browsing.enabled too, 0 (Browsing off) unless the plan pins it, under its full name as
 // simplaylist::browsingModeRead asks for it: whatever the daily profile holds, a run is in mode 0. A plan's null unpins it
-// (--browsing-hidden, P9-1): then only the overlay could give a probe value, and the read is 0 while Browsing isn't offered.
+// (--browsing-hidden, P9-1; search_flow's off launch, D497): then the read is the overlay's value or, since U2-2 offers
+// Browsing, the run copy's store.
 // Z1 (p8-design L4): display_size too, Normal unless the plan pins it, so a row size changed in the daily profile can't move
 // listops or the timings after a new clone. Base holds Normal, so every run draws as it did before.
 // Z5 (p8-design P8-11): welcome_seen too, 1 (answered) unless the plan pins it, so no run sees the welcome sheet by chance.
 // P13 S1: album_colors too, 0 (off) unless the plan pins it, so a daily profile with album colors on can't wash the shots,
 // and a plan that pins it 1 runs with them on (the flick and return trials with colors on).
-// U1-3 (unified-search S30): search_engine too, 0 (foobar2000's index) unless the plan pins it, so the daily profile's
-// engine can't change which index a search trial measures.
+// U1-3 (unified-search S30): search_engine too, the build's default (1, SimPlaylist's own index, since D499) unless the
+// plan pins it, so the daily profile's engine can't change which index a search trial measures.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {

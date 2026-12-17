@@ -225,9 +225,11 @@
 #                  the Browser, one undo point, the Browser not made active, no main-menu item on the key), the Finder-open
 #                  policy against both (gated from W13: it keeps off the role playlists; on W12's
 #                  archive it acts, the negative control), the queue verbs and mode 0, then removes what it made. From W15 a
-#                  second launch on its own fresh copy with Scripts/layouts/role-pair.txt: its role panels make Browser and
-#                  Now Playing, then Return and Space in the Browser panel play through SimPlaylist's own fork (recorded),
-#                  Cmd+Z and Cmd+Shift+Z go back and forth in each panel, and Q queues by handle. The run copy keeps the
+#                  second launch on its own fresh copy with Scripts/layouts/role-trio.txt (since S21, U2-2: role-pair's
+#                  two role panels and a plain one): its role panels make Browser and Now Playing, then Return and Space
+#                  in the Browser panel play through SimPlaylist's own fork (recorded), Cmd+Z and Cmd+Shift+Z go back and
+#                  forth in each panel, Q queues by handle, and Option+Return in the plain panel shows in the Browser. S21
+#                  splits Option+Return: launch 1 has no Browser panel in view, so there it is taken and shows nothing. The run copy keeps the
 #                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
 #                  verdict is probe_report.py --router-verdict on each launch, and the driver exits 2 if either fails. A
 #                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
@@ -2397,23 +2399,24 @@ router_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return's Show in a panel, the Finder step, the queue verbs, mode 0, cleanup"
+    TRIALS_TEXT="router: ensure, show, forks through the lock, undo, Option+Return with no Browser panel in view, the Finder step, the queue verbs, mode 0, cleanup"
     run_launch "$LABEL.router.r1.app" router 1 app
 }
 
-# W15: the second launch, on its own fresh copy with role-pair.txt and the 10k fixture active, Browsing pinned on. Its role
+# W15: the second launch, on its own fresh copy with role-trio.txt and the 10k fixture active, Browsing pinned on. Its role
 # panels make Browser and Now Playing at their open, and the trial's steps go through them (the plan's "panels": 1): Return
-# and Space in the Browser panel, Cmd+Z in both, Q by handle. Nothing starts playback.
+# and Space in the Browser panel, Cmd+Z in both, Q by handle; then Option+Return in the plain panel, the Browser panel in
+# view (S21). Nothing starts playback.
 router_panels_attempt() {
     local index
     reset_run || return $?
     index="$(target_index 10k)"
-    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-pair.txt" --active "${index:-0}" || return $?
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/role-trio.txt" --active "${index:-0}" || return $?
     set_run_owner "$LABEL.router"
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"panels\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router with role-pair.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, cleanup"
+    TRIALS_TEXT="router with role-trio.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, Option+Return's Show in the plain panel, cleanup"
     run_launch "$LABEL.router.r2.app" router 2 app
 }
 
@@ -2445,7 +2448,7 @@ run_router() {
     if launch_done "$LABEL.router.r2.app"; then
         say "Launch 2: nothing to run."
     else
-        say "Launch 2 on a fresh run copy with role-pair.txt, the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
+        say "Launch 2 on a fresh run copy with role-trio.txt, the 10k fixture active and Browsing pinned on. Estimate: about 2 min, not measured yet."
         with_retry router_panels_attempt
     fi
     run_report
@@ -2459,7 +2462,7 @@ run_router() {
     router_launch_verdict "$LABEL.router.r2.app"
     panels="$ROUTER_VERDICT"
     say "Router: $verdict"
-    say "Router with role-pair.txt: $panels"
+    say "Router with role-trio.txt: $panels"
     [ "${verdict%%:*}" = pass ] && [ "${panels%%:*}" = pass ] ||
         fail_exit "a check of the router trial failed. See the report's \"Router\"."
 }

@@ -4120,7 +4120,8 @@ check("router: no key_show record", router_case(router_events(
     lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_show " in l)])),
       "fail: The trial ran each of its steps; " + ROUTER_KEY_SHOW)
 # BC-F: K11's marks in mode 1, which the mode-0 census gate rests on; the router launch must show them.
-check("router: the marks counted in routerok", report.router_write_marks_of(router_launch), (1, 13))
+# 12 property writes since S21 (U2-2): launch 1's key_show has no Browser panel in view, so its Show, and that write, is gone.
+check("router: the marks counted in routerok", report.router_write_marks_of(router_launch), (1, 12))
 check("router: the marks check passes in routerok", router_results[report.ROUTER_MARKS_CHECK], True)
 check("router: no router_lock install marked", router_case(router_events(
     lambda lines: [l for l in lines if "\trouter_lock\t" not in l])), "fail: " + report.ROUTER_MARKS_CHECK)
@@ -4174,7 +4175,7 @@ for arguments, wanted in ((["--router-verdict", os.path.join(FIXTURES, ROUTER_OK
                           universal_newlines=True)
     check("the command line: %s %s" % (arguments[0], arguments[1][-24:]), (done.returncode, done.stdout.strip()), wanted)
 
-# The router trial's second launch (W15, role-pair.txt's panels, trial_begin's panels=1): routerok's r2 passes every check,
+# The router trial's second launch (W15, role-trio.txt's panels, trial_begin's panels=1): routerok's r2 passes every check,
 # with its own steps. Each failing case is a copy of it with one thing broken.
 ROUTER_PANELS_OK = "routerok.router.r2.app.a1"
 ROUTER_ALL_PLAYS = ("fail: Every Play the router made was recorded, never started, and at Now Playing; No default action or "
@@ -4235,7 +4236,22 @@ check("router panels: launch 2's records don't pass as launch 1", router_panels_
     lambda lines: [l.replace(" panels=1", "") if l.startswith("# trial_begin") else l for l in lines])).split(";")[0],
       "fail: The trial ran each of its steps")
 check_true("router panels: both launches in the label's report, the second named",
-           router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-pair.txt's panels)") == 1)
+           router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-trio.txt's panels)") == 1)
+# S21 (U2-2): key_show in both launches, judged by whether a Browser panel was in view: none in launch 1, one in launch 2.
+ROUTER_PANEL_KEY_SHOW = report.ROUTER_PANEL_STEP_CHECKS["key_show"]
+check("router panels: key_show after key_queue, before cleanup (S21)",
+      report.ROUTER_PANEL_STEPS[report.ROUTER_PANEL_STEPS.index("key_queue") + 1:], ("key_show", "cleanup"))
+check("router: launch 1's key_show with a Browser panel in view fails (S21)",
+      router_case(router_step_field("key_show", "browser_panel", "1")), "fail: " + ROUTER_KEY_SHOW)
+check("router: a launch 1 key_show record from before S21 fails", router_case(router_events(
+    lambda lines: [l.replace(" browser_panel=0", "") if l.startswith("# router_step") and "step=key_show " in l else l
+                   for l in lines])), "fail: " + ROUTER_KEY_SHOW)
+check("router panels: launch 2's key_show with no Browser panel in view fails (S21)",
+      router_panels_case(router_step_field("key_show", "browser_panel", "0")), "fail: " + ROUTER_PANEL_KEY_SHOW)
+check("router panels: a Show that didn't happen", router_panels_case(router_step_field("key_show", "ok", "0")),
+      "fail: " + ROUTER_PANEL_KEY_SHOW)
+check("router panels: a main-menu item on Option+Return fails it too",
+      router_panels_case(router_step_field("key_show", "menu_keys", "1")), "fail: " + ROUTER_PANEL_KEY_SHOW)
 check_true("router panels: the Q step with its mark", "| %s | pass | " % report.ROUTER_PANEL_STEP_CHECKS["key_queue"] in router_text
            and "; marks: 1 queue_map with the 5 tracks |" in router_text)
 check_true("router panels: its forks' times", "Forks on main (router_fork): 11.0 ms (result 0, item 3), 2.0 ms (result 0, item 3), "

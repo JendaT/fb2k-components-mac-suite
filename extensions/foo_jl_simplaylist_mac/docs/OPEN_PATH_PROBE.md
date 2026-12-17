@@ -3059,7 +3059,7 @@ outside the probe writes `jl.browsing.enabled` in W12, so in every other run it 
 ./Scripts/measure_open_path.sh --router --label <name> [--component <archived .component>] [--dry-run]
 ```
 
-From W15 two launches, the second with role-pair's panels (below). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
+From W15 two launches, the second with role panels (below; role-pair.txt's until U2-2, role-trio.txt's since). The first: one launch on a fresh run copy (`prepare-run --active` the 10k fixture), its plan `{"kind": "router", "f10k": {...},
 "f50k": {...}}` with `pin_settings` `{"jl.browsing.enabled": 1}`. The config overlay stays off but for the Finder step. Only
 playlists the trial makes are written: Browser and Now Playing, which `ensure` makes, and the Finder step's target, `spl
 router finder`, which the Finder-open policy makes; the cleanup removes all three. The run copy keeps the owner keys
@@ -3083,7 +3083,7 @@ as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or 
 | `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
 | `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
 | `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list, and the band reads plain "Browser" or the first Show's label, never the second's (`band=plain\|first\|second\|other`: plain while the origin doesn't hold the list, else the label it names; `plain` and `first` pass, from BC-F; `label_second` says whether the origin still names the second, reported only, as the host's undo may restore the origin too); Cmd+Shift+Z gives the second, which its origin holds |
-| `key_show` | W16: first `# menu_keys opt_return= titles=`, the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
+| `key_show` | W16: first `# menu_keys opt_return= titles=`, the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`. Since U2-2 (S21) a Show needs a Browser panel in view, and this launch's base layout has none: the record adds `browser_panel=0 show_item=` (`SimPlaylistVisibleBrowserPanelExists()`, and whether the panel's menu would offer Show in Browser), and no undo is made | No Browser panel in view and no Show in Browser item; Option+Return did nothing: no Show reached the router (`shows=0`), the Browser's list and origin as they were, the fixture still active and its list as it was, the Browser not active; no Play recorded, nothing playing; `menu_keys=0`. Until U2-2 (`browser_panel` absent, which the report now fails) the Show took, as the second launch's `key_show` below: SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
 | `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | from W13 (D217): the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared) and kept each part's clear of the active role playlist from its detector (`skips_*=1`, from `finder_role_skip`). On W12's archive it acts in each part and skips none: the negative control. The target playlist isn't made from W13 (`target_made=0`, reported) |
 | `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
 | `mode_off` | every panel's echo set to row 0 (a stand-in for one drawn in mode 1, as nothing plays), then the pin to 0, `browsingChanged` | an event with `on=0`, `browsing_on=0`, our lock off the Browser, the playlist count and both tags as they were, `roleOfIndex` none; `echoes=0` of `panels=` (BC-F: every panel, the Active one showing the Browser included, reads its echo again at the event; the report holds the step to `echoes=0` too) |
@@ -3098,7 +3098,7 @@ ran each step, each step's `ok`, nothing played (no `# guard`, `playing=0` and `
 every `# router_start` at Now Playing (at least 3), and no `# default_action` or `# play_pause`. From W13 the Finder step is
 gated, on its record and on the marks under it: at least 4 `finder_role_skip` and no `finder_exit` acted or cleared in the
 launch (`ROUTER_UNGATED` is empty). From W16 `key_show` is gated on its record and on the record's `menu_keys=0`, whatever
-its `ok` says: a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
+its `ok` says, and since U2-2 on its `browser_panel` (0 here, 1 in the second launch): a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
 calling `keyDown:` itself, can't tell otherwise. From BC-F three more: `browser_undo` on its record's `band` (`plain` or
 `first`), `mode_off` on its record's `echoes=0`, and the whole launch on its K11 marks: at least one `router_lock` install
 (a = 1) and one `router_prop`, as the mode-0 census gate (`router_marks`) counts those marks and would otherwise pass on
@@ -3112,10 +3112,11 @@ whether `playlist_undo_restore` on the Browser leaves its properties (the origin
 `label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
 anyway).
 
-### The second launch: role-pair's panels (W15)
+### The second launch: role panels (W15; role-trio.txt since U2-2)
 
 From W15 (p7-design W15, D216, D222, D223, with K2, K15 and K18) `--router` runs a second launch, `<label>.router.r2.app`, on
-its own fresh run copy: `prepare-run --layout Scripts/layouts/role-pair.txt --active` the 10k fixture, the same pin, and
+its own fresh run copy: `prepare-run --layout Scripts/layouts/role-trio.txt --active` the 10k fixture (role-pair.txt's two role
+panels until U2-2; role-trio.txt adds a plain panel, which shows the fixture, for `key_show`), the same pin, and
 the plan's trial `{"kind": "router", "panels": 1, ...}` (`# trial_begin ... panels=1`; launch 1's says `panels=0`). Its role
 panels make Browser and Now Playing at their open (D211's PanelOpen, one hop after the router's start event, K17), and its
 keys go through them as AppKit sends them: Return, Space and Q through the view's `keyDown:`, which is where the view takes
@@ -3137,13 +3138,14 @@ Space that toggled would be a `# play_pause` line, which the verdict holds to no
 | `np_undo` | Cmd+Z, then Cmd+Shift+Z, through the Now Playing panel | Cmd+Z gives the first Show's 10k list back, Cmd+Shift+Z the 50k one |
 | `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active | as launch 1's (K18) |
 | `key_queue` | the queue flushed; the Browser panel's rows 0-4 clicked (a click, a shift-click), Q; the queue column's map read through the panel (`probeQueueMap`, whether or not a queue column shows); then the Now Playing panel's rows 0-1 and Q; the queue flushed | 5 entries, each by handle (`m_playlist` infinite) holding the Browser's tracks 0-4 in order; the map names rows 0-4 as 1-5; then 2 more by handle, Now Playing's tracks 0-1 |
+| `key_show` | since U2-2 (S21): `# menu_keys`, then as launch 1's up to Option+Return in the plain panel showing the 10k fixture, with the `role:browser` panel in view; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | `browser_panel=1 show_item=1`, then launch 1's checks from before U2-2: the Show reached the router once and took (the 3 tracks in order at a new generation, its origin labelled with the fixture), the fixture still active, one undo point; nothing played; `menu_keys=0` |
 | `cleanup` | as launch 1's | the playlist count back at `base`, the active playlist back |
 
 The column's map of entries by handle marks `queue_map` (a = the tracks queued by handle, b = the rows that hold one, c = the
 playlist), only with Browsing on in a role playlist. The verdict is the same `--router-verdict` on the second launch's folder,
 with these steps in place of launch 1's and `key_queue` gated on its record and on a `queue_map` mark with at least the 5
-tracks, each on a row. The driver prints `Router:` and `Router with role-pair.txt:` and exits 2 if either fails; the report's
-"Router" section names the second launch `(with role-pair.txt's panels)`.
+tracks, each on a row. The driver prints `Router:` and `Router with role-trio.txt:` and exits 2 if either fails; the report's
+"Router" section names the second launch `(with role-trio.txt's panels)`.
 
 **Not verified in the host** (W15): what the core does with `playlist_execute_default_action` on a Now Playing that isn't
 active (the design's section 11 item 4: a hands-on check); Space and Return with real playback. (W16): Option+Return as the
