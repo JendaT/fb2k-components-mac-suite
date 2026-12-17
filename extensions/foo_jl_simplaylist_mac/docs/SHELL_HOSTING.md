@@ -224,16 +224,15 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
   has (the same generation, its count), and holds the same track at that item. Read where the playing row is read and on a
   flush naming another playlist; with Browsing off nothing is read.
 - **The switch.** `jl.browsing.enabled` (renamed in P9-1, N16; the old key a tester's profile may hold is never read).
-  Browsing is built but hidden (D250): `kBrowsingOffered` (`Core/BrowsingOffered.h`) is false, so the router reads the
-  switch as a probe's value when there is one and as 0 otherwise (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`;
-  `browsingModeRead` in `Integration/PlayRouterService.mm`), never from the store. Preferences has no Browsing box (P9-D3);
-  its rules (checked at 1 only, a click writes 1 or 0) and the two role layout lines stay in `BrowsingPrefs.h` for the card
-  Browsing comes back with (unified search). Show in Browser and Option+Return's Show close by themselves, as both ask
-  `browsingOn()`.
+  2.0 hid Browsing (D250). Since U2-2 it is offered (`kBrowsingOffered` true in `Core/BrowsingOffered.h`): the router reads
+  the switch from the store unless a probe pins it (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`; `browsingModeRead` in
+  `Integration/PlayRouterService.mm`). Preferences' "Browsing and Search" card and jl_search's prompt write it through
+  `storeBrowsingMode` (checked at 1 only, a click writes 1 or 0). Show in Browser and Option+Return's Show ask
+  `browsingOn()`, and since S21 also need a Browser panel in view.
 
 Untested in the app: nothing was launched; the probe's role panels verdict (Browsing off, and the role steps 1, 0, 1) and
 the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md), and
-`--browsing-hidden` that a stored switch at 1 doesn't turn Browsing on ("Browsing hidden" there).
+`--browsing-hidden` that the old key at 1 doesn't turn Browsing on ("Browsing hidden" there).
 
 ### The search element (jl_search, U2)
 
@@ -251,12 +250,17 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 - **Return with Browsing off**: the strip asks first (design 3.2) with [Not Now] [Turn On Browsing]; nothing is resolved or
   written until the button, which writes `jl.browsing.enabled` alone and then runs the same Return.
 - **Cmd+F** (U2-3): with a `jl_search` visible in the window (in it, the window visible, nothing on the way up hidden, so
-  not on a hidden shell page), Cmd+F in any SimPlaylist panel or inside the element focuses its field with the text
+  not on a hidden shell page, and not collapsed to no size), Cmd+F in any SimPlaylist panel or inside the element focuses its field with the text
   selected; otherwise foobar2000's search item runs as before (`UI/SimPlaylistMenuSearch.h`).
 - **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
-  role:browser panel or an embedded one, in a visible window and not hidden.
+  role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
 - **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser` and
   `simplaylist jl_bind=role:nowplaying`.
+- **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
+  "SimPlaylist with Search" (`playlist_element=jl_search`), keeps SimPlaylist as the Playlist page and adds a Search page
+  after it. The shell opens on its first page and doesn't remember the selected one, hence Search second. While the
+  Playlist page shows, the Search page is hidden: Cmd+F runs foobar2000's search there and Show in Browser isn't offered,
+  unless another Browser panel is in view.
 
 ## A typed jl_host=shell in a classic layout
 

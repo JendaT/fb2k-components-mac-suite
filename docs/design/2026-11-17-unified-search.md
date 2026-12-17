@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S34 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S36 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S34)
+## Corrections after 2.0.0 (S15-S36)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), and S35 U2-2's and U2-3's (D491-D496). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S35 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), and S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S36 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -213,12 +213,28 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **`jl_browser=none` (S21 prepared):** after a Show with no visible Browser panel in the process (a `role:browser` panel in a visible window, not hidden): "Results went to the Browser playlist. This layout has no Browser panel." with [Copy Browser Panel Line].
 - **The trial (`search_flow`, D490) reads U2's exit rows so:** "strip counts equal to the index's hits" is checked at each typed pick's end, once Local's last search has ended, against a reference index the trial builds over Local's corpus with the pinned engine. "p95 < 100 ms at 10k hits warm" uses the two candidates nearest 10k alternating, 2 warm-up and 10 timed, from the Return to the first grouped draw after the Show's flush; 50k and the largest available are reported. "Exactly one undo point" is one Cmd+Z going back exactly one Show. The driver's three launches: search-browser.txt with Browsing on and off, search-split.txt on. The legacy-key seed and the prompt's button wait for U2-2.
 
-**S35 (U2-2 and U2-3 as built; D491-D496): the turn-on points, Show in Browser's panel rule and Cmd+F.**
+**S35 (U2-2 and U2-3 as built; D492-D498): the turn-on points, Show in Browser's panel rule and Cmd+F.**
 - **The card (4.2, D492):** "Browsing and Search" is the seventh column card, built last and placed in the shortest column: 2 columns right, 3 columns under Behavior, 4 columns under Layout Lines. In order: D210's checkbox and note, the "Search engine" pop-up (foobar2000 / SimPlaylist (fast)) with a hint that field syntax always uses foobar2000's, then "Panel lines" with a hint and the three Copy buttons at one width. The engine pop-up is a Preferences control row (`search_engine`, 25 rows); the checkbox isn't, as it writes the suite key.
 - **The prompt (3.2, D493):** a strip line whose text wraps over the width, with [Not Now] [Turn On Browsing] on a row under it at the right. [Turn On Browsing] writes what the card writes (`storeBrowsingMode(1)`); once the router has applied it, the same Return goes on if the field still holds that text. [Not Now] only clears the prompt; the next Return with Browsing off asks again. The words are in `Core/BrowsingPrefs.h`.
 - **S21 as built (D494):** one process-wide test, `SimPlaylistVisibleBrowserPanelExists()`, read when the track menu opens and at Option+Return. Without such a panel the menu has no Show in Browser, and Option+Return is still taken (it doesn't play) and beeps.
-- **Cmd+F (2.5, U2-3):** `searchKeyAction` and a weak registry of `jl_search` elements live in `SimPlaylistMenuSearch.h`. An element counts in a window while its view is in it, the window is visible and nothing on the way up is hidden. A panel's Cmd+F asks the registry first; the element's root takes Cmd+F while the focus is inside it, its field included.
-- **The trials (D495, D496):** `search_flow` mode 0 adds `turn_on` (the click's config writes are the switch alone, the Browser made at the click, the Return shown into it, no Now Playing yet) and its fork's `np_made` (Now Playing made by the first Play). `search_host` leaves a key that doesn't change the normalized query out of the p95, and its storm script stays within the limit. `--browsing-hidden` stays in the classic set: with `build_offered=1` both bands must show [Turn On…]; the `new` run becomes a negative control like `offered-new`.
+- **Cmd+F (2.5, U2-3, D498; amends S31's last clause and 2.3's "pure Core" list: the rule is in a UI header, tested by `SimPlaylistMenuSearchTests`):** `searchKeyAction` and a weak registry of `jl_search` elements live in `SimPlaylistMenuSearch.h`. An element counts in a window while its view is in it, the window is visible and nothing on the way up is hidden. A panel's Cmd+F asks the registry first; the element's root takes Cmd+F while the focus is inside it, its field included.
+- **The trials (D495-D497):** `search_flow` mode 0 adds `turn_on` (the click's config writes are the switch alone, the Browser made at the click, the Return shown into it, no Now Playing yet) and its fork's `np_made` (Now Playing made by the first Play). `turn_on` replaces section 6's mode-0 `prepare-run --clear-roles` (D497): the step asserts the first-use state (no switch, Browser or Now Playing before the click), so a base holding role playlists fails it instead of being cleaned. `search_host` leaves a key that doesn't change the normalized query out of the p95, and its storm script stays within the limit. `--browsing-hidden` stays in the classic set: with `build_offered=1` both bands must show [Turn On…]; the `new` run becomes a negative control like `offered-new`.
+
+**S36 (2026-12-17; D499-D501, D503): the review of S31-S35, the default engine and the shell's Search page.**
+- **Default engine (amends S30's default and S32's "0 by default" and "pinned to 0"; D499):** both engines met their targets in U1-3's trial (`own` p95 9.1 ms at 80k; the core's last key 446 ms plus the 150 ms debounce, 596 ms against 600) and the user chose `own`: `kDefaultSearchEngine` is 1, and the probe pins 1 unless a plan pins it.
+- **The review (D500):** a fresh review of S31-S35 against the code found no blockers, 4 important and 9 minor issues. Fixed:
+  - **Local's empty corpus (S32, State):** "No Media Library folders" only while the corpus is clean. Once a library or playlist change marks it dirty, Local reads ready and the next search rebuilds it; a rebuild still empty says so again. Before, a user who added a folder through [Set Up…] stayed stuck until the element closed.
+  - **S21 in the router trial:** launch 1 (base's layout, no Browser panel) sent Option+Return and wanted a Show, which S21 refuses. Its `key_show` now checks the no-panel half (no Show in Browser in the menu, the key taken, nothing shown, played or written). Launch 2 moves to `role-trio.txt` (role-pair's two role panels and a plain one) and adds `key_show` with the panel in view, the Show as W16 wanted. Together they are S21's exit row.
+  - **A kept Show and the focus (S34, Return):** a Show that ends after more keys reached the field (a trailing space keeps it) leaves the focus in the field. In the Browser, Space would play and Q queue.
+  - **The empty-field hint (S34, Strip; 3.5):** "Type to search. Return shows the results in the Browser." An empty Return still does nothing.
+  - **Visible (S21, Cmd+F):** a panel or element counts only while some of it isn't clipped away, so a pane collapsed to no size takes neither Cmd+F nor a Show.
+  - **Cmd+F's registry (S35):** kept in registration order, a weak `NSPointerArray`. A hash table picked between two elements in one window at random.
+  - Stale comments and docs that still said Browsing was hidden.
+- **Recorded, not changed (D500):**
+  - **Quoted text (amends S30's "no quoting" and S31):** a double-quoted run stays one word with its spaces, a phrase, on both engines.
+  - **Syntax under `own` (S32):** text with syntax or a prefix runs on the core with `own`'s debounce of 0, so each key starts a core search the next key aborts (about 10 ms). CPU only: the provider can't see the text when the host asks for `debounce_ms`. Left for U3.
+  - **Source order (S32 against 3.2):** 3.2's table of known sources (TIDAL, Mixcloud, SoundCloud) comes with U3; until then Local, then the others by name.
+- **The shell's Search page (section 9 item 13, answered yes; D501, D503):** JL Shell's Playlist page gets a third choice, "SimPlaylist with Search". Its pages are then Playlist, Search (`jl_search`) and Now Playing. Search in place of the playlist would leave the shell no page that shows the active playlist, and with Browsing off nothing but the prompt. Search comes second, not first as 2.4's layout-line recipe has it: the shell doesn't remember its selected page, so it opens on the first at every launch (D503). The default stays SimPlaylist, so Try JL Shell's drawing and card text don't change. While the Playlist page shows, the Search page's Browser is hidden, so Show in Browser isn't offered there (S21). It is a shell release, with or after SimPlaylist 2.1; its plan was reviewed before building (D503).
 
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
@@ -264,6 +280,18 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D488:** U1-4's rules, decided by the orchestrator (2026-12-17): three fake sources registered from the environment, the trial's steps and pass bounds, the session's page cap, the classic `# search_idle` flag, and the status enum renamed `jl_source_status` (S33).
 - **D489:** U2-1's rules, decided by the orchestrator (2026-12-17): the element's GUID, the embedded Browser's chrome at most minimal, its own instantiate mark, the strip's notice, Return's texts and focus, and the `jl_browser=none` notice (S34).
 - **D490:** U2-1's trial, decided by the orchestrator (2026-12-17): the reference index for the strip's counts, the 10k pair and its p95, the draw timed from the flush, one Cmd+Z per Show, and the three launches (S34).
+- **D491:** The first sandbox runs crashed in Local's completion hop: a block kept a C++ reference to a vector gone by the hop. The block holds a copy now, and a `block_captures` test suite fails on any block that uses a reference parameter (2026-12-17).
+- **D492:** U2-2's card, decided by the orchestrator: "Browsing and Search" as the seventh column card, its contents and order, the engine pop-up as a Preferences control row (S35).
+- **D493:** U2-2's prompt: design 3.2's text, [Not Now] [Turn On Browsing] under it, Turn On writing the card's switch and running the same Return once applied (S35).
+- **D494:** S21 as built: one process-wide test of a visible Browser panel for the menu item and Option+Return, which beeps without one (S35).
+- **D495:** `search_host`'s fixes: a key that leaves the normalized query unchanged is out of the p95, and the storm's script stays within the limit (S35).
+- **D496:** `--browsing-hidden` in an offered build: both bands show [Turn On…], and the `new` run is a negative control (S35).
+- **D497:** No `--clear-roles`: `search_flow`'s `turn_on` asserts the first-use state instead (S35).
+- **D498:** U2-3's Cmd+F: the rule and a weak registry in `SimPlaylistMenuSearch.h`; the element's root takes Cmd+F only with the focus inside (S35).
+- **D499:** The default search engine is SimPlaylist's own index, the user's choice once both met their targets (2026-12-17; S36).
+- **D500:** The fresh review of S31-S35 (2026-12-17): its fixes and what it recorded unchanged (S36).
+- **D501:** Section 9 item 13, answered yes by the user (2026-12-17): JL Shell's Playlist page offers "SimPlaylist with Search", which adds a Search page (S36).
+- **D503:** The shell plan's fresh review (2026-12-17): Search goes after the Playlist page, as the shell opens on its first page at every launch; a line's `titles=` keeps its labels (S36).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
@@ -494,7 +522,7 @@ Play from a result row writes Now Playing. Typing writes nothing.
 
 | State | Text |
 |---|---|
-| empty field | "Type to search. Return shows everything in the Browser." |
+| empty field | "Type to search. Return shows the results in the Browser." (S36) |
 | Local corpus empty, or the library has no folders (if Library-only) | "No Media Library folders [Set Up…]" → `library_manager::show_preferences()` (library_manager.h:53) [verified] |
 | library still loading | "Library is loading…" until `library_manager_v4::is_initialized()` (library_manager.h:99-106) [verified] |
 | query syntax typed | Local runs it; remote sections read "Query syntax searches Local only" |
@@ -1282,7 +1310,7 @@ U0-2 sent these briefs, revised against the branches as they then stood, as Appe
 10. **Very large Shows** (a one-letter query hitting 100k): no cap if W18's 200k Show meets its targets. Otherwise cap at 50k, and the strip says "Showing the first 50,000 of N". **That rule.**
 11. **⌘F** focuses the window's `jl_search`, and otherwise runs the core search as today. **Yes.**
 12. **"Swap playlist to the browser view":** does it mean the sections cover the Browser while typing (as designed for U3, section 2.3), or something else? **Open.**
-13. **`jl_search` as a JL Shell Playlist page choice:** the default Try JL Shell setup (bare `jl_shell`, window mode) can't host `jl_search`. Today it gets into the shell only through the "From the layout line" preset, which drops your own shell preset and forces the side columns, or through `mode=tabs`, a different shell mode (S16). Should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow. **Open.**
+13. **`jl_search` as a JL Shell Playlist page choice:** the default Try JL Shell setup (bare `jl_shell`, window mode) can't host `jl_search`. Today it gets into the shell only through the "From the layout line" preset, which drops your own shell preset and forces the side columns, or through `mode=tabs`, a different shell mode (S16). Should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow. **Answered 2026-12-17: yes (D501, S36).**
 
 ---
 

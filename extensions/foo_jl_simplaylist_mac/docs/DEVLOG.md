@@ -5969,3 +5969,24 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   seeds only the old key and leaves the switch unpinned. `--browsing-hidden` logs `build_offered`: the bands then show
   [Turn On…], and the `new` run is a negative control.
 - **Untested in the app**: the sandbox is held by the intake session's rerun.
+
+## 2026-12-17: The review of S31-S35, and the own engine as default (D499, D500)
+
+- **Default engine**: SimPlaylist's own index (`kDefaultSearchEngine` 1); both engines met their targets and the user
+  chose (D499). The probe pins it only when a plan does.
+- **Local on an empty corpus**: "No Media Library folders" only for a current, finished, clean snapshot with no tracks;
+  a snapshot started clears the dirty mark, so a rebuild that is still empty says so again.
+- **Focus after a kept Show**: once Return's Show lands, focus moves to the Browser only if the field wasn't edited in
+  between.
+- **Visible means some area left**: with `clipsToBounds` NO, the default, `visibleRect` isn't limited to the view's own
+  bounds (a 200x100 view in a 400x300 window reports 400x300; knowledge_base/17), so a pane collapsed to no size still
+  read as visible. Cmd+F's
+  registry and the Browser panel check intersect it with `bounds` (`viewHasVisibleArea`), checked against collapsed,
+  out of the window, a clipping parent and a scroll view's clip.
+- **Cmd+F's registry in order**: an `NSHashTable` iterates by hash, so "the first registered" wasn't; a weak
+  `NSPointerArray` keeps registration order (8 owners created and registered in reverse, the first wins).
+- **Router trial under S21**: launch 1 (base layout, no Browser panel) checks that Option+Return does nothing and the
+  item is absent; launch 2 moves to `role-trio.txt` (a plain panel plus the two role panels) and runs `key_show` there
+  with the Browser panel in view. The report holds each launch's `browser_panel` to 0 and 1.
+- **Hint**: the empty field reads "Type to search. Return shows the results in the Browser."
+- **Untested in the app**: the sandbox is still held by the intake session's rerun.

@@ -124,6 +124,11 @@ Objective-C++ blocks capture C++ references as references:
 - A deferred block using a `const T &` parameter reads the caller's object after it is gone
 - Copy into a local or take the parameter by value; SimPlaylist's `block_captures` suite checks `src/`
 
+#### [17_NSVIEW_VISIBLE_RECT.md](17_NSVIEW_VISIBLE_RECT.md)
+`visibleRect` isn't clipped to the view's own bounds while `clipsToBounds` is NO (the default since the macOS 14 SDK):
+- A view collapsed to no size or moved out of sight still reports a non-empty `visibleRect`
+- Intersect with `bounds`; measured cases and SimPlaylist's `viewHasVisibleArea`
+
 ---
 
 ## Prerequisites
@@ -178,6 +183,7 @@ The SDK should be located at:
 ## Changelog
 
 ### 2026-12-17
+- Created 17_NSVIEW_VISIBLE_RECT.md - visibleRect isn't limited to the view's bounds (SimPlaylist Cmd+F and Show in Browser)
 - Created 16_BLOCKS_AND_CPP_REFERENCES.md - blocks capture C++ references by address (SimPlaylist Local search crash)
 
 ### 2026-11-28

@@ -31,7 +31,7 @@ Unified search, first cut; untested in the app.
 
 #### Added
 - **Search element (`jl_search`)**: A search field over an embedded Browser; Return shows the results there.
-- **Browsing and Search card**: Turns Browsing on or off, picks the search engine, copies the panel lines.
+- **Browsing and Search card**: Turns Browsing on or off, picks the search engine (SimPlaylist's own by default), copies the panel lines.
 - **Cmd+F**: Focuses the window's search field when one is showing.
 
 #### Changed
