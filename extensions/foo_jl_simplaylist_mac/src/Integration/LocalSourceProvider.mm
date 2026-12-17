@@ -1007,8 +1007,11 @@ public:
                 reason = "foobar2000's search index isn't available";
                 return jl_state_needs_setup;
             }
+            // An empty corpus says so only while nothing has changed since its build. Once the library or a playlist
+            // changes (a folder added through [Set Up...]) it reads ready, so the session searches the text again and that
+            // search rebuilds it (submit); a rebuild still empty says so again.
             const State &s = state();
-            if (s.current && !s.snapshot && s.current->tracks.get_count() == 0) {
+            if (s.current && !s.snapshot && !s.dirty && s.current->tracks.get_count() == 0) {
                 reason = "No Media Library folders";
                 return jl_state_needs_setup;
             }

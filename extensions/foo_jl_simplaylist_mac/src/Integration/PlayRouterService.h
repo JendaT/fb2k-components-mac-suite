@@ -8,9 +8,9 @@
 //  registers one configStore notify and reads the mode, and does nothing else (3.12). W15's Play and Q in the role
 //  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
 //
-//  D250 (p9-design P9-1): Browsing is built but hidden. The router reads its switch through browsingModeRead, which
-//  answers a probe's value or 0 while Browsing isn't offered (Core/BrowsingOffered.h), so in a normal build the mode is
-//  always 0 and every verb below does nothing. Preferences has no Browsing box any more.
+//  D250 (p9-design P9-1) hid Browsing in 2.0: browsingModeRead answered a probe's value or 0. Since U2-2 it is offered
+//  (Core/BrowsingOffered.h): the switch is read from the store, and Preferences' "Browsing and Search" card and jl_search's
+//  prompt write it through storeBrowsingMode. With it at 0 every verb below does nothing.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
 //  never starts playback through it (D230, K2). The lock's install and every property write mark router_lock and

@@ -64,25 +64,44 @@ inline SearchKeyAction searchKeyAction(bool hasSearchInWindow) {
 
 namespace simplaylist {
 
-// The registry: every element that registered and is still alive. Main thread.
-inline NSHashTable<id<SimPlaylistSearchFieldOwner>> *searchFieldOwners() {
-    static NSHashTable<id<SimPlaylistSearchFieldOwner>> *owners = [NSHashTable weakObjectsHashTable];
+// The registry: every element that registered and is still alive, in the order they registered (a hash table's order
+// is its hashes', so two in one window would be picked at random). Weak. Main thread.
+inline NSPointerArray *searchFieldOwners() {
+    static NSPointerArray *owners = [NSPointerArray weakObjectsPointerArray];
     return owners;
 }
 
 inline void registerSearchFieldOwner(id<SimPlaylistSearchFieldOwner> owner) {
-    if (owner) [searchFieldOwners() addObject:owner];
+    if (!owner) return;
+    NSPointerArray *owners = searchFieldOwners();
+    for (NSUInteger i = 0; i < owners.count; i++) {
+        if ([owners pointerAtIndex:i] == (__bridge void *)owner) return;
+    }
+    // Drops the released ones first. compact only removes entries once a NULL has been added: a known NSPointerArray quirk.
+    [owners addPointer:NULL];
+    [owners compact];
+    [owners addPointer:(__bridge void *)owner];
 }
 
-// Whether the user can see the view in that window.
+// Whether some of the view's own bounds survive its ancestors' clipping. With clipsToBounds NO (the default since the
+// macOS 14 SDK) visibleRect isn't limited to the view's bounds: a 200x100 view in a 400x300 window reports 400x300, so a
+// view collapsed to no size or moved out of sight still reads non-empty; intersected with its bounds it doesn't
+// (knowledge_base/17).
+inline bool viewHasVisibleArea(NSView *_Nonnull view) {
+    return !NSIsEmptyRect(NSIntersectionRect(view.bounds, view.visibleRect));
+}
+
+// Whether the user can see the view in that window: in it, the window visible, nothing on the way up hidden, and some of
+// it not clipped away (a pane collapsed to no size doesn't count).
 inline bool searchFieldOwnerShowsIn(NSView *_Nullable view, NSWindow *_Nullable window) {
-    return view && window && view.window == window && window.isVisible && !view.isHiddenOrHasHiddenAncestor;
+    return view && window && view.window == window && window.isVisible && !view.isHiddenOrHasHiddenAncestor &&
+           viewHasVisibleArea(view);
 }
 
 // The element Cmd+F focuses in that window: the first registered one the user can see there, or nil.
 inline id<SimPlaylistSearchFieldOwner> _Nullable visibleSearchFieldOwner(NSWindow *_Nullable window) {
     if (!window) return nil;
-    for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {
+    for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {  // allObjects skips the released
         if (searchFieldOwnerShowsIn([owner searchFieldOwnerView], window)) return owner;
     }
     return nil;

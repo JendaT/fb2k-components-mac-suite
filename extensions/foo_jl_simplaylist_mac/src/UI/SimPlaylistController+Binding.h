@@ -53,8 +53,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)refreshBandForPlayback;
 
 // A Browser panel the user can see (unified-search design S21, 2.4): bound to role:browser, the embedded Browser of a
-// jl_search included, its view in a visible window and neither it nor an ancestor hidden (a hidden shell page's isn't).
-// Main thread.
+// jl_search included, its view in a visible window, neither it nor an ancestor hidden (a hidden shell page's isn't) and
+// some of it not clipped away (a pane collapsed to no size doesn't count). Main thread.
 - (BOOL)isVisibleBrowserPanel;
 
 @end

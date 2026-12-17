@@ -8,6 +8,7 @@
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPreferences.h"
 #import "SimPlaylistRoleBand.h"
 #import "../Integration/PlaylistCallbacks.h"
@@ -248,7 +249,9 @@ static const int64_t kBandNoteSeconds = 3;
 - (BOOL)isVisibleBrowserPanel {
     if (_hostParams.bind != simplaylist::PanelBindKind::Browser || !self.isViewLoaded) return NO;
     NSView *view = self.view;
-    return view.window != nil && view.window.isVisible && !view.isHiddenOrHasHiddenAncestor;
+    // As SimPlaylistMenuSearch.h's searchFieldOwnerShowsIn: a pane collapsed to no size doesn't count.
+    return view.window != nil && view.window.isVisible && !view.isHiddenOrHasHiddenAncestor &&
+           simplaylist::viewHasVisibleArea(view);
 }
 
 @end

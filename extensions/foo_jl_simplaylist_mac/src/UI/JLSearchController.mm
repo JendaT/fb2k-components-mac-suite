@@ -17,6 +17,7 @@
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SearchHostParams.h"
+#include "../Core/SearchSession.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SourceHost.h"
 
@@ -35,7 +36,6 @@ constexpr NSInteger kTurnOnTag = -3;    // the prompt's [Turn On Browsing]
 constexpr NSInteger kNotNowTag = -4;    // its [Not Now]
 constexpr int64_t kSpinnerDelayMs = 150;  // design 3.2: the spinner shows when a Show's resolve takes longer
 
-NSString *const kEmptyFieldText = @"Type to search. Return shows everything in the Browser.";
 NSString *const kNoBrowserPanelText = @"Results went to the Browser playlist. This layout has no Browser panel.";
 NSString *const kShowRefusedText = @"The Browser playlist couldn't take the results";
 
@@ -109,6 +109,8 @@ NSString *stringOf(const std::string &text) {
     JLSearchStripLine *_notice;             // what the last Return came to, or the prompt; cleared by the next change
     NSString *_pendingReturn;               // the text a [Turn On Browsing] waits to show, nil for none
     uint64_t _showToken;                    // the Return whose outcome is awaited; any change moves it on
+    uint64_t _edits;                        // text changes so far; a Show moves the focus only if none came after its Return
+    uint64_t _editsAtReturn;
     BOOL _spinnerDue;
 }
 
@@ -237,6 +239,7 @@ NSString *stringOf(const std::string &text) {
 - (void)textChanged:(NSString *)text {
     [self setNotice:nil action:nil tag:kNoticeTag];
     _pendingReturn = nil;
+    _edits++;
     const std::string typed = text.UTF8String ?: "";
     if (_session || !typed.empty()) [self session].setText(typed);
     // The host cancels a Show only when the query changes (a trailing space doesn't); a Show it keeps still reports.
@@ -251,7 +254,7 @@ NSString *stringOf(const std::string &text) {
     if (!self.isViewLoaded) return;
     NSMutableArray<JLSearchStripLine *> *lines = [NSMutableArray array];
     if (_bar.text.length == 0) {
-        [lines addObject:[JLSearchStripLine lineWithText:kEmptyFieldText action:nil tag:kNoticeTag]];
+        [lines addObject:[JLSearchStripLine lineWithText:@(SearchSession::emptyFieldText()) action:nil tag:kNoticeTag]];
     } else if (_session) {
         for (size_t source = 0; source < _session->sourceCount(); source++) {
             const HostLine line = _session->line(source);
@@ -277,6 +280,7 @@ NSString *stringOf(const std::string &text) {
         return;
     }
     [self setNotice:nil action:nil tag:kNoticeTag];
+    _editsAtReturn = _edits;
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     __weak JLSearchController *weakSelf = self;
@@ -299,7 +303,9 @@ NSString *stringOf(const std::string &text) {
     NSString *text = stringOf(message);
     if (outcome == ShowOutcome::Shown) {
         if (_browser) {
-            [self focusBrowserAtFirstItem:YES];
+            // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
+            // would play and Q queue.
+            if (_edits == _editsAtReturn) [self focusBrowserAtFirstItem:YES];
             [self setNotice:text action:nil tag:kNoticeTag];  // the cap's "Showing the first 50,000 of N", if any
         } else if (!SimPlaylistVisibleBrowserPanelExists()) {
             [self setNotice:kNoBrowserPanelText action:@(simplaylist::kCopyBrowserLineTitle) tag:kCopyLineTag];

@@ -278,7 +278,7 @@ void testLines() {
 
     Session s = threeSources();
     CHECK(!s.line(kLocal, 0).visible, "no line with an empty field");
-    CHECK_STR(emptyFieldText(), "Type to search. Return shows everything in the Browser.", "the empty field's text");
+    CHECK_STR(emptyFieldText(), "Type to search. Return shows the results in the Browser.", "the empty field's text");
     s.typed(0, "coltr", false);
     const uint64_t g = s.due(0)[0].generation;
     CHECK_STR(s.line(kTidal, 0).text, "TIDAL — searching…", "waiting out the debounce reads as searching");

@@ -80,7 +80,7 @@ inline size_t slotCount(Section section) {
     return 0;
 }
 
-inline const char *emptyFieldText() { return "Type to search. Return shows everything in the Browser."; }
+inline const char *emptyFieldText() { return "Type to search. Return shows the results in the Browser."; }
 
 // The Show cap (S22, D458): until W18b makes a 200k Show fast enough, a Show takes the first kShowCap handles in the
 // sort's order (the sort runs on all of them).

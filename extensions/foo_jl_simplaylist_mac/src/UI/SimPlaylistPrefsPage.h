@@ -219,7 +219,7 @@ typedef struct {
 @property (nonatomic, readonly) CGFloat pageHeight;  // Try JL Shell's bottom plus kMargin
 @property (nonatomic, readonly) NSInteger columns;   // 2 to 4
 @property (nonatomic, readonly) NSArray<NSNumber *> *columnBottoms;  // each column's last card's bottom, left to right
-@property (nonatomic, readonly) NSArray<NSBox *> *cards;  // the six column cards in build order, then Try JL Shell
+@property (nonatomic, readonly) NSArray<NSBox *> *cards;  // the seven column cards in build order, then Try JL Shell
 // Each column card's views on the page, its box included, in the page's order: what -showColumns: moves together.
 @property (nonatomic, readonly) NSArray<NSArray<NSView *> *> *cardViews;
 @property (nonatomic, readonly) NSArray<NSButton *> *helpButtons;

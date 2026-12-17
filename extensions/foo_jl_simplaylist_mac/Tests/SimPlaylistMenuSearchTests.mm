@@ -258,6 +258,12 @@ int main(void) {
         CHECK(visibleSearchFieldOwner(window) == nil, "its view hidden: none");
         owner.view.hidden = NO;
         CHECK(visibleSearchFieldOwner(window) == owner, "shown again: it");
+        owner.view.frame = NSMakeRect(0, 0, 200, 0);
+        CHECK(visibleSearchFieldOwner(window) == nil, "collapsed to no height, as a pane dragged shut: none");
+        owner.view.frame = NSMakeRect(500, 0, 200, 100);
+        CHECK(visibleSearchFieldOwner(window) == nil, "clipped away by its page: none");
+        owner.view.frame = NSMakeRect(0, 0, 200, 100);
+        CHECK(visibleSearchFieldOwner(window) == owner, "back in view: it");
 
         // Two in one window: the first registered the user can see.
         MenuSearchTestOwner *second = [[MenuSearchTestOwner alloc] init];
@@ -270,12 +276,37 @@ int main(void) {
         CHECK(visibleSearchFieldOwner(window) == second, "the first hidden: the second");
         page.hidden = NO;
 
+        // Eight more, registered in reverse creation order: always registration order, never a hash table's (a random
+        // order passes this once in 8! runs).
+        NSMutableArray<MenuSearchTestOwner *> *row = [NSMutableArray array];
+        for (int i = 0; i < 8; i++) {
+            MenuSearchTestOwner *each = [[MenuSearchTestOwner alloc] init];
+            each.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+            [window.contentView addSubview:each.view];
+            [row addObject:each];
+        }
+        for (NSInteger i = 7; i >= 0; i--) registerSearchFieldOwner(row[i]);
+        page.hidden = YES;
+        second.view.hidden = YES;
+        bool ordered = true;
+        for (NSInteger i = 7; i >= 0; i--) {
+            if (visibleSearchFieldOwner(window) != row[i]) ordered = false;
+            row[i].view.hidden = YES;
+        }
+        CHECK(ordered, "eight more: each in the order they registered");
+        CHECK(visibleSearchFieldOwner(window) == nil, "all hidden: none");
+        page.hidden = NO;
+        second.view.hidden = NO;
+        for (MenuSearchTestOwner *each in row) [each.view removeFromSuperview];
+        [row removeAllObjects];
+        CHECK(visibleSearchFieldOwner(window) == owner, "the eight out of the window: the first again");
+
         // The registry holds them weakly: an element released is gone from it, though its view stays in the window.
         __weak MenuSearchTestOwner *gone = nil;
         NSView *left = nil;
         @autoreleasepool {
             MenuSearchTestOwner *brief = [[MenuSearchTestOwner alloc] init];
-            brief.view = [[NSView alloc] initWithFrame:NSZeroRect];
+            brief.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
             [other.contentView addSubview:brief.view];
             registerSearchFieldOwner(brief);
             CHECK(visibleSearchFieldOwner(other) == brief, "the other window's own");
