@@ -5334,6 +5334,35 @@ check("browsing hidden: read 1 alone", bh_case(BH_NEW, bh_field("read", "1")), "
 check("browsing hidden: the router on alone", bh_case(BH_NEW, bh_field("on", "1")), "fail: " + BH_OFF)
 check("browsing hidden: no start hop", bh_case(BH_NEW, bh_field("applied", "0")), "fail: " + BH_OFF)
 check("browsing hidden: a band with a button", bh_case(BH_NEW, bh_field("band_buttons", "1")), "fail: " + BH_BANDS)
+BH_BANDS_OFFERED = "Both role panels say Browsing is off, with [Turn On…] (U2-2)"
+
+
+def bh_offered(buttons):
+    """The fixture as a build that offers Browsing (U2-2) writes it: build_offered=1, the bands' buttons as given."""
+    def change(lines):
+        out = []
+        for line in lines:
+            if line.startswith("# trial_begin\t") and "kind=browsing_hidden" in line:
+                line = line.replace(" offered=0 ", " offered=0 build_offered=1 ")
+            if line.startswith("# browsing_hidden\t"):
+                line = line.replace(" band_buttons=0 ", " band_buttons=%d " % buttons)
+            out.append(line)
+        return out
+    return edit_file("events-1.tsv", change)
+
+
+def bh_check_names(name, change):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, name)
+        shutil.copytree(os.path.join(FIXTURES, name), copied)
+        change(copied)
+        return [what for what, _, _ in report.browsing_hidden_checks(report.verdict_launch(copied))]
+
+
+check("browsing hidden: an offered build's old key passes, the bands with [Turn On…]", bh_case(BH_LEGACY, bh_offered(2)),
+      "pass")
+check("browsing hidden: there, the bands' check is U2-2's", bh_check_names(BH_LEGACY, bh_offered(2))[4], BH_BANDS_OFFERED)
+check("browsing hidden: there, bands with no button fail", bh_case(BH_LEGACY, bh_offered(0)), "fail: " + BH_BANDS_OFFERED)
 check("browsing hidden: a band still waiting", bh_case(BH_NEW, bh_field("bands", "browsing_off,waiting")),
       "fail: " + BH_BANDS)
 check("browsing hidden: one role panel", bh_case(BH_NEW, bh_field("role_panels", "1")), "fail: " + BH_BANDS)
@@ -7841,6 +7870,13 @@ check("search host: a flood the contract didn't catch fails", sh_case(pf_field("
 check("search host: an aborted key counts as infinite", sh_case(pf_field("search_host_key", "aborted", "1", " pick=1 qlen=1 ")),
       "fail: " + SH_LOCAL)
 check("search host: a slow key fails", sh_case(pf_field("search_host_key", "ms", "31.00", " pick=0 qlen=2 ")), "fail: " + SH_LOCAL)
+# A key that left the normalized query as it was (u14host2: 12 of 121 keys, each a space after a word) starts no search:
+# same=1 takes it out of the keys, aborted or not.
+SH_SAME = sh_edit(" qlen=2 engine=1 ms=4.20 hits=700 status=0 aborted=0",
+                  " qlen=2 engine=1 ms=-1.00 hits=- status=0 aborted=1 same=1")
+check("search host: a same-query key isn't a key", sh_case(SH_SAME), "pass")
+check("search host: and isn't counted", sh_evidence(SH_LOCAL, SH_SAME),
+      ["p95 7.10 ms over 5 keys (0 aborted) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
 check("search host: and the fit at 100k (7.10 ms x 5)", sh_case(sh_edit("tracks=80240", "tracks=20000")),
       "fail: " + SH_LOCAL)
 check("search host: two failures, in order", sh_case(lambda f: (pf_field("search_host_flood", "changed", "2")(f),
@@ -7898,7 +7934,9 @@ SF_OK = "flowok.search_flow.r1.app.a1"
 SF_OFF = "flowoff.search_flow.r1.app.a1"
 SF_RAN = "The trial ran: the element, its Browser panel, the plan's mode"
 SF_TYPING = "Typed keys: the strip's count is the index's hits, nothing written"
-SF_PROMPT = "Return with Browsing off says so and writes nothing"
+SF_PROMPT = "Return with Browsing off shows the prompt and writes nothing"
+SF_TURN_ON = "Turn On Browsing writes the switch alone; the Browser appears and the Return shows"
+SF_FIRST_PLAY = "The first Play makes Now Playing (recorded, nothing plays)"
 SF_SHOW = "Return shows the hits in the Browser and focuses it"
 SF_UNDO = "Cmd+Z goes back one Show, Cmd+Shift+Z forward"
 SF_EMPTY = "Empty Return leaves the Browser as it was"
@@ -7937,7 +7975,26 @@ with tempfile.TemporaryDirectory() as folder:
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
       [SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_DRAW])
-check("search flow: mode 0's checks", [what for what, _, _ in checked_off], [SF_RAN, SF_TYPING, SF_PROMPT])
+check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
+      [SF_RAN, SF_TYPING, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
+check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
+      ["writes 1 (the switch alone: yes); the switch - -> 1, the old key 1 -> 1; the Browser made at the click, 40 tracks; "
+       "Now Playing not yet; playlists 4 -> 5"])
+check("search flow: the first Play's", sf_evidence(SF_FIRST_PLAY, name=SF_OFF),
+      ["Now Playing made by it, 40 tracks, start nowplaying:3, playing 0"])
+check("search flow: another write at the click fails",
+      sf_case(pf_field("search_flow_step", "ok", "0", "step=turn_on"), SF_OFF), "fail: " + SF_TURN_ON)
+check("search flow: and says so",
+      sf_evidence(SF_TURN_ON, pf_field("search_flow_step", "only_switch", "0", "step=turn_on"), SF_OFF),
+      ["writes 1 (the switch alone: NO); the switch - -> 1, the old key 1 -> 1; the Browser made at the click, 40 tracks; "
+       "Now Playing not yet; playlists 4 -> 5"])
+check("search flow: no turn-on step fails",
+      sf_case(sf_events(lambda lines: [l for l in lines if "step=turn_on" not in l]), SF_OFF), "fail: " + SF_TURN_ON)
+check("search flow: a Now Playing there before the first Play fails",
+      sf_case(pf_field("search_flow_step", "np_made", "0", "step=fork"), SF_OFF), "fail: " + SF_FIRST_PLAY)
+check("search flow: and says so",
+      sf_evidence(SF_FIRST_PLAY, pf_field("search_flow_step", "np_made", "0", "step=fork"), SF_OFF),
+      ["Now Playing NOT made by it, 40 tracks, start nowplaying:3, playing 0"])
 check("search flow: the run's evidence", sf_evidence(SF_RAN), ["ended ok; embedded Browser; mode 1, engine own"])
 check("search flow: the draw's evidence: the old list's draw before the flush isn't the Show's", sf_evidence(SF_DRAW),
       ["p95 60.0 ms over 10 Shows at 9,800 and 10,200 hits"])
@@ -8020,11 +8077,14 @@ def sf_slow(folder):
 
 
 check("search flow: a slow grouped draw fails", sf_case(sf_slow), "fail: " + SF_DRAW)
-check("search flow: Browsing off with no notice fails",
+check("search flow: Browsing off with no prompt fails",
       sf_case(pf_field("search_flow_step", "ok", "0", "step=prompt"), SF_OFF), "fail: " + SF_PROMPT)
 check("search flow: and says what was missing",
       sf_evidence(SF_PROMPT, pf_field("search_flow_step", "notice", "0", "step=prompt"), SF_OFF),
-      ["notice MISSING, resolving no; playlists kept, Browser kept"])
+      ["prompt MISSING, its buttons shown, resolving no; playlists kept, Browser kept"])
+check("search flow: and so with no buttons",
+      sf_evidence(SF_PROMPT, pf_field("search_flow_step", "buttons", "0", "step=prompt"), SF_OFF),
+      ["prompt shown, its buttons MISSING, resolving no; playlists kept, Browser kept"])
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 

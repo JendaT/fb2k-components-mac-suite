@@ -3597,6 +3597,12 @@ one (its pin, or a value the overlay holds) and as 0 otherwise, never from the s
 which a tester's daily profile holds at 1, isn't read at all. Only a probe value turns Browsing on: the router, roles and
 browser trials, the role steps and the roles shots pin it to 1 as before, and every other plan pins it to 0.
 
+**Since U2-2 (D496)** the build offers Browsing (`kBrowsingOffered` true): an unpinned switch is read from the store. The
+trial stays in the classic set (S15) for what still holds: the old key never counts. `trial_begin` says `build_offered=1`,
+and then both bands must say "Browsing is off" with [Turn On…] (`band_buttons=2`) rather than no button; `legacy` and
+`offered-legacy` pass on every other check as before, and `new` reads 1, so it is a negative control like `offered-new` and
+its verdict must fail.
+
 `measure_open_path.sh --browsing-hidden <run> --label <name>` shows it, with no playback: one launch on a fresh run copy
 with `Scripts/layouts/browsing-hidden.txt` (a plain panel beside a role:browser and a role:nowplaying panel), the 10k
 fixture active, and `pin_settings` `{"jl.browsing.enabled": null}`, so no pin holds the switch. The run says what
@@ -3614,7 +3620,7 @@ role panel's band past `waiting`; reads the switch; then sends Option+Return thr
 its third track clicked (K2's default-action recorder, so nothing plays):
 
 ```
-# trial_begin      <t_ns>  index= kind=browsing_hidden seeded=new|legacy value= offered=0|1 playlists=
+# trial_begin      <t_ns>  index= kind=browsing_hidden seeded=new|legacy value= offered=0|1 build_offered=0|1 playlists=
 # browsing_hidden  <t_ns>  index= settle=ok|timeout waited_ms= stored= legacy= read= on= applied= role_panels= bands= band_buttons= show_item= opt_return= playlists_before= playlists_after= locks= lock_installs= props= shows= playing= guard_stops=
 # trial_end        <t_ns>  index= kind=browsing_hidden status=ok|no_panel|error elapsed_ms= guard_stops=
 ```
@@ -3627,7 +3633,7 @@ a button; `show_item` whether the plain panel's track menu would offer Show in B
 `lock_installs` and `props` are the router's since the process began.
 
 `probe_report.py --browsing-hidden-verdict <folder>` passes when: the trial ran and settled; stored and legacy are what the
-plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`, no button; `show_item=0`;
+plan's seed says; read 0, on 0, applied 1; two role panels, both `browsing_off`, no button (two with `build_offered=1`); `show_item=0`;
 `opt_return=played`; the playlist count unchanged, no lock, no router lock install or property write (and no `router_lock` or
 `router_prop` mark); the census untouched (so no playlist added, no `jl:` delta); nothing played.
 
@@ -4940,14 +4946,15 @@ installed for the trial only):
 |---|---|---|
 | enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
 | warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it) | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
-| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's `on_done` | `search_host_key pick= qlen= engine= ms= hits= status= aborted=` |
-| storm | 300 keys 2 ms apart, every source searching each; Fake A in pages, Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's `on_done` | `search_host_key pick= qlen= engine= ms= hits= status= aborted= same=` |
+| storm | 300 keys 2 ms apart, every source searching each; Fake A in pages (3 of 3 rows, within the limit of 10), Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
 | flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
 | hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |
 | throw | Fake B throws C++, Fake C Objective-C, at one text; a second text 300 ms later; a second session opened | `search_host_throw source= kind= hidden= searches= logs= line_visible=`, one per thrower, and `search_host_isolated local= fake_a= fake_a_line_ok= second_sources= second_fakes=` |
 
 Each step ends with `search_host_busy step= busy_max_ms= passes=`. A key is aborted when its search has no `on_done` by the
-next key, ended other than ok, or was cancelled. A source's name in a line has its spaces as `_`. The trial ends
+next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space after a word,
+starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its p95 read inf). A source's name in a line has its spaces as `_`. The trial ends
 `trial_end kind=search_host status=` `ok`, `no_fake` (the launch had no `--fake-source`), `no_sources` (Local or a fake
 missing from the session) or `error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's
 number, never a typed text.
@@ -5006,8 +5013,12 @@ with the 10k fixture active (its picks are the search trial's), the own engine p
 | Launch | Row | Layout | Browsing |
 |---|---|---|---|
 | 1 | `search_flow` | search-browser.txt | on (`jl.browsing.enabled` 1) |
-| 2 | `search_flow_off` | search-browser.txt | off (0) |
+| 2 | `search_flow_off` | search-browser.txt | off: the switch absent and unpinned, the old key seeded at 1 (`--seed-legacy-browsing 1`, U2-2) |
 | 3 | `search_flow_split` | search-split.txt | on |
+
+Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
+The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
+click) instead of a clean-up option.
 
 A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 8 min, not measured yet. The plan:
 
@@ -5025,11 +5036,12 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 | ref | builds the reference index | `search_flow_ref engine= n= ok= ms=` |
 | key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks" | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms=` (`match=-1`: not comparable) |
 | typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
-| prompt | Browsing off: Return on the last pick's text, the strip's last line read | `returned= notice= showing=` and the writes |
+| prompt | Browsing off: Return on the last pick's text, the strip's last line read, its two buttons looked up | `returned= notice= buttons= showing=` and the writes |
+| turn_on | Browsing off: [Turn On Browsing] clicked (`performClick:`); the config writes recorded from the click until the Browser holds a search and the Show has ended (30 s at most) | `shown= only_switch= writes= stored_before= stored= legacy_before= legacy= browser_before= browser_made= count= np_before= np_now= playlists_before= playlists=` |
 | show | Browsing on: the candidates (each pick's first 1-3 characters, distinct, counted on the reference), then 14 Shows: the two nearest 10k alternating 12 times (the first 2 warm-up), the nearest 50k, the largest. Each: the text put in, Local settled, Return, the element's resolve ended and the Browser's origin a new gen, 400 ms, then the reads | `search_flow_candidates candidates= a_hits= b_hits= large_hits= largest_hits=`; per Show `search_flow_return show= hits= pair= warm= resolve_ms=`, stamped at the Return, and `search_flow_show show= ok= hits= count= count_ok= kind_ok= label_ok= gen_ok= holds= capped= cap_ok= embedded= responder= focus= same_browser= settled= came= qlen=`; the step `shows= shows_ok=` |
 | undo | Cmd+Z, then Cmd+Shift+Z, through the Browser panel's `performKeyEquivalent:` | `key_undo= back_one_show= key_redo= redo_last=` |
 | empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
-| fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same=` |
+| fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty; with Browsing off, after the turn-on, and the trial ends there | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same= np_made=` (Now Playing made by this Play) |
 | drag | rows 0-4 of the Browser panel dragged (`probeBeginDrag:`), the one item's entity list read back through `jl_pb::readEntities` | `rows= captured= read= same= first= local=` |
 
 A Show is ok when the Browser holds min(hits, 50,000) tracks, its origin is a `search` with the text's label and a new gen,
@@ -5041,14 +5053,16 @@ embedded one, or the layout's role:browser panel with `jl_browser=none`. The tri
 
 `probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
 prints the checks with their evidence, the reference index and each Show's hits and times, as markdown; the driver appends
-the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first two and
-"Return with Browsing off"):
+the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first two,
+"Return with Browsing off", "Turn On Browsing" and "The first Play"):
 
 | Check | Pass |
 |---|---|
 | The trial ran | `status=ok`, `element=1`, `browser_panel=1` |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
-| Return with Browsing off | the prompt step ok: "Browsing isn't available yet" shown, no resolve, nothing written |
+| Return with Browsing off | the prompt step ok: Browsing's prompt (design 3.2) shown with [Turn On Browsing] and [Not Now], no resolve, nothing written |
+| Turn On Browsing | the turn_on step ok: the switch the click's only config write, absent before and 1 after in the store, the old key as it was; no Browser before the click and one after, holding the Return's search; no Now Playing yet; one playlist more; nothing playing |
+| The first Play | the fork step ok with `np_made=1`: Now Playing made by that Return in the Browser, recorded, nothing playing |
 | Return shows the hits | the show step ok: every Show ok |
 | Cmd+Z | the undo step ok: one Cmd+Z gives the Show before the last (one undo point per Show), Cmd+Shift+Z the last |
 | Empty Return | the empty step ok: the Browser's list and origin unchanged, no notice, no resolve |

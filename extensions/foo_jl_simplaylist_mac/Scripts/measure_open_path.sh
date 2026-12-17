@@ -290,7 +290,9 @@
 #                  fixture active, and pin_settings {"jl.browsing.enabled": null}, so no pin holds the switch. The run says
 #                  what prepare-run seeds and whether the plan has the probe-only browsing_offered:
 #                    legacy           --seed-legacy-browsing 1 (the old key, jl.browsing.mode): it doesn't count
-#                    new              --seed-browsing 1: the build doesn't offer Browsing, so it doesn't count either
+#                    new              --seed-browsing 1: a build that doesn't offer Browsing (2.0) doesn't count it
+#                                     either; one that does (2.1 on, U2-2) reads it, so there it is a negative
+#                                     control too and must fail
 #                    offered-legacy   the old key at 1 with browsing_offered: still off
 #                    offered-new      the switch at 1 with browsing_offered: the negative control, which reads 1, turns
 #                                     Browsing on and must fail the verdict (the driver exits 2)
@@ -2877,6 +2879,8 @@ run_browsing_hidden() {
     verdict="$("$REPORT" --browsing-hidden-verdict "$latest")" || fail_exit "the report couldn't read $latest"
     say "Browsing hidden ($BROWSING_HIDDEN): $verdict"
     [ "$BROWSING_HIDDEN" != offered-new ] || say "offered-new is the negative control: its verdict must fail."
+    [ "$BROWSING_HIDDEN" != new ] ||
+        say "In a build that offers Browsing (2.1 on), new reads the switch: a negative control too, whose verdict must fail."
     [ "${verdict%%:*}" = pass ] || fail_exit "a check of the browsing_hidden trial failed. See the report's \"Browsing hidden\"."
 }
 
@@ -3131,16 +3135,28 @@ search_flow_attempt() {
     local row="$1" layout="$2" browsing="$3" index result
     reset_run || return $?
     index="$(target_index 10k)"
-    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" || return $?
+    # Browsing off is U2's first use (U2-2, D497): the switch absent and unpinned, the old key seeded at 1 (it never
+    # counts), so the prompt's [Turn On Browsing] writes the real store. The base has no role playlists; the trial's
+    # turn_on step checks that rather than a clean-up.
+    if [ "$browsing" = 1 ]; then
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" || return $?
+    else
+        sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" --seed-legacy-browsing 1 ||
+            return $?
+    fi
     set_run_owner "$LABEL.$row"
     ART_EXPECT=any
-    STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": $browsing}"
+    if [ "$browsing" = 1 ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1}"
+    else
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": null}"
+    fi
     QUIT_CHECK=1
     TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}}"
     if [ "$browsing" = 1 ]; then
         TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, an empty Return, Return in the Browser, a drag"
     else
-        TRIALS_TEXT="search_flow with $layout, Browsing off: 8 picks typed at 80 ms a key against a reference index, then Return and its notice"
+        TRIALS_TEXT="search_flow with $layout, Browsing off (the switch absent and unpinned, the old key at 1): 8 picks typed at 80 ms a key against a reference index, Return and the prompt, [Turn On Browsing] and its Show, then Return in the Browser"
     fi
     run_launch "$LABEL.$row.r1.app" "$row" 1 app
     result=$?

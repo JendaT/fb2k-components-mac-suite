@@ -1087,7 +1087,9 @@ def search_host_trial(index, trial):
     note("search_host_busy", "step=warm busy_max_ms=8.00 passes=20")
     for pick in range(2):
         for qlen in (1, 2):
-            note("search_host_key", "pick=%d qlen=%d engine=%d ms=2.00 hits=40 status=0 aborted=0" % (pick, qlen, engine))
+            note("search_host_key", "pick=%d qlen=%d engine=%d ms=2.00 hits=40 status=0 aborted=0 same=0" % (pick, qlen, engine))
+    # A space after a word: the query as it was, so no search (same=1), which the verdict leaves out.
+    note("search_host_key", "pick=1 qlen=3 engine=%d ms=-1.00 hits=- status=0 aborted=0 same=1" % engine)
     note("search_host_busy", "step=local busy_max_ms=3.00 passes=40")
     note("search_host_busy", "step=storm busy_max_ms=5.00 passes=300")
     late = 1 if mode == "host_late" else 0
@@ -1143,8 +1145,12 @@ def search_flow_trial(index, trial):
     writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
     step("typing", "keys_checked=8 keys_matched=8 " + writes)
     if not browsing:
-        step("prompt", "returned=1 notice=1 showing=0 " + writes)
-        note("trial_end", "kind=search_flow status=ok elapsed_ms=3000 steps=2 passed=2 guard_stops=0")
+        step("prompt", "returned=1 notice=1 buttons=1 showing=0 " + writes)
+        step("turn_on", "shown=1 only_switch=1 writes=1 stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
+             "browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5")
+        step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 "
+             "np_same=1 np_made=1")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0")
         return
     note("search_flow_candidates", "candidates=20 a_hits=9000 b_hits=8000 large_hits=10000 largest_hits=10000")
     hits = [9000 if i % 2 == 0 else 8000 for i in range(12)] + [10000]
@@ -5918,6 +5924,7 @@ output_has "launch 1's layout" "prepare-run --layout $(dirname "$DRIVER")/layout
 output_has "launch 3's" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-split.txt --active"
 output_has "launch 1" "sfdry.search_flow.r1.app.a1: search_flow with search-browser.txt, Browsing on"
 output_has "launch 2" "sfdry.search_flow_off.r1.app.a1: search_flow with search-browser.txt, Browsing off"
+output_has "launch 2's seed: the old key only" "--seed-legacy-browsing 1"
 output_has "launch 3" "sfdry.search_flow_split.r1.app.a1: search_flow with search-split.txt, Browsing on"
 output_has "the quit's check" "probe_sandbox.sh quit-check sfdry.search_flow.r1.app.a1"
 output_has "the verdicts to come" "probe_report.py --search-flow-verdict"
@@ -5931,12 +5938,14 @@ same "launch 1's plan: the trial, its fixture, the own engine and Browsing on" \
     "$(plan_search_flow "$ROOT/out/sf1.search_flow.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1} search_flow app"
 same "launch 2's: Browsing off" "$(plan_search_flow "$ROOT/out/sf1.search_flow_off.r1.app.a1/plan.json")" \
-    "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": 0, \"search_engine\": 1} search_flow app"
+    "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": null, \"search_engine\": 1} search_flow app"
 same "its quit checked" "$(inflight_status sf1.search_flow.r1.app.a1)" "clean"
 same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_split"
 if grep -q 'jl_browser=none' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-split.txt"; fi
 if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the three launches"; fi
-if grep -q '^| Return with Browsing off says so and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
+if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
+if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
+if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no first-play row"; fi
 if report_of sf1 | grep -q '^- search_flow_split r1 app: pass\.$'; then ok; else bad "the label report has no search flow line"; fi
 same "and no search idle flag for its launches" "$(report_of sf1 | grep -c 'with no jl_search')" "0"
 expect_measure "a rerun has nothing to do" 0 -- --search-flow --label sf1

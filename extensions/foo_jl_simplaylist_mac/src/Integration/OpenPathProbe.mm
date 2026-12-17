@@ -70,6 +70,7 @@
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
+#include "../Core/BrowsingPrefs.h"
 #include "../Core/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
@@ -12220,10 +12221,12 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
             run->playlistsAtStart = playlist_manager::get()->get_playlist_count();
             NSInteger value = 0;
             const bool hasValue = integerField(spec, @"value", &value);
-            note("trial_begin", "index=%lu kind=browsing_hidden seeded=%s value=%s offered=%d playlists=%zu",
+            // offered: the plan's browsing_offered (N11); build_offered: the build's own kBrowsingOffered, true since
+            // U2-2, so the bands say "Browsing is off" with [Turn On…] and the switch at 1 counts.
+            note("trial_begin", "index=%lu kind=browsing_hidden seeded=%s value=%s offered=%d build_offered=%d playlists=%zu",
                  (unsigned long)index, stringField(spec, @"seeded") ? tokenField(spec, @"seeded").c_str() : "-",
                  hasValue ? std::to_string((long long)value).c_str() : "-", spl_probe::browsingOfferedByPlan() ? 1 : 0,
-                 run->playlistsAtStart);
+                 simplaylist::kBrowsingOffered ? 1 : 0, run->playlistsAtStart);
             browsingHiddenWait(run);
         } catch (const std::exception &e) {
             note("trial_error", "index=%lu reason=%s", (unsigned long)index, e.what());
@@ -19055,6 +19058,8 @@ struct HostRun {
     uint64_t keyNs = 0;
     size_t keys = 0;
     size_t keysAborted = 0;
+    size_t keysSame = 0;     // keys that left the query as it was (a space typed): no search, so no time
+    std::string lastQuery;   // the last key's text as the host normalizes it; never logged
     size_t storm = 0;
 };
 using HostRunPtr = std::shared_ptr<HostRun>;
@@ -19114,8 +19119,9 @@ void hostFinish(const HostRunPtr &run, const char *status) {
     run->watchHang = false;
     run->session.reset();
     g_hostRun.reset();
-    note("trial_end", "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu", (unsigned long)run->index,
-         status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->keys, run->keysAborted);
+    note("trial_end", "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu keys_same=%zu",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->keys, run->keysAborted,
+         run->keysSame);
     dispatch_block_t next = run->next;
     run->next = nil;
     if (next) next();
@@ -19305,8 +19311,17 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
     });
 }
 
-// 2. local: the key just typed's Local search, once it ended or the next key comes.
-void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs) {
+// 2. local: the key just typed's Local search, once it ended or the next key comes. A key that leaves the normalized
+// query as it was (a space after a word) starts no search (SourceHost's setText), so it has no time: same=1, and it counts
+// neither as a key nor as aborted.
+void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, bool same) {
+    if (same) {
+        run.keysSame++;
+        note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=-1.00 hits=- status=0 aborted=0 same=1",
+             (unsigned long)run.index, pick, spl_probe::searchTextLength(run.prefixes[pick][key]),
+             simplaylist::search::localSearchStats().engine);
+        return;
+    }
     const auto tasks = hostTasksOf(hostProviderOf(run, run.local));
     const simplaylist::search::HostProbeTask *task = nullptr;
     for (const auto &candidate : tasks) {
@@ -19321,7 +19336,7 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs) {
     run.keys++;
     if (aborted) run.keysAborted++;
     const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
-    note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=%.2f hits=%s status=%u aborted=%d",
+    note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=%.2f hits=%s status=%u aborted=%d same=0",
          (unsigned long)run.index, pick, spl_probe::searchTextLength(run.prefixes[pick][key]), stats.engine, ms,
          task && task->lastTotal != jl_total_unknown ? std::to_string(task->lastTotal).c_str() : "-",
          task ? task->doneStatus : 0u, aborted ? 1 : 0);
@@ -19338,22 +19353,33 @@ void hostLocalStep(HostRunPtr run) {
         }
         const std::vector<std::string> &typed = run->prefixes[run->pick];
         run->keyNs = nowNs();
+        std::string query = LocalQuery::normalize(typed[run->key]);
+        const bool same = query == run->lastQuery;
+        run->lastQuery = std::move(query);
         run->session->setText(typed[run->key]);
         const size_t pick = run->pick;
         const size_t key = run->key;
         const uint64_t keyNs = run->keyNs;
-        if (key + 1 < typed.size()) {
+        if (key + 1 < typed.size() || same) {
             hostAfter(run, kHostKeyMs, ^{
-                hostLocalKeyLine(*run, pick, key, keyNs);
-                run->key++;
+                hostLocalKeyLine(*run, pick, key, keyNs, same);
+                if (key + 1 < typed.size()) {
+                    run->key++;
+                } else {
+                    run->session->setText("");
+                    run->lastQuery.clear();
+                    run->pick++;
+                    run->key = 0;
+                }
                 hostLocalStep(run);
             });
             return;
         }
         // The pick's last key: its search waits as long as it takes, up to kHostSettleMs.
         hostWaitDone(run, keyNs, kHostSettleMs, ^(bool) {
-            hostLocalKeyLine(*run, pick, key, keyNs);
+            hostLocalKeyLine(*run, pick, key, keyNs, false);
             run->session->setText("");
+            run->lastQuery.clear();
             run->pick++;
             run->key = 0;
             hostAfter(run, kHostPickGapMs, ^{
@@ -19370,9 +19396,11 @@ void hostStormStep(HostRunPtr run) {
     hostGuard(run, ^{
         fake::Script pages;
         pages.mode = fake::Mode::Pages;
+        // 9 rows in all, within the host's limit of 10: the one task the storm doesn't cancel sends every page, and the
+        // flood step is the one that goes past the limit (u14host2 had 3 x 4 and broke OverLimit once in each fake).
         pages.pages = 3;
-        pages.rows = 4;
-        pages.total = 12;
+        pages.rows = 3;
+        pages.total = 9;
         pages.firstDelayMs = 3;
         pages.gapMs = 5;
         fake::Script late = pages;
@@ -19634,8 +19662,11 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
 //            first; once Local's last search has ended, the strip's Local count against the reference's hits
 //   typing   what the typing wrote: the playlist count, the Browser's list, its undo and redo, the active playlist
-//   prompt   mode 0 only: Return on the last pick's text says "Browsing isn't available yet" and writes nothing; the trial
-//            ends there
+//   prompt   mode 0 only: Return on the last pick's text shows Browsing's prompt (U2-2, design 3.2) with [Turn On Browsing]
+//            and [Not Now], and writes nothing
+//   turn_on  mode 0 only: [Turn On Browsing] clicked: the switch the only config write, read 1 in the store, the old key as
+//            it was; the Browser made at the click and the Return shown into it; no Now Playing yet. Then mode 0's fork,
+//            whose np_made says the first Play made Now Playing, and the trial ends
 //   show     mode 1: Shows at the candidates' hits (each pick's first characters, counted on the reference): the two
 //            nearest kFlowTarget alternating kFlowPairShows times, then the nearest kFlowTargetLarge, then the largest.
 //            Each: the Browser holds min(hits, the cap), its origin a search with the text's label and a new gen, the cap
@@ -19655,7 +19686,6 @@ constexpr int64_t kFlowHopMs = 60;     // after Local's on_done, the strip's red
 constexpr int64_t kFlowQuietMs = 400;  // after a Show, before its checks
 constexpr NSInteger kFlowForkItem = 3;
 constexpr NSUInteger kFlowDragRows = 5;
-const char *const kFlowUnavailable = "Browsing isn't available yet";
 
 struct FlowCandidate {
     std::string text;  // never logged
@@ -20038,20 +20068,93 @@ void flowKeys(FlowRunPtr run) {
     flowKeyNext(run);
 }
 
-// 3 (mode 0). Return with Browsing off: the notice, nothing resolved or written.
+void flowTurnOn(FlowRunPtr run);
+
+// 3 (mode 0). Return with Browsing off: the prompt and its two buttons, nothing resolved or written.
 void flowPrompt(FlowRunPtr run) {
     const uint64_t at = nowNs();
     const bool returned = flowReturn(*run);
     flowWait(run, at, kFlowBrowserWaitNs, ^bool {
-        return flowStripLast(*run) == kFlowUnavailable;
+        return flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
     }, ^(bool shown) {
         flowAfter(run, kFlowQuietMs, ^{
             const FlowWrites w = flowWritesSince(*run);
             const bool showing = [run->element probeShowing];
-            flowStep(run, "prompt", returned && shown && !showing && w.ok(),
-                     formatted("returned=%d notice=%d showing=%d %s", returned ? 1 : 0, shown ? 1 : 0, showing ? 1 : 0,
-                               flowWritesFields(w).c_str()));
-            flowFinish(run, "ok");
+            JLSearchStripView *strip = run->element.strip;
+            const bool buttons = [strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)] != nil &&
+                                 [strip buttonTitled:@(simplaylist::kNotNowTitle)] != nil;
+            flowStep(run, "prompt", returned && shown && buttons && !showing && w.ok(),
+                     formatted("returned=%d notice=%d buttons=%d showing=%d %s", returned ? 1 : 0, shown ? 1 : 0,
+                               buttons ? 1 : 0, showing ? 1 : 0, flowWritesFields(w).c_str()));
+            if (!buttons) {
+                flowFinish(run, "ok");
+                return;
+            }
+            flowAfter(run, kFlowQuietMs, ^{
+                flowTurnOn(run);
+            });
+        });
+    });
+}
+
+void flowFork(FlowRunPtr run);
+
+// 4 (mode 0). [Turn On Browsing] (U2-2, design 4.2 and the U2 exit's mode 0 rows): the config writes from the click until
+// the Show settles are the switch alone; the switch reads 1 in the store and the old key is as it was; the router applying
+// it made the embedded Browser's playlist (D211) and the same Return went on into it, a search; Now Playing waits for the
+// first Play (the fork step, np_made). Only counts and flags reach the line.
+void flowTurnOn(FlowRunPtr run) {
+    const std::optional<int64_t> storedBefore = welcomeRealInt(jl_router::kModeKey);
+    const std::optional<int64_t> legacyBefore = welcomeRealInt(kLegacyModeKey);
+    const bool browserBefore = rolePlaylist(jl_router::Role::Browser) != SIZE_MAX;
+    const bool npBefore = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
+    const size_t playlistsBefore = playlist_manager::get()->get_playlist_count();
+    NSButton *button = [run->element.strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)];
+    if (!button) {
+        flowStep(run, "turn_on", false, "why=no_button");
+        flowFinish(run, "ok");
+        return;
+    }
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    const uint64_t at = nowNs();
+    [button performClick:nil];
+    flowWait(run, at, kFlowShowWaitNs, ^bool {
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        if (!simplaylist::browsingOn() || browser == SIZE_MAX || [run->element probeShowing]) return false;
+        const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+        return origin && origin->kind == "search";
+    }, ^(bool shown) {
+        flowAfter(run, kFlowQuietMs, ^{
+            g_recordConfigWrites.store(false, std::memory_order_relaxed);
+            const std::string keys = configWriteKeysText();
+            const bool onlySwitch = keys == jl_router::kModeKey;
+            const std::optional<int64_t> stored = welcomeRealInt(jl_router::kModeKey);
+            const std::optional<int64_t> legacy = welcomeRealInt(kLegacyModeKey);
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const bool npNow = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
+            const size_t count = browser == SIZE_MAX ? 0 : playlist_manager::get()->playlist_get_item_count(browser);
+            const size_t playlists = playlist_manager::get()->get_playlist_count();
+            const bool ok = shown && onlySwitch && !storedBefore && stored == 1 && legacy == legacyBefore && !browserBefore &&
+                            browser != SIZE_MAX && count > 0 && !npBefore && !npNow && playlists == playlistsBefore + 1 &&
+                            !routerPlaying() && g_guardStops == 0;
+            flowStep(run, "turn_on", ok,
+                     formatted("shown=%d only_switch=%d writes=%zu stored_before=%s stored=%s legacy_before=%s legacy=%s "
+                               "browser_before=%d browser_made=%d count=%zu np_before=%d np_now=%d playlists_before=%zu "
+                               "playlists=%zu",
+                               shown ? 1 : 0, onlySwitch ? 1 : 0,
+                               keys == "-" ? (size_t)0 : (size_t)std::count(keys.begin(), keys.end(), ',') + 1,
+                               welcomeIntText(storedBefore).c_str(), welcomeIntText(stored).c_str(),
+                               welcomeIntText(legacyBefore).c_str(), welcomeIntText(legacy).c_str(), browserBefore ? 1 : 0,
+                               browser != SIZE_MAX ? 1 : 0, count, npBefore ? 1 : 0, npNow ? 1 : 0, playlistsBefore,
+                               playlists));
+            if (browser == SIZE_MAX) {
+                flowFinish(run, "ok");
+                return;
+            }
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowFork(run);
+            });
         });
     });
 }
@@ -20243,13 +20346,23 @@ void flowEmpty(FlowRunPtr run) {
 
 void flowDrag(FlowRunPtr run);
 
-// 7. Return in the Browser panel on a row: the router's fork into Now Playing at that row, its start recorded (K2).
+// After the fork: mode 1 drags; mode 0's trial ends there.
+void flowAfterFork(FlowRunPtr run) {
+    if (run->mode == 0) {
+        flowFinish(run, "ok");
+    } else {
+        flowDrag(run);
+    }
+}
+
+// 7 (mode 1), 5 (mode 0). Return in the Browser panel on a row: the router's fork into Now Playing at that row, its start
+// recorded (K2). np_made: Now Playing was made by this first Play (mode 0's exit row).
 void flowFork(FlowRunPtr run) {
     SimPlaylistController *panel = flowBrowserPanel(*run);
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!panel || browser == SIZE_MAX || playlist_manager::get()->playlist_get_item_count(browser) <= (size_t)kFlowForkItem) {
         flowStep(run, "fork", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "too_short"));
-        flowDrag(run);
+        flowAfterFork(run);
         return;
     }
     RouterRun &router = *run->router;
@@ -20261,9 +20374,10 @@ void flowFork(FlowRunPtr run) {
     if (!why.empty()) {
         routerRestoreResponder(router);
         flowStep(run, "fork", false, "why=" + why);
-        flowDrag(run);
+        flowAfterFork(run);
         return;
     }
+    const bool npBefore = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
     const RouterList browserBefore = routerList(browser);
     const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
     SimPlaylistView *view = panel.playlistView;
@@ -20278,10 +20392,11 @@ void flowFork(FlowRunPtr run) {
     const bool same = sameList(np, browserBefore);
     routerRestoreResponder(router);
     const bool ok = routerKeyPlayed(play, kFlowForkItem) && same && !routerPlaying() && g_guardStops == 0;
-    flowStep(run, "fork", ok, formatted("focus=%ld %s np_count=%zu np_same=%d", (long)kFlowForkItem, routerKeyFields(play).c_str(),
-                                        np.count, same ? 1 : 0));
+    flowStep(run, "fork", ok, formatted("focus=%ld %s np_count=%zu np_same=%d np_made=%d", (long)kFlowForkItem,
+                                        routerKeyFields(play).c_str(), np.count, same ? 1 : 0,
+                                        !npBefore && nowPlaying != SIZE_MAX ? 1 : 0));
     flowAfter(run, kBetweenTrialsMs, ^{
-        flowDrag(run);
+        flowAfterFork(run);
     });
 }
 

@@ -21,8 +21,10 @@ t_ns	event	thread	a	b	c
 # search_flow_key	2160000000	index=0 pick=6 qlen=6 keys=6 settled=1 strip=506 ref=506 match=1 settle_ms=40.0
 # search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0
 # search_flow_step	2180000000	index=0 step=typing ok=1 playing=0 guard_stops=0 keys_checked=8 keys_matched=8 playlists_same=1 browser_same=1 undo_same=1 active_same=1
-# search_flow_step	2180000001	index=0 step=prompt ok=1 playing=0 guard_stops=0 returned=1 notice=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
-# trial_end	2180000002	index=0 kind=search_flow status=ok elapsed_ms=3000 steps=2 passed=2 guard_stops=0
+# search_flow_step	2180000001	index=0 step=prompt ok=1 playing=0 guard_stops=0 returned=1 notice=1 buttons=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
+# search_flow_step	2180000001	index=0 step=turn_on ok=1 playing=0 guard_stops=0 shown=1 only_switch=1 writes=1 stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5
+# search_flow_step	2180000001	index=0 step=fork ok=1 playing=0 guard_stops=0 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 np_same=1 np_made=1
+# trial_end	2180000002	index=0 kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 # search_idle	2180000003	enumerated=1 providers=1 builds=1 engine=1
 2180000004	quit_wait_b	259	0	0	0

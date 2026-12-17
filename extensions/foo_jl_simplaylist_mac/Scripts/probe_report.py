@@ -7477,7 +7477,8 @@ def welcome_flags(launches):
 # key (jl.browsing.mode), with browsing-hidden.txt's plain panel beside two role panels and the switch unpinned. The
 # browsing_hidden trial's line against the plan's seed: read 0, Browsing off, both bands browsing_off with no button, no
 # Show in Browser item, Option+Return played (recorded, K2), nothing made, locked or marked, the census untouched, nothing
-# played. offered-new (the plan's browsing_offered, the switch at 1) is the negative control: it must fail.
+# played. offered-new (the plan's browsing_offered, the switch at 1) is the negative control: it must fail. Since U2-2 the
+# build offers Browsing (trial_begin build_offered=1): both bands then show [Turn On…], and new is a negative control too.
 BROWSING_HIDDEN_BANDS = "browsing_off,browsing_off"
 
 
@@ -7526,9 +7527,14 @@ def browsing_hidden_checks(launch):
     checks.append(("Browsing reads off: read 0, the router off, its start hop run (D250)",
                    record.get("read") == "0" and record.get("on") == "0" and record.get("applied") == "1",
                    got("read", "on", "applied")))
-    checks.append(("Both role panels say Browsing isn't available, with no button (P9-D4)",
-                   record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
-                   record.get("band_buttons") == "0", got("role_panels", "bands", "band_buttons")))
+    if trial.fields.get("build_offered") == "1":
+        checks.append(("Both role panels say Browsing is off, with [Turn On…] (U2-2)",
+                       record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
+                       record.get("band_buttons") == "2", got("role_panels", "bands", "band_buttons")))
+    else:
+        checks.append(("Both role panels say Browsing isn't available, with no button (P9-D4)",
+                       record.get("role_panels") == "2" and record.get("bands") == BROWSING_HIDDEN_BANDS and
+                       record.get("band_buttons") == "0", got("role_panels", "bands", "band_buttons")))
     checks.append(("The track menu has no Show in Browser", record.get("show_item") == "0", got("show_item")))
     defaults = sum(1 for tag, _ in launch.recorded if tag == "default_action")
     checks.append(("Option+Return played the focus, recorded (K2), and showed nothing",
@@ -9828,7 +9834,10 @@ def search_host_one(launch, tag):
 
 
 def search_host_key_ms(record):
-    """A key's time from setText to Local's on_done; infinite for one aborted, as its user waited past it."""
+    """A key's time from setText to Local's on_done; infinite for one aborted, as its user waited past it. None for a key
+    that left the normalized query as it was (same=1, a space after a word): the host starts no search for it."""
+    if record.get("same") == "1":
+        return None
     if record.get("aborted") != "0":
         return SEARCH_INF
     return to_float(record.get("ms"))
@@ -10128,9 +10137,11 @@ def search_flow_check_typing(launch):
 
 def search_flow_check_prompt(launch):
     return search_flow_step_check(
-        launch, "prompt", "Return with Browsing off says so and writes nothing",
-        lambda r: "notice %s, resolving %s; playlists %s, Browser %s" % (
-            "shown" if r.get("notice") == "1" else "MISSING", "no" if r.get("showing") == "0" else "YES",
+        launch, "prompt", "Return with Browsing off shows the prompt and writes nothing",
+        lambda r: "prompt %s, its buttons %s, resolving %s; playlists %s, Browser %s" % (
+            "shown" if r.get("notice") == "1" else "MISSING",
+            "shown" if r.get("buttons") == "1" else ("-" if r.get("buttons") is None else "MISSING"),
+            "no" if r.get("showing") == "0" else "YES",
             "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED"))
 
 
@@ -10166,6 +10177,37 @@ def search_flow_check_empty(launch):
         lambda r: "Browser %s, origin %s, notice %s" % ("kept" if r.get("browser_same") == "1" else "CHANGED",
                                                        "kept" if r.get("gen_same") == "1" else "CHANGED",
                                                        "none" if r.get("no_notice") == "1" else "SHOWN"))
+
+
+def search_flow_check_turn_on(launch):
+    """Mode 0's [Turn On Browsing] (U2-2): the switch the click's only config write, the Browser made at the click and the
+    Return shown into it, no Now Playing yet."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        return ("writes %s (the switch alone: %s); the switch %s -> %s, the old key %s -> %s; the Browser %s, %s tracks; "
+                "Now Playing %s; playlists %s -> %s" % (
+                    r.get("writes", "-"), "yes" if r.get("only_switch") == "1" else "NO", r.get("stored_before", "-"),
+                    r.get("stored", "-"), r.get("legacy_before", "-"), r.get("legacy", "-"),
+                    "made at the click" if r.get("browser_made") == "1" and r.get("browser_before") == "0" else
+                    ("there before" if r.get("browser_before") == "1" else "MISSING"), r.get("count", "-"),
+                    "not yet" if r.get("np_now") == "0" and r.get("np_before") == "0" else "THERE",
+                    r.get("playlists_before", "-"), r.get("playlists", "-")))
+    return search_flow_step_check(
+        launch, "turn_on", "Turn On Browsing writes the switch alone; the Browser appears and the Return shows", words)
+
+
+def search_flow_check_first_play(launch):
+    """Mode 0's fork after the turn-on: the first Play makes Now Playing (np_made), recorded, nothing plays."""
+    what = "The first Play makes Now Playing (recorded, nothing plays)"
+    r = search_flow_steps(launch).get("fork")
+    if r is None:
+        return (what, False, "no fork step")
+    made = r.get("np_made") == "1"
+    return (what, r.get("ok") == "1" and made,
+            r.get("why") or "Now Playing %s, %s tracks, start %s, playing %s" % (
+                "made by it" if made else ("NOT made by it" if r.get("np_made") == "0" else "not recorded"),
+                r.get("np_count", "-"), r.get("start", "-"), r.get("playing", "-")))
 
 
 def search_flow_check_fork(launch):
@@ -10211,7 +10253,8 @@ def search_flow_checks(launch):
         return [("The trial ran", False, "no search_flow trial in this launch")]
     checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch)]
     if trial.fields.get("mode") == "0":
-        return checks + [search_flow_check_prompt(launch)]
+        return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
+                         search_flow_check_first_play(launch)]
     return checks + [search_flow_check_show(launch), search_flow_check_undo(launch), search_flow_check_empty(launch),
                      search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_draw(launch)]
 
