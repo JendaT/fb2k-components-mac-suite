@@ -329,6 +329,30 @@ q "$P" "UPDATE $BPMT SET key = key + 1 WHERE filename LIKE '%/one.flac'"
 OUT="$(migrate "$P" --dry-run)"; rc=$?
 ck "exit 1, says why" "$rc|$(last "$OUT" | grep -c 'does not match the path-hash formula')" "1|1"
 
+echo "=== 12b. BPM key under another registry volume ID: accepted and re-keyed ==="
+# plorg's migrator renamed rows to a new volume ID without re-keying them: the
+# key (and its grid) is still the hash of the same path under the old ID, D.
+P="$T/p6b"; fresh "$P"
+old="mac-volume://$A/music.hq/Artist/one.flac"; sib="mac-volume://$D/music.hq/Artist/one.flac"
+new="${PL}music.hq/Artist/one.flac"
+KO="$(bpm_key_sh "$old|0")"; KS="$(bpm_key_sh "$sib|0")"
+q "$P" "UPDATE $BPMT SET key = $KS WHERE filename = '0+$old'; UPDATE ${BPMT}_data SET key = $KS WHERE key = $KO"
+ck "fixture: row and grid now at the sibling key" \
+   "$(q "$P" "SELECT count(*) FROM $BPMT WHERE key=$KS")|$(q "$P" "SELECT value FROM ${BPMT}_data WHERE key=$KS")" "1|grid-one"
+OUT="$(migrate "$P" --dry-run)"; rc=$?
+ck "dry run exit 0" "$rc|$(last "$OUT" | grep -c '^OK: dry run')" "0|1"
+ck "sibling ID reported" "$(has "$OUT" "keyed under $D: 1 rows")" "1"
+ck "formula line counts it" \
+   "$(has "$OUT" 'key formula verified on 15 of 15 rows (all rewritten rows match, 1 of them under another volume ID)')" "1"
+OUT="$(migrate "$P" --apply)"; rc=$?
+ck "apply exit 0" "$rc|$(last "$OUT" | grep -c '^OK: migrated 8 playlist lines, 43 metadb values')" "0|1"
+ck "row re-keyed to the link path (md5 in bash)" "$(q "$P" "SELECT key FROM $BPMT WHERE filename='0+$new'")" "$(bpm_key_sh "$new|0")"
+ck "grid moved to the new key" "$(q "$P" "SELECT value FROM ${BPMT}_data WHERE key=$(bpm_key_sh "$new|0")")" "grid-one"
+ck "no grid left at the sibling key" "$(q "$P" "SELECT count(*) FROM ${BPMT}_data WHERE key=$KS")" "0"
+ck "BPM rows = normal run" "$(q "$P" "SELECT key||'|'||filename FROM $BPMT" | sorted)" "$(sorted < "$T/exp/bpm_rows.txt")"
+ck "BPM grids = normal run" "$(q "$P" "SELECT key||'|'||lower(hex(value)) FROM ${BPMT}_data" | sorted)" \
+   "$(sorted < "$T/exp/bpm_data.txt")"
+
 echo "=== 13. unpack self-check ==="
 P="$T/p7"; fresh "$P"
 span="mac-volume://$A/music.local/x/__prep.rar"; n=${#span}

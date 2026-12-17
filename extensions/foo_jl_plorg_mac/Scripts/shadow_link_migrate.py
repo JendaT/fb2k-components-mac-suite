@@ -15,7 +15,10 @@ tool rewrites an existing profile to that path, once, with foobar2000 quit:
                             whose length fields (in UTF-8 bytes) are
                             corrected. BPM beat-grid keys are a hash of the
                             path: they are recomputed and the grids moved to
-                            the new keys.
+                            the new keys. A key that is the hash of the same
+                            path under another volume ID of the registry
+                            (plorg's migrator renamed the row without
+                            re-keying it) is accepted and re-keyed too.
   library-v2.0/folders      one Media Library root: the link
 
 config.sqlite is backed up but never written. Waveform caches and plorg's own
@@ -244,9 +247,11 @@ class Rewrite:
 
 
 class Rewriter:
-    def __init__(self, froms, link_url):
+    def __init__(self, froms, link_url, key_ids=()):
         self.froms = froms
         self.link = link_url
+        # Volume IDs (upper case) a BPM key may have been computed under; see sibling_key_id.
+        self.key_ids = tuple(key_ids)
 
     def contains_from(self, s):
         return any(p.contained_in(s) for p in self.froms)
@@ -818,6 +823,7 @@ class TablePlan:
         self.unpack_untouched_bad = []
         self.formula_ok = 0
         self.formula_untouched_bad = 0
+        self.formula_sibling = Counter()   # volume ID -> rewritten rows keyed under it
         self.data_before = 0
         self.moves = []          # (old key, new key, delete source)
         self.kept_grids = []     # (old key, new key, Entry): target already had a grid
@@ -917,7 +923,24 @@ def plan_table(tp, rows, rw):
     return touched
 
 
-def plan_bpm(tp, rows, touched, data):
+def sibling_key_id(loc, sub, key, ids):
+    """The volume ID whose path gives this key, for a row whose key does not
+    match its own path: plorg's quit-time migrator renamed BPM rows to a new
+    volume ID without re-keying them, so the key is still the hash of the same
+    location under the old ID. Tries each ID of the registry at each
+    mac-volume:// position, in upper and lower case. A UUID swap keeps the
+    length, so unpack:// length fields stay valid. None when nothing matches."""
+    for m in MAC_VOLUME_ID_RE.finditer(loc):
+        for u in ids:
+            for cand in (u.upper(), u.lower()):
+                if cand == m.group(1):
+                    continue
+                if bpm_key(loc[:m.start(1)] + cand + loc[m.end(1):], sub) == key:
+                    return u.upper()
+    return None
+
+
+def plan_bpm(tp, rows, touched, data, key_ids=()):
     """Verify the key formula, compute new keys and the grid moves."""
     for key, v in rows:
         if not isinstance(v, str):
@@ -927,8 +950,12 @@ def plan_bpm(tp, rows, touched, data):
         if ok:
             tp.formula_ok += 1
         elif v in touched:
-            raise Failure("%s: stored key %r of %s does not match the path-hash formula; "
-                          "refusing to re-key grids" % (tp.label, key, short(v)))
+            sib = sibling_key_id(loc, sub, key, key_ids) if sub is not None and isinstance(key, int) else None
+            if sib is None:
+                raise Failure("%s: stored key %r of %s does not match the path-hash formula, "
+                              "under its own volume ID or any other in the registry; refusing to "
+                              "re-key grids" % (tp.label, key, short(v)))
+            tp.formula_sibling[sib] += 1
         else:
             tp.formula_untouched_bad += 1
     for e in tp.renames + tp.deletes:
@@ -973,7 +1000,7 @@ def plan_metadb(conn, rw):
         tp.data_before = conn.execute('SELECT count(*) FROM "%s_data"' % table).fetchone()[0]
         if kind == "bpm":
             data = dict(conn.execute('SELECT key, value FROM "%s_data"' % table).fetchall())
-            plan_bpm(tp, rows, touched, data)
+            plan_bpm(tp, rows, touched, data, rw.key_ids)
         plans.append(tp)
     return plans
 
@@ -1027,8 +1054,12 @@ def report(pl, fp, plans, froms, link_url):
                                                    short(tp.unpack_untouched_bad[0][0]),
                                                    tp.unpack_untouched_bad[0][1]))
         if tp.kind == "bpm":
-            say("    key formula verified on %d of %d rows (all rewritten rows match)"
-                % (tp.formula_ok, tp.before))
+            n_sib = sum(tp.formula_sibling.values())
+            say("    key formula verified on %d of %d rows (all rewritten rows match%s)"
+                % (tp.formula_ok + n_sib, tp.before,
+                   ", %d of them under another volume ID" % n_sib if n_sib else ""))
+            for u, n in sorted(tp.formula_sibling.items()):
+                say("    keyed under %s: %d rows (re-keyed to the link path, grids moved)" % (u, n))
             if tp.formula_untouched_bad:
                 say("    warning: %d rows outside the --from prefixes do not match the formula "
                     "(left untouched)" % tp.formula_untouched_bad)
@@ -1984,7 +2015,8 @@ def main(argv=None):
                                 args.config_choice)
         if args.check:
             return run_check(paths, froms, link_url, link, args.share_name)
-        rw = Rewriter(froms, link_url)
+        reg = read_registry(paths.config, is_live(profile)) if os.path.isfile(paths.config) else {}
+        rw = Rewriter(froms, link_url, sorted(reg))
         if args.dry_run:
             return run_dry(paths, rw, link, backup_dir)
         return run_apply(paths, rw, link, backup_dir)
