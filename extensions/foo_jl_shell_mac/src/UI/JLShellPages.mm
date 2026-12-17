@@ -31,6 +31,7 @@ static NSString* JLShellPageTitle(NSString* element) {
     static NSDictionary<NSString*, NSString*>* titles = @{
         @"simplaylist": @"Playlist",
         @"playlist": @"Playlist",  // foobar2000's playlist view, a Preferences choice for the Playlist page
+        @"jl_search": @"Search",   // SimPlaylist's search element, the "SimPlaylist with Search" choice's page
         @"albumart_ext": @"Now Playing",
         @"spectrum": @"Spectrum",
         @"vectorscope": @"Vectorscope",

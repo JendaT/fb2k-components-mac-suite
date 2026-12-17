@@ -554,11 +554,15 @@ static void testElementChoices() {
     CHECK(sidebar.size() == 2 && std::strcmp(sidebar[1].element, "playlist-picker") == 0 &&
           std::strcmp(sidebar[1].title, "Playlists (foobar2000)") == 0);
     const auto& playlist = playlistElementChoices();
-    CHECK(playlist.size() == 2);
-    CHECK(playlist.size() == 2 && std::strcmp(playlist[0].element, "simplaylist") == 0 &&
+    CHECK(playlist.size() == 3);
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[0].element, "simplaylist") == 0 &&
           std::strcmp(playlist[0].title, "SimPlaylist") == 0);
-    CHECK(playlist.size() == 2 && std::strcmp(playlist[1].element, "playlist") == 0 &&
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[1].element, "playlist") == 0 &&
           std::strcmp(playlist[1].title, "Playlist (foobar2000)") == 0);
+    // SimPlaylist 2.1's search element, its page after the Playlist page (unified search, item 13).
+    CHECK(playlist.size() == 3 && std::strcmp(playlist[2].element, "jl_search") == 0 &&
+          std::strcmp(playlist[2].element, kSearchPageElement) == 0 &&
+          std::strcmp(playlist[2].title, "SimPlaylist with Search") == 0);
     // The defaults are the first choices.
     CHECK(ShellSettings().sidebarElement == sidebar[0].element);
     CHECK(ShellSettings().playlistElement == playlist[0].element);
@@ -571,6 +575,8 @@ static void testElementChoiceParse() {
     CHECK(parseSettings({{keys::kPlaylistElement, "simplaylist"}}).playlistElement == "simplaylist");
     CHECK(parseSettings({{keys::kPlaylistElement, "playlist"}}).playlistElement == "playlist");
     CHECK(parseSettings({{keys::kPlaylistElement, "\tplaylist "}}).playlistElement == "playlist");  // trimmed
+    CHECK(parseSettings({{keys::kPlaylistElement, "jl_search"}}).playlistElement == "jl_search");
+    CHECK(parseSettings({{keys::kPlaylistElement, "JL_Search"}}).playlistElement == "simplaylist");  // exact, as the others
     // Absent, unknown, empty and wrong-case values read as the default; so do
     // hostable names that aren't choices, and the other key's choices.
     for (const char* value : {"", "Playlist-Picker", "PLORG", "playlist_picker", "playlist-picker,plorg", "queue_manager",

@@ -65,7 +65,8 @@ inline constexpr const char* kDefaultSeekbar = "waveform-seekbar";
 /// The element the Spectrogram pane modes show.
 inline constexpr const char* kSpectrogramElement = "spectrogram";
 /// Window-mode pages; titles are the built-in labels. The first is the
-/// Playlist page, whose element Preferences may choose (P12-9).
+/// Playlist page, whose element Preferences may choose (P12-9); "SimPlaylist
+/// with Search" keeps SimPlaylist there and adds a Search page after it.
 const std::vector<std::string>& defaultPages();
 /// Tabs mode's pages default, as in 0.2.0; the first is the Playlist page too.
 const std::vector<std::string>& defaultTabsPages();

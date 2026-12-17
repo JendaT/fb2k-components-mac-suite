@@ -1125,6 +1125,11 @@ First release, contributed by @Scannou (#56).
 - **Automatic scan limits**: Files written on the NAS by another machine start no scan; tracks arriving after a folder's scan are not added.
 ## JL Shell
 
+### [Unreleased]
+
+#### Added
+- **SimPlaylist with Search**: a third Playlist page choice adds a Search page after the Playlist page (needs SimPlaylist 2.1).
+
 ### [0.2.2] - 2026-12-17
 
 #### Changed

@@ -6,6 +6,7 @@
 #include "ShellPlan.h"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace jlshell {
 
@@ -22,10 +23,31 @@ const std::vector<std::string>& defaultTabsPages() {
 namespace {
 
 /// `defaults` with the Playlist page's element chosen in Preferences in place
-/// of the first (P12-9); the page keeps its title.
+/// of the first (P12-9); the page keeps its title. "SimPlaylist with Search"
+/// (kSearchPageElement) keeps the first and puts the search element after it:
+/// the shell opens on its first page, and the search element's Browser
+/// doesn't show the active playlist.
 std::vector<std::string> withPlaylistElement(std::vector<std::string> defaults, const std::string& playlistElement) {
-    if (!defaults.empty() && !playlistElement.empty()) defaults.front() = playlistElement;
+    if (defaults.empty() || playlistElement.empty()) return defaults;
+    if (playlistElement == kSearchPageElement) {
+        defaults.insert(defaults.begin() + 1, kSearchPageElement);
+    } else {
+        defaults.front() = playlistElement;
+    }
     return defaults;
+}
+
+/// A line's titles= when the pages came from the defaults: with the Search
+/// page in them (added by the choice, and resolved where window mode leaves
+/// out what doesn't), an empty title at its place, its built-in label, so the
+/// line's titles stay with the pages they were written for.
+std::vector<std::string> titlesForPages(std::vector<std::string> titles, const std::vector<Region>& pages) {
+    for (size_t i = 0; i < pages.size(); ++i) {
+        if (pages[i].element != kSearchPageElement) continue;
+        if (titles.size() > i) titles.insert(titles.begin() + (std::ptrdiff_t)i, "");
+        break;
+    }
+    return titles;
 }
 
 ShellPlan makeTabsPlan(const ShellSettings& settings, const LayoutParams& params,
@@ -50,7 +72,9 @@ ShellPlan makeTabsPlan(const ShellSettings& settings, const LayoutParams& params
          params.pages ? *params.pages : withPlaylistElement(defaultTabsPages(), settings.playlistElement)) {
         plan.pages.push_back(Region{name, !resolves(name)});
     }
-    if (params.titles) plan.titles = *params.titles;
+    if (params.titles) {
+        plan.titles = params.pages ? *params.titles : titlesForPages(*params.titles, plan.pages);
+    }
 
     plan.controls = typed(params.controls);
     plan.seekbar = typed(params.seekbar);
@@ -98,7 +122,9 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
             if (auto page = byDefault(name)) plan.pages.push_back(*page);
         }
     }
-    if (fromLine && params.titles) plan.titles = *params.titles;
+    if (fromLine && params.titles) {
+        plan.titles = params.pages ? *params.titles : titlesForPages(*params.titles, plan.pages);
+    }
 
     plan.controls = region(params.controls, kDefaultControls);
     plan.seekbar = region(params.seekbar, kDefaultSeekbar);

@@ -53,7 +53,7 @@ The regions under the first two presets:
 |---|---|---|
 | Sidebar | Playlist Organizer, or foobar2000's playlist list ([Preferences](#preferences)) | `plorg` (`playlist-picker`) |
 | Sidebar drawer | Queue Manager, Album List | `queue_manager`, `albumlist` |
-| Pages | Playlist (SimPlaylist, or foobar2000's playlist view), Now Playing | `simplaylist` (`playlist`), `albumart_ext` |
+| Pages | Playlist (SimPlaylist, or foobar2000's playlist view), Search (a Preferences choice), Now Playing | `simplaylist` (`playlist`), `jl_search`, `albumart_ext` |
 | Inspector | Biography | `biography` |
 | Inspector drawer | Last.fm Scrobbler, Tidal, Cloud Streamer | `lastfm_scrobbler`, `tidal-browser`, `cloud_browser` |
 | Player bar, controls | Playback Controls | `playback_controls` |
@@ -70,7 +70,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
   - **Layout**: the preset.
   - **Playback controls** (Waveform on top only): Bar along the bottom (default), or the bottom of the sidebar, the middle column or the inspector. There the controls get a 76 pt footer under the column's panels, and a drawer or the visualisation pane opens above it. A side holding them is 320 pt wide (less in a window too narrow for that; the controls are then clipped) and gets its own width back when they leave. A hidden side puts them back in the bar. Disabled under the other presets, which keep the stored choice.
   - **Sidebar**: Playlist Organizer (default) or Playlists (foobar2000), foobar2000's own playlist list (`playlist-picker`). A change rebuilds the sidebar at its width. Its drawer keeps its tabs (less one that is now the sidebar's component, see One of each), open state, height and selected tab, but each tab's component is created again when it next shows. The pop-up stays enabled with the sidebar off, so it can be set ahead.
-  - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. A change rebuilds the pages.
+  - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. SimPlaylist with Search (`jl_search`, SimPlaylist 2.1 or later) keeps SimPlaylist there and adds a Search page after it: SimPlaylist's search field over its own Browser. A change rebuilds the pages.
   - Sidebar and Playlist page count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
   - foobar2000's own playlist view and playlist list are hosted as the core elements the census lists as hostable (`meter=1`, see [Diagnostics](#diagnostics-meter1)), with foobar2000's own look. They haven't been tried in the app yet.
 - **Panels**: the sidebar (the component chosen under Layout) and the inspector (Biography), each on or off. Off folds the panel away, its drawer with it; the components inside keep their state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)".
@@ -93,7 +93,7 @@ The sidebar and inspector widths are remembered after you drag a divider (sideba
 
 ## Look
 
-The sidebar and inspector headers identify the component below them. The Playlist and Now Playing tabs include icons when space allows. Open drawers and the visualisation pane highlight their buttons in the system accent colour.
+The sidebar and inspector headers identify the component below them. The Playlist and Now Playing tabs include icons when space allows (two pages only; with the Search page the switcher shows titles). Open drawers and the visualisation pane highlight their buttons in the system accent colour.
 
 - **Refined** uses opaque panels and bars on a neutral background with a fine divider under each header.
 - **Glass** adds a soft tint over the window blur, translucent panels and brighter header highlights. On macOS 26 and later the player bar and the top band are Liquid Glass; nothing else is, so glass never sits on glass. Before macOS 26 the bars get the translucent panel fill.
@@ -146,6 +146,7 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Where | Component | For the full preview | With an older version |
 |---|---|---|---|
 | Pages | SimPlaylist | the release after 1.6.1 | draws its own background; the columns don't fill the panel |
+| Pages | SimPlaylist with Search | 2.1 or later | the choice is shown but can't be picked, marked "(not installed)" |
 | Pages | Album Art (Extended) | 1.2.0 or later: the Hero view on Now Playing | its Classic view (draws its own background, see [Known limits](#known-limits)) |
 | Pages, sidebar | foobar2000's playlist view and playlist list (Preferences choices) | any (not tried in the app yet) | |
 | Sidebar | Playlist Organizer | any | |
@@ -169,7 +170,7 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 | `meter` | `0` | `1` turns the [diagnostics](#diagnostics-meter1) on |
 | `mode` | `window` | `tabs`: the shell as one element inside a classic layout, see [Tabs mode](#tabs-mode) |
 | `sidebar` | `plorg`, or the Preferences choice | sidebar element, or `none` |
-| `pages` | `simplaylist,albumart_ext`, with the Preferences choice first | pages, comma-separated, switched with the control above them |
+| `pages` | `simplaylist,albumart_ext`, with the Preferences choice first (`simplaylist,jl_search,albumart_ext` with SimPlaylist with Search) | pages, comma-separated, switched with the control above them |
 | `titles` | built-in labels | page labels in page order, comma-separated |
 | `inspector` | `biography` | inspector element, or `none` |
 | `controls` | `playback_controls` | left part of the bar, or `none` |
@@ -178,7 +179,7 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 | `inspector_drawer` | the Preferences tabs | inspector drawer tabs, comma-separated in tab order, or `none` |
 
 - **Region keys** (`sidebar`, `pages`, `titles`, `inspector`, `controls`, `seekbar`, `sidebar_drawer`, `inspector_drawer`) count only under the preset "From the layout line". Under the other two they are ignored, and the console says so once.
-- **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed (`sidebar` and the first page: the components chosen in Preferences; a drawer key: the tabs chosen in Preferences); `none` or an empty value means no region or no drawer; a name that isn't installed shows a placeholder that names it.
+- **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed (`sidebar` and the first page: the components chosen in Preferences, and with SimPlaylist with Search the Search page too, `titles=` then giving it no title of its own; a drawer key: the tabs chosen in Preferences); `none` or an empty value means no region or no drawer; a name that isn't installed shows a placeholder that names it.
 - **Drawer lists** differ in two ways: a name that isn't installed, or that is shown elsewhere, is left out instead of getting a placeholder; and there is no cap on the number of tabs. A tab's label is its Preferences title (Queue, Library, Last.fm, Tidal, Cloud), otherwise the page label rules.
 - **`chrome=`** from the prototype is ignored: the titlebar is in Preferences.
 
@@ -193,7 +194,7 @@ Any element the census lists as hostable works (`meter=1`, below), foobar2000's 
 
 `jl_shell mode=tabs` is the shell as a tab manager inside a classic layout. It reads the layout line as the 0.1 prototype did and, of the Preferences, only the Playlist page:
 
-- pages default to `simplaylist,albumart_ext,spectrum`, with the Playlist page chosen in Preferences in place of `simplaylist` (applied at once; `pages=` comes first); sidebar, inspector, controls and seekbar to none; `meter` to 0;
+- pages default to `simplaylist,albumart_ext,spectrum`, with the Playlist page chosen in Preferences in place of `simplaylist` (SimPlaylist with Search: `jl_search` after it; applied at once; `pages=` comes first); sidebar, inspector, controls and seekbar to none; `meter` to 0;
 - no background, panels, pane, drawers, pane modes or look variants, and it never changes the window; `sidebar_drawer=` and `inspector_drawer=` are ignored;
 - a bar along its bottom when `controls=` or `seekbar=` is given.
 
@@ -250,7 +251,7 @@ Stored in foobar2000's configuration under `foo_jl_shell.`. Settings, written by
 | `layout_preset` | `bar_bottom`, `wave_top`, `layout_line` | `bar_bottom` |
 | `show_sidebar`, `show_inspector` | `0` or `1` | `1` |
 | `sidebar_element` | `plorg`, `playlist-picker` | `plorg` |
-| `playlist_element` | `simplaylist`, `playlist` | `simplaylist` |
+| `playlist_element` | `simplaylist`, `playlist`, `jl_search` | `simplaylist` |
 | `sidebar_drawer` | up to 3 of `queue_manager`, `albumlist`, `lastfm_scrobbler`, `tidal-browser`, `cloud_browser`, comma-separated in tab order, or `none` | `queue_manager,albumlist` |
 | `inspector_drawer` | the same | `lastfm_scrobbler,tidal-browser,cloud_browser` |
 | `vis_elements` | `spectrum`, `vectorscope`, comma-separated, or `none` | `spectrum,vectorscope` |

@@ -658,6 +658,55 @@ static ElementIdentity coreAliasIdentity() {
     };
 }
 
+// --- the Search page (SimPlaylist 2.1's jl_search; unified search item 13) --
+
+static void testSearchPageChoice() {
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
+        const ShellSettings s = withChoices(preset, "plorg", kSearchPageElement);
+        // SimPlaylist stays the first page, so the shell still opens on it.
+        const ShellPlan p = makePlan(s, parseLayoutParams({}), resolverMissing());
+        CHECK((elements(p.pages) == Names{"simplaylist", "jl_search", "albumart_ext"}));
+        CHECK(p.titles.empty());
+        CHECK(p.leftOut.empty());
+        // Without SimPlaylist 2.1: the Search page left out, the Playlist page kept.
+        const ShellPlan q = makePlan(s, parseLayoutParams({}), resolverMissing({"jl_search"}));
+        CHECK((elements(q.pages) == Names{"simplaylist", "albumart_ext"}));
+        CHECK((q.leftOut == Names{"jl_search"}));
+    }
+
+    // From the layout line: a line's pages= wins, titles as written.
+    const ShellSettings l = withChoices(Preset::LayoutLine, "plorg", kSearchPageElement);
+    const ShellPlan r = makePlan(l, parseLayoutParams({{"pages", "simplaylist,albumart_ext"}, {"titles", "List,Art"}}),
+                                 resolverMissing());
+    CHECK((elements(r.pages) == Names{"simplaylist", "albumart_ext"}));
+    CHECK((r.titles == Names{"List", "Art"}));
+    // Without pages= the choice fills in, and titles= stays with the pages it
+    // was written for: Search gets an empty title, its built-in label.
+    const ShellPlan t = makePlan(l, parseLayoutParams({{"titles", "List,Art"}}), resolverMissing());
+    CHECK((elements(t.pages) == Names{"simplaylist", "jl_search", "albumart_ext"}));
+    CHECK((t.titles == Names{"List", "", "Art"}));
+    const ShellPlan t1 = makePlan(l, parseLayoutParams({{"titles", "List"}}), resolverMissing());
+    CHECK((t1.titles == Names{"List"}));
+    // The Search page left out: no empty title.
+    const ShellPlan u = makePlan(l, parseLayoutParams({{"titles", "List,Art"}}), resolverMissing({"jl_search"}));
+    CHECK((elements(u.pages) == Names{"simplaylist", "albumart_ext"}));
+    CHECK((u.titles == Names{"List", "Art"}));
+
+    // Tabs mode: the same order; a Search page that doesn't resolve is a
+    // placeholder, as any tabs page; titles= stays with its pages there too.
+    const ShellPlan v = makePlan(withChoices(Preset::BarBottom, "plorg", kSearchPageElement),
+                                 parseLayoutParams({{"mode", "tabs"}, {"titles", "List,Art,Spec"}}),
+                                 resolverMissing({"jl_search"}));
+    CHECK(v.tabs);
+    CHECK((elements(v.pages) == Names{"simplaylist", "jl_search", "albumart_ext", "spectrum"}));
+    CHECK(v.pages.size() == 4 && !v.pages[0].placeholder && v.pages[1].placeholder);
+    CHECK((v.titles == Names{"List", "", "Art", "Spec"}));
+    const ShellPlan w = makePlan(withChoices(Preset::BarBottom, "plorg", kSearchPageElement),
+                                 parseLayoutParams({{"mode", "tabs"}, {"pages", "simplaylist,spectrum"}}),
+                                 resolverMissing());
+    CHECK((elements(w.pages) == Names{"simplaylist", "spectrum"}));
+}
+
 static void testPlaylistChoicesOneInstanceEach() {
     ShellSettings s = withChoices(Preset::LayoutLine, "playlist-picker", "playlist");
 
@@ -1202,6 +1251,7 @@ int main() {
     testPlaylistChoicesUnderPresets();
     testPlaylistChoicesUnderLayoutLine();
     testPlaylistChoicesInTabsMode();
+    testSearchPageChoice();
     testPlaylistChoicesOneInstanceEach();
     testPlaylistChoicesDiff();
     testSlotFor();

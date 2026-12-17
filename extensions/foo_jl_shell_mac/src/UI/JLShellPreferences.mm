@@ -91,7 +91,8 @@ NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's eleme
 NSString* const kInspectorTitle = @"Inspector: Biography";
 NSString* const kNotInstalled = @" (not installed)";
 NSString* const kNoTab = @"None";
-NSString* const kChoicesHelp = @"Under From the layout line, the line's sidebar= and pages= come first.";
+NSString* const kChoicesHelp = @"SimPlaylist with Search adds a Search page after the Playlist page (SimPlaylist 2.1 or "
+                                @"later). Under From the layout line, the line's sidebar= and pages= come first.";
 NSString* const kDrawersHelp =
     @"Tabs from left to right; the button at the top right of the sidebar or inspector opens its drawer. "
     @"Library is foobar2000's Album List. Under From the layout line, the line's sidebar_drawer= and "
@@ -257,7 +258,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     _playlistElementPopup = [self addChoicePopup:@"Playlist page"
                                          choices:jlshell::playlistElementChoices()
                                           action:@selector(playlistElementChanged:)];
-    [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:2];
+    [self addHelperBelow:_playlistElementPopup x:JLPrefsLeftMargin width:kWideHelperWidth texts:@[kChoicesHelp] maxLines:3];
 
     // --- Panels -------------------------------------------------------------
     [self addSectionHeader:@"Panels"];

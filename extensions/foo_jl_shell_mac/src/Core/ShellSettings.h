@@ -51,7 +51,7 @@ inline constexpr const char* kPaneMode = "pane_mode";               // string: v
 inline constexpr const char* kCornerRadius = "corner_radius";       // string: standard, large
 inline constexpr const char* kGlass = "glass";                      // string: frosted, clear
 inline constexpr const char* kSidebarElement = "sidebar_element";   // string: plorg, playlist-picker
-inline constexpr const char* kPlaylistElement = "playlist_element"; // string: simplaylist, playlist
+inline constexpr const char* kPlaylistElement = "playlist_element"; // string: simplaylist, playlist, jl_search
 inline constexpr const char* kControlsPlace = "controls_place";     // string: bar, sidebar, middle, inspector
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
@@ -126,6 +126,10 @@ DrawerRow drawerRowFromList(const std::vector<std::string>& list);
 /// right, skipping None. A position past the row changes nothing.
 std::vector<std::string> drawerListAfterChoice(const DrawerRow& row, size_t position, const std::string& choice);
 
+/// SimPlaylist's search element (SimPlaylist 2.1): the Playlist page choice
+/// "SimPlaylist with Search" stores it and adds its page after the Playlist page.
+inline constexpr const char* kSearchPageElement = "jl_search";
+
 /// An element Preferences can put in a region (P12-9, D388).
 struct ElementChoice {
     const char* element;  // layout name, also the stored value
@@ -136,7 +140,9 @@ struct ElementChoice {
 /// Playlist Organizer, then foobar2000's playlist list.
 const std::vector<ElementChoice>& sidebarElementChoices();
 /// The Playlist page's element, in Preferences menu order, the default
-/// first: SimPlaylist, then foobar2000's playlist view.
+/// first: SimPlaylist, then foobar2000's playlist view, then "SimPlaylist
+/// with Search" (stored as jl_search): SimPlaylist stays the Playlist page
+/// and SimPlaylist 2.1's search element gets a page after it.
 const std::vector<ElementChoice>& playlistElementChoices();
 
 struct ShellSettings {

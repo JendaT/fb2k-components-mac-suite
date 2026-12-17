@@ -2,6 +2,11 @@
 
 All notable changes to JL Shell will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **SimPlaylist with Search**: a third Playlist page choice adds a Search page after the Playlist page (needs SimPlaylist 2.1).
+
 ## [0.2.2] - 2026-12-17
 
 ### Changed
