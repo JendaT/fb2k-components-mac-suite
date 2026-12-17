@@ -190,7 +190,7 @@ struct Job {
     metadb_handle_list refold;
     titleformat_object::ptr titleScript, artistScript, albumScript, sortScript;
     // The worker's answer.
-    jl_status status = jl_status_ok;
+    jl_source_status status = jl_source_ok;
     std::string message;
     size_t total = 0;
     std::vector<Row> rows;
@@ -672,13 +672,13 @@ void flushPending() {
     for (Pending &pending : waiting) {
         const JobPtr &job = pending.job;
         if (job->task->aborted()) {
-            job->status = jl_status_cancelled;
+            job->status = jl_source_cancelled;
             deliver(job);
         } else if (!job->build) {
             if (s.snapshot) {
                 s.pending.push_back(std::move(pending));  // the first snapshot is still being taken
             } else {
-                job->status = jl_status_failed;
+                job->status = jl_source_failed;
                 job->message = "Local search couldn't read the library and playlists";
                 deliver(job);
             }
@@ -686,9 +686,9 @@ void flushPending() {
             runJob(job);
         } else if (engineFailed(*job->build, job->engine)) {
             if (job->build->abort->is_aborting()) {
-                job->status = jl_status_cancelled;  // its corpus was dropped (a setting change, a release)
+                job->status = jl_source_cancelled;  // its corpus was dropped (a setting change, a release)
             } else {
-                job->status = jl_status_failed;
+                job->status = jl_source_failed;
                 job->message = job->engine == Engine::Core && !job->build->coreError.empty()
                                    ? job->build->coreError
                                    : "Local search couldn't build its index";
@@ -758,7 +758,7 @@ void searchOnQueue(Job &job) {
             } else {
                 search_filter_manager_v2::ptr sfm;
                 if (!search_filter_manager_v2::tryGet(sfm)) {
-                    job.status = jl_status_failed;
+                    job.status = jl_source_failed;
                     job.message = "foobar2000's search isn't available";
                     return;
                 }
@@ -768,7 +768,7 @@ void searchOnQueue(Job &job) {
                                             search_filter_manager_v2::KFlagSuppressNotify |
                                                 search_filter_manager_v2::KFlagAllowSort);
                 } catch (const std::exception &e) {
-                    job.status = jl_status_query_error;
+                    job.status = jl_source_query_error;
                     job.message = e.what();
                     return;
                 }
@@ -830,16 +830,16 @@ void searchOnQueue(Job &job) {
             formatRows(job);
         }
     } catch (const exception_aborted &) {
-        job.status = jl_status_cancelled;
+        job.status = jl_source_cancelled;
         job.rows.clear();
         job.hits.remove_all();
     } catch (const std::exception &e) {
-        job.status = jl_status_failed;
+        job.status = jl_source_failed;
         job.message = e.what();
         job.rows.clear();
         job.hits.remove_all();
     } catch (...) {
-        job.status = jl_status_failed;
+        job.status = jl_source_failed;
         job.message = "Local search failed";
         job.rows.clear();
         job.hits.remove_all();
@@ -858,7 +858,7 @@ void runJob(const JobPtr &job) {
         JobPtr j = work->value();
         applyRefold(*j);
         if (j->task->aborted()) {
-            j->status = jl_status_cancelled;
+            j->status = jl_source_cancelled;
         } else {
             searchOnQueue(*j);
         }
@@ -880,14 +880,14 @@ void deliverNow(const JobPtr &job) {
     State &s = state();
     s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
     if (g_quitting) return;
-    if (job->task->aborted()) job->status = jl_status_cancelled;
+    if (job->task->aborted()) job->status = jl_source_cancelled;
     try {
         if (job->resolve) {
             metadb_handle_list none;
-            job->notify->on_resolved(job->status, job->status == jl_status_ok ? job->hits : none, job->message.c_str());
+            job->notify->on_resolved(job->status, job->status == jl_source_ok ? job->hits : none, job->message.c_str());
             return;
         }
-        if (job->status == jl_status_ok && job->page) {
+        if (job->status == jl_source_ok && job->page) {
             std::vector<jl_entity_view> views(job->rows.size());
             for (size_t i = 0; i < job->rows.size(); i++) {
                 const Row &row = job->rows[i];

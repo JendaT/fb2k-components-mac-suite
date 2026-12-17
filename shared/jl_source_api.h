@@ -20,7 +20,7 @@
 //   search()/resolve() call that started them (the first delivery is at least one hop later).
 // - jl_source_task::cancel(): main thread, idempotent, returns at once.
 // Completion
-// - on_done / on_resolved: exactly once per task, last, also after cancel (jl_status_cancelled) or an error, unless
+// - on_done / on_resolved: exactly once per task, last, also after cancel (jl_source_cancelled) or an error, unless
 //   foobar2000 is quitting. After cancel() no on_page is delivered.
 // - A new task may start while a cancelled one still unwinds: no abort state is shared between tasks.
 // Deadlines: search_deadline_ms() and resolve_deadline_ms(), 0 = the host's default (15 s and 60 s). The host caps
@@ -73,8 +73,9 @@ enum : uint32_t {                        // get_capabilities()
 enum jl_source_state : uint32_t { jl_state_ready = 0, jl_state_signed_out, jl_state_offline, jl_state_needs_setup,
                                   jl_state_loading };
 enum jl_context : uint32_t { jl_context_list = 0, jl_context_single };       // jl_router::Context
-enum jl_status : uint32_t { jl_status_ok = 0, jl_status_cancelled, jl_status_failed, jl_status_query_error,
-                            jl_status_signed_out, jl_status_offline, jl_status_rate_limited, jl_status_timeout };
+// jl_source_* rather than jl_status_*: jl_status_api.h already has jl_status_failed, and one file may include both.
+enum jl_source_status : uint32_t { jl_source_ok = 0, jl_source_cancelled, jl_source_failed, jl_source_query_error,
+                                   jl_source_signed_out, jl_source_offline, jl_source_rate_limited, jl_source_timeout };
 enum : uint32_t { jl_entity_explicit = 1u << 0, jl_entity_unavailable = 1u << 1 };   // jl_entity_view::flags
 enum : uint32_t { jl_query_enter = 1u << 0 };                                        // jl_search_query::flags
 inline constexpr uint32_t jl_total_unknown = UINT32_MAX;
@@ -107,12 +108,12 @@ class NOVTABLE jl_search_sink : public service_base {           // host-implemen
 public:
     // Rows of one kind, after that kind's earlier pages; count may be 0 with a total.
     virtual void on_page(jl_entity_kind kind, const jl_entity_view *items, size_t count, uint32_t total) = 0;
-    virtual void on_done(jl_status status, const char *message) = 0;   // exactly once, last; message user-facing
+    virtual void on_done(jl_source_status status, const char *message) = 0;   // exactly once, last; message user-facing
     FB2K_MAKE_SERVICE_INTERFACE(jl_search_sink, service_base);
 };
 class NOVTABLE jl_resolve_notify : public service_base {        // host-implemented
 public:
-    virtual void on_resolved(jl_status status, metadb_handle_list_cref tracks, const char *message) = 0;  // once
+    virtual void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *message) = 0;  // once
     FB2K_MAKE_SERVICE_INTERFACE(jl_resolve_notify, service_base);
 };
 class NOVTABLE jl_source_provider : public service_base {

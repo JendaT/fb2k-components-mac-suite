@@ -121,11 +121,11 @@ using SearchSession::Status;
 static_assert((uint32_t)EntityKind::Track == jl_kind_track && (uint32_t)EntityKind::Album == jl_kind_album &&
               (uint32_t)EntityKind::Artist == jl_kind_artist && (uint32_t)EntityKind::Playlist == jl_kind_playlist &&
               (uint32_t)EntityKind::Mix == jl_kind_mix && (uint32_t)EntityKind::Query == jl_kind_query);
-static_assert((uint32_t)Status::Ok == jl_status_ok && (uint32_t)Status::Cancelled == jl_status_cancelled &&
-              (uint32_t)Status::Failed == jl_status_failed && (uint32_t)Status::QueryError == jl_status_query_error &&
-              (uint32_t)Status::SignedOut == jl_status_signed_out && (uint32_t)Status::Offline == jl_status_offline &&
-              (uint32_t)Status::RateLimited == jl_status_rate_limited &&
-              (uint32_t)Status::Timeout == jl_status_timeout);
+static_assert((uint32_t)Status::Ok == jl_source_ok && (uint32_t)Status::Cancelled == jl_source_cancelled &&
+              (uint32_t)Status::Failed == jl_source_failed && (uint32_t)Status::QueryError == jl_source_query_error &&
+              (uint32_t)Status::SignedOut == jl_source_signed_out && (uint32_t)Status::Offline == jl_source_offline &&
+              (uint32_t)Status::RateLimited == jl_source_rate_limited &&
+              (uint32_t)Status::Timeout == jl_source_timeout);
 static_assert((uint32_t)SourceState::Ready == jl_state_ready &&
               (uint32_t)SourceState::SignedOut == jl_state_signed_out &&
               (uint32_t)SourceState::Offline == jl_state_offline &&
@@ -133,8 +133,8 @@ static_assert((uint32_t)SourceState::Ready == jl_state_ready &&
               (uint32_t)SourceState::Loading == jl_state_loading);
 static_assert(SearchSession::kTotalUnknown == jl_total_unknown);
 
-SearchSession::Status statusOf(jl_status status) {
-    return status <= jl_status_timeout ? (SearchSession::Status)status : SearchSession::Status::Failed;
+SearchSession::Status statusOf(jl_source_status status) {
+    return status <= jl_source_timeout ? (SearchSession::Status)status : SearchSession::Status::Failed;
 }
 
 SearchSession::SourceState stateOf(jl_source_state state) {
@@ -291,7 +291,7 @@ public:
         }
     }
 
-    void on_done(jl_status status, const char *message) override {
+    void on_done(jl_source_status status, const char *message) override {
         if (registry().quitting) return;
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed) return;
@@ -311,15 +311,15 @@ public:
     HostResolveNotify(std::weak_ptr<HostSession::Impl> impl, uint64_t generation)
         : m_impl(std::move(impl)), m_generation(generation) {}
 
-    void on_resolved(jl_status status, metadb_handle_list_cref tracks, const char *message) override {
+    void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *message) override {
         if (registry().quitting) return;
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed || impl->showGeneration != m_generation || !impl->showDone) return;
         const std::string name = impl->provider(impl->showSource).name;
-        if (status != jl_status_ok) {
+        if (status != jl_source_ok) {
             std::string text = message && *message ? std::string(message) : std::string();
             if (text.empty()) {
-                text = status == jl_status_timeout ? name + " isn't answering" : name + " couldn't show its results";
+                text = status == jl_source_timeout ? name + " isn't answering" : name + " couldn't show its results";
             }
             impl->finishShow(ShowOutcome::Failed, std::move(text));
             return;

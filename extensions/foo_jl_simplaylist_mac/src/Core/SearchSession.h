@@ -17,7 +17,7 @@
 //  And searchOrigin(), the origin a search Show writes (5.5).
 //
 //  Its enums mirror jl_source_api.h's values, because that header includes the SDK: EntityKind is jl_entity_kind,
-//  Status jl_status and SourceState jl_source_state. The host (Integration/SourceHost.mm, U1-3) static_asserts them.
+//  Status jl_source_status and SourceState jl_source_state. The host (Integration/SourceHost.mm, U1-3) static_asserts them.
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/SearchSessionTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.

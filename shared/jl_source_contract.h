@@ -42,7 +42,7 @@ struct Event {
     uint32_t task = 0;           // the host's id for the task; Quit ignores it
     uint32_t kind = 0;           // Page: the jl_entity_kind value
     uint32_t count = 0;          // Page: rows in this page
-    uint32_t status = 0;         // Done, Resolved: the jl_status value
+    uint32_t status = 0;         // Done, Resolved: the jl_source_status value
     bool onMain = true;
     bool insideCall = false;     // recorded while the starting search() or resolve() hadn't returned
 };
