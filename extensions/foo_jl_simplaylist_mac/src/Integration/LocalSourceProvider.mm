@@ -868,10 +868,13 @@ void runJob(const JobPtr &job) {
     });
 }
 
-// Completes a job one hop later, so never inside the search() or resolve() that started it. Main.
+// Completes a job one hop later, so never inside the search() or resolve() that started it. Main. The block holds its own
+// JobPtr: a block captures a C++ reference as the reference, and flushPending's caller-side JobPtr is gone by the hop
+// (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md).
 void deliver(const JobPtr &job) {
+    JobPtr held = job;
     dispatch_async(dispatch_get_main_queue(), ^{
-        deliverNow(job);
+        deliverNow(held);
     });
 }
 

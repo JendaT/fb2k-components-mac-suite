@@ -46,6 +46,10 @@
 # src/Core/WelcomeSheetPolicy.h and src/Core/StatusLineModel.h compile as plain C++, and
 # shared/jl_pasteboard.h with Foundation and AppKit alone.
 #
+# Scripts/check_block_captures.py is the suite block_captures: no block literal in src/ uses a
+# C++ reference parameter of its function or method, which a block captures as the reference
+# (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md), after a negative control.
+#
 # Scripts/check_shared_versions.sh is the suite shared_versions (p7-design K16): for
 # shared/JLPlayRouterCore.h and shared/jl_pasteboard.h each, two dylibs built from the header
 # with different version constants, loaded into one process, each report their own version,
@@ -315,6 +319,7 @@ fi
 start_job script.probe_report_check python3 -I -B "$PROJECT_DIR/Tests/probe_report_check.py"
 start_job script.check_sdk_free "$SCRIPT_DIR/check_sdk_free.sh"
 start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
+start_job script.block_captures python3 -I -B "$SCRIPT_DIR/check_block_captures.py"
 
 for test_file in "${TEST_FILES[@]}"; do
     base="$(basename "$test_file")"
@@ -425,6 +430,7 @@ print_script_suite script.probe_report_check probe_report_check "Checking the pr
 print_script_suite script.check_sdk_free check_sdk_free "Checking the view compiles with no SDK..."
 print_script_suite script.shared_versions shared_versions \
     "Checking two versions of a shared header keep their own in one process..."
+print_script_suite script.block_captures block_captures "Checking no block holds a reference parameter..."
 
 if [ "$COVERAGE" = "1" ] && [ "${#BINARIES[@]}" -gt 0 ]; then
     echo "==> Coverage report (src/Core)..."

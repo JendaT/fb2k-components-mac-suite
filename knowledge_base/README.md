@@ -119,6 +119,11 @@ Hosting contract so every UI element works inside the JL Shell as well as the la
 - Colour via UIStyles roles / "Follow theme" (jl_theme palette), multi-instance safety, pure Core models
 - Per-component audit as of 2026-10-30; design in `docs/design/2026-10-30-jl-shell.md`
 
+#### [16_BLOCKS_AND_CPP_REFERENCES.md](16_BLOCKS_AND_CPP_REFERENCES.md)
+Objective-C++ blocks capture C++ references as references:
+- A deferred block using a `const T &` parameter reads the caller's object after it is gone
+- Copy into a local or take the parameter by value; SimPlaylist's `block_captures` suite checks `src/`
+
 ---
 
 ## Prerequisites
@@ -171,6 +176,9 @@ The SDK should be located at:
 - [Hydrogenaudio Development Wiki](https://wiki.hydrogenaudio.org/index.php?title=Foobar2000:Development:Overview)
 
 ## Changelog
+
+### 2026-12-17
+- Created 16_BLOCKS_AND_CPP_REFERENCES.md - blocks capture C++ references by address (SimPlaylist Local search crash)
 
 ### 2026-11-28
 - 08_SETTINGS_AND_UI_PATTERNS.md: card design with container cards (Intake preferences)

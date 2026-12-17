@@ -19143,7 +19143,9 @@ void hostGuard(const HostRunPtr &run, void (^body)(void)) {
     }
 }
 
-void hostAfter(const HostRunPtr &run, int64_t ms, void (^body)(void)) {
+// The run by value in each of these: a block captures a C++ reference as the reference, so a deferred block would hold
+// the caller's HostRunPtr after it is gone (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md).
+void hostAfter(HostRunPtr run, int64_t ms, void (^body)(void)) {
     afterMs(ms, ^{
         hostGuard(run, body);
     });
@@ -19166,7 +19168,7 @@ bool hostAllDone() {
 }
 
 // Waits until every recorded search has its on_done, or limitMs; then runs then.
-void hostWaitDone(const HostRunPtr &run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
+void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
     hostGuard(run, ^{
         if (hostAllDone()) {
             then(false);
@@ -19713,14 +19715,15 @@ void flowGuard(const FlowRunPtr &run, void (^body)(void)) {
     }
 }
 
-void flowAfter(const FlowRunPtr &run, int64_t ms, void (^body)(void)) {
+// The run by value in each of these, as hostAfter's.
+void flowAfter(FlowRunPtr run, int64_t ms, void (^body)(void)) {
     afterMs(ms, ^{
         flowGuard(run, body);
     });
 }
 
 // Polls done every kSettledPollMs until it holds or waitNs has passed since sinceNs; then(whether it held).
-void flowWait(const FlowRunPtr &run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(void), void (^then)(bool)) {
+void flowWait(FlowRunPtr run, uint64_t sinceNs, uint64_t waitNs, bool (^done)(void), void (^then)(bool)) {
     flowGuard(run, ^{
         if (done()) {
             then(true);
@@ -19826,7 +19829,7 @@ std::string flowStripLast(const FlowRun &run) {
 
 // The reference's hits for a typed text, on the trial's worker; then(hits, or none where the reference can't say: a
 // text Local would send to the core while the reference is the own engine's).
-void flowRefHits(const FlowRunPtr &run, const std::string &typed, long pick, void (^then)(std::optional<size_t>)) {
+void flowRefHits(FlowRunPtr run, const std::string &typed, long pick, void (^then)(std::optional<size_t>)) {
     const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
     if (LocalQuery::needsCore(parsed) && !run->refCore) {
         then(std::nullopt);
