@@ -5931,3 +5931,41 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   from the Return to the first grouped draw after the Show's flush, so a redraw of the old list doesn't count.
 - **Driver**: `measure_open_path.sh --search-flow`, three launches (Browsing on, off, and the split layout), own engine.
 - **Not run in the app yet**: the sandbox is held by the intake session.
+
+## 2026-12-17: The completion hop's crash, and the first runs in the app (U1-4, U2-1)
+
+- **Crash**: the first sandbox runs of `--search-host` and `--search-flow` crashed foobar2000 within seconds, in
+  `deliverNow` (EXC_BAD_ACCESS in `std::remove` over Local's live tasks). `deliver(const JobPtr &)` captured its
+  parameter in the main-queue block, and a block captures a C++ reference as the reference: `flushPending`'s local
+  vector was gone by the hop. The block now holds a copy (d460aa31). Five probe helpers had the same shape and take
+  their run by value. A new suite, `block_captures` (`Scripts/check_block_captures.py`), fails on any block literal under
+  `src/` that uses a reference parameter; `knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md` records the rule.
+- **After the fix** (12:27, load 15-35 from other sessions): `search_host` ran its 273 tasks per source and 75 cancelled
+  Local searches without a crash; `search_flow` passed every step with Browsing on (8/8 picks, 14/14 Shows, undo, empty,
+  fork, drag) and off (typing, the prompt with both buttons). The split launch didn't run: the daily foobar2000 was
+  restarted and its Preferences opened during the off launch, and the guard stopped there.
+- **The host trial's two failures were the trial's**: 12 of 121 keys typed a space after a word, which leaves the
+  normalized query as it was, so no search starts; they read as aborted and made the p95 inf (the slowest real key took
+  11.84 ms). They now log `same=1` and leave the p95. The storm's paged script sent 3 x 4 rows, over the limit of 10, so
+  the one task it doesn't cancel broke OverLimit in Fakes A and B; it is 3 x 3 now.
+
+## 2026-12-17: Browsing turns on, and Cmd+F finds the search field (U2-2, U2-3)
+
+- **`kBrowsingOffered` true**: an unpinned switch is read from the store again; the role bands say "Browsing is off"
+  with [Turn On…], which opens Preferences.
+- **Preferences card "Browsing and Search"** (7th column card): D210's checkbox and note through a restored
+  `storeBrowsingMode`, the search engine pop-up (foobar2000 / SimPlaylist (fast), a `kPrefsControls` row), and Copy
+  Search / Browser / Now Playing Panel Line. Opening Preferences writes nothing.
+- **`jl_search`'s prompt**: Return with Browsing off shows design 3.2's text with [Not Now] [Turn On Browsing]; the
+  strip wraps a prompt and puts its buttons on a row under it. Turn On writes the switch alone and, once the router has
+  applied it, runs the same Return.
+- **Show in Browser (S21)**: offered, and Option+Return shows, only with a Browser panel the user can see somewhere in
+  the process; otherwise the item is absent and Option+Return beeps.
+- **Cmd+F (U2-3)**: with a `jl_search` visible in the window, Cmd+F in any SimPlaylist panel or inside the element
+  focuses its field with the text selected; otherwise the core's search item runs as before. The rule and a weak registry
+  of elements are in `SimPlaylistMenuSearch.h`.
+- **Probe**: `search_flow` mode 0 now clicks [Turn On Browsing] (`turn_on`: the switch the only config write, the Browser
+  made at the click, the Return shown) and then forks (`np_made`: Now Playing made by the first Play); its launch
+  seeds only the old key and leaves the switch unpinned. `--browsing-hidden` logs `build_offered`: the bands then show
+  [Turn On…], and the `new` run is a negative control.
+- **Untested in the app**: the sandbox is held by the intake session's rerun.

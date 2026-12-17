@@ -2,6 +2,20 @@
 
 All notable changes to SimPlaylist will be documented in this file.
 
+## [Unreleased]
+
+Unified search, first cut. Untested in the app: these entries wait for a hands-on check.
+
+### Added
+- **Search element (`jl_search`)**: A search field over an embedded Browser; typing shows match counts per source, Return shows the results in the Browser.
+- **Browsing and Search card**: Preferences turns Browsing on or off, picks the search engine (foobar2000 or SimPlaylist's faster own index) and copies the Search, Browser and Now Playing panel lines.
+- **Turn On prompt**: Return in the search field with Browsing off explains what Browsing adds and offers to turn it on.
+- **Cmd+F**: Focuses the window's search field when one is showing; otherwise runs foobar2000's search as before.
+
+### Changed
+- **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
+- **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
+
 ## [2.0.1] - 2026-12-16
 
 A refined look for List, Rows and Grid, and Glass background adds soft highlights. The new look applies to every panel, with no switch back to 2.0.0's.

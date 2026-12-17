@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## SimPlaylist
 
+### [Unreleased]
+
+Unified search, first cut; untested in the app.
+
+#### Added
+- **Search element (`jl_search`)**: A search field over an embedded Browser; Return shows the results there.
+- **Browsing and Search card**: Turns Browsing on or off, picks the search engine, copies the panel lines.
+- **Cmd+F**: Focuses the window's search field when one is showing.
+
+#### Changed
+- **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
+- **Show in Browser**: Only while a Browser panel is visible.
+
 ### [2.0.1] - 2026-12-16
 
 Refined look for List, Rows and Grid; Glass background adds soft highlights.

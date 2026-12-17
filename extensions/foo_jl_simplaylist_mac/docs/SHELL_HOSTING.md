@@ -199,7 +199,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 | Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
 |---|---|---|---|
 | not known yet (before the router's start hop) | - | empty | no |
-| off | - | "Browsing isn't available yet", no button, while Browsing is hidden (D250, P9-D4); "Browsing is off" [Turn On…] once it is offered again | no: nothing is read or made (D226) |
+| off | - | "Browsing is off" [Turn On…], which opens Preferences' "Browsing and Search" card (since U2-2; 2.0, where Browsing was hidden, said "Browsing isn't available yet" with no button, D250, P9-D4) | no: nothing is read or made (D226) |
 | on | found | "Browser" or "Now Playing", with the label of the list it holds (K18); for Now Playing while it plays "Playing from" and the label, plain "Now Playing" with none (W17, D224); [Save] while it has tracks | no |
 | on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
 | on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
@@ -234,6 +234,29 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 Untested in the app: nothing was launched; the probe's role panels verdict (Browsing off, and the role steps 1, 0, 1) and
 the roles trial's part 2 and launch 3 check what the panels show ("Role panels" and "Roles" in OPEN_PATH_PROBE.md), and
 `--browsing-hidden` that a stored switch at 1 doesn't turn Browsing on ("Browsing hidden" there).
+
+### The search element (jl_search, U2)
+
+`jl_search` is a second element (GUID `{27278802-A1B0-41B6-92EA-49B477F2474A}`, name "Search"; unified-search design
+2.1-2.6, S34, S35): a search field, a strip with a line per source, and below them an embedded SimPlaylist panel bound to
+`role:browser`. Its root has no intrinsic size and hugs at 1, so it never sizes the host's slot (S19). Untested in the app.
+
+| Key | Values | What it does |
+|---|---|---|
+| `jl_browser` | `embedded` (default), `none` | `none`: no embedded panel; a Show then needs a Browser panel elsewhere, and says so with [Copy Browser Panel Line] |
+| `jl_chrome` | `full`, `minimal`, `none` | Passed to the embedded Browser, at most `minimal` (its band stays); `none` also drops the strip's separator |
+| `jl_style`, `jl_host`, `jl_slot` | as a panel's | Passed to the embedded Browser |
+| `jl_bind` | - | Ignored: the embedded Browser is always `role:browser` |
+
+- **Return with Browsing off**: the strip asks first (design 3.2) with [Not Now] [Turn On Browsing]; nothing is resolved or
+  written until the button, which writes `jl.browsing.enabled` alone and then runs the same Return.
+- **Cmd+F** (U2-3): with a `jl_search` visible in the window (in it, the window visible, nothing on the way up hidden, so
+  not on a hidden shell page), Cmd+F in any SimPlaylist panel or inside the element focuses its field with the text
+  selected; otherwise foobar2000's search item runs as before (`UI/SimPlaylistMenuSearch.h`).
+- **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
+  role:browser panel or an embedded one, in a visible window and not hidden.
+- **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser` and
+  `simplaylist jl_bind=role:nowplaying`.
 
 ## A typed jl_host=shell in a classic layout
 
