@@ -10,6 +10,11 @@
 //  puts its buttons on a row of their own under it, at the right: the second action left of the first, so the first is
 //  where macOS puts the default button.
 //
+//  The search view's style icons (display-profiles design A.5, H6): List, Rows and Grid as one small segmented control at
+//  the right end of the first line, the spinner and the line's button left of them; on a first line that is a prompt,
+//  its text wraps short of them. One segment is lit (litStyle); a click on a segment hands its style to onStyleClick and
+//  lights the one the element says next. Hidden unless styleIconsShown.
+//
 //  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
 //  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.
 //
@@ -41,6 +46,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL spinning;
 @property (nonatomic) BOOL showsBorder;  // a separator under the strip (jl_chrome, SearchHostParams.h)
 @property (nonatomic, copy, nullable) void (^onAction)(NSInteger tag);
+
+// The style icons: shown or not, the style lit (a DisplayStyle value, 0-2; another lights none), and what a click on one
+// hands over: its style. The element relights from the stored value after the click's write; until then the clicked
+// segment stays lit.
+@property (nonatomic) BOOL styleIconsShown;
+@property (nonatomic) NSInteger litStyle;
+@property (nonatomic, copy, nullable) void (^onStyleClick)(NSInteger style);
+
+// The icons' control, for the probe and the tests: its segments are List, Rows, Grid.
+@property (nonatomic, readonly) NSSegmentedControl *styleIcons;
 
 // The height its lines need at this width: 0 with none.
 - (CGFloat)preferredHeightForWidth:(CGFloat)width;

@@ -21,6 +21,18 @@ NSFont *stripFont() {
     return [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
 }
 
+// The style icons' segments, by DisplayStyle value (List 0, Rows 1, Grid 2): an SF Symbol and the name it says.
+struct StyleIcon {
+    NSString *symbol;
+    NSString *name;
+};
+const StyleIcon kStyleIcons[] = {
+    {@"list.bullet", @"List"},
+    {@"rectangle.grid.1x2", @"Rows"},
+    {@"square.grid.2x2", @"Grid"},
+};
+constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(kStyleIcons[0]));
+
 }  // namespace
 
 @implementation JLSearchStripLine
@@ -54,6 +66,9 @@ NSFont *stripFont() {
     NSMutableArray<NSButton *> *_secondButtons;  // one per line, hidden unless a prompt has a second
     NSProgressIndicator *_spinner;
     BOOL _spinning;
+    NSSegmentedControl *_styleIcons;
+    BOOL _styleIconsShown;
+    NSInteger _litStyle;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -68,8 +83,70 @@ NSFont *stripFont() {
         _spinner.controlSize = NSControlSizeSmall;
         _spinner.displayedWhenStopped = NO;
         [self addSubview:_spinner];
+        _litStyle = -1;
+        _styleIcons = [self makeStyleIcons];
+        [self addSubview:_styleIcons];
     }
     return self;
+}
+
+- (NSSegmentedControl *)makeStyleIcons {
+    NSSegmentedControl *icons = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
+    icons.segmentCount = kStyleIconCount;
+    icons.trackingMode = NSSegmentSwitchTrackingSelectOne;
+    icons.controlSize = NSControlSizeSmall;
+    for (NSInteger i = 0; i < kStyleIconCount; i++) {
+        NSImage *image = [NSImage imageWithSystemSymbolName:kStyleIcons[i].symbol
+                                   accessibilityDescription:kStyleIcons[i].name];
+        if (image) {
+            [icons setImage:image forSegment:i];
+            [icons setImageScaling:NSImageScaleProportionallyDown forSegment:i];
+        } else {
+            [icons setLabel:kStyleIcons[i].name forSegment:i];
+        }
+        [icons setToolTip:[NSString stringWithFormat:@"Show the search view as %@", kStyleIcons[i].name] forSegment:i];
+    }
+    icons.selectedSegment = -1;
+    icons.target = self;
+    icons.action = @selector(styleIconClicked:);
+    icons.hidden = YES;
+    [icons sizeToFit];
+    return icons;
+}
+
+- (NSSegmentedControl *)styleIcons {
+    return _styleIcons;
+}
+
+- (BOOL)styleIconsShown {
+    return _styleIconsShown;
+}
+
+- (void)setStyleIconsShown:(BOOL)shown {
+    if (_styleIconsShown == shown) return;
+    _styleIconsShown = shown;
+    _styleIcons.hidden = !shown;
+    [self placeLines];
+}
+
+- (NSInteger)litStyle {
+    return _litStyle;
+}
+
+- (void)setLitStyle:(NSInteger)style {
+    _litStyle = style >= 0 && style < kStyleIconCount ? style : -1;
+    _styleIcons.selectedSegment = _litStyle;
+}
+
+- (void)styleIconClicked:(NSSegmentedControl *)sender {
+    const NSInteger style = sender.selectedSegment;
+    if (style < 0 || style >= kStyleIconCount) return;
+    if (self.onStyleClick) self.onStyleClick(style);
+}
+
+// The room the icons take at the first line's right end, their gap included: 0 while hidden.
+- (CGFloat)styleIconsRoom {
+    return _styleIconsShown ? _styleIcons.fittingSize.width + kGap : 0;
 }
 
 - (BOOL)isFlipped {
@@ -145,9 +222,14 @@ NSFont *stripFont() {
     self.needsDisplay = YES;
 }
 
+// A prompt's text width at this strip width: short of the style icons on the first line.
+- (CGFloat)promptTextWidth:(NSUInteger)index width:(CGFloat)width {
+    return MAX(1, width - 2 * kSideInset - (index == 0 ? [self styleIconsRoom] : 0));
+}
+
 // A prompt's text at this strip width, wrapped.
 - (CGFloat)promptTextHeight:(NSUInteger)index width:(CGFloat)width {
-    const CGFloat textWidth = MAX(1, width - 2 * kSideInset);
+    const CGFloat textWidth = [self promptTextWidth:index width:width];
     return std::ceil([_labels[index].cell cellSizeForBounds:NSMakeRect(0, 0, textWidth, 10000)].height);
 }
 
@@ -196,16 +278,17 @@ NSFont *stripFont() {
 }
 
 // Each line's label from the left, its button after the text at the right; a prompt's text over the whole width and its
-// buttons under it at the right; the spinner at the first line's right end.
+// buttons under it at the right; at the first line's right end the style icons, and the spinner left of them.
 - (void)placeLines {
     const CGFloat width = self.bounds.size.width;
+    const CGFloat iconsRoom = [self styleIconsRoom];
     const CGFloat spinnerRoom = _spinning ? kSpinnerSize + kGap : 0;
     CGFloat top = kPadding;
     for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
         NSTextField *label = _labels[i];
         if (_lines[i].prompt) {
             const CGFloat textHeight = [self promptTextHeight:i width:width];
-            label.frame = NSMakeRect(kSideInset, top, MAX(0, width - 2 * kSideInset), textHeight);
+            label.frame = NSMakeRect(kSideInset, top, [self promptTextWidth:i width:width], textHeight);
             [self placeButtons:@[_buttons[i], _secondButtons[i]]
                          right:width - kSideInset
                            top:top + textHeight + kPromptTextGap
@@ -214,7 +297,7 @@ NSFont *stripFont() {
             continue;
         }
         const CGFloat right = [self placeButtons:@[_buttons[i]]
-                                           right:width - kSideInset - (i == 0 ? spinnerRoom : 0)
+                                           right:width - kSideInset - (i == 0 ? iconsRoom + spinnerRoom : 0)
                                              top:top
                                           height:kLineHeight];
         const CGFloat labelHeight = label.fittingSize.height;
@@ -222,8 +305,11 @@ NSFont *stripFont() {
                                  labelHeight);
         top += kLineHeight;
     }
-    _spinner.frame = NSMakeRect(width - kSideInset - kSpinnerSize, kPadding + std::floor((kLineHeight - kSpinnerSize) / 2),
-                                kSpinnerSize, kSpinnerSize);
+    _spinner.frame = NSMakeRect(width - kSideInset - iconsRoom - kSpinnerSize,
+                                kPadding + std::floor((kLineHeight - kSpinnerSize) / 2), kSpinnerSize, kSpinnerSize);
+    const NSSize icons = _styleIcons.fittingSize;
+    _styleIcons.frame = NSMakeRect(MAX(kSideInset, width - kSideInset - icons.width),
+                                   kPadding + std::floor((kLineHeight - icons.height) / 2), icons.width, icons.height);
 }
 
 - (void)buttonClicked:(NSButton *)sender {

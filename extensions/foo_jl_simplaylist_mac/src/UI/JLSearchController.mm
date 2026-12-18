@@ -15,11 +15,13 @@
 #import "../Integration/PlaylistCallbacks.h"
 #include "../fb2k_sdk.h"
 #include "../Core/BrowsingPrefs.h"
+#include "../Core/KindStyle.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchSession.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SearchPageShortcut.h"
+#include "../Integration/SimPlaylistSettingsLoader.h"
 #include "../Integration/SourceHost.h"
 
 #include <memory>
@@ -127,6 +129,12 @@ NSString *stringOf(const std::string &text) {
                                                  selector:@selector(browsingModeApplied:)
                                                      name:SimPlaylistBrowsingChangedNotification
                                                    object:nil];
+        // The style icons follow every write (display-profiles design A.5, H6): Preferences, the Display Style menu, these
+        // icons, and Main's style while the search view is "Same as Playlists".
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(settingsChanged:)
+                                                     name:SimPlaylistSettingsChangedNotification
+                                                   object:nil];
     }
     return self;
 }
@@ -188,6 +196,11 @@ NSString *stringOf(const std::string &text) {
     _strip.onAction = ^(NSInteger tag) {
         [weakSelf stripAction:tag];
     };
+    // H6: hidden when the layout pins jl_style, which the embedded Browser takes over any stored style.
+    _strip.styleIconsShown = !_params.panel.style.has_value();
+    _strip.onStyleClick = ^(NSInteger style) {
+        [weakSelf styleIconClicked:style];
+    };
     root.onLayout = ^{
         [weakSelf placeSubviews];
     };
@@ -199,7 +212,32 @@ NSString *stringOf(const std::string &text) {
     // Cmd+Shift+F in this window finds the element here (SimPlaylistMenuSearch.h, design S37).
     simplaylist::registerSearchFieldOwner(self);
     simplaylist::installSearchPageShortcut();
+    [self refreshStyleIcons];
     [self refreshStrip];
+}
+
+// The lit icon: the search view's style as its panels show it, Main's while it is "Same as Playlists" (Core/KindStyle.h's
+// kindShownStyle). Reads the two keys; writes nothing.
+- (void)refreshStyleIcons {
+    if (!self.isViewLoaded || !_strip.styleIconsShown) return;
+    _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search),
+                                                  (long)simplaylist::loadDisplayStyle());
+}
+
+- (void)settingsChanged:(NSNotification *)notification {
+    [self refreshStyleIcons];
+}
+
+// A click stores the style in search_display_style, unless it is the one lit (searchStripKeyWrite), and posts
+// SettingsChanged, so every panel showing the search view folds it and the icons light from the stored value.
+- (void)styleIconClicked:(NSInteger)style {
+    const std::optional<simplaylist::DisplayStyleKeyWrite> write = simplaylist::searchStripKeyWrite(
+        (long)style, simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search), (long)simplaylist::loadDisplayStyle());
+    if (write) {
+        simplaylist::storeDisplayStyleKeyWrite(*write);
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    }
+    [self refreshStyleIcons];
 }
 
 - (NSView *)searchFieldOwnerView {
