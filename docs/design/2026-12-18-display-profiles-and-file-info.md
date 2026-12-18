@@ -467,6 +467,11 @@ The choice is SDK-free: `pickShownTrack(selectionCount, focusIndexInSelection, h
 - The simplified `get_info_ref()` (`:127`) is not used, because it returns dummy info and can't tell "not loaded".
 - The panel never calls `get_full_info_ref`, which reads the file.
 
+*Corrections 2026-12-18 (B1 build):*
+- The native path comes from `dragNativePath` (`src/Integration/DragNativePath.h`: `file://` taken off, a `mac-volume://` path's display text), not `g_get_native_path`, which asks the mac-volume resolver and can hold main for about 1 s on a volume that doesn't answer. Show in Finder asks the resolver at the click only (`dragPathAtRead`), as a drag's read does.
+- `get_browse_info_merged` alone: it already gives the primary info when there is no browse info, and false when neither is known (SDK `metadb_handle.cpp:62-76`), so the `get_info_ref` fallback adds nothing.
+- Size and modified come from `metadb_handle::get_stats2_()`, the metadb's last stats, which the Mac SDK has on the handle itself; no `get_filestats` fallback.
+
 ### B.4 Model (SDK-free) and tests
 
 **Files:** `src/Core/FileInfoModel.h/.cpp`.
@@ -501,6 +506,12 @@ The choice is SDK-free: `pickShownTrack(selectionCount, focusIndexInSelection, h
 - Size formatting; the 1601 epoch conversion; timestamp 0 as absent.
 - Subsong; a URL path; the empty state.
 
+*Corrections 2026-12-18 (B1 build):*
+- Size is in decimal units, as Finder shows it: 40,123,456 bytes is "40.1 MB (40,123,456 bytes)", not 38.2 MB.
+- Track and disc are stored as `tracknumber`, `totaltracks`, `discnumber` and `totaldiscs`; the fixed order uses those four in that place.
+- The 4,000 are characters (Unicode code points), cut on a character boundary.
+- Copy text puts a blank line between sections.
+
 ### B.5 View, updates, Preferences, probe
 
 **View:**
@@ -516,6 +527,12 @@ The choice is SDK-free: `pickShownTrack(selectionCount, focusIndexInSelection, h
   - It is disabled for a non-file path.
 - **Context menu:** Copy (the selection), Copy All, Copy Path, Show in Finder.
 - **Empty state:** "No track selected or playing", centred, as Biography's.
+
+*Corrections 2026-12-18 (B1 build):*
+- Section titles are the system font, semibold, at `headerFontSize` of the `display_size` variant: `headerFont` is regular weight, the caption's, and titles in it didn't stand out from the rows.
+- The top row's Copy button is Copy All; copying a selection is Cmd+C and the context menu's Copy.
+- A selection that touches a cut value copies that value whole; a part of uncut text copies the part.
+- `jl_chrome=none` hides the top row, as it hides SimPlaylist's column header; the context menu keeps every action.
 
 **Updates:**
 - These run on the main thread and are coalesced to one rebuild per turn:
@@ -542,6 +559,13 @@ The choice is SDK-free: `pickShownTrack(selectionCount, focusIndexInSelection, h
 - Each step prints `# fileinfo source=<selection|none> index=<i> count=<n> meta=<n> info=<n> loc=<n> path_ok=<0|1>`. The report checks them against the fixture's known tags.
 - The census stays untouched: the element writes no key.
 - The classic set doesn't include the element. The nm gate counts no new exports.
+
+*Corrections 2026-12-18 (B1 build):*
+- The trial is its own mode, `measure_open_path.sh --fileinfo`, with its own layout, `Scripts/layouts/fileinfo-pair.txt`, as `--kinds` is, rather than a `--layout` line: one launch on a fresh copy, owned by the label, with a quit-check.
+- Steps added: `setup` (the trial makes the 10k fixture active itself, D46), `same_track` (the same track again: the caption alone, no render), `all` (all 10,000: exactly one render), `refresh` (`dispatch_refresh` on the shown track, a display hook's change: no event, no render) and `one_again`.
+- Each step prints `# fileinfo_step` with the panel's state beside the probe's own reads (`want_*`): the fixture's selection and focus read back, the track they pick, and that track's `get_info_ref` counts. The fixture's tags come from the user's library, so "known tags" are what the metadb holds for each track. `probe_report.py --fileinfo-verdict` holds the lines to them ("File Info trial (B1)" in `docs/OPEN_PATH_PROBE.md`).
+- The trial puts the fixture's selection back, and its focus when it had one at the start; a fixture with no focus keeps the last step's, which the census would show as `markers:fixture`.
+- SimPlaylist's build has no nm gate: its C++ functions export by default visibility, and the element adds about 30 like every other file. None is in a shared header's namespace, so `check_shared_versions.sh` is unaffected.
 
 ### B.6 What JL Shell needs (B2, separate work)
 

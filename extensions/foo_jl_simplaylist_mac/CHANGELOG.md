@@ -14,11 +14,12 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Cmd+Shift+F**: Goes to the window's search field, asking JL Shell for its Search page if needed; otherwise runs foobar2000's search.
 - **Search view style**: The Browser in the search view can have its own display style, set by List/Rows/Grid icons in the search strip, the Display Style menu or Preferences; it follows Playlists' style until changed.
 - **Linked playlist style**: Playlists that Playlist Organizer links to Traktor or TIDAL get their own display style (Rows by default), set from the Display Style menu or Preferences; takes effect once Playlist Organizer marks linked playlists.
+- **File Info panel (`jl_fileinfo`)**: Every tag, the technical details and the location of the selected track, or the playing one when nothing is selected; copy any value, Show in Finder. Add it to any layout with Preferences' **Copy File Info Panel Line**.
 
 ### Changed
 - **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
 - **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
-- **Panel lines**: A (?) explains the Search, Browser and Now Playing panels and how to add one.
+- **Panel lines**: A (?) explains the Search, Browser, Now Playing and File Info panels and how to add one.
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.

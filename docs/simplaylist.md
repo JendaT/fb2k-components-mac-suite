@@ -232,6 +232,22 @@ splitter horizontal
 
 `jl_bind`, `jl_style` and `jl_chrome` are untested in the app.
 
+### File Info Panel
+
+A line `jl_fileinfo` adds a File Info panel: every tag of one track, its technical details (length, codec, bitrate, sample rate, channels, ReplayGain and the rest) and its location (path, folder, file name, size, modified). It shows the selected track, or the playing one when nothing is selected; with several selected, the focused one if it is among them, else the first, and the caption says which ("Selected: 2 of 12"). It shows what foobar2000 already knows about the track and never opens the file, so a track whose tags haven't been read yet shows only its location. It never changes the selection.
+
+To add it, click **Copy File Info Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist**, open **View → Layout → Edit Layout...**, paste the line where you want the panel, and click **Apply**. For example, beside the playlist:
+```
+splitter horizontal
+  simplaylist
+  jl_fileinfo
+```
+
+- **Copy**: Select text and press Cmd+C; a value too long to show whole is cut on screen and copied in full. The top row's buttons copy everything and show the file in Finder; right-click for Copy, Copy All, Copy Path and Show in Finder (files only).
+- **Look**: Follows the Glass background and Row Size settings. `jl_chrome=none` hides the top row.
+
+The File Info panel is untested in the app.
+
 ## Try JL Shell (Experimental)
 
 JL Shell is a full-window layout from this suite with SimPlaylist at its centre: a sidebar, pages, an inspector and a transport bar. It is an early test version and may change or break. The **Try JL Shell** card at the bottom of SimPlaylist's Preferences page installs it and switches the window to it and back. A small drawing on the card shows JL Shell's default layout; click it for a larger version with the panels named, where panels whose components aren't installed are dashed, as the shell leaves them out.

@@ -259,13 +259,37 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
   In the element's field it selects the field's text.
 - **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
   role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
-- **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser` and
-  `simplaylist jl_bind=role:nowplaying`.
+- **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
+  `simplaylist jl_bind=role:nowplaying` and, since B1, `jl_fileinfo`.
 - **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
   "SimPlaylist with Search" (`playlist_element=jl_search`), keeps SimPlaylist as the Playlist page and adds a Search page
   after it. The shell opens on its first page and doesn't remember the selected one, hence Search second. While the
   Playlist page shows, the Search page is hidden: Cmd+Shift+F asks the shell to show it, and Show in Browser isn't
   offered, unless another Browser panel is in view.
+
+### The File Info element (jl_fileinfo, B1)
+
+`jl_fileinfo` is a third element (GUID `{4B18CCBD-9078-458B-8622-AC21AD27B8D6}`, final; name "File Info", which the shell
+uses as its tab title; display-profiles design B.1-B.5): every tag, the technical info and the location of one track, in a
+selectable text view with a top row (caption, Copy All, Show in Finder). `Integration/FileInfoElement.mm` matches the exact
+name only; `UI/JLFileInfoController.h` is the controller, `UI/JLFileInfoView.h` the SDK-free view,
+`Core/FileInfoModel.h` the SDK-free model, `Integration/FileInfoReader.h` the reads and callbacks. Its root has no
+intrinsic size and hugs at 1. Untested in the app.
+
+| Key | Values | What it does |
+|---|---|---|
+| `jl_host` | `shell` | As a panel's: no fill of its own, the shell's card shows through (Reduce transparency fills) |
+| `jl_chrome` | `none` | Hides the top row; the context menu keeps every action |
+| others | - | Ignored |
+
+- **Which track** (B.2): the active playlist's focus track when selected, else the first selected, else the playing track.
+  It reads the selection through `ui_selection_callback` with `flag_no_now_playing`, never acquires a holder, and never
+  sets the selection.
+- **Cost when absent**: none. The factory is registered; the four callbacks (selection, the active playlist's focus and
+  switch, a new track or a stop, metadb changes) exist only from a panel's `loadView` to its release or `on_quit`
+  (`fileInfoQuit`), and nothing reads or writes a key but `glass_background` and `display_size` while a panel exists.
+- **Hidden** (B.6): a hidden view (a shell tab not selected, `isHiddenOrHasHiddenAncestor`, or no window) only marks
+  itself; `viewDidUnhide` and `viewDidMoveToWindow` run the pass. The shell needs nothing more than hiding its tab views.
 
 ## A typed jl_host=shell in a classic layout
 

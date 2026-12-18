@@ -36,11 +36,12 @@ Unified search, first cut; untested in the app.
 - **Cmd+Shift+F**: Goes to the window's search field, or JL Shell's Search page.
 - **Search view style**: Its own display style, from the search strip's List/Rows/Grid icons, the Display Style menu or Preferences.
 - **Linked playlist style**: Playlists linked to Traktor or TIDAL get their own display style (Rows by default); takes effect once Playlist Organizer marks them.
+- **File Info panel (`jl_fileinfo`)**: All tags, technical details and location of the selected or playing track, in any layout.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
 - **Show in Browser**: Only while a Browser panel is visible.
-- **Panel lines**: A (?) explains the three panels and how to add one.
+- **Panel lines**: A (?) explains the four panels and how to add one.
 
 #### Fixed
 - **Search duplicates**: Accented paths in two Unicode forms show once.
