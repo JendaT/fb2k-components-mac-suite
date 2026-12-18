@@ -18,6 +18,8 @@
 #include "../Integration/ComponentInfo.h"
 #import "../Integration/LinkService.h"
 #include "../Integration/MirrorStatusField.h"
+#import "../Integration/PlorgLinkPaths.h"
+#include "../../../../shared/jl_link_paths.h"
 
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
@@ -41,7 +43,8 @@ static NSString * const kMirrorEnabledHintText =
 static NSString * const kMirrorSubfolderHintText =
     @"The folder on the SSD that holds the same files as the share folder. Empty = the SSD's top level.";
 static NSString * const kMirrorShareFolderHintText =
-    @"The folder foobar2000's track paths start with, usually the share's link.";
+    @"The folder foobar2000's track paths start with, usually the share's link (the link folder under Adding files).";
+static NSString * const kLinkFolderHintText = @"Usually the same folder as the Mirror SSD share folder.";
 static NSString * const kTraktorCollectionHintText =
     @"Traktor's collection.nml. Empty = found automatically.";
 
@@ -145,6 +148,11 @@ NSArray<NSString *> *pathParts(NSString *path) {
 @property (nonatomic, strong) NSTextField *traktorStatusLabel;
 @property (nonatomic, strong) NSButton *traktorWriteCheckbox;
 @property (nonatomic, strong) NSButton *traktorSuggestCheckbox;
+@property (nonatomic, strong) NSButton *linkPathsEnabledCheckbox;
+@property (nonatomic, strong) NSTextField *linkPathsFolderField;
+@property (nonatomic, strong) NSTextField *linkPathsStatusLabel;
+@property (nonatomic, strong) NSTextField *linkPathsFolderHint;
+@property (nonatomic, strong) NSButton *linkPathsSyncCheckbox;
 @end
 
 @implementation OrganizerPreferencesController
@@ -186,11 +194,17 @@ NSArray<NSString *> *pathParts(NSString *path) {
                                              selector:@selector(linksChanged:)
                                                  name:PlorgLinksChangedNotification
                                                object:nil];
+    // Another JL component (or this page) changed the Adding files settings
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(linkPathsChanged:)
+                                                 name:jl_link_paths::kChangedNotification
+                                               object:nil];
 }
 
 - (void)viewWillAppear {
     [super viewWillAppear];
     if ([self traktorShown]) [[PlorgLinkService shared] refreshStatus];
+    [self updateLinkPathsStatus];  // the share may have been mounted or unmounted since
 }
 
 - (void)dealloc {
@@ -347,10 +361,44 @@ NSArray<NSString *> *pathParts(NSString *path) {
         [self addRow:std::move(row)];
     }
 
+    [self buildLinkPathsCard];
     [self buildMirrorCard];
 
     _resetButton = [self pushButton:@"Reset to Defaults" action:@selector(resetToDefaults:)];
     [_page addSubview:_resetButton];
+}
+
+// Adding files ("Store share tracks through the link", shared/jl_link_paths.h). The texts are the same in every JL
+// component. Every row stays shown: the folder and the sync matter before the option is ticked.
+- (void)buildLinkPathsCard {
+    [self beginCard:jl_link_paths::kCardTitle column:1];
+    self.linkPathsEnabledCheckbox = [self addCheckbox:jl_link_paths::kOptionTitle
+                                               action:@selector(linkPathsEnabledChanged:)
+                                                 hint:jl_link_paths::kOptionHint];
+    {
+        // No Choose...: an open panel follows the link to the share.
+        self.linkPathsFolderField = [self fieldWithAction:@selector(linkPathsFolderChanged:)
+                                              placeholder:jl_link_paths::kFolderPlaceholder];
+        PrefsRow row;
+        row.kind = PrefsRowKind::Field;
+        row.heading = [self headingWithText:jl_link_paths::kFolderHeading];
+        row.control = self.linkPathsFolderField;
+        [self addRow:std::move(row)];
+    }
+    {
+        // Where the link points, then the hint.
+        self.linkPathsStatusLabel = [self wrappingText];
+        self.linkPathsFolderHint = [self hintWithText:kLinkFolderHintText];
+        PrefsRow row;
+        row.kind = PrefsRowKind::Text;
+        row.control = self.linkPathsStatusLabel;
+        row.hint = self.linkPathsFolderHint;
+        [self addRow:std::move(row)];
+        self.linkPathsFolderField.accessibilityHelp = kLinkFolderHintText;
+    }
+    self.linkPathsSyncCheckbox = [self addCheckbox:jl_link_paths::kSyncTitle
+                                            action:@selector(linkPathsSyncChanged:)
+                                              hint:jl_link_paths::kSyncHint];
 }
 
 // Mirror SSD (%plorg_mirror_status%): only the checkbox until it is ticked.
@@ -608,6 +656,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
         plorg_config::kTraktorSuggest, plorg_config::kDefaultTraktorSuggest));
     self.traktorCollectionField.stringValue = plorg_config::getConfigString(plorg_config::kTraktorCollection, "");
     self.traktorStatusLabel.stringValue = [PlorgLinkService shared].statusText;
+    [self loadLinkPaths];
     [self relayout];
 }
 
@@ -647,8 +696,8 @@ NSArray<NSString *> *pathParts(NSString *path) {
     [self saveSettings];
 }
 
-// The Mirror SSD and Traktor settings (the checkboxes too) are setup, not
-// taste: reset leaves them alone.
+// The Adding files, Mirror SSD and Traktor settings (the checkboxes too) are
+// setup, not taste: reset leaves them alone.
 - (void)resetToDefaults:(id)sender {
     auto stateFor = [](bool defaultValue) {
         return defaultValue ? NSControlStateValueOn : NSControlStateValueOff;
@@ -804,6 +853,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
 }
 
 - (void)mirrorStatusChanged:(NSNotification *)note {
+    [self updateLinkPathsStatus];     // mounts and unmounts arrive here too
     if (![self mirrorShown]) return;  // rebuilt when ticked
     // Connects and disconnects arrive here too: the popup lists mounted disks.
     if (!self.mirrorVolumePopup.menu.highlightedItem) [self rebuildMirrorVolumePopup];
@@ -986,6 +1036,61 @@ NSArray<NSString *> *pathParts(NSString *path) {
 - (void)mirrorRescanNow:(id)sender {
     [[PlorgMirrorStatusService shared] rescanNow];
     [self updateMirrorStatus];
+}
+
+#pragma mark - Adding files
+
+static NSString *stringFromUTF8(const std::string &s) {
+    return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
+}
+
+// The card from the stored settings. The folder field keeps a half-typed value while it is being edited.
+- (void)loadLinkPaths {
+    auto stateFor = [](bool on) { return on ? NSControlStateValueOn : NSControlStateValueOff; };
+    self.linkPathsEnabledCheckbox.state = stateFor(jl_link_paths::isEnabled(PlorgLinkPathsPrefix));
+    self.linkPathsSyncCheckbox.state = stateFor(jl_link_paths::ownSync(PlorgLinkPathsPrefix));
+    if (self.linkPathsFolderField.currentEditor == nil) {
+        self.linkPathsFolderField.stringValue = stringFromUTF8(jl_link_paths::sharedFolder());
+    }
+    [self updateLinkPathsStatus];
+}
+
+- (void)updateLinkPathsStatus {
+    NSString *status = jl_link_paths::statusText(jl_link_paths::linkTarget(jl_link_paths::sharedFolder()));
+    if ([status isEqualToString:self.linkPathsStatusLabel.stringValue]) return;
+    self.linkPathsStatusLabel.stringValue = status;
+    [self relayout];  // it can wrap to more lines
+}
+
+- (void)linkPathsChanged:(NSNotification *)note {
+    [self loadLinkPaths];
+}
+
+- (void)linkPathsEnabledChanged:(id)sender {
+    jl_link_paths::setEnabled(PlorgLinkPathsPrefix, self.linkPathsEnabledCheckbox.state == NSControlStateValueOn);
+}
+
+- (void)linkPathsSyncChanged:(id)sender {
+    jl_link_paths::setSync(PlorgLinkPathsPrefix, self.linkPathsSyncCheckbox.state == NSControlStateValueOn);
+}
+
+// Stored normalized (~ expanded); a relative path or ~user is refused rather than stored as "not set".
+- (void)linkPathsFolderChanged:(id)sender {
+    NSString *home = NSHomeDirectory();
+    const std::string typed = self.linkPathsFolderField.stringValue.UTF8String ?: "";
+    const std::string normalized = jl_link_paths::normalizeFolderSetting(typed, home.UTF8String ?: "");
+    const std::string saved = jl_link_paths::sharedFolder();
+    NSString *trimmed = [self.linkPathsFolderField.stringValue ?: @""
+                         stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (normalized.empty() && trimmed.length > 0) {
+        self.linkPathsFolderField.stringValue = stringFromUTF8(saved);
+        [self refuse:@"Refused: the link folder must be absolute or start with ~/." hint:self.linkPathsFolderHint];
+        return;
+    }
+    [self restoreHint:self.linkPathsFolderHint text:kLinkFolderHintText];
+    self.linkPathsFolderField.stringValue = stringFromUTF8(normalized);
+    if (normalized == saved) return;
+    jl_link_paths::setFolder(normalized);  // posts the notification, which updates the status
 }
 
 #pragma mark - Traktor

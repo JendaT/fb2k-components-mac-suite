@@ -17,6 +17,7 @@
 #import "../Core/PlorgVolumeSyncLogic.h"
 #import "../Core/ConfigHelper.h"
 #import "../Integration/LinkService.h"
+#import "../Integration/PlorgLinkPaths.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <sqlite3.h>
@@ -265,9 +266,14 @@ static void addTracksToPlaylistFiltered(t_size playlistIndex, const char* playli
     metadb_handle_list handles;
     auto mdb = metadb::get();
 
-    for (NSString *path in paths) {
+    // Share paths through the link when that option is on. A changed path comes back as POSIX, and handle_create
+    // takes foobar2000 paths, so it gets "file://" in front.
+    NSArray<NSString *> *linked = PlorgLinkPathsTranslate(paths);
+    for (NSUInteger i = 0; i < paths.count; i++) {
+        NSString *path = linked[i];
+        NSString *location = [path isEqualToString:paths[i]] ? path : [@"file://" stringByAppendingString:path];
         metadb_handle_ptr handle;
-        mdb->handle_create(handle, make_playable_location([path UTF8String], 0));
+        mdb->handle_create(handle, make_playable_location([location UTF8String], 0));
 
         if (handle.is_valid()) {
             handles.add_item(handle);
@@ -411,11 +417,25 @@ static void addTracksToPlaylistAsync(t_size playlistIndex, const char* playlistN
 
     auto notify = fb2k::service_new<PlorgSimpleImportNotify>(playlistIndex, playlistName);
 
-    for (NSString* path in paths) {
+    // Share paths through the link when that option is on
+    for (NSString* path in PlorgLinkPathsTranslate(paths)) {
         notify->m_paths.add_item([path UTF8String]);
     }
 
     notify->startImport();
+}
+
+BOOL PlorgImportDroppedPaths(NSArray<NSString *> *paths, NSString *foobarName) {
+    if (paths.count == 0 || foobarName.length == 0) return NO;
+    auto notify = fb2k::service_new<PlorgFileDropNotify>([foobarName UTF8String]);
+    for (NSString *path in PlorgLinkPathsTranslate(paths)) {
+        const char *utf8 = path.UTF8String;
+        if (utf8 && *utf8) notify->m_paths.add_item(utf8);
+    }
+    if (notify->m_paths.get_count() == 0) return NO;
+    // Import runs asynchronously; tracks are appended in on_completion
+    notify->startImport();
+    return YES;
 }
 
 // Helper to create unique playlist name - appends [1], [2], etc. if name exists
@@ -1954,20 +1974,11 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
             return NO;
         }
 
-        auto notify = fb2k::service_new<PlorgFileDropNotify>([targetFoobarName UTF8String]);
+        NSMutableArray<NSString *> *paths = [NSMutableArray arrayWithCapacity:urls.count];
         for (NSURL *url in urls) {
-            if (url.isFileURL && url.path.length > 0) {
-                notify->m_paths.add_item([url.path UTF8String]);
-            }
+            if (url.isFileURL && url.path.length > 0) [paths addObject:url.path];
         }
-
-        if (notify->m_paths.get_count() == 0) {
-            return NO;
-        }
-
-        // Import runs asynchronously; tracks are appended in on_completion
-        notify->startImport();
-        return YES;
+        return PlorgImportDroppedPaths(paths, targetFoobarName);
     } @catch (...) {
         FB2K_console_formatter() << "[Plorg] Failed to handle file drop";
         return NO;
