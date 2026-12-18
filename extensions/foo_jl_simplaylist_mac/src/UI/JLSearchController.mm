@@ -19,6 +19,7 @@
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchSession.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SourceHost.h"
 
 #include <memory>
@@ -49,7 +50,8 @@ NSString *stringOf(const std::string &text) {
 // changes lay the children out again (KB 15 section 1, S19).
 @interface JLSearchRootView : NSView
 @property (nonatomic, copy, nullable) void (^onLayout)(void);
-@property (nonatomic, copy, nullable) void (^onSearchKey)(void);  // Cmd+F with the focus inside the element
+@property (nonatomic, copy, nullable) void (^onSearchKey)(void);  // Cmd+F with the focus in the element's field
+@property (nonatomic, weak, nullable) NSView *searchKeyScope;       // the field's bar, where that focus is
 @end
 
 @implementation JLSearchRootView
@@ -74,12 +76,14 @@ NSString *stringOf(const std::string &text) {
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
-// Cmd+F while the focus is inside the element, its field's editor included (design 2.5). The window offers a key
-// equivalent to every view, so one with the focus elsewhere passes on.
+// Cmd+F while the focus is in the element's field, its editor included: the text selected again (design S37). The
+// window offers a key equivalent to every view, so with the focus elsewhere, the embedded Browser included, it passes on:
+// there the panel's find bar takes it (H4).
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    if (self.onSearchKey && simplaylist::isSearchKeyEquivalent(event)) {
+    NSView *scope = self.searchKeyScope;
+    if (self.onSearchKey && scope && simplaylist::isSearchKeyEquivalent(event)) {
         id responder = self.window.firstResponder;
-        if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:self]) {
+        if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:scope]) {
             self.onSearchKey();
             return YES;
         }
@@ -190,9 +194,11 @@ NSString *stringOf(const std::string &text) {
     root.onSearchKey = ^{
         [weakSelf focusField];
     };
+    root.searchKeyScope = _bar;
     self.view = root;
-    // Cmd+F in this window's SimPlaylist panels finds the element here (SimPlaylistMenuSearch.h, U2-3).
+    // Cmd+Shift+F in this window finds the element here (SimPlaylistMenuSearch.h, design S37).
     simplaylist::registerSearchFieldOwner(self);
+    simplaylist::installSearchPageShortcut();
     [self refreshStrip];
 }
 

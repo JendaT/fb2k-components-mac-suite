@@ -138,12 +138,13 @@ static const CGFloat kBandInset = 8;
 @end
 
 void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *band, NSView *header, NSScrollView *scrollView,
-                                 BOOL headerShown, CGFloat headerHeight) {
+                                 BOOL headerShown, CGFloat headerHeight, CGFloat topInset) {
     const NSSize size = root.bounds.size;
     const CGFloat bandHeight = band ? headerHeight : 0;
-    // Where the column header's top is: the root's, or the band's bottom.
-    const CGFloat headerTop = size.height - bandHeight;
-    band.frame = NSMakeRect(0, headerTop, size.width, bandHeight);
+    // Where the column header's top is: the root's, under the find bar when it's open, or the band's bottom.
+    const CGFloat top = MAX(0, size.height - topInset);
+    band.frame = NSMakeRect(0, top - bandHeight, size.width, bandHeight);
+    const CGFloat headerTop = top - bandHeight;
     header.frame = NSMakeRect(0, headerTop - headerHeight, size.width, headerHeight);
     header.hidden = !headerShown;
     scrollView.frame = NSMakeRect(0, 0, size.width, headerShown ? headerTop - headerHeight : headerTop);

@@ -14,6 +14,7 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
+#import "SearchPageShortcut.h"
 #import "ShellDependency.h"
 #import "../Core/GroupPresetStore.h"
 
@@ -108,6 +109,7 @@ public:
     }
 
     void on_quit() override {
+        simplaylist::stopSearchPageShortcut();
         SimPlaylistCallbackManager::instance().shutdownCallbacks();
         console::info("[SimPlaylist] Component shutting down");
     }

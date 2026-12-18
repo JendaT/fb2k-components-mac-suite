@@ -12,6 +12,7 @@
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+Find.h"
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
@@ -19,7 +20,6 @@
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
-#import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
@@ -48,6 +48,7 @@
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
+#include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/StatusHost.h"
 #if SIMPLAYLIST_PROBE
@@ -327,6 +328,8 @@
 
     // Auto-resize columns to fit view
     [_columnsController refit];
+    // Cmd+Shift+F in this window goes to its search field (design S37, H5): the app's one monitor, from the first panel.
+    simplaylist::installSearchPageShortcut();
     SPL_END(load_view);
 }
 
@@ -346,10 +349,12 @@
 // root's full height. The hidden header keeps its frame, its columns and its place as the columns controller's header: it
 // only takes no clicks, so that panel has no column menu, resize or reorder. A bound panel's band (D224) sits above the
 // header at the same height, in every style, and the header and the scroll view are stacked under it. The root isn't
-// flipped: y grows upward.
+// flipped: y grows upward. While the find bar is open (H4, SimPlaylistController+Find.h) it sits at the root's top and the
+// rest is stacked under it.
 - (void)layoutHeaderAndScrollView {
     SimPlaylistLayoutPanelStack(self.view, _band, _headerBar, _scrollView, [self showsColumnHeaderFor:_settings],
-                                fb2k_ui::headerHeight(_headerBar.headerSize));
+                                fb2k_ui::headerHeight(_headerBar.headerSize), [self findBarHeight]);
+    [self findPlaceBar];
 }
 
 // Whether the column header shows under these settings: the host's chrome has one and the display style does.
@@ -681,6 +686,8 @@
     [self refreshRoleBandForChanges:*changes];
     // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
     [self refreshEchoForChanges:*changes];
+    // An open find bar searches the edited playlist again, a moment later (H4).
+    [self findNoteChanges:*changes];
 }
 
 // After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
@@ -919,18 +926,15 @@
     return taken;
 }
 
-// Cmd+F (SimPlaylistMenuSearch.h): with a jl_search the user can see in this window, its field, the text selected (U2-3,
-// design 2.5). Otherwise the first search item in foobar2000's main menu, its action sent; NO if there's none or nothing
-// took the action, and then the menu bar gets its turn.
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    id<SimPlaylistSearchFieldOwner> owner = simplaylist::visibleSearchFieldOwner(view.window);
-    if (simplaylist::searchKeyAction(owner != nil) == simplaylist::SearchKeyAction::FocusField) {
-        [owner focusField];
-        return YES;
-    }
-    NSMenuItem *item = simplaylist::firstSearchMenuItem([NSApp mainMenu]);
-    if (!item) return NO;
-    return [NSApp sendAction:item.action to:item.target from:item];
+// Cmd+F: the panel's find bar (H4, design S37; SimPlaylistController+Find.h). Cmd+Shift+F goes to the window's search
+// field (Integration/SearchPageShortcut.h).
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    [self findOpen];
+}
+
+// Cmd+G and Cmd+Shift+G: the next or previous match while the find bar is open; NO otherwise, for the menu bar.
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    return [self findStepBackward:backward];
 }
 
 // The clip's width changed (the view's watch on its clip, inside its frame_cb): the columns fit to it, unless they

@@ -70,6 +70,8 @@ fi
 # SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
 # The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, are checked as the view
 # is; its controller's .mm is the SDK side, so JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
+# Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; Core/PlaylistFind.cpp, its matcher and
+# model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
@@ -117,6 +119,7 @@ FILES=(
     src/UI/JLSearchBar.mm
     src/UI/JLSearchStripView.mm
     "$SEARCH_CONTROLLER_HEADER"
+    src/UI/SimPlaylistFindBar.mm
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -131,6 +134,7 @@ CXX_FILES=(
     "$TEXT_INDEX"
     "$SEARCH_SESSION"
     "$SEARCH_ELEMENT"
+    src/Core/PlaylistFind.cpp
 )
 CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall)
 

@@ -12,7 +12,8 @@
 //  host is only forward-declared here; both .mm files include its header. The binding category
 //  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, the header sort
 //  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
-//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill.
+//  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill, and the find category
+//  (SimPlaylistController+Find.mm, H4) its bar and state.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -25,9 +26,12 @@
 #import "SimPlaylistController.h"
 #include "../Core/ColumnSort.h"
 #include "../Core/PanelHostParams.h"
+#include "../Core/PlaylistFind.h"
+#include "../Core/PlaylistRef.h"
 #include "../Core/RoleBandText.h"
 #include "../Core/RolePanelPlan.h"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -40,6 +44,7 @@ class SdkPlaylistHost;
 }  // namespace simplaylist
 
 @class SimPlaylistColumnsController;
+@class SimPlaylistFindBar;
 @class SimPlaylistHeaderBar;
 @class SimPlaylistKnobWatcher;
 @class SimPlaylistRoleBand;
@@ -90,6 +95,18 @@ class SdkPlaylistHost;
     // nil before and in every panel while no provider has shown a line here.
     uint64_t _statusDrawOrder;
     SimPlaylistStatusPill *_statusPill;
+    // Find in the playlist (H4, SimPlaylistController+Find.h): the bar while open, nil closed; its text, kept across
+    // openings; the matcher and the matches; the playlist the last build read; the build in flight's cancel flag (null
+    // for none) and the generation its result must carry; the debounced rebuild's serial; and whether the next index
+    // brings the current match into view.
+    SimPlaylistFindBar *_findBar;
+    NSString *_findText;
+    simplaylist::find::PlaylistFind _find;
+    std::optional<simplaylist::PlaylistRef> _findBuiltFor;
+    std::shared_ptr<std::atomic<bool>> _findCancel;
+    uint64_t _findGeneration;
+    uint64_t _findRebuildSerial;
+    BOOL _findRevealOnReady;
 }
 
 @end

@@ -470,6 +470,11 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const long playingGroup = playing >= 0 && playing < grid->itemCount() ? grid->groupOf(playing) : -1;
     const NSInteger echo = self.echoIndex;
     const long echoGroup = echo >= 0 && echo < grid->itemCount() ? grid->groupOf(echo) : -1;
+    // Find's marks (H4): a ring inside the cover of a tile whose group holds a match, the current's wider.
+    NSIndexSet *findMatches = self.findMatches;
+    const NSInteger findCurrent = self.findCurrentIndex;
+    const long findCurrentGroup =
+        findCurrent >= 0 && findCurrent < grid->itemCount() ? grid->groupOf(findCurrent) : -1;
     NSArray<NSString *> *headers = self.groupHeaders;
     NSDictionary *captionAttributes = nil;  // made for the first caption the rect meets
     for (long g = tiles.begin; g < tiles.end; g++) {
@@ -489,6 +494,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
                     strokeRect(ring, width);
                 }
             }
+        }
+        if (findMatches.count > 0 && end > start && NSIntersectsRect(artRect, dirtyRect) &&
+            [findMatches intersectsIndexesInRange:NSMakeRange((NSUInteger)start, (NSUInteger)(end - start))]) {
+            simplaylist::drawing::ringFindMatch(artRect, g == findCurrentGroup);
         }
         if (!grid->isDetected(g)) continue;
 

@@ -22,6 +22,36 @@ inline NSColor *echoBackgroundColor() {
     return [playing colorWithAlphaComponent:playing.alphaComponent / 2];
 }
 
+// Find's marks (H4, unified-search design S37), in the system's find highlight colour. A match's row: a light fill under
+// the selection's and the playing row's, the current's stronger. The current's row also gets an outline over everything,
+// so it shows on a selected row too. Grid: a ring inside a tile's cover edge, the current's wider.
+inline NSColor *findMatchColor(bool current) {
+    return [NSColor.findHighlightColor colorWithAlphaComponent:current ? 0.55 : 0.28];
+}
+
+inline void fillFindMatch(NSRect rect, bool current) {
+    [findMatchColor(current) setFill];
+    NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+}
+
+inline void outlineFindCurrent(NSRect rect) {
+    const CGFloat width = 2;
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(rect, 1 + width / 2, width / 2)
+                                                         xRadius:4
+                                                         yRadius:4];
+    path.lineWidth = width;
+    [NSColor.findHighlightColor setStroke];
+    [path stroke];
+}
+
+inline void ringFindMatch(NSRect cover, bool current) {
+    const CGFloat width = current ? 4 : 2;
+    NSBezierPath *path = [NSBezierPath bezierPathWithRect:NSInsetRect(cover, width / 2, width / 2)];
+    path.lineWidth = width;
+    [(current ? NSColor.findHighlightColor : findMatchColor(true)) setStroke];
+    [path stroke];
+}
+
 // The echo's mark before the first column's text in List and the title in Rows, as the playing row's is "\u25B6 ".
 inline NSString *echoMark() {
     return @"\u25B7 ";

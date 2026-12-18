@@ -113,7 +113,9 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
-@property (nonatomic) NSInteger searchRequests;
+@property (nonatomic) NSInteger findRequests;
+@property (nonatomic) NSInteger findStepRequests;  // Cmd+G and Cmd+Shift+G, answered with handlesFindStep
+@property (nonatomic) BOOL handlesFindStep;
 @property (nonatomic) NSInteger visibleWidthChanges;
 @property (nonatomic) CGFloat lastVisibleWidth;
 @property (nonatomic) NSSize documentSizeAtVisibleWidthChange;  // The view's frame size as the last one came
@@ -176,9 +178,13 @@ inline void startAppKitWithNoWindow() {
     _redoRequests++;
 }
 
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    _searchRequests++;
-    return YES;
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    _findRequests++;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    _findStepRequests++;
+    return _handlesFindStep;
 }
 
 - (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {

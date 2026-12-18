@@ -16,8 +16,9 @@
 //    showFound), and focus moves to the embedded Browser at its first row. No matches, a failure or a cap (the first
 //    50,000) are said on the strip. Return on an empty field does nothing.
 //  - Esc clears the text; on an empty field, and Down at any time, it focuses the embedded Browser.
-//  - Cmd+F inside the element, or in any SimPlaylist panel of its window while it shows there, focuses the field with the
-//    text selected (U2-3, design 2.5; SimPlaylistMenuSearch.h's registry).
+//  - Cmd+Shift+F anywhere in its window while it shows there focuses the field with the text selected (design S37, H5;
+//    SimPlaylistMenuSearch.h's registry, Integration/SearchPageShortcut.h). Cmd+F in the field selects its text; in the
+//    embedded Browser it finds in that playlist, as in any panel (H4).
 //  - jl_browser=none: no embedded panel. A Show with no visible Browser panel in the process says so, with
 //    [Copy Browser Panel Line].
 //

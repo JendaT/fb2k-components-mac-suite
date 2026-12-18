@@ -2,7 +2,7 @@
 //  SimPlaylistViewKeyTests.mm
 //  foo_simplaylist_mac
 //
-//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F and Cmd+Option+Z, with no window, against the fake
+//  Where the view sends Space, Cmd+Z, Cmd+Shift+Z, Cmd+F, Cmd+G, Cmd+Shift+G and Cmd+Option+Z, with no window, against the fake
 //  delegate's request counts (Tests/ViewFixtures.h). Space with a delegate is one play/pause request a press and
 //  nothing for a key repeat; with no delegate it goes up the responder chain, repeats too, which a recording next
 //  responder sees (and so no NSBeep). A view with no window is never its window's first responder, so every key
@@ -13,8 +13,10 @@
 //  headers or none, where List's 22-point rows page by 13. And the first-responder delegate (D209): sent once each time
 //  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. And Option+Return
 //  (W16, K14): with the delegate answering NO, as with Browsing off, it activates exactly as Return does; answering YES,
-//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. Run by
-//  Scripts/build.sh.
+//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. And
+//  find's marks and jumps (H4): -setFindMatches:current: keeps a copy and redraws only on a change; -revealPlaylistIndex:
+//  scrolls a track out of view to the middle and leaves one in view, and nothing for an index outside the list;
+//  -selectAndFocusPlaylistIndex: selects that track alone, focuses it, reveals it and tells the delegate once. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -67,6 +69,7 @@ namespace {
 const unsigned short kKeyCodeSpace = 49;
 const unsigned short kKeyCodeZ = 6;
 const unsigned short kKeyCodeF = 3;
+const unsigned short kKeyCodeG = 5;
 const unsigned short kKeyCodePageDown = 121;
 const unsigned short kKeyCodeDown = 125;
 const unsigned short kKeyCodeUp = 126;
@@ -145,6 +148,8 @@ void testKeyEquivalentsWithNoWindow() {
         {"Cmd+Z", keyDown(@"z", @"z", NSEventModifierFlagCommand, NO, kKeyCodeZ)},
         {"Cmd+Shift+Z", keyDown(@"Z", @"Z", NSEventModifierFlagCommand | NSEventModifierFlagShift, NO, kKeyCodeZ)},
         {"Cmd+F", keyDown(@"f", @"f", NSEventModifierFlagCommand, NO, kKeyCodeF)},
+        {"Cmd+G", keyDown(@"g", @"g", NSEventModifierFlagCommand, NO, kKeyCodeG)},
+        {"Cmd+Shift+G", keyDown(@"G", @"G", NSEventModifierFlagCommand | NSEventModifierFlagShift, NO, kKeyCodeG)},
         {"Cmd+Option+Z", keyDown(@"Ω", @"z", NSEventModifierFlagCommand | NSEventModifierFlagOption, NO, kKeyCodeZ)},
     };
     NSInteger offered = 0;
@@ -155,7 +160,8 @@ void testKeyEquivalentsWithNoWindow() {
         CHECK_EQ(subview.offered, offered, "it went to super, which offered it to the subviews");
         CHECK_EQ(keys.host.delegate.undoRequests, 0, "no undo request");
         CHECK_EQ(keys.host.delegate.redoRequests, 0, "no redo request");
-        CHECK_EQ(keys.host.delegate.searchRequests, 0, "no search request");
+        CHECK_EQ(keys.host.delegate.findRequests, 0, "no find request");
+        CHECK_EQ(keys.host.delegate.findStepRequests, 0, "no find step request");
     }
 }
 
@@ -213,7 +219,7 @@ void testBecomeFirstResponder() {
     CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "the delegate is told once");
     CHECK_EQ(keys.host.delegate.selectionChanges, 0, "and of nothing else: no selection change");
     CHECK_EQ(keys.host.delegate.playPauseRequests + keys.host.delegate.undoRequests + keys.host.delegate.redoRequests +
-                 keys.host.delegate.searchRequests,
+                 keys.host.delegate.findRequests + keys.host.delegate.findStepRequests,
              0, "no request");
     CHECK([keys.host.view resignFirstResponder], "a resign is accepted too");
     CHECK_EQ(keys.host.delegate.firstResponderChanges, 1, "and tells it nothing");
@@ -312,6 +318,49 @@ void testOptionReturn() {
 
 }  // namespace
 
+// Find's marks and jumps on the view (H4): 40 tracks in groups of 8, List's 22-point rows under 22-point headers, in a
+// 400x300 clip.
+void testFindMarksAndJumps() {
+    g_context = "find marks";
+    KeyView keys = keyView();
+    SimPlaylistView *view = keys.host.view;
+    CHECK(view.findMatches == nil, "none at first");
+    CHECK_EQ(view.findCurrentIndex, -1, "and no current");
+    NSMutableIndexSet *matches = [NSMutableIndexSet indexSetWithIndex:3];
+    [matches addIndex:30];
+    [view setFindMatches:matches current:30];
+    [matches addIndex:5];
+    CHECK_EQ((NSInteger)view.findMatches.count, 2, "a copy: a later change of the caller's set doesn't reach it");
+    CHECK_EQ(view.findCurrentIndex, 30, "the current");
+    [view setFindMatches:nil current:-1];
+    CHECK(view.findMatches == nil, "cleared");
+
+    g_context = "find reveal";
+    scrollTo(keys.host, 0);
+    [view revealPlaylistIndex:2];
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), 0, "a track in view: no scroll");
+    const NSRect far = [view rectForRow:[view rowForPlaylistIndex:35]];
+    [view revealPlaylistIndex:35];
+    const CGFloat maxY = NSHeight(view.frame) - 300;
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), MIN(maxY, NSMidY(far) - 150), "a track out of view: to the middle");
+    const CGFloat at = clipOriginY(keys.host);
+    [view revealPlaylistIndex:40];
+    [view revealPlaylistIndex:-1];
+    CHECK_DOUBLE_EQ(clipOriginY(keys.host), at, "an index outside the list: nothing");
+
+    g_context = "find select";
+    scrollTo(keys.host, 0);
+    const NSInteger before = keys.host.delegate.selectionChanges;
+    [view selectAndFocusPlaylistIndex:20];
+    CHECK([view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:20]], "that track alone selected");
+    CHECK_EQ(view.focusIndex, 20, "focused");
+    CHECK(clipOriginY(keys.host) > 0, "revealed");
+    CHECK_EQ(keys.host.delegate.selectionChanges, before + 1, "the delegate told once");
+    [view selectAndFocusPlaylistIndex:99];
+    CHECK_EQ(view.focusIndex, 20, "an index outside the list: nothing");
+    CHECK_EQ(keys.host.delegate.selectionChanges, before + 1, "and nothing told");
+}
+
 int main() {
     @autoreleasepool {
         startAppKitWithNoWindow();
@@ -321,6 +370,7 @@ int main() {
         testRowsArrowAndPageKeys();
         testBecomeFirstResponder();
         testOptionReturn();
+        testFindMarksAndJumps();
     }
     TEST_MAIN_END();
 }

@@ -162,6 +162,9 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     CGFloat _clipWidth;
     // The first draw has ended and the delegate has been told (-noteFirstDraw).
     BOOL _firstDrawSent;
+    // Find's marks (H4): nil, or the matches, and the current one.
+    NSIndexSet *_findMatches;
+    NSInteger _findCurrentIndex;
 }
 
 #pragma mark - Initialization
@@ -195,6 +198,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _selectedIndices = _selection.selectedIndices;
     _playingIndex = -1;
     _echoIndex = -1;
+    _findCurrentIndex = -1;
     _isDragging = NO;
     _dropTargetRow = -1;
 #if SIMPLAYLIST_PROBE
@@ -962,6 +966,11 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         }
     }
 
+    // Find's mark (H4), under the selection and the playing row's fills, as a decoration's tint.
+    const BOOL isFindMatch = playlistIndex >= 0 && _findMatches && [_findMatches containsIndex:playlistIndex];
+    const NSRect findRect = NSMakeRect(_groupColumnWidth, rect.origin.y, NSWidth(rect) - _groupColumnWidth, NSHeight(rect));
+    if (isFindMatch) simplaylist::drawing::fillFindMatch(findRect, playlistIndex == _findCurrentIndex);
+
     if (isSelected || (_showNowPlayingShading && (isPlaying || isEcho))) {
         NSRect content = NSMakeRect(_groupColumnWidth, rect.origin.y, NSWidth(rect) - _groupColumnWidth, NSHeight(rect));
         [self drawTrackBackground:content row:row index:playlistIndex selected:isSelected echo:isEcho];
@@ -976,6 +985,8 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     } else {
         [self drawSparseTrackRow:playlistIndex inRect:rect selected:isSelected playing:isPlaying
                       decoration:decoration];
+        // The current match's outline, over the selection, so it shows on a selected row too.
+        if (isFindMatch && playlistIndex == _findCurrentIndex) simplaylist::drawing::outlineFindCurrent(findRect);
     }
 }
 
@@ -1987,6 +1998,37 @@ static const CGFloat kAlbumGlowScale = 4.5;
     [self setNeedsDisplay:YES];
 }
 
+- (void)setFindMatches:(NSIndexSet *)matches current:(NSInteger)current {
+    if (current == _findCurrentIndex && (matches == _findMatches || [matches isEqualToIndexSet:_findMatches])) return;
+    _findMatches = [matches copy];
+    _findCurrentIndex = current;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)revealPlaylistIndex:(NSInteger)playlistIndex {
+    if (playlistIndex < 0 || playlistIndex >= _layout.itemCount) return;
+    NSRect rect;
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) {
+        rect = [self grid_rectForIndex:playlistIndex];
+    } else {
+        const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
+        if (row < 0) return;
+        rect = [self rectForRow:row];
+    }
+    if (NSIsEmptyRect(rect)) return;
+    const NSRect visible = self.enclosingScrollView.contentView.documentVisibleRect;
+    if (NSMinY(rect) >= NSMinY(visible) && NSMaxY(rect) <= NSMaxY(visible)) return;
+    [self scrollViewportToY:NSMidY(rect) - NSHeight(visible) / 2.0];
+}
+
+- (void)selectAndFocusPlaylistIndex:(NSInteger)playlistIndex {
+    if (playlistIndex < 0 || playlistIndex >= _layout.itemCount) return;
+    [_selection selectPlaylistIndex:playlistIndex extendFromAnchor:NO];
+    [self revealPlaylistIndex:playlistIndex];
+    [self notifySelectionChanged];
+    [self setNeedsDisplay:YES];
+}
+
 #pragma mark - Mouse Events
 
 - (void)mouseDown:(NSEvent *)event {
@@ -2274,10 +2316,16 @@ static const CGFloat kAlbumGlowScale = 4.5;
     }
 
     if (onlyCmd && (key == 'f' || key == 'F')) {
-        // Cmd+F: foobar2000's search command, which the delegate finds and runs. With none, the key isn't the view's.
+        // Cmd+F: the panel's find bar (H4, unified-search design S37). With no delegate, the key isn't the view's.
         if (!_delegate) return [super performKeyEquivalent:event];
-        // NO if nothing took it, and then the menu bar gets its turn.
-        return [_delegate playlistViewRequestsSearch:self];
+        [_delegate playlistViewRequestsFind:self];
+        return YES;
+    }
+
+    if ((onlyCmd || cmdShift) && (key == 'g' || key == 'G')) {
+        // Cmd+G, Cmd+Shift+G: the find bar's next and previous match while it's open; NO, and the menu bar gets its turn.
+        if (!_delegate) return [super performKeyEquivalent:event];
+        if ([_delegate playlistView:self requestsFindNextBackward:cmdShift]) return YES;
     }
     return [super performKeyEquivalent:event];
 }

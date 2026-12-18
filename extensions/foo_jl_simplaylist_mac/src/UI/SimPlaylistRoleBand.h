@@ -43,8 +43,8 @@ NS_ASSUME_NONNULL_BEGIN
 // column header at headerHeight under it, and the scroll view below, to the root's bottom. headerShown NO (jl_chrome=none,
 // or a display style with no column header) hides the header, which keeps its frame, and the scroll view reaches up to
 // the band, or with none to the root's top. Each spans the root's width. band nil is a panel with no band, laid out as
-// before it existed.
+// before it existed. topInset: the find bar's height while it's open (H4), left free at the root's top; 0 otherwise.
 void SimPlaylistLayoutPanelStack(NSView *root, SimPlaylistRoleBand *_Nullable band, NSView *header, NSScrollView *scrollView,
-                                 BOOL headerShown, CGFloat headerHeight);
+                                 BOOL headerShown, CGFloat headerHeight, CGFloat topInset = 0);
 
 NS_ASSUME_NONNULL_END

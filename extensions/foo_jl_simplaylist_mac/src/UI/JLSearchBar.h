@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
 @property (nonatomic, copy, nullable) void (^onDown)(void);
 
-// Makes the field first responder with its text selected (2.5's ⌘F).
+// Makes the field first responder with its text selected (Cmd+Shift+F, and Cmd+F in the field; design S37).
 - (void)focusSelectingAll;
 
 @end

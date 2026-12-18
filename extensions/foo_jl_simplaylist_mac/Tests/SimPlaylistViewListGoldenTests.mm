@@ -157,8 +157,12 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:@"redo"];
 }
 
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view {
-    [_log addObject:@"search"];
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
+    [_log addObject:@"find"];
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
+    [_log addObject:backward ? @"findPrevious" : @"findNext"];
     return YES;
 }
 

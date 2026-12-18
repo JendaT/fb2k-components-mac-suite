@@ -304,6 +304,8 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
     NSIndexSet *selected = self.selectedIndices;
     const NSInteger playingIndex = self.playingIndex;
     const NSInteger echoIndex = self.echoIndex;
+    NSIndexSet *findMatches = self.findMatches;
+    const NSInteger findCurrent = self.findCurrentIndex;
     const BOOL shading = self.showNowPlayingShading;
     const BOOL decorations = self.decorationsEnabled;
 
@@ -347,12 +349,16 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                                                      1 / MAX([self artScale], 1.0)), NSCompositingOperationSourceOver);
             }
         }
+        // Find's mark (H4), under the selection's and the playing row's fills, as in List.
+        const BOOL isFindMatch = findMatches && [findMatches containsIndex:index];
+        if (isFindMatch) simplaylist::drawing::fillFindMatch(rect, index == findCurrent);
         if (isSelected || (shading && (isPlaying || isEcho))) {
             [self drawTrackBackground:rect row:row index:index selected:isSelected echo:isEcho];
         }
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
         if (values) drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, decoration, text);
+        if (isFindMatch && index == findCurrent) simplaylist::drawing::outlineFindCurrent(rect);
     }
 
     // The covers, over the rows' backgrounds: each track row of a detected group shows its group's, looked up once.

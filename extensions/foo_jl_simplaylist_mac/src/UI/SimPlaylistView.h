@@ -84,6 +84,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // title's text; Grid an outlined play badge on its group's cover. The playing row wins on the same row. Setting it redraws,
 // unless it's unchanged.
 @property (nonatomic, assign) NSInteger echoIndex;
+// Find in the playlist (H4, unified-search design S37): the matches the panel's find bar marks, playlist indices, and the
+// current one, -1 for none. nil, the default, draws every row as before. The selection is untouched: List and Rows fill a
+// match's row under the selection's and the playing row's fills, the current's stronger
+// (SimPlaylistViewDrawing.h, findMatchFill); Grid rings the inside of a tile whose group holds a match, the current's
+// wider, and fills the open group's rows as List does. Setting them redraws, unless both are unchanged.
+- (void)setFindMatches:(nullable NSIndexSet *)matches current:(NSInteger)current;
+@property (nonatomic, readonly, nullable) NSIndexSet *findMatches;
+@property (nonatomic, readonly) NSInteger findCurrentIndex;
 // Names the playlist the rows are from, opaque to the view. Changes only on a switch.
 @property (nonatomic, copy, nullable) NSString *playlistToken;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
@@ -144,6 +152,12 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 - (void)setFocusIndex:(NSInteger)index;
 - (void)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend;
 - (void)scrollRowToVisible:(NSInteger)row;
+// Find's jump (H4): the track's row, or in Grid its tile or its row in the open group, to the viewport's middle when any
+// of it is out of view; nothing when it's all in view, or the track has no row.
+- (void)revealPlaylistIndex:(NSInteger)playlistIndex;
+// Find's Esc (H4): that track alone selected, focused and the shift-selection anchor, revealed as above, the delegate
+// told of the selection as a click tells it. Nothing for an index outside the list.
+- (void)selectAndFocusPlaylistIndex:(NSInteger)playlistIndex;
 
 // Coordinate conversion
 - (NSInteger)rowAtPoint:(NSPoint)point;
@@ -309,9 +323,14 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
     handleReturnWithModifiers:(NSEventModifierFlags)modifiers
                    focusIndex:(NSInteger)focusIndex;
 
-// Cmd+F, while the view is its window's first responder. NO when nothing took it: the menu bar then gets its turn. With
-// no delegate the key goes to the rest of the view tree and the menu bar.
-- (BOOL)playlistViewRequestsSearch:(SimPlaylistView *)view;
+// Cmd+F, while the view is its window's first responder: the panel's find bar (H4, unified-search design S37). The view
+// has taken the key. With no delegate the key goes to the rest of the view tree and the menu bar.
+- (void)playlistViewRequestsFind:(SimPlaylistView *)view;
+
+// Cmd+G (backward NO) and Cmd+Shift+G (backward YES), while the view is its window's first responder: the find bar's next
+// or previous match. YES when the delegate took the key (its find bar is open); NO, or no delegate, and the key goes to the
+// rest of the view tree and the menu bar.
+- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward;
 
 // The clip shows a width it didn't before, from a resize or a scroller showing or hiding: once per change, never for a
 // change in height alone. Sent from the view's watch on its clip, before the view sizes its document to it, so a fit of

@@ -2,16 +2,21 @@
 //  SimPlaylistMenuSearch.h
 //  foo_simplaylist_mac
 //
-//  The main-menu item Cmd+F runs: foobar2000's search command, found by its title, since the host's own command for it
-//  resolves but reports itself disabled and opens nothing (DEVLOG, M8). The walk goes one level down, through each top
-//  item's submenu in menu order, and takes every item whose title has "search" in it, in any case, and that has an
-//  action, enabled or not (D45). The controller runs the first one it finds; the probe's M8 step (OpenPathProbe.mm)
-//  logs them all through the same walk. Tests/SimPlaylistMenuSearchTests.mm holds the rule.
-//
-//  Since U2-3 (unified-search design 2.5, S29), Cmd+F first asks searchKeyAction: with a jl_search the user can see in the
-//  panel's window, it focuses that element's field, its text selected; otherwise it runs the search item as before. The
-//  elements register here, weakly; one counts only while its view is in that window, the window visible, and neither the
-//  view nor an ancestor hidden, so one on a hidden shell page doesn't (KB 15 section 3).
+//  Cmd+Shift+F, "go to the search field" (unified-search design S37, H5; Cmd+F's rule until then, 2.5, S29). One local
+//  key monitor takes it in a window with a SimPlaylist panel or a jl_search element, whatever has the focus
+//  (Integration/SearchPageShortcut.h), and goes step by step (searchPageStep):
+//    1. A jl_search the user can see in that window: its field, the text selected.
+//    2. None: the shell is asked to show its jl_search page (shared/jl_search_page.h), and step 1 is tried again on the
+//       next run-loop turn.
+//    3. Still none: the main-menu item foobar2000's search command is, found by its title, since the host's own command
+//       for it resolves but reports itself disabled and opens nothing (DEVLOG, M8). The walk goes one level down,
+//       through each top item's submenu in menu order, and takes every item whose title has "search" in it, in any case,
+//       and that has an action, enabled or not (D45). The first one found runs; the probe's M8 step (OpenPathProbe.mm)
+//       logs them all through the same walk.
+//  The elements register here, weakly; one counts only while its view is in that window, the window visible, and neither
+//  the view nor an ancestor hidden, so one on a hidden shell page doesn't (KB 15 section 3). Cmd+F in a panel finds in its
+//  playlist (H4, SimPlaylistController+Find.h); in jl_search's own field it selects the field's text
+//  (isSearchKeyEquivalent). Tests/SimPlaylistMenuSearchTests.mm holds the rules.
 //
 //  AppKit only, no SDK. Main thread.
 //
@@ -44,14 +49,17 @@ inline void eachSearchMenuItem(NSMenu *_Nullable menu, void (NS_NOESCAPE ^visit)
     }
 }
 
-// What Cmd+F does in a SimPlaylist panel or inside a jl_search (design 2.5).
-enum class SearchKeyAction {
-    FocusField,  // the window's jl_search field, its text selected
-    CoreSearch,  // foobar2000's search item, as before U2-3
+// Cmd+Shift+F's next step (design S37), from whether a jl_search shows in the window and whether the shell has been asked
+// for its page this time.
+enum class SearchPageStep {
+    FocusField,   // the window's jl_search field, its text selected
+    RequestPage,  // ask the shell for its jl_search page, then ask again on the next run-loop turn
+    CoreSearch,   // foobar2000's search item
 };
 
-inline SearchKeyAction searchKeyAction(bool hasSearchInWindow) {
-    return hasSearchInWindow ? SearchKeyAction::FocusField : SearchKeyAction::CoreSearch;
+inline SearchPageStep searchPageStep(bool hasSearchInWindow, bool pageRequested) {
+    if (hasSearchInWindow) return SearchPageStep::FocusField;
+    return pageRequested ? SearchPageStep::CoreSearch : SearchPageStep::RequestPage;
 }
 
 }  // namespace simplaylist
@@ -98,7 +106,7 @@ inline bool searchFieldOwnerShowsIn(NSView *_Nullable view, NSWindow *_Nullable 
            viewHasVisibleArea(view);
 }
 
-// The element Cmd+F focuses in that window: the first registered one the user can see there, or nil.
+// The element Cmd+Shift+F focuses in that window: the first registered one the user can see there, or nil.
 inline id<SimPlaylistSearchFieldOwner> _Nullable visibleSearchFieldOwner(NSWindow *_Nullable window) {
     if (!window) return nil;
     for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {  // allObjects skips the released
@@ -107,16 +115,26 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable visibleSearchFieldOwner(NSWindo
     return nil;
 }
 
-// Cmd+F, as a key equivalent: the F key with Command alone of the four modifiers.
-inline bool isSearchKeyEquivalent(NSEvent *_Nullable event) {
+// Whether the event is the F key with exactly these of the four modifiers.
+inline bool isFKeyWith(NSEvent *_Nullable event, NSEventModifierFlags modifiers) {
     if (event.type != NSEventTypeKeyDown) return false;
     const NSEventModifierFlags four = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
                                       NSEventModifierFlagControl;
-    return (event.modifierFlags & four) == NSEventModifierFlagCommand &&
+    return (event.modifierFlags & four) == modifiers &&
            [event.charactersIgnoringModifiers caseInsensitiveCompare:@"f"] == NSOrderedSame;
 }
 
-// The first search item: the one Cmd+F runs. nil when there's none.
+// Cmd+F, as a key equivalent: the F key with Command alone of the four modifiers. jl_search's field takes it.
+inline bool isSearchKeyEquivalent(NSEvent *_Nullable event) {
+    return isFKeyWith(event, NSEventModifierFlagCommand);
+}
+
+// Cmd+Shift+F (design S37): the F key with Command and Shift alone of the four.
+inline bool isSearchPageShortcut(NSEvent *_Nullable event) {
+    return isFKeyWith(event, NSEventModifierFlagCommand | NSEventModifierFlagShift);
+}
+
+// The first search item: the one Cmd+Shift+F's last step runs. nil when there's none.
 inline NSMenuItem *_Nullable firstSearchMenuItem(NSMenu *_Nullable menu) {
     __block NSMenuItem *first = nil;
     eachSearchMenuItem(menu, ^(NSMenuItem *item, BOOL *stop) {

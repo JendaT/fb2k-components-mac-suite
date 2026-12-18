@@ -2,15 +2,16 @@
 //  SimPlaylistMenuSearchTests.mm
 //  foo_simplaylist_mac
 //
-//  The main-menu walk Cmd+F runs (SimPlaylistMenuSearch.h), on menus made here: an item matches when its title has
-//  "search" in it, in any case, anywhere in the title, and it has an action, enabled or not; the walk looks one level
-//  down, in each top item's submenu, in menu order, and never at a top item or deeper; the first match is the one Cmd+F
-//  runs, and is the first the probe's M8 step logs, as both go through the same walk; a stop ends it. Each case is the
-//  walk as it was in SimPlaylistView's performKeyEquivalent:. Run by Scripts/build.sh.
+//  The main-menu walk Cmd+Shift+F's last step runs (SimPlaylistMenuSearch.h), on menus made here: an item matches when
+//  its title has "search" in it, in any case, anywhere in the title, and it has an action, enabled or not; the walk looks
+//  one level down, in each top item's submenu, in menu order, and never at a top item or deeper; the first match is the
+//  one that runs, and is the first the probe's M8 step logs, as both go through the same walk; a stop ends it. Each case
+//  is the walk as it was in SimPlaylistView's performKeyEquivalent:. Run by Scripts/build.sh.
 //
-//  U2-3 (unified-search design 2.5, S29): searchKeyAction, the registry of jl_search elements and which one counts in a
-//  window (its view in that window, the window visible, nothing on the way up hidden, the element still alive), and the
-//  key equivalent. The windows here are never ordered in: their visibility is a property the test sets.
+//  U2-3 (unified-search design 2.5, S29) and S37 (H5): searchPageStep, the registry of jl_search elements and which one
+//  counts in a window (its view in that window, the window visible, nothing on the way up hidden, the element still
+//  alive), Cmd+F in jl_search's field (isSearchKeyEquivalent) and the Cmd+Shift+F shortcut (isSearchPageShortcut). The
+//  windows here are never ordered in: their visibility is a property the test sets.
 //
 // TEST_FRAMEWORKS: AppKit
 
@@ -213,9 +214,11 @@ int main(void) {
     }
 
     {
-        g_context = "searchKeyAction (design 2.5)";
-        CHECK(searchKeyAction(true) == SearchKeyAction::FocusField, "a jl_search in the window: its field");
-        CHECK(searchKeyAction(false) == SearchKeyAction::CoreSearch, "none: the core's search item, as before");
+        g_context = "searchPageStep (design S37)";
+        CHECK(searchPageStep(true, false) == SearchPageStep::FocusField, "a jl_search in the window: its field");
+        CHECK(searchPageStep(true, true) == SearchPageStep::FocusField, "one after the shell was asked: its field");
+        CHECK(searchPageStep(false, false) == SearchPageStep::RequestPage, "none: ask the shell for its page");
+        CHECK(searchPageStep(false, true) == SearchPageStep::CoreSearch, "still none after that: the core's search item");
     }
 
     {
@@ -228,6 +231,24 @@ int main(void) {
         CHECK(!isSearchKeyEquivalent(keyEvent(@"f", 0)), "not F alone");
         CHECK(!isSearchKeyEquivalent(keyEvent(@"g", NSEventModifierFlagCommand)), "not Cmd+G");
         CHECK(!isSearchKeyEquivalent(nil), "no event");
+    }
+
+    {
+        g_context = "the shortcut (design S37)";
+        CHECK(isSearchPageShortcut(keyEvent(@"F", NSEventModifierFlagCommand | NSEventModifierFlagShift)), "Cmd+Shift+F");
+        CHECK(isSearchPageShortcut(keyEvent(@"f", NSEventModifierFlagCommand | NSEventModifierFlagShift)),
+              "Cmd+Shift+F with a lowercase f");
+        CHECK(isSearchPageShortcut(keyEvent(@"F", NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                                      NSEventModifierFlagCapsLock)),
+              "Cmd+Shift+F with Caps Lock");
+        CHECK(!isSearchPageShortcut(keyEvent(@"f", NSEventModifierFlagCommand)), "not Cmd+F");
+        CHECK(!isSearchPageShortcut(keyEvent(@"F", NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                                       NSEventModifierFlagOption)),
+              "not Cmd+Shift+Option+F");
+        CHECK(!isSearchPageShortcut(keyEvent(@"F", NSEventModifierFlagShift)), "not Shift+F");
+        CHECK(!isSearchPageShortcut(keyEvent(@"G", NSEventModifierFlagCommand | NSEventModifierFlagShift)),
+              "not Cmd+Shift+G");
+        CHECK(!isSearchPageShortcut(nil), "no event");
     }
 
     {
