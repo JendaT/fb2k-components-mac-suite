@@ -9,9 +9,9 @@
 # src/Core/WelcomeSheetPolicy.h (Z3), the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3), the
 # search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
 # shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
-# src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), and the File Info model,
-# src/Core/FileInfoModel.cpp (B.4), compile as plain C++: no SDK,
-# no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
+# src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), Local's corpus rule,
+# src/Core/CorpusDedup.h (U3-1, with CoreFoundation), and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
+# as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
 #
 # Each file below is compiled -fsyntax-only with no -I and no prefix header, so an include that reaches
@@ -93,6 +93,7 @@ LOCAL_QUERY=build/tests/check_sdk_free_local_query.cpp
 TEXT_INDEX=build/tests/check_sdk_free_text_index.cpp
 SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
 SEARCH_ELEMENT=build/tests/check_sdk_free_search_element.cpp
+CORPUS_DEDUP=build/tests/check_sdk_free_corpus_dedup.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
@@ -145,6 +146,7 @@ CXX_FILES=(
     "$TEXT_INDEX"
     "$SEARCH_SESSION"
     "$SEARCH_ELEMENT"
+    "$CORPUS_DEDUP"
     src/Core/PlaylistFind.cpp
     src/Core/FileInfoModel.cpp
 )
@@ -174,6 +176,7 @@ printf '#include "../../src/Core/LocalQuery.h"\n' > "$PROJECT_DIR/$LOCAL_QUERY"
 printf '#include "../../src/Core/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
 printf '#include "../../src/Core/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"
 printf '#include "../../src/Core/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
+printf '#include "../../src/Core/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"

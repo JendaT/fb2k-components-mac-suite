@@ -80,7 +80,7 @@
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/KindStyle.h"
-#include "../Core/TrackPathKey.h"
+#include "../Core/CorpusDedup.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/SearchFold.h"
@@ -20219,32 +20219,23 @@ void flowRef(FlowRunPtr run) {
         manager->playlist_get_all_items(p, items);
         ref->unionList.add_items(items);
     }
-    // Local's rule (LocalSourceProvider.mm finishSnapshot): in this order, library first, a non-ASCII path's second
-    // Unicode form is left out. Which handles go is decided before the sort, so the first place wins as in Local.
-    std::unordered_set<const metadb_handle *> secondForms;
+    // Local's rule, Core/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
+    // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle.
+    simplaylist::CorpusDedup dedup;
     {
-        std::unordered_set<const metadb_handle *> seen;
-        std::unordered_set<std::string> seenPaths;
-        for (size_t i = 0; i < ref->unionList.get_count(); i++) {
-            const metadb_handle_ptr &track = ref->unionList[i];
-            if (!track.is_valid() || !seen.insert(track.get_ptr()).second) continue;
-            const char *path = track->get_path();
-            if (!simplaylist::isAsciiPath(path) &&
-                !seenPaths.insert(simplaylist::nfcPathKey(path, track->get_subsong_index())).second) {
-                secondForms.insert(track.get_ptr());
-            }
-        }
-    }
-    metadb_handle_list_helper::sort_by_pointer_remove_duplicates(ref->unionList);
-    if (!secondForms.empty()) {
         metadb_handle_list kept;
         kept.prealloc(ref->unionList.get_count());
+        dedup.reserve(ref->unionList.get_count());
         for (size_t i = 0; i < ref->unionList.get_count(); i++) {
-            if (!secondForms.count(ref->unionList[i].get_ptr())) kept.add_item(ref->unionList[i]);
+            const metadb_handle_ptr &track = ref->unionList[i];
+            if (track.is_valid() && dedup.keep(track.get_ptr(), track->get_path(), track->get_subsong_index())) {
+                kept.add_item(track);
+            }
         }
+        metadb_handle_list_helper::sort_by_pointer(kept);
         ref->unionList = kept;
     }
-    const size_t secondFormCount = secondForms.size();
+    const size_t secondFormCount = dedup.secondForms();
     run->ref = ref;
     run->refCore = run->engine == 0;
     const size_t count = ref->unionList.get_count();
