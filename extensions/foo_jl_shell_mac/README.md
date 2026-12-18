@@ -91,6 +91,17 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
 
 The sidebar and inspector widths are remembered after you drag a divider (sidebar 200 to 320 pt, inspector 220 to 380 pt). Resizing the window changes the middle column only, except that a side holding the playback controls narrower than 320 pt widens to 320 pt as the window makes room.
 
+## Browser page
+
+With SimPlaylist with Browser, or `jl_search` in `pages=`, the shell follows SimPlaylist 2.1's Browser:
+
+- **Cmd+Shift+F** (SimPlaylist's shortcut): shows the Browser page in that window at once, as a click on its tab would (Spectrogram over the Playlist folds away), and SimPlaylist then focuses its search field.
+- **Choosing a playlist**, in Playlist Organizer or elsewhere: the Browser playlist shows the Browser page; any other playlist, while the Browser page shows, shows the Playlist page (the first `simplaylist` or `playlist` page). Only while SimPlaylist's Browsing is on.
+- **While a mouse button is down** nothing moves: Playlist Organizer makes a playlist active while a drag hovers it. When the button comes up, the page follows the playlist active then, unless it is the one that was active before.
+- **Visualisation pane**: open or folded per page, see [Visualisation pane](#visualisation-pane).
+
+Without a Browser page none of this runs: the shell watches playlist changes only while a shell window has one.
+
 ## Look
 
 The sidebar and inspector headers identify the component below them. With both Biography and File Info installed, the inspector's header switches between them, as the pages' does, and opens on the first page, Biography. The Playlist and Now Playing tabs include icons when space allows (two pages only; with the Browser page the switcher shows titles). Open drawers and the visualisation pane highlight their buttons in the system accent colour.
@@ -110,6 +121,7 @@ The sidebar and inspector headers identify the component below them. With both B
 The button at the top right of the pages panel, or Show Visualisations in the shell menu (right-click a gap between the panels), folds a pane open below the pages.
 
 - It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered.
+- **Per page** (with a [Browser page](#browser-page) only): each page keeps its own open state, set by the button while it shows, and selecting a page opens or folds the pane to match. The Browser page starts folded; a page whose button hasn't been used yet follows the last use of the button, as every page did before. Without a Browser page, and in Spectrogram over the Playlist, one open state serves every page, as before.
 - Opening it never changes the window's size: a remembered height too tall for the column is fitted to it.
 - Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square. Spectrogram takes the full width.
 - The current mode's visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum, Vectorscope or Spectrogram recent enough (below) the pane moves as soon as it opens.
@@ -273,7 +285,8 @@ State the shell writes itself, with no notification:
 | Key | Meaning |
 |---|---|
 | `sidebar_width`, `inspector_width` | width in pt after a divider drag; `0` = the initial width |
-| `pane_open`, `pane_height` | the pane is open (`0` or `1`); its dragged height in pt, `0` = half the column |
+| `pane_open`, `pane_height` | the pane is open (`0` or `1`), as the button last left it; its dragged height in pt, `0` = half the column |
+| `pane_open_pages` | with a Browser page: each page's own open state, `element=0` or `element=1`, comma-separated (`jl_search=0,simplaylist=1`); a page not listed uses `pane_open`, the Browser page `0` |
 | `sidebar_drawer_open`, `sidebar_drawer_height` | the same for the sidebar drawer |
 | `sidebar_drawer_tab` | the element of the tab last clicked; empty = the first tab |
 | `inspector_drawer_open`, `inspector_drawer_height`, `inspector_drawer_tab` | the same for the inspector drawer |
@@ -301,6 +314,7 @@ State the shell writes itself, with no notification:
   - Any other items added to foobar2000's toolbar aren't in the button while Compact is on.
   - Full screen follows macOS: the toolbar stays hidden and the waveform band's strip keeps its height.
 - **Before macOS 26**: Glass has no Liquid Glass. Nothing before macOS 26 has been tested.
+- **Browser page** (not tried in the app yet): the pages follow every change of the active playlist, whoever makes it, not only a click in Playlist Organizer.
 - **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page or inspector page (drawer tabs are remembered), more than 3 tabs per drawer in Preferences, a resizable top band, a main-menu command or shortcut for the pane or the drawers, cover art in the bar.
 
 ## Building

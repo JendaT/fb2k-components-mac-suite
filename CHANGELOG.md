@@ -1129,6 +1129,9 @@ First release, contributed by @Scannou (#56).
 
 #### Added
 - **SimPlaylist with Browser**: a third Playlist page choice adds a Browser page (SimPlaylist's search and Browser) after the Playlist page (needs SimPlaylist 2.1).
+- **Cmd+Shift+F**: SimPlaylist's shortcut shows the Browser page in that window.
+- **Choosing a playlist**: while Browsing is on, the Browser playlist shows the Browser page and another one, from the Browser page, the Playlist page; nothing moves while a mouse button is down.
+- **Visualisation pane per page**: with a Browser page, each page keeps its own open or folded state; the Browser page starts folded.
 - **Inspector pages**: Biography and File Info share the inspector, switched at its top (File Info needs SimPlaylist 2.1; without it the inspector stays Biography alone); `inspector=` takes a comma list.
 
 ### [0.2.2] - 2026-12-17
