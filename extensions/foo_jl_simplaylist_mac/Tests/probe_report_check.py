@@ -7994,16 +7994,16 @@ check("search flow: mode 1's checks", [what for what, _, _ in checked],
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
-      ["writes 1 (the switch alone: yes); the switch - -> 1, the old key 1 -> 1; the Browser made at the click, 40 tracks; "
-       "Now Playing not yet; playlists 4 -> 5"])
+      ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: yes); the switch - -> 1, the old key "
+       "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
 check("search flow: the first Play's", sf_evidence(SF_FIRST_PLAY, name=SF_OFF),
       ["Now Playing made by it, 40 tracks, start nowplaying:3, playing 0"])
 check("search flow: another write at the click fails",
       sf_case(pf_field("search_flow_step", "ok", "0", "step=turn_on"), SF_OFF), "fail: " + SF_TURN_ON)
 check("search flow: and says so",
       sf_evidence(SF_TURN_ON, pf_field("search_flow_step", "only_switch", "0", "step=turn_on"), SF_OFF),
-      ["writes 1 (the switch alone: NO); the switch - -> 1, the old key 1 -> 1; the Browser made at the click, 40 tracks; "
-       "Now Playing not yet; playlists 4 -> 5"])
+      ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: NO); the switch - -> 1, the old key "
+       "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
 check("search flow: no turn-on step fails",
       sf_case(sf_events(lambda lines: [l for l in lines if "step=turn_on" not in l]), SF_OFF), "fail: " + SF_TURN_ON)
 check("search flow: a Now Playing there before the first Play fails",

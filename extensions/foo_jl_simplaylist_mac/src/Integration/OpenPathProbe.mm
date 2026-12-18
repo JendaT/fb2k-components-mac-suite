@@ -20130,8 +20130,33 @@ void flowPrompt(FlowRunPtr run) {
 
 void flowFork(FlowRunPtr run);
 
-// 4 (mode 0). [Turn On Browsing] (U2-2, design 4.2 and the U2 exit's mode 0 rows): the config writes from the click until
-// the Show settles are the switch alone; the switch reads 1 in the store and the old key is as it was; the router applying
+// A config key's name for a record: characters outside [A-Za-z0-9._-] as '_', and every run of hex digits and dashes that
+// holds 8 or more hex digits (a GUID, whole, dashes included) as '#', so no id reaches the line.
+std::string maskedKeyName(const std::string &key) {
+    std::string shown;
+    size_t i = 0;
+    while (i < key.size()) {
+        size_t j = i, hexDigits = 0;
+        while (j < key.size() && (std::isxdigit((unsigned char)key[j]) || key[j] == '-')) {
+            if (key[j] != '-') ++hexDigits;
+            ++j;
+        }
+        if (j > i) {
+            shown += hexDigits >= 8 ? std::string("#") : key.substr(i, j - i);
+            i = j;
+            continue;
+        }
+        const char ch = key[i++];
+        shown += (std::isalnum((unsigned char)ch) || ch == '.' || ch == '_') ? ch : '_';
+    }
+    return shown;
+}
+
+// 4 (mode 0). [Turn On Browsing] (U2-2, design 4.2 and the U2 exit's mode 0 rows): of the config writes from the click
+// until the Show settles, the switch is the one setting, written once; the router's owner keys for the Browser it makes
+// (jl.browsing.owner.browser and .copies, D211) are its own record, and a panel's view state for the playlist it now shows
+// (scroll_anchor.*) is no setting: both counted apart (D512); anything else fails the step. The switch reads 1 in the store
+// and the old key is as it was; the router applying
 // it made the embedded Browser's playlist (D211) and the same Return went on into it, a search; Now Playing waits for the
 // first Play (the fork step, np_made). Only counts and flags reach the line.
 void flowTurnOn(FlowRunPtr run) {
@@ -20159,7 +20184,28 @@ void flowTurnOn(FlowRunPtr run) {
         flowAfter(run, kFlowQuietMs, ^{
             g_recordConfigWrites.store(false, std::memory_order_relaxed);
             const std::string keys = configWriteKeysText();
-            const bool onlySwitch = keys == jl_router::kModeKey;
+            size_t switchWrites = 0, ownerWrites = 0, viewWrites = 0, otherWrites = 0;
+            std::string otherKeys;  // the others' names, for the record, any id masked (maskedKeyName)
+            if (keys != "-") {
+                size_t from = 0;
+                while (from <= keys.size()) {
+                    const size_t comma = std::min(keys.find(',', from), keys.size());
+                    const std::string key = keys.substr(from, comma - from);
+                    if (key == jl_router::kModeKey) {
+                        ++switchWrites;
+                    } else if (key == jl_router::kOwnerBrowserKey || key == jl_router::kOwnerCopiesKey) {
+                        ++ownerWrites;
+                    } else if (key.rfind("scroll_anchor.", 0) == 0) {
+                        ++viewWrites;
+                    } else {
+                        ++otherWrites;
+                        const std::string shown = maskedKeyName(key);
+                        if (otherKeys.find(shown) == std::string::npos) otherKeys += (otherKeys.empty() ? "" : ";") + shown;
+                    }
+                    from = comma + 1;
+                }
+            }
+            const bool onlySwitch = switchWrites == 1 && otherWrites == 0;
             const std::optional<int64_t> stored = welcomeRealInt(jl_router::kModeKey);
             const std::optional<int64_t> legacy = welcomeRealInt(kLegacyModeKey);
             const size_t browser = rolePlaylist(jl_router::Role::Browser);
@@ -20170,12 +20216,15 @@ void flowTurnOn(FlowRunPtr run) {
                             browser != SIZE_MAX && count > 0 && !npBefore && !npNow && playlists == playlistsBefore + 1 &&
                             !routerPlaying() && g_guardStops == 0;
             flowStep(run, "turn_on", ok,
-                     formatted("shown=%d only_switch=%d writes=%zu stored_before=%s stored=%s legacy_before=%s legacy=%s "
+                     formatted("shown=%d only_switch=%d writes=%zu switch_writes=%zu owner_writes=%zu view_writes=%zu "
+                               "other_writes=%zu "
+                               "other_keys=%s stored_before=%s stored=%s legacy_before=%s legacy=%s "
                                "browser_before=%d browser_made=%d count=%zu np_before=%d np_now=%d playlists_before=%zu "
                                "playlists=%zu",
                                shown ? 1 : 0, onlySwitch ? 1 : 0,
-                               keys == "-" ? (size_t)0 : (size_t)std::count(keys.begin(), keys.end(), ',') + 1,
-                               welcomeIntText(storedBefore).c_str(), welcomeIntText(stored).c_str(),
+                               switchWrites + ownerWrites + viewWrites + otherWrites, switchWrites, ownerWrites, viewWrites,
+                               otherWrites,
+                               otherKeys.empty() ? "-" : otherKeys.c_str(), welcomeIntText(storedBefore).c_str(), welcomeIntText(stored).c_str(),
                                welcomeIntText(legacyBefore).c_str(), welcomeIntText(legacy).c_str(), browserBefore ? 1 : 0,
                                browser != SIZE_MAX ? 1 : 0, count, npBefore ? 1 : 0, npNow ? 1 : 0, playlistsBefore,
                                playlists));

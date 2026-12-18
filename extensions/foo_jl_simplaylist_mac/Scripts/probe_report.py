@@ -10189,14 +10189,18 @@ def search_flow_check_empty(launch):
 
 
 def search_flow_check_turn_on(launch):
-    """Mode 0's [Turn On Browsing] (U2-2): the switch the click's only config write, the Browser made at the click and the
-    Return shown into it, no Now Playing yet."""
+    """Mode 0's [Turn On Browsing] (U2-2): the switch the click's one setting written, once (the router's owner keys for
+    the Browser it makes are counted apart), the Browser made at the click and the Return shown into it, no Now Playing
+    yet."""
     def words(r):
         if r.get("why"):
             return r.get("why")
-        return ("writes %s (the switch alone: %s); the switch %s -> %s, the old key %s -> %s; the Browser %s, %s tracks; "
-                "Now Playing %s; playlists %s -> %s" % (
-                    r.get("writes", "-"), "yes" if r.get("only_switch") == "1" else "NO", r.get("stored_before", "-"),
+        return ("writes %s: the switch %s, the router's owner keys %s, view state %s, others %s (the switch alone: %s); "
+                "the switch %s -> %s, "
+                "the old key %s -> %s; the Browser %s, %s tracks; Now Playing %s; playlists %s -> %s" % (
+                    r.get("writes", "-"), r.get("switch_writes", "-"), r.get("owner_writes", "-"),
+                    r.get("view_writes", "-"), r.get("other_writes", "-") + ("" if r.get("other_keys", "-") == "-" else " [%s]" % r.get("other_keys")),
+                    "yes" if r.get("only_switch") == "1" else "NO", r.get("stored_before", "-"),
                     r.get("stored", "-"), r.get("legacy_before", "-"), r.get("legacy", "-"),
                     "made at the click" if r.get("browser_made") == "1" and r.get("browser_before") == "0" else
                     ("there before" if r.get("browser_before") == "1" else "MISSING"), r.get("count", "-"),

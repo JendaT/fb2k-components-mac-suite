@@ -1146,7 +1146,7 @@ def search_flow_trial(index, trial):
     step("typing", "keys_checked=8 keys_matched=8 " + writes)
     if not browsing:
         step("prompt", "returned=1 notice=1 buttons=1 showing=0 " + writes)
-        step("turn_on", "shown=1 only_switch=1 writes=1 stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
+        step("turn_on", "shown=1 only_switch=1 writes=4 switch_writes=1 owner_writes=2 view_writes=1 other_writes=0 other_keys=- stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
              "browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5")
         step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 "
              "np_same=1 np_made=1")
