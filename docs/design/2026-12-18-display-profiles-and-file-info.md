@@ -262,14 +262,14 @@ What happens:
 - A writer replaces only its own family's lines and keeps the others.
 - It writes only when the text differs.
 
-**The change signal (I3).** Nothing has verified yet that `addNotify` fires for a write made in the same process:
+**The change signal (I3).** Before A0, nothing had verified that `addNotify` fires for a write made in the same process:
 - the router says so (`shared/JLPlayRouter.h:365-368`);
 - `docs/OPEN_PATH_PROBE.md:3113` lists it as not verified;
 - the SDK describes `callNotify` as being for off-process changes (`configStore.h:77-78`).
 
 So the design copes either way:
 - **A0 runs before A1.** A probe-only launch (`--notify-check`) registers `addNotify` on a probe key, `jl.probe.notify_check`. It then writes it through configStore directly, outside the overlay: set "a", set "b", set "", set "c", delete. After each write it waits two main-queue hops. It prints `# notify_check set=<0|1> change=<0|1> empty=<0|1> delete=<0|1> thread=<main|other>`. The key is gone at the end, so the census delta is nothing.
-- **If A0 finds no notify for a set:** v1 of the header adds `kKindsChangedNotification`, a notification name. Writers post it on `NSNotificationCenter` after each write, and readers observe both signals. This is decided before A1 merges, so the contract doesn't change after the merge.
+- **A0's answer (2026-12-18, sandbox launch notify-1, commit 3dda1634):** a first set, a changed value, an empty-string set and a delete each fired the notify once, on the main thread, within two main-queue hops and never inside the write call. So v1 has no `kKindsChangedNotification`; the configStore notify is the change signal, and a reader must not expect it synchronously.
 - **The reader is correct without any notify.** It re-reads the key:
   - at every playlist switch (A.4 case b, item 1);
   - on the browsing-changed notification;
@@ -289,7 +289,7 @@ So the design copes either way:
 | `format(marks) -> std::string` | Sorted by GUID then kind, every line ends in `\n`, no marks give "". |
 | `family(kind)` | The part before the colon. |
 | `replaceFamily(currentText, family, mine) -> std::string` | The writer's helper. |
-| `kKindsChangedNotification` | Only if A0 says so. |
+| (`kKindsChangedNotification`) | Not needed: A0 found that every in-process set and delete notifies. |
 
 A change to what the key means takes a new key name, not a version bump (`jl_pasteboard.h:45`'s rule for type strings).
 
@@ -608,7 +608,7 @@ The user approved this design on 2026-12-18. The orchestrator answered the open 
 
 ## Known unknowns
 
-- Whether an in-process configStore write fires `addNotify`, for set, empty set and delete. A0 answers this before A1.
+- Answered by A0: an in-process configStore set, empty set and delete each fire `addNotify` once, on the main thread, a hop after the write.
 - Whether the adopt inside `showing()` has a layout issue the code read doesn't show. K4's per-draw check and K7 test it.
 - Whether the Display Style card still fits at 3 columns with two more rows. The prefs trial checks it.
 - What the File Info panel looks like next to Biography in the shell's tabs. Hands-on, after B2.
