@@ -430,9 +430,14 @@
 // change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). The stored settings carry the
 // style the playlist's kind pins (-panelStoredSettings), under the overlay, so the menu previews other styles over it. With
 // jl_style its style over either (D221), so a stored style change finds nothing here.
+// A welcome session here ends, with no step, once the pin just resolved takes the playlist on screen off Main's style (I2,
+// -endWelcomeLookIfPinnedAway): Browsing turned on with the Browser shown, a mark, a kind style chosen. The fold then
+// applies the stored settings without the look, as the adopt does for a switch.
 - (unsigned)applyStoredSettingsFold {
+    const simplaylist::SimPlaylistSettings stored = [self panelStoredSettings];
+    [self endWelcomeLookIfPinnedAway];
     const simplaylist::SimPlaylistSettings next =
-        simplaylist::withLayoutStyle(_stylePreview.overlay([self panelStoredSettings]), _hostParams.style);
+        simplaylist::withLayoutStyle(_stylePreview.overlay(stored), _hostParams.style);
     const unsigned classes = simplaylist::diffSettings(_settings, next);
     if (classes != 0) [self applySettings:next classes:classes];
     return classes;
@@ -469,6 +474,20 @@
     return simplaylist::withLayoutStyle(simplaylist::loadSettings(), _kindPin.style);
 }
 
+// I2 (display-profiles design A.4 case b, A.5): the welcome sheet's look is Main's, so a welcome session on this panel ends
+// once _kindPin, just resolved, takes the panel off Main's style (Core/KindStyle.h's welcomeLookEnds): with no step, its
+// column widths released, and no switch pin kept from it. Done's keep and Skip's revert then find no session here, and
+// the caller applies the playlist's own settings: the adopt inside an open, the fold after a settings or browsing
+// change. Whether it ended one.
+- (BOOL)endWelcomeLookIfPinnedAway {
+    const bool welcome = _stylePreview.active() && _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome;
+    if (!simplaylist::welcomeLookEnds(_kindPin, welcome)) return NO;
+    _switchPinHeldAtPreview = NO;
+    _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
+    [_columnsController releaseColumnWidthsForPreview];
+    return YES;
+}
+
 // See SimPlaylistController+Styles.h. A switch between playlists that pin the same style (two Main playlists, a classic
 // launch's every switch) reads nothing more than the kinds key and costs nothing more. Otherwise -handleSettingsChanged:'s
 // fold for the incoming playlist, preview overlay included, so a menu session shows its option there too and its revert
@@ -484,14 +503,7 @@
     if (!pinChanged) return;
     // I2: the incoming playlist's style isn't Main's, so the welcome sheet's look doesn't belong on it. The session ends
     // with no step: this open shows the playlist in its own style, and Done's keep and Skip's revert find no session here.
-    bool endedLook = false;
-    if (simplaylist::pinnedAwayFromMain(pin) && _stylePreview.active() &&
-        _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome) {
-        _switchPinHeldAtPreview = NO;
-        _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
-        [_columnsController releaseColumnWidthsForPreview];
-        endedLook = true;
-    }
+    const bool endedLook = [self endWelcomeLookIfPinnedAway];
     const simplaylist::SimPlaylistSettings folded = simplaylist::withLayoutStyle(
         _stylePreview.overlay(simplaylist::withLayoutStyle(simplaylist::loadSettings(), pin.style)), _hostParams.style);
     const std::optional<simplaylist::SimPlaylistSettings> adopted = simplaylist::adoptedSettings(_settings, folded, endedLook);
@@ -869,8 +881,9 @@
 //
 // It may change the kind of the playlist on screen too: the Browser is the search view while Browsing is on and Main while
 // it's off (display-profiles design A.2, A.4 case a, I7). The kinds key is read again (A.6, once a turn for every panel),
-// and a panel whose pin changes runs -handleSettingsChanged:'s fold, a style switch through -applySettings:classes:. In
-// mode 0 nothing reads an owner key, so a classic panel finds the same pin and does nothing more.
+// and a panel whose pin changes runs -handleSettingsChanged:'s fold, a style switch through -applySettings:classes:. A
+// welcome look previewing on the Browser ends there once Browsing on takes it to the search view's style (I2). In mode 0
+// nothing reads an owner key, so a classic panel finds the same pin and does nothing more.
 - (void)handleBrowsingChangedEcho:(NSNotification *)notification {
     _panel.updateEchoIndicator();
     simplaylist::runGuarded("Browsing change", ^{

@@ -7,7 +7,10 @@
 //  makes; the style pin (jl_style first, the kind's key, -1, a missing key and values out of range); the welcome rule;
 //  the linked set from the kinds key (other families ignored, an unknown detail counted, either case); the reader's map
 //  (first read, same text, another text with the same set, a changed set); and the adopt's settings (the style only, the
-//  look's keys too after a welcome session ended, none when nothing differs).
+//  look's keys too after a welcome session ended, none when nothing differs). A2b (A.5): what a menu choice stores from a
+//  Main, linked or search view panel, with and without jl_style, "Same as Playlists" among them; the menu's kind line and
+//  check; Preferences' kind pop-ups (items, values, writes) and the styles in use that enable the options (M1); the search
+//  strip's icons (H6); the welcome sheet's Begin rule and when a session ends (I2).
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -16,6 +19,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace simplaylist;
 
@@ -277,6 +281,185 @@ void testAdopt() {
     }
 }
 
+// The writes as "key=value" joined by commas, the key by DisplayStyleKey's name.
+std::string writesText(const std::vector<DisplayStyleKeyWrite> &writes) {
+    static const char *const kNames[] = {"display_style", "header_display_style", "rows_group_headers", "grid_tile_size",
+                                         "linked_display_style", "search_display_style"};
+    std::string text;
+    for (const DisplayStyleKeyWrite &write : writes) {
+        text += (text.empty() ? "" : ",") + std::string(kNames[(int)write.key]) + "=" + std::to_string(write.value);
+    }
+    return text;
+}
+
+KindPin pinOf(PlaylistKind kind, std::optional<DisplayStyle> style, StylePinFrom from) {
+    KindPin pin;
+    pin.kind = kind;
+    pin.style = style;
+    pin.from = from;
+    return pin;
+}
+
+// A2b (display-profiles design A.5): what a menu choice stores from each kind of panel, with jl_style and without.
+void testMenuWrites() {
+    g_context = "menu writes: Main as before";
+    for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
+        const std::vector<DisplayStyleKeyWrite> before = panelChoiceKeyWrites(kDisplayStyleChoices[i], std::nullopt);
+        CHECK(writesText(panelChoiceKeyWrites((long)i, std::nullopt, PlaylistKind::Main)) == writesText(before),
+              kDisplayStyleChoices[i].title);
+    }
+    CHECK(writesText(panelChoiceKeyWrites(7, std::nullopt, PlaylistKind::Main)) == "display_style=2,grid_tile_size=1",
+          "Medium Tiles on Main: display_style and the tile size");
+
+    g_context = "menu writes: a kind's style to its key, the option global";
+    CHECK(writesText(panelChoiceKeyWrites(7, std::nullopt, PlaylistKind::Linked)) ==
+              "linked_display_style=2,grid_tile_size=1",
+          "Medium Tiles on a linked panel (K5)");
+    CHECK(writesText(panelChoiceKeyWrites(4, std::nullopt, PlaylistKind::Search)) ==
+              "search_display_style=1,rows_group_headers=1",
+          "Rows with group headers on the search view");
+    CHECK(writesText(panelChoiceKeyWrites(2, std::nullopt, PlaylistKind::Linked)) ==
+              "linked_display_style=0,header_display_style=2",
+          "Inline on a linked panel");
+    for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
+        for (PlaylistKind kind : {PlaylistKind::Linked, PlaylistKind::Search}) {
+            const std::vector<DisplayStyleKeyWrite> writes = panelChoiceKeyWrites((long)i, std::nullopt, kind);
+            bool noMain = writes.size() == 2;
+            for (const DisplayStyleKeyWrite &write : writes) noMain = noMain && write.key != DisplayStyleKey::DisplayStyle;
+            CHECK(noMain, "two writes, never display_style");
+            CHECK(!writes.empty() && writes.front().key == *kindStyleKey(kind) &&
+                      writes.front().value == kDisplayStyleChoices[i].style,
+                  "the style to the kind's key");
+        }
+    }
+
+    g_context = "menu writes: Same as Playlists";
+    CHECK(writesText(panelChoiceKeyWrites(kStyleChoiceSameAsPlaylists, std::nullopt, PlaylistKind::Linked)) ==
+              "linked_display_style=-1",
+          "-1 to the linked key alone");
+    CHECK(writesText(panelChoiceKeyWrites(kStyleChoiceSameAsPlaylists, std::nullopt, PlaylistKind::Search)) ==
+              "search_display_style=-1",
+          "-1 to the search key alone");
+    CHECK(panelChoiceKeyWrites(kStyleChoiceSameAsPlaylists, std::nullopt, PlaylistKind::Main).empty(), "nothing on Main");
+    CHECK(panelChoiceKeyWrites(kStyleChoiceSameAsPlaylists, kDisplayStyleRows, PlaylistKind::Linked).empty(),
+          "nothing with jl_style");
+
+    g_context = "menu writes: jl_style as before";
+    for (PlaylistKind kind : {PlaylistKind::Main, PlaylistKind::Linked, PlaylistKind::Search}) {
+        for (std::size_t i = 0; i < kDisplayStyleChoiceCount; i++) {
+            CHECK(writesText(panelChoiceKeyWrites((long)i, kDisplayStyleGrid, kind)) ==
+                      writesText(panelChoiceKeyWrites(kDisplayStyleChoices[i], kDisplayStyleGrid)),
+                  kDisplayStyleChoices[i].title);
+        }
+    }
+    CHECK(writesText(panelChoiceKeyWrites(8, kDisplayStyleGrid, PlaylistKind::Linked)) == "grid_tile_size=2",
+          "a jl_style Grid linked panel: the option alone");
+
+    g_context = "menu writes: out of range";
+    for (long choice : {-1L, kStyleChoiceSameAsPlaylists + 1, 99L}) {
+        CHECK(panelChoiceKeyWrites(choice, std::nullopt, PlaylistKind::Linked).empty(), "nothing");
+    }
+
+    g_context = "the menu's kind line";
+    CHECK(std::string(kindTitle(PlaylistKind::Linked)) == "Linked playlists", "Linked's title");
+    CHECK(std::string(kindTitle(PlaylistKind::Search)) == "Search view", "the search view's");
+    CHECK(kindTitle(PlaylistKind::Main) == nullptr, "none for Main");
+    CHECK(!kindStyleKey(PlaylistKind::Main), "Main has no kind key");
+    CHECK(menuSetsKindStyle(pinOf(PlaylistKind::Linked, kDisplayStyleRows, StylePinFrom::Kind)), "a linked panel in Rows");
+    CHECK(menuSetsKindStyle(pinOf(PlaylistKind::Search, std::nullopt, StylePinFrom::None)), "the search view following");
+    CHECK(!menuSetsKindStyle(pinOf(PlaylistKind::Linked, kDisplayStyleGrid, StylePinFrom::Layout)), "not with jl_style");
+    CHECK(!menuSetsKindStyle(pinOf(PlaylistKind::Main, std::nullopt, StylePinFrom::None)), "not on Main");
+    CHECK(menuFollowsPlaylists(pinOf(PlaylistKind::Search, std::nullopt, StylePinFrom::None)), "the check on Same as");
+    CHECK(!menuFollowsPlaylists(pinOf(PlaylistKind::Linked, kDisplayStyleRows, StylePinFrom::Kind)), "not with a style");
+    CHECK(!menuFollowsPlaylists(pinOf(PlaylistKind::Main, std::nullopt, StylePinFrom::None)), "not on Main");
+}
+
+// Preferences' two pop-ups: items, the values they store and show, the M1 set; the search strip's icons.
+void testPrefsAndStrip() {
+    g_context = "kind pop-up items";
+    CHECK_EQ(kKindPopupItemCount, 4u, "four items");
+    // The Style pop-up's titles after Same as Playlists, so the three pop-ups name the styles alike.
+    const char *const titles[] = {"Same as Playlists", "List (Classic SimPlaylist)", "Rows (Experimental)",
+                                  "Grid (Prototype)"};
+    for (long item = 0; item < 4; item++) {
+        CHECK(kindPopupItemTitle(item) && std::string(kindPopupItemTitle(item)) == titles[item], titles[item]);
+        CHECK(kindPopupItemValue(item) == std::optional<int64_t>(item - 1), "item i stores i - 1");
+        CHECK_EQ(kindPopupItemOf(item - 1), item, "and shows it");
+    }
+    CHECK(kindPopupItemTitle(-1) == nullptr && kindPopupItemTitle(4) == nullptr, "no title outside");
+    CHECK(!kindPopupItemValue(-1) && !kindPopupItemValue(4), "no value outside");
+    CHECK_EQ(kindPopupItemOf(3), -1, "a value no item has");
+    CHECK_EQ(kindPopupItemOf(acceptedKindStyle(7, 1)), 2, "an unknown stored value shows as its default: Linked's Rows");
+    {
+        const auto write = kindPopupKeyWrite(PlaylistKind::Linked, 3);
+        CHECK(write && write->key == DisplayStyleKey::LinkedDisplayStyle && write->value == 2, "Linked Grid");
+        const auto same = kindPopupKeyWrite(PlaylistKind::Search, 0);
+        CHECK(same && same->key == DisplayStyleKey::SearchDisplayStyle && same->value == -1, "Search Same as Playlists");
+        CHECK(!kindPopupKeyWrite(PlaylistKind::Main, 1), "none for Main");
+        CHECK(!kindPopupKeyWrite(PlaylistKind::Linked, 4), "none outside");
+    }
+
+    g_context = "the styles in use (M1)";
+    {
+        const StylesInUse defaults = kindStylesInUse(kDisplayStyleList, 1, -1);
+        CHECK(defaults.has(kDisplayStyleList) && defaults.has(kDisplayStyleRows) && !defaults.has(kDisplayStyleGrid),
+              "the defaults: Main List, linked Rows, search Same as");
+        CHECK(prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, defaults),
+              "so Rows' option is enabled with Main in List");
+        CHECK(!prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, defaults), "Grid's isn't");
+        CHECK(prefsListHeaderSettingsEnabled(defaults), "List's header settings are");
+        const StylesInUse grid = kindStylesInUse(kDisplayStyleGrid, -1, -1);
+        CHECK(grid.has(kDisplayStyleGrid) && !grid.has(kDisplayStyleList) && !grid.has(kDisplayStyleRows),
+              "both Same as: Main's alone");
+        CHECK(!prefsListHeaderSettingsEnabled(grid) && !prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, grid),
+              "List's and Rows' off");
+        CHECK(prefsControlEnabled(DisplayStylePrefsControl::Style, StylesInUse{}), "Style always");
+        StylesInUse none;
+        none.add(5);
+        none.add(-1);
+        CHECK_EQ(none.bits, 0u, "a value that is no style adds nothing");
+        for (long style : {0L, 1L, 2L}) {
+            for (DisplayStylePrefsControl control :
+                 {DisplayStylePrefsControl::Style, DisplayStylePrefsControl::RowsGroupHeaders,
+                  DisplayStylePrefsControl::GridTileSize}) {
+                CHECK_EQ(prefsControlEnabled(control, style), prefsControlEnabled(control, StylesInUse::only(style)),
+                         "one style: as the long overload");
+            }
+        }
+    }
+
+    g_context = "the search strip's icons (H6)";
+    CHECK_EQ(kindShownStyle(-1, kDisplayStyleGrid), (long)kDisplayStyleGrid, "Same as: Main's lit");
+    CHECK_EQ(kindShownStyle(1, kDisplayStyleGrid), (long)kDisplayStyleRows, "its own");
+    {
+        const auto write = searchStripKeyWrite(kDisplayStyleRows, -1, kDisplayStyleList);
+        CHECK(write && write->key == DisplayStyleKey::SearchDisplayStyle && write->value == 1, "Rows over Same as (List)");
+        CHECK(!searchStripKeyWrite(kDisplayStyleList, -1, kDisplayStyleList), "the lit one: nothing, Same as kept");
+        CHECK(!searchStripKeyWrite(kDisplayStyleGrid, 2, kDisplayStyleList), "the lit own style: nothing");
+        const auto list = searchStripKeyWrite(kDisplayStyleList, 2, kDisplayStyleList);
+        CHECK(list && list->value == 0, "List over its own Grid, Main in List: List stored, not -1");
+        CHECK(!searchStripKeyWrite(3, -1, kDisplayStyleList) && !searchStripKeyWrite(-1, 1, kDisplayStyleList),
+              "no style: nothing");
+    }
+}
+
+// The welcome sheet's rules (A.5, I2): which panels Begin leaves alone, and when a session under way ends.
+void testWelcomeRules() {
+    g_context = "welcome rules";
+    const KindPin main = pinOf(PlaylistKind::Main, std::nullopt, StylePinFrom::None);
+    const KindPin following = pinOf(PlaylistKind::Search, std::nullopt, StylePinFrom::None);
+    const KindPin linked = pinOf(PlaylistKind::Linked, kDisplayStyleRows, StylePinFrom::Kind);
+    const KindPin layout = pinOf(PlaylistKind::Main, kDisplayStyleGrid, StylePinFrom::Layout);
+    CHECK(!welcomeLeavesPanel(false, main), "Main: previewed");
+    CHECK(!welcomeLeavesPanel(false, following), "a kind at Same as Playlists: previewed");
+    CHECK(welcomeLeavesPanel(false, linked), "a linked playlist in Rows: left alone");
+    CHECK(welcomeLeavesPanel(true, layout), "jl_style: left alone");
+    CHECK(welcomeLookEnds(linked, true), "a session on a panel whose pin went off Main: ends");
+    CHECK(!welcomeLookEnds(linked, false), "no session: nothing to end");
+    CHECK(!welcomeLookEnds(following, true), "Browsing on with the search view following: goes on");
+    CHECK(!welcomeLookEnds(main, true), "Main: goes on");
+}
+
 }  // namespace
 
 int main() {
@@ -284,5 +467,8 @@ int main() {
     testStylePin();
     testLinkedSet();
     testAdopt();
+    testMenuWrites();
+    testPrefsAndStrip();
+    testWelcomeRules();
     TEST_MAIN_END();
 }

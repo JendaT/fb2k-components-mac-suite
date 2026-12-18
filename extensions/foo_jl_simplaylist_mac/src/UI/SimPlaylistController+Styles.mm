@@ -57,6 +57,25 @@ auto trackOffsetOf(SimPlaylistView *view) {
     return _hostParams.style ? (NSInteger)*_hostParams.style : -1;
 }
 
+// The kind whose style the menu sets (display-profiles design A.5): the playlist on screen's, as -styleMenuCurrentSettings
+// resolved it just before; nil on Main and with jl_style.
+- (NSString *)styleMenuKindTitle {
+    if (!simplaylist::menuSetsKindStyle(_kindPin)) return nil;
+    const char *title = simplaylist::kindTitle(_kindPin.kind);
+    return title ? @(title) : nil;
+}
+
+- (BOOL)styleMenuKindFollowsPlaylists {
+    return simplaylist::menuFollowsPlaylists(_kindPin);
+}
+
+// What "Same as Playlists" shows (answer 4): display_style as stored, the ordinary style. None for any other choice, which
+// needs no read.
+- (std::optional<simplaylist::DisplayStyle>)styleMenuOrdinaryStyleFor:(NSInteger)choice {
+    if (choice != simplaylist::kStyleChoiceSameAsPlaylists) return std::nullopt;
+    return simplaylist::loadDisplayStyle();
+}
+
 // Shown at once, then stored through the config path Preferences writes with, then SettingsChanged, as Preferences'
 // Header Display does: every panel loads the settings again and applies what differs. This panel already shows the
 // choice, around the preview's pin, so it finds nothing (its load keeps the choice over what's stored until the session
@@ -67,13 +86,17 @@ auto trackOffsetOf(SimPlaylistView *view) {
 // style the other panels show stays, and every panel applies it from the load; another style's stores nothing. While the
 // welcome sheet previews here (D310) the commit is no step of its session: the choice is stored and posted, and the load
 // keeps the sheet's look over it until the sheet ends.
+// On a panel showing a linked playlist or the search view (display-profiles design A.5) the style goes to that kind's key
+// and the option to its global key, so Main's display_style and the other kind stay; "Same as Playlists" stores -1 in the
+// kind's key alone, and the panel goes back to display_style (Core/KindStyle.h's panelChoiceKeyWrites).
 - (void)styleMenuCommitChoice:(NSInteger)choice {
-    if (choice < 0 || choice >= (NSInteger)simplaylist::kDisplayStyleChoiceCount) return;
+    if (choice < 0 || choice > (NSInteger)simplaylist::kStyleChoiceSameAsPlaylists) return;
+    const simplaylist::SimPlaylistSettings stored = [self panelStoredSettings];
     const std::vector<simplaylist::DisplayStyleKeyWrite> writes =
-        simplaylist::panelChoiceKeyWrites(simplaylist::kDisplayStyleChoices[choice], _hostParams.style);
+        simplaylist::panelChoiceKeyWrites((long)choice, _hostParams.style, _kindPin.kind);
     if (writes.empty()) return;
     const std::optional<simplaylist::StylePreviewStep> step =
-        _stylePreview.commit([self panelStoredSettings], (long)choice, headerTopOf(self));
+        _stylePreview.commit(stored, (long)choice, headerTopOf(self), [self styleMenuOrdinaryStyleFor:choice]);
     if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:choice];
     for (const simplaylist::DisplayStyleKeyWrite &write : writes) {
         simplaylist::storeDisplayStyleKeyWrite(write);
@@ -117,8 +140,8 @@ auto trackOffsetOf(SimPlaylistView *view) {
         _stylePreview.owner() != simplaylist::StylePreviewOwner::Menu) {
         return;
     }
-    const simplaylist::StylePreviewStep step =
-        _stylePreview.preview([self panelStoredSettings], (long)choice, headerTopOf(self));
+    const simplaylist::StylePreviewStep step = _stylePreview.preview(
+        [self panelStoredSettings], (long)choice, headerTopOf(self), [self styleMenuOrdinaryStyleFor:choice]);
     [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Choice choice:_stylePreview.choice()];
 }
 
@@ -144,7 +167,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
     panel.otherPreview = _stylePreview.active() && _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome;
     // A panel whose style isn't Main's, by jl_style or by its playlist's kind (display-profiles design A.5, I2), isn't
     // previewed: the sheet shows Main's look.
-    panel.layoutStyle = _hostParams.style.has_value() || simplaylist::pinnedAwayFromMain(_kindPin);
+    panel.layoutStyle = simplaylist::welcomeLeavesPanel(_hostParams.style.has_value(), _kindPin);
     panel.visible = simplaylist::welcomePanelVisible(seen);
     return panel;
 }

@@ -7,6 +7,7 @@
 #import "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindStyle.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../../../../shared/UIStyles.h"
@@ -26,6 +27,10 @@ const char *configKeyFor(DisplayStyleKey key) {
             return simplaylist_config::kRowsGroupHeaders;
         case DisplayStyleKey::GridTileSize:
             return simplaylist_config::kGridTileSize;
+        case DisplayStyleKey::LinkedDisplayStyle:
+            return simplaylist_config::kLinkedDisplayStyle;
+        case DisplayStyleKey::SearchDisplayStyle:
+            return simplaylist_config::kSearchDisplayStyle;
     }
     return simplaylist_config::kDisplayStyle;
 }
@@ -34,6 +39,22 @@ const char *configKeyFor(DisplayStyleKey key) {
 
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
     simplaylist_config::setConfigInt(configKeyFor(write.key), write.value);
+}
+
+int64_t loadKindStyle(PlaylistKind kind) {
+    if (kind == PlaylistKind::Search) {
+        return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kSearchDisplayStyle,
+                                                                  simplaylist_config::kDefaultSearchDisplayStyle),
+                                 simplaylist_config::kDefaultSearchDisplayStyle);
+    }
+    return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kLinkedDisplayStyle,
+                                                              simplaylist_config::kDefaultLinkedDisplayStyle),
+                             simplaylist_config::kDefaultLinkedDisplayStyle);
+}
+
+DisplayStyle loadDisplayStyle() {
+    return acceptedDisplayStyle(
+        simplaylist_config::getConfigInt(simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle));
 }
 
 double loadGroupColumnWidth() {

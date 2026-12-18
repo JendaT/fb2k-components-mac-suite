@@ -89,7 +89,8 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // panel's jl_style pins, else the one the kind of the playlist on screen pins (Core/KindStyle.h), resolved again into
 // _kindPin. Every site that stands for "the stored settings" takes these: -handleSettingsChanged:'s fold, the menu's check
 // mark, commit, preview and revert, the welcome sheet's look and keep. So a step back from a preview on a linked panel
-// goes to the linked style, not Main's.
+// goes to the linked style, not Main's. On such a panel the menu's choices store the kind's style (A.5,
+// -styleMenuCommitChoice:), and its "Same as Playlists" previews display_style over these.
 - (simplaylist::SimPlaylistSettings)panelStoredSettings;
 // An open switches the panel to ref (A.4 case b, I1): the panel side's showing(), before the open reads the group spec
 // or derives. The kinds key read again (A.6). If the style the incoming playlist pins differs from the one the panel went
@@ -98,6 +99,11 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // and the view, never the session's begin or end of a settings change, and with any group column gesture's post one hop
 // later. Nothing is posted from inside the open.
 - (void)adoptStyleForOpen:(const std::optional<simplaylist::PlaylistRef> &)ref;
+// I2: a welcome session here ends, with no step, when _kindPin, just resolved, takes the panel off Main's style
+// (Core/KindStyle.h's welcomeLookEnds). The adopt calls it for a switch, -handleSettingsChanged:'s fold for a change of
+// the shown playlist's own kind (Browsing turned on with the Browser shown, a mark, a kind style chosen). Whether it ended
+// one.
+- (BOOL)endWelcomeLookIfPinnedAway;
 
 @end
 

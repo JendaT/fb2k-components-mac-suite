@@ -34,7 +34,9 @@
 //  view keeps the track and offset; a regroup between the top and a selected track's pin reads it again, so Skip keeps
 //  that track where the regroup left it. A2a's kind-pinned base (display-profiles design C1): a preview with no option, a
 //  revert and a welcome keep from the stored settings with a kind's style pinned step back to that style, not Main's; the
-//  raw base, the control, lands in Main's. Run by Scripts/build.sh.
+//  raw base, the control, lands in Main's. A2b's "Same as Playlists" on a linked panel: its preview and commit show the
+//  ordinary style handed in, the options as stored, a revert steps back to the kind's base, and with none handed in it is
+//  the stored settings. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -132,6 +134,9 @@ int writeChoice(SimPlaylistSettings &stored, long choice) {
             case DisplayStyleKey::GridTileSize:
                 stored.gridTileSize = write.value;
                 break;
+            case DisplayStyleKey::LinkedDisplayStyle:
+            case DisplayStyleKey::SearchDisplayStyle:
+                break;  // a kind's style: choiceKeyWrites never gives one
         }
     }
     return writes;
@@ -377,6 +382,52 @@ void testKindPinnedBase() {
         CHECK(kept.has_value(), "a keep step");
         if (kept) panel.apply(*kept);
         CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "kept on the linked base: Rows, not Main's new Grid");
+    }
+}
+
+// A2b (display-profiles design A.5, answer 4): on a linked panel, "Same as Playlists" previews and commits display_style
+// as stored, the ordinary style the controller hands in, over the panel's base, its options as stored; without one it is
+// the stored settings, as -1. A revert steps back to the kind's base.
+void testSameAsPlaylists() {
+    g_context = "Same as Playlists";
+    SimPlaylistSettings stored = storedDefaults();
+    stored.gridTileSize = 2;
+    const SimPlaylistSettings linked = withLayoutStyle(stored, kDisplayStyleRows);  // the linked base: Rows
+    {
+        StylePreview preview;
+        FakePanel panel;
+        panel.shown = linked;
+        preview.begin(pinOfItem(ScrollAnchor{40, -92}, kDisplayStyleRows, 0));
+        panel.apply(preview.preview(linked, kStyleChoiceSameAsPlaylists, headerTop, kDisplayStyleGrid));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "the ordinary style shown");
+        CHECK_EQ(panel.shown.gridTileSize, 2, "with the options as stored");
+        CHECK_EQ(preview.choice(), kStyleChoiceSameAsPlaylists, "the session's choice");
+        CHECK_EQ(preview.overlay(linked).displayStyle, kDisplayStyleGrid, "a load mid-preview keeps it");
+        panel.apply(preview.preview(linked, kGridMedium, headerTop));
+        CHECK(panel.shown.displayStyle == kDisplayStyleGrid && panel.shown.gridTileSize == 1, "an option after it");
+        panel.apply(preview.preview(linked, kStyleChoiceSameAsPlaylists, headerTop, kDisplayStyleList));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleList, "Same as again, Main in List");
+        const std::optional<StylePreviewStep> back = preview.revert(linked, headerTop);
+        if (back) panel.apply(*back);
+        CHECK(back.has_value() && panel.shown.displayStyle == kDisplayStyleRows, "reverted to the kind's Rows");
+        CHECK(diffSettings(panel.shown, linked) == 0, "the linked base exactly");
+    }
+    {
+        StylePreview preview;
+        FakePanel panel;
+        panel.shown = linked;
+        preview.begin(pinOfItem(ScrollAnchor{40, -92}, kDisplayStyleRows, 0));
+        panel.apply(preview.preview(linked, kStyleChoiceSameAsPlaylists, headerTop));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "no ordinary style handed in: the stored settings, as -1");
+        CHECK_EQ(preview.choice(), -1, "no choice");
+        const std::optional<StylePreviewStep> step =
+            preview.commit(linked, kStyleChoiceSameAsPlaylists, headerTop, kDisplayStyleList);
+        if (step) panel.apply(*step);
+        CHECK(step.has_value() && panel.shown.displayStyle == kDisplayStyleList, "committed: Main's List");
+        // The commit's own SettingsChanged load: the kind now follows, so the base is Main's own settings.
+        CHECK_EQ(preview.overlay(stored).displayStyle, kDisplayStyleList, "the overlay holds List over the new base");
+        preview.end();
+        CHECK(diffSettings(preview.overlay(linked), linked) == 0, "ended: as stored");
     }
 }
 
@@ -1289,6 +1340,7 @@ int main() {
         testCommit();
         testLoadMidPreview();
         testKindPinnedBase();
+        testSameAsPlaylists();
         testApplyLook();
         testWelcomeSession();
         testWelcomeRepin();

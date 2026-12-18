@@ -7,11 +7,15 @@
 
 #pragma once
 
+#include "../Core/DisplayStyle.h"
 #include "../Core/SimPlaylistSettings.h"
+
+#include <cstdint>
 
 namespace simplaylist {
 
 struct DisplayStyleKeyWrite;  // Core/DisplayStyleOptions.h
+enum class PlaylistKind;      // Core/KindStyle.h
 
 SimPlaylistSettings loadSettings();
 
@@ -23,10 +27,18 @@ double loadGroupColumnWidth();
 // comes back with the art instead of staying at the widest the drag reached.
 void saveAlbumArtSize(long size, double baseColumnWidth);
 
-// Stores a display style key write (Core/DisplayStyleOptions.h) under the config key loadSettings() reads it from. The
-// Display Style menu's choices and Preferences' Display Style box both store through here. The caller posts
-// SettingsChanged.
+// Stores a display style key write (Core/DisplayStyleOptions.h) under the config key loadSettings() reads it from, or for
+// a kind's style the key its panels read (linked_display_style, search_display_style). The Display Style menu's choices,
+// Preferences' Display Style box and the search strip's icons all store through here. The caller posts SettingsChanged.
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write);
+
+// A kind's style key as panels read it (Core/KindStyle.h's acceptedKindStyle): -1 "Same as Playlists", or 0-2; a missing
+// or unknown value is the kind's default. Linked for anything but Search. For Preferences' pop-ups and the search strip's
+// icons, which read when they show or refresh; panels read through Integration/PlaylistKindsService.h, which counts.
+int64_t loadKindStyle(PlaylistKind kind);
+
+// display_style alone, as loadSettings() reads it.
+DisplayStyle loadDisplayStyle();
 
 // Stores album colors (experimental), on or off, under the key loadSettings() reads it from: the Display Style menu's
 // toggle stores through here. The caller posts SettingsChanged.

@@ -17,7 +17,8 @@
 //  Preferences' Display Style box (Y15) shows the same options as three pop-ups, one key each: the prefs* functions at the
 //  end, from this table, with the menu's titles and values. UI/SimPlaylistPreferences.mm builds the box from them and
 //  stores an item's write through storeDisplayStyleKeyWrite too. Since P10-1 the card also holds List's group header
-//  settings, enabled only under List (prefsListHeaderSettingsEnabled).
+//  settings, enabled only under List (prefsListHeaderSettingsEnabled). Since A2b (display-profiles design A.5) an option is
+//  enabled while any panel can show its style: Main's, the linked playlists' or the search view's (StylesInUse, M1).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/DisplayStyleOptionsTests.mm.
 //
@@ -58,6 +59,11 @@ inline constexpr DisplayStyleChoice kDisplayStyleChoices[] = {
     {kDisplayStyleGrid, -1, -1, 2, "Large Tiles"},
 };
 inline constexpr std::size_t kDisplayStyleChoiceCount = std::size(kDisplayStyleChoices);
+
+// "Same as Playlists" in the menu of a panel showing a linked playlist or the search view (display-profiles design A.5,
+// answer 4): no row of the table, so its index is the one past the table's last. It sets that kind to follow
+// display_style (Core/KindStyle.h's panelChoiceKeyWrites); a highlight previews the ordinary style (StylePreview.h).
+inline constexpr long kStyleChoiceSameAsPlaylists = (long)kDisplayStyleChoiceCount;
 
 // A section's title, for the style its options set.
 constexpr const char *displayStyleSectionTitle(long style) {
@@ -122,6 +128,9 @@ enum class DisplayStyleKey {
     HeaderStyle,       // header_display_style, the key Preferences' Header Display writes
     RowsGroupHeaders,  // rows_group_headers
     GridTileSize,      // grid_tile_size
+    // A kind's own style (display-profiles design A.2): -1 "Same as Playlists", or 0-2. Core/KindStyle.h writes them.
+    LinkedDisplayStyle,  // linked_display_style
+    SearchDisplayStyle,  // search_display_style
 };
 
 struct DisplayStyleKeyWrite {
@@ -256,10 +265,34 @@ constexpr long prefsSelectedItem(DisplayStylePrefsControl control, const SimPlay
     return -1;
 }
 
-// Whether a pop-up is enabled with this style selected: the Style pop-up always, an option's only with its own style.
-constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displayStyle) {
+// The display styles panels can show (display-profiles design A.5, M1): Main's display_style, and each kind's style as it
+// resolves (Core/KindStyle.h's kindStylesInUse). One bit per style; a value that is no style adds nothing.
+struct StylesInUse {
+    unsigned bits = 0;
+
+    constexpr void add(long style) {
+        if (style >= kDisplayStyleList && style <= kDisplayStyleGrid) bits |= 1u << style;
+    }
+    constexpr bool has(long style) const {
+        return style >= kDisplayStyleList && style <= kDisplayStyleGrid && (bits & (1u << style)) != 0;
+    }
+    static constexpr StylesInUse only(long style) {
+        StylesInUse in;
+        in.add(style);
+        return in;
+    }
+};
+
+// Whether a pop-up is enabled with these styles in use: the Style pop-up always, an option's while its own style is one
+// of them (M1). So with Main in List and linked playlists in Rows, Rows' option stays editable.
+constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, StylesInUse styles) {
     if (control == DisplayStylePrefsControl::Style) return true;
-    return displayStyle == display_style_prefs_detail::optionStyle(control);
+    return styles.has(display_style_prefs_detail::optionStyle(control));
+}
+
+// Whether a pop-up is enabled with this style selected and no other in use.
+constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displayStyle) {
+    return prefsControlEnabled(control, StylesInUse::only(displayStyle));
 }
 
 // Whether List's own settings in Preferences' Display Style card (P10-1, D339) are enabled with this style selected: Header
@@ -269,8 +302,13 @@ constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, long displa
 // gives reaches them, and the styled derive (GroupLayout.mm) pads no group, so Album spacing doesn't either. The card's
 // other settings are read in every style and stay enabled: Show album duration (Rows' light headers and Grid's captions
 // draw it), the column header's Size and Accent (a bound panel's band takes them in every style) and Glass background.
+constexpr bool prefsListHeaderSettingsEnabled(StylesInUse styles) {
+    return styles.has(kDisplayStyleList);
+}
+
+// The same with this style selected and no other in use.
 constexpr bool prefsListHeaderSettingsEnabled(long displayStyle) {
-    return displayStyle == kDisplayStyleList;
+    return prefsListHeaderSettingsEnabled(StylesInUse::only(displayStyle));
 }
 
 }  // namespace simplaylist

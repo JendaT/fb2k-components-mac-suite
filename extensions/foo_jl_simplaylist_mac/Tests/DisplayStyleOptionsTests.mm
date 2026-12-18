@@ -89,6 +89,9 @@ Store afterWrite(Store store, const DisplayStyleKeyWrite &write) {
         case DisplayStyleKey::GridTileSize:
             store.gridTileSize = write.value;
             break;
+        case DisplayStyleKey::LinkedDisplayStyle:
+        case DisplayStyleKey::SearchDisplayStyle:
+            break;  // a kind's style (Core/KindStyle.h): no key of these settings, and no choice here writes one
     }
     return store;
 }

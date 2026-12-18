@@ -22,11 +22,14 @@
 //  keeps what it shows through the next change, Skip and Done, which holds the pin read where the panel is as the switch
 //  pin; a panel whose rows reload with nothing moving on screen keeps the pin the session began with through the next
 //  change, Skip (exactly where it began) and Done (that pin as the switch pin), D313. A panel that goes while the sheet is up
-//  isn't tested: the coordinator's walk and the controller's lifetime are SDK-side (see "a sheet's life: Done"). Compiled
+//  isn't tested: the coordinator's walk and the controller's lifetime are SDK-side (see "a sheet's life: Done"). Which
+//  panels preview by their playlist's kind (display-profiles design A.5): a kind in a style of its own is left alone as
+//  jl_style is, one at Same as Playlists begins, and a session under way ends when the pin goes off Main (I2). Compiled
 //  standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.mm
 
+#include "../src/Core/KindStyle.h"
 #include "../src/Core/WelcomeSheetPolicy.h"
 #import "TestHarness.h"
 
@@ -914,6 +917,50 @@ int main() {
             panel.layoutStyle = row.layoutStyle;
             panel.visible = row.visible;
             CHECK(welcomePreviewStep(panel) == row.step, row.what);
+        }
+    }
+
+    g_context = "which panels preview: by the playlist's kind (display-profiles design A.5)";
+    {
+        // The widened Begin rule: layoutStyle is set, as the controller's -welcomePreviewPanel sets it, for jl_style or a
+        // kind whose style isn't Main's (Core/KindStyle.h's welcomeLeavesPanel); a session under way ends separately,
+        // when the pin goes off Main (welcomeLookEnds).
+        const struct {
+            PlaylistKind kind;
+            std::optional<DisplayStyle> style;
+            StylePinFrom from;
+            bool previewing;
+            WelcomePreviewStep step;
+            bool ends;
+            const char *what;
+        } rows[] = {
+            {PlaylistKind::Main, std::nullopt, StylePinFrom::None, false, WelcomePreviewStep::Begin, false, "Main: begins"},
+            {PlaylistKind::Linked, kDisplayStyleRows, StylePinFrom::Kind, false, WelcomePreviewStep::None, false,
+             "a linked playlist in Rows: keeps its own style"},
+            {PlaylistKind::Linked, std::nullopt, StylePinFrom::None, false, WelcomePreviewStep::Begin, false,
+             "a linked playlist at Same as Playlists: begins"},
+            {PlaylistKind::Search, std::nullopt, StylePinFrom::None, false, WelcomePreviewStep::Begin, false,
+             "the search view at Same as Playlists (its default): begins"},
+            {PlaylistKind::Search, kDisplayStyleGrid, StylePinFrom::Kind, false, WelcomePreviewStep::None, false,
+             "the search view in Grid: keeps it"},
+            {PlaylistKind::Search, kDisplayStyleList, StylePinFrom::Layout, false, WelcomePreviewStep::None, false,
+             "jl_style on the search view: keeps it (W8)"},
+            {PlaylistKind::Search, kDisplayStyleGrid, StylePinFrom::Kind, true, WelcomePreviewStep::Show, true,
+             "previewing when Browsing on took the Browser to the search view's Grid: the session ends (I2)"},
+            {PlaylistKind::Search, std::nullopt, StylePinFrom::None, true, WelcomePreviewStep::Show, false,
+             "previewing, the search view following: shows the change"},
+        };
+        for (const auto &row : rows) {
+            KindPin pin;
+            pin.kind = row.kind;
+            pin.style = row.style;
+            pin.from = row.from;
+            WelcomePreviewPanel panel;
+            panel.previewing = row.previewing;
+            panel.layoutStyle = welcomeLeavesPanel(row.from == StylePinFrom::Layout, pin);
+            panel.visible = true;
+            CHECK(welcomePreviewStep(panel) == row.step, row.what);
+            CHECK(welcomeLookEnds(pin, row.previewing) == row.ends, row.what);
         }
     }
 

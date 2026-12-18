@@ -26,7 +26,13 @@
 //  The album colors toggle (P13 S1), the one item after the sections that isn't a style option: after a separator, enabled
 //  with a host (jl_style or not), checked exactly while the host's settings have album colors on, no represented object
 //  and so no choice to the preview (a highlight previews the stored settings); choosing it tells the host the other state
-//  of what it showed, once, and commits nothing; after a close, the revert still comes. Run by Scripts/build.sh.
+//  of what it showed, once, and commits nothing; after a close, the revert still comes.
+//
+//  A panel showing a linked playlist or the search view (display-profiles design A.5, answer 4): the host's kind title,
+//  disabled, then "Same as Playlists" indented, with its own index (kStyleChoiceSameAsPlaylists), then a separator and the
+//  same sections; the check mark on the option the settings show, or on "Same as Playlists" alone while the kind follows;
+//  choosing it commits its index and highlighting it previews it; jl_style's menu wins over a kind title, and Main's is as
+//  before. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStyleMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -53,6 +59,9 @@ using namespace simplaylist;
     SimPlaylistSettings _settings;
     // What styleMenuLayoutStyle answers: -1 for no jl_style.
     NSInteger _layoutStyle;
+    // What styleMenuKindTitle and styleMenuKindFollowsPlaylists answer: nil and NO for a Main panel.
+    NSString *_kindTitle;
+    BOOL _follows;
     std::vector<NSInteger> _commits;
     // Each album colors toggle the host was told, in order.
     std::vector<bool> _albumColors;
@@ -73,6 +82,14 @@ using namespace simplaylist;
 
 - (NSInteger)styleMenuLayoutStyle {
     return _layoutStyle;
+}
+
+- (NSString *)styleMenuKindTitle {
+    return _kindTitle;
+}
+
+- (BOOL)styleMenuKindFollowsPlaylists {
+    return _follows;
 }
 
 - (void)styleMenuCommitChoice:(NSInteger)choice {
@@ -285,7 +302,7 @@ void testCommit() {
     host->_commits.clear();
     NSMenu *menu = [styleMenu standaloneMenu];
     NSMenuItem *option = optionsOf(menu)[0];
-    option.representedObject = @(kDisplayStyleChoiceCount);
+    option.representedObject = @(kStyleChoiceSameAsPlaylists + 1);
     [menu performActionForItemAtIndex:[menu indexOfItem:option]];
     option.representedObject = @(-1);
     [menu performActionForItemAtIndex:[menu indexOfItem:option]];
@@ -536,6 +553,83 @@ NSMenuItem *itemTitled(NSMenu *menu, NSString *title) {
     return nil;
 }
 
+// A panel showing a linked playlist or the search view (display-profiles design A.5, answer 4): the kind's title, then
+// "Same as Playlists" as an option with its own index, then the sections; one check mark; its choice and highlight go to
+// the host like any option's.
+void testKindPanel() {
+    FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
+    SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
+    host->_kindTitle = @"Linked playlists";
+    host->_settings = SimPlaylistSettings{};
+    host->_settings.displayStyle = kDisplayStyleRows;
+    host->_settings.rowsGroupHeaders = 1;
+
+    g_context = "kind panel: the items";
+    for (NSMenu *menu : {[styleMenu standaloneMenu], [styleMenu displayStyleItem].submenu}) {
+        CHECK_STR(titlesOf(menu), std::string("Linked playlists | Same as Playlists | - | ") + kExpectedTitles,
+                  "the kind's title and Same as Playlists above the same sections");
+        NSMenuItem *title = menu.itemArray[0];
+        CHECK(!title.enabled && title.action == nullptr && title.representedObject == nil && title.indentationLevel == 0,
+              "the title is disabled, with no action, flush left");
+        NSMenuItem *sameAs = menu.itemArray[1];
+        CHECK(sameAs.enabled && sameAs.target == styleMenu && sameAs.action == @selector(choiceItemClicked:),
+              "Same as Playlists is an option");
+        CHECK([sameAs.representedObject isKindOfClass:[NSNumber class]] &&
+                  [sameAs.representedObject integerValue] == kStyleChoiceSameAsPlaylists,
+              "with its own index, one past the table");
+        CHECK_EQ(sameAs.indentationLevel, 1, "indented under the title");
+        CHECK_STR(checkedOf(menu), "With Group Headers", "the kind's own style: the option it shows");
+        bool allEnabled = true;
+        for (NSMenuItem *item : optionsOf(menu)) allEnabled = allEnabled && item.enabled;
+        CHECK(allEnabled, "every option enabled");
+    }
+    host->_kindTitle = @"Search view";
+    CHECK_STR(titlesOf([styleMenu standaloneMenu]), std::string("Search view | Same as Playlists | - | ") + kExpectedTitles,
+              "the search view's title");
+
+    g_context = "kind panel: following";
+    host->_follows = YES;
+    host->_settings = SimPlaylistSettings{};  // Main's List, Above tracks
+    CHECK_STR(checkedOf([styleMenu standaloneMenu]), "Same as Playlists", "the check mark on Same as Playlists alone");
+    host->_settings.albumColors = true;
+    CHECK_STR(checkedOf([styleMenu standaloneMenu]), "Same as Playlists | Album Colors (Experimental)", "and the toggle");
+    host->_settings.albumColors = false;
+
+    g_context = "kind panel: Same as Playlists commits and previews";
+    host->_commits.clear();
+    NSMenu *menu = [styleMenu standaloneMenu];
+    NSMenuItem *sameAs = itemTitled(menu, SimPlaylistStyleMenuSameAsTitle);
+    [menu performActionForItemAtIndex:[menu indexOfItem:sameAs]];
+    CHECK_EQ(host->_commits.size(), 1, "the host told once");
+    if (!host->_commits.empty()) CHECK_EQ(host->_commits[0], kStyleChoiceSameAsPlaylists, "with its index");
+    host->_preview.clear();
+    menu = [styleMenu standaloneMenu];
+    [styleMenu menuWillOpen:menu];
+    [styleMenu menu:menu willHighlightItem:itemTitled(menu, SimPlaylistStyleMenuSameAsTitle)];
+    [styleMenu flushPendingPreview];
+    [styleMenu menu:menu willHighlightItem:itemTitled(menu, @"Medium Tiles")];
+    [styleMenu flushPendingPreview];
+    [styleMenu menu:menu willHighlightItem:menu.itemArray[0]];
+    [styleMenu flushPendingPreview];
+    CHECK_STR(joined(host->_preview),
+              "begin, preview " + std::to_string((long)kStyleChoiceSameAsPlaylists) + ", preview 7, preview -1",
+              "Same as Playlists previewed by its index, an option by its own, the title as the stored settings");
+    [styleMenu menuDidClose:menu];
+    [styleMenu menuTrackingDidReturn];
+    spin(0.05);
+
+    g_context = "kind panel: jl_style wins";
+    host->_layoutStyle = kDisplayStyleGrid;
+    CHECK_STR(titlesOf([styleMenu standaloneMenu]), std::string("Set by the layout | - | ") + kExpectedTitles,
+              "the layout's menu, no kind title or Same as Playlists");
+    host->_layoutStyle = -1;
+    host->_kindTitle = nil;
+    host->_follows = NO;
+    CHECK_STR(titlesOf([styleMenu standaloneMenu]), kExpectedTitles, "Main: as before");
+    host->_kindTitle = @"";
+    CHECK_STR(titlesOf([styleMenu standaloneMenu]), kExpectedTitles, "an empty title: as Main");
+}
+
 void testAlbumColorsToggle() {
     FakeStyleMenuHost *host = [[FakeStyleMenuHost alloc] init];
     SimPlaylistStyleMenu *styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:host];
@@ -610,6 +704,7 @@ int main() {
         testEndAfterReturn();
         testLayoutStyle();
         testAlbumColorsToggle();
+        testKindPanel();
     }
     TEST_MAIN_END();
 }
