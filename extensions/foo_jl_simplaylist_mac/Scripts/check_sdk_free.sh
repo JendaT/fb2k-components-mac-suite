@@ -4,12 +4,13 @@
 # header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
 # sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4), the header menu's sort items (P9-7),
 # the status pill and its popover (p9s-design S4), Try JL Shell's drawing (P16), Try JL Shell's install confirmation
-# (P17) and the controller's six headers;
+# (P17), the File Info element's view (display-profiles design B.5) and the controllers' headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
 # src/Core/WelcomeSheetPolicy.h (Z3), the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3), the
 # search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
 # shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
-# src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), compile as plain C++: no SDK,
+# src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), and the File Info model,
+# src/Core/FileInfoModel.cpp (B.4), compile as plain C++: no SDK,
 # no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
 #
@@ -74,6 +75,9 @@ fi
 # is; its controller's .mm is the SDK side, so JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
 # Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; Core/PlaylistFind.cpp, its matcher and
 # model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
+# The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the view is; its model,
+# Core/FileInfoModel.cpp, as plain C++; its controller's .mm is the SDK side, so JLFileInfoController.h is checked alone,
+# through FILEINFO_CONTROLLER_HEADER.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
 CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
@@ -91,6 +95,7 @@ SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
 SEARCH_ELEMENT=build/tests/check_sdk_free_search_element.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
+FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
 FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
@@ -123,6 +128,8 @@ FILES=(
     src/UI/JLSearchStripView.mm
     "$SEARCH_CONTROLLER_HEADER"
     src/UI/SimPlaylistFindBar.mm
+    src/UI/JLFileInfoView.mm
+    "$FILEINFO_CONTROLLER_HEADER"
 )
 
 FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall)
@@ -139,6 +146,7 @@ CXX_FILES=(
     "$SEARCH_SESSION"
     "$SEARCH_ELEMENT"
     src/Core/PlaylistFind.cpp
+    src/Core/FileInfoModel.cpp
 )
 CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall)
 
@@ -154,6 +162,7 @@ printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DI
 printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
 printf '#import "../../src/UI/JLSearchController.h"\n' > "$PROJECT_DIR/$SEARCH_CONTROLLER_HEADER"
+printf '#import "../../src/UI/JLFileInfoController.h"\n' > "$PROJECT_DIR/$FILEINFO_CONTROLLER_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Status.h"\n' > "$PROJECT_DIR/$CONTROLLER_STATUS_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
