@@ -239,6 +239,14 @@ What happens:
 - The icons are hidden when the layout pins `jl_style`. `embeddedPanelParameters` passes the pin through (`src/Core/SearchHostParams.mm:42-51`).
 - They are in `src/UI/JLSearchStripView.mm`, which the Cmd+F work is editing now.
 
+*Corrections 2026-12-18 (A2b build):*
+- The pop-ups' style items reuse the Style pop-up's titles ("List (Classic SimPlaylist)", "Rows (Experimental)", "Grid (Prototype)") after "Same as Playlists", so the three pop-ups name the styles alike.
+- The card table (D492) and the layout report's card counts don't change: the two pop-ups and the hint go inside the Display Style card, which keeps its column. Only `kPrefsControls` (27) and the card's height change.
+- The menu shows one check mark: on "Same as Playlists" while the kind's key is -1, and then on no option (`menuFollowsPlaylists`).
+- The welcome session also ends outside an open (I2): `-applyStoredSettingsFold` ends it, with no step, when the pin it just resolved takes the panel off Main (`welcomeLookEnds`). That covers Browsing turned on with the Browser shown (`handleBrowsingChangedEcho`), a mark, and a kind style chosen. The adopt and the fold share `-endWelcomeLookIfPinnedAway`.
+- The strip icons also show with `jl_browser=none`: the lit icon is the search view's style as its panels resolve it (`kindShownStyle`), which is the embedded Browser's when there is one. A click on the lit icon writes nothing, so it never turns "Same as Playlists" into a fixed style by accident.
+- Preferences and the strip read the kind keys directly (`loadKindStyle`), not through `PlaylistKindsService`, so `kinds_idle`'s `style_reads` stays a count of the panels' reads.
+
 ### A.6 The kinds contract: `jl.playlist.kinds`
 
 **Why a config key and not a playlist property:**
@@ -408,6 +416,8 @@ The census stays untouched in every `kinds` launch, because overlay writes don't
 - K8 drives the sheet's look through each controller's `welcomePreviewShow:` and `welcomePreviewEndKeeping:`, as `WelcomeCoordinator` does, with Done's `display_style` written to the overlay; no sheet is shown. A step after the switch (`k8_done_again`) gives the sheet's next look, which must not begin on B.
 - K9-K11's Browser is the playlist the host goes back to at launch (D46: base's active one, seeded at the same index so nothing switches), named by the owner key, which `startPlan` pins through the overlay from the plan's `browser_owner` before the router's start hop. The router resolves no Browser (the playlist has no role property) and no role panel makes one (an owner is recorded, D211), so the census stays untouched. The embedded Browser shows no playlist and is checked by its role. K9 and K11 run in the one search launch. (First run a2akinds1 named the 10k fixture, seeded with `--active`, which the host had left by the first draw.)
 - "One derive" means one in each switching panel's open (`open_applies`, the `apply_b` spans on main inside the `rebuild` scope): one in the main launch, two at K9's switches, where two panels follow the active playlist. A large list's detection lands later and derives again (`land_applies`, inside `job_land`), as on any open; every other derive fails the check. A step's config writes are named by family (`keys_written`); a switch's are scroll anchors (the outgoing one at the switch, the incoming one at the landing), and no step may write a style, kind style or suite key.
+
+*Correction 2026-12-18 (A2b build):* K5 runs after K6 on B with the overlay on, and adds answer 4's "Same as Playlists": highlighted, B previews Main's List with nothing written; chosen, it writes `linked_display_style=-1` alone and B follows Main; then the keys leave the overlay and B is back in Rows. The probe ends the trial if the overlay doesn't hold each value, and the report's store check lets K5's own two writes through.
 
 ---
 
