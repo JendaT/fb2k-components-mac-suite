@@ -1381,7 +1381,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     [_cards addHint:ns(simplaylist::kSearchEngineHint) x:x y:&y width:w lines:1];
     y += kRowGap;
 
-    [self addHeading:simplaylist::kPanelLinesHeading x:x y:&y width:w];
+    NSTextField *linesHeading = [self addHeading:simplaylist::kPanelLinesHeading x:x y:&y width:w];
+    [self addHelpAfter:linesHeading text:simplaylist::kPanelLinesHelp topic:simplaylist::kPanelLinesTopic];
     [_cards addHint:ns(simplaylist::kPanelLinesHint) x:x y:&y width:w lines:1];
     y += kRowGap;
     struct LineButton {

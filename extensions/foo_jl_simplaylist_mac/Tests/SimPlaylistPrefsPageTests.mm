@@ -624,8 +624,8 @@ void checkMainPage() {
             CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
             CHECK_EQ(report.cut, 0u, "no text cut");
             CHECK_EQ(report.cards, 8u, "eight cards");
-            CHECK_EQ(report.help, 5u, "five (?) buttons");
-            CHECK_EQ(report.helpTexts, 5u, "each with a text");
+            CHECK_EQ(report.help, 6u, "six (?) buttons");
+            CHECK_EQ(report.helpTexts, 6u, "each with a text");
             CHECK_EQ(report.columns, (NSUInteger)n, "its columns");
             CHECK_DOUBLE_EQ(report.width, pageWidth(n), "as wide as its columns");
             CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
@@ -659,12 +659,12 @@ void checkMainPage() {
         CHECK(inside(page.bounds, c.infoButton.frame), "on the page");
 
         g_context = "the (?) buttons, " + std::to_string(n) + " columns";
-        CHECK_EQ(c.helpButtons.count, 5u, "five");
+        CHECK_EQ(c.helpButtons.count, 6u, "six");
         const char *const helpTopics[] = {prefs_text::kPatternSyntaxTopic, prefs_text::kGroupPatternTopic,
                                           prefs_text::kKeepPlayingTopic, prefs_text::kTryALineTopic,
-                                          prefs_text::kTryShellTopic};
-        bool helpsInOrder = c.helpButtons.count == 5;
-        for (NSUInteger i = 0; helpsInOrder && i < 5; i++) {
+                                          simplaylist::kPanelLinesTopic, prefs_text::kTryShellTopic};
+        bool helpsInOrder = c.helpButtons.count == 6;
+        for (NSUInteger i = 0; helpsInOrder && i < 6; i++) {
             NSString *label = [@"Help: " stringByAppendingString:ns(helpTopics[i])];
             helpsInOrder = [c.helpButtons[i].accessibilityLabel isEqualToString:label] &&
                            popoverText(c.helpButtons[i]).length > 0;
@@ -783,6 +783,7 @@ void checkMainPage() {
         {prefs_text::kGroupPatternTopic, prefs_text::kGroupPatternHelp, c.groupPatternCheckbox},
         {prefs_text::kKeepPlayingTopic, prefs_text::kKeepPlayingHelp, c.keepPlayingPlaylistCheckbox},
         {prefs_text::kTryALineTopic, prefs_text::kTryALineHelp, findLabel(page, ns(prefs_text::kLayoutLinesCard).uppercaseString)},
+        {simplaylist::kPanelLinesTopic, simplaylist::kPanelLinesHelp, findLabel(page, ns(simplaylist::kPanelLinesHeading))},
         {prefs_text::kTryShellTopic, shellHelp.c_str(), findLabel(page, ns(prefs_text::kTryShellBadge).uppercaseString)},
     };
     CHECK_EQ(c.helpButtons.count, std::size(helps), "one each");
@@ -1037,7 +1038,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK_EQ(report.overlaps, 0u, "no overlap");
     CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
     CHECK_EQ(report.cut, 0u, "no text cut");
-    CHECK(report.cards == 8 && report.help == 5 && report.helpTexts == 5, "eight cards, five (?) with their texts");
+    CHECK(report.cards == 8 && report.help == 6 && report.helpTexts == 6, "eight cards, six (?) with their texts");
     CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
     CHECK(report.columns == (NSUInteger)c.columns && report.width == pageWidth((int)c.columns), "the page's columns and width");
 

@@ -15,6 +15,11 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 ### Changed
 - **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
 - **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
+- **Panel lines**: A (?) explains the Search, Browser and Now Playing panels and how to add one.
+
+### Fixed
+- **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.
+- **Column resizing**: In JL Shell, the divider right of the column that fills the width (usually Title) can be dragged; it resizes the next column.
 
 ## [2.0.1] - 2026-12-16
 

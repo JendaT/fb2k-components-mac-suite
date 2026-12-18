@@ -48,6 +48,26 @@ inline constexpr const char *kSearchEngineHint =
     "A search with field syntax, such as artist HAS bach, always uses foobar2000's.";
 inline constexpr const char *kPanelLinesHeading = "Panel lines";
 inline constexpr const char *kPanelLinesHint = "Copies a line to paste into the layout editor or a JL Shell layout.";
+// The heading's (?): what each of the three panels is, then how to place one.
+inline constexpr const char *kPanelLinesTopic = "Panel lines";
+inline constexpr const char *kPanelLinesHelp =
+    "Each button copies one line that adds a panel to your layout. JL Shell's Playlist page choice \"SimPlaylist with "
+    "Search\" adds the search panel for you; these lines are for any other layout.\n"
+    "\n"
+    "Search panel: a search field, a line per source under it, and a Browser below them. Return shows the results in "
+    "its Browser.\n"
+    "\n"
+    "Browser panel: shows the Browser playlist on its own, where search results and Show in Browser land. Use it with a "
+    "search panel that has no Browser of its own, or to see results somewhere else in the window.\n"
+    "\n"
+    "Now Playing panel: shows the Now Playing playlist, which a Play from the Browser fills, so what plays stays in view "
+    "while you browse.\n"
+    "\n"
+    "To add one:\n"
+    "1. Click its button.\n"
+    "2. Open View › Layout › Edit Layout…\n"
+    "3. Paste the line where the panel should go, indented like its neighbours (one space per level).\n"
+    "4. Click Apply.";
 // jl_search's prompt at the first verb while Browsing is off (unified-search design 3.2, line 433). [Turn On Browsing]
 // writes what the card's checkbox writes; [Not Now] clears the prompt.
 inline constexpr const char *kSearchBrowsingPrompt =

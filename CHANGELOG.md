@@ -37,6 +37,11 @@ Unified search, first cut; untested in the app.
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
 - **Show in Browser**: Only while a Browser panel is visible.
+- **Panel lines**: A (?) explains the three panels and how to add one.
+
+#### Fixed
+- **Search duplicates**: Accented paths in two Unicode forms show once.
+- **Column resizing**: In JL Shell, the divider right of the width-filling column (usually Title) can be dragged.
 
 ### [2.0.1] - 2026-12-16
 
