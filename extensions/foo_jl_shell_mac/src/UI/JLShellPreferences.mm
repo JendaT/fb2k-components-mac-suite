@@ -5,6 +5,7 @@
 
 #import "JLShellPreferences.h"
 #import "JLShellHost.h"
+#import "JLShellPages.h"
 #import "JLShellTheme.h"
 
 #include "../Core/ShellLook.h"
@@ -88,7 +89,7 @@ const char* const kDrawerKeys[] = {jlshell::keys::kSidebarDrawer, jlshell::keys:
 NSString* const kDrawerRowNames[] = {@"Sidebar", @"Inspector"};
 
 NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's element (sidebarElementChoices)
-NSString* const kInspectorTitle = @"Inspector: Biography";
+NSString* const kInspectorTitlePrefix = @"Inspector: ";  // then its default pages' titles (B2)
 NSString* const kNotInstalled = @" (not installed)";
 NSString* const kNoTab = @"None";
 NSString* const kChoicesHelp = @"SimPlaylist with Search adds a Search page after the Playlist page (SimPlaylist 2.1 or "
@@ -263,7 +264,7 @@ NSInteger drawerTagOfElement(const std::string& element) {
     // --- Panels -------------------------------------------------------------
     [self addSectionHeader:@"Panels"];
     _sidebarCheckbox = [self addCheckbox:kSidebarTitlePrefix action:@selector(sidebarChanged:)];
-    _inspectorCheckbox = [self addCheckbox:kInspectorTitle action:@selector(inspectorChanged:)];
+    _inspectorCheckbox = [self addCheckbox:kInspectorTitlePrefix action:@selector(inspectorChanged:)];
     _panelsHelper = [self addHelperBelow:_inspectorCheckbox x:kControlX width:kControlHelperWidth
                                    texts:@[@"Set by the layout line."] maxLines:1];
 
@@ -472,7 +473,16 @@ NSInteger drawerTagOfElement(const std::string& element) {
 - (void)loadSettings {
     const jlshell::ShellSettings s = jlshell_config::loadSettings();
     _sidebarInstalled = JLShellElementResolves(@(s.sidebarElement.c_str()));
-    _inspectorInstalled = JLShellElementResolves(@(jlshell::kDefaultInspector));
+    // The inspector's default pages (B2): it is there when any one is
+    // installed, and the checkbox names those, or all of them when none is.
+    NSMutableArray<NSString*>* inspectorPages = [NSMutableArray array];
+    NSMutableArray<NSString*>* installedPages = [NSMutableArray array];
+    for (const std::string& name : jlshell::defaultInspector()) {
+        NSString* element = @(name.c_str());
+        [inspectorPages addObject:element];
+        if (JLShellElementResolves(element)) [installedPages addObject:element];
+    }
+    _inspectorInstalled = installedPages.count > 0;
 
     [_layoutPopup selectItemWithTag:(NSInteger)s.preset];
     [_controlsPopup selectItemWithTag:(NSInteger)s.controlsPlace];
@@ -494,8 +504,13 @@ NSInteger drawerTagOfElement(const std::string& element) {
     NSString* sidebarTitle =
         [kSidebarTitlePrefix stringByAppendingString:choiceTitle(jlshell::sidebarElementChoices(), s.sidebarElement)];
     _sidebarCheckbox.title = _sidebarInstalled ? sidebarTitle : [sidebarTitle stringByAppendingString:kNotInstalled];
+    std::vector<std::string> inspectorTitles;
+    for (NSString* title in JLShellPageTitles(_inspectorInstalled ? installedPages : inspectorPages, @[])) {
+        inspectorTitles.emplace_back(title.UTF8String ?: "");
+    }
+    NSString* inspectorTitle = [kInspectorTitlePrefix stringByAppendingString:@(jlshell::joinedTitles(inspectorTitles).c_str())];
     _inspectorCheckbox.title =
-        _inspectorInstalled ? kInspectorTitle : [kInspectorTitle stringByAppendingString:kNotInstalled];
+        _inspectorInstalled ? inspectorTitle : [inspectorTitle stringByAppendingString:kNotInstalled];
     [self updateForPreset:s.preset];
 
     // The pane counts in every preset. One that isn't installed keeps its

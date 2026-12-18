@@ -36,6 +36,7 @@ static NSString* JLShellPageTitle(NSString* element) {
         @"spectrum": @"Spectrum",
         @"vectorscope": @"Vectorscope",
         @"biography": @"Biography",
+        @"jl_fileinfo": @"File Info",  // SimPlaylist's File Info panel, the inspector's second page (B2)
         @"queue_manager": @"Queue",
         @"plorg": @"Playlists",
         @"playlist-picker": @"Playlists",
@@ -183,6 +184,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         _header.title = _titles.firstObject;
         NSString* name = _elements.firstObject;
         if ([name isEqualToString:@"biography"]) _header.symbol = @"person";
+        else if ([name isEqualToString:@"jl_fileinfo"]) _header.symbol = @"info.circle";
         else if ([name isEqualToString:@"plorg"] || [name isEqualToString:@"playlist-picker"]) _header.symbol = @"music.note.list";
         _header.accessibilityLabel = _header.title;
     }

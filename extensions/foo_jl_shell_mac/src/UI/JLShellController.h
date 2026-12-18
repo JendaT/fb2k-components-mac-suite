@@ -47,7 +47,9 @@
 //    pages=<element,element,...> default simplaylist,albumart_ext (tabs: simplaylist,albumart_ext,spectrum),
 //                                with the Preferences choice for the first page in place of simplaylist
 //    titles=<label,label,...>    default built-in labels
-//    inspector=<element|none>    default biography (tabs: none)
+//    inspector=<element,...|none> default biography,jl_fileinfo, the defaults
+//                                that resolve (tabs: none); two or more are
+//                                pages with a switcher
 //    controls=<element|none>     default playback_controls (tabs: none)
 //    seekbar=<element|none>      default waveform-seekbar (tabs: none)
 //    sidebar_drawer=<element,...|none>    default the Preferences list (tabs: ignored)

@@ -24,17 +24,17 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 @implementation JLShellSideViewController {
     BOOL _inspector;
     NSArray<NSString*>* _drawerElements;
-    JLShellPagesViewController* _topPages;     // the side's element, one page
+    JLShellPagesViewController* _topPages;     // the side's elements, a page each
     JLShellPanelViewController* _topPanel;
     JLShellPanelViewController* _drawerPanel;  // only while the drawer has tabs
     JLShellPagesViewController* _drawerPages;
 }
 
-- (instancetype)initWithElementName:(NSString*)element
-                               slot:(NSString*)slot
-                     drawerElements:(NSArray<NSString*>*)tabs
-                          inspector:(BOOL)inspector
-                               look:(const jlshell::EffectiveLook&)look {
+- (instancetype)initWithElementNames:(NSArray<NSString*>*)elements
+                                slot:(NSString*)slot
+                      drawerElements:(NSArray<NSString*>*)tabs
+                           inspector:(BOOL)inspector
+                                look:(const jlshell::EffectiveLook&)look {
     self = [super initWithOpenKey:inspector ? jlshell::keys::kInspectorDrawerOpen : jlshell::keys::kSidebarDrawerOpen
                         heightKey:inspector ? jlshell::keys::kInspectorDrawerHeight : jlshell::keys::kSidebarDrawerHeight
                           logName:inspector ? @"inspector drawer" : @"sidebar drawer"];
@@ -42,7 +42,8 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
         _inspector = inspector;
         _look = look;
         _drawerElements = [tabs copy] ?: @[];
-        _topPages = [[JLShellPagesViewController alloc] initWithPageElements:@[ element ]
+        // Eager, as content pages: every element is created with the side.
+        _topPages = [[JLShellPagesViewController alloc] initWithPageElements:elements
                                                                       titles:@[]
                                                                         slot:slot
                                                                         lazy:NO
@@ -55,7 +56,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    [_topPanel showChild:_topPages];  // instantiates the side's element
+    [_topPanel showChild:_topPages];  // instantiates the side's elements
     if (_drawerElements.count) [self addDrawer];
 }
 

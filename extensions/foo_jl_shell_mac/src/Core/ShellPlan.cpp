@@ -20,6 +20,11 @@ const std::vector<std::string>& defaultTabsPages() {
     return pages;
 }
 
+const std::vector<std::string>& defaultInspector() {
+    static const std::vector<std::string> pages = parseNameList(kDefaultInspector);
+    return pages;
+}
+
 namespace {
 
 /// `defaults` with the Playlist page's element chosen in Preferences in place
@@ -62,9 +67,12 @@ ShellPlan makeTabsPlan(const ShellSettings& settings, const LayoutParams& params
         return Region{*name, !resolves(*name)};
     };
     plan.sidebar = typed(params.sidebar);
-    plan.inspector = typed(params.inspector);
+    // inspector= is a list (B2): a page per name, as pages= reads it.
+    if (params.inspector) {
+        for (const std::string& name : *params.inspector) plan.inspector.push_back(Region{name, !resolves(name)});
+    }
     plan.sidebarShown = plan.sidebar.has_value();
-    plan.inspectorShown = plan.inspector.has_value();
+    plan.inspectorShown = !plan.inspector.empty();
 
     // Of the Preferences, only the Playlist page's element (P12-9), and only
     // when the line has no pages=.
@@ -106,14 +114,39 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         }
         return byDefault(fallback);
     };
+    // What a name instantiates, for the one-of-each rules: the inspector's
+    // list and the drawers.
+    const auto identityOf = [&](const std::string& name) {
+        std::string id = identity ? identity(name) : std::string();
+        return id.empty() ? name : id;
+    };
 
     // The sidebar's and the Playlist page's elements are Preferences choices
     // (P12-9): they stand in for the defaults, so a line's sidebar= or pages=
     // still wins.
     plan.sidebar = region(params.sidebar, settings.sidebarElement);
-    plan.inspector = region(params.inspector, kDefaultInspector);
+    // The inspector's pages (B2): each entry under its source's rule, as a
+    // single region's (`region` above): a default entry that doesn't resolve
+    // is left out, a line's entry stays as a placeholder. One instance of
+    // each element in the list: a repeat, under any name, is left out.
+    {
+        const bool given = fromLine && params.inspector;
+        std::vector<std::string> listed;  // identities
+        for (const std::string& name : given ? *params.inspector : defaultInspector()) {
+            const std::optional<Region> entry = given ? std::optional<Region>(Region{name, !resolves(name)})
+                                                      : byDefault(name);
+            if (!entry) continue;
+            const std::string id = identityOf(name);
+            if (std::find(listed.begin(), listed.end(), id) != listed.end()) {
+                plan.leftOut.push_back(name);
+                continue;
+            }
+            listed.push_back(id);
+            plan.inspector.push_back(*entry);
+        }
+    }
     plan.sidebarShown = plan.sidebar.has_value() && (fromLine || settings.sidebar);
-    plan.inspectorShown = plan.inspector.has_value() && (fromLine || settings.inspector);
+    plan.inspectorShown = !plan.inspector.empty() && (fromLine || settings.inspector);
 
     if (fromLine && params.pages) {
         for (const std::string& name : *params.pages) plan.pages.push_back(Region{name, !resolves(name)});
@@ -182,20 +215,17 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
     if (plan.spectrogramAvailable) plan.paneKeep.push_back(kSpectrogramElement);
 
     // Drawers: one instance of each element, so a tab never repeats a side's
-    // element, a page or (for the inspector) a sidebar tab. Compared by what
-    // each name instantiates, so an alias of a shown element is shown too.
-    const auto identityOf = [&](const std::string& name) {
-        std::string id = identity ? identity(name) : std::string();
-        return id.empty() ? name : id;
-    };
+    // element (any inspector page), a page or (for the inspector) a sidebar
+    // tab. Compared by what each name instantiates, so an alias of a shown
+    // element is shown too.
     std::vector<std::string> shown;  // identities
     if (plan.sidebar) shown.push_back(identityOf(plan.sidebar->element));
-    if (plan.inspector) shown.push_back(identityOf(plan.inspector->element));
+    for (const Region& page : plan.inspector) shown.push_back(identityOf(page.element));
     for (const Region& page : plan.pages) shown.push_back(identityOf(page.element));
-    const auto drawer = [&](const std::optional<Region>& side, const std::optional<std::vector<std::string>>& given,
+    const auto drawer = [&](bool hasSide, const std::optional<std::vector<std::string>>& given,
                             const std::vector<std::string>& stored) {
         std::vector<std::string> tabs;
-        if (!side) return tabs;
+        if (!hasSide) return tabs;
         for (const std::string& name : (fromLine && given) ? *given : stored) {
             if (!resolves(name)) {
                 plan.leftOut.push_back(name);
@@ -211,8 +241,8 @@ ShellPlan makePlan(const ShellSettings& settings, const LayoutParams& params,
         }
         return tabs;
     };
-    plan.sidebarDrawer = drawer(plan.sidebar, params.sidebarDrawer, settings.sidebarDrawer);
-    plan.inspectorDrawer = drawer(plan.inspector, params.inspectorDrawer, settings.inspectorDrawer);
+    plan.sidebarDrawer = drawer(plan.sidebar.has_value(), params.sidebarDrawer, settings.sidebarDrawer);
+    plan.inspectorDrawer = drawer(!plan.inspector.empty(), params.inspectorDrawer, settings.inspectorDrawer);
 
     plan.look = settings.look;
     plan.corners = settings.corners;

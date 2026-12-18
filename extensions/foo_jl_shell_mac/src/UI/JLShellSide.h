@@ -3,14 +3,19 @@
 //  foo_jl_shell
 //
 //  The sidebar or the inspector in window mode (P12): the side's element in
-//  a panel, over a bottom drawer with tabs. The fold (split, toggle, sizes,
-//  never growing the window) is JLShellFoldViewController's (UI/JLShellFold.h),
-//  under <side>_drawer_open and <side>_drawer_height; the drawer reuses the
-//  pane's metrics (Core/ShellGeometry.h).
+//  a panel, over a bottom drawer with tabs. The inspector may have several
+//  elements (B2: Biography and File Info): pages with a switcher in the
+//  same panel. The fold (split, toggle, sizes, never growing the window) is
+//  JLShellFoldViewController's (UI/JLShellFold.h), under <side>_drawer_open
+//  and <side>_drawer_height; the drawer reuses the pane's metrics
+//  (Core/ShellGeometry.h).
 //
 //  - The element's panel gets a 36 pt header with the drawer toggle at its
 //    top right while the drawer has tabs; with none, the element fills the
-//    panel and there is no toggle.
+//    panel and there is no toggle. Two or more elements always have the
+//    header, with the switcher (UI/JLShellPages.h). All are created when the
+//    side first shows, and the first is selected; the selection isn't
+//    remembered.
 //  - The drawer's tabs are lazy pages (UI/JLShellPages.h, slot "drawer"): a
 //    tab's element is created only when the drawer is open, that tab is
 //    selected and the side is shown (sideShown), and kept, hidden, until the
@@ -35,14 +40,14 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface JLShellSideViewController : JLShellFoldViewController
-/// `element` is hosted with jl_slot=`slot` ("sidebar" or "inspector");
-/// `tabs` are the plan's drawer list (resolving, tab order), empty for no
-/// drawer.
-- (instancetype)initWithElementName:(NSString*)element
-                               slot:(NSString*)slot
-                     drawerElements:(NSArray<NSString*>*)tabs
-                          inspector:(BOOL)inspector
-                               look:(const jlshell::EffectiveLook&)look;
+/// `elements` (one or more, page order) are hosted with jl_slot=`slot`
+/// ("sidebar" or "inspector"); `tabs` are the plan's drawer list
+/// (resolving, tab order), empty for no drawer.
+- (instancetype)initWithElementNames:(NSArray<NSString*>*)elements
+                                slot:(NSString*)slot
+                      drawerElements:(NSArray<NSString*>*)tabs
+                           inspector:(BOOL)inspector
+                                look:(const jlshell::EffectiveLook&)look;
 /// Both panels; kept for a side that hasn't loaded yet.
 @property (nonatomic) jlshell::EffectiveLook look;
 /// The drawer has tabs, so the toggle is shown.
@@ -50,10 +55,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// The tab titles joined for a sentence ("Queue and Library"); the toggle's
 /// label, and its tooltip after "Show " or "Hide ".
 @property (nonatomic, readonly, copy) NSString* drawerTitles;
-/// The slot hosting the side's element, once loaded.
+/// The slot hosting the side's first element, once loaded.
 @property (nonatomic, readonly, nullable) JLShellSlotViewController* sideSlot;
-/// The side's element as one page, whose header holds the drawer toggle
-/// (and, under the Compact titlebar, what the top row needs, P13c).
+/// The side's elements as pages, whose header holds the switcher (two or
+/// more), the drawer toggle and, under the Compact titlebar, what the top
+/// row needs (P13c).
 @property (nonatomic, readonly) JLShellPagesViewController* topPages;
 /// The panel holding topPages, once the side has loaded (Compact's
 /// notches go on it, P15).
@@ -68,7 +74,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// drawer is created folded and comes back open if it was left open.
 /// Before the view loads it only stores the list.
 - (void)setDrawerElements:(NSArray<NSString*>*)tabs;
-/// Removes the side's element, every created tab and a footer it still
+/// Removes the side's elements, every created tab and a footer it still
 /// holds, each view leaving the window first. Call before removing the
 /// side's split item.
 - (void)tearDown;

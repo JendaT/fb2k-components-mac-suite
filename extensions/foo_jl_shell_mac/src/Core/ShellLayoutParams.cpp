@@ -28,6 +28,14 @@ bool isNone(const std::string& value) {
 
 }  // namespace
 
+std::vector<std::string> parseNameList(const std::string& list) {
+    std::vector<std::string> names;
+    for (const std::string& item : splitTrimmed(list)) {
+        if (!isNone(item)) names.push_back(item);
+    }
+    return names;
+}
+
 LayoutParams parseLayoutParams(const std::map<std::string, std::string>& params) {
     LayoutParams out;
 
@@ -54,19 +62,15 @@ LayoutParams parseLayoutParams(const std::map<std::string, std::string>& params)
         return isNone(*v) ? std::string() : *v;
     };
     out.sidebar = single("sidebar");
-    out.inspector = single("inspector");
     out.controls = single("controls");
     out.seekbar = single("seekbar");
 
     const auto list = [&](const char* key) -> std::optional<std::vector<std::string>> {
         const auto v = given(key);
         if (!v) return std::nullopt;
-        std::vector<std::string> names;
-        for (const std::string& item : splitTrimmed(*v)) {
-            if (!isNone(item)) names.push_back(item);
-        }
-        return names;
+        return parseNameList(*v);
     };
+    out.inspector = list("inspector");  // B2: biography,jl_fileinfo is two pages
     out.pages = list("pages");
     out.sidebarDrawer = list("sidebar_drawer");
     out.inspectorDrawer = list("inspector_drawer");

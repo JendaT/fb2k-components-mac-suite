@@ -14,6 +14,12 @@
 //  - under "From the layout line" a region key in the line counts (none or
 //    empty: none; a name that doesn't resolve: placeholder), a key it leaves
 //    out gets the default if that resolves, and the checkboxes don't apply;
+//  - the inspector is a list of pages (B2): the line's inspector= under
+//    "From the layout line", otherwise kDefaultInspector. Each entry follows
+//    its source's rule: a default entry that doesn't resolve is left out, so
+//    without File Info the default is Biography alone; an entry typed in the
+//    line stays, as a placeholder. One instance of each element in the list,
+//    compared by `identity` as the drawers are (below): a repeat is left out;
 //  - the sidebar's element and the first (Playlist) page's element are the
 //    Preferences choices (P12-9, D388) in place of plorg and simplaylist, in
 //    every preset; a line's sidebar= or pages= still wins under "From the
@@ -28,10 +34,11 @@
 //  - each side with a region has a bottom drawer (P12): its tabs are the
 //    line's sidebar_drawer= / inspector_drawer= under "From the layout
 //    line" when given, otherwise the Preferences list; names that don't
-//    resolve are left out, and so is a name shown elsewhere (either side's
-//    element, a page, or for the inspector a sidebar tab): one instance of
-//    each, compared by the element a name instantiates (`identity`), so an
-//    alias of a shown element counts as shown. A hidden side keeps its list.
+//    resolve are left out, and so is a name shown elsewhere (the sidebar's
+//    element, an inspector page, a page, or for the inspector a sidebar
+//    tab): one instance of each, compared by the element a name
+//    instantiates (`identity`), so an alias of a shown element counts as
+//    shown. A hidden side keeps its list.
 //  - the pane mode (P12-5, the shell's menus) picks what the pane shows:
 //    Spectrum and Vectorscope (the enabled ones that resolve); Spectrogram
 //    in their place; or Spectrogram over the pages, with Spectrum and
@@ -39,8 +46,10 @@
 //    first, and "spectrogram" is left out.
 //  Tabs mode reads the line as 0.2.0 did and, of the Preferences, only the
 //  Playlist page's element, which stands in for simplaylist in the default
-//  pages (no pages= in the line). It has no drawers and no pane; its look is
-//  Standard corners and Frosted glass, and its titlebar Standard.
+//  pages (no pages= in the line). Its inspector= is a list too, read as
+//  pages= is: a page per name, a placeholder for one that doesn't resolve.
+//  It has no drawers and no pane; its look is Standard corners and Frosted
+//  glass, and its titlebar Standard.
 //
 
 #pragma once
@@ -59,7 +68,9 @@ namespace jlshell {
 /// The sidebar's is the first of sidebarElementChoices(); Preferences may
 /// choose another (P12-9).
 inline constexpr const char* kDefaultSidebar = "plorg";
-inline constexpr const char* kDefaultInspector = "biography";
+/// The inspector's pages (B2), as an inspector= value: Biography, then
+/// SimPlaylist's File Info panel. defaultInspector() is the parsed list.
+inline constexpr const char* kDefaultInspector = "biography,jl_fileinfo";
 inline constexpr const char* kDefaultControls = "playback_controls";
 inline constexpr const char* kDefaultSeekbar = "waveform-seekbar";
 /// The element the Spectrogram pane modes show.
@@ -70,6 +81,8 @@ inline constexpr const char* kSpectrogramElement = "spectrogram";
 const std::vector<std::string>& defaultPages();
 /// Tabs mode's pages default, as in 0.2.0; the first is the Playlist page too.
 const std::vector<std::string>& defaultTabsPages();
+/// kDefaultInspector as a list, in page order.
+const std::vector<std::string>& defaultInspector();
 
 enum class Edge { None, Bottom, Top };
 
@@ -85,7 +98,8 @@ struct Region {
 
 struct ShellPlan {
     bool tabs = false, meter = false;
-    std::optional<Region> sidebar, inspector;
+    std::optional<Region> sidebar;
+    std::vector<Region> inspector;  // its pages in order (B2); empty: no inspector
     bool sidebarShown = false, inspectorShown = false;
     std::vector<Region> pages;
     std::vector<std::string> titles;  // empty titles: built-in labels
@@ -110,8 +124,9 @@ struct ShellPlan {
     Corners corners = Corners::Standard;  // window mode; tabs mode keeps Standard
     GlassStyle glass = GlassStyle::Frosted;  // window mode; tabs mode keeps Frosted
     Titlebar titlebar = Titlebar::Standard;  // window mode; tabs mode keeps Standard
-    /// Diagnostics only (not compared by diff): default elements, pane
-    /// candidates and drawer tabs left out because they don't resolve, and
+    /// Diagnostics only (not compared by diff): default elements (inspector
+    /// entries included), pane candidates and drawer tabs left out because
+    /// they don't resolve, an inspector entry repeating one before it, and
     /// drawer tabs left out because they are shown elsewhere.
     std::vector<std::string> leftOut;
 };

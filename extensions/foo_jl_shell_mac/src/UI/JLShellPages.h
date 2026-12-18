@@ -3,9 +3,10 @@
 //  foo_jl_shell
 //
 //  One hosted component per page, a segmented control to switch: the
-//  content area, a side's element (one page) and a drawer's tabs. Pages are
-//  hidden, never destroyed, so they keep their state and well-behaved
-//  components pause while hidden (readiness contract, section 3).
+//  content area, a side's elements (one page, or the inspector's list, B2)
+//  and a drawer's tabs. Pages are hidden, never destroyed, so they keep
+//  their state and well-behaved components pause while hidden (readiness
+//  contract, section 3).
 //
 //  A 36 pt header holds the switcher, centred, and an optional trailing
 //  accessory. It is there when there are two or more pages or an accessory

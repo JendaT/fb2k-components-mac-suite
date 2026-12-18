@@ -50,12 +50,24 @@ static bool isRegion(const std::optional<Region>& r, const char* element, bool p
     return r && r->element == element && r->placeholder == placeholder;
 }
 
+// The inspector's pages (B2): these elements in this order, the ones in
+// `placeholders` typed in the line and not installed.
+static bool isPages(const std::vector<Region>& pages, const Names& names, const std::set<std::string>& placeholders = {}) {
+    if (elements(pages) != names) return false;
+    for (const Region& r : pages) {
+        if (r.placeholder != (placeholders.count(r.element) > 0)) return false;
+    }
+    return true;
+}
+
+static const Names kInspectorDefault{"biography", "jl_fileinfo"};
+
 static void testBarBottomDefaults() {
     const ShellPlan p = makePlan(withPreset(Preset::BarBottom), parseLayoutParams({}), resolverMissing());
     CHECK(!p.tabs);
     CHECK(!p.meter);
     CHECK(isRegion(p.sidebar, "plorg"));
-    CHECK(isRegion(p.inspector, "biography"));
+    CHECK(isPages(p.inspector, kInspectorDefault));
     CHECK(p.sidebarShown && p.inspectorShown);
     CHECK((elements(p.pages) == Names{"simplaylist", "albumart_ext"}));
     CHECK(p.titles.empty());
@@ -108,12 +120,12 @@ static void testEdgeNoneExactlyWhenAbsent() {
 static void testUnresolvedLeftOutUnderPresets() {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
         const ShellPlan p = makePlan(withPreset(preset), parseLayoutParams({}),
-                                     resolverMissing({"plorg", "albumart_ext", "biography", "vectorscope"}));
+                                     resolverMissing({"plorg", "albumart_ext", "biography", "jl_fileinfo", "vectorscope"}));
         CHECK(!p.sidebar && !p.sidebarShown);
-        CHECK(!p.inspector && !p.inspectorShown);
+        CHECK(p.inspector.empty() && !p.inspectorShown);
         CHECK((elements(p.pages) == Names{"simplaylist"}));
         CHECK((p.pane == Names{"spectrum"}));
-        CHECK((p.leftOut == Names{"plorg", "biography", "albumart_ext", "vectorscope"}));
+        CHECK((p.leftOut == Names{"plorg", "biography", "jl_fileinfo", "albumart_ext", "vectorscope"}));
         for (const Region& r : p.pages) CHECK(!r.placeholder);
     }
 }
@@ -125,7 +137,7 @@ static void testUnresolvedPlaceholdersUnderLayoutLine() {
                                                     {"seekbar", "waveform-seekbar"}}),
                                  resolverMissing({"foo", "bar", "baz", "qux"}));
     CHECK(isRegion(p.sidebar, "foo", true));
-    CHECK(isRegion(p.inspector, "baz", true));
+    CHECK(isPages(p.inspector, {"baz"}, {"baz"}));
     CHECK(p.sidebarShown && p.inspectorShown);
     CHECK(p.pages.size() == 2);
     CHECK(p.pages.size() == 2 && !p.pages[0].placeholder && p.pages[1].element == "bar" && p.pages[1].placeholder);
@@ -139,14 +151,14 @@ static void testLayoutLineMissingKeysGetDefaults() {
     // Only pages= and titles= given: the rest are the defaults that resolve.
     const ShellPlan p = makePlan(withPreset(Preset::LayoutLine),
                                  parseLayoutParams({{"pages", "simplaylist,spectrum"}, {"titles", "List,Spec"}}),
-                                 resolverMissing({"biography"}));
+                                 resolverMissing({"biography", "jl_fileinfo"}));
     CHECK(isRegion(p.sidebar, "plorg"));
-    CHECK(!p.inspector && !p.inspectorShown);
+    CHECK(p.inspector.empty() && !p.inspectorShown);
     CHECK((elements(p.pages) == Names{"simplaylist", "spectrum"}));
     CHECK((p.titles == Names{"List", "Spec"}));
     CHECK(isRegion(p.controls, "playback_controls"));
     CHECK(isRegion(p.seekbar, "waveform-seekbar"));
-    CHECK((p.leftOut == Names{"biography"}));
+    CHECK((p.leftOut == Names{"biography", "jl_fileinfo"}));
 
     // No pages= key: the default pages, filtered.
     const ShellPlan q = makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({{"sidebar", "none"}}),
@@ -171,7 +183,7 @@ static void testCheckboxesIgnoredUnderLayoutLine() {
     s.preset = Preset::BarBottom;
     const ShellPlan q = makePlan(s, parseLayoutParams({}), resolverMissing());
     CHECK(isRegion(q.sidebar, "plorg") && !q.sidebarShown);
-    CHECK(isRegion(q.inspector, "biography") && !q.inspectorShown);
+    CHECK(isPages(q.inspector, kInspectorDefault) && !q.inspectorShown);
 }
 
 static void testRegionKeysIgnoredUnderPresets() {
@@ -227,7 +239,7 @@ static void testTabsModeAsIn020() {
     const ShellPlan p = makePlan(s, parseLayoutParams({{"mode", "tabs"}}), resolverMissing({"spectrum"}));
     CHECK(p.tabs);
     CHECK(!p.meter);
-    CHECK(!p.sidebar && !p.inspector && !p.controls && !p.seekbar);
+    CHECK(!p.sidebar && p.inspector.empty() && !p.controls && !p.seekbar);
     CHECK(!p.sidebarShown && !p.inspectorShown);
     CHECK((elements(p.pages) == Names{"simplaylist", "albumart_ext", "spectrum"}));
     CHECK(p.pages.size() == 3 && p.pages[2].placeholder);  // 0.2.0 showed a placeholder
@@ -255,7 +267,7 @@ static void testTabsModeAsIn020() {
                                                                      {"sidebar_drawer", "queue_manager"},
                                                                      {"inspector_drawer", "cloud_browser"}}),
                                  resolverMissing());
-    CHECK(d.sidebar && d.inspector);
+    CHECK(d.sidebar && isPages(d.inspector, {"biography"}));
     CHECK(d.sidebarDrawer.empty() && d.inspectorDrawer.empty());
 }
 
@@ -299,7 +311,7 @@ static void testDrawerNeedsItsSide() {
                                                     {"sidebar_drawer", "queue_manager"}}),
                                  resolverMissing());
     CHECK(!q.sidebar && q.sidebarDrawer.empty());
-    CHECK(!q.inspector && q.inspectorDrawer.empty());
+    CHECK(q.inspector.empty() && q.inspectorDrawer.empty());
 
     // A hidden side keeps its list (its drawer comes back with it).
     ShellSettings hidden;
@@ -548,7 +560,7 @@ static void testPlaylistChoicesUnderPresets() {
         CHECK(isRegion(p.sidebar, "playlist-picker") && p.sidebarShown);
         CHECK((elements(p.pages) == Names{"playlist", "albumart_ext"}));
         CHECK(p.titles.empty());  // built-in labels: the first page stays "Playlist"
-        CHECK(isRegion(p.inspector, "biography"));
+        CHECK(isPages(p.inspector, kInspectorDefault));
         CHECK((p.sidebarDrawer == Names{"queue_manager", "albumlist"}));
         CHECK(p.leftOut.empty());
 
@@ -656,6 +668,164 @@ static ElementIdentity coreAliasIdentity() {
         const auto it = ids.find(name);
         return it == ids.end() ? std::string() : it->second;
     };
+}
+
+// --- the inspector's pages (B2: Biography and File Info) -------------------
+
+static void testInspectorDefaultList() {
+    CHECK(std::strcmp(kDefaultInspector, "biography,jl_fileinfo") == 0);
+    CHECK(defaultInspector() == kInspectorDefault);
+    // Every window preset, and a line without inspector=: both pages, in order.
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        const ShellPlan p = makePlan(withPreset(preset), parseLayoutParams({}), resolverMissing());
+        CHECK(isPages(p.inspector, kInspectorDefault));
+        CHECK(p.inspectorShown);
+        CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+        CHECK(p.leftOut.empty());
+        // The checkbox hides the whole list; the pages stay in the plan.
+        ShellSettings hidden = withPreset(preset);
+        hidden.inspector = false;
+        const ShellPlan q = makePlan(hidden, parseLayoutParams({}), resolverMissing());
+        CHECK(isPages(q.inspector, kInspectorDefault));
+        CHECK(q.inspectorShown == (preset == Preset::LayoutLine));
+    }
+}
+
+static void testInspectorDefaultEntryMissing() {
+    // M6, a default entry: one that doesn't resolve is left out on its own,
+    // so without SimPlaylist's File Info the default is Biography alone.
+    for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
+        const ShellPlan p = makePlan(withPreset(preset), parseLayoutParams({}), resolverMissing({"jl_fileinfo"}));
+        CHECK(isPages(p.inspector, {"biography"}));
+        CHECK(p.inspectorShown);
+        CHECK((p.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+        CHECK((p.leftOut == Names{"jl_fileinfo"}));
+
+        const ShellPlan q = makePlan(withPreset(preset), parseLayoutParams({}), resolverMissing({"biography"}));
+        CHECK(isPages(q.inspector, {"jl_fileinfo"}));
+        CHECK(q.inspectorShown);
+        CHECK((q.leftOut == Names{"biography"}));
+
+        // Neither: no inspector, so no drawer either.
+        const ShellPlan r =
+            makePlan(withPreset(preset), parseLayoutParams({}), resolverMissing({"biography", "jl_fileinfo"}));
+        CHECK(r.inspector.empty() && !r.inspectorShown && r.inspectorDrawer.empty());
+        CHECK((r.leftOut == Names{"biography", "jl_fileinfo"}));
+    }
+    // Under a preset the line's inspector= doesn't count, so the default rule applies.
+    const ShellPlan t = makePlan(withPreset(Preset::BarBottom),
+                                 parseLayoutParams({{"inspector", "biography,jl_fileinfo"}}),
+                                 resolverMissing({"jl_fileinfo"}));
+    CHECK(isPages(t.inspector, {"biography"}));
+    CHECK((t.leftOut == Names{"jl_fileinfo"}));
+}
+
+static void testInspectorLineEntries() {
+    const ShellSettings s = withPreset(Preset::LayoutLine);
+    // M6, a line's entry: it stays, marked missing (a placeholder page).
+    const ShellPlan p = makePlan(s, parseLayoutParams({{"inspector", "biography,jl_fileinfo"}}),
+                                 resolverMissing({"jl_fileinfo"}));
+    CHECK(isPages(p.inspector, {"biography", "jl_fileinfo"}, {"jl_fileinfo"}));
+    CHECK(p.inspectorShown);
+    CHECK(p.leftOut.empty());
+    // Every entry missing: placeholders still, and the side keeps its drawer.
+    const ShellPlan q = makePlan(s, parseLayoutParams({{"inspector", "foo,bar"}}), resolverMissing({"foo", "bar"}));
+    CHECK(isPages(q.inspector, {"foo", "bar"}, {"foo", "bar"}));
+    CHECK((q.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
+    CHECK(q.leftOut.empty());
+
+    // A single value stays one page; the order is the line's.
+    CHECK(isPages(makePlan(s, parseLayoutParams({{"inspector", "jl_fileinfo"}}), resolverMissing()).inspector,
+                  {"jl_fileinfo"}));
+    CHECK(isPages(makePlan(s, parseLayoutParams({{"inspector", "biography"}}), resolverMissing()).inspector,
+                  {"biography"}));
+    CHECK(isPages(makePlan(s, parseLayoutParams({{"inspector", "jl_fileinfo, biography"}}), resolverMissing()).inspector,
+                  {"jl_fileinfo", "biography"}));
+    CHECK(isPages(makePlan(s, parseLayoutParams({{"inspector", "biography,none,,queue_manager"}}), resolverMissing())
+                      .inspector,
+                  {"biography", "queue_manager"}));
+
+    // "" and none: no inspector and no drawer; the default doesn't come back.
+    for (const char* value : {"", "none", " None ", ",", "none,none"}) {
+        const ShellPlan r = makePlan(s, parseLayoutParams({{"inspector", value}}), resolverMissing());
+        CHECK(r.inspector.empty() && !r.inspectorShown && r.inspectorDrawer.empty());
+        CHECK(r.leftOut.empty());
+    }
+}
+
+static void testInspectorOneOfEach() {
+    const ShellSettings s = withPreset(Preset::LayoutLine);
+    // A name repeated: the repeat is left out, the first keeps its place.
+    const ShellPlan p = makePlan(s, parseLayoutParams({{"inspector", "biography,jl_fileinfo,biography"}}),
+                                 resolverMissing());
+    CHECK(isPages(p.inspector, kInspectorDefault));
+    CHECK((p.leftOut == Names{"biography"}));
+    // A repeated placeholder too (compared as itself).
+    const ShellPlan q = makePlan(s, parseLayoutParams({{"inspector", "foo,biography,foo"}}), resolverMissing({"foo"}));
+    CHECK(isPages(q.inspector, {"foo", "biography"}, {"foo"}));
+    CHECK((q.leftOut == Names{"foo"}));
+    // Compared by what a name instantiates: an alias of an earlier page is a repeat.
+    const ShellPlan r = makePlan(s, parseLayoutParams({{"inspector", "queue_manager,biography,Queue Manager"}}),
+                                 resolverMissing(), aliasIdentity());
+    CHECK(isPages(r.inspector, {"queue_manager", "biography"}));
+    CHECK((r.leftOut == Names{"Queue Manager", "queue_manager"}));  // the sidebar drawer's Queue tab, shown here
+    CHECK((r.sidebarDrawer == Names{"albumlist"}));
+    // Without an identity the two names are two elements.
+    CHECK(isPages(makePlan(s, parseLayoutParams({{"inspector", "queue_manager,Queue Manager"}}), resolverMissing())
+                      .inspector,
+                  {"queue_manager", "Queue Manager"}));
+
+    // Every inspector page counts as shown for the drawers, not only the first.
+    const ShellPlan t = makePlan(s, parseLayoutParams({{"inspector", "biography,lastfm_scrobbler"}}), resolverMissing());
+    CHECK((t.inspectorDrawer == Names{"tidal-browser", "cloud_browser"}));
+    CHECK((t.leftOut == Names{"lastfm_scrobbler"}));
+    const ShellPlan u = makePlan(s, parseLayoutParams({{"inspector_drawer", "jl_fileinfo,cloud_browser"}}), resolverMissing());
+    CHECK(isPages(u.inspector, kInspectorDefault));
+    CHECK((u.inspectorDrawer == Names{"cloud_browser"}));
+    CHECK((u.leftOut == Names{"jl_fileinfo"}));
+    // With File Info left out, Biography alone is still shown: a drawer tab naming it is left out.
+    const ShellPlan v = makePlan(s, parseLayoutParams({{"inspector_drawer", "biography"}}), resolverMissing({"jl_fileinfo"}));
+    CHECK(isPages(v.inspector, {"biography"}));
+    CHECK(v.inspectorDrawer.empty());
+    CHECK((v.leftOut == Names{"jl_fileinfo", "biography"}));
+}
+
+static void testInspectorListInTabsMode() {
+    // Tabs mode reads inspector= as it reads pages=: a page per name, a
+    // placeholder for one that doesn't resolve, and no default.
+    const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}, {"inspector", "biography,jl_fileinfo"}}),
+                                 resolverMissing({"jl_fileinfo"}));
+    CHECK(isPages(p.inspector, {"biography", "jl_fileinfo"}, {"jl_fileinfo"}));
+    CHECK(p.inspectorShown);
+    CHECK(p.leftOut.empty());
+    CHECK(p.inspectorDrawer.empty());
+    CHECK(makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}}), resolverMissing()).inspector.empty());
+    CHECK(makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}, {"inspector", "none"}}), resolverMissing())
+              .inspector.empty());
+}
+
+static void testInspectorDiff() {
+    const auto all = resolverMissing();
+    const LayoutParams none = parseLayoutParams({});
+    const ShellPlan base = makePlan(withPreset(Preset::LayoutLine), none, all);
+    // The line naming the default list: nothing to rebuild.
+    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine),
+                              parseLayoutParams({{"inspector", "biography,jl_fileinfo"}}), all)) == 0);
+    // One page fewer, another order or another page: the inspector is rebuilt.
+    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({{"inspector", "biography"}}), all)) ==
+          InspectorElement);
+    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine),
+                              parseLayoutParams({{"inspector", "jl_fileinfo,biography"}}), all)) == InspectorElement);
+    // From a preset with File Info missing to the line that types it: the
+    // placeholder page is a change too.
+    const auto noFileInfo = resolverMissing({"jl_fileinfo"});
+    const ShellPlan withoutFileInfo = makePlan(ShellSettings(), none, noFileInfo);
+    CHECK(diff(withoutFileInfo, makePlan(withPreset(Preset::LayoutLine),
+                                         parseLayoutParams({{"inspector", "biography,jl_fileinfo"}}), noFileInfo)) ==
+          InspectorElement);
+    // No inspector: its drawer goes with it.
+    CHECK(diff(base, makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({{"inspector", "none"}}), all)) ==
+          (InspectorShown | InspectorElement | InspectorDrawer));
 }
 
 // --- the Search page (SimPlaylist 2.1's jl_search; unified search item 13) --
@@ -843,8 +1013,11 @@ static void testControlsFallBackToTheBar() {
     // A side whose element isn't installed has no column either.
     p = makePlan(waveTopWith(ControlsPlace::Sidebar), none, resolverMissing({"plorg"}));
     CHECK(!p.sidebar && p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    p = makePlan(waveTopWith(ControlsPlace::Inspector), none, resolverMissing({"biography", "jl_fileinfo"}));
+    CHECK(p.inspector.empty() && p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    // One of its pages installed is enough.
     p = makePlan(waveTopWith(ControlsPlace::Inspector), none, resolverMissing({"biography"}));
-    CHECK(!p.inspector && p.controlsColumn == Column::None && p.controlsEdge == Edge::Bottom);
+    CHECK(isPages(p.inspector, {"jl_fileinfo"}) && p.controlsColumn == Column::Inspector);
     // The other side hidden doesn't matter.
     s = waveTopWith(ControlsPlace::Sidebar);
     s.inspector = false;
@@ -855,7 +1028,7 @@ static void testControlsFallBackToTheBar() {
     s.inspector = false;
     p = makePlan(s, none, all);
     CHECK(p.controlsColumn == Column::Middle && p.controlsEdge == Edge::None);
-    p = makePlan(waveTopWith(ControlsPlace::Middle), none, resolverMissing({"plorg", "biography"}));
+    p = makePlan(waveTopWith(ControlsPlace::Middle), none, resolverMissing({"plorg", "biography", "jl_fileinfo"}));
     CHECK(p.controlsColumn == Column::Middle);
 }
 
@@ -1002,7 +1175,7 @@ static void testFooterKept() {
     // changes the inspector's element under Waveform on top).
     const ShellPlan inspector = makePlan(waveTopWith(ControlsPlace::Inspector), none, all);
     ShellPlan otherInspector = inspector;
-    otherInspector.inspector = Region{"lyrics"};
+    otherInspector.inspector = {Region{"lyrics"}};
     CHECK(!kept(inspector, otherInspector));
     // What leaves the holding side alone keeps it: the other side, the
     // drawers, the pane mode, the look.
@@ -1052,7 +1225,7 @@ static void testFooterKept() {
             } else if (!(changes & (Band | Controls))) {
                 CHECK((target.controlsColumn == Column::Sidebar && (changes & SidebarElement) && target.sidebar &&
                        target.sidebarShown) ||
-                      (target.controlsColumn == Column::Inspector && (changes & InspectorElement) && target.inspector &&
+                      (target.controlsColumn == Column::Inspector && (changes & InspectorElement) && !target.inspector.empty() &&
                        target.inspectorShown));
                 ++rebuilt;
             }
@@ -1190,7 +1363,10 @@ static void testDiffEachFlagAlone() {
     p = base; p.sidebar->element = "queue_manager";       CHECK(diff(base, p) == SidebarElement);
     p = base; p.sidebar->placeholder = true;              CHECK(diff(base, p) == SidebarElement);
     p = base; p.inspectorShown = false;                   CHECK(diff(base, p) == InspectorShown);
-    p = base; p.inspector->element = "lyrics";            CHECK(diff(base, p) == InspectorElement);
+    p = base; p.inspector[0].element = "lyrics";          CHECK(diff(base, p) == InspectorElement);
+    p = base; p.inspector.pop_back();                     CHECK(diff(base, p) == InspectorElement);
+    p = base; std::swap(p.inspector[0], p.inspector[1]);  CHECK(diff(base, p) == InspectorElement);
+    p = base; p.inspector[1].placeholder = true;          CHECK(diff(base, p) == InspectorElement);
     p = base; p.pages.pop_back();                         CHECK(diff(base, p) == Pages);
     p = base; p.titles = {"List"};                        CHECK(diff(base, p) == Pages);
     p = base; p.pages[0].placeholder = true;              CHECK(diff(base, p) == Pages);
@@ -1251,6 +1427,12 @@ int main() {
     testPlaylistChoicesUnderPresets();
     testPlaylistChoicesUnderLayoutLine();
     testPlaylistChoicesInTabsMode();
+    testInspectorDefaultList();
+    testInspectorDefaultEntryMissing();
+    testInspectorLineEntries();
+    testInspectorOneOfEach();
+    testInspectorListInTabsMode();
+    testInspectorDiff();
     testSearchPageChoice();
     testPlaylistChoicesOneInstanceEach();
     testPlaylistChoicesDiff();
