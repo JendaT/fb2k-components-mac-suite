@@ -10237,6 +10237,28 @@ def search_flow_check_drag(launch):
                                                                                  r.get("read", "-")))
 
 
+def search_flow_check_find(launch):
+    """H4 (design S37): Cmd+F in the Browser panel finds the last Show's text: n of m (m the Browser's count when the
+    own engine's rule is the find's), Return and Cmd+Shift+G step, Esc selects and focuses the current match; then
+    Cmd+Shift+F's first step focuses the element's field."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        names = (("took", "Cmd+F"), ("typed", "typed"), ("ready", "index"), ("count_ok", "count"),
+                 ("first_ok", "first match"), ("marks", "marks"), ("status_ok", "n of m"), ("next_ok", "Return"),
+                 ("g_took", "Cmd+Shift+G taken"), ("previous_ok", "Cmd+Shift+G"), ("closed", "Esc closed"),
+                 ("selected", "selected"), ("focused", "focused"), ("responder", "view first responder"),
+                 ("host_focus", "host focus"), ("host_selected", "host selection"), ("shortcut", "Cmd+Shift+F"),
+                 ("field_focused", "search field focused"))
+        bad = [label for key, label in names if r.get(key) == "0"]
+        text = "%s of %s Browser tracks found (%s)" % (
+            r.get("count", "-"), r.get("browser_count", "-"),
+            "every one expected: own engine, plain words" if r.get("comparable") == "1" else "at least one expected")
+        return text + ("; failed: " + ", ".join(bad) if bad else "; steps, Esc and Cmd+Shift+F as expected")
+    return search_flow_step_check(
+        launch, "find", "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field", words)
+
+
 def search_flow_check_draw(launch):
     draws = search_flow_draws(launch)
     timed = [d["ms"] for d in draws if d["pair"] and d["warm"]]
@@ -10269,7 +10291,8 @@ def search_flow_checks(launch):
         return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
                          search_flow_check_first_play(launch)]
     return checks + [search_flow_check_show(launch), search_flow_check_undo(launch), search_flow_check_empty(launch),
-                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_draw(launch)]
+                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_find(launch),
+                     search_flow_check_draw(launch)]
 
 
 def search_flow_verdict(folder):

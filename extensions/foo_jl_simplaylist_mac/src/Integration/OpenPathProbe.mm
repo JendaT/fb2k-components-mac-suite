@@ -49,8 +49,10 @@
 #import "../UI/SimPlaylistController.h"
 #import "../UI/SimPlaylistController+HeaderSort.h"
 #import "../UI/SimPlaylistController+Binding.h"
+#import "../UI/SimPlaylistController+Find.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
+#import "../UI/SimPlaylistFindBar.h"
 #import "../UI/JLSearchBar.h"
 #import "../UI/JLSearchController.h"
 #import "../UI/JLSearchStripView.h"
@@ -99,6 +101,7 @@
 #include "ShellTrialService.h"
 #include "SimPlaylistSettingsLoader.h"
 #include "SearchProbeFake.h"
+#include "SearchPageShortcut.h"
 #include "SourceHost.h"
 #import "StatusHost.h"
 #import "WelcomeCoordinator.h"
@@ -2016,14 +2019,53 @@ void restoreStep(const ProbesState &state, const char *label, bool undo) {
          manager->playlist_get_item_count(state.playlist), redoAvailable(state.playlist));
 }
 
-// M8: the title walk Cmd+F does (SimPlaylistMenuSearch.h, the same walk), up to the
-// point of running anything. Every match: Cmd+F sends the first one's action, enabled or
-// not (D45), so the enabled states are what the menu bar would go by, not the walk. All
-// as-is states are read before any update changes them. The context is logged because menu
-// validation follows the responder chain, and a sandbox launched in the background has no
-// key window. The key equivalent is logged because if the walk finds nothing, or nothing
-// takes the action, Cmd+F returns NO, and AppKit goes on to the menu bar, which validates
-// for itself and takes the item if Cmd+F is its key.
+// A main-menu item's key equivalent as a chord on F: its mask, with Shift added for an uppercase F (AppKit's rule), and
+// 0 for an item whose key isn't F.
+NSEventModifierFlags fChordOf(NSMenuItem *item) {
+    NSString *key = item.keyEquivalent;
+    if (key.length != 1) return 0;
+    const unichar c = [key characterAtIndex:0];
+    if (c != 'f' && c != 'F') return 0;
+    NSEventModifierFlags mods = item.keyEquivalentModifierMask &
+                                (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
+                                 NSEventModifierFlagControl);
+    if (c == 'F') mods |= NSEventModifierFlagShift;
+    return mods;
+}
+
+// Every item of the menu and its submenus, at any depth, the path of titles to it.
+void eachMenuItemDeep(NSMenu *menu, NSString *path, void (^visit)(NSMenuItem *item, NSString *path)) {
+    for (NSMenuItem *item in menu.itemArray) {
+        NSString *here = path.length ? [NSString stringWithFormat:@"%@ > %@", path, item.title] : item.title;
+        visit(item, here);
+        if (item.submenu) eachMenuItemDeep(item.submenu, here, visit);
+    }
+}
+
+// M8, for Cmd+Shift+F (unified-search design S37, H5): every main-menu item, at any depth, whose key equivalent is
+// Cmd+Shift+F, which SimPlaylist's shortcut monitor would take first, and Cmd+Option+F, the plan's fallback chord. One
+// line per item, then the counts.
+void searchShortcutCollisionStep() {
+    const NSEventModifierFlags shiftChord = NSEventModifierFlagCommand | NSEventModifierFlagShift;
+    const NSEventModifierFlags optionChord = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    __block unsigned long shiftCount = 0, optionCount = 0;
+    eachMenuItemDeep(NSApp.mainMenu, @"", ^(NSMenuItem *item, NSString *path) {
+        const NSEventModifierFlags chord = fChordOf(item);
+        const char *name = chord == shiftChord ? "cmd_shift_f" : chord == optionChord ? "cmd_option_f" : nullptr;
+        if (!name) return;
+        if (chord == shiftChord) shiftCount++;
+        else optionCount++;
+        note("probe", "m8 shortcut chord=%s path=%s action=%s", name, path.UTF8String,
+             item.action ? NSStringFromSelector(item.action).UTF8String : "nil");
+    });
+    note("probe", "m8 shortcut_summary cmd_shift_f=%lu cmd_option_f=%lu", shiftCount, optionCount);
+}
+
+// M8: the title walk Cmd+Shift+F's last step does (SimPlaylistMenuSearch.h, the same walk; Cmd+F's before S37), up to
+// the point of running anything. Every match: the shortcut sends the first one's action, enabled or not (D45), so the
+// enabled states are what the menu bar would go by, not the walk. All as-is states are read before any update changes
+// them. The context is logged because menu validation follows the responder chain, and a sandbox launched in the
+// background has no key window. The key equivalent is logged because the menu bar takes an item whose key it is.
 void searchMenuWalkStep() {
     NSMutableArray<NSMenuItem *> *matches = [NSMutableArray array];
     NSMutableArray<NSNumber *> *enabledAsIs = [NSMutableArray array];
@@ -2166,6 +2208,7 @@ void runProbesTrial(dispatch_block_t next) {
     // Before the command below, so these states are the ones the host left, and whether or
     // not the trial had a playlist to work on.
     steps->push_back([] { searchMenuWalkStep(); });
+    steps->push_back([] { searchShortcutCollisionStep(); });
 
     // Last, because a search window that doesn't return would end the trial here.
     steps->push_back([state] { searchCommandStep(*state); });
@@ -7048,7 +7091,7 @@ void panelsMenuPreview(PanelsRunPtr run) {
 // W15 adds a second launch, on its own fresh copy with Scripts/layouts/role-pair.txt (a role:browser panel beside a
 // role:nowplaying one) and the plan's "panels": 1 (trial_begin's panels=1). Its keys go to the panels as AppKit sends them:
 // Return, Space and Q through the view's keyDown:, which is where the view takes them (its performKeyEquivalent: takes
-// only Cmd+Z and Cmd+F), Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:, the view first responder. SimPlaylist's own
+// only Cmd+Z, Cmd+F and Cmd+G), Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:, the view first responder. SimPlaylist's own
 // Play is the router's fork made directly (D213), so it is read as the key returns; the recorder is the start (K2):
 //   start         as above
 //   panels        the role panels made Browser and Now Playing at their open (D211's PanelOpen, one hop after the
@@ -19709,6 +19752,10 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //   fork     Return in the Browser panel on row kFlowForkItem: the router's fork, its start recorded at Now Playing's
 //            row, nothing playing (K2)
 //   drag     rows 0 to kFlowDragRows - 1 dragged from the Browser panel: the entity list read back, in order
+//   find     mode 1 (H4, design S37): Cmd+F in the Browser panel, the last Show's text typed into its find bar; n of m
+//            once its index is in (m the Browser's count where Local's rule is the find's: the own engine, plain words);
+//            Return the second match, Cmd+Shift+G the first again; Esc closes it and selects and focuses that match,
+//            the host's focus too, the view first responder; then Cmd+Shift+F's first step focuses the element's field
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
 
 constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
@@ -19718,6 +19765,7 @@ constexpr int64_t kFlowHopMs = 60;     // after Local's on_done, the strip's red
 constexpr int64_t kFlowQuietMs = 400;  // after a Show, before its checks
 constexpr NSInteger kFlowForkItem = 3;
 constexpr NSUInteger kFlowDragRows = 5;
+constexpr uint64_t kFlowFindWaitNs = 10 * NSEC_PER_SEC;
 
 struct FlowCandidate {
     std::string text;  // never logged
@@ -20507,13 +20555,15 @@ void flowFork(FlowRunPtr run) {
     });
 }
 
+void flowFind(FlowRunPtr run);
+
 // 8. A drag of the Browser panel's first rows: its entity list read back as another component's drop reads it.
 void flowDrag(FlowRunPtr run) {
     SimPlaylistController *panel = flowBrowserPanel(*run);
     SimPlaylistView *view = panel.playlistView;
     if (!view || (NSUInteger)view.itemCount < kFlowDragRows) {
         flowStep(run, "drag", false, formatted("why=%s", !view ? "no_panel" : "too_short"));
-        flowFinish(run, "ok");
+        flowFind(run);
         return;
     }
     SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kFlowDragRows)]];
@@ -20523,7 +20573,91 @@ void flowDrag(FlowRunPtr run) {
     const bool ok = start && back.captured == kFlowDragRows && back.read == kFlowDragRows && back.same == kFlowDragRows;
     flowStep(run, "drag", ok, formatted("rows=%lu captured=%zu read=%zu same=%zu first=%s local=%d", (unsigned long)kFlowDragRows,
                                         back.captured, back.read, back.same, back.first, back.allLocal ? 1 : 0));
-    flowFinish(run, "ok");
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowFind(run);
+    });
+}
+
+// The find bar's field editor, while the field has it.
+NSTextView *flowFindEditor(SimPlaylistFindBar *bar) {
+    NSText *editor = bar.field.currentEditor;
+    return [editor isKindOfClass:[NSTextView class]] ? (NSTextView *)editor : nil;
+}
+
+// 9 (mode 1). Find in the Browser panel (H4): Cmd+F through the view's performKeyEquivalent:, the view first responder;
+// the last Show's text typed into the bar's field; once the index is in, the matches read (comparable: Local's rule is the
+// find's, the own engine and a text of plain words, so every Browser track matches; otherwise at least one must); Return
+// in the field goes to the second (the first again with one), Cmd+Shift+G from the field back to the first; Esc closes
+// the bar, the marks gone, that track alone selected and focused, in the view and, a hop later, in the host, the view
+// first responder. Last, Cmd+Shift+F's steps (SearchPageShortcut.h): the element's field takes the focus.
+void flowFind(FlowRunPtr run) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistView *view = panel.playlistView;
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!view || browser == SIZE_MAX || run->plan.empty() || view.itemCount == 0) {
+        flowStep(run, "find", false, formatted("why=%s", !view ? "no_panel" : browser == SIZE_MAX ? "no_browser" :
+                                                         run->plan.empty() ? "no_show" : "empty"));
+        flowFinish(run, "ok");
+        return;
+    }
+    const std::string text = run->candidates[run->plan.back()].text;
+    const bool comparable = run->engine == 1 && LocalQuery::parse(text).kind == LocalQuery::Kind::Words;
+    const bool responder = routerFirstResponder(*run->router, view);
+    const bool took = responder && [view performKeyEquivalent:listopsKeyEvent(view, @"f", 3, NSEventModifierFlagCommand)];
+    SimPlaylistFindBar *bar = panel.probeFindBar;
+    NSTextView *editor = flowFindEditor(bar);
+    NSString *typed = [NSString stringWithUTF8String:text.c_str()];
+    if (editor && typed) [editor insertText:typed replacementRange:NSMakeRange(NSNotFound, 0)];
+    const bool typedOk = typed && [bar.text isEqualToString:typed];
+    const uint64_t typedNs = nowNs();
+    flowWait(run, typedNs, kFlowFindWaitNs, ^bool {
+        return panel.probeFindReady;
+    }, ^(bool ready) {
+        const NSInteger browserCount = view.itemCount;
+        const NSInteger count = panel.probeFindCount;
+        const NSInteger first = panel.probeFindCurrent;
+        const bool countOk = comparable ? count == browserCount : count >= 1;
+        const bool firstOk = count > 0 && panel.probeFindPosition == 1 && view.findMatches &&
+                             first == (NSInteger)view.findMatches.firstIndex;
+        const bool marks = (NSInteger)view.findMatches.count == count && view.findCurrentIndex == first;
+        const bool statusOk = [bar.status hasPrefix:@"1 of "];
+        NSTextView *field = flowFindEditor(bar);
+        if (field) [field doCommandBySelector:@selector(insertNewline:)];
+        const NSInteger afterReturn = panel.probeFindPosition;
+        const bool nextOk = afterReturn == (count > 1 ? 2 : 1);
+        const bool gTook = [bar performKeyEquivalent:listopsKeyEvent(view, @"G", 5,
+                                                                     NSEventModifierFlagCommand | NSEventModifierFlagShift)];
+        const bool previousOk = panel.probeFindPosition == 1 && panel.probeFindCurrent == first;
+        field = flowFindEditor(bar);
+        if (field) [field doCommandBySelector:@selector(cancelOperation:)];
+        const bool closed = panel.probeFindBar == nil && view.findMatches == nil;
+        const bool selected = first >= 0 && [view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:first]];
+        const bool focused = first >= 0 && view.focusIndex == first;
+        const bool viewResponder = view.window.firstResponder == view;
+        flowAfter(run, kFlowQuietMs, ^{
+            auto manager = playlist_manager::get();
+            const bool hostFocus = first >= 0 && manager->playlist_get_focus_item(browser) == (size_t)first;
+            const bool hostSelected = first >= 0 && manager->playlist_get_selection_count(browser, 2) == 1 &&
+                                      manager->playlist_is_item_selected(browser, (size_t)first);
+            const bool shortcut = simplaylist::runSearchPageShortcut(view.window);
+            NSText *fieldEditor = run->element.searchBar.field.currentEditor;
+            const bool fieldFocused = fieldEditor && view.window.firstResponder == fieldEditor;
+            routerRestoreResponder(*run->router);
+            const bool ok = took && typedOk && ready && countOk && firstOk && marks && statusOk && nextOk && gTook &&
+                            previousOk && closed && selected && focused && viewResponder && hostFocus && hostSelected &&
+                            shortcut && fieldFocused;
+            flowStep(run, "find", ok,
+                     formatted("took=%d typed=%d ready=%d comparable=%d count=%ld browser_count=%ld count_ok=%d first_ok=%d "
+                               "marks=%d status_ok=%d next_ok=%d g_took=%d previous_ok=%d closed=%d selected=%d focused=%d "
+                               "responder=%d host_focus=%d host_selected=%d shortcut=%d field_focused=%d qlen=%zu",
+                               took ? 1 : 0, typedOk ? 1 : 0, ready ? 1 : 0, comparable ? 1 : 0, (long)count,
+                               (long)browserCount, countOk ? 1 : 0, firstOk ? 1 : 0, marks ? 1 : 0, statusOk ? 1 : 0,
+                               nextOk ? 1 : 0, gTook ? 1 : 0, previousOk ? 1 : 0, closed ? 1 : 0, selected ? 1 : 0,
+                               focused ? 1 : 0, viewResponder ? 1 : 0, hostFocus ? 1 : 0, hostSelected ? 1 : 0,
+                               shortcut ? 1 : 0, fieldFocused ? 1 : 0, spl_probe::searchTextLength(text)));
+            flowFinish(run, "ok");
+        });
+    });
 }
 
 // At on_quit: the trial stops, and the reference's search and build abort, so its worker leaves the gate.

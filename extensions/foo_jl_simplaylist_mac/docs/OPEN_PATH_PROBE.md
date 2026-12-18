@@ -418,7 +418,8 @@ It creates one playlist in the run copy, and writes to no media file.
 | `m4 step=... event=...` | The event order of a clear-then-add, of the undo and redo after it, and of the undo after a plain remove |
 | `redo_before`, `redo_after`, `after_backup redo`, `after_clear redo` on the `m4` lines | Does redo availability tell undo and redo from a replacement? On `event=removing` and `event=added` they are the values the Finder-open detector gets. `clear_add_on_redo` and `plain_clear_add_on_redo` show whether a backup or a clear resets redo |
 | `m8 resolved shown disabled ran windows_opened` | Does `main_playlist_search` resolve, is it enabled, and does running it open a window? |
-| `m8 walk` | What the Cmd+F title walk finds, without running it: each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first one, enabled or not (D45): every item it lists has an action, and Cmd+F sends it. With none, or when nothing takes the action, it returns NO, and the menu bar takes Cmd+F if `key` and `mods` say the item has it, by its own validation, where `enabled` counts. `app_active` and `key_window` say whether the states can stand for a real Cmd+F: menu validation follows the responder chain, and a background launch has no key window |
+| `m8 walk` | What the search-item title walk finds, without running it (Cmd+Shift+F's last step since S37; Cmd+F's before): each item, `enabled` as it stands and `enabled_after_update` after `[menu update]`. The walk takes the first one, enabled or not (D45): every item it lists has an action, and the shortcut sends it. The menu bar takes the item's own key if `key` and `mods` say it has one, by its own validation, where `enabled` counts. `app_active` and `key_window` say whether the states can stand for a real key press: menu validation follows the responder chain, and a background launch has no key window |
+| `m8 shortcut chord= path= action=`, `m8 shortcut_summary cmd_shift_f= cmd_option_f=` | The collision check for Cmd+Shift+F (design S37, H5): every main-menu item, at any depth, whose key equivalent is Cmd+Shift+F (`cmd_shift_f`; an uppercase F counts as Shift, AppKit's rule) or Cmd+Option+F (`cmd_option_f`, the plan's fallback chord), with its path of titles; then the counts. SimPlaylist's key monitor sees the key before the menu bar, so a `cmd_shift_f` item would never get it in a window with a panel or a jl_search. Read by hand: no report check |
 
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.
@@ -3120,7 +3121,7 @@ panels until U2-2; role-trio.txt adds a plain panel, which shows the fixture, fo
 the plan's trial `{"kind": "router", "panels": 1, ...}` (`# trial_begin ... panels=1`; launch 1's says `panels=0`). Its role
 panels make Browser and Now Playing at their open (D211's PanelOpen, one hop after the router's start event, K17), and its
 keys go through them as AppKit sends them: Return, Space and Q through the view's `keyDown:`, which is where the view takes
-them (its `performKeyEquivalent:` takes only Cmd+Z and Cmd+F, so the design's "Return through `performKeyEquivalent:`"
+them (its `performKeyEquivalent:` takes only Cmd+Z, Cmd+F and Cmd+G, so the design's "Return through `performKeyEquivalent:`"
 reads `keyDown:` here), Cmd+Z and Cmd+Shift+Z through `performKeyEquivalent:`, the view first responder. Rows are clicked
 through the view's own `mouseDown:` and `mouseUp:`, as listops clicks them. SimPlaylist's own Play from the Browser is the
 router's fork made directly (D213), so the recorder has it as the key returns, with `direct=1` and `lock_reached=0`
@@ -5045,6 +5046,7 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 | empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
 | fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty; with Browsing off, after the turn-on, and the trial ends there | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same= np_made=` (Now Playing made by this Play) |
 | drag | rows 0-4 of the Browser panel dragged (`probeBeginDrag:`), the one item's entity list read back through `jl_pb::readEntities` | `rows= captured= read= same= first= local=` |
+| find | Browsing on (H4, design S37): Cmd+F through the Browser panel's `performKeyEquivalent:`, the view first responder; the last Show's text typed into the find bar's field editor; once the bar's index is in (10 s at most), its matches read: comparable when Local's rule is the find's (the own engine, a text `LocalQuery::parse` calls plain words), then every Browser track matches, otherwise at least one must. Return in the field, then Cmd+Shift+G through the bar's `performKeyEquivalent:`, then Esc (`cancelOperation:`); 400 ms later the host's focus and selection read, and Cmd+Shift+F's steps run in the window (`runSearchPageShortcut`) | `took= typed= ready= comparable= count= browser_count= count_ok= first_ok= marks= status_ok= next_ok= g_took= previous_ok= closed= selected= focused= responder= host_focus= host_selected= shortcut= field_focused= qlen=`, or `why=` (`no_panel`, `no_browser`, `no_show`, `empty`) |
 
 A Show is ok when the Browser holds min(hits, 50,000) tracks, its origin is a `search` with the text's label and a new gen,
 and the origin holds the list. The strip's last line must be the cap text when capped, Local's line when not. With the
@@ -5070,6 +5072,7 @@ the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The chec
 | Empty Return | the empty step ok: the Browser's list and origin unchanged, no notice, no resolve |
 | Return in the Browser | the fork step ok: the recorder's start at Now Playing's row 3, Now Playing the Browser's list, nothing playing |
 | A drag | the drag step ok: 5 captured, 5 read back, 5 the same in order |
+| Cmd+F finds in the Browser panel | the find step ok: Cmd+F taken, the text in the field, the index in, the count right (all the Browser's when comparable, at least one otherwise), the first match current with "1 of" said and marked; Return the second match (the first with one), Cmd+Shift+G the first again; Esc closed the bar, the marks gone, that track alone selected and focused in the view and the host, the view first responder; Cmd+Shift+F focused the element's field |
 | Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |
 
 The 50k and largest Shows are reported, not judged. The label's own report has a "Search flow" section with each launch's
@@ -5078,7 +5081,8 @@ verdict, and the `# search_idle` flag exempts a launch with a `search_flow` tria
 `Tests/probe_report_check.py` holds the verdict on two fixtures (`flowok`, Browsing on, and `flowoff`, synthetic). It
 checks each check's evidence, an old list's grouped draw before the flush not counted, and each check broken in turn: an
 error end, no element, no Browser panel, a strip count off, a write, a wrong label, focus not judged without the embedded
-Browser, the undo, the empty Return, the fork, the drag, a missing step, no flush, slow draws and the prompt. It also covers
+Browser, the undo, the empty Return, the fork, the drag, a missing step, the find (a count off, a missing step, a why), no
+flush, slow draws and the prompt. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count and the
 candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans and layouts, the
 quit-check, the owned copy, the report's sections, and slow draws failing the Browsing-on launches.

@@ -279,8 +279,9 @@ t_ns	event	thread	a	b	c
 # search_flow_step	17000000002	index=0 step=empty ok=1 playing=0 guard_stops=0 returned=1 gen_same=1 no_notice=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
 # search_flow_step	17000000003	index=0 step=fork ok=1 playing=0 guard_stops=0 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=900 np_count=50000 np_same=1
 # search_flow_step	17000000004	index=0 step=drag ok=1 playing=0 guard_stops=0 rows=5 captured=5 read=5 same=5 first=item_url local=1
-# trial_end	17000000005	index=0 kind=search_flow status=ok elapsed_ms=20000 steps=6 passed=6 guard_stops=0
+# search_flow_step	17000000005	index=0 step=find ok=1 playing=0 guard_stops=0 took=1 typed=1 ready=1 comparable=1 count=50000 browser_count=50000 count_ok=1 first_ok=1 marks=1 status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 host_selected=1 shortcut=1 field_focused=1 qlen=2
+# trial_end	17000000006	index=0 kind=search_flow status=ok elapsed_ms=20000 steps=7 passed=7 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
-# search_idle	17000000006	enumerated=1 providers=1 builds=1 engine=1
-17000000007	quit_wait_b	259	0	0	0
-17000000008	quit_wait_e	259	0	0	0
+# search_idle	17000000007	enumerated=1 providers=1 builds=1 engine=1
+17000000008	quit_wait_b	259	0	0	0
+17000000009	quit_wait_e	259	0	0	0

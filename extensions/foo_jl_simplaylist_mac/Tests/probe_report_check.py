@@ -7958,6 +7958,7 @@ SF_UNDO = "Cmd+Z goes back one Show, Cmd+Shift+Z forward"
 SF_EMPTY = "Empty Return leaves the Browser as it was"
 SF_FORK = "Return in the Browser forks into Now Playing (recorded, nothing plays)"
 SF_DRAG = "A drag from the Browser carries its rows' entities in order"
+SF_FIND = "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field"
 SF_DRAW = "Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
 
 
@@ -7990,7 +7991,7 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8068,6 +8069,19 @@ check("search flow: a fork not recorded fails", sf_case(pf_field("search_flow_st
 check("search flow: a drag out of order fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=drag")),
       "fail: " + SF_DRAG)
 check("search flow: a missing step fails", sf_case(pf_drop("step=drag")), "fail: " + SF_DRAG)
+# H4 (design S37): the find step.
+check("search flow: the find's evidence", sf_evidence(SF_FIND),
+      ["50000 of 50000 Browser tracks found (every one expected: own engine, plain words); steps, Esc and Cmd+Shift+F as "
+       "expected"])
+SF_FIND_OFF = edit_file("events-1.tsv", lambda lines: [
+    l.replace("step=find ok=1", "step=find ok=0").replace("count_ok=1", "count_ok=0").replace("host_focus=1", "host_focus=0")
+    if "step=find" in l else l for l in lines])
+check("search flow: a find that missed tracks fails", sf_case(SF_FIND_OFF), "fail: " + SF_FIND)
+check("search flow: and says what", sf_evidence(SF_FIND, SF_FIND_OFF),
+      ["50000 of 50000 Browser tracks found (every one expected: own engine, plain words); failed: count, host focus"])
+check("search flow: a missing find step fails", sf_case(pf_drop("step=find")), "fail: " + SF_FIND)
+check("search flow: a find with no Browser says why",
+      sf_evidence(SF_FIND, pf_field("search_flow_step", "ok", "0 why=no_browser", "step=find")), ["no_browser"])
 check("search flow: no flush after a Return: no grouped draw, so it fails", sf_case(pf_drop("\th_added\t")),
       "fail: " + SF_DRAW)
 check("search flow: and says so", sf_evidence(SF_DRAW, pf_drop("\th_added\t")),
@@ -8114,7 +8128,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
                                                               (SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK,
-                                                               SF_DRAG, SF_DRAW)))
+                                                               SF_DRAG, SF_FIND, SF_DRAW)))
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
     pf_field("search_flow_step", "ok", "0", "step=fork")(copied)
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
