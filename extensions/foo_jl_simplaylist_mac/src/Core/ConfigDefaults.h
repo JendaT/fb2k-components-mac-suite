@@ -43,6 +43,8 @@ static const bool kDefaultShowGroupDuration = false;  // Default: don't show dur
 static const int64_t kDefaultDisplayStyle = 0;      // 0=List, 1=Rows, 2=Grid (DisplayStyle.h)
 static const int64_t kDefaultRowsGroupHeaders = 1;  // Rows: 1=light, 0=none
 static const int64_t kDefaultGridTileSize = 1;      // Grid: 0=small, 1=medium, 2=large
+static const int64_t kDefaultLinkedDisplayStyle = 1;   // linked playlists: Rows (KindStyle.h)
+static const int64_t kDefaultSearchDisplayStyle = -1;  // the search view: -1, "Same as Playlists"
 static const int64_t kDefaultFinderOpenBehavior = 0;  // 0=replace (default fb2k), 1=append, 2=named
 static const char* const kDefaultFinderOpenTargetPlaylist = "Inbox";
 

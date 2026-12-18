@@ -25,6 +25,7 @@
 
 #import "SimPlaylistController.h"
 #include "../Core/ColumnSort.h"
+#include "../Core/KindStyle.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PlaylistFind.h"
 #include "../Core/PlaylistRef.h"
@@ -82,6 +83,10 @@ class SdkPlaylistHost;
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
     simplaylist::RoleTarget *_roleTarget;
     simplaylist::PanelRole _panelRole;
+    // What the panel last resolved for the playlist it shows (display-profiles design A.2, A.3; Core/KindStyle.h): its
+    // kind and the style its settings take over display_style, jl_style first. Set in -loadView, by -panelStoredSettings
+    // and by an open's adopt (-adoptStyleForOpen:); the welcome sheet's rule and the probe's "# kind_style" read it.
+    simplaylist::KindPin _kindPin;
     // The band's note after [Save] (W17): the new playlist's name, which the band says as "Saved as ..." until the timer
     // that _bandNoteSerial names clears it 3 s later; empty for none. A later Save's note takes its place and its timer.
     std::string _bandNote;

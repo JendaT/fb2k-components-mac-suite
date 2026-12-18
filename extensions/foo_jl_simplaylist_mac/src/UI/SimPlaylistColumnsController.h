@@ -105,6 +105,10 @@ NS_ASSUME_NONNULL_BEGIN
 // first, stored as its own end would store it. NO shows the stored width again. Before -attachHeaderBar:view:scrollView:
 // it only says what the attach shows. Nothing when it's already so.
 - (void)setGroupColumnHidden:(BOOL)hidden;
+// The same, for an open's adopt of the incoming playlist's style (display-profiles design A.4 case b): a gesture under way
+// is stored at once and its SimPlaylistColumnsChangedNotification posted one main-queue hop later
+// (-finishGroupColumnGestureDeferringPost), so nothing is posted from inside an open.
+- (void)setGroupColumnHiddenDeferringPost:(BOOL)hidden;
 
 // For on_quit: a gesture that hasn't ended, or whose delayed end is still waiting, is stored
 // now. Posts nothing: what the other panels would do with a post is not for a host shutting down.

@@ -18,6 +18,7 @@
 #include "../Core/ShutdownGate.h"
 #include "PlayingPlaylistGuard.h"
 #include "PlayRouterService.h"
+#include "PlaylistKindsService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "SourceHost.h"
@@ -602,6 +603,8 @@ void SimPlaylistCallbackManager::initCallbacks() {
     simplaylist::startFinderOpenPolicy();
     // Its work is one main-queue hop later, after every on_init, the probe's pin among them (D230).
     simplaylist::startPlayRouter();
+    // The jl.playlist.kinds reader, the same way: its notify and first read a hop later (display-profiles design A.6).
+    simplaylist::startPlaylistKinds();
 }
 
 void SimPlaylistCallbackManager::onShutdown() {
@@ -637,6 +640,8 @@ static const std::chrono::milliseconds kWorkerDrainTimeout{1000};
 void SimPlaylistCallbackManager::shutdownCallbacks() {
     // Before anything else, the play router: its lock comes off the Browser and no hop of its runs from here on (K8).
     simplaylist::stopPlayRouter();
+    // And the kinds reader: its notify goes, and nothing re-reads or posts from here on.
+    simplaylist::stopPlaylistKinds();
     // Then: nothing started from here on reaches the host from a worker. The saves
     // in onShutdown are synchronous and don't go through the gate.
     auto &gate = simplaylist::hostShutdownGate();

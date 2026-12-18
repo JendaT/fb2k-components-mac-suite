@@ -211,8 +211,11 @@ public:
     virtual void leftPlaylist() = 0;
     // Anything kept by row or playlist index may name other tracks now.
     virtual void rowsMayHaveMoved() = 0;
-    // The playlist on screen from here on, none included.
-    virtual void showing(const std::optional<PlaylistRef> &ref) = 0;
+    // The playlist on screen from here on, none included, before the open reads the group spec or anything derives.
+    // switching: the open is a switch (classifyOpen), a panel's first open included; false for a refresh of the playlist
+    // on screen and for none. A switch is where the panel adopts the incoming playlist's display style (display-profiles
+    // design A.4 case b); a refresh keeps what it shows.
+    virtual void showing(const std::optional<PlaylistRef> &ref, bool switching) = 0;
     // The open has its rows and has landed: selection, focus and the playing row from the host.
     virtual void landed() = 0;
     // A restore has run: the position is final, so art can be asked for.

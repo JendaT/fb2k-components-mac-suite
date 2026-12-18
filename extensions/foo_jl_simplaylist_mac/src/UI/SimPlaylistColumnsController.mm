@@ -447,8 +447,23 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 }
 
 - (void)setGroupColumnHidden:(BOOL)hidden {
-    // Ended as its delayed end would end it, stored and posted, while the view still shows its width.
-    if (hidden && _groupColumn.gestureActive()) [self finishGroupColumnGesture];
+    [self setGroupColumnHidden:hidden deferringPost:NO];
+}
+
+- (void)setGroupColumnHiddenDeferringPost:(BOOL)hidden {
+    [self setGroupColumnHidden:hidden deferringPost:YES];
+}
+
+- (void)setGroupColumnHidden:(BOOL)hidden deferringPost:(BOOL)defer {
+    // Ended as its delayed end would end it, stored and posted, while the view still shows its width. An open's adopt
+    // (display-profiles design A.4) has the post one hop later, so nothing is posted from inside an open.
+    if (hidden && _groupColumn.gestureActive()) {
+        if (defer) {
+            [self finishGroupColumnGestureDeferringPost];
+        } else {
+            [self finishGroupColumnGesture];
+        }
+    }
     const std::optional<double> shown = _groupColumn.setHidden(hidden, simplaylist::loadGroupColumnWidth());
     // Before -attachHeaderBar:view:scrollView: there's nothing to show it on yet, and the attach shows what's here.
     if (shown && _playlistView) [self applyGroupColumnWidth:*shown];
@@ -476,6 +491,21 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 
     [self storeGroupColumnGestureWidth];
     [self notifyPanels];
+}
+
+// As -finishGroupColumnGesture, with the post one main-queue hop later: the width is stored at once, so the other panels'
+// load after the post reads it, and the post doesn't run inside the open that hid the column. The post holds this
+// controller weakly: a panel closed by then posts nothing, and its width is stored already.
+- (void)finishGroupColumnGestureDeferringPost {
+    if (simplaylist::hostIsShuttingDown()) return;
+    if (!_groupColumn.end()) return;
+
+    [self storeGroupColumnGestureWidth];
+    __weak SimPlaylistColumnsController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (simplaylist::hostIsShuttingDown()) return;
+        [weakSelf notifyPanels];
+    });
 }
 
 // The gesture's end has been decided (GroupColumnShown::end or endForQuit): its delayed end is cancelled and what the

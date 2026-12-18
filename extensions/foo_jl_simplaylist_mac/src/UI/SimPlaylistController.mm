@@ -28,6 +28,7 @@
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/FocusEcho.h"
+#include "../Core/KindStyle.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
@@ -46,6 +47,7 @@
 #include "../Integration/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/PlaylistKindsService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SearchPageShortcut.h"
@@ -197,8 +199,11 @@
 - (void)loadView {
     SPL_BEGIN(load_view);
     // With jl_style, its style in place of the stored one (D221), here and at every load after: the header, the group
-    // column, the derive and the view all go by it.
-    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    // column, the derive and the view all go by it. Without one, the style the kind of the playlist the first open shows
+    // pins, if any (display-profiles design A.3): a role panel by its role, any other by its target. If the first open
+    // shows another, its adopt corrects the style before anything draws (A.4 case b).
+    _kindPin = [self kindPinFor:[self kindShown]];
+    _settings = simplaylist::withLayoutStyle(simplaylist::loadSettings(), _kindPin.style);
     fb2k_ui::SizeVariant headerSize = static_cast<fb2k_ui::SizeVariant>(_settings.headerBarSize);
     fb2k_ui::AccentMode accentMode =
         static_cast<fb2k_ui::AccentMode>(simplaylist::headerAccent(_settings.accentMode, _hostParams));
@@ -413,17 +418,96 @@
         // ahead of what's stored.
         [_columnsController applyStoredGroupColumnWidth];
 
-        // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another
-        // panel's change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). Otherwise
-        // the settings as stored. With jl_style its style over either (D221), so a stored style change finds nothing here.
-        const simplaylist::SimPlaylistSettings next =
-            simplaylist::withLayoutStyle(_stylePreview.overlay(simplaylist::loadSettings()), _hostParams.style);
-        const unsigned classes = simplaylist::diffSettings(_settings, next);
-        if (classes != 0) [self applySettings:next classes:classes];
+        [[maybe_unused]] const unsigned classes = [self applyStoredSettingsFold];
         // When this is marked everything but detection is done. The probe's shots go by it,
         // since a change that needs no detection begins no rebuild.
         SPL_MARK(settings_applied, (int32_t)classes);
     });
+}
+
+// The settings as stored, as this panel shows them, with what differs from those it shows applied; the classes applied.
+// While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another panel's
+// change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). The stored settings carry the
+// style the playlist's kind pins (-panelStoredSettings), under the overlay, so the menu previews other styles over it. With
+// jl_style its style over either (D221), so a stored style change finds nothing here.
+- (unsigned)applyStoredSettingsFold {
+    const simplaylist::SimPlaylistSettings next =
+        simplaylist::withLayoutStyle(_stylePreview.overlay([self panelStoredSettings]), _hostParams.style);
+    const unsigned classes = simplaylist::diffSettings(_settings, next);
+    if (classes != 0) [self applySettings:next classes:classes];
+    return classes;
+}
+
+#pragma mark - Display style by playlist kind (display-profiles design A.2-A.4)
+
+// The panel's role bind as the kind goes by it: a role panel's kind is its role's, whatever it shows.
+- (simplaylist::KindRoleBind)kindRoleBind {
+    switch (_hostParams.bind) {
+        case simplaylist::PanelBindKind::Browser: return simplaylist::KindRoleBind::Browser;
+        case simplaylist::PanelBindKind::NowPlaying: return simplaylist::KindRoleBind::NowPlaying;
+        default: return simplaylist::KindRoleBind::None;
+    }
+}
+
+// The playlist whose kind the panel goes by: none for a role panel, which its role decides, so its router target is never
+// asked; the playlist on screen; before the first open, the one that open will show.
+- (std::optional<simplaylist::PlaylistRef>)kindShown {
+    if ([self kindRoleBind] != simplaylist::KindRoleBind::None) return std::nullopt;
+    if (_session->current()) return _session->current();
+    if (_session->counts().opens == 0) return _session->target();
+    return std::nullopt;
+}
+
+// What the panel would resolve for shown (Integration/PlaylistKindsService.h): its kind and the style its settings take,
+// jl_style first. Reads the owner keys only with Browsing on and the kind keys only for a Linked or Search playlist.
+- (simplaylist::KindPin)kindPinFor:(const std::optional<simplaylist::PlaylistRef> &)shown {
+    return simplaylist::resolvePanelKindPin([self kindRoleBind], shown, _hostParams.style);
+}
+
+- (simplaylist::SimPlaylistSettings)panelStoredSettings {
+    _kindPin = [self kindPinFor:[self kindShown]];
+    return simplaylist::withLayoutStyle(simplaylist::loadSettings(), _kindPin.style);
+}
+
+// See SimPlaylistController+Styles.h. A switch between playlists that pin the same style (two Main playlists, a classic
+// launch's every switch) reads nothing more than the kinds key and costs nothing more. Otherwise -handleSettingsChanged:'s
+// fold for the incoming playlist, preview overlay included, so a menu session shows its option there too and its revert
+// steps to that playlist's own style; and only its display style is taken (Core/KindStyle.h's adoptedSettings), with the
+// look's keys too when the welcome session ended here.
+- (void)adoptStyleForOpen:(const std::optional<simplaylist::PlaylistRef> &)ref {
+    simplaylist::refreshPlaylistKinds();
+    const simplaylist::KindPin pin =
+        [self kindPinFor:[self kindRoleBind] == simplaylist::KindRoleBind::None ? ref
+                                                                                 : std::optional<simplaylist::PlaylistRef>()];
+    const bool pinChanged = pin.style != _kindPin.style;
+    _kindPin = pin;
+    if (!pinChanged) return;
+    // I2: the incoming playlist's style isn't Main's, so the welcome sheet's look doesn't belong on it. The session ends
+    // with no step: this open shows the playlist in its own style, and Done's keep and Skip's revert find no session here.
+    bool endedLook = false;
+    if (simplaylist::pinnedAwayFromMain(pin) && _stylePreview.active() &&
+        _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome) {
+        _switchPinHeldAtPreview = NO;
+        _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
+        [_columnsController releaseColumnWidthsForPreview];
+        endedLook = true;
+    }
+    const simplaylist::SimPlaylistSettings folded = simplaylist::withLayoutStyle(
+        _stylePreview.overlay(simplaylist::withLayoutStyle(simplaylist::loadSettings(), pin.style)), _hostParams.style);
+    const std::optional<simplaylist::SimPlaylistSettings> adopted = simplaylist::adoptedSettings(_settings, folded, endedLook);
+#if SIMPLAYLIST_PROBE
+    simplaylist::notePlaylistKindsAdopt(adopted.has_value());
+#endif
+    if (!adopted) return;
+    // The style-change half of -applySettings:classes:anchor:, while the view still has the outgoing rows: the group
+    // column and the header, then the view. The open's push derives from _settings, so it derives once, in this style.
+    const BOOL styleChanged = adopted->displayStyle != _settings.displayStyle;
+    _settings = *adopted;
+    if (styleChanged) {
+        [_columnsController setGroupColumnHiddenDeferringPost:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
+        [self layoutHeaderAndScrollView];
+    }
+    [self applyViewSettings];
 }
 
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)next classes:(unsigned)classes {
@@ -782,8 +866,22 @@
 // Browsing went on or off (K4, on main): the echo is read again, so once it's off no panel draws one, an Active panel
 // with the Browser active and a jl_bind=guid panel on it included (BC-F). With it off the read is the cached mode only
 // and gives -1, whose setter redraws only a change: a classic panel draws as before.
+//
+// It may change the kind of the playlist on screen too: the Browser is the search view while Browsing is on and Main while
+// it's off (display-profiles design A.2, A.4 case a, I7). The kinds key is read again (A.6, once a turn for every panel),
+// and a panel whose pin changes runs -handleSettingsChanged:'s fold, a style switch through -applySettings:classes:. In
+// mode 0 nothing reads an owner key, so a classic panel finds the same pin and does nothing more.
 - (void)handleBrowsingChangedEcho:(NSNotification *)notification {
     _panel.updateEchoIndicator();
+    simplaylist::runGuarded("Browsing change", ^{
+        simplaylist::refreshPlaylistKinds();
+        const simplaylist::KindPin pin = [self kindPinFor:[self kindShown]];
+        if (pin.style == _kindPin.style) {
+            _kindPin = pin;
+            return;
+        }
+        [self applyStoredSettingsFold];
+    });
 }
 
 #pragma mark - Queue Event Handlers

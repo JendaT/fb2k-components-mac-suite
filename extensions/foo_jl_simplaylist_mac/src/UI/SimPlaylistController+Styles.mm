@@ -46,9 +46,10 @@ auto trackOffsetOf(SimPlaylistView *view) {
 
 // The settings as stored, as Preferences' controls read them: what every panel shows once it has applied the last
 // SettingsChanged, and what a choice is stored over. A preview under way isn't stored, so the check mark stays on what is.
-// With jl_style, its style in place of the stored one (D221), as this panel shows it.
+// With jl_style, its style in place of the stored one (D221), as this panel shows it; without one, the style the kind of
+// the playlist on screen pins (display-profiles design A.3, -panelStoredSettings).
 - (simplaylist::SimPlaylistSettings)styleMenuCurrentSettings {
-    return simplaylist::withLayoutStyle(simplaylist::loadSettings(), _hostParams.style);
+    return [self panelStoredSettings];
 }
 
 // jl_style's display style (Core/PanelHostParams.h), -1 for none.
@@ -72,7 +73,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
         simplaylist::panelChoiceKeyWrites(simplaylist::kDisplayStyleChoices[choice], _hostParams.style);
     if (writes.empty()) return;
     const std::optional<simplaylist::StylePreviewStep> step =
-        _stylePreview.commit(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
+        _stylePreview.commit([self panelStoredSettings], (long)choice, headerTopOf(self));
     if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:choice];
     for (const simplaylist::DisplayStyleKeyWrite &write : writes) {
         simplaylist::storeDisplayStyleKeyWrite(write);
@@ -117,7 +118,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
         return;
     }
     const simplaylist::StylePreviewStep step =
-        _stylePreview.preview(simplaylist::loadSettings(), (long)choice, headerTopOf(self));
+        _stylePreview.preview([self panelStoredSettings], (long)choice, headerTopOf(self));
     [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Choice choice:_stylePreview.choice()];
 }
 
@@ -130,7 +131,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
 #pragma mark - The welcome sheet's preview (D310)
 
 // The panel as the welcome sheet's preview reads it (Core/WelcomeSheetPolicy.h): previewing for it already, or for a menu,
-// pinned by jl_style, and in view as the coordinator's check reads a panel (welcomePanelVisible).
+// pinned by jl_style or its playlist's kind, and in view as the coordinator's check reads a panel (welcomePanelVisible).
 - (simplaylist::WelcomePreviewPanel)welcomePreviewPanel {
     NSView *root = self.isViewLoaded ? self.view : nil;
     NSWindow *window = root.window;
@@ -141,7 +142,9 @@ auto trackOffsetOf(SimPlaylistView *view) {
     simplaylist::WelcomePreviewPanel panel;
     panel.previewing = _stylePreview.active() && _stylePreview.owner() == simplaylist::StylePreviewOwner::Welcome;
     panel.otherPreview = _stylePreview.active() && _stylePreview.owner() != simplaylist::StylePreviewOwner::Welcome;
-    panel.layoutStyle = _hostParams.style.has_value();
+    // A panel whose style isn't Main's, by jl_style or by its playlist's kind (display-profiles design A.5, I2), isn't
+    // previewed: the sheet shows Main's look.
+    panel.layoutStyle = _hostParams.style.has_value() || simplaylist::pinnedAwayFromMain(_kindPin);
     panel.visible = simplaylist::welcomePanelVisible(seen);
     return panel;
 }
@@ -166,7 +169,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
             break;
     }
     const simplaylist::StylePreviewStep step =
-        _stylePreview.previewLook(simplaylist::loadSettings(), look, headerTopOf(self));
+        _stylePreview.previewLook([self panelStoredSettings], look, headerTopOf(self));
     [self applyStylePreviewStep:step kind:simplaylist::StylePreviewKind::Look choice:-1];
     _stylePreview.landed([self viewportMark], trackOffsetOf(_playlistView));
     [_columnsController notePreviewStepLanded];
@@ -187,7 +190,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
         return;
     }
     const std::optional<simplaylist::StylePreviewStep> step =
-        _stylePreview.keep(simplaylist::loadSettings(), headerTopOf(self));
+        _stylePreview.keep([self panelStoredSettings], headerTopOf(self));
     if (step) [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Commit choice:-1];
     _styleSwitchPin.holdCommitted(_stylePreview.pin(), [self viewportMark], [self stylePreviewInSamePlaylist]);
     _switchPinHeldAtPreview = NO;
@@ -235,7 +238,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
 // or a keep, with no session, or for another owner's session.
 - (void)revertStylePreviewOf:(simplaylist::StylePreviewOwner)owner {
     const std::optional<simplaylist::StylePreviewStep> step =
-        _stylePreview.revert(simplaylist::loadSettings(), headerTopOf(self), owner);
+        _stylePreview.revert([self panelStoredSettings], headerTopOf(self), owner);
     if (!step) return;
     [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Revert choice:-1];
     [_columnsController releaseColumnWidthsForPreview];

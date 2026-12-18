@@ -110,6 +110,11 @@ static const char* const kDisplayStyle = "display_style";
 static const char* const kRowsGroupHeaders = "rows_group_headers";
 // Grid's tile size: 0 = small, 1 = medium, 2 = large
 static const char* const kGridTileSize = "grid_tile_size";
+// Display style by playlist kind (display-profiles design A.2, Core/KindStyle.h): linked playlists' and the search view's.
+// -1 = "Same as Playlists" (display_style), 0 = List, 1 = Rows, 2 = Grid; missing, or any other value, reads as the default
+// (ConfigDefaults.h). Nothing writes a default: only the user's change writes one.
+static const char* const kLinkedDisplayStyle = "linked_display_style";
+static const char* const kSearchDisplayStyle = "search_display_style";
 
 // Debug rendering: show diagnostic text on rendering anomalies
 static const char* const kDebugRendering = "debug_rendering";

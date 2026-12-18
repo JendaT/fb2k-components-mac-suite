@@ -452,6 +452,8 @@ public:
     // The header sort category's mark (P9-7, D303), as the controller keeps it: showing() here, a flush and an open
     // from a host event in the Rig's handlers.
     SortMarkKeeper sortMark;
+    // Each showing(): the playlist and whether the open switched to it, where the controller adopts a style (A.4).
+    std::vector<std::pair<std::optional<PlaylistRef>, bool>> showings;
 
     RigViewport(FakeProbe &probe, FakeDetector &detector, Shared &shared)
         : m_probe(probe), m_detector(detector), m_shared(shared) {}
@@ -484,7 +486,10 @@ public:
     void openBegan(const std::optional<PlaylistRef> &) override {}
     void leftPlaylist() override {}
     void rowsMayHaveMoved() override {}
-    void showing(const std::optional<PlaylistRef> &ref) override { sortMark.noteShowing(ref); }
+    void showing(const std::optional<PlaylistRef> &ref, bool switching) override {
+        sortMark.noteShowing(ref);
+        showings.emplace_back(ref, switching);
+    }
     void landed() override {
         landings++;
         landedRows = m_probe.itemCount();
@@ -553,6 +558,7 @@ public:
     const size_t &landedRows = m_viewport.landedRows;
     const int &activeOpens = m_viewport.activeOpens;
     const std::optional<PlaylistRef> &lastLeft = m_viewport.lastLeft;
+    std::vector<std::pair<std::optional<PlaylistRef>, bool>> &showings = m_viewport.showings;
     // And what the session counted.
     const int &opens = session.counts().opens;
     const int &edits = session.counts().edits;
@@ -2407,6 +2413,44 @@ void tableLanded() {
         CHECK_EQ(r.opens, 1, "a switch to it");
         CHECK_EQ(r.landings, 0, "doesn't land");
     }
+}
+
+// showing()'s switching flag (display-profiles design A.4 case b): the controller adopts the incoming playlist's style on a
+// switch, the first open included, and never on a refresh of the playlist on screen or an open to none.
+void tableShowingSwitch() {
+    g_context = "showing: switching";
+    Rig r;
+    const PlaylistRef a = r.add("A");
+    const PlaylistRef b = r.add("B");
+    r.host.activate(a);
+    r.loadView();
+    r.settle();
+    CHECK(!r.showings.empty(), "the first open showed A");
+    CHECK(r.showings.front().first == std::optional<PlaylistRef>(a), "A first");
+    CHECK(r.showings.front().second, "a first open is a switch");
+
+    r.showings.clear();
+    r.session.open();
+    r.settle();
+    CHECK_EQ(r.showings.size(), 1, "one showing for the refresh");
+    CHECK(!r.showings.back().second, "a refresh of A is no switch");
+
+    r.showings.clear();
+    r.host.activate(b);
+    r.settle();
+    CHECK_EQ(r.showings.size(), 1, "one showing for the switch");
+    CHECK(r.showings.back().first == std::optional<PlaylistRef>(b) && r.showings.back().second, "a switch to B");
+
+    r.showings.clear();
+    r.host.activate(std::nullopt);
+    r.settle();
+    CHECK_EQ(r.showings.size(), 1, "one showing for none");
+    CHECK(!r.showings.back().first.has_value() && !r.showings.back().second, "none is no switch");
+
+    r.showings.clear();
+    r.host.activate(a);
+    r.settle();
+    CHECK(!r.showings.empty() && r.showings.back().second, "back to A from none: a switch");
 }
 
 // --- The session's rules, one at a time ---
@@ -7183,6 +7227,7 @@ int main(void) {
         tableClean();
         tableBound();
         tableBoundRouting();
+        tableShowingSwitch();
         testClassifyOpen();
         testLandingPrecedence();
         testCenterLifetime();
