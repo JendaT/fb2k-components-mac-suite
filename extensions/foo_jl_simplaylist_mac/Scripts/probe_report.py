@@ -10402,14 +10402,17 @@ SEARCH_FLOW_WINDOW = 2000  # Local groups its first 2,000 hits (LocalGroups::kWi
 def search_flow_check_groups(launch):
     """U3-1 P2 (M8): at every settled, comparable key the strip's album and artist counts. Within the window (the
     reference's hits 2,000 or fewer) they are the reference's, its hits grouped by Local's keys, with no "+"; past it each
-    non-zero one carries the "+". At least one key must be past it, the window pick's if no pick's."""
+    non-zero one carries the "+". At least one key must be past it (the window pick's), and one must count an album and an
+    artist: Local and the reference format the same script, so a script that reads nothing on this core (the plan's risk
+    3) would agree with itself at zero everywhere."""
     keys = [r for r in search_records(launch, "search_flow_key")
             if r.get("settled") == "1" and to_int(r.get("ref")) is not None]
     if not keys:
         return (SEARCH_FLOW_GROUPS, False, "no settled key the reference could count")
     if any("albums" not in r for r in keys):
         return (SEARCH_FLOW_GROUPS, False, "no album and artist counts (a probe from before U3-1 P2)")
-    within, past, off = 0, 0, []
+    within, past, off, first_past = 0, 0, [], None
+    counted = any((to_int(r.get("albums")) or 0) > 0 and (to_int(r.get("artists")) or 0) > 0 for r in keys)
     for r in keys:
         hits = to_int(r.get("ref"))
         albums, artists = r.get("albums"), r.get("artists")
@@ -10419,6 +10422,7 @@ def search_flow_check_groups(launch):
                   and r.get("albums_plus") == "0" and r.get("artists_plus") == "0")
         else:
             past += 1
+            first_past = first_past or r
             ok = (albums not in (None, "-") and artists not in (None, "-")
                   and (albums == "0" or r.get("albums_plus") == "1") and (artists == "0" or r.get("artists_plus") == "1"))
         if not ok:
@@ -10436,8 +10440,13 @@ def search_flow_check_groups(launch):
             r.get("ref_artists")))
     if past == 0:
         problems.append("no key over the window")
+    if not counted:
+        problems.append("no key counted an album and an artist (Local's script read nothing?)")
     evidence = "; ".join(problems) if problems else (
-        "%d keys within the window the index's, %d past it with \"+\"" % (within, past))
+        "%d keys within the window the index's, %d past it with \"+\" (%s hits: strip %s albums, %s artists; the index's "
+        "%s and %s over every hit)" % (within, past, "{:,}".format(to_int(first_past.get("ref"))), shown(first_past, "albums"),
+                                      shown(first_past, "artists"), first_past.get("ref_albums"),
+                                      first_past.get("ref_artists")))
     return (SEARCH_FLOW_GROUPS, not problems, evidence)
 
 

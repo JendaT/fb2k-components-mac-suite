@@ -5189,7 +5189,7 @@ the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The chec
 |---|---|
 | The trial ran | `status=ok`, `element=1`, `browser_panel=1` |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
-| Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits. A line from before P2, with no `albums=`, fails |
+| Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
 | Return with Browsing off | the prompt step ok: Browsing's prompt (design 3.2) shown with [Turn On Browsing] and [Not Now], no resolve, nothing written |
 | Turn On Browsing | the turn_on step ok: the switch the click's one setting written, once (`switch_writes=1 other_writes=0`; the router's owner keys for the Browser it makes, `owner_writes`, are reported, not held), absent before and 1 after in the store, the old key as it was; no Browser before the click and one after, holding the Return's search; no Now Playing yet; one playlist more; nothing playing |
 | The first Play | the fork step ok with `np_made=1`: Now Playing made by that Return in the Browser, recorded, nothing playing |
@@ -5207,7 +5207,7 @@ verdict, and the `# search_idle` flag exempts a launch with a `search_flow` tria
 `Tests/probe_report_check.py` holds the verdict on two fixtures (`flowok`, Browsing on, and `flowoff`, synthetic). It
 checks each check's evidence, an old list's grouped draw before the flush not counted, and each check broken in turn: an
 error end, no element, no Browser panel, a strip count off, a write, album and artist counts off, a "+" missing past
-the window, no key past it, a line from before U3-1 P2, a wrong label, focus not judged without the embedded
+the window, no key past it, zero counts everywhere, a line from before U3-1 P2, a wrong label, focus not judged without the embedded
 Browser, the undo, the empty Return, the fork, the drag, a missing step, the find (a count off, a missing step, a why), no
 flush, slow draws and the prompt. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its

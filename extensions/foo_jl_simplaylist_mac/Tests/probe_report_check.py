@@ -8221,9 +8221,11 @@ check("search flow: the typing leaves out the window pick", sf_evidence(SF_TYPIN
 # U3-1 P2 (M8): the album and artist counts. flowok's picks are within the window with the index's counts; its window pick
 # is past it, both counts with "+".
 check("search flow: the album and artist counts' evidence", sf_evidence(SF_GROUPS),
-      ["8 keys within the window the index's, 1 past it with \"+\""])
+      ["8 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
 check("search flow: and mode 0's", sf_evidence(SF_GROUPS, name=SF_OFF),
-      ["8 keys within the window the index's, 1 past it with \"+\""])
+      ["8 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
 check("search flow: an album count off the index's fails", sf_case(pf_field("search_flow_key", "albums", "4", "pick=2 ")),
       "fail: " + SF_GROUPS)
 check("search flow: and names the first", sf_evidence(SF_GROUPS, pf_field("search_flow_key", "albums", "4", "pick=2 ")),
@@ -8238,16 +8240,32 @@ check("search flow: and says it's the window pick's", sf_evidence(SF_GROUPS, pf_
 check("search flow: no \"+\" needed on a zero count past it", sf_case(lambda f: (
     pf_field("search_flow_key", "artists", "0", "pick=-1 ")(f), pf_field("search_flow_key", "artists_plus", "0", "pick=-1 ")(f))),
       "pass")
+def sf_no_counts(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# search_flow_key\t"):
+            for field in ("albums", "artists", "ref_albums", "ref_artists"):
+                line = " ".join(field + "=0" if word.startswith(field + "=") else word for word in line.split(" "))
+            line = line.replace("albums_plus=1", "albums_plus=0").replace("artists_plus=1", "artists_plus=0")
+        out.append(line)
+    return out
+
+
+check("search flow: zero albums and artists everywhere fails: the script read nothing", sf_evidence(SF_GROUPS, sf_events(
+    sf_no_counts)), ["no key counted an album and an artist (Local's script read nothing?)"])
+
 check("search flow: no key past the window fails", sf_evidence(SF_GROUPS, sf_events(
     lambda lines: [l for l in lines if "pick=-1 " not in l])), ["no key over the window"])
 check("search flow: a count the strip didn't show fails", sf_case(pf_field("search_flow_key", "albums", "-", "pick=0 ")),
       "fail: " + SF_GROUPS)
 check("search flow: an unsettled key isn't judged here", sf_evidence(SF_GROUPS, lambda f: (
     pf_field("search_flow_key", "settled", "0", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
-      ["7 keys within the window the index's, 1 past it with \"+\""])
+      ["7 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
 check("search flow: a key the reference can't count isn't either", sf_evidence(SF_GROUPS, lambda f: (
     pf_field("search_flow_key", "ref", "-", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
-      ["7 keys within the window the index's, 1 past it with \"+\""])
+      ["7 keys within the window the index's, 1 past it with \"+\" (60,000 hits: strip 10+ albums, 10+ artists; the "
+       "index's 5200 and 2100 over every hit)"])
 
 
 def sf_before_p2(lines):
