@@ -5990,3 +5990,23 @@ hit testing and rendered captions. The other 78 cases are unchanged.
   with the Browser panel in view. The report holds each launch's `browser_panel` to 0 and 1.
 - **Hint**: the empty field reads "Type to search. Return shows the results in the Browser."
 - **Untested in the app**: the sandbox is still held by the intake session's rerun.
+
+## 2026-12-18: The Browser band's memo (W18b)
+
+- **Where the 200k Show's block went**: of w18bpre's 38.7 ms block, about 32 ms sat in an unmarked gap inside the delta,
+  and the flush ran another 32 ms after its draw, outside the gate. Both were the role band's label check (K18):
+  `heldLabel` hashes every track's path (`playlist_get_all_items` and FNV-1a over each `trackKey`), and the band is read
+  twice a Show, in the open (`SimPlaylistPanelSide::showing`) and in the flush's tail (`refreshRoleBandForChanges`). The
+  stores the design named (anchor, layout file, parking) cost about 0 ms there (D542).
+- **The probe (step 0)**: `band` and `band_hash` spans; `band` joins the panel's work on main, so the tail read is gated
+  too and w18b0, not w18bpre, is the baseline. `browser_show` gains `band_ok` and `hash_us`; `# browser_band` holds a
+  same-count undo and redo after step 12 to a plain band and the label back; the router's `browser_undo` waits for each
+  key's flush and gains `band_undo_ok`/`band_redo_ok`.
+- **The memo (step 1)**: `Core/RoleListMemo.h`, two entries of (playlist, the origin's generation, count and order hash,
+  the layout store's mark sequence). Made when SimPlaylist's router writes an origin over a list it has just added (the
+  `hooks.mark` PropertySet hook, every build), or when a hash finds the list held; good while
+  `GroupCacheStore::markedSince` says no item event marked the playlist since. It never says "not held", so a miss only
+  costs the hash. `layoutMarkSequenceIfStore`/`layoutMarkedSince` read the store without making it.
+- **Not covered**: Shows by TIDAL or Cloud Streamer through their own router instances (D218) aren't heard, so the band's
+  first read after one still hashes once. The first read after a launch hashes once too.
+- **Untested in the app**: `--browser` and `--router` runs are pending.

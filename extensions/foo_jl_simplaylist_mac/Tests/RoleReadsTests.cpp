@@ -4,7 +4,8 @@
 //
 //  Core/RoleReads.h over a fake that logs its reads. The band's stale-label rule (K18, D238): the origin's label only
 //  while the playlist holds the list it was written with, by count and then order hash, and plain otherwise; the order
-//  hash read only at a matching count; nothing but the mode in mode 0. The echo's rows (p7-design W17, D225): which
+//  hash read only at a matching count; nothing but the mode in mode 0. From W18b a list known held reads no order hash, and
+//  one a hash finds held is noted (Core/RoleListMemo.h). The echo's rows (p7-design W17, D225): which
 //  Browser row a panel marks while Now Playing plays, for each way it can't, and what each case reads: Browsing off reads
 //  the mode alone, nothing playing the playing item's place and nothing more, and the handle reads come only once
 //  everything else says yes. Pure C++, compiled standalone; run by Scripts/build.sh.
@@ -33,6 +34,7 @@ struct FakeReads {
     std::optional<jl_router::Origin> nowPlayingOrigin;
     size_t browserCount = 10;
     uint64_t browserOrder = 0;  // the list the Browser holds; FakeReads() makes it the one its origin records
+    bool known = false;         // W18b: whether the memo knows the Browser holds its origin's list
     bool same = true;
     std::vector<std::string> log;
 
@@ -76,6 +78,11 @@ struct FakeReads {
         log.push_back("order:" + std::to_string(playlist));
         return browser && playlist == *browser ? browserOrder : 0;
     }
+    bool knownHeld(size_t playlist, const jl_router::Origin &) {
+        log.push_back("known:" + std::to_string(playlist));
+        return known;
+    }
+    void noteHeld(size_t playlist, const jl_router::Origin &) { log.push_back("note:" + std::to_string(playlist)); }
     bool sameTrack(size_t a, size_t b, size_t item) {
         log.push_back("same:" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(item));
         return same;
@@ -106,7 +113,20 @@ int main() {
     {
         FakeReads reads;
         CHECK(heldLabel(reads, 2) == "Test Album", "the Browser holds its origin's list: its label");
-        CHECK_LOG(reads, "mode origin:2 count:2 order:2", "the origin, the count, then the order hash");
+        CHECK_LOG(reads, "mode origin:2 count:2 known:2 order:2 note:2",
+                  "the origin, the count, the memo, then the order hash, and the list held noted");
+    }
+    {
+        FakeReads reads;
+        reads.known = true;
+        CHECK(heldLabel(reads, 2) == "Test Album", "a list known held (W18b): its label");
+        CHECK_LOG(reads, "mode origin:2 count:2 known:2", "with no order hash, and nothing noted");
+    }
+    {
+        FakeReads reads;
+        reads.known = true;
+        reads.browserOrigin->label.clear();
+        CHECK(heldLabel(reads, 2).empty(), "a list known held with no label: none");
     }
     {
         FakeReads reads;
@@ -130,13 +150,13 @@ int main() {
         FakeReads reads;
         reads.browserCount = 11;
         CHECK(heldLabel(reads, 2).empty(), "another count (a track added since the Show): none, never a stale label (K18)");
-        CHECK_LOG(reads, "mode origin:2 count:2", "and no order hash over the list");
+        CHECK_LOG(reads, "mode origin:2 count:2", "and neither the memo nor the order hash read");
     }
     {
         FakeReads reads;
         reads.browserOrder = 0x4321;
         CHECK(heldLabel(reads, 2).empty(), "the same count in another order (the Browser's undo to a list of as many): none");
-        CHECK_LOG(reads, "mode origin:2 count:2 order:2", "after the order hash");
+        CHECK_LOG(reads, "mode origin:2 count:2 known:2 order:2", "after the memo and the order hash, nothing noted");
     }
     {
         FakeReads reads;

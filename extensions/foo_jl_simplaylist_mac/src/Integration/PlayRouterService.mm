@@ -12,10 +12,12 @@
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/RoleListMemo.h"
 #include "../Core/RoleReads.h"
 #include "../Core/SearchSession.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
+#include "LayoutCache.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -49,12 +51,52 @@ const char *roleWord(jl_router::Role role) {
 
 jl_router::Instance &instance();
 
+// W18b: the role playlists' lists known held, by the band's label check (Core/RoleListMemo.h). Main only.
+simplaylist::RoleListMemo g_heldLists;
+
+std::optional<simplaylist::PlaylistRef> playlistRefAt(size_t playlist) {
+    playlist_manager_v5::ptr manager;
+    if (playlist == SIZE_MAX || !playlist_manager_v5::tryGet(manager)) return std::nullopt;
+    if (playlist >= manager->get_playlist_count()) return std::nullopt;
+    return simplaylist::PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
+}
+
+simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
+    return simplaylist::RoleList{origin.gen, origin.count, origin.order};
+}
+
+// W18b: the router has just written playlist's origin (routerMark's PropertySet). The router writes an origin only right
+// after its own add of that list, in show and in fork's copy (Tests/JLPlayRouterTests.cpp holds the order: undo point,
+// clear, add, origin), and the add's item events are marked by then (markLayoutDirty, in the host's callback). So the
+// playlist holds the list the origin records, as of the store's sequence now: the band needn't hash it until an item
+// event marks it again. The origin is read back from the property itself, not through the router, which is inside its
+// own write. Only an origin that records a list whose count the playlist has; any other forgets the playlist, so a
+// later origin written without its list can't pass as held.
+void noteOriginWritten(size_t playlist) {
+    const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+    if (!ref) return;
+    pfc::array_t<uint8_t> bytes;
+    std::optional<jl_router::Origin> origin;
+    if (playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) {
+        origin = jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
+    }
+    const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
+    if (!origin || !origin->hasList || !marks ||
+        origin->count != (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist)) {
+        g_heldLists.forget(*ref);
+        return;
+    }
+    g_heldLists.note(*ref, roleListOf(*origin), *marks);
+}
+
 jl_router::Role routerRole(simplaylist::PanelRole role) {
     return role == simplaylist::PanelRole::Browser ? jl_router::Role::Browser : jl_router::Role::NowPlaying;
 }
 
 // The router's marks as the probe's (OpenPathTimers.h), and in a probe build the trial's counts: from the router's hooks
-// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span.
+// and from SimPlaylist's own Play (playFromBrowserAt), which times its fork with the same span. In every build, too, an
+// origin's write feeds the band's memo (W18b, noteOriginWritten): were this hook ever made probe-only, the band would hash
+// at every check again, slower but never wrong.
 void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
     switch (mark) {
         case jl_router::Mark::LockInstalled:
@@ -71,6 +113,7 @@ void routerMark(jl_router::Mark mark, int64_t a, int64_t b) {
 #if SIMPLAYLIST_PROBE
             g_probeCounts.propertyWrites++;
 #endif
+            if (a == (int64_t)jl_router::Prop::Origin && b >= 0) noteOriginWritten((size_t)b);
             break;
         case jl_router::Mark::LockReached:
 #if SIMPLAYLIST_PROBE
@@ -129,6 +172,7 @@ jl_router::Hooks makeHooks() {
     };
 #endif
     hooks.log = [](const std::string &line) { FB2K_console_formatter() << "[SimPlaylist] " << line.c_str(); };
+    // In every build, not the probe's alone: the band's memo hears the router's origin writes here (W18b, routerMark).
     hooks.mark = routerMark;
     // On main, from the start hop and every browsingChanged: the cached mode, then the event role panels hear (W14).
     hooks.changed = [](bool on) {
@@ -179,6 +223,18 @@ struct SdkRoleReads {
         }
         SPL_END(band_hash, (int32_t)items.get_count());
         return order;
+    }
+    // W18b: the memo above, against the layout store's marks.
+    bool knownHeld(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        return ref && g_heldLists.holds(*ref, roleListOf(origin), [](const simplaylist::PlaylistRef &at, uint64_t sequence) {
+                   return simplaylist::layoutMarkedSince(at, sequence);
+               });
+    }
+    void noteHeld(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
+        if (ref && marks) g_heldLists.note(*ref, roleListOf(origin), *marks);
     }
     // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
     bool sameTrack(size_t a, size_t b, size_t item) {

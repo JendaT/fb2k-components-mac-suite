@@ -180,6 +180,15 @@ void markLayoutDirty(size_t playlist) {
     backgroundBuilderNoteEdited(ref);
 }
 
+std::optional<uint64_t> layoutMarkSequenceIfStore() {
+    if (!g_store) return std::nullopt;
+    return g_store->markSequence();
+}
+
+bool layoutMarkedSince(const PlaylistRef &ref, uint64_t sequence) {
+    return !g_store || g_store->markedSince(ref, sequence);
+}
+
 art::ArtStore &artStore() {
     if (!g_artStore) {
         g_artStore = new art::ArtStore(layoutDirectory() + "/" + kArtDirectoryName, art::ArtStore::Limits{}, hostShutdownGate(),

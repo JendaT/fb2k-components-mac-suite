@@ -130,7 +130,9 @@ bool roleOwnerRecorded(PanelRole role);
 // The label a role panel's band shows for the playlist: its origin's, while the playlist still holds the list that origin
 // was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
 // empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
-// is Core/RoleReads.h's heldLabel, from W17, with tests.
+// is Core/RoleReads.h's heldLabel, from W17, with tests. From W18b the order hash is skipped while the playlist is known to
+// hold that list (Core/RoleListMemo.h): SimPlaylist's router has just written it, or a hash found it held, and no item
+// event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 
 // W17's. The Browser row a panel showing this playlist marks while Now Playing plays (the echo, D225, Core/RoleReads.h):

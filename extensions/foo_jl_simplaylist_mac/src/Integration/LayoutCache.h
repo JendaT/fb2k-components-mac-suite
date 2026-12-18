@@ -13,6 +13,9 @@
 #include "../Core/GroupCacheStore.h"
 #include "../Core/PlaylistViewportSession.h"
 
+#include <cstdint>
+#include <optional>
+
 namespace simplaylist {
 
 // Main thread. Made at first use and never destroyed: a write can outlast on_quit's wait, and
@@ -48,6 +51,12 @@ public:
 // that's lost, and an entry read from a file later is never clean. A background build of it stops (N1).
 // Main thread.
 void markLayoutDirty(size_t playlist);
+
+// W18b, for the role band's memo (Core/RoleListMemo.h), neither of which makes the store: the store's mark sequence now,
+// none while there's no store; and whether ref has been marked after sequence, true ("can't tell") with no store. With no
+// store no mark is made (markLayoutDirty), so an entry is only made once marks are kept. Main thread.
+std::optional<uint64_t> layoutMarkSequenceIfStore();
+bool layoutMarkedSince(const PlaylistRef &ref, uint64_t sequence);
 
 // Main thread, once, from the art cache, whose lane makes every call on it. Never destroyed, for the
 // same reason.

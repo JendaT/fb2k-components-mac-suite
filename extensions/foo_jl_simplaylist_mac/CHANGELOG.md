@@ -20,6 +20,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
 - **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
 - **Panel lines**: A (?) explains the Search, Browser, Now Playing and File Info panels and how to add one.
+- **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.
