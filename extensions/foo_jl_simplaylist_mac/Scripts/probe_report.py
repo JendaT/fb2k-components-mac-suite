@@ -178,7 +178,7 @@ clean (no line, an error, a read back other than written, the key left or the no
 pass or a fail.
 
 Kinds (A2a; measure_open_path.sh --kinds): the display style by the kind of the playlist shown (docs/design/
-2026-12-18-display-profiles-and-file-info.md, A.9). --kinds-verdict holds the main launch to K1-K4 and K6-K8 and the search
+2026-12-18-display-profiles-and-file-info.md, A.9). --kinds-verdict holds the main launch to K1-K8 and the search
 launch to K11, K9 and K10, from their "# kinds_step" and "# kinds_first_draw" lines, and exits 2 on a fail; a label's report
 has the checks with their evidence under "Kinds". Every launch with no kinds trial whose "# kinds_idle" says no mark was read,
 Browsing was never on and no search view resolved is flagged if it read a kind style key or an owner key (A.8).
@@ -12374,19 +12374,25 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, s
 # --- The kinds trial (A2a) ---
 #
 # measure_open_path.sh --kinds ("Kinds trial" in docs/OPEN_PATH_PROBE.md): the display style by the kind of the playlist a
-# panel shows (docs/design/2026-12-18-display-profiles-and-file-info.md, A.2-A.4, A.9). Two launches: the main variant's
-# K1-K4 and K6-K8 on scratch playlists, the search variant's K11, K9 and K10 with the playlist active at launch named the
+# panel shows (docs/design/2026-12-18-display-profiles-and-file-info.md, A.2-A.5, A.9). Two launches: the main variant's
+# K1-K8 on scratch playlists (K5, A2b: the menu's writes on a linked panel), the search variant's K11, K9 and K10 with the playlist active at launch named the
 # Browser. Each check reads the probe's "# kinds_step" lines, one per step, and for K11 each view's "# kinds_first_draw".
 
 KINDS_ANCHOR_PT = 1.0
 KINDS_STYLE_SWITCHES = ("k4_ab", "k4_bc", "k4_cb", "k4_ba")
+KINDS_K5_STEPS = ("k5_grid", "k5_same_preview", "k5_same", "k5_restore")
 KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", "k4_mark") + KINDS_STYLE_SWITCHES + (
-    "k4_ac", "k6_to_b", "k6_preview", "k6_revert", "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
+    "k4_ac", "k6_to_b", "k6_preview", "k6_revert") + KINDS_K5_STEPS + (
+    "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
     "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
 KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
 # What no step may write to the store: the style keys, the two kind style keys and any suite key, which the trial holds in
 # the overlay. A step's keys_written names each write as "# welcome_writes" does, a suite key by its full name, with a count.
 KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "row_size", "tile_size")
+# K5's menu choices (A2b): the writes each must make, exactly, and which the store check lets through, as the probe holds
+# them in the overlay (it ends the trial when the overlay doesn't hold the value). The style keys and options K5 looks at.
+KINDS_K5_WRITES = {"k5_grid": {"linked_display_style": 1, "grid_tile_size": 1}, "k5_same": {"linked_display_style": 1}}
+KINDS_STYLE_KEYS = KINDS_UNWRITTEN + ("grid_tile_size", "rows_group_headers", "header_display_style")
 
 
 def kinds_written(step):
@@ -12452,7 +12458,8 @@ def kinds_common_checks(launch, names):
     writes = ["%s %s" % (name, steps[name].get("keys_written", "-")) for name in names
               if name in steps and steps[name].get("keys_written", "-") != "-"]
     forbidden = ["%s %s" % (name, written) for name in names if name in steps
-                 for written, _ in kinds_written(steps[name]) if kinds_forbidden_write(written)]
+                 for written, _ in kinds_written(steps[name])
+                 if kinds_forbidden_write(written) and written not in KINDS_K5_WRITES.get(name, {})]
     unnamed = [name for name in names if name in steps and "keys_written" not in steps[name]]
     checks.append(("No step wrote a style, kind style or suite key to the store", present and not forbidden and not unnamed,
                    ("; ".join(forbidden) if forbidden else "none") + "; the steps' writes: " +
@@ -12530,6 +12537,26 @@ def kinds_main_checks(launch):
                    "written (C1)", k6_ok, "preview %s, revert %s; config writes %s and %s, keys %s" % (
                        p.get("style", "-"), r.get("style", "-"), p.get("config_writes", "-"), r.get("config_writes", "-"),
                        r.get("keys_written", "-"))))
+    k5_wrong = []
+    k5_want = {"k5_grid": ("grid", "kind"), "k5_same_preview": ("list", "kind"), "k5_same": ("list", "none"),
+               "k5_restore": ("rows", "kind")}
+    for name in KINDS_K5_STEPS:
+        step = steps.get(name)
+        if step is None:
+            k5_wrong.append("%s: no line" % name)
+            continue
+        style, pin = k5_want[name]
+        if (step.get("style"), step.get("kind"), step.get("pin"), step.get("other_style")) != (style, "linked", pin, "list"):
+            k5_wrong.append(kinds_step_text(step))
+        style_writes = {written: count for written, count in kinds_written(step)
+                        if written in KINDS_STYLE_KEYS or written.startswith("jl.") or written == "jl_other"}
+        if style_writes != KINDS_K5_WRITES.get(name, {}):
+            k5_wrong.append("%s wrote %s" % (name, ", ".join("%s %d" % item for item in sorted(style_writes.items()))
+                                             if style_writes else "no style key"))
+    checks.append(("K5: the menu on linked B stored Medium Tiles in linked_display_style and grid_tile_size, not "
+                   "display_style, and Same as Playlists -1 alone, B following Main", not k5_wrong,
+                   "; ".join(k5_wrong) if k5_wrong else "; ".join("%s %s" % (name, steps[name].get("keys_written", "-"))
+                                                                  for name in KINDS_K5_STEPS)))
     k7 = steps.get("k7", {})
     k7_ok = (k7.get("style") == "rows" and k7.get("kind") == "linked" and k7.get("adopts") == "0" and
              k7.get("adopts_applied") == "0" and k7.get("transitions") == "1" and k7.get("posts_in_open") == "0")

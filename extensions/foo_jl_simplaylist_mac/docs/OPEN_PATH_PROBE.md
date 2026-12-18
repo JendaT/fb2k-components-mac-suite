@@ -5148,7 +5148,7 @@ quit-check, the owned copy, the report's sections, and slow draws failing the Br
 
 ## Kinds trial
 
-A2a of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.2-A.4, A.9): the display style by the kind of the
+A2a and A2b of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.2-A.5, A.9): the display style by the kind of the
 playlist a panel shows. A playlist `jl.playlist.kinds` marks `linked:*` is Linked, in `linked_display_style` (default 1,
 Rows); the Browser while Browsing is on (its GUID the owner key `jl.browsing.owner.browser`), and any `role:browser`
 panel, is the search view, in `search_display_style` (default -1, Main's); every other playlist is Main, in
@@ -5162,8 +5162,8 @@ gives `browser_owner` (a GUID) has the owner key pinned to it in `startPlan`, be
 that key, the router finds no role property on the playlist and resolves no Browser, and no role panel makes one (an owner
 is recorded, D211). A `role:browser` panel's playlist is the router's find (`RoleTarget`, K15: the resolved owner, never
 the bare key), so the embedded Browser shows no playlist and is judged by its role. Nothing the trial does reaches the
-store: every step records the component's config writes by name or family (`keys_written`), and the trial makes the
-playlist active at its start active again at its end.
+store: every step records the component's config writes by name or family (`keys_written`), K5's menu choices write to
+the overlay, and the trial makes the playlist active at its start active again at its end.
 
 `measure_open_path.sh --kinds --label <name>` runs two launches, each on a fresh run copy owned by the label, with a
 quit-check:
@@ -5201,6 +5201,7 @@ and those made inside an open, and records the follow panel's draws: its style a
 | k3 | the mark taken out | List, the same anchor check, the top as k1 left it |
 | k4_mark, k4_ab, k4_bc, k4_cb, k4_ba, k4_ac | B marked; then A to B, B to C, C to B, B to A, and A to C (the same style, for timing) | every draw of the follow panel after the switch in the target's style (`wrong_target=0`: the target in another; `wrong_old=0`: the outgoing in the target's), one open with one derive in it, every other derive a landing's, one adopt applied (none for k4_ac); `first_draw_ms` is reported |
 | k6_to_b, k6_preview, k6_revert | on B, the Display Style menu's preview of List (`probeStylePreviewBegin`, `Choice:0`), then closed with no choice | List in the preview, Rows after, nothing written (C1) |
+| k5_grid, k5_same_preview, k5_same, k5_restore | A2b (A.5): the overlay on, the menu's Medium Tiles chosen on B (`probeStylePreviewChoice:7`, `End:7`); "Same as Playlists" highlighted (`Choice:9`), then chosen (`End:9`); the keys out of the overlay and the overlay off, SettingsChanged. The probe ends the trial (`k5_not_in_overlay`, `k5_overlay_value`) if the overlay doesn't hold `linked_display_style` 2, then -1 | Grid with `keys_written` exactly `linked_display_style:1,grid_tile_size:1` among the style keys, no `display_style`, the bound panel in List; List (Main's) in the preview with no style key written; List with pin `none` and `linked_display_style:1` alone; Rows by the run-wide pin |
 | k7_to_c, k7, k7_undo | on C, in one turn a track added to C and C marked; then both taken out | no adopt, one style change among the draws, no post inside an open (I1) |
 | k8_to_a, k8_done_show, k8_done_switch, k8_done_again, k8_done_end, k8_done_restore, k8_skip_show, k8_skip_switch, k8_skip_end | the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it (`welcomePreviewShow:`), the follow panel switched to B, the sheet's next change (large tiles); Done: `display_style` 2 written to the overlay, SettingsChanged and each panel's keep in one turn, then put back; Skip: each panel's revert | B in Rows from the switch on with its welcome session ended there and none begun by the next change (I2); the bound panel keeping Grid for Done and back to List for Skip |
 
@@ -5242,14 +5243,16 @@ if `style_reads` or `owner_reads` isn't 0: classic reads the marks key at start 
 `probe_report.py --kinds-verdict <main folder> <search folder>` prints pass, or fail and which checks, and exits 2 on a
 fail; the label's report has a "Kinds" section with each check's evidence. The checks: the trial ran every step and left
 no scratch playlist; every step settled with each panel in its expected style; no post inside an open; no step wrote
-`display_style`, `row_size`, `tile_size`, a kind style key or a suite key (`jl.`); then K1, K2/K3
-through the settings path, D177, K3's round trip, K4, K6, K7 and K8 (main), K11, K9, K10 and the quit's count of Browsing
+`display_style`, `row_size`, `tile_size`, a kind style key or a suite key (`jl.`), but for K5's own writes to the overlay;
+then K1, K2/K3 through the settings path, D177, K3's round trip, K4, K6, K5 (the style keys each choice wrote, exactly),
+K7 and K8 (main), K11, K9, K10 and the quit's count of Browsing
 and owner reads (search). `Tests/probe_report_check.py` holds the verdict on two synthetic fixtures (`kindsok`), each check
 broken in turn, the command line, the report's section and the `# kinds_idle` flag.
 
 **Runs:** a2akinds1 (2026-12-18): main passed; search failed K11, the settled styles and K9, a setup error (the Browser
 was the 10k fixture, not active at launch, D46) and a count that took the landings' derives for the open's. Fixed in the
-driver and the probe; not run again yet. Before it runs: a probe build (`./Scripts/build_probe.sh`).
+driver and the probe; not run again yet. Before it runs: a probe build (`./Scripts/build_probe.sh`). A2b added K5
+(2026-12-18); not run yet.
 
 ## Census
 

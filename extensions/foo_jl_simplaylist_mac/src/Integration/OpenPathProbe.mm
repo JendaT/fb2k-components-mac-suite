@@ -78,6 +78,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindStyle.h"
 #include "../Core/TrackPathKey.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
@@ -12968,7 +12969,7 @@ void prefsRule(PrefsRunPtr run) {
             [header selectItemAtIndex:original];
             [NSApp sendAction:header.action to:header.target from:header];
         }
-        [controls enableSettingsForDisplayStyle:controls.displayStylePopup.indexOfSelectedItem];
+        [controls enableSettingsForSelectedStyles];
         configOverlay().remove(simplaylist_config::kHeaderDisplayStyle);
     } else {
         note("prefs_rule", "index=%lu header_display=- spacing=none", (unsigned long)run->index);
@@ -20786,7 +20787,8 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // startPlan pins from browser_owner before the router's start hop: the kind goes by that key (A.4, I7), the router
 // resolves no Browser (the playlist carries no role property, and a role is the resolved owner, never the bare key, K15)
 // and no role panel makes one (an owner is recorded, D211), so the embedded Browser shows no playlist and is judged by
-// its role. Main's welcome Done writes display_style to the overlay. So nothing the trial does reaches the store; its
+// its role. Main's welcome Done writes display_style to the overlay, and K5's menu choices their keys. So nothing the
+// trial does reaches the store; its
 // scratch playlists go at its end, and the playlist active at its start is made active again.
 //
 // main (layout kinds-pair.txt: a panel that follows the active playlist and one bound to the 10k fixture; Browsing off;
@@ -20798,6 +20800,11 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //             change) and k4_ac (the same style, for timing): every draw in the target's style, one derive each
 //   k6_to_b   to B; k6_preview: the Display Style menu's preview of List on it; k6_revert: closed with no choice: Rows,
 //             and nothing written
+//   k5_grid   (A2b) the menu's "Medium Tiles" chosen on B, the overlay on: linked_display_style=2 and grid_tile_size=1
+//             written to it, display_style not, so B shows Grid and the bound Main panel stays in List;
+//             k5_same_preview: "Same as Playlists" highlighted: B previews Main's List, nothing written; k5_same: chosen:
+//             linked_display_style=-1 alone, B in List as Main; k5_restore: the keys out of the overlay and the overlay
+//             off, SettingsChanged: B back to Rows by the run-wide pin
 //   k7_to_c   to C; k7: in one turn a track added to C and C marked: no adopt, one style change, no post inside an open;
 //             k7_undo: the track and the mark taken out
 //   k8_*      the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it, the follow
@@ -21147,6 +21154,25 @@ void kindsCleanup(KindsRun &run) {
     }
 }
 
+// K5's choice: "Medium Tiles", Grid's middle option (Core/DisplayStyleOptions.h's kDisplayStyleChoices).
+constexpr long kKindsMediumTiles = 7;
+
+// What the overlay holds for the key after a K5 choice: "" when it holds the value, else why not, which ends the trial (the
+// write didn't stop in the overlay, so the store may have it).
+std::string kindsOverlayHolds(const char *key, int64_t value) {
+    int64_t held = INT64_MIN;
+    if (!configOverlay().isOn() || !configOverlay().readInt(key, &held)) return "k5_not_in_overlay";
+    return held == value ? std::string() : std::string("k5_overlay_value");
+}
+
+// The keys K5 and K8 write taken back out of the overlay, and the overlay off: reads go back to the run-wide pins.
+void kindsOverlayRestore() {
+    configOverlay().remove(simplaylist_config::kDisplayStyle);
+    configOverlay().remove(simplaylist_config::kLinkedDisplayStyle);
+    configOverlay().remove(simplaylist_config::kGridTileSize);
+    configOverlay().setOn(false);
+}
+
 std::vector<KindsStep> kindsMainSteps() {
     using simplaylist::kDisplayStyleGrid;
     using simplaylist::kDisplayStyleList;
@@ -21195,6 +21221,30 @@ std::vector<KindsStep> kindsMainSteps() {
          }},
         {"k6_revert", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
              [run.follow probeStylePreviewEnd:-1];
+             return std::string();
+         }},
+        // K5 (A2b, A.5): the menu on linked B, its writes held in the overlay. Medium Tiles stores the style in
+        // linked_display_style and the option in grid_tile_size, display_style untouched, so the bound Main panel stays
+        // in List; "Same as Playlists" previews Main's List, and chosen stores -1 alone and B follows Main.
+        {"k5_grid", kDisplayStyleGrid, kDisplayStyleList, false, [](KindsRun &run) {
+             configOverlay().setOn(true);
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:kKindsMediumTiles];
+             [run.follow probeStylePreviewEnd:kKindsMediumTiles];
+             return kindsOverlayHolds(simplaylist_config::kLinkedDisplayStyle, kDisplayStyleGrid);
+         }},
+        {"k5_same_preview", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:simplaylist::kStyleChoiceSameAsPlaylists];
+             return std::string();
+         }},
+        {"k5_same", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewEnd:simplaylist::kStyleChoiceSameAsPlaylists];
+             return kindsOverlayHolds(simplaylist_config::kLinkedDisplayStyle, simplaylist::kKindStyleSameAsPlaylists);
+         }},
+        {"k5_restore", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             kindsOverlayRestore();
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
              return std::string();
          }},
         {"k7_to_c", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
@@ -21338,8 +21388,7 @@ void kindsAbort(const KindsRunPtr &run, const std::string &reason) {
     const char *name = run->step < run->steps.size() ? run->steps[run->step].name : "-";
     note("trial_error", "index=%lu reason=%s step=%zu name=%s", (unsigned long)run->index, reason.c_str(), run->step, name);
     try {
-        configOverlay().remove(simplaylist_config::kDisplayStyle);
-        configOverlay().setOn(false);
+        kindsOverlayRestore();
         kindsCleanup(*run);
     } catch (const std::exception &) {
         note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);

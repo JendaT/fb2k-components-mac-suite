@@ -535,8 +535,9 @@
 #                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
 #   --kinds        A2a, the display style by playlist kind (docs/design/2026-12-18-display-profiles-and-file-info.md,
 #                  A.9): two launches, each on a fresh copy. Launch 1, Scripts/layouts/kinds-pair.txt (a panel that
-#                  follows the active playlist beside one bound to the 10k fixture), Browsing off: K1-K4 and K6-K8 on
-#                  three scratch playlists the trial makes and removes, its marks pinned through the overlay. Launch 2,
+#                  follows the active playlist beside one bound to the 10k fixture), Browsing off: K1-K8 (K5: A2b's
+#                  menu writes, held in the overlay) on three scratch playlists the trial makes and removes, its marks
+#                  pinned through the overlay. Launch 2,
 #                  kinds-search.txt (jl_search, a classic panel and a jl_style=list one), with Browsing and
 #                  search_display_style pinned 1 and the playlist the host goes back to at launch (base's active one,
 #                  D46) named the Browser by the owner key, pinned through the overlay from its GUID in base's
@@ -3255,7 +3256,7 @@ kinds_attempt() {
         sandbox prepare-run --layout "$SCRIPT_DIR/layouts/kinds-pair.txt" --active "${index:-0}" || return $?
         STYLE_PIN_JSON=""
         TRIALS_JSON="{\"kind\": \"kinds\", \"variant\": \"main\", \"f10k\": {$(target_fields 10k)}}"
-        TRIALS_TEXT="kinds with kinds-pair.txt, Browsing off: K1-K4 and K6-K8 on scratch playlists A, B and C, the marks pinned through the overlay"
+        TRIALS_TEXT="kinds with kinds-pair.txt, Browsing off: K1-K8 on scratch playlists A, B and C, the marks and K5's menu writes in the overlay"
     else
         # The Browser is the playlist the host goes back to at launch (D46), seeded as the active one too, so the first
         # draws are on it: the 10k fixture seeded with --active isn't active by then (a2akinds1).

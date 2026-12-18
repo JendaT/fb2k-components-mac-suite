@@ -8248,7 +8248,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("notify check: and 2 when it didn't finish clean", done.returncode, 2)
 
 
-# The kinds trial (A2a): kindsok's pair passes; each case is a copy of it with something changed.
+# The kinds trial (A2a, A2b's K5): kindsok's pair passes; each case is a copy of it with something changed.
 KD_MAIN = "kindsok.kinds.r1.app.a1"
 KD_SEARCH = "kindsok.kinds_search.r1.app.a1"
 KD_K1 = "K1: an unmarked playlist is Main, in List, with no kind key or owner key read"
@@ -8258,6 +8258,8 @@ KD_BACK = "K3: the round trip came back to K1's top"
 KD_K4 = ("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive in its "
          "open")
 KD_K6 = ("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing written (C1)")
+KD_K5 = ("K5: the menu on linked B stored Medium Tiles in linked_display_style and grid_tile_size, not display_style, and "
+         "Same as Playlists -1 alone, B following Main")
 KD_K7 = "K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)"
 KD_K8 = ("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the look for Done "
          "and reverted it for Skip (I2)")
@@ -8296,7 +8298,7 @@ def kd_fails(*names, variant="main"):
 check("kinds: kindsok's pair passes", kd_verdict(), "pass")
 check("kinds: the main launch's checks", [what for what, _, _ in report.kinds_checks(
     report.verdict_launch(os.path.join(FIXTURES, KD_MAIN)))],
-      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K7, KD_K8])
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K5, KD_K7, KD_K8])
 check("kinds: the search launch's checks", [what for what, _, _ in report.kinds_checks(
     report.verdict_launch(os.path.join(FIXTURES, KD_SEARCH)))],
       [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K11, KD_K9, KD_K10, KD_IDLE])
@@ -8339,6 +8341,25 @@ check("kinds: anchors and other SimPlaylist keys are allowed",
 check("kinds: a line with no keys_written", kd_verdict([edit_file("events-1.tsv", lambda lines: [
     " ".join(w for w in l.split(" ") if not w.startswith("keys_written=")) if "name=k1 " in l and
     l.startswith("# kinds_step\t") else l for l in lines])]), kd_fails(KD_WRITES))
+check("kinds: K5's choice also wrote display_style",
+      kd_verdict([kd_step("k5_grid", "keys_written", "linked_display_style:1,grid_tile_size:1,display_style:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's choice without its option",
+      kd_verdict([kd_step("k5_grid", "keys_written", "linked_display_style:1")]), kd_fails(KD_K5))
+check("kinds: K5's choice wrote the search view's key",
+      kd_verdict([kd_step("k5_grid", "keys_written", "search_display_style:1,grid_tile_size:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's anchors are allowed",
+      kd_verdict([kd_step("k5_grid", "keys_written", "anchors:1,linked_display_style:1,grid_tile_size:1")]), "pass")
+check("kinds: K5's preview wrote", kd_verdict([kd_step("k5_same_preview", "keys_written", "linked_display_style:1")]),
+      kd_fails(KD_WRITES, KD_K5))
+check("kinds: K5's Same as Playlists left B pinned", kd_verdict([kd_step("k5_same", "pin", "kind")]), kd_fails(KD_K5))
+check("kinds: K5's choice moved the Main panel",
+      kd_verdict([kd_step("k5_grid", "other_style", "grid")]), kd_fails(KD_STYLES, KD_K5))
+check("kinds: K5's restore left B in Grid", kd_verdict([kd_step("k5_restore", "style", "grid")]),
+      kd_fails(KD_STYLES, KD_K5))
+check("kinds: a K5 step missing", kd_verdict([pf_drop("name=k5_same ")]),
+      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K5))
 check("kinds: K7's refresh open adopted", kd_verdict([kd_step("k7", "adopts", "1")]), kd_fails(KD_K7))
 check("kinds: K7 changed style twice", kd_verdict([kd_step("k7", "transitions", "2")]), kd_fails(KD_K7))
 check("kinds: a post inside an open", kd_verdict([kd_step("k7", "posts_in_open", "1")]), kd_fails(KD_INSIDE, KD_K7))
