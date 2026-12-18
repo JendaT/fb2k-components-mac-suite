@@ -82,6 +82,25 @@ void saveInt(const char* key, int64_t value) {
     }
 }
 
+int64_t loadSuiteInt(const char* fullKey, int64_t fallback) {
+    if (!fullKey) return fallback;
+    try {
+        return fb2k::configStore::get()->getConfigInt(fullKey, fallback);
+    } catch (...) {
+    }
+    return fallback;
+}
+
+std::string loadSuiteString(const char* fullKey) {
+    if (!fullKey) return "";
+    try {
+        fb2k::stringRef value = fb2k::configStore::get()->getConfigString(fullKey, nullptr);
+        if (value.is_valid() && value->c_str()) return value->c_str();
+    } catch (...) {
+    }
+    return "";
+}
+
 void postSettingsChanged() {
     [NSNotificationCenter.defaultCenter postNotificationName:JLShellSettingsChangedNotification object:nil];
 }

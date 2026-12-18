@@ -3,7 +3,9 @@
 //  foo_jl_shell
 //
 //  Standalone unit tests for Core/ShellPages: the pane's fold per content
-//  page (S2) and its stored form, and the Browser page.
+//  page (S2) and its stored form, the Browser and Playlist pages (S4, S5),
+//  the Browsing switch, the owner key's GUID text, and which page an
+//  active-playlist change shows, at once or at mouse-up (S5).
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
@@ -117,16 +119,99 @@ static void testFoldWalk() {
     CHECK(read == folds);
 }
 
-// --- The pages ------------------------------------------------------------------
+// --- S4, S5: the pages ------------------------------------------------------------
 
 static void testPageIndices() {
     CHECK(browserPageIndex({}) == -1);
-    CHECK(browserPageIndex({"simplaylist", "jl_search", "albumart_ext"}) == 1);
-    CHECK(browserPageIndex({"simplaylist", "albumart_ext"}) == -1);
+    CHECK(playlistPageIndex({}) == -1);
+    const Names withBrowser{"simplaylist", "jl_search", "albumart_ext"};
+    CHECK(browserPageIndex(withBrowser) == 1);
+    CHECK(playlistPageIndex(withBrowser) == 0);
+    const Names without{"simplaylist", "albumart_ext"};
+    CHECK(browserPageIndex(without) == -1);
+    CHECK(playlistPageIndex(without) == 0);
+    // foobar2000's playlist view is a Playlist page too; the first one counts.
+    CHECK(playlistPageIndex({"albumart_ext", "playlist", "simplaylist"}) == 1);
+    CHECK(playlistPageIndex({"jl_search", "albumart_ext"}) == -1);
     // A layout line may put the Browser page first; the first jl_search counts.
     CHECK(browserPageIndex({"jl_search", "simplaylist", "jl_search"}) == 0);
     // Exact names.
     CHECK(browserPageIndex({"JL_Search", "Search"}) == -1);
+    CHECK(playlistPageIndex({"SimPlaylist", "playlist-picker"}) == -1);
+}
+
+static void testBrowsingEnabled() {
+    CHECK(browsingEnabled(1));
+    CHECK(!browsingEnabled(0));
+    CHECK(!browsingEnabled(2));
+    CHECK(!browsingEnabled(-1));
+    CHECK(std::string(kBrowsingEnabledKey) == "jl.browsing.enabled");
+    CHECK(std::string(kBrowserOwnerKey) == "jl.browsing.owner.browser");
+}
+
+static void testParseGuidText() {
+    // pfc::print_guid's form: upper case, no braces.
+    const auto upper = parseGuidText("F98B565F-C40A-4B98-9EA8-49D1DF21EE65");
+    const GuidBytes expected{0xF9, 0x8B, 0x56, 0x5F, 0xC4, 0x0A, 0x4B, 0x98,
+                             0x9E, 0xA8, 0x49, 0xD1, 0xDF, 0x21, 0xEE, 0x65};
+    CHECK(upper && *upper == expected);
+    // Either case.
+    const auto lower = parseGuidText("f98b565f-c40a-4b98-9ea8-49d1df21ee65");
+    CHECK(lower && *lower == expected);
+    // Nothing else: braces, spaces, missing or misplaced dashes, other digits, the wrong length.
+    CHECK(!parseGuidText(""));
+    CHECK(!parseGuidText("{F98B565F-C40A-4B98-9EA8-49D1DF21EE65}"));
+    CHECK(!parseGuidText(" F98B565F-C40A-4B98-9EA8-49D1DF21EE6"));
+    CHECK(!parseGuidText("F98B565FC40A-4B98-9EA8-49D1DF21EE65-"));
+    CHECK(!parseGuidText("F98B565F-C40A-4B98-9EA8-49D1DF21EE6G"));
+    CHECK(!parseGuidText("F98B565F-C40A-4B98-9EA8-49D1DF21EE655"));
+    CHECK(!parseGuidText("F98B565F_C40A_4B98_9EA8_49D1DF21EE65"));
+    // The null GUID is no playlist.
+    CHECK(!parseGuidText("00000000-0000-0000-0000-000000000000"));
+    CHECK(parseGuidText("00000000-0000-0000-0000-000000000001"));
+}
+
+static ActivationFacts facts(bool on, bool toBrowser, bool hasBrowser, bool hasPlaylist, bool browserShown) {
+    ActivationFacts f;
+    f.browsingOn = on;
+    f.toBrowserPlaylist = toBrowser;
+    f.hasBrowserPage = hasBrowser;
+    f.hasPlaylistPage = hasPlaylist;
+    f.browserPageShown = browserShown;
+    return f;
+}
+
+static void testPageForActivePlaylist() {
+    // The Browser playlist made active: the Browser page, unless it shows already.
+    CHECK(pageForActivePlaylist(facts(true, true, true, true, false)) == PageSwitch::Browser);
+    CHECK(pageForActivePlaylist(facts(true, true, true, false, false)) == PageSwitch::Browser);
+    CHECK(pageForActivePlaylist(facts(true, true, true, true, true)) == PageSwitch::None);
+    // Another playlist while the Browser page shows: the Playlist page.
+    CHECK(pageForActivePlaylist(facts(true, false, true, true, true)) == PageSwitch::Playlist);
+    // ... and none when there is no Playlist page to go to.
+    CHECK(pageForActivePlaylist(facts(true, false, true, false, true)) == PageSwitch::None);
+    // Another playlist while another page shows: nothing moves.
+    CHECK(pageForActivePlaylist(facts(true, false, true, true, false)) == PageSwitch::None);
+    // Browsing off or no Browser page: never anything.
+    for (int bits = 0; bits < 16; ++bits) {
+        const bool toBrowser = bits & 1, hasPlaylist = bits & 2, shown = bits & 4, hasBrowser = bits & 8;
+        CHECK(pageForActivePlaylist(facts(false, toBrowser, hasBrowser, hasPlaylist, shown)) == PageSwitch::None);
+        CHECK(pageForActivePlaylist(facts(true, toBrowser, false, hasPlaylist, shown)) == PageSwitch::None);
+    }
+    // The defaults: nothing.
+    CHECK(pageForActivePlaylist(ActivationFacts{}) == PageSwitch::None);
+}
+
+static void testDeferredChangeHolds() {
+    const GuidBytes a{1}, b{2};
+    // The drag hovered another playlist and the drop left it active: it holds.
+    CHECK(deferredChangeHolds(a, b));
+    // The active playlist went back to the one before (plorg's hover, then away): it doesn't.
+    CHECK(!deferredChangeHolds(a, a));
+    // From or to no active playlist.
+    CHECK(deferredChangeHolds(std::nullopt, a));
+    CHECK(deferredChangeHolds(a, std::nullopt));
+    CHECK(!deferredChangeHolds(std::nullopt, std::nullopt));
 }
 
 int main() {
@@ -136,6 +221,10 @@ int main() {
     testPageWantsPaneOpen();
     testFoldWalk();
     testPageIndices();
+    testBrowsingEnabled();
+    testParseGuidText();
+    testPageForActivePlaylist();
+    testDeferredChangeHolds();
     std::printf("ShellPages: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

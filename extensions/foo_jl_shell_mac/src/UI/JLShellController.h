@@ -41,6 +41,12 @@
 //    the line as 0.2.0 did and, of the Preferences, only the Playlist page's
 //    element (live too).
 //
+//  The Browser page (jl_search, Core/ShellPages.h), in either mode:
+//  SimPlaylist's Cmd+Shift+F request (shared/jl_search_page.h) shows it in
+//  the window it names (S4); while the shell is in a window with one, the
+//  active playlist's changes move between it and the Playlist page (S5,
+//  Integration/ActivePlaylistWatch.h).
+//
 //  Layout parameters (all optional):
 //    mode=window|tabs            default window
 //    sidebar=<element|none>      default plorg or the Preferences choice (tabs: none)

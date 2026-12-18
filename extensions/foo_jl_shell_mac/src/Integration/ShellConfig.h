@@ -51,6 +51,13 @@ void saveInt(const char* key, int64_t value);
 /// written or unreadable. Write it with saveString; no notification.
 std::string loadString(const char* key, const char* fallback);
 
+/// A suite key another component writes (Core/ShellPages.h, S5), by its
+/// full configStore name, no prefix: `fallback` when never written or
+/// unreadable. Read only; the shell never writes one.
+int64_t loadSuiteInt(const char* fullKey, int64_t fallback);
+/// The same as text: "" when never written or unreadable.
+std::string loadSuiteString(const char* fullKey);
+
 /// Posts JLShellSettingsChangedNotification. Call on the main thread.
 void postSettingsChanged();
 

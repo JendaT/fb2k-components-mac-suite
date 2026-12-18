@@ -13,6 +13,13 @@ namespace jlshell {
 
 namespace {
 
+int hexValue(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
 bool storableName(const std::string& name) {
     return !name.empty() && name.find(',') == std::string::npos && name.find('=') == std::string::npos;
 }
@@ -70,6 +77,43 @@ bool pageWantsPaneOpen(const PageFolds& folds, const std::string& element, bool 
 
 int browserPageIndex(const std::vector<std::string>& pages) {
     return firstIndexOf(pages, {kSearchPageElement});
+}
+
+int playlistPageIndex(const std::vector<std::string>& pages) {
+    return firstIndexOf(pages, {"simplaylist", "playlist"});
+}
+
+bool browsingEnabled(int64_t stored) {
+    return stored == 1;
+}
+
+std::optional<GuidBytes> parseGuidText(const std::string& text) {
+    if (text.size() != 36) return std::nullopt;
+    GuidBytes bytes{};
+    size_t pos = 0;
+    bool any = false;
+    for (size_t i = 0; i < bytes.size(); ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) {
+            if (text[pos++] != '-') return std::nullopt;
+        }
+        const int high = hexValue(text[pos++]);
+        const int low = hexValue(text[pos++]);
+        if (high < 0 || low < 0) return std::nullopt;
+        bytes[i] = (uint8_t)((high << 4) | low);
+        any = any || bytes[i] != 0;
+    }
+    if (!any) return std::nullopt;  // the null GUID: no playlist
+    return bytes;
+}
+
+PageSwitch pageForActivePlaylist(const ActivationFacts& facts) {
+    if (!facts.browsingOn || !facts.hasBrowserPage) return PageSwitch::None;
+    if (facts.toBrowserPlaylist) return facts.browserPageShown ? PageSwitch::None : PageSwitch::Browser;
+    return (facts.browserPageShown && facts.hasPlaylistPage) ? PageSwitch::Playlist : PageSwitch::None;
+}
+
+bool deferredChangeHolds(const std::optional<GuidBytes>& before, const std::optional<GuidBytes>& now) {
+    return before != now;
 }
 
 }  // namespace jlshell

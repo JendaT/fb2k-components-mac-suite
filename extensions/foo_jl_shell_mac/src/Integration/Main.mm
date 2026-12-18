@@ -7,6 +7,7 @@
 //  itself in UI/JLShellPreferences.mm.
 //
 
+#import "ActivePlaylistWatch.h"
 #import "../UI/JLShellController.h"
 #import "../UI/JLShellHost.h"
 #import "../UI/JLShellWindowChrome.h"
@@ -69,13 +70,15 @@ public:
 FB2K_SERVICE_FACTORY(jl_shell_ui_element);
 
 /// On quit, the toolbars Compact hid are shown again before foobar2000
-/// saves its window state, and shells drop their service callbacks.
+/// saves its window state, and shells drop their service callbacks, the
+/// active playlist's (S5) included.
 class jl_shell_initquit : public initquit {
 public:
     void on_init() override {}
     void on_quit() override {
         @autoreleasepool {
             JLShellBeginQuit();
+            JLShellStopFollowingActivePlaylist();
         }
     }
 };

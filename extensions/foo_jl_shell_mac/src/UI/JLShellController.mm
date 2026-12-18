@@ -4,6 +4,7 @@
 //
 
 #import "JLShellController.h"
+#import "../Integration/ActivePlaylistWatch.h"
 #import "JLShellColumn.h"
 #import "JLShellFrameMeter.h"
 #import "JLShellGapSplitView.h"
@@ -242,6 +243,8 @@ static void JLShellShowPreferences(void) {
 
 @protocol JLShellRootViewDelegate <NSObject>
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window;
+/// Into a window, out of one, or to another.
+- (void)shellRootViewDidChangeWindow;
 @end
 
 /// Root view: reports window resizes to the frame meter, offers the shell
@@ -328,6 +331,7 @@ static void JLShellShowPreferences(void) {
 
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
+    [self.delegate shellRootViewDidChangeWindow];
     NSWindow* window = self.window;
     if (!window) return;
     if (self.titlebar != jlshell::Titlebar::Standard) [self applyChrome];
@@ -382,7 +386,7 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Controller
 
-@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider>
+@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider, JLShellActivePlaylistFollower>
 @end
 
 @implementation JLShellController {
@@ -439,6 +443,7 @@ static void JLShellShowPreferences(void) {
 }
 
 - (void)dealloc {
+    JLShellFollowActivePlaylist(self, NO);
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [_outputButton tearDown];
@@ -1101,6 +1106,7 @@ static void JLShellShowPreferences(void) {
                 JLShellControlsText(target, _preset, _controlsPlace), [self paneModeText], [self paneStateText]]);
     // As on the start line, whenever the list changes ("none" once it empties).
     if (leftOutChanged) JLShellLogLeftOut(target.leftOut);
+    [self syncActivePlaylistFollowing];
 }
 
 /// Tabs mode's live apply: only the pages can change (the Playlist page's
@@ -1115,6 +1121,7 @@ static void JLShellShowPreferences(void) {
         [_content showChild:_tabsPages];
     }
     _plan = target;
+    [self syncActivePlaylistFollowing];
     if (changes) {
         NSMutableArray<NSString*>* pages = [NSMutableArray array];
         for (const jlshell::Region& page : target.pages) [pages addObject:JLShellString(page.element)];
@@ -1719,11 +1726,21 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     if (!drag && _windowTurnPassed && !_plan.tabs) [self scheduleControlsSideRefresh];
 }
 
-#pragma mark - The Browser page (S4)
+#pragma mark - The Browser page (S4, S5)
 
 /// The content pages: the column's in window mode, the bare ones in tabs mode.
 - (nullable JLShellPagesViewController*)contentPages {
     return _plan.tabs ? _tabsPages : _column.pages;
+}
+
+/// Follows the active playlist while this shell is in a window and its
+/// plan has a Browser page (Integration/ActivePlaylistWatch.h).
+- (void)syncActivePlaylistFollowing {
+    std::vector<std::string> pages;
+    for (const jlshell::Region& page : _plan.pages) pages.push_back(page.element);
+    const BOOL follow = self.isViewLoaded && self.view.window != nil && jlshell::browserPageIndex(pages) >= 0 &&
+                        !JLShellIsQuitting();
+    JLShellFollowActivePlaylist(self, follow);
 }
 
 /// SimPlaylist's Cmd+Shift+F (shared/jl_search_page.h): in this shell's
@@ -1745,7 +1762,38 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     if ([pages showPageAtIndex:index]) JLShellLog(@"Cmd+Shift+F: Browser page");
 }
 
+/// S5 (Core/ShellPages.h, pageForActivePlaylist): the Browser playlist made
+/// active shows the Browser page; another one while the Browser page shows
+/// shows the Playlist page.
+- (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn {
+    if (!self.isViewLoaded || !self.view.window) return;
+    JLShellPagesViewController* pages = [self contentPages];
+    const std::vector<std::string> elements = JLShellStrings(pages.elements);
+    const int browser = jlshell::browserPageIndex(elements);
+    const int playlist = jlshell::playlistPageIndex(elements);
+    jlshell::ActivationFacts facts;
+    facts.browsingOn = browsingOn;
+    facts.toBrowserPlaylist = toBrowser;
+    facts.hasBrowserPage = browser >= 0;
+    facts.hasPlaylistPage = playlist >= 0;
+    facts.browserPageShown = browser >= 0 && pages.selectedIndex == browser && !pages.overlayCovers;
+    switch (jlshell::pageForActivePlaylist(facts)) {
+        case jlshell::PageSwitch::Browser:
+            if ([pages showPageAtIndex:browser]) JLShellLog(@"active playlist: the Browser playlist; Browser page");
+            break;
+        case jlshell::PageSwitch::Playlist:
+            if ([pages showPageAtIndex:playlist]) JLShellLog(@"active playlist: another playlist; Playlist page");
+            break;
+        case jlshell::PageSwitch::None:
+            break;
+    }
+}
+
 #pragma mark - JLShellRootViewDelegate
+
+- (void)shellRootViewDidChangeWindow {
+    [self syncActivePlaylistFollowing];
+}
 
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window {
     if (_windowTurnPassed) return;
