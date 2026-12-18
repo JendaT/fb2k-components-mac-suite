@@ -7,7 +7,8 @@
 # (P17) and the controller's six headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
 # src/Core/WelcomeSheetPolicy.h (Z3), the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3), the
-# search sources' contract checker, shared/jl_source_contract.h (search design U1-1), and search's pure parts,
+# search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
+# shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
 # src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), compile as plain C++: no SDK,
 # no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
@@ -20,9 +21,10 @@
 # with the same flags. If it compiles, the SDK is reachable without -I (through CPATH, say), the files' passes
 # would prove nothing, and the check fails.
 #
-# The router core, the welcome policy, the status model, the source contract and search's pure parts are compiled
-# through one-line files, CXX_FILES below, as C++ (-x c++) rather than Objective-C++, so an include of Foundation fails
-# them too; a second control, a C++ file that includes Foundation, has to fail with those flags, in both variants.
+# The router core, the welcome policy, the status model, the source contract, the kinds contract and search's pure
+# parts are compiled through one-line files, CXX_FILES below, as C++ (-x c++) rather than Objective-C++, so an include
+# of Foundation fails them too; a second control, a C++ file that includes Foundation, has to fail with those flags, in
+# both variants.
 #
 # Plain clang++ builds against the Command Line Tools SDK (27.2 when this was written), while the product builds
 # against Xcode's (27.0). A difference between Apple SDKs is the product build's to catch: this check is only
@@ -82,6 +84,7 @@ ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
 WELCOME_POLICY=build/tests/check_sdk_free_welcome_policy.cpp
 STATUS_MODEL=build/tests/check_sdk_free_status_model.cpp
 SOURCE_CONTRACT=build/tests/check_sdk_free_source_contract.cpp
+PLAYLIST_KINDS=build/tests/check_sdk_free_playlist_kinds.cpp
 LOCAL_QUERY=build/tests/check_sdk_free_local_query.cpp
 TEXT_INDEX=build/tests/check_sdk_free_text_index.cpp
 SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
@@ -130,6 +133,7 @@ CXX_FILES=(
     "$WELCOME_POLICY"
     "$STATUS_MODEL"
     "$SOURCE_CONTRACT"
+    "$PLAYLIST_KINDS"
     "$LOCAL_QUERY"
     "$TEXT_INDEX"
     "$SEARCH_SESSION"
@@ -156,6 +160,7 @@ printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROU
 printf '#include "../../src/Core/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
 printf '#include "../../src/Core/StatusLineModel.h"\n' > "$PROJECT_DIR/$STATUS_MODEL"
 printf '#include "../../../../shared/jl_source_contract.h"\n' > "$PROJECT_DIR/$SOURCE_CONTRACT"
+printf '#include "../../../../shared/jl_playlist_kinds.h"\n' > "$PROJECT_DIR/$PLAYLIST_KINDS"
 printf '#include "../../src/Core/LocalQuery.h"\n' > "$PROJECT_DIR/$LOCAL_QUERY"
 printf '#include "../../src/Core/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
 printf '#include "../../src/Core/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"

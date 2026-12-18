@@ -3,10 +3,11 @@
 //  foo_simplaylist_mac
 //
 //  The other side of Scripts/check_shared_versions.sh (p7-design K16): loads dylibs built from Tests/SharedVersionsLib.cpp
-//  (the router) or Tests/SharedVersionsPasteboardLib.mm (the pasteboard), in the order given, into one process with
-//  RTLD_NOW | RTLD_GLOBAL (the load under which this system's loader coalesces weak definitions across images), and asks
-//  each for its version: the folded constant (jl_shared_versions_constant) and a name an inline function of the header
-//  made (jl_shared_versions_name), which ends in "(<tag> <version>)": the router's lock name, the pasteboard's entity v.
+//  (the router), Tests/SharedVersionsPasteboardLib.mm (the pasteboard) or Tests/SharedVersionsKindsLib.cpp (the playlist
+//  kinds), in the order given, into one process with RTLD_NOW | RTLD_GLOBAL (the load under which this system's loader
+//  coalesces weak definitions across images), and asks each for its version: the folded constant
+//  (jl_shared_versions_constant) and a name an inline function of the header made (jl_shared_versions_name), which ends
+//  in "(<tag> <version>)": the router's lock name, the pasteboard's entity v, the kinds contract's versionName().
 //
 //  Usage: shared_versions_main own|mixed <tag> <dylib> <version> [<dylib> <version> ...]
 //    own    every dylib's name carries its own version (the header's hygiene holds)

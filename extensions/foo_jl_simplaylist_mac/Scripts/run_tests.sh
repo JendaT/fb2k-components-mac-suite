@@ -43,17 +43,18 @@
 # Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
 # and drops with compile with no SDK, plain and as the probe build, after a negative
 # control that shows the SDK can't be reached; shared/JLPlayRouterCore.h,
-# src/Core/WelcomeSheetPolicy.h and src/Core/StatusLineModel.h compile as plain C++, and
-# shared/jl_pasteboard.h with Foundation and AppKit alone.
+# shared/jl_playlist_kinds.h, src/Core/WelcomeSheetPolicy.h and src/Core/StatusLineModel.h
+# compile as plain C++, and shared/jl_pasteboard.h with Foundation and AppKit alone.
 #
 # Scripts/check_block_captures.py is the suite block_captures: no block literal in src/ uses a
 # C++ reference parameter of its function or method, which a block captures as the reference
 # (knowledge_base/16_BLOCKS_AND_CPP_REFERENCES.md), after a negative control.
 #
 # Scripts/check_shared_versions.sh is the suite shared_versions (p7-design K16): for
-# shared/JLPlayRouterCore.h and shared/jl_pasteboard.h each, two dylibs built from the header
-# with different version constants, loaded into one process, each report their own version,
-# and a control without the header's visibility pragmas shows the loader would mix them.
+# shared/JLPlayRouterCore.h, shared/jl_pasteboard.h and shared/jl_playlist_kinds.h each, two
+# dylibs built from the header with different version constants, loaded into one process, each
+# report their own version, and a control without the header's visibility pragmas shows the
+# loader would mix them.
 #
 # Scripts/check_list_paths.sh, phase 6's List guard, was a suite here from Y2 to Y15. Phase 6's
 # exit (Y16, p6-design correction C1) took it out, so phases 7-8 and bug fixes can edit List's

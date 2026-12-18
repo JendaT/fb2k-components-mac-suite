@@ -49,7 +49,7 @@ nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
 nm -u "$BIN" | grep -c CFRunLoopObserverCreate               # 0: no run-loop observers in a normal build
 nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs' # 0: the fake sources and the host's record (U1-4)
-nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb'                # 0: the shared headers export nothing (D218, from W12)
+nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb|jl_dep::|jl_kinds' # 0: the shared headers export nothing (D218, from W12)
 ```
 
 `posix_spawn` is no sign of the probe's sampler any more: the shared dependency gate
@@ -4310,7 +4310,7 @@ made before the first draw, its unregisters, and the calls other than an unregis
 `simplaylistProbeStatusStop`, the controller's `probeStatusSummary` and `probeStatusPill`, the pill's `probeStatusDraws`, and
 the list view's `probeStatusWheelScrolls` (P9S-G), each under `#if SIMPLAYLIST_PROBE`. C5's release gate holds them to their
 names: `nm <release binary> | grep -cE 'spl_probe|[Pp]robe_?[Ss]tatus|nocoalesce'` must be 0 (local symbols included: the
-release binary keeps them), beside `nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::'`.
+release binary keeps them), beside `nm -gU -C <release binary> | grep -cE 'jl_router|jl_pb|jl_dep::|jl_kinds'`.
 
 **Points.** `status_enum` (a = the providers found, once, a hop after the first registered panel's first draw), `status_read`
 (a read tick: a = a line shows, b = stale, c = the popover open) and `status_pill` (the pill shown, moved or hidden: a = shown,

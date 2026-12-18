@@ -1,22 +1,24 @@
 #!/bin/bash
 #
 # check_shared_versions.sh - Two builds of a shared header with different versions, loaded into one process, each keep
-# their own (p7-design K16, D218's hygiene at run time). Run for shared/JLPlayRouterCore.h (W11) and
-# shared/jl_pasteboard.h (W9).
+# their own (p7-design K16, D218's hygiene at run time). Run for shared/JLPlayRouterCore.h (W11),
+# shared/jl_pasteboard.h (W9) and shared/jl_playlist_kinds.h (display-profiles design A1).
 #
-# Every component that adopts the play router or the drag contract compiles its own copy of the header into its own
-# bundle, and two installed components may carry different versions of it. The header's body is in "#pragma GCC
-# visibility push(hidden)" so no bundle exports a jl_router or jl_pb symbol: the dynamic loader coalesces exported weak
-# definitions (inline functions) across images, which would make one component run the other's code.
+# Every component that adopts the play router, the drag contract or the playlist kinds contract compiles its own copy
+# of the header into its own bundle, and two installed components may carry different versions of it. The header's
+# body is in "#pragma GCC visibility push(hidden)" so no bundle exports a jl_router, jl_pb or jl_kinds symbol: the
+# dynamic loader coalesces exported weak definitions (inline functions) across images, which would make one component
+# run the other's code.
 #
-# What it does for each header, in build/tests/shared_versions/<router|pasteboard>:
+# What it does for each header, in build/tests/shared_versions/<router|pasteboard|kinds>:
 #   1. own1 is the header as it is (version V, read from its version constant's line: kRouterVersion,
-#      kPasteboardVersion); own2 the same with V+1. Both keep the inline namespace, the worst case: a later version that
-#      forgot to bump it, so their symbols have the same names.
+#      kPasteboardVersion, kPlaylistKindsVersion); own2 the same with V+1. Both keep the inline namespace, the worst
+#      case: a later version that forgot to bump it, so their symbols have the same names.
 #   2. control1 and control2 are own1 and own2 with the two visibility pragmas taken out.
 #   3. A library source is built against each into its own dylib, at -O0 so its inline call stays a call:
 #      Tests/SharedVersionsLib.cpp as C++ for the router (jl_router::lockName()), Tests/SharedVersionsPasteboardLib.mm
-#      as Objective-C++ with ARC, Foundation and AppKit for the pasteboard (jl_pb::entitiesPlist()'s v).
+#      as Objective-C++ with ARC, Foundation and AppKit for the pasteboard (jl_pb::entitiesPlist()'s v),
+#      Tests/SharedVersionsKindsLib.cpp as C++ for the playlist kinds (jl_kinds::versionName()).
 #      Tests/SharedVersionsMain.cpp loads them (RTLD_NOW | RTLD_GLOBAL).
 #   4. nm -gU: the own dylibs export no symbol of the header's namespace; the control dylibs do (so the grep can see one).
 #   5. own1 and own2 loaded together, in both orders: each reports its own version.
@@ -109,7 +111,7 @@ check_header() {
         return
     fi
 
-    # Mangled names hold the namespace as written ("9jl_router", "5jl_pb"), so a plain grep finds them.
+    # Mangled names hold the namespace as written ("9jl_router", "5jl_pb", "8jl_kinds"), so a plain grep finds them.
     for dir in own1 own2; do
         exported="$(nm -gU "$out/$dir/lib_${tag}_$dir.dylib" | grep -c "$namespace" || true)"
         if [ "$exported" = "0" ]; then
@@ -153,9 +155,11 @@ check_header router "$REPO_DIR/shared/JLPlayRouterCore.h" kRouterVersion jl_rout
     "$PROJECT_DIR/Tests/SharedVersionsLib.cpp" c++
 check_header pasteboard "$REPO_DIR/shared/jl_pasteboard.h" kPasteboardVersion jl_pb \
     "$PROJECT_DIR/Tests/SharedVersionsPasteboardLib.mm" objc++
+check_header kinds "$REPO_DIR/shared/jl_playlist_kinds.h" kPlaylistKindsVersion jl_kinds \
+    "$PROJECT_DIR/Tests/SharedVersionsKindsLib.cpp" c++
 
 if [ "$failures" -gt 0 ]; then
     echo "==> shared_versions: $failures failed"
     exit 1
 fi
-echo "==> shared_versions: JLPlayRouterCore.h and jl_pasteboard.h each keep their own version in one process; the controls mix them"
+echo "==> shared_versions: JLPlayRouterCore.h, jl_pasteboard.h and jl_playlist_kinds.h each keep their own version in one process; the controls mix them"
