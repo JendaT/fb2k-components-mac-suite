@@ -12,6 +12,22 @@ constexpr CGFloat kSideInset = 8;
 
 }  // namespace
 
+// The field, telling the bar when it becomes first responder: AppKit's editing notifications come only once the text
+// changes, and a click or Tab into the field changes none (U3-1's cover rule).
+@interface JLSearchBarField : NSSearchField
+@property (nonatomic, copy, nullable) void (^onBecameFirstResponder)(void);
+@end
+
+@implementation JLSearchBarField
+
+- (BOOL)becomeFirstResponder {
+    const BOOL became = [super becomeFirstResponder];
+    if (became && self.onBecameFirstResponder) self.onBecameFirstResponder();
+    return became;
+}
+
+@end
+
 @interface JLSearchBar () <NSSearchFieldDelegate>
 @end
 
@@ -28,7 +44,12 @@ constexpr CGFloat kSideInset = 8;
     self = [super initWithFrame:frameRect];
     if (self) {
         _reported = @"";
-        _field = [[NSSearchField alloc] initWithFrame:NSZeroRect];
+        JLSearchBarField *field = [[JLSearchBarField alloc] initWithFrame:NSZeroRect];
+        __weak JLSearchBar *weakSelf = self;
+        field.onBecameFirstResponder = ^{
+            [weakSelf focusMayHaveChanged];
+        };
+        _field = field;
         _field.placeholderString = @"Search";
         _field.delegate = self;
         _field.target = self;
@@ -84,6 +105,34 @@ constexpr CGFloat kSideInset = 8;
     [window makeFirstResponder:_field];
     NSText *editor = [window fieldEditor:NO forObject:_field];
     [editor selectAll:nil];
+}
+
+- (void)focusKeepingText {
+    NSWindow *window = self.window;
+    if (!window) return;
+    [window makeFirstResponder:_field];
+    NSText *editor = _field.currentEditor;
+    if (editor) editor.selectedRange = NSMakeRange(editor.string.length, 0);
+}
+
+- (BOOL)hasFocus {
+    id responder = self.window.firstResponder;
+    if (!responder) return NO;
+    if (responder == _field) return YES;
+    if ([responder isKindOfClass:[NSText class]] && ((NSText *)responder).delegate == (id)_field) return YES;
+    return [responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:self];
+}
+
+- (void)focusMayHaveChanged {
+    if (self.onFocusChanged) self.onFocusChanged();
+}
+
+- (void)controlTextDidBeginEditing:(NSNotification *)notification {
+    [self focusMayHaveChanged];
+}
+
+- (void)controlTextDidEndEditing:(NSNotification *)notification {
+    [self focusMayHaveChanged];
 }
 
 - (void)reportIfChanged {

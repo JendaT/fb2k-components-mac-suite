@@ -6,6 +6,7 @@
 #import "JLSearchController.h"
 
 #import "JLSearchBar.h"
+#import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Binding.h"
@@ -13,10 +14,15 @@
 #import "SimPlaylistView.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/PlaylistCallbacks.h"
+#import "../../../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 #include "../Core/BrowsingPrefs.h"
+#include "../Core/ConfigHelper.h"
 #include "../Core/KindStyle.h"
+#include "../Core/LocalQuery.h"
 #include "../Core/OpenPathTimers.h"
+#include "../Core/PanelHostParams.h"
+#include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchSession.h"
 #include "../Integration/PlayRouterService.h"
@@ -25,7 +31,9 @@
 #include "../Integration/SourceHost.h"
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 using simplaylist::search::HostLine;
 using simplaylist::search::HostSession;
@@ -46,14 +54,44 @@ NSString *stringOf(const std::string &text) {
     return [NSString stringWithUTF8String:text.c_str()] ?: @"";
 }
 
+JLSearchResultItemType itemTypeOf(SearchSession::ItemType type) {
+    switch (type) {
+        case SearchSession::ItemType::SourceHeader: return JLSearchResultItemSourceHeader;
+        case SearchSession::ItemType::SectionTitle: return JLSearchResultItemSectionTitle;
+        case SearchSession::ItemType::Row: return JLSearchResultItemRow;
+        case SearchSession::ItemType::ShowAll: return JLSearchResultItemShowAll;
+    }
+    return JLSearchResultItemRow;
+}
+
+JLSearchResultRowState rowStateOf(SearchSession::RowState state) {
+    switch (state) {
+        case SearchSession::RowState::Filled: return JLSearchResultRowFilled;
+        case SearchSession::RowState::Stale: return JLSearchResultRowStale;
+        case SearchSession::RowState::Placeholder: return JLSearchResultRowPlaceholder;
+        case SearchSession::RowState::Blank: return JLSearchResultRowBlank;
+    }
+    return JLSearchResultRowBlank;
+}
+
+// The same item of a later layout: a row by source, section and slot; another item by type and source.
+bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutItem &b) {
+    if (a.type != b.type || a.source != b.source) return false;
+    return a.type != SearchSession::ItemType::Row || (a.section == b.section && a.slot == b.slot);
+}
+
 }  // namespace
 
 // The element's root: flipped, no intrinsic size, hugging and compression resistance 1, no constraints. Its frame
 // changes lay the children out again (KB 15 section 1, S19).
 @interface JLSearchRootView : NSView
 @property (nonatomic, copy, nullable) void (^onLayout)(void);
-@property (nonatomic, copy, nullable) void (^onSearchKey)(void);  // Cmd+F with the focus in the element's field
+@property (nonatomic, copy, nullable) void (^onSearchKey)(void);  // Cmd+F with the focus in the element's field or rows
 @property (nonatomic, weak, nullable) NSView *searchKeyScope;       // the field's bar, where that focus is
+@property (nonatomic, weak, nullable) NSView *resultsKeyScope;      // the result rows, the other (U3-1 D15)
+// A child kept out of the accessibility tree, with all it holds: the embedded Browser while the results cover it (U3-1
+// M11; at alpha 0 it would stay in the tree). nil for none.
+@property (nonatomic, weak, nullable) NSView *accessibilityHiddenView;
 @end
 
 @implementation JLSearchRootView
@@ -78,19 +116,33 @@ NSString *stringOf(const std::string &text) {
     return NSMakeSize(NSViewNoIntrinsicMetric, NSViewNoIntrinsicMetric);
 }
 
-// Cmd+F while the focus is in the element's field, its editor included: the text selected again (design S37). The
-// window offers a key equivalent to every view, so with the focus elsewhere, the embedded Browser included, it passes on:
-// there the panel's find bar takes it (H4).
+// Cmd+F while the focus is in the element's field, its editor included, or in its result rows: the field's text
+// selected (design S37, U3-1 D15). The window offers a key equivalent to every view, so with the focus elsewhere, the
+// embedded Browser included, it passes on: there the panel's find bar takes it (H4).
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
-    NSView *scope = self.searchKeyScope;
-    if (self.onSearchKey && scope && simplaylist::isSearchKeyEquivalent(event)) {
+    if (self.onSearchKey && simplaylist::isSearchKeyEquivalent(event)) {
         id responder = self.window.firstResponder;
-        if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:scope]) {
-            self.onSearchKey();
-            return YES;
+        for (NSView *scope in @[self.searchKeyScope ?: (id)[NSNull null], self.resultsKeyScope ?: (id)[NSNull null]]) {
+            if (![scope isKindOfClass:[NSView class]]) continue;
+            if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:scope]) {
+                self.onSearchKey();
+                return YES;
+            }
         }
     }
     return [super performKeyEquivalent:event];
+}
+
+- (NSArray *)accessibilityChildren {
+    NSArray *children = [super accessibilityChildren];
+    NSView *hidden = self.accessibilityHiddenView;
+    if (!hidden) return children;
+    NSMutableArray *kept = [NSMutableArray array];
+    for (id child in children) {
+        if ([child isKindOfClass:[NSView class]] && [(NSView *)child isDescendantOf:hidden]) continue;
+        [kept addObject:child];
+    }
+    return kept;
 }
 
 - (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
@@ -110,6 +162,7 @@ NSString *stringOf(const std::string &text) {
     simplaylist::SearchHostParams _params;
     JLSearchBar *_bar;
     JLSearchStripView *_strip;
+    JLSearchResultsView *_results;
     SimPlaylistController *_browser;
     std::shared_ptr<HostSession> _session;  // opened at the first character typed
     JLSearchStripLine *_notice;             // what the last Return came to, or the prompt; cleared by the next change
@@ -118,6 +171,14 @@ NSString *stringOf(const std::string &text) {
     uint64_t _edits;                        // text changes so far; a Show moves the focus only if none came after its Return
     uint64_t _editsAtReturn;
     BOOL _spinnerDue;
+    // U3-1 P3: the results and their cover.
+    std::vector<SearchSession::LayoutItem> _layout;          // what the results view shows, item for item
+    std::optional<SearchSession::LayoutItem> _focusedItem;  // the selected row's, while it is
+    std::string _dismissedText;  // normalized: the text whose results a Return dismissed (SearchElementPolicy.h)
+    std::string _returnText;     // normalized: the text of the Return whose outcome is awaited
+    BOOL _covered;               // the results show, as last applied
+    BOOL _refreshQueued;         // a refresh is due this main-queue pass
+    BOOL _coverQueued;           // the cover is read again this pass
 }
 
 - (instancetype)initWithParameters:(NSDictionary *)params {
@@ -158,6 +219,15 @@ NSString *stringOf(const std::string &text) {
     return _browser;
 }
 
+- (JLSearchResultsView *)resultsView {
+    [self view];
+    return _results;
+}
+
+- (BOOL)resultsCover {
+    return _covered;
+}
+
 - (void)loadView {
     JLSearchRootView *root = [[JLSearchRootView alloc] initWithFrame:NSMakeRect(0, 0, 480, 360)];
     root.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -179,6 +249,11 @@ NSString *stringOf(const std::string &text) {
         [self addChildViewController:_browser];
         [root addSubview:_browser.view];
     }
+    // A later sibling than the Browser, so it is above it where they overlap (U3-1 D8).
+    _results = [[JLSearchResultsView alloc] initWithFrame:NSZeroRect];
+    _results.hidden = YES;
+    if (_browser) [_results refuseDragTypes:_browser.playlistView.registeredDraggedTypes];
+    [root addSubview:_results];
 
     __weak JLSearchController *weakSelf = self;
     _bar.onTextChanged = ^(NSString *text) {
@@ -191,10 +266,32 @@ NSString *stringOf(const std::string &text) {
         [weakSelf focusBrowserAtFirstItem:NO];
     };
     _bar.onDown = ^{
-        [weakSelf focusBrowserAtFirstItem:NO];
+        [weakSelf downFromField];
+    };
+    _bar.onFocusChanged = ^{
+        [weakSelf focusMoved];
     };
     _strip.onAction = ^(NSInteger tag) {
         [weakSelf stripAction:tag];
+    };
+    _strip.onLineClick = ^(NSInteger tag) {
+        [weakSelf markSource:tag];
+    };
+    _results.onFocusChanged = ^{
+        [weakSelf focusMoved];
+    };
+    _results.onMoveToField = ^{
+        [weakSelf resultsToField];
+    };
+    _results.onSelect = ^(NSInteger index) {
+        [weakSelf resultSelected:index];
+    };
+    _results.onMarkSource = ^(NSInteger source) {
+        [weakSelf markSource:source];
+    };
+    _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
+        // U3-1 P4 acts on them; until then they do nothing.
+        NSBeep();
     };
     // H6: hidden when the layout pins jl_style, which the embedded Browser takes over any stored style.
     _strip.styleIconsShown = !_params.panel.style.has_value();
@@ -208,12 +305,26 @@ NSString *stringOf(const std::string &text) {
         [weakSelf focusField];
     };
     root.searchKeyScope = _bar;
+    root.resultsKeyScope = _results;
     self.view = root;
     // Cmd+Shift+F in this window finds the element here (SimPlaylistMenuSearch.h, design S37).
     simplaylist::registerSearchFieldOwner(self);
     simplaylist::installSearchPageShortcut();
     [self refreshStyleIcons];
-    [self refreshStrip];
+    [self applyResultsLook];
+    [self refresh];
+}
+
+// The results' background as the element's panels have theirs (Core/PanelHostParams.h's panelBackground): filled where a
+// panel fills, the panels' glass where a panel has its own, nothing under the shell.
+- (void)applyResultsLook {
+    if (!self.isViewLoaded) return;
+    const bool glass =
+        simplaylist_config::getConfigBool(simplaylist_config::kGlassBackground, simplaylist_config::kDefaultGlassBackground);
+    const simplaylist::PanelBackground background =
+        simplaylist::panelBackground(glass, _params.panel, fb2k_ui::shouldReduceTransparency());
+    _results.fill = background.fill;
+    _results.ownBlur = background.ownBlur;
 }
 
 // The lit icon: the search view's style as its panels show it, Main's while it is "Same as Playlists" (Core/KindStyle.h's
@@ -226,6 +337,7 @@ NSString *stringOf(const std::string &text) {
 
 - (void)settingsChanged:(NSNotification *)notification {
     [self refreshStyleIcons];
+    [self applyResultsLook];
 }
 
 // A click stores the style in search_display_style, unless it is the one lit (searchStripKeyWrite), and posts
@@ -244,7 +356,8 @@ NSString *stringOf(const std::string &text) {
     return self.isViewLoaded ? self.view : nil;
 }
 
-// The field at its height, the strip at its content's, the Browser the rest; each clipped to what is there.
+// The field at its height, the strip at its content's, the Browser the rest; each clipped to what is there. The results
+// take the Browser's frame, or with jl_browser=none the same rest.
 - (void)placeSubviews {
     NSView *root = self.view;
     const NSRect bounds = root.bounds;
@@ -256,15 +369,137 @@ NSString *stringOf(const std::string &text) {
     const CGFloat stripHeight = MIN([_strip preferredHeightForWidth:width], MAX(0, bounds.size.height - y));
     _strip.frame = NSMakeRect(0, y, width, stripHeight);
     y += stripHeight;
-    if (_browser) _browser.view.frame = NSMakeRect(0, y, width, MAX(0, bounds.size.height - y));
+    const NSRect rest = NSMakeRect(0, y, width, MAX(0, bounds.size.height - y));
+    if (_browser) _browser.view.frame = rest;
+    _results.frame = rest;
 }
 
 - (HostSession &)session {
     if (!_session) {
         __weak JLSearchController *weakSelf = self;
-        _session = HostSession::open([weakSelf] { [weakSelf refreshStrip]; });
+        _session = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
     }
     return *_session;
+}
+
+// The session's changes, coalesced: one refresh a main-queue pass, however many came (P2's second hop brings three).
+- (void)scheduleRefresh {
+    if (_refreshQueued) return;
+    _refreshQueued = YES;
+    __weak JLSearchController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JLSearchController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_refreshQueued = NO;
+        [strongSelf refresh];
+    });
+}
+
+// Focus may have moved: the field's editing began or ended, the rows took or gave up first responder. The window's first
+// responder is read a hop later, once the move is complete, so a move from the field to the rows doesn't uncover for a
+// frame (U3-1 M3).
+- (void)focusMoved {
+    if (_coverQueued) return;
+    _coverQueued = YES;
+    __weak JLSearchController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        JLSearchController *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_coverQueued = NO;
+        [strongSelf applyCover];
+    });
+}
+
+- (std::string)normalizedText {
+    return LocalQuery::normalize(_bar.text.UTF8String ?: "");
+}
+
+// The cover rule (SearchElementPolicy.h's resultsShown) as things are now: the results shown over the Browser, its root at
+// alpha 0 and out of the accessibility tree (never hidden: the status pill and S21 read it as visible, D8); or the results
+// hidden and the Browser at 1. With jl_browser=none they show under the strip and cover nothing.
+- (void)applyCover {
+    if (!self.isViewLoaded) return;
+    const bool focus = _bar.hasFocus || _results.hasFocus;
+    const bool shown = resultsShown(focus, [self normalizedText], _dismissedText,
+                                                 _session && _session->hasSomethingToShow());
+    if (!shown && _results.hasFocus) [_bar focusKeepingText];
+    _covered = shown;
+    _results.hidden = !shown;
+    if (_browser) _browser.view.alphaValue = shown ? 0 : 1;
+    ((JLSearchRootView *)self.view).accessibilityHiddenView = shown && _browser ? _browser.view : nil;
+}
+
+// The results from the session's layout: each item's row copied for drawing; the focused row kept while it is still usable,
+// else focus goes to the field, text kept (D21).
+- (void)refreshResults {
+    _layout = _session && _bar.text.length > 0 ? _session->layout() : std::vector<SearchSession::LayoutItem>();
+    NSMutableArray<JLSearchResultItem *> *items = [NSMutableArray arrayWithCapacity:_layout.size()];
+    NSInteger focusedAt = -1;
+    for (size_t i = 0; i < _layout.size(); i++) {
+        const SearchSession::LayoutItem &layout = _layout[i];
+        JLSearchResultItem *item = [[JLSearchResultItem alloc] init];
+        item.type = itemTypeOf(layout.type);
+        item.state = rowStateOf(layout.state);
+        item.source = (NSInteger)layout.source;
+        item.section = stringOf(SearchSession::sectionTitle(layout.section));
+        item.usable = SearchSession::usable(layout);
+        if (layout.type == SearchSession::ItemType::Row) {
+            if (const std::optional<SearchSession::RowData> row = _session->rowAt(layout)) {
+                item.title = stringOf(row->title);
+                item.subtitle = stringOf(row->subtitle);
+                item.detail = stringOf(row->detail);
+                item.duration = row->duration;
+                item.badge = stringOf(row->badge);
+                item.badgeNote = stringOf(row->badgeNote);
+            }
+        } else {
+            item.title = stringOf(layout.text);
+        }
+        if (_focusedItem && sameItem(*_focusedItem, layout)) focusedAt = (NSInteger)i;
+        [items addObject:item];
+    }
+    _results.items = items;
+    if (!_focusedItem) return;
+    if (focusedAt >= 0 && _session && _session->stillUsable(*_focusedItem)) {
+        _results.selectedIndex = focusedAt;
+        return;
+    }
+    _focusedItem.reset();
+    _results.selectedIndex = -1;
+    if (_results.hasFocus) [_bar focusKeepingText];
+}
+
+// Down in the field: into the first usable row while the results show; with none yet, the field keeps focus. Otherwise
+// the embedded Browser, as before U3 (S34).
+- (void)downFromField {
+    [self applyCover];
+    if (_covered) {
+        if ([_results selectFirstUsable]) [self.view.window makeFirstResponder:_results.rowsView];
+        return;
+    }
+    [self focusBrowserAtFirstItem:NO];
+}
+
+// Up on the first row, or Esc in the rows: the field, its text kept.
+- (void)resultsToField {
+    _focusedItem.reset();
+    _results.selectedIndex = -1;
+    [_bar focusKeepingText];
+}
+
+// A row selected by a key or a click: the mark follows its source.
+- (void)resultSelected:(NSInteger)index {
+    if (index < 0 || (size_t)index >= _layout.size()) return;
+    _focusedItem = _layout[(size_t)index];
+    if (_session) _session->markSource(_layout[(size_t)index].source);
+    [self refreshStrip];
+}
+
+// A click on a source's line or header: Return in the field shows that source.
+- (void)markSource:(NSInteger)source {
+    if (source < 0 || !_session) return;
+    _session->markSource((size_t)source);
+    [self refreshStrip];
 }
 
 - (void)setNotice:(NSString *)text action:(NSString *)action tag:(NSInteger)tag {
@@ -285,12 +520,21 @@ NSString *stringOf(const std::string &text) {
     _pendingReturn = nil;
     _edits++;
     const std::string typed = text.UTF8String ?: "";
+    _dismissedText = dismissedAfterEdit(_dismissedText, LocalQuery::normalize(typed));
     if (_session || !typed.empty()) [self session].setText(typed);
     // The host cancels a Show only when the query changes (a trailing space doesn't); a Show it keeps still reports.
     if (!(_session && _session->showing())) {
         _showToken++;
         _spinnerDue = NO;
     }
+    [self refresh];
+}
+
+// Everything the session says, at once: the strip's lines, the results, the cover, the frames.
+- (void)refresh {
+    if (!self.isViewLoaded) return;
+    [self refreshResults];
+    [self applyCover];
     [self refreshStrip];
 }
 
@@ -324,6 +568,7 @@ NSString *stringOf(const std::string &text) {
         return;
     }
     [self setNotice:nil action:nil tag:kNoticeTag];
+    _returnText = [self normalizedText];
     _editsAtReturn = _edits;
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
@@ -345,6 +590,14 @@ NSString *stringOf(const std::string &text) {
     _showToken++;
     _spinnerDue = NO;
     NSString *text = stringOf(message);
+    // Every outcome dismisses the Return's results, so the Browser shows what the Show put there, and is uncovered
+    // before it takes focus (U3-1 D6); Browsing's prompt, when a refusal turns out to be Browsing off, isn't an outcome.
+    if (!(outcome == ShowOutcome::Refused && !simplaylist::browsingOn())) {
+        _dismissedText = _returnText;
+        _focusedItem.reset();
+        _results.selectedIndex = -1;
+        [self applyCover];
+    }
     if (outcome == ShowOutcome::Shown) {
         if (_browser) {
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
@@ -366,7 +619,7 @@ NSString *stringOf(const std::string &text) {
     } else if (outcome != ShowOutcome::Nothing) {
         [self setNotice:text action:nil tag:kNoticeTag];
     }
-    [self refreshStrip];
+    [self refresh];
 }
 
 - (void)stripAction:(NSInteger)tag {

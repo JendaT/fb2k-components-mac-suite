@@ -1,0 +1,329 @@
+//
+//  JLSearchResultsViewTests.mm
+//  foo_simplaylist_mac
+//
+//  The jl_search element's result sections (UI/JLSearchResultsView.h, U3-1 P3), in a borderless window: an item's frame
+//  is its index's line; selection lands on usable items only, the first usable one on request, and survives new items
+//  while the item there stays usable; Up and Down skip stale rows, placeholders, titles and blanks, Up from the first and
+//  Esc go to the field; Return, Enter and Shift+Return are Return, Option+Return Show, Q Queue, none without a selection;
+//  a click selects a usable item and takes focus, a double-click is Return, a click on a header marks its source, a
+//  click on a stale row does nothing; the rows are a list whose children are the usable items, labelled "title,
+//  subtitle, section"; drags of the refused types get none; the durations' text; the background's fill and glass; a
+//  selection past the bottom scrolls into view. Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/JLSearchResultsView.mm
+// TEST_FRAMEWORKS: AppKit
+
+#import <AppKit/AppKit.h>
+#import "../src/UI/JLSearchResultsView.h"
+#import "TestHarness.h"
+
+#include <cmath>
+#include <utility>
+#include <vector>
+
+namespace {
+
+JLSearchResultItem *makeItem(JLSearchResultItemType type, JLSearchResultRowState state, NSInteger source, NSString *title,
+                             NSString *section = @"") {
+    JLSearchResultItem *item = [[JLSearchResultItem alloc] init];
+    item.type = type;
+    item.state = state;
+    item.source = source;
+    item.title = title;
+    item.section = section;
+    item.usable = (type == JLSearchResultItemRow || type == JLSearchResultItemShowAll) && state == JLSearchResultRowFilled;
+    return item;
+}
+
+// 0 header, 1 title, 2 a row, 3 stale, 4 a placeholder, 5 a row with a badge, 6 title, 7 blank, 8 header, 9 Show all.
+NSArray<JLSearchResultItem *> *sample() {
+    JLSearchResultItem *one = makeItem(JLSearchResultItemRow, JLSearchResultRowFilled, 0, @"One", @"Tracks");
+    one.subtitle = @"Artist";
+    one.detail = @"Album";
+    one.duration = 187;
+    JLSearchResultItem *two = makeItem(JLSearchResultItemRow, JLSearchResultRowFilled, 0, @"Two", @"Tracks");
+    two.badge = @"MAX";
+    two.badgeNote = @"Max quality";
+    return @[makeItem(JLSearchResultItemSourceHeader, JLSearchResultRowFilled, 0, @"Local"),
+             makeItem(JLSearchResultItemSectionTitle, JLSearchResultRowFilled, 0, @"Tracks", @"Tracks"),
+             one,
+             makeItem(JLSearchResultItemRow, JLSearchResultRowStale, 0, @"Old", @"Tracks"),
+             makeItem(JLSearchResultItemRow, JLSearchResultRowPlaceholder, 0, @"", @"Tracks"),
+             two,
+             makeItem(JLSearchResultItemSectionTitle, JLSearchResultRowFilled, 0, @"Albums", @"Albums"),
+             makeItem(JLSearchResultItemRow, JLSearchResultRowBlank, 0, @"", @"Albums"),
+             makeItem(JLSearchResultItemSourceHeader, JLSearchResultRowFilled, 1, @"Elsewhere"),
+             makeItem(JLSearchResultItemShowAll, JLSearchResultRowFilled, 1, @"Show all (12)")];
+}
+
+struct Recorder {
+    std::vector<NSInteger> selects;
+    std::vector<std::pair<JLSearchResultVerb, NSInteger>> verbs;
+    std::vector<NSInteger> marks;
+    int toField = 0;
+};
+
+struct Host {
+    NSWindow *window = nil;
+    JLSearchResultsView *view = nil;
+};
+
+Host makeHost(Recorder *recorder, NSRect frame = NSMakeRect(0, 0, 320, 400)) {
+    Host host;
+    host.window = [[NSWindow alloc] initWithContentRect:frame
+                                              styleMask:NSWindowStyleMaskBorderless
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    host.window.releasedWhenClosed = NO;
+    host.view = [[JLSearchResultsView alloc] initWithFrame:NSMakeRect(0, 0, frame.size.width, frame.size.height)];
+    host.window.contentView = host.view;
+    host.view.onSelect = ^(NSInteger index) {
+        recorder->selects.push_back(index);
+    };
+    host.view.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
+        recorder->verbs.emplace_back(verb, index);
+    };
+    host.view.onMarkSource = ^(NSInteger source) {
+        recorder->marks.push_back(source);
+    };
+    host.view.onMoveToField = ^{
+        recorder->toField++;
+    };
+    host.view.items = sample();
+    return host;
+}
+
+NSEvent *key(NSString *characters, NSEventModifierFlags flags = 0) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:0
+                        windowNumber:0
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:0];
+}
+
+NSString *character(unichar c) {
+    return [NSString stringWithCharacters:&c length:1];
+}
+
+// A click at the middle of item index's line, in the window's coordinates.
+NSEvent *clickOn(const Host &host, NSInteger index, NSInteger clicks = 1) {
+    NSView *rows = host.view.rowsView;
+    const NSRect line = [host.view frameOfItemAtIndex:index];
+    const NSPoint point = [rows convertPoint:NSMakePoint(NSMidX(line), NSMidY(line)) toView:nil];
+    return [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown
+                              location:point
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:host.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:clicks
+                              pressure:1];
+}
+
+void testFrames() {
+    g_context = "frames";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    const CGFloat h = [JLSearchResultsView lineHeight], top = [JLSearchResultsView topPadding];
+    bool ok = true;
+    for (NSInteger i = 0; i < 10; i++) {
+        const NSRect frame = [host.view frameOfItemAtIndex:i];
+        ok = ok && std::abs(NSMinY(frame) - (top + i * h)) < 0.01 && std::abs(NSHeight(frame) - h) < 0.01;
+        ok = ok && [host.view itemIndexAtPoint:NSMakePoint(10, NSMidY(frame))] == i;
+    }
+    CHECK(ok, "each item at its index's line, and the point there finds it");
+    CHECK([host.view itemIndexAtPoint:NSMakePoint(10, top + 10 * h + 1)] == -1, "below the last: none");
+    CHECK([host.view itemIndexAtPoint:NSMakePoint(10, 1)] == -1, "in the top padding: none");
+    CHECK(NSIsEmptyRect([host.view frameOfItemAtIndex:10]), "no frame past the items");
+    CHECK(host.view.rowsView.frame.size.height >= 400, "the rows cover the view");
+}
+
+void testSelection() {
+    g_context = "selection";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    CHECK(host.view.selectedIndex == -1, "none at first");
+    CHECK([host.view selectFirstUsable] && host.view.selectedIndex == 2, "the first usable item");
+    CHECK(recorder.selects == std::vector<NSInteger>({2}), "told once");
+    host.view.selectedIndex = 3;
+    CHECK(host.view.selectedIndex == -1, "a stale row can't be selected");
+    host.view.selectedIndex = 1;
+    CHECK(host.view.selectedIndex == -1, "nor a title");
+    host.view.selectedIndex = 5;
+    CHECK(host.view.selectedIndex == 5 && recorder.selects.size() == 1, "set by the element: selected, not told");
+    host.view.items = sample();
+    CHECK(host.view.selectedIndex == 5, "new items, the one there still usable: kept");
+    NSMutableArray<JLSearchResultItem *> *changed = [sample() mutableCopy];
+    changed[5] = makeItem(JLSearchResultItemRow, JLSearchResultRowStale, 0, @"Two", @"Tracks");
+    host.view.items = changed;
+    CHECK(host.view.selectedIndex == -1, "the one there stale now: cleared");
+    host.view.items = @[makeItem(JLSearchResultItemRow, JLSearchResultRowPlaceholder, 0, @"")];
+    CHECK(![host.view selectFirstUsable] && host.view.selectedIndex == -1, "nothing usable: none");
+}
+
+void testKeys() {
+    g_context = "keys";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    CHECK([host.window makeFirstResponder:rows] && host.view.hasFocus, "the rows take focus");
+    [rows keyDown:key(character(NSDownArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 2, "Down with none: the first usable item");
+    [rows keyDown:key(character(NSDownArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 5, "Down skips the stale row and the placeholder");
+    [rows keyDown:key(character(NSDownArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 9, "and the title, the blank and the header");
+    [rows keyDown:key(character(NSDownArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 9, "past the last: stays");
+    [rows keyDown:key(character(NSUpArrowFunctionKey))];
+    [rows keyDown:key(character(NSUpArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 2 && recorder.toField == 0, "Up back to the first");
+    CHECK(recorder.selects == std::vector<NSInteger>({2, 5, 9, 5, 2}), "each move told");
+    [rows keyDown:key(character(NSUpArrowFunctionKey))];
+    CHECK(recorder.toField == 1, "Up on the first: the field");
+    [rows keyDown:key(character(0x1b))];
+    CHECK(recorder.toField == 2, "Esc: the field");
+}
+
+void testVerbs() {
+    g_context = "verbs";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    [host.window makeFirstResponder:rows];
+    [rows keyDown:key(@"\r")];
+    CHECK(recorder.verbs.empty(), "Return with nothing selected: nothing");
+    host.view.selectedIndex = 5;
+    [rows keyDown:key(@"\r")];
+    [rows keyDown:key(@"\r", NSEventModifierFlagShift)];
+    [rows keyDown:key(character(NSEnterCharacter))];
+    [rows keyDown:key(@"\r", NSEventModifierFlagOption)];
+    [rows keyDown:key(@"q")];
+    [rows keyDown:key(@"Q", NSEventModifierFlagShift)];
+    [rows keyDown:key(@"q", NSEventModifierFlagCommand)];
+    const std::vector<std::pair<JLSearchResultVerb, NSInteger>> expected = {
+        {JLSearchResultVerbReturn, 5}, {JLSearchResultVerbReturn, 5}, {JLSearchResultVerbReturn, 5},
+        {JLSearchResultVerbShow, 5},   {JLSearchResultVerbQueue, 5},  {JLSearchResultVerbQueue, 5}};
+    CHECK(recorder.verbs == expected, "Return, Shift+Return, Enter; Option+Return; Q, Shift+Q; Cmd+Q not ours");
+}
+
+void testMouse() {
+    g_context = "the mouse";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    [rows mouseDown:clickOn(host, 8)];
+    CHECK(recorder.marks == std::vector<NSInteger>({1}) && host.view.selectedIndex == -1, "a header: its source marked");
+    [rows mouseDown:clickOn(host, 3)];
+    CHECK(host.view.selectedIndex == -1 && recorder.selects.empty() && !host.view.hasFocus, "a stale row: nothing");
+    [rows mouseDown:clickOn(host, 4)];
+    [rows mouseDown:clickOn(host, 1)];
+    CHECK(host.view.selectedIndex == -1 && recorder.selects.empty(), "a placeholder, a title: nothing");
+    [rows mouseDown:clickOn(host, 2)];
+    CHECK(host.view.selectedIndex == 2 && host.view.hasFocus, "a row: selected, and focus");
+    CHECK(recorder.verbs.empty(), "one click: no verb");
+    [rows mouseDown:clickOn(host, 9, 2)];
+    CHECK(host.view.selectedIndex == 9 && recorder.verbs.size() == 1 && recorder.verbs[0].first == JLSearchResultVerbReturn &&
+              recorder.verbs[0].second == 9,
+          "a double-click on Show all: Return");
+}
+
+void testAccessibility() {
+    g_context = "accessibility";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    CHECK(rows.isAccessibilityElement && [rows.accessibilityRole isEqualToString:NSAccessibilityListRole], "a list");
+    NSArray *children = rows.accessibilityChildren;
+    CHECK(children.count == 3, "the usable items only: no stale row, placeholder, title or header");
+    NSMutableArray<NSString *> *labels = [NSMutableArray array];
+    for (id child in children) [labels addObject:[child accessibilityLabel] ?: @""];
+    NSArray<NSString *> *expected = @[@"One, Artist, Tracks", @"Two, Tracks", @"Show all (12)"];
+    CHECK([labels isEqualToArray:expected], "title, subtitle, section");
+    CHECK(rows.accessibilitySelectedChildren.count == 0, "nothing selected");
+    host.view.selectedIndex = 5;
+    CHECK(rows.accessibilitySelectedChildren.count == 1 &&
+              [[rows.accessibilitySelectedChildren.firstObject accessibilityLabel] isEqualToString:@"Two, Tracks"],
+          "the selected row");
+    CHECK([[JLSearchResultsView accessibilityLabelOf:sample()[3]] isEqualToString:@""], "a stale row has no label");
+}
+
+void testDrops() {
+    g_context = "drops";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    [host.view refuseDragTypes:@[NSPasteboardTypeFileURL, @"com.example.entities"]];
+    CHECK([host.view.rowsView.registeredDraggedTypes containsObject:NSPasteboardTypeFileURL] &&
+              [host.view.registeredDraggedTypes containsObject:@"com.example.entities"],
+          "the types registered");
+    id<NSDraggingDestination> view = (id<NSDraggingDestination>)host.view;
+    id<NSDraggingDestination> rows = (id<NSDraggingDestination>)host.view.rowsView;
+    // No drag runs here: the refusal doesn't read its info.
+    id<NSDraggingInfo> info = (id<NSDraggingInfo>)[NSNull null];
+    CHECK([view draggingEntered:info] == NSDragOperationNone && [rows draggingEntered:info] == NSDragOperationNone &&
+              [rows draggingUpdated:info] == NSDragOperationNone && ![rows performDragOperation:info],
+          "and refused");
+}
+
+void testDurations() {
+    g_context = "durations";
+    CHECK([[JLSearchResultsView durationText:0] isEqualToString:@""], "unknown: none");
+    CHECK([[JLSearchResultsView durationText:-3] isEqualToString:@""], "below 0: none");
+    CHECK([[JLSearchResultsView durationText:187] isEqualToString:@"3:07"], "minutes and seconds");
+    CHECK([[JLSearchResultsView durationText:59.6] isEqualToString:@"1:00"], "rounded");
+    CHECK([[JLSearchResultsView durationText:3723] isEqualToString:@"1:02:03"], "hours");
+}
+
+void testBackground() {
+    g_context = "background";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    CHECK(host.view.fill && !host.view.ownBlur, "filled by default");
+    host.view.ownBlur = YES;
+    NSView *first = host.view.subviews.firstObject;
+    CHECK([first isKindOfClass:[NSVisualEffectView class]] && NSEqualRects(first.frame, host.view.bounds),
+          "the glass behind the rows");
+    host.view.ownBlur = NO;
+    bool glass = false;
+    for (NSView *view in host.view.subviews) glass = glass || [view isKindOfClass:[NSVisualEffectView class]];
+    CHECK(!glass, "and gone again");
+}
+
+void testScroll() {
+    g_context = "scrolling";
+    Recorder recorder;
+    Host host = makeHost(&recorder, NSMakeRect(0, 0, 320, 100));
+    const CGFloat content = [JLSearchResultsView topPadding] * 2 + 10 * [JLSearchResultsView lineHeight];
+    CHECK(host.view.rowsView.frame.size.height >= content, "the rows as tall as their items");
+    host.view.selectedIndex = 9;
+    NSClipView *clip = (NSClipView *)host.view.rowsView.superview;
+    CHECK([clip isKindOfClass:[NSClipView class]] && NSContainsRect(clip.documentVisibleRect,
+                                                                    [host.view frameOfItemAtIndex:9]),
+          "the selection scrolled into view");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        testFrames();
+        testSelection();
+        testKeys();
+        testVerbs();
+        testMouse();
+        testAccessibility();
+        testDrops();
+        testDurations();
+        testBackground();
+        testScroll();
+    }
+    TEST_MAIN_END();
+}

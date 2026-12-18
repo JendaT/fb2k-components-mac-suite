@@ -15,10 +15,21 @@
 //    Otherwise the host resolves the marked source's full result and shows it in the Browser (PlayRouterService's
 //    showFound), every match (no cap since W18b, D455), and focus moves to the embedded Browser at its first row. No
 //    matches or a failure are said on the strip. Return on an empty field does nothing.
-//  - Esc clears the text; on an empty field, and Down at any time, it focuses the embedded Browser.
+//  - Esc clears the text; on an empty field it focuses the embedded Browser.
+//  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
+//    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown), they
+//    cover the embedded Browser: its root at alpha 0 (never hidden, so the status pill and S21 see it as before, D8)
+//    and out of the accessibility tree, the results above it with its frame. With jl_browser=none they show under the
+//    strip. Every Return outcome dismisses its text (D6; Browsing's prompt isn't one); an edit that changes the text
+//    brings them back. Focus moves are learned from the field and the rows and read again a hop later (M3). The
+//    session's changes are coalesced into one refresh a main-queue pass.
+//  - Down in the field: into the first usable row while the results show (none yet: the field keeps focus), else the
+//    embedded Browser. In the rows, Up on the first and Esc go back to the field, text kept; selecting a row marks its
+//    source, as does a click on a source's line in the strip or its header in the results. The rows' verbs (Return,
+//    Option+Return, Q, a double-click) beep until U3-1 P4.
 //  - Cmd+Shift+F anywhere in its window while it shows there focuses the field with the text selected (design S37, H5;
-//    SimPlaylistMenuSearch.h's registry, Integration/SearchPageShortcut.h). Cmd+F in the field selects its text; in the
-//    embedded Browser it finds in that playlist, as in any panel (H4).
+//    SimPlaylistMenuSearch.h's registry, Integration/SearchPageShortcut.h). Cmd+F in the field or the result rows
+//    selects the field's text (U3-1 D15); in the embedded Browser it finds in that playlist, as in any panel (H4).
 //  - jl_browser=none: no embedded panel. A Show with no visible Browser panel in the process says so, with
 //    [Copy Browser Panel Line].
 //  - The strip's List, Rows and Grid icons (display-profiles design A.5, H6) light the search view's style and a click
@@ -34,6 +45,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class JLSearchBar;
+@class JLSearchResultsView;
 @class JLSearchStripView;
 @class SimPlaylistController;
 
@@ -49,6 +61,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) JLSearchStripView *strip;
 // The embedded Browser panel; nil for jl_browser=none.
 @property (nonatomic, readonly, nullable) SimPlaylistController *browserController;
+// The result sections (U3-1), and whether they show now (covering the embedded Browser, when there is one).
+@property (nonatomic, readonly) JLSearchResultsView *resultsView;
+@property (nonatomic, readonly) BOOL resultsCover;
 
 // The field takes focus with its text selected.
 - (void)focusField;

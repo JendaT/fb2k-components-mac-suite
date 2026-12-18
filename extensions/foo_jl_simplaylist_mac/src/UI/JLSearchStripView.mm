@@ -316,6 +316,33 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     if (self.onAction) self.onAction(sender.tag);
 }
 
+- (NSInteger)lineIndexAtPoint:(NSPoint)point {
+    const CGFloat width = self.bounds.size.width;
+    if (point.x < 0 || point.x >= width) return -1;
+    CGFloat top = kPadding;
+    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
+        const CGFloat height = [self lineHeight:i width:width];
+        if (point.y >= top && point.y < top + height) return (NSInteger)i;
+        top += height;
+    }
+    return -1;
+}
+
+// A label takes no click: the strip answers for it, so a click on a line's text reaches mouseDown: here. Buttons and
+// the style icons keep theirs.
+- (NSView *)hitTest:(NSPoint)point {
+    NSView *hit = [super hitTest:point];
+    return [hit isKindOfClass:[NSTextField class]] ? self : hit;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    const NSInteger index = [self lineIndexAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    if (index < 0 || (NSUInteger)index >= _lines.count) return;
+    JLSearchStripLine *line = _lines[(NSUInteger)index];
+    if (line.prompt || line.tag < 0) return;
+    if (self.onLineClick) self.onLineClick(line.tag);
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     if (!_showsBorder || _lines.count == 0) return;
     const NSRect bounds = self.bounds;

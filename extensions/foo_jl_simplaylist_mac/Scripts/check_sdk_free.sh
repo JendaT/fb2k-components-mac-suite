@@ -72,8 +72,9 @@ fi
 # with the pill's header and Core/StatusLineModel.h): one line each, written below as the control is.
 # shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
 # SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
-# The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, are checked as the view
-# is; its controller's .mm is the SDK side, so JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
+# The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, and its result sections
+# (U3-1 P3), JLSearchResultsView.mm, are checked as the view is; its controller's .mm is the SDK side, so
+# JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
 # Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; Core/PlaylistFind.cpp, its matcher and
 # model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
 # The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the view is; its model,
@@ -129,6 +130,7 @@ FILES=(
     "$PASTEBOARD_HEADER"
     src/UI/JLSearchBar.mm
     src/UI/JLSearchStripView.mm
+    src/UI/JLSearchResultsView.mm
     "$SEARCH_CONTROLLER_HEADER"
     src/UI/SimPlaylistFindBar.mm
     src/UI/JLFileInfoView.mm

@@ -7,6 +7,10 @@
 //  it, reported as a change), and Down. Typing goes through the field editor as anywhere in AppKit, so the probe's
 //  search_flow trial types with the field editor's insertText: and presses Return with insertNewline:.
 //
+//  U3-1: it reports focus coming and going (the field made first responder, its editing begun or ended), for the
+//  element's cover rule, which reads the window's first responder again a hop later; and it takes focus back from the
+//  result rows with the text kept, the caret at its end (Up on the first row, Esc in the rows).
+//
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //
 
@@ -29,9 +33,16 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onReturn)(void);
 @property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
 @property (nonatomic, copy, nullable) void (^onDown)(void);
+// Focus may have come or gone: the field became first responder, or its editing began or ended.
+@property (nonatomic, copy, nullable) void (^onFocusChanged)(void);
+
+// Whether the window's first responder is the field or its field editor.
+@property (nonatomic, readonly) BOOL hasFocus;
 
 // Makes the field first responder with its text selected (Cmd+Shift+F, and Cmd+F in the field; design S37).
 - (void)focusSelectingAll;
+// Makes the field first responder with its text kept and the caret at its end (U3-1: Up and Esc from the result rows).
+- (void)focusKeepingText;
 
 @end
 

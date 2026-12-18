@@ -15,6 +15,9 @@
 //  its text wraps short of them. One segment is lit (litStyle); a click on a segment hands its style to onStyleClick and
 //  lights the one the element says next. Hidden unless styleIconsShown.
 //
+//  A left-click on a line that isn't a prompt and whose tag is a source's (0 or more) hands that tag to onLineClick
+//  (U3-1 M4: the element marks that source); a click on a button or the icons is theirs, anywhere else nothing.
+//
 //  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
 //  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.
 //
@@ -46,6 +49,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL spinning;
 @property (nonatomic) BOOL showsBorder;  // a separator under the strip (jl_chrome, SearchHostParams.h)
 @property (nonatomic, copy, nullable) void (^onAction)(NSInteger tag);
+// A left-click on a source's line (a tag of 0 or more, not a prompt), outside its button: the line's tag.
+@property (nonatomic, copy, nullable) void (^onLineClick)(NSInteger tag);
 
 // The style icons: shown or not, the style lit (a DisplayStyle value, 0-2; another lights none), and what a click on one
 // hands over: its style. The element relights from the stored value after the click's write; until then the clicked
@@ -62,6 +67,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The lines' texts as shown, one per line, for the probe.
 - (NSArray<NSString *> *)shownTexts;
+
+// The line a point in the strip's coordinates falls on, by the strip's layout: its index, or -1 for none.
+- (NSInteger)lineIndexAtPoint:(NSPoint)point;
 
 // The buttons shown, by title, for the probe: nil for none with that title.
 - (nullable NSButton *)buttonTitled:(NSString *)title;

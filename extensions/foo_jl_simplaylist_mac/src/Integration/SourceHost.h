@@ -70,6 +70,8 @@ public:
     // Whether a Show's resolve is running (the strip's spinner after 150 ms).
     bool showing() const;
     void moveMark(int delta);
+    // The Enter target set directly (U3-1): a click on a source's line, or focus on one of its rows.
+    void markSource(size_t source);
     // A line's button: the provider's open_settings.
     void openSettings(size_t source);
 
@@ -79,6 +81,9 @@ public:
     std::vector<SearchSession::LayoutItem> layout() const;
     // A filled or stale item's row, copied; nothing for any other item, or a filled one whose search was replaced.
     std::optional<SearchSession::RowData> rowAt(const SearchSession::LayoutItem &item) const;
+    // SearchSession's: whether the results have anything to show, and whether a focused item is still usable (U3-1).
+    bool hasSomethingToShow() const;
+    bool stillUsable(const SearchSession::LayoutItem &focused) const;
 
 #if SIMPLAYLIST_PROBE
     // The provider (providerName's index) behind a source of this session.

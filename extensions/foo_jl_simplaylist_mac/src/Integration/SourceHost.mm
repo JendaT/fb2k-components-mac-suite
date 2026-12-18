@@ -702,6 +702,8 @@ bool HostSession::showing() const { return (bool)m_impl->showDone; }
 
 void HostSession::moveMark(int delta) { m_impl->session.moveMark(delta); }
 
+void HostSession::markSource(size_t source) { m_impl->session.markSource(source); }
+
 void HostSession::openSettings(size_t source) {
     Impl &impl = *m_impl;
     if (source >= impl.providerOf.size() || registry().quitting) return;
@@ -724,6 +726,12 @@ std::optional<SearchSession::RowData> HostSession::rowAt(const SearchSession::La
     const SearchSession::RowData *row = m_impl->session.rowOf(item);
     if (!row) return std::nullopt;
     return *row;
+}
+
+bool HostSession::hasSomethingToShow() const { return m_impl->session.hasSomethingToShow(); }
+
+bool HostSession::stillUsable(const SearchSession::LayoutItem &focused) const {
+    return m_impl->session.stillUsable(focused);
 }
 
 HostLine HostSession::line(size_t source) const {
