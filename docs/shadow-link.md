@@ -81,3 +81,11 @@ Undo:
 ## Drift
 
 New `mac-volume://` paths appear whenever files are added straight from `/Volumes/<share>`: Finder drops, file dialogs, downloads written there. `--check` reports them, and an `--apply --from mac-volume://<new UUID>/` at the next quit folds them in under the same conflict rule. That fold replaces the backup, so `--rollback` then undoes the fold, not the migration.
+
+### Preventing it: "Store share tracks through the link"
+
+The shared option in `shared/jl_link_paths.h` (off by default, per component, with "Sync with other JL components") stores a component's own adds through the link folder:
+- **Rewritten paths:** a POSIX or `file://` path at or below the link's target is rewritten, and so is a path below an alias of the target. An alias is another mount of the same share: the same mount source, or the same share name with the same capacity (`f_bsize * f_blocks`). This covers `/Volumes/music-1`, the same share mounted under a second server identity. Components are compared NFC but kept byte for byte, so NFD names survive.
+- **`mac-volume://<id>/...` paths:** each volume ID is resolved once in the background with `g_get_native_path`, and an add never waits for it. A path whose ID isn't resolved yet stays as it is. Results are forgotten on every mount, unmount and settings change. Never resolve an ID whose bookmark names another server than the current mount: that is how foobar2000 itself mounted `music-1`.
+- **Plorg (Preferences > Playlist Organizer > Adding files):** Finder drops onto a playlist, the Strawberry, DeaDBeeF and Vox imports, and Import from Old foo_plorg. Verified in the app on 2026-12-18. A file and a folder dropped from `/Volumes/music` were stored as `file://<link>/...` (60 of 60 tracks), with the same metadb handle as the library's link row and an NFD name intact.
+- **Still drifts:** adds outside these paths, such as foobar2000's own Add Files and drops onto playlist views that don't have the option yet. `--check` and the fold above still catch them.

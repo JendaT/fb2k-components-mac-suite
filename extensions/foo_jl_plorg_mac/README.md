@@ -41,6 +41,10 @@ Settings are stored via `fb2k::configStore` and persist automatically.
 
 The Node Format field in the preferences (default `%node_name%`) is saved but not applied yet: the tree shows plain names, with item counts in their own column.
 
+### Adding files
+
+**Store share tracks through the link** (off by default) keeps the paths of new tracks stable when a network share remounts. Files plorg adds from the share's own folder (`/Volumes/<share>`, or a second mount of the same share) are stored through the link folder instead, for example `~/Music/NAS/music`, a symlink to the share. That covers Finder drops onto a playlist, the Strawberry, DeaDBeeF and Vox imports, and Import from Old foo_plorg. The link folder must be a symlink on this Mac. The card shows where it points, and it is usually the same folder as the Mirror SSD share folder. **Sync with other JL components** turns the option on or off in every JL component that has this ticked. Details: [Shadow link](../../docs/shadow-link.md#drift).
+
 ## Title formatting fields
 
 | Field | Values |
