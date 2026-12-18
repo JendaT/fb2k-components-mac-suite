@@ -12,14 +12,15 @@ t_ns	event	thread	a	b	c
 # trial_begin	2010000000	index=0 kind=search_flow element=1 params=browser=embedded,shell=0,slot=-,chrome=full,style=- embedded=1 browser_panel=1 mode=1 engine=1 playlists=42 f10k=1
 # search_picks	2020000000	index=0 picks=12 keyword_skips=0
 # search_flow_ref	2030000000	index=0 engine=own n=80240 ok=1 ms=82.40
-# search_flow_key	2100000000	index=0 pick=0 qlen=6 keys=6 settled=1 strip=500 ref=500 match=1 settle_ms=40.0
-# search_flow_key	2110000000	index=0 pick=1 qlen=6 keys=6 settled=1 strip=501 ref=501 match=1 settle_ms=40.0
-# search_flow_key	2120000000	index=0 pick=2 qlen=6 keys=6 settled=1 strip=502 ref=502 match=1 settle_ms=40.0
-# search_flow_key	2130000000	index=0 pick=3 qlen=6 keys=6 settled=1 strip=503 ref=503 match=1 settle_ms=40.0
-# search_flow_key	2140000000	index=0 pick=4 qlen=6 keys=6 settled=1 strip=504 ref=504 match=1 settle_ms=40.0
-# search_flow_key	2150000000	index=0 pick=5 qlen=6 keys=6 settled=1 strip=505 ref=505 match=1 settle_ms=40.0
-# search_flow_key	2160000000	index=0 pick=6 qlen=6 keys=6 settled=1 strip=506 ref=506 match=1 settle_ms=40.0
-# search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0
+# search_flow_key	2050000000	index=0 pick=-1 qlen=1 keys=1 settled=1 strip=60000 ref=60000 match=1 settle_ms=40.0 window=1 albums=10 artists=10 albums_plus=1 artists_plus=1 ref_albums=5200 ref_artists=2100
+# search_flow_key	2100000000	index=0 pick=0 qlen=6 keys=6 settled=1 strip=500 ref=500 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2110000000	index=0 pick=1 qlen=6 keys=6 settled=1 strip=501 ref=501 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2120000000	index=0 pick=2 qlen=6 keys=6 settled=1 strip=502 ref=502 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2130000000	index=0 pick=3 qlen=6 keys=6 settled=1 strip=503 ref=503 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2140000000	index=0 pick=4 qlen=6 keys=6 settled=1 strip=504 ref=504 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2150000000	index=0 pick=5 qlen=6 keys=6 settled=1 strip=505 ref=505 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2160000000	index=0 pick=6 qlen=6 keys=6 settled=1 strip=506 ref=506 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
+# search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
 # search_flow_step	2180000000	index=0 step=typing ok=1 playing=0 guard_stops=0 keys_checked=8 keys_matched=8 playlists_same=1 browser_same=1 undo_same=1 active_same=1
 # search_flow_candidates	2190000000	index=0 candidates=30 a_hits=10200 b_hits=9800 large_hits=48000 largest_hits=61000
 3003000000	draw_b	259	0	0	0

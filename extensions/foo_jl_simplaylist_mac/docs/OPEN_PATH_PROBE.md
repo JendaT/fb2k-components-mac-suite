@@ -5052,7 +5052,7 @@ installed for the trial only):
 |---|---|---|
 | enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
 | warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it); under core once the debounce is out | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
-| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`); `hits` the track kind's last total (U3-1 P1; `-` unknown or no track page) | `search_host_key pick= qlen= engine= source= ms= track_ms= hits= status= aborted= started= same=` |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`), which since U3-1 P2 comes after the albums and artists; `group_us` Local's grouping of them on its search queue (U3-1 P2; `-1` none ended for the key); `hits` the track kind's last total (U3-1 P1; `-` unknown or no track page) | `search_host_key pick= qlen= engine= source= ms= track_ms= group_us= hits= status= aborted= started= same=` |
 | storm | 300 keys 2 ms apart, every source searching each; Fake A in pages (3 of 3 rows, within the limit of 10), Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
 | flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
 | hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |
@@ -5073,8 +5073,9 @@ runs. A source's name in a line has its spaces as `_`. The trial ends `trial_end
 pick's number, never a typed text.
 
 `probe_report.py --search-host-verdict <folder>` prints pass, or fail and which checks; `--search-host-report <folder>` the
-checks with their evidence, Local's corpus, the abort latency, each step's longest main pass and the storm by source, as
-markdown (the driver writes it to `<label>.search_host.md`), with the engine pinned. Both exit 2 on a fail. The checks:
+checks with their evidence, Local's corpus, the abort latency, Local's album and artist grouping (U3-1 P2: `group_us`
+p50, p95 and max, and `on_done`'s p95 against the track page's, reported, not judged), each step's longest main pass and
+the storm by source, as markdown (the driver writes it to `<label>.search_host.md`), with the engine pinned. Both exit 2 on a fail. The checks:
 
 | Check | Pass |
 |---|---|
@@ -5159,7 +5160,7 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 | Step | What it does | Fields |
 |---|---|---|
 | ref | builds the reference index over Local's corpus, a file whose path comes in two Unicode forms once (Local's rule) | `search_flow_ref engine= n= second_forms= ok= ms=` |
-| key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks" | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms=` (`match=-1`: not comparable) |
+| key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks". Since U3-1 P2 also the line's album and artist counts and their "+" ("12 albums, 7+ artists"), and the reference's albums and artists: its hits, every one, formatted with Local's script and grouped by Local's keys (`Core/LocalGroups.h`). First, before pick 0, the window pick (`pick=-1 window=1`): the one letter "e", a text past Local's 2,000-hit grouping window, for the album and artist check alone; the typing's counts leave it out | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms= window= albums= artists= albums_plus= artists_plus= ref_albums= ref_artists=` (`match=-1`: not comparable; `-` unread) |
 | typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
 | prompt | Browsing off: Return on the last pick's text, the strip's last line read, its two buttons looked up | `returned= notice= buttons= showing=` and the writes |
 | turn_on | Browsing off: [Turn On Browsing] clicked (`performClick:`); the config writes recorded from the click until the Browser holds a search and the Show has ended (30 s at most), counted as the switch, the router's owner keys for the Browser it makes (`jl.browsing.owner.browser`, `.copies`: its record, D211, expected), a panel's view state for the playlist it shows (`scroll_anchor.*`, no setting) and any other key, whose names `other_keys` gives with every id masked as `#` | `shown= only_switch= writes= switch_writes= owner_writes= view_writes= other_writes= other_keys= stored_before= stored= legacy_before= legacy= browser_before= browser_made= count= np_before= np_now= playlists_before= playlists=` |
@@ -5181,13 +5182,14 @@ embedded one, or the layout's role:browser panel with `jl_browser=none`. The tri
 
 `probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
 prints the checks with their evidence, the reference index and each Show's hits and times, as markdown; the driver appends
-the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first two,
+the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first three,
 "Return with Browsing off", "Turn On Browsing" and "The first Play"):
 
 | Check | Pass |
 |---|---|
 | The trial ran | `status=ok`, `element=1`, `browser_panel=1` |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
+| Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits. A line from before P2, with no `albums=`, fails |
 | Return with Browsing off | the prompt step ok: Browsing's prompt (design 3.2) shown with [Turn On Browsing] and [Not Now], no resolve, nothing written |
 | Turn On Browsing | the turn_on step ok: the switch the click's one setting written, once (`switch_writes=1 other_writes=0`; the router's owner keys for the Browser it makes, `owner_writes`, are reported, not held), absent before and 1 after in the store, the old key as it was; no Browser before the click and one after, holding the Return's search; no Now Playing yet; one playlist more; nothing playing |
 | The first Play | the fork step ok with `np_made=1`: Now Playing made by that Return in the Browser, recorded, nothing playing |
@@ -5204,11 +5206,12 @@ verdict, and the `# search_idle` flag exempts a launch with a `search_flow` tria
 
 `Tests/probe_report_check.py` holds the verdict on two fixtures (`flowok`, Browsing on, and `flowoff`, synthetic). It
 checks each check's evidence, an old list's grouped draw before the flush not counted, and each check broken in turn: an
-error end, no element, no Browser panel, a strip count off, a write, a wrong label, focus not judged without the embedded
+error end, no element, no Browser panel, a strip count off, a write, album and artist counts off, a "+" missing past
+the window, no key past it, a line from before U3-1 P2, a wrong label, focus not judged without the embedded
 Browser, the undo, the empty Return, the fork, the drag, a missing step, the find (a count off, a missing step, a why), no
 flush, slow draws and the prompt. It also covers
-the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count and the
-candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans and layouts, the
+the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
+counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans and layouts, the
 quit-check, the owned copy, the report's sections, and slow draws failing the Browsing-on launches.
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet: the first run's numbers go in the DEVLOG.

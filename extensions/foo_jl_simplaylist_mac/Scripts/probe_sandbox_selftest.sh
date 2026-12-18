@@ -1159,8 +1159,12 @@ def search_flow_trial(index, trial):
         return
     note("search_picks", "picks=12 keyword_skips=0")
     note("search_flow_ref", "engine=%s n=10000 ok=1 ms=20.00" % ("own" if engine == 1 else "core"))
+    # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.
+    note("search_flow_key", "pick=-1 qlen=1 keys=1 settled=1 strip=9000 ref=9000 match=1 settle_ms=30.0 window=1 albums=10 "
+         "artists=10 albums_plus=1 artists_plus=1 ref_albums=800 ref_artists=300")
     for pick in range(8):
-        note("search_flow_key", "pick=%d qlen=5 keys=5 settled=1 strip=40 ref=40 match=1 settle_ms=30.0" % pick)
+        note("search_flow_key", "pick=%d qlen=5 keys=5 settled=1 strip=40 ref=40 match=1 settle_ms=30.0 window=0 albums=3 "
+             "artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2" % pick)
     writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
     step("typing", "keys_checked=8 keys_matched=8 " + writes)
     if not browsing:
@@ -5985,6 +5989,7 @@ same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$
 if grep -q 'jl_browser=none' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-split.txt"; fi
 if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the three launches"; fi
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
+if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi
 if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
 if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no first-play row"; fi
 if report_of sf1 | grep -q '^- search_flow_split r1 app: pass\.$'; then ok; else bad "the label report has no search flow line"; fi

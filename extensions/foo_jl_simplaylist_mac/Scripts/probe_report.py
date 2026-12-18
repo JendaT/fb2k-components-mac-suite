@@ -10253,6 +10253,23 @@ def search_host_abort_text(launch):
         abort.get("n"), abort.get("p50_ms"), abort.get("p95_ms"), abort.get("max_ms"), word, SEARCH_HOST_ABORT_MS)
 
 
+def search_host_group_text(launch):
+    """Local's albums and artists (U3-1 P2), reported, not judged: its grouping on the search queue (group_us) over the
+    keys that recorded one, and on_done (ms), which now comes after it, against the track page (track_ms)."""
+    keys = [r for r in search_records(launch, "search_host_key") if r.get("same") != "1" and r.get("aborted") == "0"]
+
+    def values(field):
+        return [v for v in (to_float(r.get(field)) for r in keys) if v is not None and v >= 0]
+
+    group, done, track = values("group_us"), values("ms"), values("track_ms")
+    if not group:
+        return "no grouping recorded (a probe from before U3-1 P2, or no key with hits)"
+    return ("grouped in p50 %.0f, p95 %.0f, max %.0f us over %d keys; on_done p95 %s ms against the track page's %s ms "
+            "(reported, not judged)" % (search_percentile(group, 0.5), search_percentile(group, 0.95), max(group),
+                                        len(group), search_ms_text(search_percentile(done, 0.95)),
+                                        search_ms_text(search_percentile(track, 0.95))))
+
+
 def search_host_verdict(folder):
     """One --search-host launch: pass, or fail and which checks."""
     launch = verdict_launch(folder)
@@ -10276,6 +10293,7 @@ def search_host_report(folder):
                                           warm.get("slice_max_ms", "-"), warm.get("own_build_ms", "-"),
                                           warm.get("core_build_ms", "-")),
               "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
+              "Local's albums and artists: %s." % search_host_group_text(launch), "",
               "| Step | Longest main pass ms | Passes |", "|---|---|---|"]
     busy = search_host_busy(launch)
     for step in SEARCH_HOST_STEPS:
@@ -10359,7 +10377,7 @@ def search_flow_step_check(launch, step, what, words):
 
 
 def search_flow_check_typing(launch):
-    keys = search_records(launch, "search_flow_key")
+    keys = [r for r in search_records(launch, "search_flow_key") if r.get("window") != "1"]
     off = [r for r in keys if r.get("match") == "0"]
     unknown = sum(1 for r in keys if r.get("match") == "-1")
 
@@ -10375,6 +10393,52 @@ def search_flow_check_typing(launch):
 
     return search_flow_step_check(launch, "typing", "Typed keys: the strip's count is the index's hits, nothing written",
                                   words)
+
+
+SEARCH_FLOW_GROUPS = "Album and artist counts: the index's within Local's 2,000-hit window, \"+\" past it"
+SEARCH_FLOW_WINDOW = 2000  # Local groups its first 2,000 hits (LocalGroups::kWindow, design 5.5)
+
+
+def search_flow_check_groups(launch):
+    """U3-1 P2 (M8): at every settled, comparable key the strip's album and artist counts. Within the window (the
+    reference's hits 2,000 or fewer) they are the reference's, its hits grouped by Local's keys, with no "+"; past it each
+    non-zero one carries the "+". At least one key must be past it, the window pick's if no pick's."""
+    keys = [r for r in search_records(launch, "search_flow_key")
+            if r.get("settled") == "1" and to_int(r.get("ref")) is not None]
+    if not keys:
+        return (SEARCH_FLOW_GROUPS, False, "no settled key the reference could count")
+    if any("albums" not in r for r in keys):
+        return (SEARCH_FLOW_GROUPS, False, "no album and artist counts (a probe from before U3-1 P2)")
+    within, past, off = 0, 0, []
+    for r in keys:
+        hits = to_int(r.get("ref"))
+        albums, artists = r.get("albums"), r.get("artists")
+        if hits <= SEARCH_FLOW_WINDOW:
+            within += 1
+            ok = (albums == r.get("ref_albums") and artists == r.get("ref_artists") and albums != "-"
+                  and r.get("albums_plus") == "0" and r.get("artists_plus") == "0")
+        else:
+            past += 1
+            ok = (albums not in (None, "-") and artists not in (None, "-")
+                  and (albums == "0" or r.get("albums_plus") == "1") and (artists == "0" or r.get("artists_plus") == "1"))
+        if not ok:
+            off.append(r)
+
+    def shown(r, kind):
+        return "%s%s" % (r.get(kind), "+" if r.get(kind + "_plus") == "1" else "")
+
+    problems = []
+    if off:
+        r = off[0]
+        problems.append("%d of %d keys off; first: %s, %s hits: strip %s albums, %s artists; index %s, %s" % (
+            len(off), len(keys), "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick"),
+            "{:,}".format(to_int(r.get("ref"))), shown(r, "albums"), shown(r, "artists"), r.get("ref_albums"),
+            r.get("ref_artists")))
+    if past == 0:
+        problems.append("no key over the window")
+    evidence = "; ".join(problems) if problems else (
+        "%d keys within the window the index's, %d past it with \"+\"" % (within, past))
+    return (SEARCH_FLOW_GROUPS, not problems, evidence)
 
 
 def search_flow_check_prompt(launch):
@@ -10520,7 +10584,7 @@ def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
         return [("The trial ran", False, "no search_flow trial in this launch")]
-    checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch)]
+    checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
     if trial.fields.get("mode") == "0":
         return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
                          search_flow_check_first_play(launch)]

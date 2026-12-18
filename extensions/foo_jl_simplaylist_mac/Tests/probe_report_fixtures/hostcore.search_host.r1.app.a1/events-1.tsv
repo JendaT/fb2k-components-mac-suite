@@ -15,12 +15,12 @@ t_ns	event	thread	a	b	c
 # search_host_enum	2030000000	index=0 providers=4 sources=4 order=Local,Fake_A,Fake_B,Fake_C local_first=1 fakes=1
 # search_host_warm	2040000000	index=0 ms=1412.50 timed_out=0 tracks=80240 engine=0 snap_ms=118.20 slice_max_ms=12.10 lib_items_ms=0.20 own_build_ms=0.00 core_build_ms=905.30
 # search_host_busy	2050000000	index=0 step=warm busy_max_ms=12.40 passes=30
-# search_host_key	2060000000	index=0 pick=0 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
-# search_host_key	2070000000	index=0 pick=0 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
-# search_host_key	2080000000	index=0 pick=0 qlen=3 engine=0 source=0 ms=421.10 track_ms=420.00 hits=600 status=0 aborted=0 started=1 same=0
-# search_host_key	2090000000	index=0 pick=1 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
-# search_host_key	2100000000	index=0 pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1 started=1 same=0
-# search_host_key	2110000000	index=0 pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1 same=0
+# search_host_key	2060000000	index=0 pick=0 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0 group_us=-1
+# search_host_key	2070000000	index=0 pick=0 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0 group_us=-1
+# search_host_key	2080000000	index=0 pick=0 qlen=3 engine=0 source=0 ms=421.10 track_ms=420.00 hits=600 status=0 aborted=0 started=1 same=0 group_us=1800
+# search_host_key	2090000000	index=0 pick=1 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0 group_us=-1
+# search_host_key	2100000000	index=0 pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1 started=1 same=0 group_us=-1
+# search_host_key	2110000000	index=0 pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1 same=0 group_us=2400
 # search_host_busy	2120000000	index=0 step=local busy_max_ms=6.80 passes=120
 # search_host_busy	2130000000	index=0 step=storm busy_max_ms=9.10 passes=400
 # search_host_storm	2140000000	index=0 source=Fake_A tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=12 late_offered=0 late_taken=0 violations=none

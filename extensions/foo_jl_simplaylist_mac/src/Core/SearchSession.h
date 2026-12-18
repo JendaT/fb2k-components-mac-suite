@@ -146,6 +146,9 @@ struct Source {
     uint32_t searchDeadlineMs = 0;  // search_deadline_ms() as declared
     uint32_t syntaxDebounceMs = 0;  // the least debounce while syntax is typed (S36); 0 none
     uint32_t kinds = kSearchKinds;  // get_kinds() as kindBit()s: its sections are its kinds'
+    // An unknown total means more than the rows (D24, the host's for Local, whose albums and artists come from its
+    // first hits): the count prints its rows with "+" at any count, not only at kRowsPerKind (S31).
+    bool unknownIsPartial = false;
 };
 
 // A delivered row as the session keeps it: a copy of the jl_entity_view fields the results draw and act on (a view is
@@ -520,7 +523,7 @@ public:
         } else if (run.awaitingReturn) {
             out.text = "Press Return to search " + name;
         } else if (run.phase == Phase::Waiting || run.phase == Phase::Searching) {
-            const std::string counts = countsText(run);
+            const std::string counts = countsText(run, m_sources[source].unknownIsPartial);
             if (!counts.empty()) {
                 out.text = name + " — " + counts;
             } else if (run.phase == Phase::Searching && now - run.startedAt >= kStillSearchingMs) {
@@ -529,7 +532,7 @@ public:
                 out.text = name + " — searching…";
             }
         } else if (run.phase == Phase::Done) {
-            doneText(run, name, out);
+            doneText(run, name, m_sources[source].unknownIsPartial, out);
         } else {
             out.text = name;
         }
@@ -603,7 +606,7 @@ public:
             LayoutItem all;
             all.type = ItemType::ShowAll;
             all.source = i;
-            const std::string count = showAllCount(run);
+            const std::string count = showAllCount(run, m_sources[i].unknownIsPartial);
             if (!count.empty()) {
                 all.state = RowState::Filled;
                 all.generation = run.rowsGeneration;
@@ -742,14 +745,15 @@ private:
         run.dueAt = now + (int64_t)debounce;
     }
 
-    // Show all's count: the track total, or with it unknown the track rows, "+" at the limit (S31); empty for none.
-    static std::string showAllCount(const Run &run) {
+    // Show all's count: the track total, or with it unknown the track rows, "+" at the limit (S31) or, for a source
+    // whose unknown total is partial (D24), at any count; empty for none.
+    static std::string showAllCount(const Run &run, bool partial) {
         const size_t k = (size_t)EntityKind::Track;
         const uint32_t total = run.totals[k];
         const uint32_t rows = (uint32_t)run.held[k].size();
         if (total != kTotalUnknown) return total > 0 ? groupDigits(total) : std::string();
         if (rows == 0) return std::string();
-        return groupDigits(rows) + (rows >= kRowsPerKind ? "+" : "");
+        return groupDigits(rows) + (partial || rows >= kRowsPerKind ? "+" : "");
     }
 
     static void stateText(SourceState state, const std::string &reason, const std::string &name, Line &out) {
@@ -769,8 +773,9 @@ private:
     }
 
     // "1,204 tracks, 12 albums": each kind with rows, by its total, or by its rows ("10+" at the limit) when the total
-    // is unknown. Empty when no kind has any.
-    static std::string countsText(const Run &run) {
+    // is unknown; with partial (D24) an unknown total's rows always carry the "+" ("7+ albums"). Empty when no kind has
+    // any.
+    static std::string countsText(const Run &run, bool partial) {
         std::string out;
         for (size_t k = 0; k < kKindCount; k++) {
             const uint32_t total = run.totals[k];
@@ -782,7 +787,7 @@ private:
                 count = groupDigits(n);
             } else if (total == kTotalUnknown && rows > 0) {
                 n = rows;
-                count = groupDigits(n) + (rows >= kRowsPerKind ? "+" : "");
+                count = groupDigits(n) + (partial || rows >= kRowsPerKind ? "+" : "");
             } else {
                 continue;
             }
@@ -792,10 +797,10 @@ private:
         return out;
     }
 
-    static void doneText(const Run &run, const std::string &name, Line &out) {
+    static void doneText(const Run &run, const std::string &name, bool partial, Line &out) {
         switch (run.status) {
             case Status::Ok: {
-                const std::string counts = countsText(run);
+                const std::string counts = countsText(run, partial);
                 out.text = name + " — " + (counts.empty() ? std::string("no matches") : counts);
                 break;
             }

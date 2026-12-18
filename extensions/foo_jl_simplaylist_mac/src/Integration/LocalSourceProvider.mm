@@ -27,10 +27,13 @@
 //
 //  A search, on the search queue: the core runs LocalQuery::build's text through create_ex and the index; the own index
 //  matches parse()'s words, folded, narrowed to the last hits when LocalQuery::narrows allows. The first `limit` rows
-//  are formatted there, and one hop to main delivers the page and the completion. A resolve of the text the last search
-//  ran takes its hits, otherwise it searches again; either way the hits are sorted by the library selection's sort
-//  pattern (sort_by_format_v2), or by the query's own SORT BY on the core. Every job holds a place in the shutdown gate
-//  and its own abort; on_quit aborts them and no sink is called after it.
+//  are formatted there, and a hop to main delivers the track page with its exact total (hop 1). With hits and albums or
+//  artists asked for, the search queue then groups the first LocalGroups::kWindow hits, one script per hit, the abort
+//  checked every kAbortStride hits, and a second hop delivers the album page, the artist page and the completion (hop 2,
+//  D25); otherwise hop 1 carries the completion. A count past the window is unknown, which the host prints as "N+"
+//  (D24). A resolve of the text the last search ran takes its hits, otherwise it searches again; either way the hits are
+//  sorted by the library selection's sort pattern (sort_by_format_v2), or by the query's own SORT BY on the core. Every
+//  job holds a place in the shutdown gate and its own abort; on_quit aborts them and no sink is called after it.
 //
 
 #include "LocalSearch.h"
@@ -39,6 +42,7 @@
 #include "../Core/ConfigDefaults.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/CorpusDedup.h"
+#include "../Core/LocalGroups.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/PlaylistEditHost.h"
 #include "../Core/SearchFold.h"
@@ -177,6 +181,14 @@ struct Row {
     metadb_handle_ptr handle;
 };
 
+// An album or artist row, read from its group's first hit.
+struct GroupRow {
+    std::string id;  // the group's key
+    std::string title;
+    std::string subtitle;
+    std::string detail;
+};
+
 // A search or a resolve, from main to the search queue and back.
 struct Job {
     LocalTaskPtr task;
@@ -186,17 +198,30 @@ struct Job {
     std::string query;  // core: LocalQuery::build's
     uint32_t limit = 0;
     bool page = true;  // search: deliver an on_page (not for a kind the host didn't ask for)
+    bool wantAlbums = false;   // search: the kinds grouped after the tracks (D25)
+    bool wantArtists = false;
     bool resolve = false;
     jl_search_sink::ptr sink;
     jl_resolve_notify::ptr notify;
     metadb_handle_list refold;
-    titleformat_object::ptr titleScript, artistScript, albumScript, sortScript;
+    titleformat_object::ptr titleScript, artistScript, albumScript, sortScript, groupScript;
     // The worker's answer.
     jl_source_status status = jl_source_ok;
     std::string message;
     size_t total = 0;
     std::vector<Row> rows;
     metadb_handle_list hits;  // resolve: sorted
+    // Set on the search queue before hop 1: a hop 2 follows with the groups.
+    bool grouping = false;
+    // The grouping's answer, written on the search queue after hop 1 and read on main at hop 2. Hop 1 reads none of it,
+    // and the grouping reads nothing hop 1 writes.
+    jl_source_status groupStatus = jl_source_ok;
+    std::vector<GroupRow> albums, artists;
+    uint32_t albumTotal = jl_total_unknown;
+    uint32_t artistTotal = jl_total_unknown;
+    double groupUs = 0;
+    // Main's: the completion has been sent (hop 1 for a task cancelled before it).
+    bool doneSent = false;
 };
 using JobPtr = std::shared_ptr<Job>;
 
@@ -251,7 +276,7 @@ struct State {
     bool roleCheckQueued = false;
     dispatch_queue_t searchQueue = nil;
     dispatch_queue_t buildQueue = nil;
-    titleformat_object::ptr titleScript, artistScript, albumScript;
+    titleformat_object::ptr titleScript, artistScript, albumScript, groupScript;
 #if SIMPLAYLIST_PROBE
     simplaylist::search::LocalSearchStats stats;
 #endif
@@ -831,7 +856,7 @@ void searchOnQueue(Job &job) {
             if (!sortedByQuery && job.sortScript.is_valid() && job.hits.get_count() > 1) {
                 metadb_handle_list_helper::sort_by_format_v2(job.hits, job.sortScript, nullptr, 1, abort);
             }
-        } else {
+        } else if (job.page) {
             formatRows(job);
         }
     } catch (const exception_aborted &) {
@@ -851,6 +876,62 @@ void searchOnQueue(Job &job) {
     }
 }
 
+uint32_t clampedTotal(size_t total) { return total > UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)total; }
+
+// Hop 2's work, on the search queue: the first kWindow hits' album and artist keys, one script call a hit, grouped
+// (Core/LocalGroups.h); each row read from its group's first hit. A track with no album joins no album, one with no
+// artist no artist. Never throws.
+void groupOnQueue(Job &job) {
+    const uint64_t start = nowNs();
+    abort_callback &abort = job.task->abort();
+    try {
+        const size_t total = job.hits.get_count();
+        const size_t window = std::min(LocalGroups::kWindow, total);
+        std::vector<LocalGroups::Fields> fields;
+        std::vector<std::string> albumKeys;
+        std::vector<std::string> artistKeys;
+        fields.reserve(window);
+        albumKeys.reserve(window);
+        artistKeys.reserve(window);
+        pfc::string8 text;
+        for (size_t i = 0; i < window; i++) {
+            if (i % LocalGroups::kAbortStride == 0) abort.check();
+            text.reset();
+            if (job.groupScript.is_valid()) job.hits[i]->format_title(nullptr, text, job.groupScript, nullptr);
+            fields.push_back(LocalGroups::split(std::string_view(text.c_str(), text.length())));
+            albumKeys.push_back(LocalGroups::albumKey(fields.back()));
+            artistKeys.push_back(LocalGroups::artistKey(fields.back()));
+        }
+        abort.check();
+        if (job.wantAlbums) {
+            const LocalGroups::Result albums = LocalGroups::group(albumKeys, total, job.limit);
+            for (const LocalGroups::Group &group : albums.groups) {
+                const LocalGroups::Fields &first = fields[group.first];
+                job.albums.push_back(GroupRow{group.key, first.album, first.albumArtist, first.year});
+            }
+            job.albumTotal = albums.total ? clampedTotal(*albums.total) : jl_total_unknown;
+        }
+        if (job.wantArtists) {
+            const LocalGroups::Result artists = LocalGroups::group(artistKeys, total, job.limit);
+            for (const LocalGroups::Group &group : artists.groups) {
+                job.artists.push_back(GroupRow{group.key, fields[group.first].artist, "", ""});
+            }
+            job.artistTotal = artists.total ? clampedTotal(*artists.total) : jl_total_unknown;
+        }
+    } catch (const exception_aborted &) {
+        job.groupStatus = jl_source_cancelled;
+    } catch (...) {
+        job.groupStatus = jl_source_failed;
+    }
+    if (job.groupStatus != jl_source_ok) {
+        job.albums.clear();
+        job.artists.clear();
+    }
+    job.groupUs = (double)(nowNs() - start) / 1e3;
+}
+
+void deliverGroups(const JobPtr &job);
+
 void runJob(const JobPtr &job) {
     State &s = state();
     if (job->engine == Engine::Own) {
@@ -867,8 +948,15 @@ void runJob(const JobPtr &job) {
         } else {
             searchOnQueue(*j);
         }
+        j->grouping = !j->resolve && j->status == jl_source_ok && (j->wantAlbums || j->wantArtists) &&
+                      j->hits.get_count() > 0 && !j->task->aborted();
         dispatch_async(dispatch_get_main_queue(), ^{
             deliverNow(j);
+        });
+        if (!j->grouping) return;
+        groupOnQueue(*j);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            deliverGroups(j);
         });
     });
 }
@@ -883,12 +971,17 @@ void deliver(const JobPtr &job) {
     });
 }
 
-// The job's completion, on main. Nothing after on_quit; a task cancelled meanwhile ends cancelled.
+// The job's completion, on main, or for a search that groups its hop 1: the track page alone, hop 2 completing it. Nothing
+// after on_quit; a task cancelled meanwhile ends cancelled, at once, and its hop 2 then sends nothing.
 void deliverNow(const JobPtr &job) {
     State &s = state();
-    s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
-    if (g_quitting) return;
     if (job->task->aborted()) job->status = jl_source_cancelled;
+    const bool last = !job->grouping || job->status != jl_source_ok;
+    if (last) {
+        job->doneSent = true;
+        s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
+    }
+    if (g_quitting) return;
     try {
         if (job->resolve) {
             metadb_handle_list none;
@@ -915,10 +1008,60 @@ void deliverNow(const JobPtr &job) {
                 view.artwork = "";
                 view.handle = row.handle.get_ptr();
             }
-            const uint32_t total = job->total > UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)job->total;
-            job->sink->on_page(jl_kind_track, views.data(), views.size(), total);
+            job->sink->on_page(jl_kind_track, views.data(), views.size(), clampedTotal(job->total));
         }
-        job->sink->on_done(job->status, job->message.c_str());
+        if (last) job->sink->on_done(job->status, job->message.c_str());
+    } catch (const std::exception &e) {
+        logLocal(e.what());
+    } catch (...) {
+        logLocal("a host sink threw");
+    }
+}
+
+void deliverGroupPage(const JobPtr &job, jl_entity_kind kind, const std::vector<GroupRow> &rows, uint32_t total) {
+    std::vector<jl_entity_view> views(rows.size());
+    for (size_t i = 0; i < rows.size(); i++) {
+        const GroupRow &row = rows[i];
+        jl_entity_view &view = views[i];
+        view.kind = kind;
+        view.flags = 0;
+        view.id = row.id.c_str();
+        view.location = "";
+        view.subsong = 0;
+        view.title = row.title.c_str();
+        view.subtitle = row.subtitle.c_str();
+        view.detail = row.detail.c_str();
+        view.duration = 0;
+        view.isrc = "";
+        view.badge = "";
+        view.badge_note = "";
+        view.artwork = "";
+        view.handle = nullptr;
+    }
+    job->sink->on_page(kind, views.data(), views.size(), total);
+}
+
+// Hop 2, on main: the album page, the artist page and the completion; a task cancelled since ends cancelled with no
+// page, and one hop 1 completed gets nothing more.
+void deliverGroups(const JobPtr &job) {
+    State &s = state();
+#if SIMPLAYLIST_PROBE
+    if (job->groupStatus == jl_source_ok) {
+        s.stats.groupings++;
+        s.stats.lastGroupUs = job->groupUs;
+    }
+#endif
+    if (job->doneSent) return;
+    job->doneSent = true;
+    s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
+    if (g_quitting) return;
+    const jl_source_status status = job->task->aborted() ? jl_source_cancelled : job->groupStatus;
+    try {
+        if (status == jl_source_ok) {
+            if (job->wantAlbums) deliverGroupPage(job, jl_kind_album, job->albums, job->albumTotal);
+            if (job->wantArtists) deliverGroupPage(job, jl_kind_artist, job->artists, job->artistTotal);
+        }
+        job->sink->on_done(status, status == jl_source_failed ? "Local search couldn't group albums and artists" : "");
     } catch (const std::exception &e) {
         logLocal(e.what());
     } catch (...) {
@@ -956,10 +1099,12 @@ LocalTaskPtr submit(JobPtr job) {
         s.titleScript = TitleFormatHelper::compileWithFallback("%title%", "%filename%");
         s.artistScript = TitleFormatHelper::compileWithFallback("%artist%", "");
         s.albumScript = TitleFormatHelper::compileWithFallback("%album%", "");
+        s.groupScript = TitleFormatHelper::compileWithFallback(LocalGroups::kScript, "");
     }
     job->titleScript = s.titleScript;
     job->artistScript = s.artistScript;
     job->albumScript = s.albumScript;
+    job->groupScript = s.groupScript;
     if (job->resolve) {
         const std::string pattern = simplaylist_config::getConfigString(
             simplaylist_config::kLibrarySelectionSortPattern, simplaylist_config::kDefaultLibrarySelectionSortPattern);
@@ -992,7 +1137,9 @@ public:
     GUID get_guid() override { return kLocalGuid; }
     void get_name(pfc::string_base &out) override { out = "Local"; }
     uint32_t get_capabilities() override { return jl_cap_resolve | jl_cap_query_syntax | jl_cap_settings; }
-    uint32_t get_kinds() override { return jl_kind_bit(jl_kind_track); }
+    uint32_t get_kinds() override {
+        return jl_kind_bit(jl_kind_track) | jl_kind_bit(jl_kind_album) | jl_kind_bit(jl_kind_artist);
+    }
     jl_context natural_context(jl_entity_kind) override { return jl_context_list; }
     // Follows the engine setting (S30): the host reads it at each keystroke.
     uint32_t debounce_ms() override { return engineSetting() == Engine::Own ? 0 : kLocalCoreDebounceMs; }
@@ -1038,14 +1185,18 @@ public:
         job->parsed = LocalQuery::parse(query.text ? query.text : "");
         job->limit = query.limit;
         job->sink = sink;
-        if (job->parsed.kind == LocalQuery::Kind::Empty || (query.kinds & jl_kind_bit(jl_kind_track)) == 0) {
+        const bool tracks = (query.kinds & jl_kind_bit(jl_kind_track)) != 0;
+        job->wantAlbums = (query.kinds & jl_kind_bit(jl_kind_album)) != 0;
+        job->wantArtists = (query.kinds & jl_kind_bit(jl_kind_artist)) != 0;
+        if (job->parsed.kind == LocalQuery::Kind::Empty || !(tracks || job->wantAlbums || job->wantArtists)) {
             auto task = fb2k::service_new<LocalTask>();
             job->task = task;
-            job->page = job->parsed.kind == LocalQuery::Kind::Empty && (query.kinds & jl_kind_bit(jl_kind_track)) != 0;
+            job->page = job->parsed.kind == LocalQuery::Kind::Empty && tracks;
             state().live.push_back(task);
             deliver(job);  // nothing to search: ok, no rows
             return task;
         }
+        job->page = tracks;
         return submit(job);
     }
 

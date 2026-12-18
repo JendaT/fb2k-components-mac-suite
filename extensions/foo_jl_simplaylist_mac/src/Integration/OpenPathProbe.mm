@@ -81,6 +81,7 @@
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/KindStyle.h"
 #include "../Core/CorpusDedup.h"
+#include "../Core/LocalGroups.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/SearchFold.h"
@@ -17617,6 +17618,8 @@ struct SearchTask {
     bool error = false;
     bool subset = false;
     size_t hits = 0;
+    bool keepHits = false;       // the search_flow reference's (U3-1 P2): the hits themselves in hitList, Index and Own
+    metadb_handle_list hitList;  // an Own corpus's rows read as the run's unionList's places, as the flow's is built
     uint64_t workerNs = 0;       // when the worker took it up
     uint64_t parseNs = 0;
     uint64_t searchNs = 0;
@@ -17923,6 +17926,12 @@ void searchOwnOnWorker(SearchRun &run, SearchTask &task, const SearchCorpus &cor
         return;
     }
     task.hits = rows.size();
+    if (task.keepHits) {
+        task.hitList.prealloc(rows.size());
+        for (TextIndex::Row row : rows) {
+            if (row < run.unionList.get_count()) task.hitList.add_item(run.unionList[row]);
+        }
+    }
     if (task.narrow) {
         run.lastOwnRows = std::move(rows);
         run.lastOwnWords = std::move(words);
@@ -17979,6 +17988,7 @@ void searchOnWorker(SearchRun &run, SearchTask &task, bool entered) {
                                            : corpus.index->search(filter, nullptr, 0, task.abort);
                 task.searchNs = nowNs() - searchStart;
                 task.hits = found.is_valid() ? found->count() : 0;
+                if (task.keepHits && found.is_valid()) task.hitList.add_items(found->as_list_of<metadb_handle>());
                 if (task.narrow && found.is_valid()) {
                     run.lastArr = found;
                     run.lastText = task.text;
@@ -19323,6 +19333,7 @@ struct HostRun {
     size_t keysAborted = 0;
     size_t keysSame = 0;     // keys that left the query as it was (a space typed): no search, so no time
     size_t keysUnstarted = 0;  // keys whose search hadn't started by the next key (Local's debounce): no time
+    size_t groupings = 0;    // Local's groupings when the last key line was written (U3-1 P2)
     std::string lastQuery;   // the last key's text as the host normalizes it; never logged
     size_t storm = 0;
 };
@@ -19600,6 +19611,7 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
                 hostStep(*run, "local");
                 run->pick = 0;
                 run->key = 0;
+                run->groupings = simplaylist::search::localSearchStats().groupings;  // the warm search's left out
                 hostLocalStep(run);
             });
         });
@@ -19616,8 +19628,8 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, boo
     if (same) {
         run.keysSame++;
         note("search_host_key",
-             "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
-             "started=0 same=1",
+             "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=-1.00 track_ms=-1.00 group_us=-1 hits=- status=0 "
+             "aborted=0 started=0 same=1",
              (unsigned long)run.index, pick, qlen, simplaylist::search::localSearchStats().engine, run.local);
         return;
     }
@@ -19641,10 +19653,14 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, boo
         run.keysUnstarted++;
     }
     const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+    // The key's albums and artists, grouped on Local's search queue between its track page and its on_done (U3-1 P2):
+    // the last grouping's time when one ended since the last line and the key's search did too; -1 otherwise.
+    const double groupUs = ended && !aborted && stats.groupings != run.groupings ? stats.lastGroupUs : -1;
+    run.groupings = stats.groupings;
     note("search_host_key",
-         "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f hits=%s status=%u aborted=%d started=%d "
-         "same=0",
-         (unsigned long)run.index, pick, qlen, stats.engine, run.local, ms, trackMs,
+         "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f group_us=%.0f hits=%s status=%u aborted=%d "
+         "started=%d same=0",
+         (unsigned long)run.index, pick, qlen, stats.engine, run.local, ms, trackMs, groupUs,
          task && task->totals[jl_kind_track] != jl_total_unknown ? std::to_string(task->totals[jl_kind_track]).c_str()
                                                                  : "-",
          task ? task->doneStatus : 0u, aborted ? 1 : 0, started ? 1 : 0);
@@ -19980,7 +19996,10 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //            takes it, a file whose path comes in two Unicode forms once: Core/TrackPathKey.h), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
 //            main. Local's query for a text is the reference's: the core's LocalQuery::build, the own's folded words
 //   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
-//            first; once Local's last search has ended, the strip's Local count against the reference's hits
+//            first; once Local's last search has ended, the strip's Local count against the reference's hits, and its
+//            album and artist counts and their "+" against the reference's hits grouped by Local's script
+//            (Core/LocalGroups.h, U3-1 P2). Before the picks, the window pick (kFlowWindowPick, pick=-1 window=1): one
+//            letter, a text past Local's grouping window, for the album and artist check alone
 //   typing   what the typing wrote: the playlist count, the Browser's list, its undo and redo, the active playlist
 //   prompt   mode 0 only: Return on the last pick's text shows Browsing's prompt (U2-2, design 3.2) with [Turn On Browsing]
 //            and [Not Now], and writes nothing
@@ -20031,6 +20050,9 @@ struct FlowRun {
     std::vector<std::vector<std::string>> prefixes;  // never logged
     size_t pick = 0;
     size_t key = 0;
+    bool windowPick = false;               // typing the window pick, before pick 0 (U3-1 P2)
+    std::vector<std::string> windowTexts;  // its one text
+    titleformat_object::ptr groupScript;   // LocalGroups::kScript: the reference's albums and artists
     uint64_t lastChangeNs = 0;  // the last key that changed the query: a trailing space starts no search
     unsigned keyMatches = 0;
     unsigned keyChecked = 0;
@@ -20177,6 +20199,15 @@ std::optional<size_t> flowStripLocal(const FlowRun &run) {
     return std::nullopt;
 }
 
+// The strip's Local line's counts by kind (U3-1 P2).
+std::optional<spl_probe::FlowCounts> flowStripLocalCounts(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        const std::optional<spl_probe::FlowCounts> counts = spl_probe::flowStripCounts(line.UTF8String ?: "", "Local");
+        if (counts) return counts;
+    }
+    return std::nullopt;
+}
+
 std::string flowStripLast(const FlowRun &run) {
     NSString *last = [run.element.strip shownTexts].lastObject;
     return last.UTF8String ?: "";
@@ -20198,6 +20229,61 @@ void flowRefHits(FlowRunPtr run, const std::string &typed, long pick, void (^the
     });
 }
 
+// The reference's answer for a typed key (U3-1 P2): its hits, and their albums and artists as Local groups them, over
+// every hit (Core/LocalGroups.h's keys, Local's script). None where the reference can't say.
+struct FlowRefCounts {
+    std::optional<size_t> hits;
+    std::optional<size_t> albums;
+    std::optional<size_t> artists;
+};
+
+void flowRefCounts(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefCounts)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+        then(FlowRefCounts{});
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    SearchTaskPtr task = searchTask(0, text, "full", "typed", pick);
+    task->keepHits = true;
+    searchRunTask(run->ref, task, ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            if (done->aborted || done->error) {
+                then(FlowRefCounts{});
+                return;
+            }
+            auto counts = std::make_shared<FlowRefCounts>();
+            counts->hits = done->hits;
+            titleformat_object::ptr script = run->groupScript;
+            searchWork(run->ref, ^(SearchRun &r) {
+                if (script.is_empty()) return;
+                const size_t n = done->hitList.get_count();
+                std::vector<std::string> albumKeys;
+                std::vector<std::string> artistKeys;
+                albumKeys.reserve(n);
+                artistKeys.reserve(n);
+                pfc::string8 formatted;
+                for (size_t i = 0; i < n; i++) {
+                    if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                    formatted.reset();
+                    done->hitList[i]->format_title(nullptr, formatted, script, nullptr);
+                    const LocalGroups::Fields fields =
+                        LocalGroups::split(std::string_view(formatted.c_str(), formatted.length()));
+                    albumKeys.push_back(LocalGroups::albumKey(fields));
+                    artistKeys.push_back(LocalGroups::artistKey(fields));
+                }
+                counts->albums = LocalGroups::group(albumKeys, n, 0).total;
+                counts->artists = LocalGroups::group(artistKeys, n, 0).total;
+                done->hitList.remove_all();
+            }, ^{
+                flowGuard(run, ^{
+                    then(*counts);
+                });
+            });
+        });
+    });
+}
+
 void flowKeys(FlowRunPtr run);
 void flowPrompt(FlowRunPtr run);
 void flowCandidates(FlowRunPtr run);
@@ -20205,6 +20291,7 @@ void flowShowNext(FlowRunPtr run);
 
 // 1. The reference corpus: Local's corpus as the search trial's census takes it, with the plan's engine.
 void flowRef(FlowRunPtr run) {
+    run->groupScript = simplaylist::TitleFormatHelper::compileWithFallback(LocalGroups::kScript, nullptr);
     auto ref = std::make_shared<SearchRun>();
     ref->index = run->index;
     ref->kind = "search_flow";
@@ -20332,28 +20419,48 @@ std::string flowWritesFields(const FlowWrites &w) {
 // 2. Each pick typed, then the strip's count against the reference's.
 void flowKeyNext(FlowRunPtr run);
 
+// The texts the pick being typed types: the window pick's one, or a search pick's prefixes.
+const std::vector<std::string> &flowPickTexts(const FlowRun &run) {
+    return run.windowPick ? run.windowTexts : run.prefixes[run.pick];
+}
+
+std::string flowCountText(const std::optional<size_t> &count) { return count ? std::to_string(*count) : std::string("-"); }
+
 void flowPickSettled(FlowRunPtr run) {
-    const std::vector<std::string> typed = run->prefixes[run->pick];
+    const std::vector<std::string> typed = flowPickTexts(*run);
+    const bool window = run->windowPick;
     const uint64_t since = run->lastChangeNs;
     flowWait(run, since, kFlowSettleWaitNs, ^bool {
         return flowLocalSettled(since);
     }, ^(bool settled) {
         flowAfter(run, kFlowHopMs, ^{
             const std::optional<size_t> strip = flowStripLocal(*run);
+            const std::optional<spl_probe::FlowCounts> counts = flowStripLocalCounts(*run);
             const double settleMs = (double)(nowNs() - since) / 1e6;
-            const long pick = (long)run->pick;
-            flowRefHits(run, typed.back(), pick, ^(std::optional<size_t> ref) {
+            const long pick = window ? -1 : (long)run->pick;
+            flowRefCounts(run, typed.back(), pick, ^(FlowRefCounts refCounts) {
+                const std::optional<size_t> ref = refCounts.hits;
                 const bool comparable = ref.has_value();
                 const bool match = settled && strip && ref && *strip == *ref;
-                if (comparable) {
+                // The window pick is the album and artist check's alone: the typing's counts are the picks'.
+                if (comparable && !window) {
                     run->keyChecked++;
                     if (match) run->keyMatches++;
                 }
-                note("search_flow_key", "index=%lu pick=%ld qlen=%zu keys=%zu settled=%d strip=%s ref=%s match=%d settle_ms=%.1f",
+                note("search_flow_key",
+                     "index=%lu pick=%ld qlen=%zu keys=%zu settled=%d strip=%s ref=%s match=%d settle_ms=%.1f window=%d "
+                     "albums=%s artists=%s albums_plus=%d artists_plus=%d ref_albums=%s ref_artists=%s",
                      (unsigned long)run->index, pick, spl_probe::searchTextLength(typed.back()), typed.size(), settled ? 1 : 0,
-                     strip ? std::to_string(*strip).c_str() : "-", ref ? std::to_string(*ref).c_str() : "-",
-                     comparable ? (match ? 1 : 0) : -1, settleMs);
-                run->pick++;
+                     flowCountText(strip).c_str(), flowCountText(ref).c_str(), comparable ? (match ? 1 : 0) : -1, settleMs,
+                     window ? 1 : 0, counts ? std::to_string(counts->albums).c_str() : "-",
+                     counts ? std::to_string(counts->artists).c_str() : "-", counts && counts->albumsPlus ? 1 : 0,
+                     counts && counts->artistsPlus ? 1 : 0, flowCountText(refCounts.albums).c_str(),
+                     flowCountText(refCounts.artists).c_str());
+                if (window) {
+                    run->windowPick = false;
+                } else {
+                    run->pick++;
+                }
                 run->key = 0;
                 flowAfter(run, kSearchPickGapMs, ^{
                     flowKeyNext(run);
@@ -20378,7 +20485,7 @@ void flowKeyNext(FlowRunPtr run) {
             }
             return;
         }
-        const std::vector<std::string> &typed = run->prefixes[run->pick];
+        const std::vector<std::string> &typed = flowPickTexts(*run);
         if (run->key == 0 && !flowClear(*run)) {
             flowFinish(run, "no_field");
             return;
@@ -20403,10 +20510,13 @@ void flowKeyNext(FlowRunPtr run) {
     });
 }
 
+// The window pick first, then the picks: the steps after the typing see the last pick's text, as before U3-1 P2.
 void flowKeys(FlowRunPtr run) {
     flowSnapshotBefore(*run);
     run->pick = 0;
     run->key = 0;
+    run->windowTexts = {spl_probe::kFlowWindowPick};
+    run->windowPick = true;
     flowKeyNext(run);
 }
 

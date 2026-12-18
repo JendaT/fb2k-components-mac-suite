@@ -8071,6 +8071,17 @@ with tempfile.TemporaryDirectory() as folder:
     check("search host core: the report exits 0", done.returncode, 0)
     check_true("search host core: and names the engine", "The engine pinned: core." in done.stdout)
     check_true("search host core: and the core's row", "| %s | pass |" % SH_LOCAL_CORE in done.stdout)
+    check_true("search host core: and Local's grouping", "Local's albums and artists: grouped in p50 1800" in done.stdout)
+# U3-1 P2: Local's albums and artists, grouped between its track page and its on_done, reported, not judged.
+check("search host core: Local's grouping", report.search_host_group_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_CORE))),
+      "grouped in p50 1800, p95 2400, max 2400 us over 2 keys; on_done p95 640.00 ms against the track page's 590.00 ms "
+      "(reported, not judged)")
+check("search host: none from before U3-1 P2", report.search_host_group_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_OK))),
+      "no grouping recorded (a probe from before U3-1 P2, or no key with hits)")
+check("search host core: a slow grouping doesn't fail", sh_core(pf_field("search_host_key", "group_us", "900000",
+                                                                         " pick=1 qlen=3 ")), "pass")
 
 # U1's exit row "# search_idle enumerated=0 on every classic launch": a launch with no search_host trial is flagged when its
 # quit says unified search ran; the search_host launch itself never is.
@@ -8116,6 +8127,7 @@ SF_OK = "flowok.search_flow.r1.app.a1"
 SF_OFF = "flowoff.search_flow.r1.app.a1"
 SF_RAN = "The trial ran: the element, its Browser panel, the plan's mode"
 SF_TYPING = "Typed keys: the strip's count is the index's hits, nothing written"
+SF_GROUPS = "Album and artist counts: the index's within Local's 2,000-hit window, \"+\" past it"
 SF_PROMPT = "Return with Browsing off shows the prompt and writes nothing"
 SF_TURN_ON = "Turn On Browsing writes the switch alone; the Browser appears and the Return shows"
 SF_FIRST_PLAY = "The first Play makes Now Playing (recorded, nothing plays)"
@@ -8157,9 +8169,9 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
-      [SF_RAN, SF_TYPING, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
       ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: yes); the switch - -> 1, the old key "
        "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
@@ -8202,6 +8214,53 @@ check("search flow: and names the first", sf_evidence(SF_TYPING, sf_key_off),
        "499, index 502"])
 check("search flow: typing that wrote fails", sf_case(pf_field("search_flow_step", "ok", "0", "step=typing")),
       "fail: " + SF_TYPING)
+check("search flow: the typing leaves out the window pick", sf_evidence(SF_TYPING, lambda f: (
+    pf_field("search_flow_key", "match", "0", "pick=-1 ")(f), pf_field("search_flow_key", "strip", "59999", "pick=-1 ")(f))),
+      ["8 of 8 picks the same as the index; playlists kept, Browser kept, undo kept, active kept"])
+
+# U3-1 P2 (M8): the album and artist counts. flowok's picks are within the window with the index's counts; its window pick
+# is past it, both counts with "+".
+check("search flow: the album and artist counts' evidence", sf_evidence(SF_GROUPS),
+      ["8 keys within the window the index's, 1 past it with \"+\""])
+check("search flow: and mode 0's", sf_evidence(SF_GROUPS, name=SF_OFF),
+      ["8 keys within the window the index's, 1 past it with \"+\""])
+check("search flow: an album count off the index's fails", sf_case(pf_field("search_flow_key", "albums", "4", "pick=2 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: and names the first", sf_evidence(SF_GROUPS, pf_field("search_flow_key", "albums", "4", "pick=2 ")),
+      ["1 of 9 keys off; first: pick 2, 502 hits: strip 4 albums, 2 artists; index 3, 2"])
+check("search flow: a \"+\" within the window fails", sf_case(pf_field("search_flow_key", "artists_plus", "1", "pick=5 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: a \"+\" missing past it fails", sf_case(pf_field("search_flow_key", "albums_plus", "0", "pick=-1 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: and says it's the window pick's", sf_evidence(SF_GROUPS, pf_field("search_flow_key", "albums_plus", "0",
+                                                                                      "pick=-1 ")),
+      ["1 of 9 keys off; first: the window pick, 60,000 hits: strip 10 albums, 10+ artists; index 5200, 2100"])
+check("search flow: no \"+\" needed on a zero count past it", sf_case(lambda f: (
+    pf_field("search_flow_key", "artists", "0", "pick=-1 ")(f), pf_field("search_flow_key", "artists_plus", "0", "pick=-1 ")(f))),
+      "pass")
+check("search flow: no key past the window fails", sf_evidence(SF_GROUPS, sf_events(
+    lambda lines: [l for l in lines if "pick=-1 " not in l])), ["no key over the window"])
+check("search flow: a count the strip didn't show fails", sf_case(pf_field("search_flow_key", "albums", "-", "pick=0 ")),
+      "fail: " + SF_GROUPS)
+check("search flow: an unsettled key isn't judged here", sf_evidence(SF_GROUPS, lambda f: (
+    pf_field("search_flow_key", "settled", "0", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
+      ["7 keys within the window the index's, 1 past it with \"+\""])
+check("search flow: a key the reference can't count isn't either", sf_evidence(SF_GROUPS, lambda f: (
+    pf_field("search_flow_key", "ref", "-", "pick=2 ")(f), pf_field("search_flow_key", "albums", "4", "pick=2 ")(f))),
+      ["7 keys within the window the index's, 1 past it with \"+\""])
+
+
+def sf_before_p2(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# search_flow_key\t"):
+            line = line.split(" window=")[0]
+        out.append(line)
+    return out
+
+
+check("search flow: a launch from before U3-1 P2 fails the counts", sf_evidence(SF_GROUPS, sf_events(sf_before_p2)),
+      ["no album and artist counts (a probe from before U3-1 P2)"])
 
 
 def sf_show_off(folder):
@@ -8293,7 +8352,7 @@ with tempfile.TemporaryDirectory() as folder:
                           text=True)
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
-                                                              (SF_RAN, SF_TYPING, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK,
+                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK,
                                                                SF_DRAG, SF_FIND, SF_DRAW)))
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
     pf_field("search_flow_step", "ok", "0", "step=fork")(copied)

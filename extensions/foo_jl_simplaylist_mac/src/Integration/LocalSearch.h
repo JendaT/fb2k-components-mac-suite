@@ -57,6 +57,8 @@ struct LocalSearchStats {
     double lastCoreBuildMs = 0; // the last core engine's add_tracks, all chunks
     double lastOwnBuildMs = 0;  // the last own engine's fold and add, all tracks
     size_t lastOwnBytes = 0;    // the own index's store
+    size_t groupings = 0;       // searches whose albums and artists were grouped to the end (U3-1 P2)
+    double lastGroupUs = 0;     // the last one's grouping on the search queue, its first kWindow hits
 };
 LocalSearchStats localSearchStats();
 #endif

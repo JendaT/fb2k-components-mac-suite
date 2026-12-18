@@ -612,6 +612,50 @@ void testShowAll() {
     CHECK_STR(shown(0, 12), "Show all (12)", "a total with no rows");
 }
 
+// D24: a source whose unknown total is partial (Local's albums and artists, grouped from its first hits) prints its
+// rows with "+" at any count; a known total has none; a source without the flag behaves as S31.
+void testUnknownIsPartial() {
+    g_context = "unknown is partial";
+    const auto counted = [](bool partial, uint32_t tracks, uint32_t albums, uint32_t albumTotal, uint32_t artists,
+                            uint32_t artistTotal, bool end) {
+        Source local{"Local", 0, false, true, 0};
+        local.unknownIsPartial = partial;
+        Session one({local});
+        one.typed(0, "x", false);
+        const uint64_t g = one.due(0)[0].generation;
+        pageOf(one, 0, g, EntityKind::Track, std::min<uint32_t>(tracks, 10), tracks);
+        if (albums || albumTotal != kTotalUnknown) pageOf(one, 0, g, EntityKind::Album, albums, albumTotal);
+        if (artists || artistTotal != kTotalUnknown) pageOf(one, 0, g, EntityKind::Artist, artists, artistTotal);
+        if (end) one.done(0, g, Status::Ok);
+        return one.line(0, 0).text;
+    };
+    CHECK_STR(counted(true, 2400, 7, kTotalUnknown, 10, kTotalUnknown, true),
+              "Local — 2,400 tracks, 7+ albums, 10+ artists ↵", "the plan's example: 7+ albums, 10+ artists");
+    CHECK_STR(counted(true, 2400, 7, kTotalUnknown, 10, kTotalUnknown, false),
+              "Local — 2,400 tracks, 7+ albums, 10+ artists ↵", "the same before the end");
+    CHECK_STR(counted(true, 40, 3, 3, 10, 24, true), "Local — 40 tracks, 3 albums, 24 artists ↵",
+              "exact totals: no \"+\"");
+    CHECK_STR(counted(true, 2400, 1, kTotalUnknown, 0, kTotalUnknown, true), "Local — 2,400 tracks, 1+ albums ↵",
+              "one row, more maybe: plural with the \"+\"");
+    CHECK_STR(counted(true, 5, 0, 0, 0, 0, true), "Local — 5 tracks ↵", "zero albums and artists: not printed");
+    CHECK_STR(counted(false, 2400, 7, kTotalUnknown, 10, kTotalUnknown, true),
+              "Local — 2,400 tracks, 7 albums, 10+ artists ↵", "without the flag: S31, \"+\" only at the limit");
+
+    const auto shown = [](bool partial, uint32_t rows) {
+        Source fake{"Fake", 0, false, false, 0, 0, kindBit(EntityKind::Track)};
+        fake.unknownIsPartial = partial;
+        Session one({fake});
+        one.typed(0, "x", false);
+        const uint64_t g = one.due(0)[0].generation;
+        pageOf(one, 0, g, EntityKind::Track, rows, kTotalUnknown);
+        one.done(0, g, Status::Ok);
+        const std::vector<LayoutItem> items = one.layout();
+        return items.empty() || items.back().type != ItemType::ShowAll ? std::string("none") : items.back().text;
+    };
+    CHECK_STR(shown(true, 3), "Show all (3+)", "Show all under the limit with the flag");
+    CHECK_STR(shown(false, 3), "Show all (3)", "and without it");
+}
+
 void testSomethingToShow() {
     g_context = "something to show";
     Session s({Source{"Local", 0, false, true, 0}});
@@ -744,6 +788,7 @@ int main() {
     testLayout();
     testKeepSlots();
     testShowAll();
+    testUnknownIsPartial();
     testSomethingToShow();
     testUsable();
     testMarkSource();

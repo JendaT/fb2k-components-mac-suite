@@ -2180,6 +2180,78 @@ inline std::optional<size_t> flowStripCount(const std::string &line, const std::
     return value;
 }
 
+// A settled strip line's counts by kind (U3-1 P2): "<name> — 1,204 tracks, 12 albums, 7+ artists" (the ↵ mark after it
+// or not). A kind the line doesn't name counts 0; "+" says the count is rows of an unknown total (D24). "no matches" is
+// all zeros. Any other text, or a part it can't read, gives none. Kinds other than these three are read and skipped.
+struct FlowCounts {
+    size_t tracks = 0;
+    size_t albums = 0;
+    size_t artists = 0;
+    bool tracksPlus = false;
+    bool albumsPlus = false;
+    bool artistsPlus = false;
+};
+
+inline std::optional<FlowCounts> flowStripCounts(const std::string &line, const std::string &name) {
+    const std::string head = name + " \xe2\x80\x94 ";  // the em dash
+    if (line.compare(0, head.size(), head) != 0) return std::nullopt;
+    std::string rest = line.substr(head.size());
+    const std::string mark = " \xe2\x86\xb5";  // the Return mark
+    if (rest.size() >= mark.size() && rest.compare(rest.size() - mark.size(), mark.size(), mark) == 0) {
+        rest.erase(rest.size() - mark.size());
+    }
+    FlowCounts out;
+    if (rest == "no matches") return out;
+    size_t at = 0;
+    bool any = false;
+    while (true) {
+        size_t value = 0;
+        size_t digits = 0;
+        for (; at < rest.size(); at++) {
+            const char c = rest[at];
+            if (c >= '0' && c <= '9') {
+                value = value * 10 + (size_t)(c - '0');
+                digits++;
+            } else if (c != ',' || digits == 0) {
+                break;
+            }
+        }
+        if (digits == 0) return std::nullopt;
+        bool plus = false;
+        if (at < rest.size() && rest[at] == '+') {
+            plus = true;
+            at++;
+        }
+        if (at >= rest.size() || rest[at] != ' ') return std::nullopt;
+        at++;
+        const size_t end = rest.find(", ", at);
+        const std::string noun = rest.substr(at, end == std::string::npos ? std::string::npos : end - at);
+        if (noun == "track" || noun == "tracks") {
+            out.tracks = value;
+            out.tracksPlus = plus;
+        } else if (noun == "album" || noun == "albums") {
+            out.albums = value;
+            out.albumsPlus = plus;
+        } else if (noun == "artist" || noun == "artists") {
+            out.artists = value;
+            out.artistsPlus = plus;
+        } else if (noun != "playlist" && noun != "playlists" && noun != "mix" && noun != "mixes") {
+            return std::nullopt;
+        }
+        any = true;
+        if (end == std::string::npos) break;
+        at = end + 2;
+    }
+    if (!any) return std::nullopt;
+    return out;
+}
+
+// Local groups albums and artists from its first kFlowGroupWindow hits (LocalGroups::kWindow, design 5.5): the album and
+// artist check needs a typed text past it. When no pick's text was, the trial types one more, kFlowWindowPick, a letter
+// most tracks' tags hold. Its line is marked window=1 and the typing check leaves it out.
+inline constexpr size_t kFlowGroupWindow = 2000;
+inline constexpr const char *kFlowWindowPick = "e";
+
 // The candidate whose hits are nearest target, skipping those in skip and those with no hits; SIZE_MAX for none. The
 // first of equals.
 inline size_t flowNearest(const std::vector<size_t> &hits, size_t target, const std::vector<size_t> &skip = {}) {

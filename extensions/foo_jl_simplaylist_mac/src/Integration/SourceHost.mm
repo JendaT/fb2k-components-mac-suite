@@ -589,7 +589,11 @@ std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
         source.searchDeadlineMs = p.searchDeadline;
         source.kinds = p.kinds;  // jl_kind_bit()s, as SearchSession::kindBit()s
         // Syntax always runs on Local's core: under the own engine too it waits the core's debounce (S36).
-        if (p.guid == localSourceGuidText()) source.syntaxDebounceMs = kLocalCoreDebounceMs;
+        // Local's albums and artists are grouped from its first hits: an unknown total there means more (D24).
+        if (p.guid == localSourceGuidText()) {
+            source.syntaxDebounceMs = kLocalCoreDebounceMs;
+            source.unknownIsPartial = true;
+        }
         providers.push_back(i);
         sources.push_back(std::move(source));
     }

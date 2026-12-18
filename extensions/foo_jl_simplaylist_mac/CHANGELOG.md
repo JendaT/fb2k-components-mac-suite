@@ -23,6 +23,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
 - **Large searches**: Return shows every match in the Browser; the 50,000-track cap is gone.
 - **Query syntax**: With SimPlaylist's engine, a query in foobar2000's syntax searches 150 ms after the last key instead of at every key.
+- **Search counts**: Typing also counts Local's albums and artists ("12 albums, 7+ artists"), grouped from the first 2,000 matches; "+" means there may be more.
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.

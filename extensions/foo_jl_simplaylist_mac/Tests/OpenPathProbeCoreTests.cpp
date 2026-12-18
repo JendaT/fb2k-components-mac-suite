@@ -2356,6 +2356,33 @@ void testSearchFlow() {
         const std::optional<size_t> got = spl_probe::flowStripCount(row.line, "Local");
         CHECK(row.want < 0 ? !got.has_value() : (got.has_value() && *got == (size_t)row.want), row.what);
     }
+    // U3-1 P2: every kind's count and its "+".
+    const auto counts = [](const std::string &line) {
+        const std::optional<spl_probe::FlowCounts> got = spl_probe::flowStripCounts(line, "Local");
+        if (!got) return std::string("none");
+        const auto one = [](size_t n, bool plus) { return std::to_string(n) + (plus ? "+" : ""); };
+        return one(got->tracks, got->tracksPlus) + "/" + one(got->albums, got->albumsPlus) + "/" +
+               one(got->artists, got->artistsPlus);
+    };
+    CHECK(counts("Local" + dash + "1,204 tracks, 12 albums, 7+ artists" + mark) == std::string("1204/12/7+"),
+          "the plan's example");
+    CHECK(counts("Local" + dash + "2,400 tracks, 10+ albums, 1+ artists") == std::string("2400/10+/1+"),
+          "both past the window");
+    CHECK(counts("Local" + dash + "1 track, 1 album, 1 artist") == std::string("1/1/1"), "singular");
+    CHECK(counts("Local" + dash + "40 tracks") == std::string("40/0/0"), "tracks alone: no albums or artists");
+    CHECK(counts("Local" + dash + "40 tracks, 2 playlists, 3 albums") == std::string("40/3/0"),
+          "another kind read and skipped");
+    CHECK(counts("Local" + dash + "10+ tracks") == std::string("10+/0/0"), "tracks' rows at the limit");
+    CHECK(counts("Local" + dash + "no matches" + mark) == std::string("0/0/0"), "no matches");
+    CHECK(counts("Local" + dash + "searching\xe2\x80\xa6") == std::string("none"), "searching");
+    CHECK(counts("Local" + dash + "40 tracks, 3 widgets") == std::string("none"), "an unknown noun");
+    CHECK(counts("Local" + dash + "40 tracks,3 albums") == std::string("none"), "no space after the comma");
+    CHECK(counts("Local" + dash + "40tracks") == std::string("none"), "no space before the noun");
+    CHECK(counts("TIDAL" + dash + "40 tracks") == std::string("none"), "another source's line");
+    CHECK(counts("") == std::string("none"), "empty");
+    CHECK(spl_probe::flowStripCount("Local" + dash + "1,204 tracks, 12 albums, 7+ artists", "Local") == 1204,
+          "flowStripCount keeps its contract on the new line");
+    CHECK_EQ(spl_probe::kFlowGroupWindow, 2000, "Local's window");
     const std::vector<size_t> hits = {0, 9000, 12000, 10500, 52000, 80000, 10500};
     CHECK(spl_probe::flowNearest(hits, 10000) == 3, "nearest 10k: the first of equals");
     CHECK(spl_probe::flowNearest(hits, 10000, {3}) == 6, "the second, skipping the first");
