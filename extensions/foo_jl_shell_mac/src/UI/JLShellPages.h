@@ -105,6 +105,14 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic) JLShellSlotPinning elementPinning;
 /// The resolved labels, in page order.
 @property (nonatomic, readonly) NSArray<NSString*>* titles;
+/// The pages' elements, in page order, as given.
+@property (nonatomic, readonly) NSArray<NSString*>* elements;
+/// The selected page's element; nil with none selected.
+@property (nonatomic, readonly, nullable) NSString* selectedElement;
+/// Called after the selection moves to another page, the first selection
+/// included (when the view loads), with that page's element. The content
+/// column follows it with the pane's fold (S2).
+@property (nonatomic, copy, nullable) void (^pageSelectionHandler)(NSString* element);
 /// The slot created for page `index`, or nil (before the view loads, or out of range).
 - (nullable JLShellSlotViewController*)slotAtIndex:(NSUInteger)index;
 /// A slot covering the page area, above every page and below the header.

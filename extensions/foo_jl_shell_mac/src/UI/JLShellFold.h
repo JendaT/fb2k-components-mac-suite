@@ -113,6 +113,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// nothing: the column's overlay with no pane elements (P12-5).
 - (IBAction)toggleFold:(nullable id)sender;
 
+/// Opens or folds the bottom as the toggle would, but the open key isn't
+/// written: the state follows something else (the content page, S2). The
+/// log line ends with `reason` in parentheses. No change when the wanted
+/// state is already `open`; before the bottom is sized only the wanted
+/// state changes, and prepareFold applies it.
+- (void)setOpen:(BOOL)open reason:(nullable NSString*)reason;
+
 /// Refreshes the toggle's state, tint and tooltip.
 - (void)syncToggle;
 @end

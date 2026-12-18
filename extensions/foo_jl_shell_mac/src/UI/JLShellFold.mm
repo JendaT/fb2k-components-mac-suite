@@ -300,15 +300,36 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
 }
 
 - (IBAction)toggleFold:(id)sender {
+    [self flipRemembering:YES reason:nil];
+}
+
+- (void)setOpen:(BOOL)open reason:(NSString*)reason {
+    if (open == _open) return;
+    if (_bottomItem && !_prepared) {
+        // Not sized yet: prepareFold opens it or leaves it folded, as wanted.
+        if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
+        _open = open;
+        [self syncToggle];
+        JLShellLog([NSString stringWithFormat:@"%@: %@ (%@)", _logName, open ? @"open" : @"folded", reason ?: @"set"]);
+        [self notifyDidChange];
+        return;
+    }
+    [self flipRemembering:NO reason:reason];
+}
+
+/// The toggle's flip; `remember` writes the open key (a toggle), otherwise
+/// the log line names `reason`.
+- (void)flipRemembering:(BOOL)remember reason:(nullable NSString*)reason {
+    NSString* logSuffix = remember ? @"" : [NSString stringWithFormat:@" (%@)", reason ?: @"set"];
     if (!_bottomItem) {
         // Nothing to unfold (the column's overlay with no pane elements):
         // the wanted state flips, and the subclass shows what it means.
         const BOOL open = !_open;
         if (open && [self respondsToSelector:@selector(foldWillOpen)]) [self foldWillOpen];
         _open = open;
-        jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+        if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
         [self syncToggle];
-        JLShellLog([NSString stringWithFormat:@"%@: %@", _logName, open ? @"open" : @"folded"]);
+        JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
         [self notifyDidChange];
         return;
     }
@@ -367,8 +388,8 @@ static BOOL JLShellIsDividerDrag(NSWindow* window) {
         [_split.splitView layoutSubtreeIfNeeded];
         [self foldDidEnd:NO];
     }
-    jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
-    JLShellLog([NSString stringWithFormat:@"%@: %@", _logName, open ? @"open" : @"folded"]);
+    if (remember) jlshell_config::saveInt(_openKey.c_str(), open ? 1 : 0);
+    JLShellLog([NSString stringWithFormat:@"%@: %@%@", _logName, open ? @"open" : @"folded", logSuffix]);
     [self notifyDidChange];
 }
 

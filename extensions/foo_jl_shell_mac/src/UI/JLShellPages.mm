@@ -289,6 +289,14 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     return index == NSNotFound ? 0 : (NSInteger)index;
 }
 
+- (NSArray<NSString*>*)elements {
+    return _elements;
+}
+
+- (nullable NSString*)selectedElement {
+    return (_selected >= 0 && _selected < (NSInteger)_elements.count) ? _elements[(NSUInteger)_selected] : nil;
+}
+
 - (BOOL)isPageLoaded:(NSInteger)index {
     return index >= 0 && index < (NSInteger)_pages.count && _pages[(NSUInteger)index].parentViewController == self;
 }
@@ -601,6 +609,7 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
         JLShellLog([NSString stringWithFormat:@"%@: %@", _slot, _titles[(NSUInteger)index]]);
     }
     if (_diagnostics) [self startCPUSampling];
+    if (_pageSelectionHandler) _pageSelectionHandler(_elements[(NSUInteger)index]);
 }
 
 - (void)startCPUSampling {

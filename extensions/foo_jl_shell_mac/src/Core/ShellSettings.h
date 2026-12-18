@@ -57,6 +57,7 @@ inline constexpr const char* kControlsPlace = "controls_place";     // string: b
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
 inline constexpr const char* kPaneOpen = "pane_open";             // int 0/1: the visualisation pane is open
+inline constexpr const char* kPaneOpenPages = "pane_open_pages"; // string: each content page's own fold (Core/ShellPages.h)
 inline constexpr const char* kPaneHeight = "pane_height";         // int pt, 0 = half the column
 inline constexpr const char* kSidebarDrawerOpen = "sidebar_drawer_open";         // int 0/1
 inline constexpr const char* kSidebarDrawerHeight = "sidebar_drawer_height";     // int pt, 0 = half the column
