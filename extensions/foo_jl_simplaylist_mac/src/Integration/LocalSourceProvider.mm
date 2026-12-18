@@ -974,13 +974,16 @@ void deliver(const JobPtr &job) {
 #if SIMPLAYLIST_PROBE
 // A delivery's time on main, its sink calls and the host's work in them, kept when it is the longest since the reset.
 struct DeliverTimer {
+    const int hop;
     const uint64_t start = nowNs();
+    explicit DeliverTimer(int hop) : hop(hop) {}
     ~DeliverTimer() {
         const double us = (double)(nowNs() - start) / 1e3;
         simplaylist::search::LocalSearchStats &stats = state().stats;
         if (us > stats.deliverMaxUs) {
             stats.deliverMaxUs = us;
             stats.deliverMaxAtNs = start;
+            stats.deliverMaxHop = hop;
         }
     }
 };
@@ -990,7 +993,7 @@ struct DeliverTimer {
 // after on_quit; a task cancelled meanwhile ends cancelled, at once, and its hop 2 then sends nothing.
 void deliverNow(const JobPtr &job) {
 #if SIMPLAYLIST_PROBE
-    const DeliverTimer timer;
+    const DeliverTimer timer(1);
 #endif
     State &s = state();
     if (job->task->aborted()) job->status = jl_source_cancelled;
@@ -1063,7 +1066,7 @@ void deliverGroupPage(const JobPtr &job, jl_entity_kind kind, const std::vector<
 // page, and one hop 1 completed gets nothing more.
 void deliverGroups(const JobPtr &job) {
 #if SIMPLAYLIST_PROBE
-    const DeliverTimer timer;
+    const DeliverTimer timer(2);
 #endif
     State &s = state();
 #if SIMPLAYLIST_PROBE
@@ -1307,6 +1310,7 @@ void resetLocalDeliverMax() {
     State &s = state();
     s.stats.deliverMaxUs = 0;
     s.stats.deliverMaxAtNs = 0;
+    s.stats.deliverMaxHop = 0;
 }
 #endif
 

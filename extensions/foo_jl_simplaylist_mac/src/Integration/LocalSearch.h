@@ -63,6 +63,7 @@ struct LocalSearchStats {
     // included (U3-1 P2, the host trial's main passes); when it began, in nowNs's clock.
     double deliverMaxUs = 0;
     uint64_t deliverMaxAtNs = 0;
+    int deliverMaxHop = 0;  // 1: the track page (or the only hop), 2: the albums, artists and completion
 };
 LocalSearchStats localSearchStats();
 void resetLocalDeliverMax();

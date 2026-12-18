@@ -19401,9 +19401,9 @@ void hostBusyLine(const HostRun &run) {
     const auto since = [&run](uint64_t ns) { return ns > run.stepNs ? (double)(ns - run.stepNs) / 1e6 : -1.0; };
     note("search_host_busy",
          "index=%lu step=%s busy_max_ms=%.2f passes=%zu busy_at_ms=%.1f busy_pick=%zu busy_key=%zu local_deliver_max_us=%.0f "
-         "local_deliver_at_ms=%.1f",
+         "local_deliver_at_ms=%.1f local_deliver_hop=%d",
          (unsigned long)run.index, run.step, run.busyMaxMs, run.passes, since(run.busyMaxAtNs), run.busyPick, run.busyKey,
-         stats.deliverMaxUs, since(stats.deliverMaxAtNs));
+         stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop);
 }
 
 void hostFinish(const HostRunPtr &run, const char *status) {

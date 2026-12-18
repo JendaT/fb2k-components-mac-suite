@@ -10299,16 +10299,17 @@ def search_host_report(folder):
                                           warm.get("core_build_ms", "-")),
               "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
               "Local's albums and artists: %s." % search_host_group_text(launch), "",
-              "| Step | Longest main pass ms | It began at ms | Passes | Local's longest delivery us | It began at ms |",
-              "|---|---|---|---|---|---|"]
+              "| Step | Longest main pass ms | It began at ms | Passes | Local's longest delivery us | It began at ms | Hop |",
+              "|---|---|---|---|---|---|---|"]
     busy = search_host_busy(launch)
     for step in SEARCH_HOST_STEPS:
         # busy_at_ms and local_deliver_* since U3-1 P2: from the step's start; a delivery inside the longest pass is part
         # of it.
         r = busy.get(step) or {}
-        lines.append("| %s | %s | %s | %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("busy_at_ms", "-"),
-                                                          r.get("passes", "-"), r.get("local_deliver_max_us", "-"),
-                                                          r.get("local_deliver_at_ms", "-")))
+        lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("busy_at_ms", "-"),
+                                                               r.get("passes", "-"), r.get("local_deliver_max_us", "-"),
+                                                               r.get("local_deliver_at_ms", "-"),
+                                                               r.get("local_deliver_hop", "-")))
     lines += ["", "| Source | Tasks | Cancelled | One on_done | Pages | Late sent | Late taken | Violations |",
               "|---|---|---|---|---|---|---|---|"]
     for source, r in sorted(search_host_storm(launch).items()):

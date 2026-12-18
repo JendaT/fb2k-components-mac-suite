@@ -5061,8 +5061,8 @@ installed for the trial only):
 `trial_begin` carries `engine=` (the setting as Local reads it) and `engine_pinned=` (the plan's `engine`, `-` when it names
 none). Each step ends with `search_host_busy step= busy_max_ms= passes=`; since U3-1 P2 also `busy_at_ms=` (when the
 longest pass began, from the step's start), `busy_pick= busy_key=` (where the local step's typing was then) and
-`local_deliver_max_us= local_deliver_at_ms=` (Local's longest delivery on main, its sink calls and the host's work in
-them, and when it began): a delivery inside the longest pass is part of it. A key's search is the first the host started for
+`local_deliver_max_us= local_deliver_at_ms= local_deliver_hop=` (Local's longest delivery on main, its sink calls and
+the host's work in them, when it began, and which hop: 1 the track page, 2 the albums, artists and completion): a delivery inside the longest pass is part of it. A key's search is the first the host started for
 Local's session source (`source=`, the session's index) at or after the key. A key is aborted when its search has no
 `on_done` by the next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space
 after a word, starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its

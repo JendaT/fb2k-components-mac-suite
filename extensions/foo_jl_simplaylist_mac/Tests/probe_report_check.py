@@ -8082,7 +8082,7 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search host core: and the core's row", "| %s | pass |" % SH_LOCAL_CORE in done.stdout)
     check_true("search host core: and Local's grouping", "Local's albums and artists: grouped in p50 1800" in done.stdout)
     check_true("search host core: the local step's longest pass located, Local's longest delivery beside it",
-               "| local | 6.80 | 812.4 | 120 | 950 | 812.6 |" in done.stdout)
+               "| local | 6.80 | 812.4 | 120 | 950 | 812.6 | 2 |" in done.stdout)
     check_true("search host core: a line from before U3-1 P2 has dashes", "| warm | " in done.stdout and
                any(line.startswith("| warm |") and line.count("| - |") >= 1 for line in done.stdout.splitlines()))
 # U3-1 P2: Local's albums and artists, grouped between its track page and its on_done, reported, not judged.
