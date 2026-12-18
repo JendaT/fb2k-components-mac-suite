@@ -34,8 +34,10 @@
 //  written by a toggle on that page; selecting a page opens or folds the
 //  pane as it wants, without writing anything. A page with no fold of its
 //  own uses pane_open, which every toggle still writes; the Browser page
-//  starts folded. Without a Browser page, or under Spectrogram over the
-//  Playlist, the pane has the one state pane_open, as before.
+//  starts folded. A toggle first gives every page of the layout without a
+//  fold the one it showed (Core/ShellPages.h, foldsAfterToggle), so it
+//  never moves another page. Without a Browser page, or under Spectrogram
+//  over the Playlist, the pane has the one state pane_open, as before.
 //
 
 #pragma once

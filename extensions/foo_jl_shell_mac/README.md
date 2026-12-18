@@ -121,7 +121,7 @@ The sidebar and inspector headers identify the component below them. With both B
 The button at the top right of the pages panel, or Show Visualisations in the shell menu (right-click a gap between the panels), folds a pane open below the pages.
 
 - It opens at half the column's height. Drag the gap above it to resize. The open state and the height are remembered.
-- **Per page** (with a [Browser page](#browser-page) only): each page keeps its own open state, set by the button while it shows, and selecting a page opens or folds the pane to match. The Browser page starts folded; a page whose button hasn't been used yet follows the last use of the button, as every page did before. Without a Browser page, and in Spectrogram over the Playlist, one open state serves every page, as before.
+- **Per page** (with a [Browser page](#browser-page) only): each page keeps its own open state, set by the button while it shows, and selecting a page opens or folds the pane to match. The Browser page starts folded; until the button is first used in the layout, the other pages show the state the pane was left in, and from then on each keeps the state it showed. Without a Browser page, and in Spectrogram over the Playlist, one open state serves every page, as before.
 - Opening it never changes the window's size: a remembered height too tall for the column is fitted to it.
 - Spectrum and Vectorscope sit side by side: Spectrum first, taking the spare width, Vectorscope square. Spectrogram takes the full width.
 - The current mode's visualisations are created with the shell and stay loaded, paused, while the pane is folded. With a Spectrum, Vectorscope or Spectrogram recent enough (below) the pane moves as soon as it opens.
@@ -286,7 +286,7 @@ State the shell writes itself, with no notification:
 |---|---|
 | `sidebar_width`, `inspector_width` | width in pt after a divider drag; `0` = the initial width |
 | `pane_open`, `pane_height` | the pane is open (`0` or `1`), as the button last left it; its dragged height in pt, `0` = half the column |
-| `pane_open_pages` | with a Browser page: each page's own open state, `element=0` or `element=1`, comma-separated (`jl_search=0,simplaylist=1`); a page not listed uses `pane_open`, the Browser page `0` |
+| `pane_open_pages` | with a Browser page: each page's own open state, `element=0` or `element=1`, comma-separated (`jl_search=0,simplaylist=1`); a toggle first lists every page of the layout with the state it showed; a page not listed uses `pane_open`, the Browser page `0` |
 | `sidebar_drawer_open`, `sidebar_drawer_height` | the same for the sidebar drawer |
 | `sidebar_drawer_tab` | the element of the tab last clicked; empty = the first tab |
 | `inspector_drawer_open`, `inspector_drawer_height`, `inspector_drawer_tab` | the same for the inspector drawer |

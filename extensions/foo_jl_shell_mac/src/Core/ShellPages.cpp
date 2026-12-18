@@ -75,6 +75,16 @@ bool pageWantsPaneOpen(const PageFolds& folds, const std::string& element, bool 
     return shared;
 }
 
+PageFolds foldsAfterToggle(const PageFolds& folds, const std::vector<std::string>& pages, const std::string& toggled,
+                           bool open, bool shared) {
+    PageFolds after = folds;
+    for (const std::string& page : pages) {
+        if (!page.empty() && !after.count(page)) after[page] = pageWantsPaneOpen(folds, page, shared);
+    }
+    if (!toggled.empty()) after[toggled] = open;
+    return after;
+}
+
 int browserPageIndex(const std::vector<std::string>& pages) {
     return firstIndexOf(pages, {kSearchPageElement});
 }

@@ -10,9 +10,12 @@
 //  - S2: in a layout with a Browser page, the visualisation pane's fold is
 //    kept per content page. A page with no fold of its own uses pane_open,
 //    the one state every page shared before (and which every toggle still
-//    writes); the Browser page starts folded. A layout without a Browser
-//    page keeps the one shared state, as before, and so does "Spectrogram
-//    over the Playlist", whose pane covers every page.
+//    writes); the Browser page starts folded. The first toggle gives every
+//    page of the layout without a fold of its own the one it shows then
+//    (foldsAfterToggle), so no toggle moves another page through
+//    pane_open. A layout without a Browser page keeps the one shared state,
+//    as before, and so does "Spectrogram over the Playlist", whose pane
+//    covers every page.
 //  - S4: SimPlaylist's Cmd+Shift+F asks the shell to show its Browser page
 //    (shared/jl_search_page.h).
 //  - S5: making the Browser playlist active shows the Browser page; making
@@ -55,6 +58,14 @@ bool foldFollowsPage(bool hasBrowserPage, bool overlay);
 /// Whether `element`'s page wants the pane open: its own fold, else folded
 /// for the Browser page, else `shared` (pane_open).
 bool pageWantsPaneOpen(const PageFolds& folds, const std::string& element, bool shared);
+
+/// The folds to store after a toggle on `toggled` to `open`: first every
+/// page of `pages` (the layout's content pages) without a fold of its own
+/// gets the one it shows now, pageWantsPaneOpen with `shared` (pane_open
+/// before the toggle), so pane_open changing with the toggle moves no other
+/// page; then `toggled` gets `open`. Entries for other pages are kept.
+PageFolds foldsAfterToggle(const PageFolds& folds, const std::vector<std::string>& pages, const std::string& toggled,
+                           bool open, bool shared);
 
 // --- S4, S5: which page to show -----------------------------------------------
 

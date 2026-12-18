@@ -90,13 +90,54 @@ static void testPageWantsPaneOpen() {
     CHECK(pageWantsPaneOpen(folds, "JL_Search", true));
 }
 
-// A short walk through S2 as the column applies it: toggles write the
-// page's fold and pane_open; page switches read.
+static void testFoldsAfterToggle() {
+    const Names pages{"simplaylist", "jl_search", "albumart_ext"};
+    // The review's case: pane_open 0, no page toggled since the upgrade. Opening
+    // the pane on the Browser page writes jl_search=1 and pane_open=1; the
+    // Playlist page must stay folded, so it gets its fold (0) first.
+    const PageFolds after = foldsAfterToggle({}, pages, "jl_search", true, false);
+    CHECK((after == PageFolds{{"simplaylist", false}, {"jl_search", true}, {"albumart_ext", false}}));
+    const bool sharedAfter = true;  // pane_open, as the toggle wrote it
+    CHECK(!pageWantsPaneOpen(after, "simplaylist", sharedAfter));
+    CHECK(!pageWantsPaneOpen(after, "albumart_ext", sharedAfter));
+    CHECK(pageWantsPaneOpen(after, "jl_search", sharedAfter));
+    // pane_open 1: the pages without a fold get open, the Browser page folded (its default).
+    CHECK((foldsAfterToggle({}, pages, "simplaylist", false, true) ==
+           PageFolds{{"simplaylist", false}, {"jl_search", false}, {"albumart_ext", true}}));
+    // Pages with a fold of their own keep it; only the toggled one changes.
+    const PageFolds own{{"simplaylist", true}, {"jl_search", false}};
+    CHECK((foldsAfterToggle(own, pages, "jl_search", true, false) ==
+           PageFolds{{"simplaylist", true}, {"jl_search", true}, {"albumart_ext", false}}));
+    // Entries for pages not in this layout stay; a toggled page outside the list still gets its fold.
+    CHECK((foldsAfterToggle({{"playlist", true}}, {"simplaylist", "jl_search"}, "simplaylist", false, true) ==
+           PageFolds{{"playlist", true}, {"simplaylist", false}, {"jl_search", false}}));
+    CHECK((foldsAfterToggle({}, {}, "jl_search", true, false) == PageFolds{{"jl_search", true}}));
+    // Empty names are never stored.
+    CHECK((foldsAfterToggle({}, {"", "jl_search"}, "", true, true) == PageFolds{{"jl_search", false}}));
+    // No toggle on one page changes what another page shows, whatever pane_open does.
+    for (int bits = 0; bits < 8; ++bits) {
+        const bool shared = bits & 1, open = bits & 2;
+        const std::string toggled = (bits & 4) ? "jl_search" : "simplaylist";
+        const PageFolds before{{"albumart_ext", !shared}};
+        const PageFolds next = foldsAfterToggle(before, pages, toggled, open, shared);
+        for (const std::string& page : pages) {
+            if (page == toggled) {
+                CHECK(pageWantsPaneOpen(next, page, open) == open);
+            } else {
+                CHECK(pageWantsPaneOpen(next, page, open) == pageWantsPaneOpen(before, page, shared));
+            }
+        }
+    }
+}
+
+// A short walk through S2 as the column applies it: a toggle stores
+// foldsAfterToggle and writes pane_open; page switches read.
 static void testFoldWalk() {
+    const Names pages{"simplaylist", "jl_search", "albumart_ext"};
     PageFolds folds;
     bool shared = true;  // pane_open from before S2: the pane was left open
     const auto toggle = [&](const std::string& page, bool open) {
-        folds[page] = open;
+        folds = foldsAfterToggle(folds, pages, page, open, shared);
         shared = open;
     };
     // Launch on the Playlist page: open, as before.
@@ -112,8 +153,9 @@ static void testFoldWalk() {
     toggle("simplaylist", false);
     CHECK(!pageWantsPaneOpen(folds, "simplaylist", shared));
     CHECK(pageWantsPaneOpen(folds, "jl_search", shared));
-    // Now Playing, never toggled, follows the last toggle, as every page did before.
-    CHECK(!pageWantsPaneOpen(folds, "albumart_ext", shared));
+    // Now Playing, never toggled, keeps what it showed at the first toggle (open),
+    // whatever later toggles on other pages do.
+    CHECK(pageWantsPaneOpen(folds, "albumart_ext", shared));
     // Stored and read back, the same.
     const PageFolds read = parsePageFolds(pageFoldsToStored(folds));
     CHECK(read == folds);
@@ -219,6 +261,7 @@ int main() {
     testPageFoldsToStored();
     testFoldFollowsPage();
     testPageWantsPaneOpen();
+    testFoldsAfterToggle();
     testFoldWalk();
     testPageIndices();
     testBrowsingEnabled();
