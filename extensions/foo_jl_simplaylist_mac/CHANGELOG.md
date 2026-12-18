@@ -11,7 +11,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Browsing and Search card**: Preferences turns Browsing on or off, picks the search engine (SimPlaylist's own faster index by default, or foobar2000's) and copies the Search, Browser and Now Playing panel lines.
 - **Turn On prompt**: Return in the search field with Browsing off explains what Browsing adds and offers to turn it on.
 - **Cmd+F**: Finds in the panel's playlist: matches are highlighted with "n of m", Return or Cmd+G goes to the next, Esc selects the current one. Replaces foobar2000's search dialog, which stays in its menu.
-- **Cmd+Shift+F**: Goes to the window's search field, asking JL Shell for its Search page if needed; otherwise runs foobar2000's search.
+- **Cmd+Shift+F**: Goes to the window's search field, asking JL Shell for its Browser page if needed; otherwise runs foobar2000's search.
 - **Search view style**: The Browser in the search view can have its own display style, set by List/Rows/Grid icons in the search strip, the Display Style menu or Preferences; it follows Playlists' style until changed.
 - **Linked playlist style**: Playlists that Playlist Organizer links to Traktor or TIDAL get their own display style (Rows by default), set from the Display Style menu or Preferences; takes effect once Playlist Organizer marks linked playlists.
 - **File Info panel (`jl_fileinfo`)**: Every tag, the technical details and the location of the selected track, or the playing one when nothing is selected; copy any value, Show in Finder. Add it to any layout with Preferences' **Copy File Info Panel Line**.

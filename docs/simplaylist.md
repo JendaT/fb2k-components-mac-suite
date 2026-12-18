@@ -125,7 +125,7 @@ Keyboard support (hold Shift with the movement keys to extend the selection). Th
 - **Cmd+A** - Select all
 - **Cmd+Z / Cmd+Shift+Z** - Undo / redo playlist changes
 - **Cmd+F** - Find in the playlist: matches are highlighted with "n of m"; Return or Cmd+G goes to the next, Shift+Return or Cmd+Shift+G to the previous, Esc selects the current match. Nothing is hidden. foobar2000's search dialog stays in its menu
-- **Cmd+Shift+F** - Go to the window's search field (`jl_search`), or JL Shell's Search page; with neither, foobar2000's search
+- **Cmd+Shift+F** - Go to the window's search field (`jl_search`), or JL Shell's Browser page; with neither, foobar2000's search
 - **Ctrl+scroll** - Resize the album art column
 - **Ctrl+click** - Same as a right-click: the context menu on a track, the column menu on the header
 

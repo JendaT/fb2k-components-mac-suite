@@ -33,7 +33,7 @@ Unified search, first cut; untested in the app.
 - **Search element (`jl_search`)**: A search field over an embedded Browser; Return shows the results there.
 - **Browsing and Search card**: Turns Browsing on or off, picks the search engine (SimPlaylist's own by default), copies the panel lines.
 - **Cmd+F**: Finds in the panel's playlist and jumps between matches; foobar2000's search dialog stays in its menu.
-- **Cmd+Shift+F**: Goes to the window's search field, or JL Shell's Search page.
+- **Cmd+Shift+F**: Goes to the window's search field, or JL Shell's Browser page.
 - **Search view style**: Its own display style, from the search strip's List/Rows/Grid icons, the Display Style menu or Preferences.
 - **Linked playlist style**: Playlists linked to Traktor or TIDAL get their own display style (Rows by default); takes effect once Playlist Organizer marks them.
 - **File Info panel (`jl_fileinfo`)**: All tags, technical details and location of the selected or playing track, in any layout.

@@ -262,10 +262,12 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 - **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
   `simplaylist jl_bind=role:nowplaying` and, since B1, `jl_fileinfo`.
 - **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
-  "SimPlaylist with Search" (`playlist_element=jl_search`), keeps SimPlaylist as the Playlist page and adds a Search page
-  after it. The shell opens on its first page and doesn't remember the selected one, hence Search second. While the
-  Playlist page shows, the Search page is hidden: Cmd+Shift+F asks the shell to show it, and Show in Browser isn't
-  offered, unless another Browser panel is in view.
+  "SimPlaylist with Browser" (`playlist_element=jl_search`; called "with Search" before S38), keeps SimPlaylist as the
+  Playlist page and adds a Browser page after it. The shell opens on its first page and doesn't remember the selected
+  one, hence Browser second. While the Playlist page shows, the Browser page is hidden: Cmd+Shift+F asks the shell to
+  show it, and Show in Browser isn't offered, unless another Browser panel is in view. With Browsing on, activating the
+  Browser playlist (in Playlist Organizer, say) shows the Browser page, and activating another while it shows goes to
+  the Playlist page.
 
 ### The File Info element (jl_fileinfo, B1)
 
