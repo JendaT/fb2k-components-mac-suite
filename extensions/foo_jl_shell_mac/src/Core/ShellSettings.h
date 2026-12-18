@@ -126,8 +126,9 @@ DrawerRow drawerRowFromList(const std::vector<std::string>& list);
 /// right, skipping None. A position past the row changes nothing.
 std::vector<std::string> drawerListAfterChoice(const DrawerRow& row, size_t position, const std::string& choice);
 
-/// SimPlaylist's search element (SimPlaylist 2.1): the Playlist page choice
-/// "SimPlaylist with Search" stores it and adds its page after the Playlist page.
+/// SimPlaylist's search element (SimPlaylist 2.1), whose page is titled
+/// Browser: the Playlist page choice "SimPlaylist with Browser" stores it and
+/// adds its page after the Playlist page.
 inline constexpr const char* kSearchPageElement = "jl_search";
 
 /// An element Preferences can put in a region (P12-9, D388).
@@ -141,8 +142,8 @@ struct ElementChoice {
 const std::vector<ElementChoice>& sidebarElementChoices();
 /// The Playlist page's element, in Preferences menu order, the default
 /// first: SimPlaylist, then foobar2000's playlist view, then "SimPlaylist
-/// with Search" (stored as jl_search): SimPlaylist stays the Playlist page
-/// and SimPlaylist 2.1's search element gets a page after it.
+/// with Browser" (stored as jl_search): SimPlaylist stays the Playlist page
+/// and SimPlaylist 2.1's search element gets a page after it, the Browser page.
 const std::vector<ElementChoice>& playlistElementChoices();
 
 struct ShellSettings {

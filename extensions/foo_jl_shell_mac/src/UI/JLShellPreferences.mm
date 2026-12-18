@@ -92,7 +92,7 @@ NSString* const kSidebarTitlePrefix = @"Sidebar: ";  // then the sidebar's eleme
 NSString* const kInspectorTitlePrefix = @"Inspector: ";  // then its default pages' titles (B2)
 NSString* const kNotInstalled = @" (not installed)";
 NSString* const kNoTab = @"None";
-NSString* const kChoicesHelp = @"SimPlaylist with Search adds a Search page after the Playlist page (SimPlaylist 2.1 or "
+NSString* const kChoicesHelp = @"SimPlaylist with Browser adds a Browser page after the Playlist page (SimPlaylist 2.1 or "
                                 @"later). Under From the layout line, the line's sidebar= and pages= come first.";
 NSString* const kDrawersHelp =
     @"Tabs from left to right; the button at the top right of the sidebar or inspector opens its drawer. "

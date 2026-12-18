@@ -28,7 +28,7 @@ const std::vector<std::string>& defaultInspector() {
 namespace {
 
 /// `defaults` with the Playlist page's element chosen in Preferences in place
-/// of the first (P12-9); the page keeps its title. "SimPlaylist with Search"
+/// of the first (P12-9); the page keeps its title. "SimPlaylist with Browser"
 /// (kSearchPageElement) keeps the first and puts the search element after it:
 /// the shell opens on its first page, and the search element's Browser
 /// doesn't show the active playlist.
@@ -42,7 +42,7 @@ std::vector<std::string> withPlaylistElement(std::vector<std::string> defaults, 
     return defaults;
 }
 
-/// A line's titles= when the pages came from the defaults: with the Search
+/// A line's titles= when the pages came from the defaults: with the Browser
 /// page in them (added by the choice, and resolved where window mode leaves
 /// out what doesn't), an empty title at its place, its built-in label, so the
 /// line's titles stay with the pages they were written for.

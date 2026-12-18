@@ -559,10 +559,10 @@ static void testElementChoices() {
           std::strcmp(playlist[0].title, "SimPlaylist") == 0);
     CHECK(playlist.size() == 3 && std::strcmp(playlist[1].element, "playlist") == 0 &&
           std::strcmp(playlist[1].title, "Playlist (foobar2000)") == 0);
-    // SimPlaylist 2.1's search element, its page after the Playlist page (unified search, item 13).
+    // SimPlaylist 2.1's search element, its page (Browser) after the Playlist page (unified search, item 13).
     CHECK(playlist.size() == 3 && std::strcmp(playlist[2].element, "jl_search") == 0 &&
           std::strcmp(playlist[2].element, kSearchPageElement) == 0 &&
-          std::strcmp(playlist[2].title, "SimPlaylist with Search") == 0);
+          std::strcmp(playlist[2].title, "SimPlaylist with Browser") == 0);
     // The defaults are the first choices.
     CHECK(ShellSettings().sidebarElement == sidebar[0].element);
     CHECK(ShellSettings().playlistElement == playlist[0].element);

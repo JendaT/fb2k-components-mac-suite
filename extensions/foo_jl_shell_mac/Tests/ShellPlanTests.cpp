@@ -828,7 +828,7 @@ static void testInspectorDiff() {
           (InspectorShown | InspectorElement | InspectorDrawer));
 }
 
-// --- the Search page (SimPlaylist 2.1's jl_search; unified search item 13) --
+// --- the Browser page (SimPlaylist 2.1's jl_search; unified search item 13) -
 
 static void testSearchPageChoice() {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
@@ -838,7 +838,7 @@ static void testSearchPageChoice() {
         CHECK((elements(p.pages) == Names{"simplaylist", "jl_search", "albumart_ext"}));
         CHECK(p.titles.empty());
         CHECK(p.leftOut.empty());
-        // Without SimPlaylist 2.1: the Search page left out, the Playlist page kept.
+        // Without SimPlaylist 2.1: the Browser page left out, the Playlist page kept.
         const ShellPlan q = makePlan(s, parseLayoutParams({}), resolverMissing({"jl_search"}));
         CHECK((elements(q.pages) == Names{"simplaylist", "albumart_ext"}));
         CHECK((q.leftOut == Names{"jl_search"}));
@@ -851,18 +851,18 @@ static void testSearchPageChoice() {
     CHECK((elements(r.pages) == Names{"simplaylist", "albumart_ext"}));
     CHECK((r.titles == Names{"List", "Art"}));
     // Without pages= the choice fills in, and titles= stays with the pages it
-    // was written for: Search gets an empty title, its built-in label.
+    // was written for: Browser gets an empty title, its built-in label.
     const ShellPlan t = makePlan(l, parseLayoutParams({{"titles", "List,Art"}}), resolverMissing());
     CHECK((elements(t.pages) == Names{"simplaylist", "jl_search", "albumart_ext"}));
     CHECK((t.titles == Names{"List", "", "Art"}));
     const ShellPlan t1 = makePlan(l, parseLayoutParams({{"titles", "List"}}), resolverMissing());
     CHECK((t1.titles == Names{"List"}));
-    // The Search page left out: no empty title.
+    // The Browser page left out: no empty title.
     const ShellPlan u = makePlan(l, parseLayoutParams({{"titles", "List,Art"}}), resolverMissing({"jl_search"}));
     CHECK((elements(u.pages) == Names{"simplaylist", "albumart_ext"}));
     CHECK((u.titles == Names{"List", "Art"}));
 
-    // Tabs mode: the same order; a Search page that doesn't resolve is a
+    // Tabs mode: the same order; a Browser page that doesn't resolve is a
     // placeholder, as any tabs page; titles= stays with its pages there too.
     const ShellPlan v = makePlan(withChoices(Preset::BarBottom, "plorg", kSearchPageElement),
                                  parseLayoutParams({{"mode", "tabs"}, {"titles", "List,Art,Spec"}}),

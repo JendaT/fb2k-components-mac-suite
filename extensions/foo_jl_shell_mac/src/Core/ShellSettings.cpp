@@ -107,7 +107,7 @@ const std::vector<ElementChoice>& playlistElementChoices() {
     static const std::vector<ElementChoice> table{
         {"simplaylist", "SimPlaylist"},
         {"playlist", "Playlist (foobar2000)"},
-        {kSearchPageElement, "SimPlaylist with Search"},
+        {kSearchPageElement, "SimPlaylist with Browser"},
     };
     return table;
 }
