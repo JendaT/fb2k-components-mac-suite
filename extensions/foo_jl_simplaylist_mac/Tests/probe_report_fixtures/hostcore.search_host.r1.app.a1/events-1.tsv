@@ -21,7 +21,7 @@ t_ns	event	thread	a	b	c
 # search_host_key	2090000000	index=0 pick=1 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0 group_us=-1
 # search_host_key	2100000000	index=0 pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1 started=1 same=0 group_us=-1
 # search_host_key	2110000000	index=0 pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1 same=0 group_us=2400
-# search_host_busy	2120000000	index=0 step=local busy_max_ms=6.80 passes=120
+# search_host_busy	2120000000	index=0 step=local busy_max_ms=6.80 passes=120 busy_at_ms=812.4 busy_pick=1 busy_key=2 local_deliver_max_us=950 local_deliver_at_ms=812.6
 # search_host_busy	2130000000	index=0 step=storm busy_max_ms=9.10 passes=400
 # search_host_storm	2140000000	index=0 source=Fake_A tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=12 late_offered=0 late_taken=0 violations=none
 # search_host_storm	2150000000	index=0 source=Fake_B tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=311 late_offered=299 late_taken=0 violations=page_after_cancel:299

@@ -19318,9 +19318,13 @@ struct HostRun {
     size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
     // The run-loop watch: the step's longest busy pass, wake to sleep.
     const char *step = "-";
+    uint64_t stepNs = 0;
     uint64_t wokeNs = 0;
     double busyMaxMs = 0;
     size_t passes = 0;
+    uint64_t busyMaxAtNs = 0;  // the longest pass's wake, and the local step's pick and key then (U3-1 P2's attribution)
+    size_t busyPick = 0;
+    size_t busyKey = 0;
     // The hang step's line watch.
     bool watchHang = false;
     uint64_t hangKeyNs = 0;
@@ -19352,9 +19356,14 @@ void hostWatchActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *)
     }
     if (run->wokeNs == 0) return;
     const double busy = (double)(now - run->wokeNs) / 1e6;
+    if (busy > run->busyMaxMs) {
+        run->busyMaxMs = busy;
+        run->busyMaxAtNs = run->wokeNs;
+        run->busyPick = run->pick;
+        run->busyKey = run->key;
+    }
     run->wokeNs = 0;
     run->passes++;
-    run->busyMaxMs = std::max(run->busyMaxMs, busy);
 }
 
 void hostWatchStart() {
@@ -19374,16 +19383,27 @@ void hostWatchStop() {
 // A step begins: its busy maximum from 0, the host's record and the fakes' counts afresh.
 void hostStep(HostRun &run, const char *step) {
     run.step = step;
+    run.stepNs = nowNs();
     run.busyMaxMs = 0;
+    run.busyMaxAtNs = 0;
     run.passes = 0;
     run.wokeNs = 0;
+    simplaylist::search::resetLocalDeliverMax();
     simplaylist::search::hostProbeRecord(true);
     fake::resetStats();
 }
 
+// The step's longest pass, when it began from the step's start and the pick and key the local step was at (the key that
+// comes next); and Local's longest delivery on main, its sink calls and the host's work in them, and when it began. A
+// delivery inside the longest pass (its at_ms within busy_at_ms and busy_max_ms after) is part of it.
 void hostBusyLine(const HostRun &run) {
-    note("search_host_busy", "index=%lu step=%s busy_max_ms=%.2f passes=%zu", (unsigned long)run.index, run.step,
-         run.busyMaxMs, run.passes);
+    const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+    const auto since = [&run](uint64_t ns) { return ns > run.stepNs ? (double)(ns - run.stepNs) / 1e6 : -1.0; };
+    note("search_host_busy",
+         "index=%lu step=%s busy_max_ms=%.2f passes=%zu busy_at_ms=%.1f busy_pick=%zu busy_key=%zu local_deliver_max_us=%.0f "
+         "local_deliver_at_ms=%.1f",
+         (unsigned long)run.index, run.step, run.busyMaxMs, run.passes, since(run.busyMaxAtNs), run.busyPick, run.busyKey,
+         stats.deliverMaxUs, since(stats.deliverMaxAtNs));
 }
 
 void hostFinish(const HostRunPtr &run, const char *status) {

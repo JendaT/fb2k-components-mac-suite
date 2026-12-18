@@ -7945,6 +7945,15 @@ check("search host: a missing source fails", sh_case(edit_file("events-1.tsv", l
     l for l in lines if not ("search_host_storm" in l and "source=Fake_C " in l)])), "fail: " + SH_STORM)
 check("search host: a late answer fails", sh_case(pf_field("search_host_hang", "answering_ms", "15600.00")), "fail: " + SH_HANG)
 check("search host: an early one too", sh_case(pf_field("search_host_hang", "answering_ms", "14990.00")), "fail: " + SH_HANG)
+# U3-1 P2's own run (u31p2-host-own) read 14999.77 ms: the host expired its search at the deadline on a floored
+# millisecond clock. It now expires past it, so an answer under 15000.00 ms is still the host's and still fails.
+check("search host: 0.23 ms early fails", sh_case(pf_field("search_host_hang", "answering_ms", "14999.77")),
+      "fail: " + SH_HANG)
+check("search host: and says by how much", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "14999.77")),
+      ["at 14999.77 ms, before the 15000 ms deadline"])
+check("search host: at the deadline passes", sh_case(pf_field("search_host_hang", "answering_ms", "15000.00")), "pass")
+check("search host: a late one says so", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "15600.00")),
+      ["at 15600.00 ms, over 500 ms past the deadline"])
 check("search host: never answering fails", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "-1.00")),
       ["the line never read \"isn't answering\""])
 check("search host: a long main pass in the hang fails", sh_case(pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")),
@@ -8072,6 +8081,10 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search host core: and names the engine", "The engine pinned: core." in done.stdout)
     check_true("search host core: and the core's row", "| %s | pass |" % SH_LOCAL_CORE in done.stdout)
     check_true("search host core: and Local's grouping", "Local's albums and artists: grouped in p50 1800" in done.stdout)
+    check_true("search host core: the local step's longest pass located, Local's longest delivery beside it",
+               "| local | 6.80 | 812.4 | 120 | 950 | 812.6 |" in done.stdout)
+    check_true("search host core: a line from before U3-1 P2 has dashes", "| warm | " in done.stdout and
+               any(line.startswith("| warm |") and line.count("| - |") >= 1 for line in done.stdout.splitlines()))
 # U3-1 P2: Local's albums and artists, grouped between its track page and its on_done, reported, not judged.
 check("search host core: Local's grouping", report.search_host_group_text(
     report.verdict_launch(os.path.join(FIXTURES, SH_CORE))),

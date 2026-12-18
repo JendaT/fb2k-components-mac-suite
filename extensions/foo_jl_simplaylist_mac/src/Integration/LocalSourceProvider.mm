@@ -971,9 +971,27 @@ void deliver(const JobPtr &job) {
     });
 }
 
+#if SIMPLAYLIST_PROBE
+// A delivery's time on main, its sink calls and the host's work in them, kept when it is the longest since the reset.
+struct DeliverTimer {
+    const uint64_t start = nowNs();
+    ~DeliverTimer() {
+        const double us = (double)(nowNs() - start) / 1e3;
+        simplaylist::search::LocalSearchStats &stats = state().stats;
+        if (us > stats.deliverMaxUs) {
+            stats.deliverMaxUs = us;
+            stats.deliverMaxAtNs = start;
+        }
+    }
+};
+#endif
+
 // The job's completion, on main, or for a search that groups its hop 1: the track page alone, hop 2 completing it. Nothing
 // after on_quit; a task cancelled meanwhile ends cancelled, at once, and its hop 2 then sends nothing.
 void deliverNow(const JobPtr &job) {
+#if SIMPLAYLIST_PROBE
+    const DeliverTimer timer;
+#endif
     State &s = state();
     if (job->task->aborted()) job->status = jl_source_cancelled;
     const bool last = !job->grouping || job->status != jl_source_ok;
@@ -1044,6 +1062,9 @@ void deliverGroupPage(const JobPtr &job, jl_entity_kind kind, const std::vector<
 // Hop 2, on main: the album page, the artist page and the completion; a task cancelled since ends cancelled with no
 // page, and one hop 1 completed gets nothing more.
 void deliverGroups(const JobPtr &job) {
+#if SIMPLAYLIST_PROBE
+    const DeliverTimer timer;
+#endif
     State &s = state();
 #if SIMPLAYLIST_PROBE
     if (job->groupStatus == jl_source_ok) {
@@ -1280,6 +1301,12 @@ LocalSearchStats localSearchStats() {
     stats.coreReady = s.current && s.current->coreReady;
     stats.ownReady = s.current && s.current->ownReady;
     return stats;
+}
+
+void resetLocalDeliverMax() {
+    State &s = state();
+    s.stats.deliverMaxUs = 0;
+    s.stats.deliverMaxAtNs = 0;
 }
 #endif
 

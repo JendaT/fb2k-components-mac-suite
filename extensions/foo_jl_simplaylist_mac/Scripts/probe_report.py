@@ -10155,8 +10155,13 @@ def search_host_check_hang(launch):
     problems = []
     if answering is None or answering < 0:
         problems.append("the line never read \"isn't answering\"")
-    elif answering < deadline or answering > deadline + SEARCH_HOST_LATE_MS:
-        problems.append("at %.0f ms" % answering)
+    elif answering < deadline:
+        # The probe's mark is taken before the text goes in, so it can only add to the host's time: an answer before the
+        # deadline is the host's. Its clock is whole milliseconds, floored, so it expires a search past the deadline,
+        # not at it (U3-1 P2, SearchSession::expire); before that, 14999.77 ms was seen.
+        problems.append("at %.2f ms, before the %.0f ms deadline" % (answering, deadline))
+    elif answering > deadline + SEARCH_HOST_LATE_MS:
+        problems.append("at %.2f ms, over %.0f ms past the deadline" % (answering, SEARCH_HOST_LATE_MS))
     if busy_ms is None or busy_ms >= SEARCH_HOST_BUSY_MS:
         problems.append("main pass %s ms" % busy.get("busy_max_ms", "-"))
     if hang.get("dones") != "1" or hang.get("done_taken") != "0":
@@ -10294,11 +10299,16 @@ def search_host_report(folder):
                                           warm.get("core_build_ms", "-")),
               "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
               "Local's albums and artists: %s." % search_host_group_text(launch), "",
-              "| Step | Longest main pass ms | Passes |", "|---|---|---|"]
+              "| Step | Longest main pass ms | It began at ms | Passes | Local's longest delivery us | It began at ms |",
+              "|---|---|---|---|---|---|"]
     busy = search_host_busy(launch)
     for step in SEARCH_HOST_STEPS:
+        # busy_at_ms and local_deliver_* since U3-1 P2: from the step's start; a delivery inside the longest pass is part
+        # of it.
         r = busy.get(step) or {}
-        lines.append("| %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("passes", "-")))
+        lines.append("| %s | %s | %s | %s | %s | %s |" % (step, r.get("busy_max_ms", "-"), r.get("busy_at_ms", "-"),
+                                                          r.get("passes", "-"), r.get("local_deliver_max_us", "-"),
+                                                          r.get("local_deliver_at_ms", "-")))
     lines += ["", "| Source | Tasks | Cancelled | One on_done | Pages | Late sent | Late taken | Violations |",
               "|---|---|---|---|---|---|---|---|"]
     for source, r in sorted(search_host_storm(launch).items()):

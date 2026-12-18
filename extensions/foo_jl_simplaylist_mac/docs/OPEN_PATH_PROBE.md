@@ -5059,7 +5059,10 @@ installed for the trial only):
 | throw | Fake B throws C++, Fake C Objective-C, at one text; a second text 300 ms later; a second session opened | `search_host_throw source= kind= hidden= searches= logs= line_visible=`, one per thrower, and `search_host_isolated local= fake_a= fake_a_line_ok= second_sources= second_fakes=` |
 
 `trial_begin` carries `engine=` (the setting as Local reads it) and `engine_pinned=` (the plan's `engine`, `-` when it names
-none). Each step ends with `search_host_busy step= busy_max_ms= passes=`. A key's search is the first the host started for
+none). Each step ends with `search_host_busy step= busy_max_ms= passes=`; since U3-1 P2 also `busy_at_ms=` (when the
+longest pass began, from the step's start), `busy_pick= busy_key=` (where the local step's typing was then) and
+`local_deliver_max_us= local_deliver_at_ms=` (Local's longest delivery on main, its sink calls and the host's work in
+them, and when it began): a delivery inside the longest pass is part of it. A key's search is the first the host started for
 Local's session source (`source=`, the session's index) at or after the key. A key is aborted when its search has no
 `on_done` by the next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space
 after a word, starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its
@@ -5081,7 +5084,7 @@ the storm by source, as markdown (the driver writes it to `<label>.search_host.m
 |---|---|
 | The trial ran | `status=ok`, `fake=1` and `engine=` the pinned engine at `trial_begin` (`engine_pinned`, 0 or 1; own when absent or `-`, a probe from before U3-1 P0); `local_first=1` and `fakes=1` |
 | Cancel storm | every source `late_taken=0`, `done_missing=0`, `done_extra=0`; no violation but Fake B's `page_after_cancel` (its script); Fake B `late_offered` over 0, else the drop went untested; all four sources reported, Local with at least one task (under core the debounce leaves it one, the storm's last key's) |
-| Hang | `answering_ms` from the deadline to 500 ms past it; the hang step's longest main pass under 16 ms; the hung task's `on_done` came once and wasn't taken; no violation |
+| Hang | `answering_ms` from the deadline to 500 ms past it (the probe's mark comes before the host's start, so an earlier answer is the host's: it expires a search past its deadline on its whole-millisecond clock since U3-1 P2, when u31p2 read 14999.77 ms); the hang step's longest main pass under 16 ms; the hung task's `on_done` came once and wasn't taken; no violation |
 | Throw | each thrower hidden, asked once, logged once, its line gone; Local and Fake A answered the second text, Fake A's line reads "Fake A — 3 tracks"; a second session lists one fake |
 | Flood | one page changed the line (the rest past the limit cost no redraw), the line reads "Fake C — 10+ tracks", the contract's `rows over the limit` caught it, the flood ended |
 | Local through the host (own) | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |

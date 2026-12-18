@@ -59,8 +59,13 @@ struct LocalSearchStats {
     size_t lastOwnBytes = 0;    // the own index's store
     size_t groupings = 0;       // searches whose albums and artists were grouped to the end (U3-1 P2)
     double lastGroupUs = 0;     // the last one's grouping on the search queue, its first kWindow hits
+    // Local's longest delivery on main since the last reset: a completion hop's sink calls, the host's work in them
+    // included (U3-1 P2, the host trial's main passes); when it began, in nowNs's clock.
+    double deliverMaxUs = 0;
+    uint64_t deliverMaxAtNs = 0;
 };
 LocalSearchStats localSearchStats();
+void resetLocalDeliverMax();
 #endif
 
 }  // namespace simplaylist::search

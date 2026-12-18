@@ -199,16 +199,19 @@ void testExpireAndWake() {
     const uint64_t local = s.due(0)[0].generation;
     CHECK(s.nextWake() == 400, "TIDAL's debounce next");
     const uint64_t tidal = s.due(400)[0].generation;
-    CHECK(s.nextWake() == 15000, "Local's line changes at 15 s");
+    CHECK(s.nextWake() == 15001, "Local's deadline next, the first millisecond past it");
     CHECK_STR(s.line(kLocal, 14999).text, "Local — searching… ↵", "searching");
     CHECK_STR(s.line(kLocal, 15000).text, "Local — still searching… ↵", "still searching at 15 s");
     CHECK(s.expire(14999).empty(), "nothing expired before 15 s");
-    CHECK(s.expire(15000) == std::vector<size_t>({kLocal}), "Local's default deadline is 15 s");
-    CHECK_STR(s.line(kLocal, 15000).text, "Local isn't answering ↵", "timed out");
+    // Past the deadline, not at it: the host's clock is whole milliseconds, floored, so at 15000 the search may have
+    // run 14999.x ms.
+    CHECK(s.expire(15000).empty(), "nor at 15 s");
+    CHECK(s.expire(15001) == std::vector<size_t>({kLocal}), "Local's default deadline is 15 s");
+    CHECK_STR(s.line(kLocal, 15001).text, "Local isn't answering ↵", "timed out");
     CHECK(!pageOf(s, kLocal, local, EntityKind::Track, 1, 1), "a late page dropped");
     CHECK(s.nextWake() == 15400, "TIDAL's still-searching time");
-    CHECK(s.expire(30399).empty(), "TIDAL declared 30 s");
-    CHECK(s.expire(30400) == std::vector<size_t>({kTidal}), "and expires then");
+    CHECK(s.expire(30400).empty(), "TIDAL declared 30 s");
+    CHECK(s.expire(30401) == std::vector<size_t>({kTidal}), "and expires then");
     CHECK(!s.done(kTidal, tidal, Status::Cancelled), "its cancelled completion dropped");
     CHECK(!s.nextWake(), "nothing left");
 }

@@ -10,7 +10,8 @@
 //    under either engine, since syntax always runs on the core).
 //  - Generations. Each start gets a new number; a page or completion counts only for its source's current one.
 //  - Deadlines. 0 means the default, 15 s for a search and 60 s for a resolve; the caps are 60 s and 300 s. Past 15 s a
-//    search's line reads "still searching…"; at its deadline expire() reports it for cancelling and it ends timed out.
+//    search's line reads "still searching…"; past its deadline (over it, U3-1: the host's clock is whole milliseconds,
+//    floored) expire() reports it for cancelling and it ends timed out.
 //  - Rows. Each page's rows are copied (RowData), at most kRowsPerKind of a kind; rows past it are never copied.
 //  - Fixed slots (U3's sections): Tracks 4 (mixes too), Albums 3, Artists 3, in delivery order. A row, once in a slot,
 //    keeps it; later pages only fill empty slots. Playlists have no section in v1.
@@ -326,12 +327,14 @@ public:
     }
 
     // Searches past their deadline: the host cancels each; it ends timed out, and its late deliveries are dropped.
+    // Past means over it: the host's clock is whole milliseconds, floored, so a start stamped up to 1 ms before it
+    // happened would make "at the deadline" up to 1 ms early in real time (U3-1 P2's host trial: 14999.77 ms).
     std::vector<size_t> expire(int64_t now) {
         std::vector<size_t> expired;
         for (size_t i = 0; i < m_runs.size(); i++) {
             Run &run = m_runs[i];
             if (run.phase != Phase::Searching) continue;
-            if (now - run.startedAt < (int64_t)searchDeadlineMs(m_sources[i].searchDeadlineMs)) continue;
+            if (now - run.startedAt <= (int64_t)searchDeadlineMs(m_sources[i].searchDeadlineMs)) continue;
             run.phase = Phase::Done;
             run.status = Status::Timeout;
             run.generation = 0;
@@ -355,7 +358,7 @@ public:
                 const int64_t deadline = run.startedAt + (int64_t)searchDeadlineMs(m_sources[i].searchDeadlineMs);
                 const int64_t still = run.startedAt + kStillSearchingMs;
                 if (still < deadline) consider(still);
-                consider(deadline);
+                consider(deadline + 1);  // expire()'s first millisecond past it
             }
         }
         return wake;
