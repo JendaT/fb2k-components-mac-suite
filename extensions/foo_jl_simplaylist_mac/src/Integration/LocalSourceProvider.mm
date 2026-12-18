@@ -64,6 +64,7 @@ using simplaylist::GateHeld;
 using simplaylist::hostShutdownGate;
 using simplaylist::PlaylistRole;
 using simplaylist::TitleFormatHelper;
+using simplaylist::search::kLocalCoreDebounceMs;
 using simplaylist::search::kLocalSliceTracks;
 
 enum class Engine { Core, Own };
@@ -71,7 +72,6 @@ enum class Engine { Core, Own };
 constexpr size_t kAddChunk = 4096;                             // add_tracks per step off main (S30)
 constexpr size_t kFoldAbortStride = 4096;                      // the own build's abort checks
 constexpr uint64_t kRebuildGapNs = 2000ull * 1000 * 1000;      // 5.5's rule
-constexpr uint32_t kCoreDebounceMs = 150;                      // S30
 
 // {0732080C-3AC9-4082-8CA7-0A7C7109481F}
 constexpr GUID kLocalGuid = {0x0732080c, 0x3ac9, 0x4082, {0x8c, 0xa7, 0x0a, 0x7c, 0x71, 0x09, 0x48, 0x1f}};
@@ -995,7 +995,7 @@ public:
     uint32_t get_kinds() override { return jl_kind_bit(jl_kind_track); }
     jl_context natural_context(jl_entity_kind) override { return jl_context_list; }
     // Follows the engine setting (S30): the host reads it at each keystroke.
-    uint32_t debounce_ms() override { return engineSetting() == Engine::Own ? 0 : kCoreDebounceMs; }
+    uint32_t debounce_ms() override { return engineSetting() == Engine::Own ? 0 : kLocalCoreDebounceMs; }
     uint32_t search_deadline_ms() override { return 0; }
     uint32_t resolve_deadline_ms() override { return 0; }
 

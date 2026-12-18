@@ -11,6 +11,8 @@
 //  - Guarding: every provider call is in a catch (...), which here catches an Objective-C exception too. One that
 //    throws hides that source for the process, logged once.
 //  - One task per source: a keystroke cancels the running search; a delivery for any other generation is dropped.
+//  - Rows (U3-1): a page's rows, at most 10 a kind, are copied into the session (SearchSession::RowData); their handles
+//    stay here beside them, until the source's next text, and a stale row has none.
 //  - Enter: the marked source's resolve of a query ref for the text, every handle it gives shown through
 //    PlayRouterService::showFound (no cap since W18b, D455). The next keystroke cancels it.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
@@ -22,10 +24,13 @@
 
 #pragma once
 
+#include "../Core/SearchSession.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -70,6 +75,10 @@ public:
 
     size_t sourceCount() const;
     HostLine line(size_t source) const;
+    // The results, line by line (SearchSession::Session::layout).
+    std::vector<SearchSession::LayoutItem> layout() const;
+    // A filled or stale item's row, copied; nothing for any other item, or a filled one whose search was replaced.
+    std::optional<SearchSession::RowData> rowAt(const SearchSession::LayoutItem &item) const;
 
 #if SIMPLAYLIST_PROBE
     // The provider (providerName's index) behind a source of this session.
@@ -111,7 +120,8 @@ struct HostProbeTask {
     uint32_t pagesChanged = 0;      // the session took and changed something (SearchSession::page)
     uint32_t pagesChangedAfterCancel = 0;  // never, if the host drops a cancelled task's deliveries
     uint32_t rows = 0;        // rows offered, all kinds
-    uint32_t lastTotal = 0;   // the last page's total
+    // Each kind's last page's total, by jl_entity_kind; UINT32_MAX (jl_total_unknown) unknown or no page of the kind.
+    uint32_t totals[SearchSession::kKindCount] = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
     bool doneTaken = false;   // the session took the on_done
 };
 void hostProbeRecord(bool on);  // on clears what was recorded

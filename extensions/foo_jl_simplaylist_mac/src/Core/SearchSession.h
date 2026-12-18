@@ -2,16 +2,23 @@
 //  SearchSession.h
 //  foo_simplaylist_mac
 //
-//  The source host's rules (unified-search design 3.2-3.5 and 5.5, U1-2), on a clock the caller gives:
+//  The source host's rules (unified-search design 3.2-3.5 and 5.5, U1-2, U3-1), on a clock the caller gives:
 //  - Schedule. Each source searches live (debounce 0), after its debounce, or on Return only (enter-only). Typing
 //    cancels every running search at once; a source in a state other than ready, or one that takes no query syntax
 //    while syntax is typed, isn't searched. Return starts the enter-only sources and any still waiting out a debounce.
+//    While syntax is typed a source that takes it waits at least its syntaxDebounceMs (S36: Local's 150 ms, the core's,
+//    under either engine, since syntax always runs on the core).
 //  - Generations. Each start gets a new number; a page or completion counts only for its source's current one.
 //  - Deadlines. 0 means the default, 15 s for a search and 60 s for a resolve; the caps are 60 s and 300 s. Past 15 s a
 //    search's line reads "still searching…"; at its deadline expire() reports it for cancelling and it ends timed out.
+//  - Rows. Each page's rows are copied (RowData), at most kRowsPerKind of a kind; rows past it are never copied.
 //  - Fixed slots (U3's sections): Tracks 4 (mixes too), Albums 3, Artists 3, in delivery order. A row, once in a slot,
 //    keeps it; later pages only fill empty slots. Playlists have no section in v1.
-//  - The Enter target: the marked source, the first visible one until moved (U3's up and down arrows).
+//  - Stale rows (U3-1 D21). A new text keeps a source's drawn rows, dimmed in their slots, until that source's first
+//    page or end for the new text, so typing doesn't flash placeholders. They are inert: no focus, selection, verb or
+//    drag, and Down skips them. A source that won't search the new text drops them at once.
+//  - The layout: what the results show, line by line (layout()), with no drawn row ever moving for one text.
+//  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource).
 //  - The texts each source's line shows (3.5).
 //  And searchOrigin(), the origin a search Show writes (5.5).
 //
@@ -79,6 +86,33 @@ inline size_t slotCount(Section section) {
     return 0;
 }
 
+inline constexpr uint32_t kindBit(EntityKind kind) { return 1u << (uint32_t)kind; }
+// Every kind a search delivers: all but Query, Show All's container.
+inline constexpr uint32_t kSearchKinds = kindBit(EntityKind::Track) | kindBit(EntityKind::Album) |
+                                         kindBit(EntityKind::Artist) | kindBit(EntityKind::Playlist) |
+                                         kindBit(EntityKind::Mix);
+
+// The kinds a section holds.
+inline uint32_t sectionKinds(Section section) {
+    switch (section) {
+        case Section::Tracks: return kindBit(EntityKind::Track) | kindBit(EntityKind::Mix);
+        case Section::Albums: return kindBit(EntityKind::Album);
+        case Section::Artists: return kindBit(EntityKind::Artist);
+        case Section::None: return 0;
+    }
+    return 0;
+}
+
+inline const char *sectionTitle(Section section) {
+    switch (section) {
+        case Section::Tracks: return "Tracks";
+        case Section::Albums: return "Albums";
+        case Section::Artists: return "Artists";
+        case Section::None: return "";
+    }
+    return "";
+}
+
 inline const char *emptyFieldText() { return "Type to search. Return shows the results in the Browser."; }
 
 // "1,204": digits grouped by threes with commas.
@@ -110,6 +144,24 @@ struct Source {
     bool enterOnly = false;      // jl_cap_enter_only
     bool takesSyntax = false;    // jl_cap_query_syntax
     uint32_t searchDeadlineMs = 0;  // search_deadline_ms() as declared
+    uint32_t syntaxDebounceMs = 0;  // the least debounce while syntax is typed (S36); 0 none
+    uint32_t kinds = kSearchKinds;  // get_kinds() as kindBit()s: its sections are its kinds'
+};
+
+// A delivered row as the session keeps it: a copy of the jl_entity_view fields the results draw and act on (a view is
+// borrowed for its call). No handle (the host keeps those beside the rows) and no artwork (design section 10).
+struct RowData {
+    EntityKind kind = EntityKind::Track;
+    uint32_t flags = 0;     // jl_entity_explicit, jl_entity_unavailable
+    std::string id;         // the provider's
+    std::string location;   // a track's playable path; "" for a container
+    uint32_t subsong = 0;
+    std::string title;
+    std::string subtitle;   // the artist
+    std::string detail;     // album, year or "12 tracks"
+    double duration = 0;    // seconds; 0 unknown
+    std::string badge;      // "MAX", "HI-RES", "320"; "" none
+    std::string badgeNote;  // the badge's tooltip; "" none
 };
 
 struct Start {
@@ -122,6 +174,57 @@ struct SlotRef {
     uint32_t index;  // the index-th row of that kind the source delivered
     bool operator==(const SlotRef &other) const { return kind == other.kind && index == other.index; }
 };
+
+// The results' lines (layout()): a source's header (only when more than one source is visible), a section's title, a
+// row, and Show all after the source's sections.
+enum class ItemType { SourceHeader, SectionTitle, Row, ShowAll };
+
+// A row's state, and Show all's:
+// - Filled: the current text's row (Show all: with its count).
+// - Stale: the previous text's row, dimmed and inert until the source's first page or end for the new text (D21).
+// - Placeholder: an empty slot while the source waits or searches (Show all: the count not known yet).
+// - Blank: an empty slot kept, drawn as nothing, so no row drawn below it moves.
+enum class RowState { Filled, Stale, Placeholder, Blank };
+
+struct LayoutItem {
+    ItemType type = ItemType::Row;
+    size_t source = 0;
+    Section section = Section::None;    // a title's or row's
+    uint32_t slot = 0;                  // a row's place in its section
+    RowState state = RowState::Filled;  // a row's or Show all's
+    SlotRef ref{EntityKind::Track, 0};  // a filled row's
+    uint64_t generation = 0;            // a filled row's or Show all's search: another search's is another row
+    uint32_t index = 0;                 // its line in the results: y = index × the row height
+    std::string text;                   // a header's source name, a title's "Tracks", Show all's "Show all (1,204)"
+};
+
+// Whether the element may focus, select, act on or drag an item: a filled row, or Show all with its count. Stale rows,
+// placeholders, blanks, headers and titles are inert; Down skips them.
+inline bool usable(const LayoutItem &item) {
+    return (item.type == ItemType::Row || item.type == ItemType::ShowAll) && item.state == RowState::Filled;
+}
+
+// The first usable item; nothing when none is.
+inline std::optional<size_t> firstUsable(const std::vector<LayoutItem> &items) {
+    for (size_t i = 0; i < items.size(); i++) {
+        if (usable(items[i])) return i;
+    }
+    return std::nullopt;
+}
+
+// The next usable item after from (dir +1) or before it (dir -1); nothing past the ends.
+inline std::optional<size_t> nextUsable(const std::vector<LayoutItem> &items, size_t from, int dir) {
+    if (dir > 0) {
+        for (size_t i = from + 1; i < items.size(); i++) {
+            if (usable(items[i])) return i;
+        }
+    } else if (dir < 0) {
+        for (size_t i = std::min(from, items.size()); i-- > 0;) {
+            if (usable(items[i])) return i;
+        }
+    }
+    return std::nullopt;
+}
 
 struct Line {
     bool visible = false;
@@ -163,6 +266,7 @@ public:
         m_runs[source].hidden = true;
         m_runs[source].phase = Phase::Idle;
         m_runs[source].generation = 0;
+        m_runs[source].stale = {};
     }
 
     // The field's text changed (normalized; syntax: LocalQuery::needsCore). Returns the sources whose running search
@@ -207,6 +311,7 @@ public:
             if (run.hidden || run.phase != Phase::Waiting || run.dueAt > now) continue;
             if (run.state != SourceState::Ready) {
                 run.phase = Phase::Idle;
+                run.stale = {};  // no page or end will come for this text
                 continue;
             }
             run.phase = Phase::Searching;
@@ -227,6 +332,7 @@ public:
             run.phase = Phase::Done;
             run.status = Status::Timeout;
             run.generation = 0;
+            ended(i);
             expired.push_back(i);
         }
         return expired;
@@ -258,17 +364,34 @@ public:
                m_runs[source].phase == Phase::Searching;
     }
 
-    // on_page: true when it was the current generation's and changed what the source has (U1-4's flood: a provider
-    // that sends past the limit costs the element no redraw). Rows fill the kind's count up to kRowsPerKind, the limit
-    // the host asked for; rows past it are dropped. In delivery order they fill the section's empty slots.
-    bool page(size_t source, uint64_t generation, EntityKind kind, uint32_t count, uint32_t total) {
+    // How many rows of a kind a page of this generation would take now: 0 unless it is current, and kRowsPerKind in
+    // all. The host copies no more views than this, so a provider's flood costs no copies (U1-4).
+    uint32_t room(size_t source, uint64_t generation, EntityKind kind) const {
+        if (!current(source, generation) || (size_t)kind >= kKindCount) return 0;
+        const size_t held = m_runs[source].held[(size_t)kind].size();
+        return held < kRowsPerKind ? kRowsPerKind - (uint32_t)held : 0;
+    }
+
+    // on_page, with the page's rows (count of them at rows; rows may be null with count 0): true when it was the
+    // current generation's and changed what the source has (U1-4's flood: a provider that sends past the limit costs
+    // the element no redraw). The rows taken are copied, up to kRowsPerKind of the kind, the limit the host asked for;
+    // rows past it are dropped. In delivery order they fill the section's empty slots. The first page for a text ends
+    // the source's stale rows.
+    bool page(size_t source, uint64_t generation, EntityKind kind, const RowData *rows, size_t count, uint32_t total) {
         if (!current(source, generation) || (size_t)kind >= kKindCount) return false;
         Run &run = m_runs[source];
         const size_t k = (size_t)kind;
-        const uint32_t first = run.rows[k];
-        const uint32_t taken = first < kRowsPerKind ? std::min(count, kRowsPerKind - first) : 0;
-        const bool changed = taken > 0 || run.totals[k] != total;
-        run.rows[k] = first + taken;
+        std::vector<RowData> &held = run.held[k];
+        const uint32_t first = (uint32_t)held.size();
+        const uint32_t taken =
+            rows && first < kRowsPerKind ? (uint32_t)std::min<size_t>(count, kRowsPerKind - first) : 0;
+        const bool changed = taken > 0 || run.totals[k] != total || run.hasStale();
+        run.stale = {};
+        run.rowsGeneration = generation;
+        for (uint32_t i = 0; i < taken; i++) {
+            held.push_back(rows[i]);
+            held.back().kind = kind;
+        }
         run.totals[k] = total;
         const Section section = sectionFor(kind);
         if (section != Section::None) {
@@ -288,7 +411,40 @@ public:
         run.status = status;
         run.message = std::move(message);
         run.generation = 0;
+        ended(source);
         return true;
+    }
+
+    // A row the source holds for the current text, by its kind and delivery index; null when there is none.
+    const RowData *row(size_t source, SlotRef ref) const {
+        if (source >= m_runs.size() || (size_t)ref.kind >= kKindCount) return nullptr;
+        const std::vector<RowData> &held = m_runs[source].held[(size_t)ref.kind];
+        return ref.index < held.size() ? &held[ref.index] : nullptr;
+    }
+    // Every row of a kind the source holds for the current text, in delivery order (at most kRowsPerKind).
+    const std::vector<RowData> &heldRows(size_t source, EntityKind kind) const {
+        static const std::vector<RowData> kNone;
+        if (source >= m_runs.size() || (size_t)kind >= kKindCount) return kNone;
+        return m_runs[source].held[(size_t)kind];
+    }
+    // The search whose rows the source holds; 0 before the first page for its text. The host keeps the rows' handles
+    // while this is theirs.
+    uint64_t rowsGeneration(size_t source) const {
+        return source < m_runs.size() ? m_runs[source].rowsGeneration : 0;
+    }
+    // A filled or stale item's row: the current text's, or the previous text's it stands for. Null for anything else,
+    // and for a filled item of an earlier layout whose search has since been replaced.
+    const RowData *rowOf(const LayoutItem &item) const {
+        if (item.type != ItemType::Row || item.source >= m_runs.size()) return nullptr;
+        const Run &run = m_runs[item.source];
+        if (item.state == RowState::Filled) {
+            return item.generation == run.rowsGeneration ? row(item.source, item.ref) : nullptr;
+        }
+        if (item.state == RowState::Stale && item.section != Section::None) {
+            const std::vector<RowData> &stale = run.stale[(size_t)item.section];
+            return item.slot < stale.size() ? &stale[item.slot] : nullptr;
+        }
+        return nullptr;
     }
 
     // A section's filled slots, in order.
@@ -297,12 +453,14 @@ public:
         if (source >= m_slots.size() || section == Section::None) return kNone;
         return m_slots[source][(size_t)section];
     }
-    // Placeholders a section shows: its empty slots while the source waits or searches; none once it is done.
+    // Placeholders a section shows: its slots neither filled nor stale while the source waits or searches; none once
+    // it is done.
     size_t placeholders(size_t source, Section section) const {
         if (source >= m_runs.size() || section == Section::None) return 0;
-        const Phase phase = m_runs[source].phase;
-        if (phase != Phase::Waiting && phase != Phase::Searching) return 0;
-        return slotCount(section) - slots(source, section).size();
+        const Run &run = m_runs[source];
+        if (run.phase != Phase::Waiting && run.phase != Phase::Searching) return 0;
+        const size_t taken = std::max(slots(source, section).size(), run.stale[(size_t)section].size());
+        return slotCount(section) - std::min(taken, slotCount(section));
     }
 
     // Whether the source's search ended with no rows of any kind: Return then shows nothing ("No matches in <name>").
@@ -311,7 +469,7 @@ public:
         const Run &run = m_runs[source];
         if (run.phase != Phase::Done || run.status != Status::Ok) return false;
         for (size_t k = 0; k < kKindCount; k++) {
-            if (run.rows[k] > 0 || (run.totals[k] != 0 && run.totals[k] != kTotalUnknown)) return false;
+            if (!run.held[k].empty() || (run.totals[k] != 0 && run.totals[k] != kTotalUnknown)) return false;
         }
         return true;
     }
@@ -327,6 +485,11 @@ public:
             if (visible(i)) return i;
         }
         return std::nullopt;
+    }
+    // The Enter target set directly: a click on a source's line, or focus on one of its rows. A source not visible is
+    // ignored.
+    void markSource(size_t source) {
+        if (source < m_runs.size() && visible(source)) m_mark = source;
     }
     // Up (-1) or down (+1) to the next visible source; stays at the ends.
     void moveMark(int delta) {
@@ -375,6 +538,111 @@ public:
         return out;
     }
 
+    // What the results show, one item a line, index the line (design 3.2, U3-1). For each visible source, in order:
+    // - its name, when more than one source is visible (H7's Library and Elsewhere);
+    // - the sections of the kinds it declares, Tracks (mixes too), Albums, Artists, each a title and its slots:
+    //   - while the source waits or searches, every slot: filled, stale, or a placeholder;
+    //   - once it ended, its filled slots only, and a section with none is left out; unless at its end a later source
+    //     showed rows of this text, when every slot stays, unfilled ones blank, so none of those rows moves;
+    //   - before it searches (Return awaited, not ready, syntax it doesn't take), nothing;
+    // - Show all, for a source that declares tracks: "Show all (N)" with N the track total, or the rows with "+" at the
+    //   limit when the total is unknown; while the source waits or searches with no count yet, a placeholder; once it
+    //   ended with none, left out, or blank where its slots stay.
+    std::vector<LayoutItem> layout() const {
+        std::vector<LayoutItem> items;
+        size_t shown = 0;
+        for (size_t i = 0; i < m_runs.size(); i++) {
+            if (visible(i)) shown++;
+        }
+        const auto add = [&items](LayoutItem item) {
+            item.index = (uint32_t)items.size();
+            items.push_back(std::move(item));
+        };
+        for (size_t i = 0; i < m_runs.size(); i++) {
+            if (!visible(i)) continue;
+            const Run &run = m_runs[i];
+            if (shown > 1) {
+                LayoutItem header;
+                header.type = ItemType::SourceHeader;
+                header.source = i;
+                header.text = m_sources[i].name;
+                add(std::move(header));
+            }
+            const bool open = run.phase == Phase::Waiting || run.phase == Phase::Searching;
+            const bool keep = run.phase == Phase::Done && run.keepSlots;
+            for (Section section : {Section::Tracks, Section::Albums, Section::Artists}) {
+                if (!declares(i, section)) continue;
+                const std::vector<SlotRef> &fresh = m_slots[i][(size_t)section];
+                const std::vector<RowData> &stale = run.stale[(size_t)section];
+                const size_t count = open || keep ? slotCount(section) : run.phase == Phase::Done ? fresh.size() : 0;
+                if (count == 0) continue;
+                LayoutItem title;
+                title.type = ItemType::SectionTitle;
+                title.source = i;
+                title.section = section;
+                title.text = sectionTitle(section);
+                add(std::move(title));
+                for (uint32_t slot = 0; slot < count; slot++) {
+                    LayoutItem row;
+                    row.source = i;
+                    row.section = section;
+                    row.slot = slot;
+                    if (slot < fresh.size()) {
+                        row.state = RowState::Filled;
+                        row.ref = fresh[slot];
+                        row.generation = run.rowsGeneration;
+                    } else if (slot < stale.size()) {
+                        row.state = RowState::Stale;
+                    } else {
+                        row.state = open ? RowState::Placeholder : RowState::Blank;
+                    }
+                    add(std::move(row));
+                }
+            }
+            if ((m_sources[i].kinds & kindBit(EntityKind::Track)) == 0) continue;
+            LayoutItem all;
+            all.type = ItemType::ShowAll;
+            all.source = i;
+            const std::string count = showAllCount(run);
+            if (!count.empty()) {
+                all.state = RowState::Filled;
+                all.generation = run.rowsGeneration;
+                all.text = "Show all (" + count + ")";
+            } else if (open) {
+                all.state = RowState::Placeholder;
+            } else if (keep) {
+                all.state = RowState::Blank;
+            } else {
+                continue;
+            }
+            add(std::move(all));
+        }
+        return items;
+    }
+
+    // Whether the results have anything to show: a row (filled, stale or a placeholder) or Show all with its count.
+    // With nothing, the results don't cover the Browser (U3-1 D6).
+    bool hasSomethingToShow() const {
+        for (const LayoutItem &item : layout()) {
+            if (item.type == ItemType::Row && item.state != RowState::Blank) return true;
+            if (item.type == ItemType::ShowAll && item.state == RowState::Filled) return true;
+        }
+        return false;
+    }
+
+    // Whether an item the element focuses, from an earlier layout, is still there and usable: false once its row turned
+    // stale (a new text), its slot holds another search's row, or its source is no longer shown. The element then sends
+    // focus to the field, text kept (D21).
+    bool stillUsable(const LayoutItem &focused) const {
+        if (!usable(focused)) return false;
+        for (const LayoutItem &item : layout()) {
+            if (item.type != focused.type || item.source != focused.source) continue;
+            if (item.type == ItemType::Row && (item.section != focused.section || item.slot != focused.slot)) continue;
+            return usable(item) && item.generation == focused.generation;
+        }
+        return false;
+    }
+
 private:
     enum class Phase { Idle, Waiting, Searching, Done };
 
@@ -389,36 +657,99 @@ private:
         uint64_t generation = 0;
         Status status = Status::Ok;
         std::string message;
-        std::array<uint32_t, kKindCount> rows{};
+        std::array<std::vector<RowData>, kKindCount> held;  // the current text's rows by kind, in delivery order
         std::array<uint32_t, kKindCount> totals{};
+        uint64_t rowsGeneration = 0;  // the search whose rows and totals these are; 0 before its first page
+        std::array<std::vector<RowData>, kSectionCount> stale;  // the previous text's drawn rows, by section, slot order
+        bool keepSlots = false;  // at its end a later source showed rows: every slot stays
+
+        bool hasStale() const {
+            for (const std::vector<RowData> &rows : stale) {
+                if (!rows.empty()) return true;
+            }
+            return false;
+        }
 
         void resetResults() {
             generation = 0;
             status = Status::Ok;
             message.clear();
-            rows = {};
+            held = {};
             totals = {};
+            rowsGeneration = 0;
+            keepSlots = false;
         }
     };
 
     bool visible(size_t source) const { return !m_text.empty() && !m_runs[source].hidden; }
 
+    bool declares(size_t source, Section section) const {
+        return (m_sources[source].kinds & sectionKinds(section)) != 0;
+    }
+
+    // Whether a visible source after this one shows rows of the current text now: rows a collapse here would move.
+    // (Stale rows don't count: they are about to be replaced.)
+    bool laterRowsShown(size_t source) const {
+        for (size_t j = source + 1; j < m_runs.size(); j++) {
+            if (!visible(j)) continue;
+            for (Section section : {Section::Tracks, Section::Albums, Section::Artists}) {
+                if (declares(j, section) && !m_slots[j][(size_t)section].empty()) return true;
+            }
+        }
+        return false;
+    }
+
+    // The source's search for this text ended (done or timed out): its stale rows go, and whether its slots stay is
+    // settled now, once, so a later source's rows never move afterwards.
+    void ended(size_t source) {
+        Run &run = m_runs[source];
+        run.stale = {};
+        run.keepSlots = laterRowsShown(source);
+    }
+
     // The source's results emptied, and its search set up for the current text: waiting out its debounce, waiting for
-    // Return, or not at all (no text, not ready, syntax it doesn't take).
+    // Return, or not at all (no text, not ready, syntax it doesn't take). Its drawn rows stay as stale rows when it
+    // will search the new text; a source that got no page since the last text keeps the stale rows it had.
     void schedule(size_t source, int64_t now) {
         Run &run = m_runs[source];
+        std::array<std::vector<SlotRef>, kSectionCount> &slots = m_slots[source];
+        bool drawn = false;
+        for (const std::vector<SlotRef> &section : slots) drawn = drawn || !section.empty();
+        if (drawn) {
+            for (size_t s = 0; s < kSectionCount; s++) {
+                std::vector<RowData> rows;
+                rows.reserve(slots[s].size());
+                for (const SlotRef &ref : slots[s]) rows.push_back(std::move(run.held[(size_t)ref.kind][ref.index]));
+                run.stale[s] = std::move(rows);
+            }
+        }
         run.resetResults();
-        m_slots[source] = {};
+        slots = {};
         run.phase = Phase::Idle;
         run.awaitingReturn = false;
-        if (m_text.empty() || run.state != SourceState::Ready) return;
-        if (m_syntax && !m_sources[source].takesSyntax) return;
+        if (m_text.empty() || run.state != SourceState::Ready || (m_syntax && !m_sources[source].takesSyntax)) {
+            run.stale = {};
+            return;
+        }
         if (m_sources[source].enterOnly) {
             run.awaitingReturn = true;
+            run.stale = {};
             return;
         }
         run.phase = Phase::Waiting;
-        run.dueAt = now + (int64_t)m_sources[source].debounceMs;
+        uint32_t debounce = m_sources[source].debounceMs;
+        if (m_syntax) debounce = std::max(debounce, m_sources[source].syntaxDebounceMs);
+        run.dueAt = now + (int64_t)debounce;
+    }
+
+    // Show all's count: the track total, or with it unknown the track rows, "+" at the limit (S31); empty for none.
+    static std::string showAllCount(const Run &run) {
+        const size_t k = (size_t)EntityKind::Track;
+        const uint32_t total = run.totals[k];
+        const uint32_t rows = (uint32_t)run.held[k].size();
+        if (total != kTotalUnknown) return total > 0 ? groupDigits(total) : std::string();
+        if (rows == 0) return std::string();
+        return groupDigits(rows) + (rows >= kRowsPerKind ? "+" : "");
     }
 
     static void stateText(SourceState state, const std::string &reason, const std::string &name, Line &out) {
@@ -443,7 +774,7 @@ private:
         std::string out;
         for (size_t k = 0; k < kKindCount; k++) {
             const uint32_t total = run.totals[k];
-            const uint32_t rows = run.rows[k];
+            const uint32_t rows = (uint32_t)run.held[k].size();
             std::string count;
             uint64_t n = 0;
             if (total != kTotalUnknown && total > 0) {

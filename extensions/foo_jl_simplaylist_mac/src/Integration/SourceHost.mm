@@ -23,6 +23,8 @@
 #endif
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <optional>
@@ -144,6 +146,8 @@ static_assert((uint32_t)SourceState::Ready == jl_state_ready &&
               (uint32_t)SourceState::NeedsSetup == jl_state_needs_setup &&
               (uint32_t)SourceState::Loading == jl_state_loading);
 static_assert(SearchSession::kTotalUnknown == jl_total_unknown);
+static_assert(SearchSession::kKindCount == (size_t)jl_kind_query + 1);
+static_assert(SearchSession::kindBit(EntityKind::Mix) == jl_kind_bit(jl_kind_mix));
 
 SearchSession::Status statusOf(jl_source_status status) {
     return status <= jl_source_timeout ? (SearchSession::Status)status : SearchSession::Status::Failed;
@@ -151,6 +155,24 @@ SearchSession::Status statusOf(jl_source_status status) {
 
 SearchSession::SourceState stateOf(jl_source_state state) {
     return state <= jl_state_loading ? (SearchSession::SourceState)state : SearchSession::SourceState::Ready;
+}
+
+// A view's fields the session keeps, copied (the view is borrowed for the call); the page's kind is the row's.
+SearchSession::RowData rowDataOf(const jl_entity_view &view, jl_entity_kind kind) {
+    const auto text = [](const char *value) { return std::string(value ? value : ""); };
+    SearchSession::RowData row;
+    row.kind = (SearchSession::EntityKind)kind;
+    row.flags = view.flags;
+    row.id = text(view.id);
+    row.location = text(view.location);
+    row.subsong = view.subsong;
+    row.title = text(view.title);
+    row.subtitle = text(view.subtitle);
+    row.detail = text(view.detail);
+    row.duration = std::isfinite(view.duration) && view.duration > 0 ? view.duration : 0;
+    row.badge = text(view.badge);
+    row.badgeNote = text(view.badge_note);
+    return row;
 }
 
 #if SIMPLAYLIST_PROBE
@@ -237,6 +259,12 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     uint64_t showGeneration = 0;
     std::function<void(ShowOutcome, std::string)> showDone;
     size_t showSource = 0;
+    // Each source's rows' handles, beside the rows the session holds: by kind, in delivery order.
+    struct Handles {
+        uint64_t generation = 0;  // the search they came from; they go when the session's rows are another's
+        std::array<std::vector<metadb_handle_ptr>, SearchSession::kKindCount> byKind;
+    };
+    std::vector<Handles> handles;
 
 #if SIMPLAYLIST_PROBE
     std::vector<uint32_t> probeTask;  // each source's running search's record (ProbeLog), 0 for none
@@ -244,7 +272,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
 
     Impl(std::function<void()> c, std::vector<size_t> providers, std::vector<SearchSession::Source> sources)
         : changed(std::move(c)), providerOf(std::move(providers)), session(std::move(sources)),
-          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready) {
+          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready), handles(providerOf.size()) {
 #if SIMPLAYLIST_PROBE
         probeTask.assign(providerOf.size(), 0);
 #endif
@@ -267,8 +295,49 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         if (task.is_valid()) guarded(provider(source), "cancel", [&] { task->cancel(); });
     }
 
+    // A page's rows into the session, no more than it has room for, and their handles kept beside them. True when
+    // what the source has changed.
+    bool takePage(size_t source, uint64_t generation, jl_entity_kind kind, const jl_entity_view *items, size_t count,
+                  uint32_t total) {
+        const auto k = (SearchSession::EntityKind)kind;
+        const size_t room = items ? std::min<size_t>(count, session.room(source, generation, k)) : 0;
+        std::vector<SearchSession::RowData> rows;
+        rows.reserve(room);
+        for (size_t i = 0; i < room; i++) rows.push_back(rowDataOf(items[i], kind));
+        const size_t before = session.heldRows(source, k).size();
+        if (!session.page(source, generation, k, rows.data(), rows.size(), total)) return false;
+        Handles &held = handles[source];
+        if (held.generation != generation) {
+            held = Handles{};
+            held.generation = generation;
+        }
+        const size_t taken = session.heldRows(source, k).size() - before;
+        if ((size_t)kind < SearchSession::kKindCount) {
+            for (size_t i = 0; i < taken; i++) held.byKind[kind].push_back(metadb_handle_ptr(items[i].handle));
+        }
+        return true;
+    }
+
+    // Handles whose rows the session no longer holds: a new text, or a source turned ready, searches again.
+    void dropOldHandles() {
+        for (size_t i = 0; i < handles.size(); i++) {
+            if (handles[i].generation != 0 && handles[i].generation != session.rowsGeneration(i)) handles[i] = Handles{};
+        }
+    }
+
+    // A held row's handle: null for none, or for a row that has none (not a local track).
+    metadb_handle_ptr handleOf(size_t source, SearchSession::SlotRef ref) const {
+        if (source >= handles.size() || handles[source].generation != session.rowsGeneration(source) ||
+            (size_t)ref.kind >= SearchSession::kKindCount) {
+            return metadb_handle_ptr();
+        }
+        const std::vector<metadb_handle_ptr> &byKind = handles[source].byKind[(size_t)ref.kind];
+        return ref.index < byKind.size() ? byKind[ref.index] : metadb_handle_ptr();
+    }
+
     void hideBroken(size_t source) {
         session.hide(source);
+        handles[source] = Handles{};
         tasks[source].release();
 #if SIMPLAYLIST_PROBE
         probeTask[source] = 0;
@@ -329,6 +398,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
             if (state != jl_state_ready) waiting = true;
         }
         notReady = waiting;
+        dropOldHandles();
     }
 
     // Starts what is due, cancels what expired, and sets the timer for the next of either.
@@ -373,15 +443,15 @@ public:
     HostSearchSink(std::weak_ptr<HostSession::Impl> impl, size_t source, uint64_t generation)
         : m_impl(std::move(impl)), m_source(source), m_generation(generation) {}
 
-    void on_page(jl_entity_kind kind, const jl_entity_view *, size_t count, uint32_t total) override {
-        const uint32_t rows = (uint32_t)std::min<size_t>(count, UINT32_MAX);
+    void on_page(jl_entity_kind kind, const jl_entity_view *items, size_t count, uint32_t total) override {
 #if SIMPLAYLIST_PROBE
+        const uint32_t rows = (uint32_t)std::min<size_t>(count, UINT32_MAX);
         HostProbeTask *record = probeTaskOf(m_probeTask);
         if (record) {
             record->pages++;
             if (record->cancelNs != 0) record->pagesAfterCancel++;
             record->rows += rows;
-            record->lastTotal = total;
+            if ((size_t)kind < SearchSession::kKindCount) record->totals[kind] = total;
             if (kind == jl_kind_track && record->trackPageNs == 0) record->trackPageNs = probeNow();
         }
         probeEvent(m_probeTask, jl_source_contract::EventType::Page, (uint32_t)kind, rows);
@@ -389,7 +459,7 @@ public:
         if (registry().quitting) return;
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed) return;
-        if (impl->session.page(m_source, m_generation, (SearchSession::EntityKind)kind, rows, total)) {
+        if (impl->takePage(m_source, m_generation, kind, items, count, total)) {
 #if SIMPLAYLIST_PROBE
             if (record) {
                 record->pagesChanged++;
@@ -517,6 +587,9 @@ std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
         source.enterOnly = (p.caps & jl_cap_enter_only) != 0;
         source.takesSyntax = (p.caps & jl_cap_query_syntax) != 0;
         source.searchDeadlineMs = p.searchDeadline;
+        source.kinds = p.kinds;  // jl_kind_bit()s, as SearchSession::kindBit()s
+        // Syntax always runs on Local's core: under the own engine too it waits the core's debounce (S36).
+        if (p.guid == localSourceGuidText()) source.syntaxDebounceMs = kLocalCoreDebounceMs;
         providers.push_back(i);
         sources.push_back(std::move(source));
     }
@@ -560,6 +633,7 @@ void HostSession::setText(const std::string &typed) {
         impl.notReady = false;
     }
     for (size_t source : impl.session.typed(now, std::move(text), syntax)) impl.cancelTask(source);
+    impl.dropOldHandles();
     impl.pump();
 }
 
@@ -639,6 +713,14 @@ size_t HostSession::probeProvider(size_t source) const {
     return source < m_impl->providerOf.size() ? m_impl->providerOf[source] : SIZE_MAX;
 }
 #endif
+
+std::vector<SearchSession::LayoutItem> HostSession::layout() const { return m_impl->session.layout(); }
+
+std::optional<SearchSession::RowData> HostSession::rowAt(const SearchSession::LayoutItem &item) const {
+    const SearchSession::RowData *row = m_impl->session.rowOf(item);
+    if (!row) return std::nullopt;
+    return *row;
+}
 
 HostLine HostSession::line(size_t source) const {
     const SearchSession::Line line = m_impl->session.line(source, nowMs());

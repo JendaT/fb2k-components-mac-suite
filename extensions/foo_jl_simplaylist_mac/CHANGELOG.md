@@ -22,6 +22,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Panel lines**: A (?) explains the Search, Browser, Now Playing and File Info panels and how to add one.
 - **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
 - **Large searches**: Return shows every match in the Browser; the 50,000-track cap is gone.
+- **Query syntax**: With SimPlaylist's engine, a query in foobar2000's syntax searches 150 ms after the last key instead of at every key.
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.

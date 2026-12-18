@@ -19645,7 +19645,8 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, boo
          "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f hits=%s status=%u aborted=%d started=%d "
          "same=0",
          (unsigned long)run.index, pick, qlen, stats.engine, run.local, ms, trackMs,
-         task && task->lastTotal != jl_total_unknown ? std::to_string(task->lastTotal).c_str() : "-",
+         task && task->totals[jl_kind_track] != jl_total_unknown ? std::to_string(task->totals[jl_kind_track]).c_str()
+                                                                 : "-",
          task ? task->doneStatus : 0u, aborted ? 1 : 0, started ? 1 : 0);
 }
 

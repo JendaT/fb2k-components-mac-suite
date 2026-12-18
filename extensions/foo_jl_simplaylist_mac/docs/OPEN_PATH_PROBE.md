@@ -5052,7 +5052,7 @@ installed for the trial only):
 |---|---|---|
 | enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
 | warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it); under core once the debounce is out | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
-| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`) | `search_host_key pick= qlen= engine= source= ms= track_ms= hits= status= aborted= started= same=` |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`); `hits` the track kind's last total (U3-1 P1; `-` unknown or no track page) | `search_host_key pick= qlen= engine= source= ms= track_ms= hits= status= aborted= started= same=` |
 | storm | 300 keys 2 ms apart, every source searching each; Fake A in pages (3 of 3 rows, within the limit of 10), Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
 | flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
 | hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |

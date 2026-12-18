@@ -23,6 +23,10 @@ namespace simplaylist::search {
 // playlists in the same slices (snap_slice_ms).
 inline constexpr size_t kLocalSliceTracks = 8192;
 
+// The core engine's debounce_ms() (S30). The host waits it for query syntax under either engine too (S36): syntax
+// always runs on the core.
+inline constexpr uint32_t kLocalCoreDebounceMs = 150;
+
 // One track's text in the own index: its eight fields' values (TextIndex.h's order), joined and folded. Any thread; the
 // search trial builds its own corpus with it.
 std::string ownSearchText(const metadb_handle_ptr &track);

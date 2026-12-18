@@ -8,6 +8,10 @@
 //  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; a flood
 //  (rows past the limit dropped, a page that changes nothing says so, U1-4); the Enter target and its moves;
 //  knownEmpty; every line text; groupDigits; searchOrigin. (The Show cap's tests went with the cap: W18b, D455.)
+//  U3-1 P1: rows copied and capped; stale rows until the first page or end, inert, and dropped by a source that won't
+//  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
+//  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
+//  markSource; the syntax debounce.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -38,6 +42,44 @@ constexpr size_t kLocal = 0, kTidal = 1, kCloud = 2;
 Session threeSources() {
     return Session({Source{"Local", 0, false, true, 0}, Source{"TIDAL", 400, false, false, 30000},
                     Source{"SoundCloud", 0, true, false, 0}});
+}
+
+// n rows of a kind, "<kind> <i>" from first on, as a provider's page delivers them.
+std::vector<RowData> makeRows(EntityKind kind, uint32_t n, uint32_t first = 0) {
+    std::vector<RowData> rows(n);
+    for (uint32_t i = 0; i < n; i++) {
+        rows[i].kind = kind;
+        rows[i].id = std::string(kindNoun(kind, false)) + "-" + std::to_string(first + i);
+        rows[i].title = std::string(kindNoun(kind, false)) + " " + std::to_string(first + i);
+    }
+    return rows;
+}
+
+bool pageOf(Session &s, size_t source, uint64_t generation, EntityKind kind, uint32_t n, uint32_t total,
+            uint32_t first = 0) {
+    const std::vector<RowData> rows = makeRows(kind, n, first);
+    return s.page(source, generation, kind, rows.data(), rows.size(), total);
+}
+
+// The layout, one word an item: H:<name>, T:<title>, a row F (filled), S (stale), P (placeholder) or B (blank), and
+// Show all as A:<text>, A:P or A:B. "!" where an item's index isn't its place.
+std::string describe(const std::vector<LayoutItem> &items) {
+    std::string out;
+    for (size_t i = 0; i < items.size(); i++) {
+        const LayoutItem &item = items[i];
+        if (!out.empty()) out += ' ';
+        if (item.index != i) out += '!';
+        const char state = "FSPB"[(int)item.state];
+        switch (item.type) {
+            case ItemType::SourceHeader: out += "H:" + item.text; break;
+            case ItemType::SectionTitle: out += "T:" + item.text; break;
+            case ItemType::Row: out += state; break;
+            case ItemType::ShowAll:
+                out += item.state == RowState::Filled ? "A:" + item.text : std::string("A:") + state;
+                break;
+        }
+    }
+    return out;
 }
 
 std::vector<size_t> sourcesOf(const std::vector<Start> &starts) {
@@ -129,21 +171,21 @@ void testGenerations() {
     const std::vector<Start> first = s.due(0);
     CHECK_EQ(first.size(), 1, "Local started");
     const uint64_t g1 = first[0].generation;
-    CHECK(s.page(kLocal, g1, EntityKind::Track, 4, 120), "a current page is taken");
+    CHECK(pageOf(s, kLocal, g1, EntityKind::Track, 4, 120), "a current page is taken");
     s.typed(10, "ab", false);
     const uint64_t g2 = s.due(10)[0].generation;
     CHECK(g2 != g1, "a new generation");
-    CHECK(!s.page(kLocal, g1, EntityKind::Track, 4, 120), "a stale page is dropped");
+    CHECK(!pageOf(s, kLocal, g1, EntityKind::Track, 4, 120), "a stale page is dropped");
     CHECK(!s.done(kLocal, g1, Status::Cancelled), "a stale completion is dropped");
-    CHECK(!s.page(kLocal, 0, EntityKind::Track, 1, 1), "generation 0 is never current");
-    CHECK(!s.page(kTidal, g2, EntityKind::Track, 1, 1), "another source's generation");
+    CHECK(!pageOf(s, kLocal, 0, EntityKind::Track, 1, 1), "generation 0 is never current");
+    CHECK(!pageOf(s, kTidal, g2, EntityKind::Track, 1, 1), "another source's generation");
     CHECK(s.done(kLocal, g2, Status::Ok), "the current completion is taken");
-    CHECK(!s.page(kLocal, g2, EntityKind::Track, 1, 1), "nothing after completion");
+    CHECK(!pageOf(s, kLocal, g2, EntityKind::Track, 1, 1), "nothing after completion");
     CHECK(!s.done(kLocal, g2, Status::Ok), "no second completion");
-    CHECK(!s.page(9, g2, EntityKind::Track, 1, 1), "a source out of range");
+    CHECK(!pageOf(s, 9, g2, EntityKind::Track, 1, 1), "a source out of range");
     s.typed(20, "abc", false);
     const uint64_t g3 = s.due(20)[0].generation;
-    CHECK(!s.page(kLocal, g3, (EntityKind)9, 1, 1), "a kind out of range");
+    CHECK(!pageOf(s, kLocal, g3, (EntityKind)9, 1, 1), "a kind out of range");
     const uint64_t g4 = s.due(1000)[0].generation;
     CHECK(g4 != g3, "TIDAL's generation differs from Local's");
 }
@@ -163,7 +205,7 @@ void testExpireAndWake() {
     CHECK(s.expire(14999).empty(), "nothing expired before 15 s");
     CHECK(s.expire(15000) == std::vector<size_t>({kLocal}), "Local's default deadline is 15 s");
     CHECK_STR(s.line(kLocal, 15000).text, "Local isn't answering ↵", "timed out");
-    CHECK(!s.page(kLocal, local, EntityKind::Track, 1, 1), "a late page dropped");
+    CHECK(!pageOf(s, kLocal, local, EntityKind::Track, 1, 1), "a late page dropped");
     CHECK(s.nextWake() == 15400, "TIDAL's still-searching time");
     CHECK(s.expire(30399).empty(), "TIDAL declared 30 s");
     CHECK(s.expire(30400) == std::vector<size_t>({kTidal}), "and expires then");
@@ -184,18 +226,18 @@ void testSlots() {
     s.due(0);
     const uint64_t g = s.due(400)[0].generation;
     CHECK_EQ(s.placeholders(kTidal, Section::Tracks), 4, "four placeholders while waiting");
-    s.page(kTidal, g, EntityKind::Track, 2, 50);
-    s.page(kTidal, g, EntityKind::Mix, 1, 1);
-    s.page(kTidal, g, EntityKind::Track, 3, 50);
+    pageOf(s, kTidal, g, EntityKind::Track, 2, 50);
+    pageOf(s, kTidal, g, EntityKind::Mix, 1, 1);
+    pageOf(s, kTidal, g, EntityKind::Track, 3, 50);
     const std::vector<SlotRef> tracks = s.slots(kTidal, Section::Tracks);
     CHECK(tracks == std::vector<SlotRef>({{EntityKind::Track, 0}, {EntityKind::Track, 1}, {EntityKind::Mix, 0},
                                           {EntityKind::Track, 2}}),
           "delivery order, a mix between tracks, the fourth track's index 2");
     CHECK_EQ(s.placeholders(kTidal, Section::Tracks), 0, "Tracks full");
-    s.page(kTidal, g, EntityKind::Album, 1, 1);
+    pageOf(s, kTidal, g, EntityKind::Album, 1, 1);
     CHECK_EQ(s.slots(kTidal, Section::Albums).size(), 1, "one album");
     CHECK_EQ(s.placeholders(kTidal, Section::Albums), 2, "two albums still to come");
-    s.page(kTidal, g, EntityKind::Playlist, 5, 5);
+    pageOf(s, kTidal, g, EntityKind::Playlist, 5, 5);
     CHECK(s.slots(kTidal, Section::None).empty(), "playlists take no slot");
     s.done(kTidal, g, Status::Ok);
     CHECK_EQ(s.placeholders(kTidal, Section::Albums), 0, "no placeholders once done");
@@ -210,16 +252,16 @@ void testFlood() {
     Session s({Source{"Fake", 0, false, false, 0}});
     s.typed(0, "x", false);
     const uint64_t g = s.due(0)[0].generation;
-    CHECK(s.page(0, g, EntityKind::Track, 7, kTotalUnknown), "7 rows taken");
-    CHECK(s.page(0, g, EntityKind::Track, 20, kTotalUnknown), "3 more fill the limit");
-    CHECK(!s.page(0, g, EntityKind::Track, 20, kTotalUnknown), "past the limit, nothing changes");
-    CHECK(!s.page(0, g, EntityKind::Track, 0, kTotalUnknown), "an empty page with the same total changes nothing");
+    CHECK(pageOf(s, 0, g, EntityKind::Track, 7, kTotalUnknown), "7 rows taken");
+    CHECK(pageOf(s, 0, g, EntityKind::Track, 20, kTotalUnknown), "3 more fill the limit");
+    CHECK(!pageOf(s, 0, g, EntityKind::Track, 20, kTotalUnknown), "past the limit, nothing changes");
+    CHECK(!pageOf(s, 0, g, EntityKind::Track, 0, kTotalUnknown), "an empty page with the same total changes nothing");
     CHECK_STR(s.line(0, 0).text, "Fake — 10+ tracks ↵", "capped at the limit");
-    CHECK(s.page(0, g, EntityKind::Track, 5, 61204), "a new total is taken with no room left");
+    CHECK(pageOf(s, 0, g, EntityKind::Track, 5, 61204), "a new total is taken with no room left");
     CHECK_STR(s.line(0, 0).text, "Fake — 61,204 tracks ↵", "the total read");
-    CHECK(s.page(0, g, EntityKind::Album, 1, 1), "another kind has its own limit");
-    CHECK(!s.page(0, g, EntityKind::Album, 0, 1), "the same total again changes nothing");
-    CHECK(s.page(0, g, EntityKind::Track, 0, 0), "a total back to 0 is a change");
+    CHECK(pageOf(s, 0, g, EntityKind::Album, 1, 1), "another kind has its own limit");
+    CHECK(!pageOf(s, 0, g, EntityKind::Album, 0, 1), "the same total again changes nothing");
+    CHECK(pageOf(s, 0, g, EntityKind::Track, 0, 0), "a total back to 0 is a change");
     CHECK_EQ(s.slots(0, Section::Tracks).size(), 4, "slots from the first rows only");
     CHECK(s.slots(0, Section::Tracks)[3] == (SlotRef{EntityKind::Track, 3}), "the fourth slot is the fourth row");
 }
@@ -253,14 +295,14 @@ void testKnownEmpty() {
     s.typed(0, "zzz", false);
     uint64_t g = s.due(0)[0].generation;
     CHECK(!s.knownEmpty(kLocal), "not while searching");
-    s.page(kLocal, g, EntityKind::Track, 0, 0);
+    pageOf(s, kLocal, g, EntityKind::Track, 0, 0);
     s.done(kLocal, g, Status::Ok);
     CHECK(s.knownEmpty(kLocal), "no rows and a total of 0");
     CHECK_STR(s.noMatchesText(kLocal), "No matches in Local", "the strip's text");
     CHECK_STR(s.line(kLocal, 0).text, "Local — no matches ↵", "the line");
     s.typed(1, "zz", false);
     g = s.due(1)[0].generation;
-    s.page(kLocal, g, EntityKind::Track, 0, 12);
+    pageOf(s, kLocal, g, EntityKind::Track, 0, 12);
     s.done(kLocal, g, Status::Ok);
     CHECK(!s.knownEmpty(kLocal), "a total with no rows (limit 0) isn't empty");
     s.typed(2, "z", false);
@@ -283,7 +325,7 @@ void testLines() {
     const uint64_t g = s.due(0)[0].generation;
     CHECK_STR(s.line(kTidal, 0).text, "TIDAL — searching…", "waiting out the debounce reads as searching");
     CHECK_STR(s.line(kCloud, 0).text, "Press Return to search SoundCloud", "enter-only");
-    s.page(kLocal, g, EntityKind::Track, 10, 1204);
+    pageOf(s, kLocal, g, EntityKind::Track, 10, 1204);
     CHECK_STR(s.line(kLocal, 0).text, "Local — 1,204 tracks ↵", "counts while still searching");
     s.done(kLocal, g, Status::Ok);
     CHECK_STR(s.line(kLocal, 0).text, "Local — 1,204 tracks ↵", "the design's example");
@@ -292,7 +334,7 @@ void testLines() {
         Session one({Source{"TIDAL", 0, false, false, 0}});
         one.typed(0, "x", false);
         const uint64_t gen = one.due(0)[0].generation;
-        if (rows || total) one.page(0, gen, EntityKind::Track, rows, total);
+        if (rows || total) pageOf(one, 0, gen, EntityKind::Track, rows, total);
         one.done(0, gen, status, std::move(message));
         return one.line(0, 0);
     };
@@ -320,6 +362,346 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL is loading…", "loading with no reason");
     states.setState(0, kTidal, SourceState::NeedsSetup);
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
+}
+
+// U3-1 P1: a page's rows copied, the page's kind kept, at most the limit; room() says how many a page would take.
+void testRows() {
+    g_context = "rows";
+    Session s({Source{"Fake", 0, false, false, 0}});
+    s.typed(0, "x", false);
+    const uint64_t g = s.due(0)[0].generation;
+    CHECK_EQ(s.room(0, g, EntityKind::Track), 10, "room for the limit");
+    CHECK_EQ(s.room(0, g + 1, EntityKind::Track), 0, "none for another generation");
+    CHECK_EQ(s.room(0, g, (EntityKind)9), 0, "none for a kind out of range");
+    std::vector<RowData> rows = makeRows(EntityKind::Track, 12);
+    rows[0].kind = EntityKind::Album;
+    rows[0].flags = 1;
+    rows[0].id = "tidal:1";
+    rows[0].location = "file:///M/Giant Steps.flac";
+    rows[0].subsong = 2;
+    rows[0].title = "Giant Steps";
+    rows[0].subtitle = "John Coltrane";
+    rows[0].detail = "Giant Steps";
+    rows[0].duration = 287.5;
+    rows[0].badge = "MAX";
+    rows[0].badgeNote = "24-bit FLAC";
+    CHECK(s.page(0, g, EntityKind::Track, rows.data(), rows.size(), 120), "taken");
+    rows[0].title = "changed after the call";
+    const RowData *first = s.row(0, SlotRef{EntityKind::Track, 0});
+    CHECK(first != nullptr, "the first row held");
+    if (first) {
+        CHECK(first->kind == EntityKind::Track, "the page's kind, not the view's");
+        CHECK_EQ(first->flags, 1, "flags");
+        CHECK_STR(first->id, "tidal:1", "id");
+        CHECK_STR(first->location, "file:///M/Giant Steps.flac", "location");
+        CHECK_EQ(first->subsong, 2, "subsong");
+        CHECK_STR(first->title, "Giant Steps", "a copy, not the caller's");
+        CHECK_STR(first->subtitle, "John Coltrane", "subtitle");
+        CHECK_STR(first->detail, "Giant Steps", "detail");
+        CHECK(first->duration == 287.5, "duration");
+        CHECK_STR(first->badge, "MAX", "badge");
+        CHECK_STR(first->badgeNote, "24-bit FLAC", "badge note");
+    }
+    CHECK_EQ(s.heldRows(0, EntityKind::Track).size(), 10, "capped at the limit");
+    CHECK_STR(s.heldRows(0, EntityKind::Track)[9].title, "track 9", "in delivery order");
+    CHECK(s.row(0, SlotRef{EntityKind::Track, 10}) == nullptr, "no eleventh row");
+    CHECK_EQ(s.room(0, g, EntityKind::Track), 0, "no room left");
+    CHECK(s.heldRows(0, EntityKind::Album).empty(), "another kind holds none");
+    CHECK(!s.page(0, g, EntityKind::Album, nullptr, 3, 0), "no rows given: nothing taken, nothing changed");
+    CHECK_EQ(s.rowsGeneration(0), g, "the rows' search");
+    s.done(0, g, Status::Ok);
+    CHECK_EQ(s.rowsGeneration(0), g, "kept after its end");
+    CHECK_EQ(s.heldRows(0, EntityKind::Track).size(), 10, "the rows too");
+    s.typed(10, "xy", false);
+    CHECK(s.heldRows(0, EntityKind::Track).empty(), "a new text holds none");
+    CHECK_EQ(s.rowsGeneration(0), 0, "and no search's rows");
+    CHECK(s.heldRows(9, EntityKind::Track).empty(), "a source out of range holds none");
+    CHECK(s.row(9, SlotRef{EntityKind::Track, 0}) == nullptr, "nor any row");
+}
+
+// D21: a new text keeps the drawn rows, stale, until the source's first page or end; stale rows are inert.
+void testStale() {
+    g_context = "stale";
+    Session s({Source{"Local", 0, false, true, 0, 0, kindBit(EntityKind::Track)}});
+    s.typed(0, "col", false);
+    uint64_t g = s.due(0)[0].generation;
+    pageOf(s, 0, g, EntityKind::Track, 3, 3);
+    s.done(0, g, Status::Ok);
+    std::vector<LayoutItem> items = s.layout();
+    CHECK_STR(describe(items), "T:Tracks F F F A:Show all (3)", "done: three rows");
+    const LayoutItem focused = items[1];
+    CHECK(usable(focused) && s.stillUsable(focused), "a filled row is usable");
+
+    s.typed(10, "colt", false);
+    items = s.layout();
+    CHECK_STR(describe(items), "T:Tracks S S S P A:P", "a new text: the rows stale, the rest placeholders");
+    CHECK(!s.stillUsable(focused), "the focused row turned stale is reported");
+    CHECK(!firstUsable(items), "nothing usable: stale rows and placeholders are inert");
+    const RowData *stale = s.rowOf(items[2]);
+    CHECK(stale && stale->title == "track 1", "a stale row keeps what it draws");
+    CHECK(s.rowOf(focused) == nullptr, "the focused row's data is gone with its search");
+    CHECK_EQ(s.placeholders(0, Section::Tracks), 1, "one slot neither filled nor stale");
+    g = s.due(10)[0].generation;
+    CHECK_STR(describe(s.layout()), "T:Tracks S S S P A:P", "still stale while searching");
+    CHECK(pageOf(s, 0, g, EntityKind::Track, 0, 0), "an empty first page changes what shows");
+    CHECK_STR(describe(s.layout()), "T:Tracks P P P P A:P", "the first page ends the stale rows");
+    s.done(0, g, Status::Ok);
+    CHECK_STR(describe(s.layout()), "", "no matches: nothing");
+
+    s.typed(20, "c", false);
+    g = s.due(20)[0].generation;
+    pageOf(s, 0, g, EntityKind::Track, 2, kTotalUnknown);
+    s.typed(30, "co", false);
+    s.due(30);
+    s.typed(40, "col", false);
+    CHECK_STR(describe(s.layout()), "T:Tracks S S P P A:P", "no page since: the older stale rows stay");
+    g = s.due(40)[0].generation;
+    s.done(0, g, Status::Failed, "boom");
+    CHECK_STR(describe(s.layout()), "", "an end with no page ends them too");
+
+    s.typed(50, "co", false);
+    g = s.due(50)[0].generation;
+    pageOf(s, 0, g, EntityKind::Track, 2, 2);
+    s.setState(60, 0, SourceState::Loading);
+    s.typed(70, "col", false);
+    CHECK_STR(describe(s.layout()), "", "a source that won't search the new text drops them");
+
+    Session t = threeSources();
+    t.typed(0, "a", false);
+    t.due(0);
+    const uint64_t tidal = t.due(400)[0].generation;
+    pageOf(t, kTidal, tidal, EntityKind::Track, 1, 1);
+    t.done(kTidal, tidal, Status::Ok);
+    t.typed(500, "%date% GREATER 1960", true);
+    const std::string syntax = describe(t.layout());
+    CHECK(syntax.find("H:TIDAL H:SoundCloud") != std::string::npos, "syntax TIDAL doesn't take: its rows go");
+    t.typed(600, "b", false);
+    t.setState(600, kTidal, SourceState::Offline);
+    t.due(100000);
+    CHECK(describe(t.layout()).find("H:TIDAL H:SoundCloud") != std::string::npos, "nor rows once it isn't ready");
+    t.hide(kLocal);
+    CHECK(describe(t.layout()).find("Local") == std::string::npos, "a hidden source shows nothing");
+}
+
+// Design 3.2 and U3-1 P1: sections by declared kinds, headers with more than one source, placeholders filled in place,
+// the collapse at the end.
+void testLayout() {
+    g_context = "layout";
+    Session s({Source{"Local", 0, false, true, 0, 150, kindBit(EntityKind::Track)},
+               Source{"TIDAL", 400, false, false, 0}});
+    CHECK(s.layout().empty(), "nothing with no text");
+    s.typed(0, "a", false);
+    const uint64_t local = s.due(0)[0].generation;
+    const std::string tidalOpen = "H:TIDAL T:Tracks P P P P T:Albums P P P T:Artists P P P A:P";
+    CHECK_STR(describe(s.layout()), "H:Local T:Tracks P P P P A:P " + tidalOpen, "every slot while waiting");
+    pageOf(s, kLocal, local, EntityKind::Track, 2, 1204);
+    std::vector<LayoutItem> items = s.layout();
+    CHECK_STR(describe(items), "H:Local T:Tracks F F P P A:Show all (1,204) " + tidalOpen,
+              "the placeholders fill in place");
+    CHECK(items[2].ref == (SlotRef{EntityKind::Track, 0}) && items[3].ref == (SlotRef{EntityKind::Track, 1}),
+          "each slot's row");
+    CHECK_EQ(items[2].generation, local, "the row's search");
+    CHECK(s.rowOf(items[3]) && s.rowOf(items[3])->title == "track 1", "a filled row's data");
+    CHECK(!s.rowOf(items[4]) && !s.rowOf(items[0]), "none for a placeholder or a header");
+    pageOf(s, kLocal, local, EntityKind::Track, 1, 1204, 2);
+    CHECK_STR(describe(s.layout()), "H:Local T:Tracks F F F P A:Show all (1,204) " + tidalOpen, "a later page");
+    s.done(kLocal, local, Status::Ok);
+    CHECK_STR(describe(s.layout()), "H:Local T:Tracks F F F A:Show all (1,204) " + tidalOpen,
+              "at its end with no later rows shown, the empty slot goes");
+    const uint64_t tidal = s.due(400)[0].generation;
+    pageOf(s, kTidal, tidal, EntityKind::Album, 1, 1);
+    s.done(kTidal, tidal, Status::Ok);
+    CHECK_STR(describe(s.layout()), "H:Local T:Tracks F F F A:Show all (1,204) H:TIDAL T:Albums F",
+              "TIDAL's end: only its album; no Show all with no tracks");
+
+    Session one({Source{"Local", 0, false, true, 0}});
+    one.typed(0, "x", false);
+    one.due(0);
+    CHECK(describe(one.layout()).rfind("T:Tracks P P P P T:Albums P P P T:Artists P P P A:P", 0) == 0,
+          "one source: no header, every declared kind's section");
+    Session albums({Source{"Albums", 0, false, false, 0, 0, kindBit(EntityKind::Album)}});
+    albums.typed(0, "x", false);
+    CHECK_STR(describe(albums.layout()), "T:Albums P P P", "no tracks declared: no Show all");
+    Session mixes({Source{"Mixcloud", 0, false, false, 0, 0, kindBit(EntityKind::Mix)}});
+    mixes.typed(0, "x", false);
+    const uint64_t m = mixes.due(0)[0].generation;
+    pageOf(mixes, 0, m, EntityKind::Mix, 2, 2);
+    mixes.done(0, m, Status::Ok);
+    CHECK_STR(describe(mixes.layout()), "T:Tracks F F", "mixes in Tracks; Show all counts tracks only");
+    Session cloud({Source{"SoundCloud", 0, true, false, 0}});
+    cloud.typed(0, "x", false);
+    CHECK_STR(describe(cloud.layout()), "", "Return awaited: nothing yet");
+}
+
+// Design 3.2: once a later source showed rows, an earlier one keeps every slot at its end, so none of them moves.
+void testKeepSlots() {
+    g_context = "keep slots";
+    const auto two = [] {
+        return Session({Source{"Library", 0, false, true, 0, 0, kindBit(EntityKind::Track) | kindBit(EntityKind::Album)},
+                        Source{"Elsewhere", 0, false, true, 0, 0, kindBit(EntityKind::Track)}});
+    };
+    Session s = two();
+    s.typed(0, "a", false);
+    const std::vector<Start> starts = s.due(0);
+    pageOf(s, 1, starts[1].generation, EntityKind::Track, 2, 2);
+    pageOf(s, 0, starts[0].generation, EntityKind::Track, 1, 1);
+    const std::vector<LayoutItem> before = s.layout();
+    CHECK_STR(describe(before),
+              "H:Library T:Tracks F P P P T:Albums P P P A:Show all (1) H:Elsewhere T:Tracks F F P P A:Show all (2)",
+              "both searching");
+    s.done(0, starts[0].generation, Status::Ok);
+    const std::vector<LayoutItem> after = s.layout();
+    CHECK_STR(describe(after),
+              "H:Library T:Tracks F B B B T:Albums B B B A:Show all (1) H:Elsewhere T:Tracks F F P P A:Show all (2)",
+              "the Library's slots stay, blank");
+    const auto filledLines = [](const std::vector<LayoutItem> &items, size_t source) {
+        std::vector<uint32_t> lines;
+        for (const LayoutItem &item : items) {
+            if (item.source == source && item.type == ItemType::Row && item.state == RowState::Filled) {
+                lines.push_back(item.index);
+            }
+        }
+        return lines;
+    };
+    CHECK(filledLines(after, 1) == filledLines(before, 1) && filledLines(after, 1).size() == 2,
+          "Elsewhere's rows at the same lines");
+    s.done(1, starts[1].generation, Status::Ok);
+    CHECK_STR(describe(s.layout()), "H:Library T:Tracks F B B B T:Albums B B B A:Show all (1) H:Elsewhere T:Tracks F F "
+                                    "A:Show all (2)",
+              "the last source collapses: nothing after it moves");
+
+    Session early = two();
+    early.typed(0, "a", false);
+    const std::vector<Start> e = early.due(0);
+    pageOf(early, 0, e[0].generation, EntityKind::Track, 0, 0);
+    early.done(0, e[0].generation, Status::Ok);
+    CHECK_STR(describe(early.layout()), "H:Library H:Elsewhere T:Tracks P P P P A:P",
+              "ended before any later row: it collapses");
+    pageOf(early, 1, e[1].generation, EntityKind::Track, 1, 1);
+    CHECK_STR(describe(early.layout()), "H:Library H:Elsewhere T:Tracks F P P P A:Show all (1)",
+              "settled at its end: later rows don't reopen it");
+
+    Session stale = two();
+    stale.typed(0, "a", false);
+    std::vector<Start> st = stale.due(0);
+    pageOf(stale, 1, st[1].generation, EntityKind::Track, 1, 1);
+    stale.done(1, st[1].generation, Status::Ok);
+    stale.done(0, st[0].generation, Status::Ok);
+    stale.typed(10, "ab", false);
+    st = stale.due(10);
+    stale.done(0, st[0].generation, Status::Ok);
+    CHECK_STR(describe(stale.layout()), "H:Library H:Elsewhere T:Tracks S P P P A:P",
+              "a later source's stale rows don't keep the slots: they are about to be replaced");
+}
+
+void testShowAll() {
+    g_context = "show all";
+    const auto shown = [](uint32_t rows, uint32_t total) {
+        Session one({Source{"Fake", 0, false, false, 0, 0, kindBit(EntityKind::Track)}});
+        one.typed(0, "x", false);
+        const uint64_t g = one.due(0)[0].generation;
+        pageOf(one, 0, g, EntityKind::Track, rows, total);
+        one.done(0, g, Status::Ok);
+        const std::vector<LayoutItem> items = one.layout();
+        return items.empty() || items.back().type != ItemType::ShowAll ? std::string("none") : items.back().text;
+    };
+    CHECK_STR(shown(10, 1204), "Show all (1,204)", "the track total");
+    CHECK_STR(shown(10, kTotalUnknown), "Show all (10+)", "unknown at the limit");
+    CHECK_STR(shown(3, kTotalUnknown), "Show all (3)", "unknown under the limit");
+    CHECK_STR(shown(0, 0), "none", "no tracks: none");
+    CHECK_STR(shown(0, 12), "Show all (12)", "a total with no rows");
+}
+
+void testSomethingToShow() {
+    g_context = "something to show";
+    Session s({Source{"Local", 0, false, true, 0}});
+    CHECK(!s.hasSomethingToShow(), "an empty field");
+    s.typed(0, "x", false);
+    CHECK(s.hasSomethingToShow(), "placeholders while waiting");
+    uint64_t g = s.due(0)[0].generation;
+    pageOf(s, 0, g, EntityKind::Track, 0, 0);
+    s.done(0, g, Status::Ok);
+    CHECK(!s.hasSomethingToShow(), "no matches: nothing covers");
+    s.typed(10, "xy", false);
+    g = s.due(10)[0].generation;
+    pageOf(s, 0, g, EntityKind::Artist, 1, 1);
+    s.done(0, g, Status::Ok);
+    CHECK(s.hasSomethingToShow(), "a row");
+    s.typed(20, "xyz", false);
+    CHECK(s.hasSomethingToShow(), "stale rows");
+
+    Session tidal({Source{"TIDAL", 0, false, false, 0}});
+    tidal.typed(0, "%date% GREATER 1960", true);
+    CHECK(!tidal.hasSomethingToShow(), "syntax it doesn't take");
+    Session cloud({Source{"SoundCloud", 0, true, false, 0}});
+    cloud.typed(0, "x", false);
+    CHECK(!cloud.hasSomethingToShow(), "Return awaited");
+}
+
+void testUsable() {
+    g_context = "usable";
+    std::vector<LayoutItem> items(8);
+    items[0].type = ItemType::SectionTitle;
+    items[1].state = RowState::Stale;
+    items[2].state = RowState::Filled;
+    items[3].state = RowState::Placeholder;
+    items[4].state = RowState::Filled;
+    items[5].state = RowState::Blank;
+    items[6].type = ItemType::ShowAll;
+    items[6].state = RowState::Filled;
+    items[7].type = ItemType::ShowAll;
+    items[7].state = RowState::Placeholder;
+    CHECK(firstUsable(items) == 2u, "the first filled row");
+    CHECK(nextUsable(items, 2, +1) == 4u, "Down skips the placeholder");
+    CHECK(nextUsable(items, 4, +1) == 6u, "and the blank, to Show all");
+    CHECK(!nextUsable(items, 6, +1), "nothing past the end");
+    CHECK(nextUsable(items, 6, -1) == 4u, "Up");
+    CHECK(!nextUsable(items, 2, -1), "nothing above the first, the stale row skipped");
+    CHECK(!nextUsable(items, 2, 0), "no direction");
+    CHECK(nextUsable(items, 99, -1) == 6u, "from past the end, up");
+    CHECK(!firstUsable(std::vector<LayoutItem>()), "an empty layout");
+    LayoutItem header;
+    header.type = ItemType::SourceHeader;
+    CHECK(!usable(header), "a header");
+}
+
+void testMarkSource() {
+    g_context = "mark source";
+    Session s = threeSources();
+    s.markSource(kTidal);
+    s.typed(0, "a", false);
+    CHECK(s.marked() == kLocal, "a mark set with no text is ignored");
+    s.markSource(kCloud);
+    CHECK(s.marked() == kCloud, "set directly");
+    CHECK(s.line(kCloud, 0).marked, "its line marked");
+    s.markSource(9);
+    CHECK(s.marked() == kCloud, "a source out of range is ignored");
+    s.hide(kTidal);
+    s.markSource(kTidal);
+    CHECK(s.marked() == kCloud, "a hidden source is ignored");
+}
+
+// S36: syntax under the own engine (debounce 0) waits the syntax debounce, 150 ms for Local; the larger one wins.
+void testSyntaxDebounce() {
+    g_context = "syntax debounce";
+    Session s({Source{"Local", 0, false, true, 0, 150}, Source{"TIDAL", 400, false, false, 0}});
+    s.typed(0, "%date% GREATER 1960", true);
+    CHECK(s.due(149).empty(), "under own, syntax waits");
+    CHECK(sourcesOf(s.due(150)) == std::vector<size_t>({kLocal}), "150 ms after the key");
+    s.typed(200, "%date% GREATER 1961", true);
+    s.typed(260, "%date% GREATER 1962", true);
+    CHECK(s.due(409).empty(), "each key restarts it");
+    CHECK(sourcesOf(s.due(410)) == std::vector<size_t>({kLocal}), "150 ms after the last key");
+    s.typed(500, "coltrane", false);
+    CHECK(sourcesOf(s.due(500)) == std::vector<size_t>({kLocal}), "plain text at once under own");
+    s.setDebounce(kLocal, 150);
+    s.typed(1000, "%date% GREATER 1963", true);
+    CHECK(s.due(1149).empty(), "under core, 150 ms as before");
+    CHECK(sourcesOf(s.due(1150)) == std::vector<size_t>({kLocal}), "and due then");
+    s.setDebounce(kLocal, 300);
+    s.typed(2000, "%date% GREATER 1964", true);
+    CHECK(s.due(2299).empty(), "a longer debounce wins");
+    CHECK(sourcesOf(s.due(2300)) == std::vector<size_t>({kLocal}), "due after it");
 }
 
 void testOrigin() {
@@ -357,6 +739,15 @@ int main() {
     testEnterTarget();
     testKnownEmpty();
     testLines();
+    testRows();
+    testStale();
+    testLayout();
+    testKeepSlots();
+    testShowAll();
+    testSomethingToShow();
+    testUsable();
+    testMarkSource();
+    testSyntaxDebounce();
     testOrigin();
     TEST_MAIN_END();
 }
