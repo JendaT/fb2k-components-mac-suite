@@ -195,12 +195,13 @@ void probeEvent(uint32_t id, jl_source_contract::EventType type, uint32_t kind =
     log.events[task->provider].push_back(event);
 }
 
-// A search about to start: its record and Start event; 0 while not recording.
-uint32_t probeStart(size_t provider) {
+// A search about to start, for a session's source: its record and Start event; 0 while not recording.
+uint32_t probeStart(size_t provider, size_t source) {
     ProbeLog &log = probeLog();
     if (!log.on) return 0;
     HostProbeTask task;
     task.provider = provider;
+    task.source = source;
     task.startNs = probeNow();
     log.tasks.push_back(task);
     const uint32_t id = log.base + (uint32_t)log.tasks.size();
@@ -381,6 +382,7 @@ public:
             if (record->cancelNs != 0) record->pagesAfterCancel++;
             record->rows += rows;
             record->lastTotal = total;
+            if (kind == jl_kind_track && record->trackPageNs == 0) record->trackPageNs = probeNow();
         }
         probeEvent(m_probeTask, jl_source_contract::EventType::Page, (uint32_t)kind, rows);
 #endif
@@ -482,7 +484,7 @@ void HostSession::Impl::startSearch(const SearchSession::Start &start) {
     query.flags = enterFlag ? jl_query_enter : 0u;
     auto made = fb2k::service_new<HostSearchSink>(weak_from_this(), start.source, start.generation);
 #if SIMPLAYLIST_PROBE
-    const uint32_t record = probeStart(providerOf[start.source]);
+    const uint32_t record = probeStart(providerOf[start.source], start.source);
     made->m_probeTask = record;
     probeLog().inside = record;
 #endif

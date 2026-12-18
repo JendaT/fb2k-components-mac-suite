@@ -2916,8 +2916,9 @@ Kinds:
   stay in the run copy.
 - `search`, `search_offmain`: under "Search trial" (U1-0). `measure_open_path.sh --search` writes them. Custom indexes only;
   one metadb row for the tag-edit check's track.
-- `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k`. It writes
-  nothing to the run copy; the own engine's pin goes in the config overlay.
+- `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k` and `engine`
+  (U3-1 P0: 1 own, 0 core), which the trial echoes. It writes nothing to the run copy; the engine's pin goes in the config
+  overlay.
 - `search_flow`: under "Search flow trial" (U2-1). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
   jl_search layout. With Browsing on, its Shows write the run copy's Browser, and its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
@@ -5013,7 +5014,9 @@ U1-4 of `docs/design/2026-11-17-unified-search.md` (sections 5.5 and 6): the rea
 probe as a jl_search element would drive it, against Local and three fake sources, before any search UI exists. It answers
 U1's exit rows the host owns: a cancel storm leaves no late page and one `on_done` per task, a hung source reads "isn't
 answering" at its deadline without blocking main, a throwing source is isolated and logged once, a flood stops at the limit,
-and Local through the host stays under 30 ms at p95. Probe only: none of it is in a normal build (the `nm` rows above).
+and Local through the host meets its engine's target (S30): under the own engine 30 ms at p95 over every key, under the
+core engine 600 ms at p95 over each pick's last key, its 150 ms debounce included (U3-1 P0). Probe only: none of it is in a
+normal build (the `nm` rows above).
 
 **The fake sources.** `probe_sandbox.sh launch --fake-source` sets `SPL_PROBE_FAKE_SOURCE=1`, and the probe's arming then
 registers three `jl_source_provider`s, Fake A, Fake B and Fake C (`SearchProbeFake.mm`, a GUID each), as local statics, as the
@@ -5025,19 +5028,20 @@ from `search()`, C++ (`std::runtime_error`) or Objective-C (`NSException`). Ever
 contract asks; `on_done` goes once per task. They ignore the text they are given: their rows are "Fake row" with ids
 `fake-<slot>-<n>`.
 
-**The host's record.** In a probe build `SourceHost.mm` records each task (its start, cancel and `on_done`, its pages, those
-after the cancel, those that changed the session, its rows and last total, whether its `on_done` was taken) and every call
-in `shared/jl_source_contract.h`'s form, so `violations()` checks each provider's calls with its declared kinds and the
-host's limit (`kRowsPerKind`, 10). `hostProbeRecord(true)` starts it afresh at each step. The record is the probe's only:
-the session behaves the same with it on.
+**The host's record.** In a probe build `SourceHost.mm` records each task (the session source it searched for, its start,
+cancel, first track page and `on_done`, its pages, those after the cancel, those that changed the session, its rows and last
+total, whether its `on_done` was taken) and every call in `shared/jl_source_contract.h`'s form, so `violations()` checks
+each provider's calls with its declared kinds and the host's limit (`kRowsPerKind`, 10). `hostProbeRecord(true)` starts it
+afresh at each step. The record is the probe's only: the session behaves the same with it on.
 
-`measure_open_path.sh --search-host --label <name>` runs it: one launch on a fresh run copy owned by the label, the 10k
-fixture active (its picks are the search trial's, seed and prefixes), the own engine pinned (`{"search_engine": 1}`),
-`--fake-source` to the launch, a quit-check after it. A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing
-else. About 3 min, not measured yet (the hang step alone is 15 s). The plan:
+`measure_open_path.sh --search-host [--engine own|core] --label <name>` runs it: one launch on a fresh run copy owned by the
+label, the 10k fixture active (its picks are the search trial's, seed and prefixes), the engine pinned (`{"search_engine":
+1}`, own, unless `--engine core` pins `{"search_engine": 0}`) and named in the trial's plan, `--fake-source` to the launch, a
+quit-check after it. A label, `--engine`, `--component`, `--dry-run` and `--no-daily-ok`, nothing else; `--engine` with any
+other mode is refused. About 3 min, not measured yet (the hang step alone is 15 s). The plan (`"engine": 0` under core):
 
 ```json
-{"kind": "search_host", "f10k": {"name": "probe 10k"}}
+{"kind": "search_host", "engine": 1, "f10k": {"name": "probe 10k"}}
 ```
 
 The trial (`search_host`), from the first draw and a settled launch (`# search_settle`), one host session, each step with
@@ -5047,48 +5051,67 @@ installed for the trial only):
 | Step | What it does | Line |
 |---|---|---|
 | enum | opens the session; the sources in order, Local first, the three fakes found | `search_host_enum providers= sources= order= local_first= fakes=` |
-| warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it) | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
-| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's `on_done` | `search_host_key pick= qlen= engine= ms= hits= status= aborted= same=` |
+| warm | one text, so Local builds its corpus (snapshot slices on main, the engine off it); under core once the debounce is out | `search_host_warm ms= timed_out= tracks= engine= snap_ms= slice_max_ms= lib_items_ms= own_build_ms= core_build_ms=` |
+| local | the picks typed a character every 80 ms, 200 ms between picks; per key, setText to Local's first track page (`track_ms`) and to its `on_done` (`ms`) | `search_host_key pick= qlen= engine= source= ms= track_ms= hits= status= aborted= started= same=` |
 | storm | 300 keys 2 ms apart, every source searching each; Fake A in pages (3 of 3 rows, within the limit of 10), Fake B racy, Fake C at once | `search_host_storm source= tasks= cancelled= done_once= done_missing= done_extra= pages= late_offered= late_taken= violations=`, one per source, and `search_host_abort keys= gap_ms= timed_out= n= p50_ms= p95_ms= max_ms=` (Local's cancel to its `on_done`) |
 | flood | Fake C sends 500 pages of 20 rows, no total | `search_host_flood pages= rows= changed= limit= line_ok= timed_out= violations=` |
 | hang | Fake A never answers; its line watched for "isn't answering" | `search_host_hang deadline_ms= answering_ms= cancel_ms= tasks= dones= done_taken= violations=` |
 | throw | Fake B throws C++, Fake C Objective-C, at one text; a second text 300 ms later; a second session opened | `search_host_throw source= kind= hidden= searches= logs= line_visible=`, one per thrower, and `search_host_isolated local= fake_a= fake_a_line_ok= second_sources= second_fakes=` |
 
-Each step ends with `search_host_busy step= busy_max_ms= passes=`. A key is aborted when its search has no `on_done` by the
-next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space after a word,
-starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its p95 read inf). A source's name in a line has its spaces as `_`. The trial ends
-`trial_end kind=search_host status=` `ok`, `no_fake` (the launch had no `--fake-source`), `no_sources` (Local or a fake
-missing from the session) or `error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's
-number, never a typed text.
+`trial_begin` carries `engine=` (the setting as Local reads it) and `engine_pinned=` (the plan's `engine`, `-` when it names
+none). Each step ends with `search_host_busy step= busy_max_ms= passes=`. A key's search is the first the host started for
+Local's session source (`source=`, the session's index) at or after the key. A key is aborted when its search has no
+`on_done` by the next key, ended other than ok, or was cancelled. A key that leaves the normalized query as it was, a space
+after a word, starts no search: `same=1`, and the verdict leaves it out (u14host2 counted 12 such keys as aborted, so its
+p95 read inf). A key whose search hadn't started when the next key came, Local's 150 ms debounce under the core engine,
+is `started=0` (U3-1 P0; before it, such a key read `aborted=1`): no time, and neither a key nor aborted. Each pick's last
+key, the warm text, the storm's last key that changed the query and the throw step's second text wait for Local's own
+search to start and end (up to 5 s; the warm 60 s), as every recorded search being done says nothing while a debounce
+runs. A source's name in a line has its spaces as `_`. The trial ends `trial_end kind=search_host status=` `ok`,
+`no_fake` (the launch had no `--fake-source`), `no_sources` (Local or a fake missing from the session) or `error`, with
+`keys= key_aborted= keys_same= keys_unstarted=`. **Privacy:** as the search trial: counts, times, a text's length and its
+pick's number, never a typed text.
 
 `probe_report.py --search-host-verdict <folder>` prints pass, or fail and which checks; `--search-host-report <folder>` the
 checks with their evidence, Local's corpus, the abort latency, each step's longest main pass and the storm by source, as
-markdown (the driver writes it to `<label>.search_host.md`). Both exit 2 on a fail. The checks:
+markdown (the driver writes it to `<label>.search_host.md`), with the engine pinned. Both exit 2 on a fail. The checks:
 
 | Check | Pass |
 |---|---|
-| The trial ran | `status=ok`, `fake=1` and engine own at `trial_begin`; `local_first=1` and `fakes=1` |
-| Cancel storm | every source `late_taken=0`, `done_missing=0`, `done_extra=0`; no violation but Fake B's `page_after_cancel` (its script); Fake B `late_offered` over 0, else the drop went untested; all four sources reported |
+| The trial ran | `status=ok`, `fake=1` and `engine=` the pinned engine at `trial_begin` (`engine_pinned`, 0 or 1; own when absent or `-`, a probe from before U3-1 P0); `local_first=1` and `fakes=1` |
+| Cancel storm | every source `late_taken=0`, `done_missing=0`, `done_extra=0`; no violation but Fake B's `page_after_cancel` (its script); Fake B `late_offered` over 0, else the drop went untested; all four sources reported, Local with at least one task (under core the debounce leaves it one, the storm's last key's) |
 | Hang | `answering_ms` from the deadline to 500 ms past it; the hang step's longest main pass under 16 ms; the hung task's `on_done` came once and wasn't taken; no violation |
 | Throw | each thrower hidden, asked once, logged once, its line gone; Local and Fake A answered the second text, Fake A's line reads "Fake A — 3 tracks"; a second session lists one fake |
 | Flood | one page changed the line (the rest past the limit cost no redraw), the line reads "Fake C — 10+ tracks", the contract's `rows over the limit` caught it, the flood ended |
-| Local through the host | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |
+| Local through the host (own) | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |
+| Local through the host (core) | p95 over each pick's last key under 600 ms at N, the 150 ms debounce included (S30); every key's p95 and the debounced count reported, not judged |
 
-The abort latency is reported against the design's 10 ms (section 7), not judged; so are the other steps' main passes. The
-label's own report has a "Search host" section with each launch's verdict, and in every label it flags a launch with no
-`search_host` trial whose `# search_idle` at quit says the host listed providers (`enumerated=1`) or Local built a corpus
-(`builds` over 0): U1's exit row, classic unchanged without jl_search. A launch with no such line, from an older probe or
-with no quit, says nothing.
+A key's time is its `track_ms` (the first track page, what the strip first shows) when the line has one and it is 0 or
+more, else its `ms` (lines from before U3-1 P0 have only `ms`). A `started=0` key has no time, except a pick's last key:
+nothing came after it to swallow its search, so it is infinite. The evidence gives the debounced keys' count under both
+engines. The abort latency is reported against the design's 10 ms (section 7), not judged; so are the other steps' main
+passes; under core the storm usually leaves no cancelled Local search to time. The label's own report has a "Search host"
+section with each launch's verdict, and in every label it flags a launch with no `search_host` trial whose `# search_idle`
+at quit says the host listed providers (`enumerated=1`) or Local built a corpus (`builds` over 0): U1's exit row, classic
+unchanged without jl_search. A launch with no such line, from an older probe or with no quit, says nothing.
 
-`Tests/probe_report_check.py` holds the verdict on a fixture (`hostok`, synthetic): each check's evidence, and each broken in
-turn (an error end, no fakes, the core engine, Local not first, a late page taken, a task with no `on_done` and one with two,
-a racy page from Local, Fake B sending none, a source missing, an answer late, early and never, a long pass in the hang and
-one elsewhere that isn't judged, the hung task's `on_done` taken, a throw logged twice, a thrower asked again or still shown,
-Local silent after the throws, a second session listing a thrower, a flood that redrew per page, wasn't capped or wasn't
-caught, an aborted key, a slow key, the fit at 100k, two failures in order, abort latency over 10 ms), the command line,
-and the `# search_idle` flag (no line, a quiet one, providers listed, a corpus built, the search host launch exempt).
-`probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the plan, `--fake-source` on that launch alone, the
-quit-check, the owned copy, the report's section, and a late page taken failing the run. `Tests/SearchSessionTests.cpp`
+`Tests/probe_report_check.py` holds the verdict on two fixtures (synthetic). `hostok`, an own launch in the lines from
+before U3-1 P0 (no `engine_pinned`, `started` or `track_ms`), so read as before: each check's evidence, and each broken in
+turn (an error end, no fakes, the core engine with nothing pinned, Local not first, a late page taken, a task with no
+`on_done` and one with two, a racy page from Local, Fake B sending none, a source missing, an answer late, early and never,
+a long pass in the hang and one elsewhere that isn't judged, the hung task's `on_done` taken, a throw logged twice, a
+thrower asked again or still shown, Local silent after the throws, a second session listing a thrower, a flood that redrew
+per page, wasn't capped or wasn't caught, an aborted key, a slow key, the fit at 100k, two failures in order, abort latency
+over 10 ms), a debounced key neither a key nor aborted, a pick's last key never started infinite, and a key timed at its
+track page or, with none, its `on_done`. `hostcore`, a core launch (`engine_pinned=0`): it passes, at 590 and 599.9 ms, and
+fails at 610; its time is the track page's, not the `on_done`'s, which it falls back to with none; a last key never started
+or aborted fails; a slow key before the last isn't judged; a setting other than the pinned engine, or a pinned engine
+neither own nor core, fails the trial's check; Local's one storm task passes and none fails; the report names the engine.
+Then the command line, and the `# search_idle` flag (no line, a quiet one, providers listed, a corpus built, the search host
+launch exempt). `probe_sandbox_selftest.sh` holds the driver's refusals (`--engine` without `--search-host`, a value
+neither own nor core, none), the dry run, the plan, `--fake-source` on that launch alone, the quit-check, the owned copy,
+the report's section, a late page taken failing the run, and a core launch: its dry run, its plan (`"engine": 0` and
+`{"search_engine": 0}`), its pass by the core's row, `engine_pinned=0` in its events. `Tests/SearchSessionTests.cpp`
 holds the session's side of the flood: rows past the limit are dropped and a page that changes nothing says so.
 
 **Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Not run yet: the first run's

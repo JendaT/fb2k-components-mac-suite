@@ -99,7 +99,9 @@ size_t providerThrowLogs(size_t provider);  // its "threw" console lines
 // Every search the host starts while recording is on, one record each, with the provider's calls on it.
 struct HostProbeTask {
     size_t provider = 0;
+    size_t source = 0;        // the session's source it searched for (two sources may share a provider)
     uint64_t startNs = 0;     // the host called search() (CLOCK_UPTIME_RAW, as the probe's nowNs)
+    uint64_t trackPageNs = 0; // the first on_page of the track kind; 0 none
     uint64_t cancelNs = 0;    // the host called cancel(); 0 never
     uint64_t doneNs = 0;      // the first on_done; 0 none
     uint32_t doneStatus = 0;  // its jl_source_status

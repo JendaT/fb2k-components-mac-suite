@@ -1,0 +1,43 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=41	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1 album_colors=0 search_engine=0
+1000000000	instantiate	259	0	0	0
+1100000000	draw_r1	259	0	40	10
+# trial	index=0 kind=search_host	loadavg=1.00 1.00 1.00
+# search_settle	1900000000	index=0 status=ok waited_ms=400 panels=1 work=0 changes=0 quiet=1
+# trial_begin	2010000000	index=0 kind=search_host fake=1 engine=0 engine_pinned=0 playlists=41 f10k=1
+# search_picks	2020000000	index=0 picks=2 keys=6 keyword_skips=0
+# search_host_enum	2030000000	index=0 providers=4 sources=4 order=Local,Fake_A,Fake_B,Fake_C local_first=1 fakes=1
+# search_host_warm	2040000000	index=0 ms=1412.50 timed_out=0 tracks=80240 engine=0 snap_ms=118.20 slice_max_ms=12.10 lib_items_ms=0.20 own_build_ms=0.00 core_build_ms=905.30
+# search_host_busy	2050000000	index=0 step=warm busy_max_ms=12.40 passes=30
+# search_host_key	2060000000	index=0 pick=0 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
+# search_host_key	2070000000	index=0 pick=0 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
+# search_host_key	2080000000	index=0 pick=0 qlen=3 engine=0 source=0 ms=421.10 track_ms=420.00 hits=600 status=0 aborted=0 started=1 same=0
+# search_host_key	2090000000	index=0 pick=1 qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0
+# search_host_key	2100000000	index=0 pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1 started=1 same=0
+# search_host_key	2110000000	index=0 pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1 same=0
+# search_host_busy	2120000000	index=0 step=local busy_max_ms=6.80 passes=120
+# search_host_busy	2130000000	index=0 step=storm busy_max_ms=9.10 passes=400
+# search_host_storm	2140000000	index=0 source=Fake_A tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=12 late_offered=0 late_taken=0 violations=none
+# search_host_storm	2150000000	index=0 source=Fake_B tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=311 late_offered=299 late_taken=0 violations=page_after_cancel:299
+# search_host_storm	2160000000	index=0 source=Fake_C tasks=300 cancelled=290 done_once=300 done_missing=0 done_extra=0 pages=10 late_offered=0 late_taken=0 violations=none
+# search_host_storm	2170000000	index=0 source=Local tasks=1 cancelled=0 done_once=1 done_missing=0 done_extra=0 pages=1 late_offered=0 late_taken=0 violations=none
+# search_host_abort	2180000000	index=0 keys=300 gap_ms=2 timed_out=0 n=0 p50_ms=0.00 p95_ms=0.00 max_ms=0.00
+# search_host_busy	2190000000	index=0 step=flood busy_max_ms=4.20 passes=510
+# search_host_flood	2200000000	index=0 pages=500 rows=10000 changed=1 limit=10 line_ok=1 timed_out=0 violations=rows_over_the_limit:1
+# search_host_busy	17210000000	index=0 step=hang busy_max_ms=3.10 passes=320
+# search_host_hang	17220000000	index=0 deadline_ms=15000 answering_ms=15004.20 cancel_ms=15003.90 tasks=1 dones=1 done_taken=0 violations=none
+# search_host_busy	17230000000	index=0 step=throw busy_max_ms=2.20 passes=40
+# search_host_throw	17240000000	index=0 source=Fake_B kind=cpp hidden=1 searches=1 logs=1 line_visible=0
+# search_host_throw	17250000000	index=0 source=Fake_C kind=objc hidden=1 searches=1 logs=1 line_visible=0
+# search_host_isolated	17260000000	index=0 local=1 fake_a=1 fake_a_line_ok=1 second_sources=2 second_fakes=1
+# trial_end	17270000000	index=0 kind=search_host status=ok elapsed_ms=15270 keys=3 key_aborted=1 keys_same=0 keys_unstarted=3
+# trial	quit	loadavg=1.00 1.00 1.00
+# search_idle	17280000000	enumerated=1 providers=4 builds=1 engine=0
+17290000000	quit_wait_b	259	0	0	0
+17290000001	quit_wait_e	259	0	0	0

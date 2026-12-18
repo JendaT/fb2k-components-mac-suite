@@ -1,0 +1,1 @@
+{"matrix": "search_host", "label": "hostcore", "row": "search_host", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "pin_settings": {"search_engine": 0}, "trials": [{"kind": "search_host", "engine": 0, "f10k": {"name": "probe 10k"}}], "then": "quit"}

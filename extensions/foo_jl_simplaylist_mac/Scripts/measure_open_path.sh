@@ -41,8 +41,8 @@
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --search-host --label <name> [--component <archived .component>] [--dry-run]
-#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-host [--engine own|core] --label <name> [--component <archived .component>]
+#       [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search-flow --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --kinds --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
@@ -518,14 +518,16 @@
 #                  docs/OPEN_PATH_PROBE.md.
 #   --search-host  U1-4, the source host driven through Local and the probe's fake sources (docs/design/
 #                  2026-11-17-unified-search.md, 5.5 and section 6): one launch on a fresh copy with the 10k fixture
-#                  active, the own engine pinned (search_engine 1) and the three fake sources registered (probe_sandbox.sh
-#                  launch --fake-source). The trial opens one host session, as a jl_search element would, lets Local
-#                  build its corpus, types the search trial's picks through the host a character every 80 ms, then a
-#                  cancel storm (300 keys 2 ms apart, one fake a racy provider), a flood past the limit, a hang to the
-#                  15 s deadline and two throws (C++ and Objective-C). Nothing is written to the profile. The verdict is
-#                  probe_report.py --search-host-verdict over the launch's folder. The copy is the label's: no --reuse-run
-#                  runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial"
-#                  in docs/OPEN_PATH_PROBE.md.
+#                  active, the engine pinned (own unless --engine says core: search_engine 1 or 0, and the same in the
+#                  trial's plan) and the three fake sources registered (probe_sandbox.sh launch --fake-source). The
+#                  trial opens one host session, as a jl_search element would, lets Local build its corpus, types the
+#                  search trial's picks through the host a character every 80 ms, then a cancel storm (300 keys 2 ms
+#                  apart, one fake a racy provider), a flood past the limit, a hang to the 15 s deadline and two throws
+#                  (C++ and Objective-C). Nothing is written to the profile. The verdict is probe_report.py
+#                  --search-host-verdict over the launch's folder, Local judged by the pinned engine's rule (own: every
+#                  key's p95 under 30 ms; core: each pick's last key's p95 under 600 ms, the debounce included). The
+#                  copy is the label's: no --reuse-run runs on it. A label, --engine, --component, --dry-run and
+#                  --no-daily-ok, nothing else. See "Search host trial" in docs/OPEN_PATH_PROBE.md.
 #   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
 #                  2026-11-17-unified-search.md, U2): three launches, each on a fresh copy with the 10k fixture active and
 #                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
@@ -761,8 +763,10 @@ FIELDS=0
 FIELDS_PROVIDER=()
 # --search (U1-0).
 SEARCH=0
-# --search-host (U1-4), and what the next launch takes for its fake sources.
+# --search-host (U1-4), its --engine (U3-1 P0: own or core, own when not given), and what the next launch takes for its
+# fake sources.
 SEARCH_HOST=0
+SEARCH_HOST_ENGINE=""
 FAKE_SOURCE_PROVIDER=()
 # --search-flow (U2-1).
 SEARCH_FLOW=0
@@ -3379,20 +3383,26 @@ run_fileinfo() {
 
 # ---------------------------------------------------------------------------------- search host
 
+# The engine --search-host pins: its name (own unless --engine core) and its search_engine value (1 own, 0 core).
+search_host_engine() { printf '%s' "${SEARCH_HOST_ENGINE:-own}"; }
+search_host_engine_value() { if [ "$(search_host_engine)" = core ]; then printf 0; else printf 1; fi; }
+
 # U1-4 (docs/design/2026-11-17-unified-search.md, section 6): one launch on a fresh copy, owned at once, with the 10k fixture
-# active (the picks come from it), the own engine pinned and the probe's fake sources registered, and a quit-check.
+# active (the picks come from it), the engine pinned (U3-1 P0: in the config overlay and in the trial's plan, which the
+# trial echoes as engine_pinned) and the probe's fake sources registered, and a quit-check.
 search_host_attempt() {
-    local index result
+    local index result engine
     reset_run || return $?
     index="$(target_index 10k)"
     sandbox prepare-run --active "${index:-0}" || return $?
     set_run_owner "$LABEL.search_host"
     ART_EXPECT=any
-    STYLE_PIN_JSON='{"search_engine": 1}'
+    engine="$(search_host_engine_value)"
+    STYLE_PIN_JSON="{\"search_engine\": $engine}"
     QUIT_CHECK=1
     FAKE_SOURCE_PROVIDER=(--fake-source)
-    TRIALS_JSON="{\"kind\": \"search_host\", \"f10k\": {$(target_fields 10k)}}"
-    TRIALS_TEXT="search_host: one host session over Local (own engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"f10k\": {$(target_fields 10k)}}"
+    TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
     run_launch "$LABEL.search_host.r1.app" search_host 1 app
     result=$?
     FAKE_SOURCE_PROVIDER=()
@@ -3411,7 +3421,7 @@ run_search_host() {
     if launch_done "$LABEL.search_host.r1.app"; then
         say "Nothing to run."
     else
-        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the own engine pinned and the probe's fake sources. Estimate: about 3 min, not measured yet."
+        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the $(search_host_engine) engine pinned and the probe's fake sources. Estimate: about 3 min, not measured yet."
         with_retry search_host_attempt
     fi
     run_report
@@ -4265,6 +4275,7 @@ main() {
             --fields) FIELDS=1 ;;
             --search) SEARCH=1 ;;
             --search-host) SEARCH_HOST=1 ;;
+            --engine) [ $# -ge 2 ] || die "--engine needs own or core"; SEARCH_HOST_ENGINE="$2"; shift ;;
             --search-flow) SEARCH_FLOW=1 ;;
             --kinds) KINDS=1 ;;
             --fileinfo) FILEINFO=1 ;;
@@ -4316,6 +4327,11 @@ main() {
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
+    [ -z "$SEARCH_HOST_ENGINE" ] || [ "$SEARCH_HOST" = 1 ] || die "--engine goes with --search-host"
+    case "$SEARCH_HOST_ENGINE" in
+        ""|own|core) ;;
+        *) die "--engine takes own or core: '$SEARCH_HOST_ENGINE'" ;;
+    esac
     [ -z "$OWN_WINDOW" ] || [ "$SORT" = 1 ] || die "--own-window goes with --sort"
     case "$OWN_WINDOW" in
         "") ;;
@@ -4394,7 +4410,7 @@ main() {
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
             [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
-            die "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+            die "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac

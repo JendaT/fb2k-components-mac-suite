@@ -1061,9 +1061,11 @@ def search_offmain_trial(index, trial):
                       "guard_stops=0")
 
 # U1-4: the search host trial, as the probe writes it with the fake sources registered (launch --fake-source, recorded in
-# fake_source_env) and the own engine pinned: Local first, the keys, the storm (Fake B's racy late pages dropped), the flood,
-# the hang read at its deadline, the two throws, each step's longest main pass. With none registered it ends at once,
-# status=no_fake. With app_mode host_late a late page of Local's reached the session, as a host that missed a cancel would.
+# fake_source_env) and the engine pinned (U3-1 P0: the plan's engine echoed as engine_pinned): Local first, the keys, the
+# storm (Fake B's racy late pages dropped), the flood, the hang read at its deadline, the two throws, each step's longest
+# main pass. Under the core engine (search_engine 0) Local's debounce swallows each pick's first key (started=0) and every
+# storm key but the last. With none registered it ends at once, status=no_fake. With app_mode host_late a late page of
+# Local's reached the session, as a host that missed a cancel would.
 search_host_plan = any(t.get("kind") == "search_host" for t in plan["trials"])
 def search_host_trial(index, trial):
     global now
@@ -1071,14 +1073,17 @@ def search_host_trial(index, trial):
     with open(os.path.join(fake, "fake_source_env"), "w") as f:
         f.write(os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset"))
     engine = pinned.get("search_engine", 1) if pin else 1
+    engine_pinned = trial.get("engine", "-")
+    core = engine == 0
     def note(tag, text):
         global now
         now += 1000000
         lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
-    note("trial_begin", "kind=search_host fake=%d engine=%d playlists=4 f10k=1" % (1 if registered else 0, engine))
+    note("trial_begin", "kind=search_host fake=%d engine=%d engine_pinned=%s playlists=4 f10k=1" % (
+        1 if registered else 0, engine, engine_pinned))
     if not registered:
-        note("trial_end", "kind=search_host status=no_fake elapsed_ms=0 keys=0 key_aborted=0")
+        note("trial_end", "kind=search_host status=no_fake elapsed_ms=0 keys=0 key_aborted=0 keys_same=0 keys_unstarted=0")
         return
     note("search_picks", "picks=2 keys=4 keyword_skips=0")
     note("search_host_enum", "providers=4 sources=4 order=Local,Fake_A,Fake_B,Fake_C local_first=1 fakes=1")
@@ -1087,18 +1092,31 @@ def search_host_trial(index, trial):
     note("search_host_busy", "step=warm busy_max_ms=8.00 passes=20")
     for pick in range(2):
         for qlen in (1, 2):
-            note("search_host_key", "pick=%d qlen=%d engine=%d ms=2.00 hits=40 status=0 aborted=0 same=0" % (pick, qlen, engine))
+            if core and qlen == 1:
+                note("search_host_key", "pick=%d qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
+                     "started=0 same=0" % pick)
+                continue
+            ms = 300.0 if core else 2.0
+            note("search_host_key", "pick=%d qlen=%d engine=%d source=0 ms=%.2f track_ms=%.2f hits=40 status=0 aborted=0 "
+                 "started=1 same=0" % (pick, qlen, engine, ms + 1.0, ms))
     # A space after a word: the query as it was, so no search (same=1), which the verdict leaves out.
-    note("search_host_key", "pick=1 qlen=3 engine=%d ms=-1.00 hits=- status=0 aborted=0 same=1" % engine)
+    note("search_host_key", "pick=1 qlen=3 engine=%d source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 "
+         "same=1" % engine)
     note("search_host_busy", "step=local busy_max_ms=3.00 passes=40")
     note("search_host_busy", "step=storm busy_max_ms=5.00 passes=300")
     late = 1 if mode == "host_late" else 0
     for source in ("Local", "Fake_A", "Fake_B", "Fake_C"):
         racy = source == "Fake_B"
-        note("search_host_storm", "source=%s tasks=300 cancelled=299 done_once=300 done_missing=0 done_extra=0 pages=300 "
-             "late_offered=%d late_taken=%d violations=%s" % (source, 299 if racy else late, late if source == "Local" else 0,
+        once = core and source == "Local"
+        note("search_host_storm", "source=%s tasks=%d cancelled=%d done_once=%d done_missing=0 done_extra=0 pages=%d "
+             "late_offered=%d late_taken=%d violations=%s" % (source, 1 if once else 300, 0 if once else 299, 1 if once else 300,
+                                                              1 if once else 300, 299 if racy else late,
+                                                              late if source == "Local" else 0,
                                                               "page_after_cancel:299" if racy else "none"))
-    note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=299 p50_ms=0.30 p95_ms=1.00 max_ms=2.00")
+    if core:
+        note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=0 p50_ms=0.00 p95_ms=0.00 max_ms=0.00")
+    else:
+        note("search_host_abort", "keys=300 gap_ms=2 timed_out=0 n=299 p50_ms=0.30 p95_ms=1.00 max_ms=2.00")
     note("search_host_busy", "step=flood busy_max_ms=2.00 passes=500")
     note("search_host_flood", "pages=500 rows=10000 changed=1 limit=10 line_ok=1 timed_out=0 violations=rows_over_the_limit:1")
     now += 15000000000
@@ -1109,7 +1127,8 @@ def search_host_trial(index, trial):
     note("search_host_throw", "source=Fake_B kind=cpp hidden=1 searches=1 logs=1 line_visible=0")
     note("search_host_throw", "source=Fake_C kind=objc hidden=1 searches=1 logs=1 line_visible=0")
     note("search_host_isolated", "local=1 fake_a=1 fake_a_line_ok=1 second_sources=2 second_fakes=1")
-    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=4 key_aborted=0")
+    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=%d key_aborted=0 keys_same=1 keys_unstarted=%d" % (
+        2 if core else 4, 2 if core else 0))
 
 # U2-1: the search flow trial, as the probe writes it over the run copy's layout: jl_search with its embedded Browser, or
 # jl_browser=none beside a role panel. Browsing and the engine are the pins'. Mode 1: the keys, the Shows (each Return's
@@ -5877,12 +5896,18 @@ if report_of se2 | grep -q "^- search, search r1 os: the trial no_filter"; then 
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: search host (U1-4)"
-plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
+plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), t.get("engine"), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
 expect_measure "it needs a label" 1 -- --search-host
 expect_measure "not with the search census" 1 -- --search-host --search --label sh0
-output_has "says so" "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
 expect_measure "nor the fields trial" 1 -- --search-host --fields --label sh0
-output_has "says so" "--search-host takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "--engine goes with it alone" 1 -- --search-flow --engine core --label sh0
+output_has "says so" "--engine goes with --search-host"
+expect_measure "own or core, nothing else" 1 -- --search-host --engine fast --label sh0
+output_has "says so" "--engine takes own or core: 'fast'"
+expect_measure "and it needs a value" 1 -- --search-host --engine
+output_has "says so" "--engine needs own or core"
 expect_measure "nor a reused copy" 1 -- --search-host --reuse-run --label sh0
 expect_measure "nor a style" 1 -- --search-host --style rows --label sh0
 expect_measure "nor a matrix" 1 -- --search-host --matrix hit --label sh0
@@ -5897,7 +5922,7 @@ expect_measure "the launch" 0 -- --search-host --label sh1
 output_has "its verdict" "Search host: pass"
 output_has "where the numbers are" "The numbers: $ROOT/out/sh1.search_host.md"
 same "the plan: the trial, its fixture, the own engine pinned" "$(plan_search_host "$ROOT/out/sh1.search_host.r1.app.a1/plan.json")" \
-    "['search_host'] ['f10k', 'kind'] {'search_engine': 1} search_host app"
+    "['search_host'] ['engine', 'f10k', 'kind'] 1 {'search_engine': 1} search_host app"
 same "with the fake sources asked for" "$(cat "$FAKE/fake_source_env")" "1"
 same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=1' "$FAKE/open.log")" "1"
 same "its quit checked" "$(inflight_status sh1.search_host.r1.app.a1)" "clean"
@@ -5908,6 +5933,18 @@ expect_measure "a rerun has nothing to do" 0 -- --search-host --label sh1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label sh1x --reuse-run
 output_has "says so" "--shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+# U3-1 P0: the core engine through the host, pinned in the overlay and the trial's plan, judged by its last keys.
+expect_measure "a core dry run" 0 -- --search-host --engine core --label shcdry --dry-run
+output_has "the core engine pinned" "the core engine pinned and the probe's fake sources"
+output_has "the launch" "shcdry.search_host.r1.app.a1: search_host: one host session over Local (core engine) and the three fake sources"
+same "it writes nothing" "$(launch_folders shcdry)" "0"
+expect_measure "the core launch" 0 -- --search-host --engine core --label sh3
+output_has "its verdict" "Search host: pass"
+same "the plan: the core engine pinned, in the overlay and the trial" \
+    "$(plan_search_host "$ROOT/out/sh3.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['engine', 'f10k', 'kind'] 0 {'search_engine': 0} search_host app"
+if grep -q "^| Local through the host: each pick's last key p95 < 600 ms at N (core) | pass |" "$ROOT/out/sh3.search_host.md"; then ok; else bad "the core launch's numbers have no core row"; fi
+if cat "$ROOT/out/sh3.search_host.r1.app.a1"/events-*.tsv | grep -q "engine_pinned=0"; then ok; else bad "the core launch's trial didn't echo its engine"; fi
 echo host_late > "$FAKE/app_mode"
 expect_measure "a late page the session took fails it" 2 -- --search-host --label sh2
 output_has "says which" "Search host: fail: Cancel storm: 0 late pages, one on_done per task"

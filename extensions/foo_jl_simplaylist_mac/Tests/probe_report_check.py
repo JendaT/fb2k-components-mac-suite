@@ -7871,32 +7871,36 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search: the label report flags that too",
                "search, search r1 os: the settle timeout" in report.search_flags(launches_here))
 
-# The search host trial (U1-4): hostok passes; each failing case is a copy of it with one thing broken.
+# The search host trial (U1-4): hostok passes; each failing case is a copy of it with one thing broken. hostok's lines are
+# from before U3-1 P0 (no engine_pinned, no started or track_ms), so its checks also show an old launch read as before.
 SH_OK = "hostok.search_host.r1.app.a1"
-SH_RAN = "The trial ran: Local first, three fakes, the own engine"
+SH_RAN = "The trial ran: Local first, three fakes, the pinned engine"
 SH_STORM = "Cancel storm: 0 late pages, one on_done per task"
 SH_HANG = "Hang: \"isn't answering\" at 15 s, no main pass over 16 ms"
 SH_THROW = "Throw: isolated, logged once"
 SH_FLOOD = "Flood: capped at the limit"
 SH_LOCAL = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+SH_LOCAL_CORE = "Local through the host: each pick's last key p95 < 600 ms at N (core)"
+check("search host: the check names the report holds", (report.SEARCH_HOST_RAN, report.SEARCH_HOST_LOCAL_OWN,
+                                                        report.SEARCH_HOST_LOCAL_CORE), (SH_RAN, SH_LOCAL, SH_LOCAL_CORE))
 
 
-def sh_copy(folder, change=None):
-    copied = os.path.join(folder, SH_OK)
-    shutil.copytree(os.path.join(FIXTURES, SH_OK), copied)
+def sh_copy(folder, change=None, fixture=SH_OK):
+    copied = os.path.join(folder, fixture)
+    shutil.copytree(os.path.join(FIXTURES, fixture), copied)
     if change:
         change(copied)
     return copied
 
 
-def sh_case(change=None):
+def sh_case(change=None, fixture=SH_OK):
     with tempfile.TemporaryDirectory() as folder:
-        return report.search_host_verdict(sh_copy(folder, change))
+        return report.search_host_verdict(sh_copy(folder, change, fixture))
 
 
-def sh_evidence(what, change=None):
+def sh_evidence(what, change=None, fixture=SH_OK):
     with tempfile.TemporaryDirectory() as folder:
-        launch = report.verdict_launch(sh_copy(folder, change))
+        launch = report.verdict_launch(sh_copy(folder, change, fixture))
         return [evidence for check_what, _, evidence in report.search_host_checks(launch) if check_what == what]
 
 
@@ -7913,12 +7917,15 @@ check("search host: the storm's evidence", sh_evidence(SH_STORM),
 check("search host: the hang's evidence", sh_evidence(SH_HANG),
       ["at 15004 ms (deadline 15000), cancelled at 15003.90 ms; longest main pass 3.10 ms"])
 check("search host: Local's evidence", sh_evidence(SH_LOCAL),
-      ["p95 7.10 ms over 6 keys (0 aborted) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host: an old launch, no engine pinned, reads as own", sh_evidence(SH_RAN),
+      ["ended ok; sources Local,Fake_A,Fake_B,Fake_C; engine own"])
 check("search host: a trial that ended in an error fails", sh_case(pf_field("trial_end", "status", "error")),
       "fail: " + SH_RAN)
 check("search host: no fake sources fails", sh_case(pf_field("trial_begin", "fake", "0")), "fail: " + SH_RAN)
-check("search host: the core engine isn't the one U1's exit holds to 30 ms", sh_case(pf_field("trial_begin", "engine", "0")),
+check("search host: an old launch on the core engine, nothing pinned, fails", sh_case(pf_field("trial_begin", "engine", "0")),
       "fail: " + SH_RAN)
+check("search host: and says so", sh_evidence(SH_RAN, pf_field("trial_begin", "engine", "0")), ["engine 0, not own as pinned"])
 check("search host: Local not first fails", sh_case(pf_field("search_host_enum", "local_first", "0")), "fail: " + SH_RAN)
 check("search host: a late page taken fails", sh_case(pf_field("search_host_storm", "late_taken", "1", "source=Local ")),
       "fail: " + SH_STORM)
@@ -7971,7 +7978,23 @@ SH_SAME = sh_edit(" qlen=2 engine=1 ms=4.20 hits=700 status=0 aborted=0",
                   " qlen=2 engine=1 ms=-1.00 hits=- status=0 aborted=1 same=1")
 check("search host: a same-query key isn't a key", sh_case(SH_SAME), "pass")
 check("search host: and isn't counted", sh_evidence(SH_LOCAL, SH_SAME),
-      ["p95 7.10 ms over 5 keys (0 aborted) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+      ["p95 7.10 ms over 5 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+# U3-1 P0: a key whose search hadn't started when the next came (started=0, the debounce swallowed it) has no time either,
+# and isn't aborted, even with an old aborted=1 beside it; an old line with no started (all of hostok's) reads as before.
+SH_UNSTARTED = sh_edit(" qlen=2 engine=1 ms=4.20 hits=700 status=0 aborted=0",
+                       " qlen=2 engine=1 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=1 started=0 same=0")
+check("search host: a debounced key isn't aborted", sh_case(SH_UNSTARTED), "pass")
+check("search host: nor a key, but counted as debounced", sh_evidence(SH_LOCAL, SH_UNSTARTED),
+      ["p95 7.10 ms over 5 keys (0 aborted, 1 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host: a pick's last key never started is infinite, not debounced",
+      sh_evidence(SH_LOCAL, sh_edit(" qlen=3 engine=1 ms=4.30 hits=600 status=0 aborted=0",
+                                    " qlen=3 engine=1 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 same=0")),
+      ["p95 inf ms over 6 keys (1 aborted, 0 debounced) at 80240 tracks, inf ms scaled to 100k; last keys' p95 inf ms"])
+check("search host: a key's time is its first track page when the line has one",
+      sh_case(sh_edit(" qlen=2 engine=1 ms=4.20 hits=700", " qlen=2 engine=1 ms=40.00 track_ms=4.20 hits=700")), "pass")
+check("search host: and its on_done with none", sh_case(sh_edit(" qlen=2 engine=1 ms=4.20 hits=700",
+                                                                " qlen=2 engine=1 ms=40.00 track_ms=-1.00 hits=700")),
+      "fail: " + SH_LOCAL)
 check("search host: and the fit at 100k (7.10 ms x 5)", sh_case(sh_edit("tracks=80240", "tracks=20000")),
       "fail: " + SH_LOCAL)
 check("search host: two failures, in order", sh_case(lambda f: (pf_field("search_host_flood", "changed", "2")(f),
@@ -7985,6 +8008,70 @@ with tempfile.TemporaryDirectory() as folder:
     check("search host: over it is reported, not judged", report.search_host_verdict(slow), "pass")
     check_true("search host: and says over", "over the proposed 10 ms" in
                report.search_host_abort_text(report.verdict_launch(slow)))
+# U3-1 P0: hostcore, a launch with the core engine pinned (engine_pinned=0), passes by the core's rule: each pick's last
+# key, at its first track page, the debounce included, under 600 ms at p95. The keys before it are reported, not judged:
+# three swallowed by the debounce (started=0) and one that started and was cancelled by the next key. Local's one storm
+# task is the storm's last key's (the debounce swallowed the other 299), so no cancelled search to time.
+SH_CORE = "hostcore.search_host.r1.app.a1"
+
+
+def sh_core(change=None):
+    return sh_case(change, SH_CORE)
+
+
+def sh_core_evidence(what, change=None):
+    return sh_evidence(what, change, SH_CORE)
+
+
+check("search host core: hostcore passes", sh_core(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder, None, SH_CORE)))
+check("search host core: its checks", [what for what, _, _ in checked],
+      [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL_CORE])
+check("search host core: the engine pinned", sh_core_evidence(SH_RAN),
+      ["ended ok; sources Local,Fake_A,Fake_B,Fake_C; engine core"])
+check("search host core: Local's evidence", sh_core_evidence(SH_LOCAL_CORE),
+      ["last keys' p95 590.00 ms over 2 picks at 80240 tracks, the debounce included; every key's p95 inf ms over 3 keys "
+       "(1 aborted, 3 debounced)"])
+SH_CORE_LAST = " pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 "
+check("search host core: passes at 590 ms", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace("track_ms=590.00",
+                                                                                              "track_ms=599.90"))), "pass")
+check("search host core: fails at 610 ms", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace("track_ms=590.00",
+                                                                                             "track_ms=610.00"))),
+      "fail: " + SH_LOCAL_CORE)
+check("search host core: at the first track page, not the on_done (640 ms)", sh_core(), "pass")
+check("search host core: the on_done when there is no track page", sh_core(sh_edit(SH_CORE_LAST, SH_CORE_LAST.replace(
+    "track_ms=590.00", "track_ms=-1.00"))), "fail: " + SH_LOCAL_CORE)
+check("search host core: a last key never started fails", sh_core(sh_edit(
+    " pick=1 qlen=3 engine=0 source=0 ms=640.00 track_ms=590.00 hits=600 status=0 aborted=0 started=1",
+    " pick=1 qlen=3 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0")), "fail: " + SH_LOCAL_CORE)
+check("search host core: a last key aborted fails", sh_core(pf_field("search_host_key", "aborted", "1", " pick=0 qlen=3 ")),
+      "fail: " + SH_LOCAL_CORE)
+check("search host core: the keys before it aren't judged", sh_core(sh_edit(
+    " pick=1 qlen=2 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=1 aborted=1",
+    " pick=1 qlen=2 engine=0 source=0 ms=901.00 track_ms=900.00 hits=700 status=0 aborted=0")), "pass")
+check("search host core: a launch whose setting isn't the pinned engine fails", sh_core(pf_field("trial_begin", "engine", "1")),
+      "fail: " + SH_RAN)
+check("search host core: and says so", sh_core_evidence(SH_RAN, pf_field("trial_begin", "engine", "1")),
+      ["engine 1, not core as pinned"])
+check("search host core: an own launch pinned own, on the core's lines, is held to 30 ms",
+      sh_core(lambda f: (pf_field("trial_begin", "engine_pinned", "1")(f), pf_field("trial_begin", "engine", "1")(f))),
+      "fail: " + SH_LOCAL)
+check("search host core: an engine pinned that is neither fails, Local judged as own",
+      sh_core(pf_field("trial_begin", "engine_pinned", "2")), "fail: %s; %s" % (SH_RAN, SH_LOCAL))
+check("search host core: Local's one storm task is a run", sh_core_evidence(SH_STORM),
+      ["901 tasks; each ended once; Fake B sent 299 late pages, none taken"])
+check("search host core: Local running none in the storm fails", sh_core_evidence(SH_STORM, pf_field(
+    "search_host_storm", "tasks", "0", "source=Local ")), ["Local ran no search"])
+check("search host core: no cancelled search to time", report.search_host_abort_text(
+    report.verdict_launch(os.path.join(FIXTURES, SH_CORE))), "no cancelled Local search ended in the storm")
+with tempfile.TemporaryDirectory() as folder:
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", sh_copy(folder, None, SH_CORE)],
+                          stdout=subprocess.PIPE, text=True)
+    check("search host core: the report exits 0", done.returncode, 0)
+    check_true("search host core: and names the engine", "The engine pinned: core." in done.stdout)
+    check_true("search host core: and the core's row", "| %s | pass |" % SH_LOCAL_CORE in done.stdout)
+
 # U1's exit row "# search_idle enumerated=0 on every classic launch": a launch with no search_host trial is flagged when its
 # quit says unified search ran; the search_host launch itself never is.
 with tempfile.TemporaryDirectory() as folder:

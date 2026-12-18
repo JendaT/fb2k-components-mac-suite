@@ -9991,14 +9991,20 @@ def search_offmain_launches(launches):
 
 # --- The search host trial (U1-4) ---
 #
-# One --search-host launch: the real source host driven through Local (the own engine) and the probe's three fake
-# sources. Its checks are U1's exit rows the trial answers (docs/design/2026-11-17-unified-search.md, section 6, U1-4):
+# One --search-host launch: the real source host driven through Local (the engine its plan pinned) and the probe's three
+# fake sources. Its checks are U1's exit rows the trial answers (docs/design/2026-11-17-unified-search.md, section 6, U1-4):
 # a cancel storm leaves no late page and one on_done per task; a hang reads "isn't answering" at 15 s with no main-thread
-# pass over 16 ms; a throw is isolated and logged once; a flood is capped at the limit; Local through the host is under
-# 30 ms at p95, at N and scaled to 100k. Local's abort latency is reported against its proposed 10 ms, not judged.
+# pass over 16 ms; a throw is isolated and logged once; a flood is capped at the limit; Local through the host, under the
+# own engine, is under 30 ms at p95, at N and scaled to 100k, and under the core engine (U3-1 P0) each pick's last key is
+# under 600 ms at p95 at N, its 150 ms debounce included (S30). Local's abort latency is reported against its proposed
+# 10 ms, not judged.
 
 SEARCH_HOST_TARGET_MS = 30.0      # Local through the host, the own engine (S30)
+SEARCH_HOST_CORE_MS = SEARCH_CORE_MS  # the core engine: each pick's last key, the debounce included (S30)
 SEARCH_HOST_SCALE_N = 100000
+SEARCH_HOST_RAN = "The trial ran: Local first, three fakes, the pinned engine"
+SEARCH_HOST_LOCAL_OWN = "Local through the host: p95 < 30 ms at N and at 100k (own)"
+SEARCH_HOST_LOCAL_CORE = "Local through the host: each pick's last key p95 < 600 ms at N (core)"
 SEARCH_HOST_BUSY_MS = 16.0        # the hang step's longest main-thread pass
 SEARCH_HOST_LATE_MS = 500.0       # "isn't answering" no later than this past the deadline
 SEARCH_HOST_ABORT_MS = 10.0       # Local's cancelled searches end within this (target, proposed; not judged)
@@ -10015,26 +10021,59 @@ def search_host_one(launch, tag):
     return records[-1] if records else None
 
 
+def search_host_unstarted(record):
+    """A key whose search hadn't started when the next key came (started=0, U3-1 P0): Local's debounce swallowed it. A
+    line from before P0 has no started field and reads as started."""
+    return record.get("same") != "1" and record.get("started") == "0"
+
+
 def search_host_key_ms(record):
-    """A key's time from setText to Local's on_done; infinite for one aborted, as its user waited past it. None for a key
-    that left the normalized query as it was (same=1, a space after a word): the host starts no search for it."""
-    if record.get("same") == "1":
+    """A key's time from setText to Local's first track page (track_ms), or to its on_done (ms) on a line with no track
+    page or from before U3-1 P0; infinite for one aborted, as its user waited past it. None for a key that left the
+    normalized query as it was (same=1, a space after a word), or whose search hadn't started when the next key came
+    (started=0, the debounce): the host started no search for it."""
+    if record.get("same") == "1" or search_host_unstarted(record):
         return None
     if record.get("aborted") != "0":
         return SEARCH_INF
+    track = to_float(record.get("track_ms"))
+    if track is not None and track >= 0:
+        return track
     return to_float(record.get("ms"))
 
 
 def search_host_keys(launch):
-    """Every typed key's ms, and each pick's last key's."""
+    """Every typed key's time, each pick's last key's, and how many keys the debounce swallowed. A pick's last key with no
+    search started is infinite in both lists, not swallowed: no key came after it, so its search was owed."""
     keys = search_records(launch, "search_host_key")
-    values = [v for v in (search_host_key_ms(r) for r in keys) if v is not None]
     last = {}
-    for r in keys:
+    for index, r in enumerate(keys):
         pick, qlen = r.get("pick"), to_int(r.get("qlen"), 0) or 0
         if pick is not None and (pick not in last or qlen >= last[pick][0]):
-            last[pick] = (qlen, search_host_key_ms(r))
-    return values, [ms for _, ms in last.values() if ms is not None]
+            last[pick] = (qlen, index)
+    lasts = set(index for _, index in last.values())
+    values, last_values, debounced = [], [], 0
+    for index, r in enumerate(keys):
+        ms = SEARCH_INF if index in lasts and search_host_unstarted(r) else search_host_key_ms(r)
+        if search_host_unstarted(r) and index not in lasts:
+            debounced += 1
+        if ms is None:
+            continue
+        values.append(ms)
+        if index in lasts:
+            last_values.append(ms)
+    return values, last_values, debounced
+
+
+def search_host_engine(trial):
+    """The engine the launch's plan pinned, as trial_begin echoes it (engine_pinned, U3-1 P0): "1" own, "0" core. Own when
+    the line has none, or "-" (a probe from before P0, or a plan that names none)."""
+    pinned = trial.fields.get("engine_pinned") if trial is not None else None
+    return "1" if pinned in (None, "", "-") else pinned
+
+
+def search_host_engine_name(engine):
+    return {"1": "own", "0": "core"}.get(engine, engine or "-")
 
 
 def search_host_storm(launch):
@@ -10060,6 +10099,7 @@ def search_host_violations(record):
 def search_host_check_ran(launch, trial):
     begin, end = trial.fields, trial.end_fields
     enum = search_host_one(launch, "search_host_enum") or {}
+    engine = search_host_engine(trial)
     problems = []
     if end.get("status") != "ok":
         problems.append("ended %s" % (end.get("status") or "unfinished"))
@@ -10067,10 +10107,13 @@ def search_host_check_ran(launch, trial):
         problems.append("no fake sources (fake=%s)" % begin.get("fake", "-"))
     if enum.get("local_first") != "1" or enum.get("fakes") != "1":
         problems.append("sources %s" % enum.get("order", "-"))
-    if begin.get("engine") != "1":
-        problems.append("engine %s, not own" % begin.get("engine", "-"))
-    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine own" % enum.get("order", "-")
-    return ("The trial ran: Local first, three fakes, the own engine", not problems, evidence)
+    if engine not in ("0", "1"):
+        problems.append("pinned engine %s, neither own nor core" % engine)
+    elif begin.get("engine") != engine:
+        problems.append("engine %s, not %s as pinned" % (begin.get("engine", "-"), search_host_engine_name(engine)))
+    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine %s" % (
+        enum.get("order", "-"), search_host_engine_name(engine))
+    return (SEARCH_HOST_RAN, not problems, evidence)
 
 
 def search_host_check_storm(launch):
@@ -10093,6 +10136,9 @@ def search_host_check_storm(launch):
         problems.append("Fake B sent no late page, so the drop wasn't exercised")
     if "Local" not in storm or len(storm) < 4:
         problems.append("%d of 4 sources reported" % len(storm))
+    elif (to_int(storm["Local"].get("tasks"), 0) or 0) == 0:
+        # Under the core engine Local's 150 ms debounce swallows every storm key but the last: one task, still a run.
+        problems.append("Local ran no search")
     evidence = "; ".join(problems) if problems else "%d tasks; each ended once; Fake B sent %s late pages, none taken" % (
         tasks, racy.get("late_offered"))
     return ("Cancel storm: 0 late pages, one on_done per task", not problems, evidence)
@@ -10160,20 +10206,31 @@ def search_host_check_flood(launch):
     return ("Flood: capped at the limit", not problems, evidence)
 
 
-def search_host_check_local(launch):
+def search_host_check_local(launch, engine="1"):
+    """Local through the host by the pinned engine's rule (S30). Own: every key's p95 under 30 ms at N and scaled to 100k.
+    Core: each pick's last key's p95 under 600 ms at N, the debounce included; the keys before it are reported."""
     warm = search_host_one(launch, "search_host_warm") or {}
-    values, last = search_host_keys(launch)
+    values, last, debounced = search_host_keys(launch)
     n = to_int(warm.get("tracks"), 0) or 0
-    what = "Local through the host: p95 < 30 ms at N and at 100k (own)"
-    if not values or n <= 0:
-        return (what, False, "no keys" if not values else "no corpus (tracks=%s)" % warm.get("tracks", "-"))
+    core = engine == "0"
+    what = SEARCH_HOST_LOCAL_CORE if core else SEARCH_HOST_LOCAL_OWN
+    judged = last if core else values
+    if not judged or n <= 0:
+        return (what, False, "no keys" if not judged else "no corpus (tracks=%s)" % warm.get("tracks", "-"))
     p95 = search_percentile(values, 0.95)
+    last_p95 = search_percentile(last, 0.95)
+    aborted = sum(1 for v in values if v == SEARCH_INF)
+    if core:
+        passed = last_p95 < SEARCH_HOST_CORE_MS
+        evidence = ("last keys' p95 %s ms over %d picks at %d tracks, the debounce included; every key's p95 %s ms over %d "
+                    "keys (%d aborted, %d debounced)" % (search_ms_text(last_p95), len(last), n, search_ms_text(p95),
+                                                         len(values), aborted, debounced))
+        return (what, passed, evidence)
     scale = max(1.0, SEARCH_HOST_SCALE_N / float(n))
     scaled = p95 * scale if p95 != SEARCH_INF else SEARCH_INF
     passed = p95 < SEARCH_HOST_TARGET_MS and scaled < SEARCH_HOST_TARGET_MS
-    aborted = sum(1 for v in values if v == SEARCH_INF)
-    evidence = "p95 %s ms over %d keys (%d aborted) at %d tracks, %s ms scaled to 100k; last keys' p95 %s ms" % (
-        search_ms_text(p95), len(values), aborted, n, search_ms_text(scaled), search_ms_text(search_percentile(last, 0.95)))
+    evidence = "p95 %s ms over %d keys (%d aborted, %d debounced) at %d tracks, %s ms scaled to 100k; last keys' p95 %s ms" % (
+        search_ms_text(p95), len(values), aborted, debounced, n, search_ms_text(scaled), search_ms_text(last_p95))
     return (what, passed, evidence)
 
 
@@ -10182,7 +10239,8 @@ def search_host_checks(launch):
     if trial is None:
         return [("The trial ran", False, "no search_host trial in this launch")]
     return [search_host_check_ran(launch, trial), search_host_check_storm(launch), search_host_check_hang(launch),
-            search_host_check_throw(launch), search_host_check_flood(launch), search_host_check_local(launch)]
+            search_host_check_throw(launch), search_host_check_flood(launch),
+            search_host_check_local(launch, search_host_engine(trial))]
 
 
 def search_host_abort_text(launch):
@@ -10212,9 +10270,11 @@ def search_host_report(folder):
     for what, passed, evidence in search_host_checks(launch):
         lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
     warm = search_host_one(launch, "search_host_warm") or {}
-    lines += ["", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s ms)."
-              % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"), warm.get("slice_max_ms", "-"),
-                 warm.get("own_build_ms", "-")),
+    lines += ["", "The engine pinned: %s." % search_host_engine_name(search_host_engine(search_host_trial_of(launch))),
+              "", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s "
+              "ms, core build %s ms)." % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"),
+                                          warm.get("slice_max_ms", "-"), warm.get("own_build_ms", "-"),
+                                          warm.get("core_build_ms", "-")),
               "", "Abort latency (Local, the storm): %s." % search_host_abort_text(launch), "",
               "| Step | Longest main pass ms | Passes |", "|---|---|---|"]
     busy = search_host_busy(launch)

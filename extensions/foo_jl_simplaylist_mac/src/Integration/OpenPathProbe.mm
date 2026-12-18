@@ -19268,7 +19268,9 @@ void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_b
 // with the host's record on afresh (hostProbeRecord) and the fakes' scripts set for it:
 // 1. warm:  one text, so Local builds its corpus (snapshot slices, then the engine) before anything is timed.
 // 2. local: the search trial's picks (the 10k fixture, its seed), each one's field typed a character every 80 ms, the
-//           field cleared between picks. Per key, from setText to Local's on_done: what typing costs through the host.
+//           field cleared between picks. Per key, from setText to Local's first track page and to its on_done: what
+//           typing costs through the host. Under the core engine Local's 150 ms debounce starts no search for a key the
+//           next one follows within it (started=0); each pick's last key waits for its search, the debounce included.
 // 3. storm: kHostStormKeys keystrokes kHostStormGapMs apart, every source searching each. Fake A answers in pages, Fake
 //           B as a racy provider whose queued page still goes out after cancel (the host must drop it), Fake C quickly.
 //           Then each provider's calls against jl_source_contract.h, and how soon Local's cancelled searches end.
@@ -19282,7 +19284,9 @@ void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_b
 
 constexpr int64_t kHostKeyMs = 80;            // as the search trial's typing
 constexpr int64_t kHostPickGapMs = 200;
-constexpr int64_t kHostSettleMs = 1000;       // the longest a step waits for its last searches to end
+// The longest a step waits for its last searches to end: Local's under the core engine take its debounce and search at N
+// (U3-1 P0; 1 s before, when only the own engine ran here).
+constexpr int64_t kHostSettleMs = 5000;
 constexpr int64_t kHostWarmWaitMs = 60000;    // the corpus build, at the daily library's size
 constexpr size_t kHostStormKeys = 300;
 constexpr int64_t kHostStormGapMs = 2;
@@ -19318,6 +19322,7 @@ struct HostRun {
     size_t keys = 0;
     size_t keysAborted = 0;
     size_t keysSame = 0;     // keys that left the query as it was (a space typed): no search, so no time
+    size_t keysUnstarted = 0;  // keys whose search hadn't started by the next key (Local's debounce): no time
     std::string lastQuery;   // the last key's text as the host normalizes it; never logged
     size_t storm = 0;
 };
@@ -19378,9 +19383,10 @@ void hostFinish(const HostRunPtr &run, const char *status) {
     run->watchHang = false;
     run->session.reset();
     g_hostRun.reset();
-    note("trial_end", "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu keys_same=%zu",
+    note("trial_end",
+         "index=%lu kind=search_host status=%s elapsed_ms=%llu keys=%zu key_aborted=%zu keys_same=%zu keys_unstarted=%zu",
          (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->keys, run->keysAborted,
-         run->keysSame);
+         run->keysSame, run->keysUnstarted);
     dispatch_block_t next = run->next;
     run->next = nil;
     if (next) next();
@@ -19425,6 +19431,23 @@ std::vector<simplaylist::search::HostProbeTask> hostTasksOf(size_t provider) {
     return out;
 }
 
+// The step's records of one source of the session (two sources may share a provider).
+std::vector<simplaylist::search::HostProbeTask> hostSourceTasks(size_t source) {
+    std::vector<simplaylist::search::HostProbeTask> out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source) out.push_back(task);
+    }
+    return out;
+}
+
+// Whether the host started a search for the session's source at or after sinceNs.
+bool hostStartedSince(size_t source, uint64_t sinceNs) {
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source && task.startNs >= sinceNs) return true;
+    }
+    return false;
+}
+
 bool hostAllDone() {
     for (const auto &task : simplaylist::search::hostProbeTasks()) {
         if (task.dones == 0) return false;
@@ -19432,10 +19455,13 @@ bool hostAllDone() {
     return true;
 }
 
-// Waits until every recorded search has its on_done, or limitMs; then runs then.
-void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
+// Waits until every recorded search has its on_done, or limitMs from sinceNs; then runs then. With a source (not
+// SIZE_MAX), until that source has also started a search at or after startedNs: under a debounce (Local's 150 ms with the
+// core engine) a key starts none at once, so every recorded search being done says nothing yet about the key's own.
+void hostWaitFor(HostRunPtr run, size_t source, uint64_t startedNs, uint64_t sinceNs, int64_t limitMs,
+                 void (^then)(bool timedOut)) {
     hostGuard(run, ^{
-        if (hostAllDone()) {
+        if (hostAllDone() && (source == SIZE_MAX || hostStartedSince(source, startedNs))) {
             then(false);
             return;
         }
@@ -19444,9 +19470,13 @@ void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then
             return;
         }
         hostAfter(run, 5, ^{
-            hostWaitDone(run, sinceNs, limitMs, then);
+            hostWaitFor(run, source, startedNs, sinceNs, limitMs, then);
         });
     });
+}
+
+void hostWaitDone(HostRunPtr run, uint64_t sinceNs, int64_t limitMs, void (^then)(bool timedOut)) {
+    hostWaitFor(run, SIZE_MAX, 0, sinceNs, limitMs, then);
 }
 
 size_t hostProviderOf(const HostRun &run, size_t source) {
@@ -19503,9 +19533,15 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         // The setting as Local reads it at each search (the plan's pin), not localSearchStats' last read: none yet.
         const int64_t engine =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
-        note("trial_begin", "index=%lu kind=search_host fake=%d engine=%lld playlists=%zu f10k=%d", (unsigned long)index,
-             fake::registered() ? 1 : 0, (long long)engine, playlist_manager::get()->get_playlist_count(),
-             picks.refs.f10k.empty() ? 0 : 1);
+        // The engine the driver pinned, as its plan says (U3-1 P0): the report judges Local by it, and fails a launch
+        // whose setting differs. "-" when the plan names none (the report reads that as own).
+        id pinnedEngine = spec[@"engine"];
+        const std::string enginePinned = [pinnedEngine isKindOfClass:[NSNumber class]]
+                                             ? std::to_string([(NSNumber *)pinnedEngine longLongValue])
+                                             : std::string("-");
+        note("trial_begin", "index=%lu kind=search_host fake=%d engine=%lld engine_pinned=%s playlists=%zu f10k=%d",
+             (unsigned long)index, fake::registered() ? 1 : 0, (long long)engine, enginePinned.c_str(),
+             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
         if (!fake::registered()) {
             hostFinish(run, "no_fake");
             return;
@@ -19545,13 +19581,13 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             hostFinish(run, "no_sources");
             return;
         }
-        // 1. warm: Local's corpus, built by the first search.
+        // 1. warm: Local's corpus, built by the first search (under the core engine, once its debounce is out).
         hostStep(*run, "warm");
         const uint64_t warmNs = nowNs();
         run->session->setText(run->prefixes.empty() ? std::string("a") : run->prefixes[0][0]);
-        hostWaitDone(run, warmNs, kHostWarmWaitMs, ^(bool timedOut) {
+        hostWaitFor(run, run->local, warmNs, warmNs, kHostWarmWaitMs, ^(bool timedOut) {
             const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
-            const auto tasks = hostTasksOf(hostProviderOf(*run, run->local));
+            const auto tasks = hostSourceTasks(run->local);
             const double ms = tasks.empty() || tasks.back().doneNs == 0 ? -1 : (double)(tasks.back().doneNs - warmNs) / 1e6;
             note("search_host_warm",
                  "index=%lu ms=%.2f timed_out=%d tracks=%zu engine=%d snap_ms=%.2f slice_max_ms=%.2f lib_items_ms=%.2f "
@@ -19572,16 +19608,20 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 
 // 2. local: the key just typed's Local search, once it ended or the next key comes. A key that leaves the normalized
 // query as it was (a space after a word) starts no search (SourceHost's setText), so it has no time: same=1, and it counts
-// neither as a key nor as aborted.
+// neither as a key nor as aborted. Nor does one whose search hadn't started when the next key came (started=0: Local's
+// debounce under the core engine swallowed it; U3-1 P0). The key's search is the first the host started for Local's source
+// at or after the key; ms runs to its on_done, track_ms to its first track page (what the strip first shows).
 void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, bool same) {
+    const size_t qlen = spl_probe::searchTextLength(run.prefixes[pick][key]);
     if (same) {
         run.keysSame++;
-        note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=-1.00 hits=- status=0 aborted=0 same=1",
-             (unsigned long)run.index, pick, spl_probe::searchTextLength(run.prefixes[pick][key]),
-             simplaylist::search::localSearchStats().engine);
+        note("search_host_key",
+             "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
+             "started=0 same=1",
+             (unsigned long)run.index, pick, qlen, simplaylist::search::localSearchStats().engine, run.local);
         return;
     }
-    const auto tasks = hostTasksOf(hostProviderOf(run, run.local));
+    const auto tasks = hostSourceTasks(run.local);
     const simplaylist::search::HostProbeTask *task = nullptr;
     for (const auto &candidate : tasks) {
         if (candidate.startNs >= keyNs) {
@@ -19589,16 +19629,24 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, boo
             break;
         }
     }
-    const bool ended = task && task->dones > 0;
-    const bool aborted = !task || !ended || task->doneStatus != jl_source_ok || task->cancelNs != 0;
+    const bool started = task != nullptr;
+    const bool ended = started && task->dones > 0;
+    const bool aborted = started && (!ended || task->doneStatus != jl_source_ok || task->cancelNs != 0);
     const double ms = ended ? (double)(task->doneNs - keyNs) / 1e6 : -1;
-    run.keys++;
-    if (aborted) run.keysAborted++;
+    const double trackMs = started && task->trackPageNs != 0 ? (double)(task->trackPageNs - keyNs) / 1e6 : -1;
+    if (started) {
+        run.keys++;
+        if (aborted) run.keysAborted++;
+    } else {
+        run.keysUnstarted++;
+    }
     const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
-    note("search_host_key", "index=%lu pick=%zu qlen=%zu engine=%d ms=%.2f hits=%s status=%u aborted=%d same=0",
-         (unsigned long)run.index, pick, spl_probe::searchTextLength(run.prefixes[pick][key]), stats.engine, ms,
+    note("search_host_key",
+         "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f hits=%s status=%u aborted=%d started=%d "
+         "same=0",
+         (unsigned long)run.index, pick, qlen, stats.engine, run.local, ms, trackMs,
          task && task->lastTotal != jl_total_unknown ? std::to_string(task->lastTotal).c_str() : "-",
-         task ? task->doneStatus : 0u, aborted ? 1 : 0);
+         task ? task->doneStatus : 0u, aborted ? 1 : 0, started ? 1 : 0);
 }
 
 void hostLocalStep(HostRunPtr run) {
@@ -19634,8 +19682,9 @@ void hostLocalStep(HostRunPtr run) {
             });
             return;
         }
-        // The pick's last key: its search waits as long as it takes, up to kHostSettleMs.
-        hostWaitDone(run, keyNs, kHostSettleMs, ^(bool) {
+        // The pick's last key: its search (under the core engine, once the debounce is out) waits as long as it takes,
+        // up to kHostSettleMs.
+        hostWaitFor(run, run->local, keyNs, keyNs, kHostSettleMs, ^(bool) {
             hostLocalKeyLine(*run, pick, key, keyNs, false);
             run->session->setText("");
             run->lastQuery.clear();
@@ -19676,7 +19725,9 @@ void hostStormStep(HostRunPtr run) {
 void hostStormKey(HostRunPtr run, uint64_t stormNs) {
     hostGuard(run, ^{
         if (run->storm >= kHostStormKeys) {
-            hostWaitDone(run, nowNs(), kHostSettleMs, ^(bool timedOut) {
+            // Local's search for the last key that changed the query too: under the core engine its debounce swallowed
+            // every key before it.
+            hostWaitFor(run, run->local, run->keyNs, nowNs(), kHostSettleMs, ^(bool timedOut) {
                 hostBusyLine(*run);
                 std::vector<double> abortMs;
                 for (size_t source = 0; source < run->session->sourceCount(); source++) {
@@ -19711,6 +19762,7 @@ void hostStormKey(HostRunPtr run, uint64_t stormNs) {
                      abortMs.size(), spl_probe::searchNearestRank(abortMs, 0.5), spl_probe::searchNearestRank(abortMs, 0.95),
                      maxMs);
                 run->session->setText("");
+                run->lastQuery.clear();
                 hostAfter(run, kHostPickGapMs, ^{
                     hostFloodStep(run);
                 });
@@ -19723,7 +19775,15 @@ void hostStormKey(HostRunPtr run, uint64_t stormNs) {
         const size_t cycle = 2 * (span - 1);
         const size_t at = run->storm % cycle;
         const size_t which = at < span ? at : cycle - at;
-        run->session->setText(typed[std::min(which, typed.size() - 1)] + (typed.size() < 2 && which == 1 ? "b" : ""));
+        const std::string text = typed[std::min(which, typed.size() - 1)] + (typed.size() < 2 && which == 1 ? "b" : "");
+        // The last key that changed the query: Local's last search is that key's (a key that leaves it as it was starts
+        // none, and under the core engine leaves the debounce running).
+        std::string query = LocalQuery::normalize(text);
+        if (query != run->lastQuery) {
+            run->keyNs = nowNs();
+            run->lastQuery = std::move(query);
+        }
+        run->session->setText(text);
         run->storm++;
         hostAfter(run, kHostStormGapMs, ^{
             hostStormKey(run, stormNs);
@@ -19849,7 +19909,7 @@ void hostThrowStep(HostRunPtr run) {
                                                              : run->prefixes.front()[std::min<size_t>(1, run->prefixes.front().size() - 1)];
             const uint64_t secondNs = nowNs();
             run->session->setText(second == first ? first + " x" : second);
-            hostWaitDone(run, secondNs, kHostSettleMs, ^(bool) {
+            hostWaitFor(run, run->local, secondNs, secondNs, kHostSettleMs, ^(bool) {
                 hostThrowEnd(run, secondNs);
             });
         });
@@ -19874,7 +19934,7 @@ void hostThrowEnd(HostRunPtr run, uint64_t secondNs) {
         }
         // Whether the others answered the second text, after the throws.
         auto answered = [&](size_t source) {
-            for (const auto &task : hostTasksOf(hostProviderOf(*run, source))) {
+            for (const auto &task : hostSourceTasks(source)) {
                 if (task.startNs >= secondNs && task.doneTaken && task.doneStatus == jl_source_ok) return true;
             }
             return false;
