@@ -293,6 +293,10 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     return _elements;
 }
 
+- (NSInteger)selectedIndex {
+    return _selected;
+}
+
 - (nullable NSString*)selectedElement {
     return (_selected >= 0 && _selected < (NSInteger)_elements.count) ? _elements[(NSUInteger)_selected] : nil;
 }
@@ -593,6 +597,14 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
     if (_selectionKey.length && _selected >= 0) {
         jlshell_config::saveString(_selectionKey.UTF8String, _elements[(NSUInteger)_selected].UTF8String);
     }
+}
+
+/// As switchPage: does for a click, without remembering the page.
+- (BOOL)showPageAtIndex:(NSInteger)index {
+    if (!self.isViewLoaded || index < 0 || index >= (NSInteger)_pages.count) return NO;
+    if ([self overlayCovers] && _overlayDismissHandler) _overlayDismissHandler();
+    [self selectPage:index];
+    return YES;
 }
 
 - (void)selectPage:(NSInteger)index {

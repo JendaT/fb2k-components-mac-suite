@@ -21,11 +21,13 @@
 #include "../Core/ShellGeometry.h"
 #include "../Core/ShellLayoutParams.h"
 #include "../Core/ShellLook.h"
+#include "../Core/ShellPages.h"
 #include "../Core/ShellPlan.h"
 #include "../Core/ShellSettings.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/ShellConfig.h"
 #include "../Integration/ShellGuids.h"
+#include "../../../../shared/jl_search_page.h"
 
 // Sizes live in Core/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
@@ -106,6 +108,13 @@ static jlshell::ElementIdentity JLShellIdentity(void) {
         NSString* identity = text ? JLShellElementIdentity(text) : nil;
         return identity.UTF8String ?: "";
     };
+}
+
+/// The element names of `names`, for Core.
+static std::vector<std::string> JLShellStrings(NSArray<NSString*>* names) {
+    std::vector<std::string> out;
+    for (NSString* name in names) out.emplace_back(name.UTF8String ?: "");
+    return out;
 }
 
 static NSArray<NSString*>* JLShellNames(const std::vector<std::string>& names) {
@@ -500,6 +509,11 @@ static void JLShellShowPreferences(void) {
     [NSNotificationCenter.defaultCenter addObserver:self
                                            selector:@selector(settingsChanged:)
                                                name:JLShellSettingsChangedNotification
+                                             object:nil];
+    // Tabs mode too: SimPlaylist's Cmd+Shift+F asks for the Browser page (S4).
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(browserPageRequested:)
+                                               name:@(kJLSearchPageRequest)
                                              object:nil];
     if (!_plan.tabs) {
         // The window's titlebar (Compact's toolbar, a yield) and its buttons.
@@ -1703,6 +1717,32 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     }
     // The side holding the controls follows the room the window gives it.
     if (!drag && _windowTurnPassed && !_plan.tabs) [self scheduleControlsSideRefresh];
+}
+
+#pragma mark - The Browser page (S4)
+
+/// The content pages: the column's in window mode, the bare ones in tabs mode.
+- (nullable JLShellPagesViewController*)contentPages {
+    return _plan.tabs ? _tabsPages : _column.pages;
+}
+
+/// SimPlaylist's Cmd+Shift+F (shared/jl_search_page.h): in this shell's
+/// window, the Browser page at once, as a click on its segment shows it
+/// (an overlay over the pages folds away). Nothing without one.
+- (void)browserPageRequested:(NSNotification*)notification {
+    if (!NSThread.isMainThread) {
+        // The contract posts on the main thread; anything else comes over.
+        __weak JLShellController* weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf browserPageRequested:notification];
+        });
+        return;
+    }
+    if (!self.isViewLoaded || !self.view.window || notification.object != self.view.window) return;
+    JLShellPagesViewController* pages = [self contentPages];
+    const int index = jlshell::browserPageIndex(JLShellStrings(pages.elements));
+    if (index < 0 || (pages.selectedIndex == index && !pages.overlayCovers)) return;
+    if ([pages showPageAtIndex:index]) JLShellLog(@"Cmd+Shift+F: Browser page");
 }
 
 #pragma mark - JLShellRootViewDelegate

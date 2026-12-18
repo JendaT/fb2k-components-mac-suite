@@ -107,8 +107,17 @@ NSArray<NSString*>* JLShellPageTitles(NSArray<NSString*>* elements, NSArray<NSSt
 @property (nonatomic, readonly) NSArray<NSString*>* titles;
 /// The pages' elements, in page order, as given.
 @property (nonatomic, readonly) NSArray<NSString*>* elements;
+/// The selected page, -1 before the view loads (or with no pages).
+@property (nonatomic, readonly) NSInteger selectedIndex;
 /// The selected page's element; nil with none selected.
 @property (nonatomic, readonly, nullable) NSString* selectedElement;
+/// The overlay covers the pages now, so the selected page isn't showing.
+@property (nonatomic, readonly) BOOL overlayCovers;
+/// Shows page `index` as a click on its segment would, without remembering
+/// it: an overlay that covers the pages is dismissed first (the owner's
+/// handler), then the page is selected. Returns NO for an index out of range
+/// or before the view loads.
+- (BOOL)showPageAtIndex:(NSInteger)index;
 /// Called after the selection moves to another page, the first selection
 /// included (when the view loads), with that page's element. The content
 /// column follows it with the pane's fold (S2).
