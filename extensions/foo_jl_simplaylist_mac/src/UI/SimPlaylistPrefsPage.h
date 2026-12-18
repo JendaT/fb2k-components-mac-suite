@@ -26,7 +26,8 @@
 //  edited keeps its editor. A whole note runs to six lines, which every pattern field would otherwise keep empty.
 //
 //  Reading order. The seven column cards are built in this order, and within a column they stack in it, kCardGap apart:
-//  Grouping, Display Style (the style with Rows' and Grid's options, then Group headers, Column header and Panel), Track
+//  Grouping, Display Style (the style, the linked playlists' and the search view's (A2b), Rows' and Grid's options, then
+//  Group headers, Column header and Panel), Track
 //  Lines, Behavior (Playback, Library, Finder, Troubleshooting), Album Art, Layout Lines, Browsing and Search (S20, U2-2:
 //  the Browsing checkbox, the search engine, the three panel lines). Which column holds which is a fixed table (P10-D2),
 //  so a reworded hint never reshuffles them, and Grouping stays top left, so its three fields never move:
@@ -81,6 +82,7 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "../Core/DisplayStyleOptions.h"
 #include "../Core/ShellTrialCard.h"
 
 @class SimPlaylistShellPreviewButton;
@@ -141,6 +143,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)albumArtSizeChanged:(id)sender;
 - (void)clearArtCache:(id)sender;
 - (void)displayStyleChanged:(id)sender;
+- (void)linkedDisplayStyleChanged:(id)sender;
+- (void)searchDisplayStyleChanged:(id)sender;
 - (void)rowsGroupHeadersChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
@@ -242,6 +246,9 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *hideSingleSubgroupCheckbox;
 // Display Style: the style and its options
 @property (nonatomic, readonly) NSPopUpButton *displayStylePopup;
+// The kinds' own styles (display-profiles design A.5): Same as Playlists, List, Rows, Grid
+@property (nonatomic, readonly) NSPopUpButton *linkedStylePopup;
+@property (nonatomic, readonly) NSPopUpButton *searchStylePopup;
 @property (nonatomic, readonly) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readonly) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readonly) NSTextField *gridTileSizeHeading;
@@ -325,11 +332,16 @@ typedef struct {
 // Dim Group header spacing when the selected List header has no adjustable height.
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle;
 
-// The Display Style card's settings for the style selected (Core/DisplayStyleOptions.h): Rows' and Grid's pop-ups
-// enabled only under their own style, and List's own settings (Header display and spacing)
-// only under List, each heading dimmed with its pop-up. The card's other settings are read in every style and stay
-// enabled. Moves and hides nothing. The controller calls it as it loads and on a style change.
+// The Display Style card's settings for the styles in use (Core/DisplayStyleOptions.h, display-profiles design M1): Rows'
+// and Grid's pop-ups enabled only while their own style is one of them, and List's own settings (Header display and
+// spacing) only while List is, each heading dimmed with its pop-up. The card's other settings, the kind pop-ups among
+// them, are read in every style and stay enabled. Moves and hides nothing.
+- (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles;
+// The same for one style and no other in use.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;
+// The same for the styles the three pop-ups select: the Style pop-up's, and each kind pop-up's, Main's for "Same as
+// Playlists" (Core/KindStyle.h's kindStylesInUse). The controller calls it as it loads and on a change of any of them.
+- (void)enableSettingsForSelectedStyles;
 
 // A note row (P11-2): the button titled title when it isn't empty, otherwise the note when it isn't, otherwise nothing.
 // When what it shows takes another height, the views of its card under it, its card's box, the cards under that in

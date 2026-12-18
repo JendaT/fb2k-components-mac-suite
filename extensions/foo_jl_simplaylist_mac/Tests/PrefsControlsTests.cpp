@@ -2,7 +2,7 @@
 //  PrefsControlsTests.cpp
 //  foo_simplaylist_mac
 //
-//  The Preferences control table (Core/PrefsControls.h, p9-design P9-3, N14): ids unique, each the key it writes; the
+//  The Preferences control table (Core/PrefsControls.h, p9-design P9-3, N14, A2b): ids unique, each the key it writes; the
 //  keys exactly a frozen list, without the config prefix; each default equal to its ConfigDefaults.h constant (that
 //  header is SDK-free, <cstdint> only); each control's kind and what it tells the panels, as the pre-P9 page's handlers
 //  do; and the lookup by id. Pure C++, compiled standalone; run by Scripts/build.sh.
@@ -56,6 +56,8 @@ const Expected kExpected[] = {
      Notify::Settings},
     {"hide_single_subgroup", simplaylist_config::kDefaultHideSingleSubgroup, Kind::Checkbox, Notify::Settings},
     {"display_style", simplaylist_config::kDefaultDisplayStyle, Kind::Popup, Notify::Settings},
+    {"linked_display_style", simplaylist_config::kDefaultLinkedDisplayStyle, Kind::Popup, Notify::Settings},
+    {"search_display_style", simplaylist_config::kDefaultSearchDisplayStyle, Kind::Popup, Notify::Settings},
     {"rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders, Kind::Popup, Notify::Settings},
     {"grid_tile_size", simplaylist_config::kDefaultGridTileSize, Kind::Popup, Notify::Settings},
     {"album_art_size", simplaylist_config::kDefaultAlbumArtSize, Kind::Slider, Notify::Settings},
@@ -68,8 +70,9 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 25,
-             "25 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1) and search_engine (U2-2)");
+    CHECK_EQ(kPrefsControlCount, 27,
+             "27 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
+             "linked_display_style and search_display_style (A2b)");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
@@ -103,6 +106,8 @@ int main() {
     CHECK_EQ(prefsControlById("album_art_size")->defaultValue, 64, "64 px");
     CHECK_EQ(prefsControlById("drag_to_finder_move")->defaultValue, 0, "copy by default");
     CHECK_EQ(prefsControlById("album_colors")->defaultValue, 0, "album colors off: opt-in");
+    CHECK_EQ(prefsControlById("linked_display_style")->defaultValue, 1, "linked playlists in Rows");
+    CHECK_EQ(prefsControlById("search_display_style")->defaultValue, -1, "the search view the same as playlists");
 
     g_context = "lookup";
     for (const PrefsControl &control : kPrefsControls) {

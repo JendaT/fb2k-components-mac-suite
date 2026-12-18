@@ -14,6 +14,7 @@
 #include "../Core/BrowsingPrefs.h"
 #include "../Core/ConfigDefaults.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/KindStyle.h"
 #include "../Core/PatternWarnings.h"
 #include "../Core/PrefsRules.h"
 #include "../Core/PrefsText.h"
@@ -158,6 +159,20 @@ NSArray<NSString *> *displayStyleItems(simplaylist::DisplayStylePrefsControl con
     const long count = (long)simplaylist::prefsItemCount(control);
     for (long item = 0; item < count; item++) [items addObject:ns(simplaylist::prefsItemTitle(control, item))];
     return items;
+}
+
+// A kind pop-up's items (Core/KindStyle.h): Same as Playlists, then the Style pop-up's three.
+NSArray<NSString *> *kindStyleItems() {
+    NSMutableArray<NSString *> *items = [NSMutableArray array];
+    for (long item = 0; item < (long)simplaylist::kKindPopupItemCount; item++) {
+        [items addObject:ns(simplaylist::kindPopupItemTitle(item))];
+    }
+    return items;
+}
+
+// The value a kind pop-up's selected item stores, -1 ("Same as Playlists") for none.
+int64_t kindPopupValue(NSPopUpButton *popup) {
+    return simplaylist::kindPopupItemValue((long)popup.indexOfSelectedItem).value_or(simplaylist::kKindStyleSameAsPlaylists);
 }
 
 bool rectInside(NSRect outer, NSRect inner) {
@@ -523,6 +538,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSTextField *artCacheSizeLabel;
 @property (nonatomic, readwrite) NSButton *clearArtCacheButton;
 @property (nonatomic, readwrite) NSPopUpButton *displayStylePopup;
+@property (nonatomic, readwrite) NSPopUpButton *linkedStylePopup;
+@property (nonatomic, readwrite) NSPopUpButton *searchStylePopup;
 @property (nonatomic, readwrite) NSTextField *rowsGroupHeadersHeading;
 @property (nonatomic, readwrite) NSPopUpButton *rowsGroupHeadersPopup;
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
@@ -777,10 +794,23 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (void)enableSettingsForDisplayStyle:(long)displayStyle {
+    [self enableSettingsForStyles:simplaylist::StylesInUse::only(displayStyle)];
+}
+
+- (void)enableSettingsForSelectedStyles {
+    const NSInteger item = _displayStylePopup.indexOfSelectedItem;
+    const long main = item >= 0 && item < (NSInteger)simplaylist::kDisplayStylePrefsStyleCount
+                          ? (long)simplaylist::kDisplayStylePrefsStyles[item]
+                          : (long)simplaylist::kDisplayStyleList;
+    [self enableSettingsForStyles:simplaylist::kindStylesInUse(main, kindPopupValue(_linkedStylePopup),
+                                                               kindPopupValue(_searchStylePopup))];
+}
+
+- (void)enableSettingsForStyles:(simplaylist::StylesInUse)styles {
     using simplaylist::DisplayStylePrefsControl;
-    const BOOL rows = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, displayStyle);
-    const BOOL grid = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, displayStyle);
-    const BOOL list = simplaylist::prefsListHeaderSettingsEnabled(displayStyle);
+    const BOOL rows = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::RowsGroupHeaders, styles);
+    const BOOL grid = simplaylist::prefsControlEnabled(DisplayStylePrefsControl::GridTileSize, styles);
+    const BOOL list = simplaylist::prefsListHeaderSettingsEnabled(styles);
     enableWithHeading(_rowsGroupHeadersPopup, _rowsGroupHeadersHeading, rows);
     enableWithHeading(_gridTileSizePopup, _gridTileSizeHeading, grid);
     enableWithHeading(_headerStylePopup, _headerDisplayHeading, list);
@@ -1090,9 +1120,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
 }
 
-// 2. Display Style (P10-1, D339): the style and Rows' and Grid's options; List's group headers; the column header; then the
-// glass background and the welcome sheet again. The controller enables each setting for the style selected
-// (-enableSettingsForDisplayStyle:).
+// 2. Display Style (P10-1, D339): the style, the linked playlists' and the search view's (A2b), and Rows' and Grid's
+// options; List's group headers; the column header; then the glass background and the welcome sheet again. The
+// controller enables each setting for the styles selected (-enableSettingsForSelectedStyles).
 - (CGFloat)buildDisplayStyleAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1105,6 +1135,17 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                           y:&y
                                       width:w];
     _c.displayStylePopup.identifier = @"display_style";
+    y += kRowGap;
+    // The kinds' own styles (display-profiles design A.5): linked playlists, then the search view, with the hint that says
+    // which playlists are linked.
+    [self addHeading:prefs_text::kLinkedStyleHeading x:x y:&y width:w];
+    _c.linkedStylePopup = [_cards addPopup:kindStyleItems() action:@selector(linkedDisplayStyleChanged:) x:x y:&y width:w];
+    _c.linkedStylePopup.identifier = @"linked_display_style";
+    y += kRowGap;
+    [self addHeading:prefs_text::kSearchStyleHeading x:x y:&y width:w];
+    _c.searchStylePopup = [_cards addPopup:kindStyleItems() action:@selector(searchDisplayStyleChanged:) x:x y:&y width:w];
+    _c.searchStylePopup.identifier = @"search_display_style";
+    [_cards addHint:ns(prefs_text::kKindStyleHint) x:x y:&y width:w lines:2];
     y += kRowGap;
     _c.rowsGroupHeadersHeading = [self addHeading:prefs_text::kRowsHeading x:x y:&y width:w];
     _c.rowsGroupHeadersPopup = [_cards addPopup:displayStyleItems(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders)

@@ -18,6 +18,7 @@
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Core/BrowsingPrefs.h"
+#include "../Core/KindStyle.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PatternWarnings.h"
 #include "../Core/PlaylistRef.h"
@@ -88,8 +89,10 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
-@property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled in Rows only
-@property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled in Grid only
+@property (nonatomic, strong) NSPopUpButton *linkedStylePopup;       // linked_display_style (A2b)
+@property (nonatomic, strong) NSPopUpButton *searchStylePopup;       // search_display_style (A2b)
+@property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled while Rows is in use only
+@property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled while Grid is in use only
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
@@ -195,6 +198,8 @@ static std::string shellDateText(int64_t seconds) {
     _albumArtSizeLabel = c.albumArtSizeLabel;
     _artCacheSizeLabel = c.artCacheSizeLabel;
     _displayStylePopup = c.displayStylePopup;
+    _linkedStylePopup = c.linkedStylePopup;
+    _searchStylePopup = c.searchStylePopup;
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
@@ -424,17 +429,22 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [self reloadLayoutLinePlaylists];
 }
 
-// The display style and its options as the panels read them (the loader accepts the style, clamps the options). Reads;
-// writes nothing.
+// The display style and its options as the panels read them (the loader accepts the style, clamps the options), and each
+// kind's style as accepted (Core/KindStyle.h's acceptedKindStyle; a missing key shows its default). Reads; writes nothing
+// (display-profiles design A.5: opening Preferences writes no key).
 - (void)loadDisplayStyleControls {
     const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
     selectClampedItem(_displayStylePopup,
                       simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::Style, styleSettings));
+    selectClampedItem(_linkedStylePopup,
+                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Linked)));
+    selectClampedItem(_searchStylePopup,
+                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search)));
     selectClampedItem(_rowsGroupHeadersPopup,
                       simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
     selectClampedItem(_gridTileSizePopup,
                       simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::GridTileSize, styleSettings));
-    [self updateDisplayStyleOptionsForStyle:styleSettings.displayStyle];
+    [self updateDisplayStyleOptions];
 }
 
 // Z7 (p8-design 4.6): the welcome sheet on this page's window, preselected from the values as they are now. At its end the
@@ -1133,10 +1143,11 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification object:nil];
 }
 
-// The Rows and Grid pop-ups are enabled only while their style is selected, and List's Header display and spacing only
-// while List is (P10-1), their headings dimmed with them: the page's -enableSettingsForDisplayStyle:.
-- (void)updateDisplayStyleOptionsForStyle:(long)style {
-    [_controls enableSettingsForDisplayStyle:style];
+// The Rows and Grid pop-ups are enabled only while their style is in use, and List's Header display and spacing only
+// while List is (P10-1, display-profiles design M1): in use by Main's style or a kind's, as the three pop-ups select. Their
+// headings dim with them: the page's -enableSettingsForSelectedStyles.
+- (void)updateDisplayStyleOptions {
+    [_controls enableSettingsForSelectedStyles];
 }
 
 // The chosen item's one key write (Core/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then
@@ -1147,12 +1158,31 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
         simplaylist::prefsItemKeyWrite(control, (long)popup.indexOfSelectedItem);
     if (!write) return;
     simplaylist::storeDisplayStyleKeyWrite(*write);
-    if (control == simplaylist::DisplayStylePrefsControl::Style) [self updateDisplayStyleOptionsForStyle:write->value];
+    if (control == simplaylist::DisplayStylePrefsControl::Style) [self updateDisplayStyleOptions];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+// A kind pop-up's chosen item (display-profiles design A.5): its one write to the kind's key, through the same store, then
+// SettingsChanged, so the panels showing that kind fold it (-handleSettingsChanged: reads the kind's style again).
+- (void)storeKindStyleItemOf:(NSPopUpButton *)popup kind:(simplaylist::PlaylistKind)kind {
+    const std::optional<simplaylist::DisplayStyleKeyWrite> write =
+        simplaylist::kindPopupKeyWrite(kind, (long)popup.indexOfSelectedItem);
+    if (!write) return;
+    simplaylist::storeDisplayStyleKeyWrite(*write);
+    [self updateDisplayStyleOptions];
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
 }
 
 - (void)displayStyleChanged:(id)sender {
     [self storeDisplayStyleItemOf:_displayStylePopup control:simplaylist::DisplayStylePrefsControl::Style];
+}
+
+- (void)linkedDisplayStyleChanged:(id)sender {
+    [self storeKindStyleItemOf:_linkedStylePopup kind:simplaylist::PlaylistKind::Linked];
+}
+
+- (void)searchDisplayStyleChanged:(id)sender {
+    [self storeKindStyleItemOf:_searchStylePopup kind:simplaylist::PlaylistKind::Search];
 }
 
 - (void)rowsGroupHeadersChanged:(id)sender {

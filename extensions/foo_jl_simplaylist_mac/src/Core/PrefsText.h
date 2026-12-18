@@ -68,6 +68,10 @@ inline constexpr const char *kColumnHeaderSizeHeading = "Size";
 inline constexpr const char *kAccentHeading = "Accent";
 inline constexpr const char *kAlbumArtSizeHeading = "Size";
 inline constexpr const char *kStyleHeading = "Style";
+// The kinds' own styles under it (display-profiles design A.5): Core/KindStyle.h's kindTitle words, the same in the
+// Display Style menu's first line. Their items are KindStyle.h's kindPopupItemTitle.
+inline constexpr const char *kLinkedStyleHeading = "Linked playlists";
+inline constexpr const char *kSearchStyleHeading = "Search view";
 inline constexpr const char *kRowsHeading = "Rows";
 inline constexpr const char *kGridHeading = "Grid";
 inline constexpr const char *kRowSizeHeading = "Row size";
@@ -107,6 +111,7 @@ inline constexpr const char *kCoverCacheHint =
     "shown. If you clear this while the volume is away, covers stay on placeholders until it's back.";
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
+inline constexpr const char *kKindStyleHint = "Linked playlists are the ones Playlist Organizer links to Traktor or TIDAL.";
 inline constexpr const char *kGlassBackgroundHint = "Adds translucency and soft highlights to the column header, selections and covers.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
@@ -387,6 +392,8 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kAccentHeading", kAccentHeading, false},
     {"kAlbumArtSizeHeading", kAlbumArtSizeHeading, false},
     {"kStyleHeading", kStyleHeading, false},
+    {"kLinkedStyleHeading", kLinkedStyleHeading, false},
+    {"kSearchStyleHeading", kSearchStyleHeading, false},
     {"kRowsHeading", kRowsHeading, false},
     {"kGridHeading", kGridHeading, false},
     {"kRowSizeHeading", kRowSizeHeading, false},
@@ -415,6 +422,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCoverCacheFormat", kCoverCacheFormat, false},
     {"kCoverCacheHint", kCoverCacheHint, false},
     {"kDisplayStyleHint", kDisplayStyleHint, false},
+    {"kKindStyleHint", kKindStyleHint, false},
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
     {"kAlbumColorsHint", kAlbumColorsHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},

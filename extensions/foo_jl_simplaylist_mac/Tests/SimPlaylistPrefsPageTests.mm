@@ -8,8 +8,10 @@
 //  kind, whose action reaches the target; the other ids are there once; no two shown controls overlap and no two cards,
 //  every control lies inside a card and everything inside the 660 pt page, for every List header; the
 //  cards are where the design puts them, in reading order, Display Style holding List's group headers, the column
-//  header and the panel's settings after the style's own (P10-1, D339); each style enables the settings it reads and
-//  disables the others, moving and hiding nothing; the page is as tall as the taller column plus kMargin; each (?)
+//  header and the panel's settings after the style's own (P10-1, D339), the kinds' style pop-ups under the style
+//  (display-profiles design A.5) with their items and hint; each style enables the settings it reads and
+//  disables the others, moving and hiding nothing, and with the kinds' pop-ups each option is enabled while any of the
+//  three selects its style (M1); the page is as tall as the taller column plus kMargin; each (?)
 //  button holds its text, formatted (P11-1: the markup's markers gone), shown whole in a selectable text view 340 wide
 //  in its 368 wide popover (the Keep playing one today's, unchanged; the group pattern's with its warning sign, D339),
 //  each popover rendered light and dark for eyes, and Try JL Shell's shows a profile path holding the markup's
@@ -100,6 +102,8 @@ RECORD(headerAccentChanged)
 RECORD(albumArtSizeChanged)
 RECORD(clearArtCache)
 RECORD(displayStyleChanged)
+RECORD(linkedDisplayStyleChanged)
+RECORD(searchDisplayStyleChanged)
 RECORD(rowsGroupHeadersChanged)
 RECORD(gridTileSizeChanged)
 RECORD(glassBackgroundChanged)
@@ -494,7 +498,8 @@ void checkMainPage() {
         NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
         NSTextField *panel = findLabel(page, ns(prefs_text::kPanelSubsection));
         NSView *order[] = {
-            c.displayStylePopup, c.rowsGroupHeadersPopup, c.gridTileSizePopup,           // the style
+            c.displayStylePopup, c.linkedStylePopup, c.searchStylePopup,                 // the styles (A2b)
+            c.rowsGroupHeadersPopup, c.gridTileSizePopup,                                // the options
             groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
             c.showGroupDurationCheckbox,                                                 // List's group headers
             columnHeader, c.headerSizePopup, c.headerAccentPopup,                        // the column header
@@ -513,8 +518,19 @@ void checkMainPage() {
         CHECK([c.headerDisplayHeading.stringValue isEqualToString:ns(prefs_text::kHeaderDisplayHeading)],
               "Header display's heading");
         CHECK(findLabel(page, ns(prefs_text::kDisplayStyleHint)) != nil &&
-                  findLabel(page, ns(prefs_text::kHeaderDisplayHint)) != nil,
-              "both hints shown");
+                  findLabel(page, ns(prefs_text::kHeaderDisplayHint)) != nil &&
+                  findLabel(page, ns(prefs_text::kKindStyleHint)) != nil,
+              "the three hints shown");
+        // The kinds' pop-ups (display-profiles design A.5): headed by the kind's name, Same as Playlists then the styles.
+        CHECK(findLabel(page, ns(prefs_text::kLinkedStyleHeading)) != nil &&
+                  findLabel(page, ns(prefs_text::kSearchStyleHeading)) != nil,
+              "the kinds' headings");
+        for (NSPopUpButton *kind : {c.linkedStylePopup, c.searchStylePopup}) {
+            NSMutableArray<NSString *> *want = [NSMutableArray arrayWithObject:@"Same as Playlists"];
+            [want addObjectsFromArray:c.displayStylePopup.itemTitles];
+            CHECK(kind.numberOfItems == 4 && [kind.itemTitles isEqualToArray:want],
+                  "Same as Playlists, then the Style pop-up's three");
+        }
         CHECK(NSMaxY(c.welcomeSheetButton.frame) + kCardPad <= NSMaxY(style.frame) + 0.001 &&
                   NSMaxY(c.welcomeSheetButton.frame) + kCardPad + 1 >= NSMaxY(style.frame),
               "the Welcome Sheet button at the card's end");
@@ -733,9 +749,9 @@ void checkMainPage() {
             NSTextField *heading;
             const char *what;
         };
-        NSControl *always[] = {c.displayStylePopup,       c.showGroupDurationCheckbox, c.headerSizePopup,
-                               c.headerAccentPopup,       c.glassBackgroundCheckbox,   c.albumColorsCheckbox,
-                               c.welcomeSheetButton};
+        NSControl *always[] = {c.displayStylePopup,       c.linkedStylePopup,          c.searchStylePopup,
+                               c.showGroupDurationCheckbox, c.headerSizePopup,       c.headerAccentPopup,
+                               c.glassBackgroundCheckbox, c.albumColorsCheckbox,       c.welcomeSheetButton};
         for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
                            (long)simplaylist::kDisplayStyleGrid, (long)simplaylist::kDisplayStyleList}) {
             g_context = "the settings style " + std::to_string(style) + " reads (P10-1)";
@@ -757,8 +773,8 @@ void checkMainPage() {
             }
             bool on = true;
             for (NSControl *control : always) on = on && control.enabled;
-            CHECK(on, "Style, Show album duration, the column header's Size and Accent, Glass background, Album colors, "
-                      "Welcome Sheet: always");
+            CHECK(on, "Style, the kinds' styles, Show album duration, the column header's Size and Accent, Glass "
+                      "background, Album colors, Welcome Sheet: always");
             bool still = frames.count == page.subviews.count;
             for (NSUInteger i = 0; still && i < frames.count; i++) {
                 still = NSEqualRects(page.subviews[i].frame, frames[i].rectValue) &&
@@ -768,6 +784,43 @@ void checkMainPage() {
             const SimPlaylistPrefsLayoutReport report = [c layoutReport];
             CHECK_EQ(report.overlaps + report.outside + report.cut, 0u, "the report clean");
         }
+    }
+
+    g_context = "the styles in use (display-profiles design M1)";
+    {
+        // An option is enabled while any panel can show its style: Main's, the linked playlists' or the search view's, a
+        // kind at Same as Playlists showing Main's. The pop-ups select the styles; -enableSettingsForSelectedStyles reads
+        // them.
+        struct Case {
+            NSInteger main, linked, search;  // the three pop-ups' items: Style's 0-2, the kinds' 0 (Same as) to 3
+            bool list, rows, grid;
+            const char *what;
+        };
+        const Case cases[] = {
+            {0, 2, 0, true, true, false, "List, linked Rows, search Same as: List's and Rows' enabled"},
+            {0, 0, 0, true, false, false, "List and both Same as: List's alone"},
+            {1, 0, 3, false, true, true, "Rows, linked Same as, search Grid: Rows' and Grid's"},
+            {2, 1, 0, true, false, true, "Grid, linked List, search Same as: List's and Grid's"},
+            {1, 2, 2, false, true, false, "Rows everywhere: Rows' alone"},
+        };
+        const NSInteger was[] = {c.displayStylePopup.indexOfSelectedItem, c.linkedStylePopup.indexOfSelectedItem,
+                                 c.searchStylePopup.indexOfSelectedItem};
+        for (const Case &k : cases) {
+            [c.displayStylePopup selectItemAtIndex:k.main];
+            [c.linkedStylePopup selectItemAtIndex:k.linked];
+            [c.searchStylePopup selectItemAtIndex:k.search];
+            [c enableSettingsForSelectedStyles];
+            const bool got = (bool)c.headerStylePopup.enabled == k.list && (bool)c.rowsGroupHeadersPopup.enabled == k.rows &&
+                             (bool)c.gridTileSizePopup.enabled == k.grid &&
+                             (bool)c.inlineAlbumSpacingPopup.enabled == k.list;
+            CHECK(got, k.what);
+            CHECK([c.rowsGroupHeadersHeading.textColor isEqual:k.rows ? [NSColor labelColor] : [NSColor disabledControlTextColor]],
+                  "Rows' heading with its pop-up");
+        }
+        [c.displayStylePopup selectItemAtIndex:was[0]];
+        [c.linkedStylePopup selectItemAtIndex:was[1]];
+        [c.searchStylePopup selectItemAtIndex:was[2]];
+        [c enableSettingsForDisplayStyle:simplaylist::kDisplayStyleList];
     }
 
     g_context = "the (?) buttons";

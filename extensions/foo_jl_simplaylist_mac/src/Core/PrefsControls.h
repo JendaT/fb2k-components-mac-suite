@@ -3,13 +3,13 @@
 //  foo_simplaylist_mac
 //
 //  Every pop-up, checkbox and slider of the Preferences page that stores one setting (p9-design P9-3, P9-D7; N14 adds
-//  album_art_size, P13 S1 album_colors, U2-2 search_engine): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
+//  album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b linked_display_style and search_display_style): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
 //  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, and what
 //  the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
 //  controls for the page, the tests and the probe.
 //
-//  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers and grid_tile_size are
-//    stored through the loader's storeDisplayStyleKeyWrite, as the Display Style menu stores them.
+//  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers, grid_tile_size and the two
+//    kind styles are stored through the loader's storeDisplayStyleKeyWrite, as the Display Style menu stores them.
 //  - Redraw: posts SimPlaylistRedrawNeededNotification.
 //  - None: writes the key and nothing else; it's read where it's used.
 //  - Immediate: acts at once beyond the write: sort_library_selection sorts the library selection playlist.
@@ -41,7 +41,7 @@ struct PrefsControl {
 
     const char *id;        // the control's identifier
     const char *key;       // the key it writes, without the prefix
-    int64_t defaultValue;  // the key's default: an item index, 0 or 1, or pixels
+    int64_t defaultValue;  // the key's default: an item index, 0 or 1, pixels, or a kind's style (-1 to 2)
     Kind kind;
     Notify notify;
 };
@@ -89,6 +89,12 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings},
     {"display_style", "display_style", simplaylist_config::kDefaultDisplayStyle, PrefsControl::Kind::Popup,
      PrefsControl::Notify::Settings},
+    // A2b (display-profiles design A.5): the kinds' own styles, under the Style pop-up. Their values run -1 to 2 ("Same as
+    // Playlists", List, Rows, Grid), each at the item one higher (Core/KindStyle.h's kindPopup*).
+    {"linked_display_style", "linked_display_style", simplaylist_config::kDefaultLinkedDisplayStyle,
+     PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
+    {"search_display_style", "search_display_style", simplaylist_config::kDefaultSearchDisplayStyle,
+     PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
     {"rows_group_headers", "rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings},
     {"grid_tile_size", "grid_tile_size", simplaylist_config::kDefaultGridTileSize, PrefsControl::Kind::Popup,
