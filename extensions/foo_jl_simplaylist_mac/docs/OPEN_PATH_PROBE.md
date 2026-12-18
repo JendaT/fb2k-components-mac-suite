@@ -2844,15 +2844,19 @@ the plan gives it, so a row size changed in the daily profile can't move listops
 Normal, so nothing draws otherwise). From Z5 (p8-design P8-11) it also takes `welcome_seen`, which the probe pins to 1 (the
 welcome sheet answered) unless the plan gives it ("Welcome sheet"). From P13 S1 it also takes `album_colors`, which the probe
 pins to 0 (off) unless the plan gives it, so a daily profile with album colors on can't wash the shots, and a plan that pins it
-1 runs with them on. A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
+1 runs with them on. From A2a it also takes `linked_display_style` and `search_display_style`, which the probe pins to their
+defaults (1 and -1) unless the plan gives them, and the marks key `jl.playlist.kinds` is pinned to "" in every run ("Kinds
+trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
-grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors=` at the plan's start, in every armed launch, each a number, or
+grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors= search_engine= linked_display_style=
+search_display_style=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
 `--roles` and `--browser` write `{"jl.browsing.enabled": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
 Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 and 2 ("Welcome trial"); nothing else does.
+`--kinds` writes `{"jl.browsing.enabled": 1, "search_display_style": 1}` into its search launch's plan ("Kinds trial").
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.
@@ -5141,6 +5145,92 @@ candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the
 quit-check, the owned copy, the report's sections, and slow draws failing the Browsing-on launches.
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet: the first run's numbers go in the DEVLOG.
+
+## Kinds trial
+
+A2a of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.2-A.4, A.9): the display style by the kind of the
+playlist a panel shows. A playlist `jl.playlist.kinds` marks `linked:*` is Linked, in `linked_display_style` (default 1,
+Rows); the Browser while Browsing is on (its GUID the owner key `jl.browsing.owner.browser`), and any `role:browser`
+panel, is the search view, in `search_display_style` (default -1, Main's); every other playlist is Main, in
+`display_style`. `jl_style` goes first.
+
+**Pins (I4).** Every run pins `linked_display_style` 1 and `search_display_style` -1 with D183's table (a plan's
+`pin_settings` may pin either), and `startPlan` pins `jl.playlist.kinds` to "" with `configOverlay().pinString`, so the
+daily profile's marks and kind styles never reach a trial. A kinds trial pins its own marks in their place and calls the
+reader's `playlistKindsChanged()`, as plorg's write would set off the key's notify (A0). A plan with a `kinds` trial that
+gives `browser_owner` (a GUID) has the owner key pinned to it in `startPlan`, before the router's start hop: the kind goes by
+that key, the router finds no role property on the playlist and resolves no Browser, and no role panel makes one (an owner
+is recorded, D211). Nothing the trial does reaches the store.
+
+`measure_open_path.sh --kinds --label <name>` runs two launches, each on a fresh run copy owned by the label, with the 10k
+fixture active and a quit-check:
+
+| Launch | Row | Layout | Pinned |
+|---|---|---|---|
+| 1 | `kinds` | `Scripts/layouts/kinds-pair.txt`: a panel that follows the active playlist (follow) beside one bound to the fixture (bound) | Browsing off, as every run |
+| 2 | `kinds_search` | `Scripts/layouts/kinds-search.txt`: `jl_search` (its embedded Browser, browser), a classic panel (follow) and a `jl_style=list` one (styled) | `jl.browsing.enabled` 1, `search_display_style` 1, the fixture the Browser (`browser_owner`, from base's index.txt) |
+
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 4 min, not measured yet. The plans:
+
+```json
+{"kind": "kinds", "variant": "main", "f10k": {"name": "probe 10k"}}
+{"kind": "kinds", "variant": "search", "f10k": {"name": "probe 10k"}, "browser_owner": "<the fixture's GUID>"}
+```
+
+The trial starts from the first draw. Each step acts, then settles: at least 300 ms, then no draw for 300 ms with no
+detection, edit work or art out, else 60 s (`settle=timeout`). While it runs the probe counts the derive spans (`apply_b`),
+the opens under way on main (the session's open is the `rebuild` scope) and the SettingsChanged, ColumnsChanged and
+RedrawNeeded posts, all and those made inside an open, and records the follow panel's draws: its style and the playlist it
+shows. Main's steps, on scratch playlists A, B and C of 2000 of the fixture's tracks each, made and visited once
+(`setup`, `visit_b`, `visit_c`, `visit_a`) and removed at the end (`cleanup`):
+
+| Step | Does | Expected |
+|---|---|---|
+| k1 | the follow panel on A, scrolled to track 1000 | List, Main; no style key and no owner key read since launch |
+| k2 | A marked `linked:traktor` | Rows through the settings path (no adopt); the first track at or below the clip's top before it at the same place in the window after (D177, 1 pt) |
+| k3 | the mark taken out | List, the same anchor check, the top as k1 left it |
+| k4_mark, k4_ab, k4_bc, k4_cb, k4_ba, k4_ac | B marked; then A to B, B to C, C to B, B to A, and A to C (the same style, for timing) | every draw of the follow panel after the switch in the target's style (`wrong_target=0`: the target in another; `wrong_old=0`: the outgoing in the target's), one derive, one adopt applied (none for k4_ac); `first_draw_ms` is reported |
+| k6_to_b, k6_preview, k6_revert | on B, the Display Style menu's preview of List (`probeStylePreviewBegin`, `Choice:0`), then closed with no choice | List in the preview, Rows after, nothing written (C1) |
+| k7_to_c, k7, k7_undo | on C, in one turn a track added to C and C marked; then both taken out | no adopt, one style change among the draws, no post inside an open (I1) |
+| k8_to_a, k8_done_show, k8_done_switch, k8_done_again, k8_done_end, k8_done_restore, k8_skip_show, k8_skip_switch, k8_skip_end | the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it (`welcomePreviewShow:`), the follow panel switched to B, the sheet's next change (large tiles); Done: `display_style` 2 written to the overlay, SettingsChanged and each panel's keep in one turn, then put back; Skip: each panel's revert | B in Rows from the switch on with its welcome session ended there and none begun by the next change (I2); the bound panel keeping Grid for Done and back to List for Skip |
+
+The search launch's: `k11` (each view's first draw, from process start: `# kinds_first_draw`), `k9_away` (a scratch
+playlist D of 200 tracks active: the follow panel Main, List), `k9_back` (the Browser active again: Search, Rows, every
+draw after the switch in Rows, a derive in each of the two panels that follow the active playlist), `k10_off` and `k10_on`
+(Browsing pinned off and on through `browsingChanged`: Main's List, then Rows through case (a)), `cleanup`.
+
+Lines:
+
+```
+# trial_begin       index= kind=kinds variant=main|search panels= follow=0|1 other=0|1 browser=0|1 f10k=<index>
+# kinds_first_draw  panel=follow|bound|styled|browser playlist= kind=main|linked|search style=list|rows|grid pin=none|layout|kind ms=
+# kinds_step        index= step= name= settle=ok|timeout waited_ms= playlist=A|B|C|D|browser|f10k|other|none kind= style= pin=
+                    expect= other_style= expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
+                    transitions= first_draw_ms= applies= adopts= adopts_applied= posts= posts_in_open= applied= config_writes=
+                    keys_written= key_reads= style_reads= owner_reads= top_index= top_offset= k1_top= k1_offset= anchor_index=
+                    anchor_y_before= anchor_y_after=
+# kind_style        index= step= name= panel= playlist= kind= style= pin=
+# trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
+# kinds_idle        key_reads= style_reads= owner_reads= posts= linked_most= browsing_seen= search_resolved= linked_resolved= adopts= adopts_applied=
+```
+
+`style` is the follow panel's view's, `expect` and `expect_other` what the step wants of the follow panel and of the bound
+(main) or styled (search) one, "-" for none. `welcome` is 1 while a panel's welcome session is under way. `adopts` counts
+the opens whose incoming playlist pinned another style; `adopts_applied` those that changed the settings. `transitions`
+counts the follow panel's style changes from one draw to the next. The read counts are the reader's since launch.
+
+`# kinds_idle` is written at every launch's quit, after `# search_idle` (A.8, M7). A launch with no kinds trial whose line
+says no mark was read (`linked_most=0`), Browsing was never on and no search view resolved is flagged in the label's report
+if `style_reads` or `owner_reads` isn't 0: classic reads the marks key at start and at each switch, nothing more.
+
+`probe_report.py --kinds-verdict <main folder> <search folder>` prints pass, or fail and which checks, and exits 2 on a
+fail; the label's report has a "Kinds" section with each check's evidence. The checks: the trial ran every step and left
+no scratch playlist; every step settled with each panel in its expected style; no post inside an open; then K1, K2/K3
+through the settings path, D177, K3's round trip, K4, K6, K7 and K8 (main), K11, K9, K10 and the quit's count of Browsing
+and owner reads (search). `Tests/probe_report_check.py` holds the verdict on two synthetic fixtures (`kindsok`), each check
+broken in turn, the command line, the report's section and the `# kinds_idle` flag.
+
+**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet.
 
 ## Census
 

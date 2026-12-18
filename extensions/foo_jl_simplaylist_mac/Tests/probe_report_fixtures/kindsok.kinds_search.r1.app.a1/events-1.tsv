@@ -1,0 +1,33 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=41	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=plan display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=1 display_size=1 welcome_seen=1 album_colors=0 search_engine=1 linked_display_style=1 search_display_style=1
+1000000000	instantiate	259	0	0	0
+1000000001	instantiate	259	0	0	0
+1000000002	instantiate	259	0	0	0
+# kinds_first_draw	1050000000	panel=browser playlist=none kind=search style=rows pin=kind ms=812.0
+# kinds_first_draw	1050000000	panel=follow playlist=browser kind=search style=rows pin=kind ms=812.0
+# kinds_first_draw	1050000000	panel=styled playlist=browser kind=search style=list pin=layout ms=812.0
+1100000000	draw_r1	259	0	40	10
+# trial	index=0 kind=kinds	loadavg=1.00 1.00 1.00
+# trial_begin	1200000000	index=0 kind=kinds variant=search panels=3 follow=1 other=1 browser=1 f10k=39
+# kinds_step	1900000000	index=0 step=0 name=k11 settle=ok waited_ms=650 playlist=browser kind=search style=rows pin=kind expect=rows other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=3 wrong_target=0 wrong_old=0 transitions=0 first_draw_ms=- applies=0 adopts=0 adopts_applied=0 posts=0 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=3 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	1900000000	index=0 step=0 name=k11 panel=follow playlist=browser kind=search style=rows pin=kind
+# kinds_step	2600000000	index=0 step=1 name=k9_away settle=ok waited_ms=650 playlist=D kind=main style=list pin=none expect=list other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=4 wrong_target=0 wrong_old=0 transitions=1 first_draw_ms=31.50 applies=2 adopts=1 adopts_applied=1 posts=1 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=5 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	2600000000	index=0 step=1 name=k9_away panel=follow playlist=D kind=main style=list pin=none
+# kinds_step	3300000000	index=0 step=2 name=k9_back settle=ok waited_ms=650 playlist=browser kind=search style=rows pin=kind expect=rows other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=4 wrong_target=0 wrong_old=0 transitions=1 first_draw_ms=31.50 applies=2 adopts=1 adopts_applied=1 posts=1 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=7 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	3300000000	index=0 step=2 name=k9_back panel=follow playlist=browser kind=search style=rows pin=kind
+# kinds_step	4000000000	index=0 step=3 name=k10_off settle=ok waited_ms=650 playlist=browser kind=main style=list pin=none expect=list other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=3 wrong_target=0 wrong_old=0 transitions=1 first_draw_ms=- applies=1 adopts=0 adopts_applied=0 posts=0 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=7 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	4000000000	index=0 step=3 name=k10_off panel=follow playlist=browser kind=main style=list pin=none
+# kinds_step	4700000000	index=0 step=4 name=k10_on settle=ok waited_ms=650 playlist=browser kind=search style=rows pin=kind expect=rows other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=3 wrong_target=0 wrong_old=0 transitions=1 first_draw_ms=- applies=1 adopts=0 adopts_applied=0 posts=0 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=9 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	4700000000	index=0 step=4 name=k10_on panel=follow playlist=browser kind=search style=rows pin=kind
+# kinds_step	5400000000	index=0 step=5 name=cleanup settle=ok waited_ms=650 playlist=browser kind=search style=rows pin=kind expect=rows other_style=list expect_other=list welcome=0 other_welcome=0 browser_style=rows draws=3 wrong_target=0 wrong_old=0 transitions=0 first_draw_ms=- applies=0 adopts=0 adopts_applied=0 posts=0 posts_in_open=0 applied=0 config_writes=0 keys_written=- key_reads=10 style_reads=0 owner_reads=9 top_index=0 top_offset=0.00 k1_top=-1 k1_offset=0.00 anchor_index=-1 anchor_y_before=- anchor_y_after=-
+# kind_style	5400000000	index=0 step=5 name=cleanup panel=follow playlist=browser kind=search style=rows pin=kind
+# trial_end	5400000001	index=0 kind=kinds variant=search status=ok elapsed_ms=4200 steps=6 timeouts=0 left=0
+# kinds_idle	5500000001	key_reads=9 style_reads=6 owner_reads=9 posts=4 linked_most=0 browsing_seen=1 search_resolved=6 linked_resolved=0 adopts=2 adopts_applied=2
+# census_cfg	5500000002	jl_browsing=0 spl_keys=12 playlists=41 us=200
+# plan_done	5500000003	trials=1 then=quit

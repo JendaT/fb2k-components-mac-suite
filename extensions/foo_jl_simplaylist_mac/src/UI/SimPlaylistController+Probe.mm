@@ -312,6 +312,16 @@
     return index == SIZE_MAX ? -1 : (NSInteger)index;
 }
 
+- (NSDictionary<NSString *, id> *)probeKindPin {
+    return @{
+        @"kind": @(simplaylist::kindName(_kindPin.kind)),
+        @"from": @(simplaylist::stylePinFromName(_kindPin.from)),
+        @"pinned": @(_kindPin.style ? (long)*_kindPin.style : -1L),
+        @"style": @((long)[self appliedSettings].displayStyle),
+        @"view_style": @((long)[_playlistView probeDisplayStyle]),
+    };
+}
+
 - (NSDictionary<NSString *, id> *)probeStatusSummary {
     NSView *root = self.view;
     SimPlaylistStatusPill *pill = _statusPill;

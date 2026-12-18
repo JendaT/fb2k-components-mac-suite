@@ -179,6 +179,7 @@ What happens:
     4. If the display style differs from `_settings`, applies the style-change half of `-applySettings:classes:anchor:` (`SimPlaylistController.mm:457-465`): the group column hidden or shown, `-layoutHeaderAndScrollView`, `-applyViewSettings`.
   - It never calls `beginSettingsChange` or `endSettingsChange`. Inside `showing()`, `endSettingsChange` would push `*m_raw`, which is still the outgoing playlist's (`PlaylistViewportSession.mm:374-381`).
   - **Group column gesture:** `setGroupColumnHidden:` ends a group-column gesture under way, storing it and posting `SimPlaylistColumnsChangedNotification` synchronously (`src/UI/SimPlaylistColumnsController.mm:449-455`, `:470-479`). For the adopt, the columns controller gets `-finishGroupColumnGestureDeferringPost`: it stores the width at once and posts one hop later. So nothing is posted from inside an open.
+- *Correction 2026-12-18 (A2a build):* when item 2 ends a welcome session, the adopt also takes the stored display size, row height and tile size, not the display style alone. Otherwise the look's size stays on the incoming playlist, and Done's keep and Skip's revert, which find no session there, never take it off. An open to no playlist passes `switching` false (the session's own rule), so the next real switch adopts against the last pin.
 - **A same-playlist refresh** (an edit, a tag change or a library add on the playlist on screen) doesn't adopt. Its style stays what `_settings` holds, preview included. A kinds or settings change that arrived meanwhile reaches the panel through case (a) once its hop runs.
 - **Anchors:**
   - A switched-to playlist's persisted anchor was captured in whatever style it last showed in. Usually that is its own kind style.
@@ -228,6 +229,7 @@ What happens:
 - It writes Main's `display_style` only (`src/Integration/WelcomeCoordinator.mm:81-94`), as today.
 - `WelcomePreviewPanel.layoutStyle` (`src/Core/WelcomeSheetPolicy.h:307-312`) widens to "the panel's style isn't Main's": a `jl_style` pin, or a kind style other than "Same as Playlists". Such a panel isn't previewed.
 - The switch case is handled in A2a's adopt (A.4 case b, item 2).
+- *Correction 2026-12-18 (A2a build):* the widening itself landed in A2a, as I2 needs it: without it the sheet's next change begins a preview again on a panel the adopt just took off Main. The controller's `-welcomePreviewPanel` sets `layoutStyle` for a `jl_style` pin or a kind pin away from Main (`pinnedAwayFromMain`); `welcomePreviewStep` is unchanged. Its `WelcomeSheetPolicyTests` row stays with A2b.
 - The sheet's size and tile size are global, so they reach such a panel at commit. That is what `jl_style` panels do today.
 
 **Search strip icons (H6):**
@@ -398,6 +400,14 @@ So the daily profile's marks and kind styles never reach a trial, and a plan set
 | K11 | A2a | Launch with Browsing pinned on and the Browser active | The first draw is in the Search view style (I7) |
 
 The census stays untouched in every `kinds` launch, because overlay writes don't reach the store. A0's `--notify-check` launch is separate.
+
+*Corrections 2026-12-18 (A2a build):*
+- `# kind_style playlist=` names the playlist by the trial's letter (`A`, `B`, `C`, `D`, `browser`, `f10k`, `other`, `none`), not its GUID, as the probe's other lines do. Each step's line is `# kinds_step` (docs/OPEN_PATH_PROBE.md, "Kinds trial").
+- Draws are recorded by a new `noteKindsDraw` hook beside `noteStylesDraw`, which only times the first draw of the first panel.
+- K6 drives the preview with the styles trial's `probeStylePreviewBegin/Choice/End`, not the `--menu-preview` driver: the same session calls, with no menu to track.
+- K8 drives the sheet's look through each controller's `welcomePreviewShow:` and `welcomePreviewEndKeeping:`, as `WelcomeCoordinator` does, with Done's `display_style` written to the overlay; no sheet is shown. A step after the switch (`k8_done_again`) gives the sheet's next look, which must not begin on B.
+- K9-K11's Browser is the 10k fixture named by the owner key, which `startPlan` pins through the overlay from the plan's `browser_owner` before the router's start hop. The router resolves no Browser (the fixture has no role property) and no role panel makes one (an owner is recorded, D211), so the census stays untouched. The embedded Browser shows no playlist and is checked by its role. K9 and K11 run in the one search launch.
+- "One derive" is counted as `apply_b` spans across panels: one in the main launch, two at K9's switch, where two panels follow the active playlist.
 
 ---
 

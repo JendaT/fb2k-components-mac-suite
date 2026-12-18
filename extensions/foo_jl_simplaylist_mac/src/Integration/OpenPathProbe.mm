@@ -95,6 +95,7 @@
 #include "DragSourceBuilder.h"
 #include "GroupDetectionService.h"
 #include "PlayRouterService.h"
+#include "PlaylistKindsService.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #include "LocalSearch.h"
@@ -108,6 +109,7 @@
 #import "../../../../shared/jl_decorator_api.h"
 #import "../../../../shared/jl_status_api.h"
 #include "../../../../shared/jl_pasteboard.h"
+#include "../../../../shared/jl_playlist_kinds.h"
 #include "../../../../shared/jl_source_api.h"
 
 #include <SDK/menu_helpers.h>
@@ -20773,6 +20775,703 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
     });
 }
 
+// --- Trial kind "kinds" (display-profiles design A.9, A2a): the display style by the kind of the playlist shown. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Kinds trial". measure_open_path.sh --kinds runs it in two launches. The plan's trial:
+// {"kind": "kinds", "variant": "main"|"search", "f10k": {"name": "probe 10k"}, "browser_owner": <GUID>} (the last for
+// search only). startPlan pins the marks key, jl.playlist.kinds, to "" for every run; this trial pins its own text in its
+// place and calls the reader's playlistKindsChanged() itself, as plorg's write would set off the key's notify (D230). The
+// search launch's Browser is the 10k fixture, named by the owner key jl.browsing.owner.browser, which startPlan pins from
+// browser_owner before the router's start hop: the kind goes by that key (A.4, I7), the router resolves no Browser (the
+// fixture carries no role property) and no role panel makes one (an owner is recorded, D211). Its welcome Done writes
+// display_style to the overlay. So nothing the trial does reaches the store, and its scratch playlists go at its end.
+//
+// main (layout kinds-pair.txt: a panel that follows the active playlist and one bound to the 10k fixture; Browsing off;
+// both Main): scratch playlists A, B and C, each 2000 of the fixture's tracks, each visited once, then
+//   k1        the follow panel on A, unmarked, scrolled to track 1000: List; no kind key and no owner key read so far
+//   k2        A marked linked:traktor: Rows, through the settings path, its anchor track where it was in the window (D177)
+//   k3        the mark taken out: List, the same anchor check, and the top where k1 left it
+//   k4_mark   B marked, which the panel on A doesn't show; then the switches k4_ab, k4_bc, k4_cb, k4_ba (each a style
+//             change) and k4_ac (the same style, for timing): every draw in the target's style, one derive each
+//   k6_to_b   to B; k6_preview: the Display Style menu's preview of List on it; k6_revert: closed with no choice: Rows,
+//             and nothing written
+//   k7_to_c   to C; k7: in one turn a track added to C and C marked: no adopt, one style change, no post inside an open;
+//             k7_undo: the track and the mark taken out
+//   k8_*      the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it, the follow
+//             panel switched to B, the sheet's next change (k8_done_again: large tiles), then Done (k8_done_end:
+//             display_style=2 written to the overlay, SettingsChanged, each panel's keep) or Skip (k8_skip_end: each
+//             panel's revert): B in Rows from the switch on, the bound panel keeping or reverting the look;
+//             k8_done_restore puts display_style back between the two
+//   cleanup   the marks key "", the fixture active again, the scratch playlists removed
+// search (layout kinds-search.txt: jl_search, a classic panel and a jl_style=list one; the 10k fixture active; Browsing,
+// search_display_style pinned 1):
+//   k11       each panel's state at the trial's start; each view's first draw is its "# kinds_first_draw" line
+//   k9_away   the active playlist a scratch playlist D (200 tracks): the classic panel Main, List
+//   k9_back   the Browser active again: the classic panel Search, Rows, every draw after the switch in Rows; the
+//             jl_style=list panel List; the embedded Browser Rows by its role
+//   k10_off   Browsing pinned off (browsingChanged): the classic panel Main, List; k10_on: on again, Rows (A.4 case a)
+//   cleanup   D removed
+// A step's settle: at least kFirstSettledPollMs, then no draw for kSettledQuietNs with no detection, edit work or art
+// out, else kTrialTimeoutNs. Lines (docs/OPEN_PATH_PROBE.md has every field):
+//
+//   # trial_begin       index= kind=kinds variant= panels= follow=0|1 other=0|1 browser=0|1 f10k=<n>
+//   # kinds_first_draw  panel= playlist= kind= style= pin= ms=
+//   # kinds_step        index= step= name= settle= waited_ms= playlist= kind= style= pin= expect= other_style=
+//                       expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
+//                       transitions= first_draw_ms= applies= adopts= adopts_applied= posts= posts_in_open= applied=
+//                       config_writes= keys_written= key_reads= style_reads= owner_reads= top_index= top_offset=
+//                       anchor_index= anchor_y_before= anchor_y_after= result=
+//   # kind_style        index= step= panel=follow|bound|styled|browser playlist=A|B|C|D|browser|f10k|other|none kind=
+//                       style= pin=
+//   # trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
+
+constexpr size_t kKindsScratchTracks = 2000;
+constexpr size_t kKindsSearchScratchTracks = 200;
+constexpr NSInteger kKindsScrollTrack = 1000;
+constexpr const char *kKindsScratchNames[] = {"spl kinds A", "spl kinds B", "spl kinds C", "spl kinds D"};
+constexpr const char *kKindsLetters[] = {"A", "B", "C", "D"};
+
+// startPlan's, for a plan with a kinds trial: the Browser's GUID text the owner key is pinned to ("" for none), and whether
+// each view's first draw is noted. Main thread.
+std::string g_kindsBrowserGuid;
+
+// The follow panel's draws while a step runs, and with a kinds trial planned each view's first from process start (K11).
+// Main thread.
+struct KindsDraw {
+    uint64_t t = 0;
+    long style = -1;
+    NSInteger shown = -1;
+};
+struct KindsDrawWatch {
+    bool on = false;
+    const void *view = nullptr;  // the follow panel's view, while on
+    std::vector<KindsDraw> draws;
+    bool firstWatch = false;
+    std::vector<const void *> firstSeen;
+};
+KindsDrawWatch g_kindsDraws;
+
+// While a kinds trial counts: the derive spans begun (apply_b, any thread); the opens under way on main (the session's
+// open is the rebuild scope, rebuild_b to rebuild_e); the panels' notifications posted, all and those posted while an
+// open runs (I1). Main thread but the first.
+std::atomic<bool> g_kindsCounting{false};
+std::atomic<uint64_t> g_kindsApplies{0};
+int g_kindsOpenDepth = 0;
+uint64_t g_kindsPosts = 0;
+uint64_t g_kindsPostsInOpen = 0;
+
+void noteKindsMark(uint16_t ev) {
+    if (ev == apply_b) {
+        g_kindsApplies.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    if (!pthread_main_np()) return;
+    if (ev == rebuild_b) g_kindsOpenDepth++;
+    if (ev == rebuild_e && g_kindsOpenDepth > 0) g_kindsOpenDepth--;
+}
+
+const char *kindsStyleName(long style) {
+    switch (style) {
+        case simplaylist::kDisplayStyleList: return "list";
+        case simplaylist::kDisplayStyleRows: return "rows";
+        case simplaylist::kDisplayStyleGrid: return "grid";
+        default: return "-";
+    }
+}
+
+SimPlaylistController *kindsPanelOfView(SimPlaylistView *view) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if (controller.playlistView == view) return controller;
+    }
+    return nil;
+}
+
+// A panel's part in the trial, by its layout line: the embedded Browser (role:browser), a bound panel, one with jl_style,
+// else one that follows the active playlist.
+const char *kindsPanelRole(SimPlaylistController *controller) {
+    NSString *params = [controller probeHostParams];
+    if ([params containsString:@"bind=browser"]) return "browser";
+    if ([params containsString:@"bind=guid"]) return "bound";
+    if ([[controller probeKindPin][@"from"] isEqual:@"layout"]) return "styled";
+    return "follow";
+}
+
+struct KindsRun;
+using KindsRunPtr = std::shared_ptr<KindsRun>;
+
+struct KindsStep {
+    const char *name;
+    long expect;       // the follow panel's style once settled, -1 for none
+    long expectOther;  // the bound panel's (main) or the jl_style one's (search), -1 for none
+    bool switching;    // the step switches the follow panel's playlist: its draws are checked against the target's style
+    std::function<std::string(KindsRun &)> act;
+};
+
+struct KindsCountsAt {
+    simplaylist::PlaylistKindsCounts kinds;
+    uint64_t applies = 0;
+    uint64_t posts = 0;
+    uint64_t postsInOpen = 0;
+    unsigned long long applied = 0;
+    uint64_t configWrites = 0;
+};
+
+KindsCountsAt kindsCountsNow() {
+    KindsCountsAt counts;
+    counts.kinds = simplaylist::playlistKindsCounts();
+    counts.applies = g_kindsApplies.load(std::memory_order_relaxed);
+    counts.posts = g_kindsPosts;
+    counts.postsInOpen = g_kindsPostsInOpen;
+    counts.applied = g_settingsApplied.load(std::memory_order_relaxed);
+    counts.configWrites = g_componentConfigWrites.load(std::memory_order_relaxed);
+    return counts;
+}
+
+struct KindsRun {
+    NSUInteger index = 0;
+    std::string variant;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    uint64_t stepNs = 0;
+    std::vector<KindsStep> steps;
+    size_t step = 0;
+    unsigned timeouts = 0;
+    bool finished = false;
+    std::string f10k;        // the fixture's GUID text
+    std::string scratch[4];  // A, B, C, D: GUID texts, "" until made
+    SimPlaylistController *follow = nil;
+    SimPlaylistController *other = nil;    // the bound panel (main) or the jl_style one (search)
+    SimPlaylistController *browser = nil;  // the embedded Browser (search)
+    NSMutableArray *observers = nil;
+    KindsCountsAt atStep;
+    NSInteger shownBefore = -1;  // the follow panel's playlist before the step
+    long styleBeforeDraw = -1;   // the follow panel's view's style then
+    NSInteger target = -1;       // a switching step's target
+    long targetStyle = -1;       // and the style it should show in
+    // k2 and k3: the first track at or below the clip's top before the step, and its item's top in the window then.
+    NSInteger anchorIndex = -1;
+    double anchorYBefore = NAN;
+    NSInteger k1Top = -1;
+    double k1Offset = 0;
+    size_t k7Added = SIZE_MAX;  // where k7's track went in C
+};
+
+size_t kindsScratchIndex(const KindsRun &run, int which) {
+    return run.scratch[which].empty() ? SIZE_MAX : playlistIndexOfGuidText(run.scratch[which]);
+}
+
+std::string kindsPlaylistName(const KindsRun *run, NSInteger index) {
+    if (index < 0) return "none";
+    const std::string guid = playlistGuidText((size_t)index);
+    if (guid.empty()) return "none";
+    if (run) {
+        for (int i = 0; i < 4; i++) {
+            if (sameGuidText(guid, run->scratch[i])) return kKindsLetters[i];
+        }
+    }
+    if (sameGuidText(guid, g_kindsBrowserGuid)) return "browser";
+    if (run && sameGuidText(guid, run->f10k)) return "f10k";
+    return "other";
+}
+
+// From onDraw, main: each view's first draw with a kinds trial planned, and the follow panel's draws while a step runs.
+void noteKindsDraw(SimPlaylistView *view, uint64_t t) {
+    KindsDrawWatch &watch = g_kindsDraws;
+    if (!watch.firstWatch && !watch.on) return;
+    const void *key = (__bridge const void *)view;
+    if (watch.on && key == watch.view) {
+        SimPlaylistController *panel = kindsPanelOfView(view);
+        watch.draws.push_back({t, (long)[view probeDisplayStyle], panel ? [panel probeShownPlaylistIndex] : -1});
+    }
+    if (!watch.firstWatch || std::find(watch.firstSeen.begin(), watch.firstSeen.end(), key) != watch.firstSeen.end()) return;
+    SimPlaylistController *panel = kindsPanelOfView(view);
+    if (!panel) return;
+    watch.firstSeen.push_back(key);
+    NSDictionary *pin = [panel probeKindPin];
+    const std::string playlist = kindsPlaylistName(nullptr, [panel probeShownPlaylistIndex]);
+    note("kinds_first_draw", "panel=%s playlist=%s kind=%s style=%s pin=%s ms=%.1f", kindsPanelRole(panel), playlist.c_str(),
+         [pin[@"kind"] UTF8String] ?: "-", kindsStyleName((long)[view probeDisplayStyle]), [pin[@"from"] UTF8String] ?: "-",
+         g_planStartNs && t >= g_planStartNs ? (double)(t - g_planStartNs) / 1e6 : -1.0);
+}
+
+// The top of the item a track draws in, in the window's coordinates (y up, so its rect's max Y): where it is on screen,
+// the column header's band included, which stylesItemY (from the clip's top) leaves out across a style switch. NAN with
+// no such row.
+double kindsItemTopInWindow(SimPlaylistView *view, NSInteger index) {
+    if (!view || index < 0) return NAN;
+    const NSInteger row = [view rowForPlaylistIndex:index];
+    if (row < 0) return NAN;
+    const NSRect rect = [view convertRect:[view rectForRow:row] toView:nil];
+    return (double)NSMaxY(rect);
+}
+
+// The first track whose item's top is at or below the clip's top (D177's capture), from the top track on; -1 for none.
+NSInteger kindsAnchorTrack(SimPlaylistController *panel) {
+    NSInteger top = -1;
+    double offset = 0;
+    if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) return -1;
+    SimPlaylistView *view = panel.playlistView;
+    for (NSInteger index = top; index < top + 64; index++) {
+        const double y = stylesItemY(view, index);
+        if (!std::isnan(y) && y >= 0) return index;
+    }
+    return -1;
+}
+
+std::string kindsMarksText(const KindsRun &run, std::initializer_list<int> marked) {
+    std::string text;
+    for (int which : marked) {
+        if (!run.scratch[which].empty()) text += run.scratch[which] + " " + jl_kinds::kKindLinkedTraktor + "\n";
+    }
+    return text;
+}
+
+void kindsSetMarks(const std::string &text) {
+    configOverlay().pinString(jl_kinds::kKindsKey, text);
+    simplaylist::playlistKindsChanged();
+}
+
+std::string kindsActivate(KindsRun &run, size_t playlist, long style) {
+    if (playlist == SIZE_MAX) return "no_playlist";
+    run.target = (NSInteger)playlist;
+    run.targetStyle = style;
+    playlist_manager::get()->set_active_playlist(playlist);
+    return "";
+}
+
+// Each panel's welcome look as WelcomeCoordinator's previewChanged gives it: Grid, with the tile size given (0: the sheet's
+// as it is).
+void kindsWelcomeShow(long tileSize = 0) {
+    simplaylist::PreviewLook look;
+    look.displayStyle = simplaylist::kDisplayStyleGrid;
+    if (tileSize > 0) look.gridTileSize = tileSize;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [controller welcomePreviewShow:look];
+    }
+}
+
+void kindsWelcomeEnd(BOOL keep) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        [controller welcomePreviewEndKeeping:keep];
+    }
+}
+
+std::string kindsMakeScratch(KindsRun &run, int which, size_t from, size_t first, size_t count) {
+    auto manager = playlist_manager::get();
+    if (from == SIZE_MAX) return "no_fixture";
+    if (manager->playlist_get_item_count(from) < first + count) return "fixture_too_short";
+    metadb_handle_list part;
+    for (size_t k = 0; k < count; k++) {
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, from, first + k)) return "no_track";
+        part.add_item(handle);
+    }
+    const size_t made = manager->create_playlist(kKindsScratchNames[which], pfc_infinite, pfc_infinite);
+    if (made == SIZE_MAX) return "create_failed";
+    run.scratch[which] = playlistGuidText(made);
+    manager->playlist_add_items(made, part, pfc::bit_array_false());
+    return "";
+}
+
+// The marks back to none, the fixture active again, the scratch playlists removed. What's left is counted at the end.
+void kindsCleanup(KindsRun &run) {
+    configOverlay().pinString(jl_kinds::kKindsKey, "");
+    simplaylist::playlistKindsChanged();
+    auto manager = playlist_manager::get();
+    const size_t f10k = playlistIndexOfGuidText(run.f10k);
+    if (f10k != SIZE_MAX) manager->set_active_playlist(f10k);
+    for (int which = 3; which >= 0; which--) {
+        const size_t at = kindsScratchIndex(run, which);
+        if (at != SIZE_MAX) manager->remove_playlist(at);
+    }
+}
+
+std::vector<KindsStep> kindsMainSteps() {
+    using simplaylist::kDisplayStyleGrid;
+    using simplaylist::kDisplayStyleList;
+    using simplaylist::kDisplayStyleRows;
+    auto to = [](int which, long style) {
+        return [which, style](KindsRun &run) { return kindsActivate(run, kindsScratchIndex(run, which), style); };
+    };
+    std::vector<KindsStep> steps = {
+        {"setup", -1, -1, false, [](KindsRun &run) {
+             const size_t f10k = playlistIndexOfGuidText(run.f10k);
+             for (int which = 0; which < 3; which++) {
+                 const std::string why = kindsMakeScratch(run, which, f10k, (size_t)which * kKindsScratchTracks, kKindsScratchTracks);
+                 if (!why.empty()) return why;
+             }
+             return std::string();
+         }},
+        {"visit_b", kDisplayStyleList, -1, true, to(1, kDisplayStyleList)},
+        {"visit_c", kDisplayStyleList, -1, true, to(2, kDisplayStyleList)},
+        {"visit_a", kDisplayStyleList, -1, true, to(0, kDisplayStyleList)},
+        {"k1", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeScrollToPlaylistIndex:kKindsScrollTrack offset:0];
+             return std::string();
+         }},
+        {"k2", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsSetMarks(kindsMarksText(run, {0}));
+             return std::string();
+         }},
+        {"k3", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &) {
+             kindsSetMarks("");
+             return std::string();
+         }},
+        {"k4_mark", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsSetMarks(kindsMarksText(run, {1}));
+             return std::string();
+         }},
+        {"k4_ab", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k4_bc", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k4_cb", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k4_ba", kDisplayStyleList, kDisplayStyleList, true, to(0, kDisplayStyleList)},
+        {"k4_ac", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k6_to_b", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
+        {"k6_preview", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             clearConfigWriteKeys();
+             g_recordConfigWrites.store(true, std::memory_order_relaxed);
+             [run.follow probeStylePreviewBegin:-1];
+             [run.follow probeStylePreviewChoice:0];
+             return std::string();
+         }},
+        {"k6_revert", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             [run.follow probeStylePreviewEnd:-1];
+             return std::string();
+         }},
+        {"k7_to_c", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
+        {"k7", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             auto manager = playlist_manager::get();
+             const size_t c = kindsScratchIndex(run, 2);
+             const size_t f10k = playlistIndexOfGuidText(run.f10k);
+             metadb_handle_ptr handle;
+             if (c == SIZE_MAX || f10k == SIZE_MAX) return std::string("no_playlist");
+             if (!manager->playlist_get_item_handle(handle, f10k, 3 * kKindsScratchTracks)) return std::string("no_track");
+             run.k7Added = manager->playlist_get_item_count(c);
+             manager->playlist_add_items(c, pfc::list_single_ref_t<metadb_handle_ptr>(handle), pfc::bit_array_false());
+             kindsSetMarks(kindsMarksText(run, {1, 2}));
+             return std::string();
+         }},
+        {"k7_undo", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
+             auto manager = playlist_manager::get();
+             const size_t c = kindsScratchIndex(run, 2);
+             if (c != SIZE_MAX && run.k7Added != SIZE_MAX && run.k7Added < manager->playlist_get_item_count(c)) {
+                 manager->playlist_remove_items(c, pfc::bit_array_one(run.k7Added));
+             }
+             kindsSetMarks(kindsMarksText(run, {1}));
+             return std::string();
+         }},
+        {"k8_to_a", kDisplayStyleList, kDisplayStyleList, true, to(0, kDisplayStyleList)},
+        {"k8_done_show", kDisplayStyleGrid, kDisplayStyleGrid, false, [](KindsRun &) {
+             kindsWelcomeShow();
+             return std::string();
+         }},
+        {"k8_done_switch", kDisplayStyleRows, kDisplayStyleGrid, true, to(1, kDisplayStyleRows)},
+        {"k8_done_again", kDisplayStyleRows, kDisplayStyleGrid, false, [](KindsRun &) {
+             // The sheet's next change while the follow panel is on B: the Begin rule leaves a panel whose style isn't
+             // Main's alone, so B stays in Rows; the bound panel takes the new look.
+             kindsWelcomeShow(2);
+             return std::string();
+         }},
+        {"k8_done_end", kDisplayStyleRows, kDisplayStyleGrid, false, [](KindsRun &) {
+             // Done (WelcomeCoordinator): its writes, SettingsChanged, then each panel's keep, in one turn. The write is the
+             // overlay's, so the store never has it.
+             configOverlay().setOn(true);
+             configOverlay().writeInt(simplaylist_config::kDisplayStyle, simplaylist::kDisplayStyleGrid);
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+             kindsWelcomeEnd(YES);
+             return std::string();
+         }},
+        {"k8_done_restore", kDisplayStyleList, kDisplayStyleList, true, [](KindsRun &run) {
+             configOverlay().remove(simplaylist_config::kDisplayStyle);
+             configOverlay().setOn(false);
+             [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+             return kindsActivate(run, kindsScratchIndex(run, 0), simplaylist::kDisplayStyleList);
+         }},
+        {"k8_skip_show", kDisplayStyleGrid, kDisplayStyleGrid, false, [](KindsRun &) {
+             kindsWelcomeShow();
+             return std::string();
+         }},
+        {"k8_skip_switch", kDisplayStyleRows, kDisplayStyleGrid, true, to(1, kDisplayStyleRows)},
+        {"k8_skip_end", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             kindsWelcomeEnd(NO);
+             return std::string();
+         }},
+        {"cleanup", -1, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsCleanup(run);
+             return std::string();
+         }},
+    };
+    return steps;
+}
+
+std::vector<KindsStep> kindsSearchSteps() {
+    using simplaylist::kDisplayStyleList;
+    using simplaylist::kDisplayStyleRows;
+    std::vector<KindsStep> steps = {
+        {"k11", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) { return std::string(); }},
+        {"k9_away", kDisplayStyleList, kDisplayStyleList, true, [](KindsRun &run) {
+             const std::string why = kindsMakeScratch(run, 3, playlistIndexOfGuidText(run.f10k), 0, kKindsSearchScratchTracks);
+             if (!why.empty()) return why;
+             return kindsActivate(run, kindsScratchIndex(run, 3), kDisplayStyleList);
+         }},
+        {"k9_back", kDisplayStyleRows, kDisplayStyleList, true, [](KindsRun &run) {
+             return kindsActivate(run, playlistIndexOfGuidText(run.f10k), kDisplayStyleRows);
+         }},
+        {"k10_off", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &) {
+             configOverlay().pinInt(jl_router::kModeKey, 0);
+             simplaylist::browsingChanged();
+             return std::string();
+         }},
+        {"k10_on", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             configOverlay().pinInt(jl_router::kModeKey, 1);
+             simplaylist::browsingChanged();
+             return std::string();
+         }},
+        {"cleanup", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
+             kindsCleanup(run);
+             return std::string();
+         }},
+    };
+    return steps;
+}
+
+bool kindsQuiet(const KindsRun &run, uint64_t now) {
+    const uint64_t last = std::max(g_lastDrawNs, run.stepNs);
+    if (now - last < kSettledQuietNs || g_detectionOpen.load(std::memory_order_relaxed)) return false;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        if ([controller probeEditWorkPending]) return false;
+    }
+    return [[AlbumArtCache sharedCache] probePendingLoadCount] == 0;
+}
+
+void kindsNoteStyles(const KindsRun &run, const char *name) {
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        NSDictionary *pin = [controller probeKindPin];
+        const std::string playlist = kindsPlaylistName(&run, [controller probeShownPlaylistIndex]);
+        note("kind_style", "index=%lu step=%zu name=%s panel=%s playlist=%s kind=%s style=%s pin=%s",
+             (unsigned long)run.index, run.step, name, kindsPanelRole(controller), playlist.c_str(),
+             [pin[@"kind"] UTF8String] ?: "-", kindsStyleName([pin[@"view_style"] longValue]), [pin[@"from"] UTF8String] ?: "-");
+    }
+}
+
+void kindsEnd(const KindsRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    g_kindsDraws.on = false;
+    g_kindsCounting.store(false, std::memory_order_relaxed);
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    for (id observer in run->observers) [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    run->observers = nil;
+    unsigned left = 0;
+    for (int which = 0; which < 4; which++) {
+        if (kindsScratchIndex(*run, which) != SIZE_MAX) left++;
+    }
+    note("trial_end", "index=%lu kind=kinds variant=%s status=%s elapsed_ms=%llu steps=%zu timeouts=%u left=%u",
+         (unsigned long)run->index, run->variant.c_str(), status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step,
+         run->timeouts, left);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+void kindsAbort(const KindsRunPtr &run, const std::string &reason) {
+    if (run->finished) return;
+    const char *name = run->step < run->steps.size() ? run->steps[run->step].name : "-";
+    note("trial_error", "index=%lu reason=%s step=%zu name=%s", (unsigned long)run->index, reason.c_str(), run->step, name);
+    try {
+        configOverlay().remove(simplaylist_config::kDisplayStyle);
+        configOverlay().setOn(false);
+        kindsCleanup(*run);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    kindsEnd(run, "error");
+}
+
+void kindsRunStep(KindsRunPtr run);
+
+void kindsNoteStep(KindsRunPtr run, bool settled) {
+    const uint64_t now = nowNs();
+    const KindsStep &step = run->steps[run->step];
+    g_kindsDraws.on = false;
+    const KindsCountsAt counts = kindsCountsNow();
+    const KindsCountsAt &at = run->atStep;
+    SimPlaylistController *follow = run->follow;
+    NSDictionary *pin = [follow probeKindPin];
+    NSDictionary *look = [follow probeAppliedLook];
+    NSDictionary *otherLook = run->other ? [run->other probeAppliedLook] : nil;
+    const NSInteger shown = [follow probeShownPlaylistIndex];
+    const std::string playlist = kindsPlaylistName(run.get(), shown);
+    // The follow panel's draws since the step began: of the target in another style than the target's, and of the playlist
+    // before it in the target's (a switching step's); and how often the style changed from one draw to the next.
+    unsigned draws = 0, wrongTarget = 0, wrongOld = 0, transitions = 0;
+    long lastStyle = run->styleBeforeDraw;
+    std::string firstDraw = "-";
+    for (const KindsDraw &draw : g_kindsDraws.draws) {
+        draws++;
+        if (lastStyle >= 0 && draw.style != lastStyle) transitions++;
+        lastStyle = draw.style;
+        if (!step.switching) continue;
+        if (draw.shown == run->target) {
+            if (firstDraw == "-") firstDraw = formatted("%.2f", (double)(draw.t - run->stepNs) / 1e6);
+            if (draw.style != run->targetStyle) wrongTarget++;
+        } else if (draw.style == run->targetStyle && run->targetStyle != run->styleBeforeDraw) {
+            wrongOld++;
+        }
+    }
+    g_kindsDraws.draws.clear();
+    NSInteger top = -1;
+    double offset = 0;
+    if (![follow probeAnchorIndex:&top offset:&offset]) top = -1;
+    const double anchorAfter = kindsItemTopInWindow(follow.playlistView, run->anchorIndex);
+    if (strcmp(step.name, "k1") == 0) {
+        run->k1Top = top;
+        run->k1Offset = offset;
+    }
+    const bool recordKeys = strcmp(step.name, "k6_revert") == 0;
+    const std::string keys = recordKeys ? configWriteKeysText() : std::string("-");
+    if (recordKeys) g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    const long browserStyle = run->browser ? [[run->browser probeKindPin][@"view_style"] longValue] : -1;
+    flush(nullptr);
+    noteAt("kinds_step", now,
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu playlist=%s kind=%s style=%s pin=%s expect=%s other_style=%s "
+           "expect_other=%s welcome=%d other_welcome=%d browser_style=%s draws=%u wrong_target=%u wrong_old=%u "
+           "transitions=%u first_draw_ms=%s applies=%llu adopts=%llu adopts_applied=%llu posts=%llu posts_in_open=%llu "
+           "applied=%llu config_writes=%llu keys_written=%s key_reads=%llu style_reads=%llu owner_reads=%llu top_index=%ld "
+           "top_offset=%.2f k1_top=%ld k1_offset=%.2f anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
+           (unsigned long)run->index, run->step, step.name, settled ? "ok" : "timeout", (now - run->stepNs) / NSEC_PER_MSEC,
+           playlist.c_str(), [pin[@"kind"] UTF8String] ?: "-", kindsStyleName([look[@"style"] longValue]),
+           [pin[@"from"] UTF8String] ?: "-", kindsStyleName(step.expect),
+           otherLook ? kindsStyleName([otherLook[@"style"] longValue]) : "-", kindsStyleName(step.expectOther),
+           [look[@"welcome"] intValue], otherLook ? [otherLook[@"welcome"] intValue] : -1, kindsStyleName(browserStyle),
+           draws, wrongTarget, wrongOld, transitions, firstDraw.c_str(),
+           (unsigned long long)(counts.applies - at.applies), (unsigned long long)(counts.kinds.adopts - at.kinds.adopts),
+           (unsigned long long)(counts.kinds.adoptsApplied - at.kinds.adoptsApplied),
+           (unsigned long long)(counts.posts - at.posts), (unsigned long long)(counts.postsInOpen - at.postsInOpen),
+           counts.applied - at.applied, (unsigned long long)(counts.configWrites - at.configWrites), keys.c_str(),
+           (unsigned long long)counts.kinds.keyReads, (unsigned long long)counts.kinds.styleReads,
+           (unsigned long long)counts.kinds.ownerReads, (long)top, offset, (long)run->k1Top, run->k1Offset,
+           (long)run->anchorIndex, stylesPoints(run->anchorYBefore).c_str(), stylesPoints(anchorAfter).c_str());
+    kindsNoteStyles(*run, step.name);
+    if (!settled) run->timeouts++;
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        kindsRunStep(run);
+    });
+}
+
+void kindsWaitForStep(KindsRunPtr run) {
+    if (run->finished) return;
+    try {
+        const uint64_t now = nowNs();
+        const bool quiet = kindsQuiet(*run, now);
+        if (quiet || now - run->stepNs >= kTrialTimeoutNs) {
+            kindsNoteStep(run, quiet);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            kindsWaitForStep(run);
+        });
+    } catch (const std::exception &) {
+        kindsAbort(run, "exception");
+    }
+}
+
+void kindsRunStep(KindsRunPtr run) {
+    if (run->finished) return;
+    if (run->step >= run->steps.size()) {
+        kindsEnd(run, run->timeouts == 0 ? "ok" : "timeout");
+        return;
+    }
+    if (!run->follow) {
+        kindsAbort(run, "no_follow_panel");
+        return;
+    }
+    const KindsStep &step = run->steps[run->step];
+    run->atStep = kindsCountsNow();
+    run->shownBefore = [run->follow probeShownPlaylistIndex];
+    run->styleBeforeDraw = (long)[run->follow.playlistView probeDisplayStyle];
+    run->target = -1;
+    run->targetStyle = -1;
+    // k2 and k3 hold the track D177's capture names where it was; every other step leaves it as the last one did.
+    if (strcmp(step.name, "k2") == 0 || strcmp(step.name, "k3") == 0) {
+        run->anchorIndex = kindsAnchorTrack(run->follow);
+        run->anchorYBefore = kindsItemTopInWindow(run->follow.playlistView, run->anchorIndex);
+    } else {
+        run->anchorIndex = -1;
+        run->anchorYBefore = NAN;
+    }
+    g_kindsDraws.draws.clear();
+    g_kindsDraws.view = (__bridge const void *)run->follow.playlistView;
+    g_kindsDraws.on = true;
+    run->stepNs = nowNs();
+    std::string why;
+    try {
+        why = step.act(*run);
+    } catch (const std::exception &) {
+        why = "exception";
+    }
+    if (!why.empty()) {
+        kindsAbort(run, why);
+        return;
+    }
+    afterMs(kFirstSettledPollMs, ^{
+        kindsWaitForStep(run);
+    });
+}
+
+void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<KindsRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    NSString *variant = stringField(spec, @"variant");
+    run->variant = [variant isEqualToString:@"search"] ? "search" : "main";
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        const char *role = kindsPanelRole(controller);
+        if (strcmp(role, "follow") == 0 && !run->follow) run->follow = controller;
+        if ((strcmp(role, "bound") == 0 || strcmp(role, "styled") == 0) && !run->other) run->other = controller;
+        if (strcmp(role, "browser") == 0 && !run->browser) run->browser = controller;
+    }
+    std::string resolvedBy;
+    id f10kField = spec[@"f10k"];
+    const size_t f10k = [f10kField isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kField, &resolvedBy) : SIZE_MAX;
+    run->f10k = playlistGuidText(f10k);
+    note("trial_begin", "index=%lu kind=kinds variant=%s panels=%lu follow=%d other=%d browser=%d f10k=%ld",
+         (unsigned long)index, run->variant.c_str(), (unsigned long)SimPlaylistCallbackManager_probeControllers().count,
+         run->follow ? 1 : 0, run->other ? 1 : 0, run->browser ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k);
+    if (f10k == SIZE_MAX) {
+        kindsAbort(run, "no_fixture");
+        return;
+    }
+    run->steps = run->variant == "search" ? kindsSearchSteps() : kindsMainSteps();
+    run->observers = [NSMutableArray array];
+    for (NSString *name in @[SimPlaylistSettingsChangedNotification, SimPlaylistColumnsChangedNotification,
+                             SimPlaylistRedrawNeededNotification]) {
+        id observer = [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:nil
+                                                                    usingBlock:^(NSNotification *) {
+            if (!pthread_main_np()) return;
+            g_kindsPosts++;
+            if (g_kindsOpenDepth > 0) g_kindsPostsInOpen++;
+        }];
+        [run->observers addObject:observer];
+    }
+    g_kindsOpenDepth = 0;
+    g_kindsCounting.store(true, std::memory_order_relaxed);
+    kindsRunStep(run);
+}
+
+void runKindsTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startKinds(index, spec, next);
+        } catch (const std::exception &) {
+            note("trial_error", "index=%lu reason=exception", (unsigned long)index);
+            if (next) next();
+        }
+    });
+}
+
 // --- Trial kind "notify_check" (A0): does a configStore write in this process fire addNotify? ---
 //
 // docs/design/2026-12-18-display-profiles-and-file-info.md, A.6 ("A0 runs before A1"); "configStore notify check (A0)" in
@@ -21104,6 +21803,8 @@ void runNextTrial() {
         runSearchFlowTrial(index, trial, next);
     } else if ([name isEqualToString:@"notify_check"]) {
         runNotifyCheckTrial(index, next);
+    } else if ([name isEqualToString:@"kinds"]) {
+        runKindsTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -21125,6 +21826,9 @@ void runNextTrial() {
 // and a plan that pins it 1 runs with them on (the flick and return trials with colors on).
 // U1-3 (unified-search S30): search_engine too, the build's default (1, SimPlaylist's own index, since D499) unless the
 // plan pins it, so the daily profile's engine can't change which index a search trial measures.
+// A2a (display-profiles design A.9, I4): linked_display_style and search_display_style too, their defaults (1, Rows; -1,
+// "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
+// jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -21137,6 +21841,8 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kWelcomeSeen, simplaylist::kWelcomeSheetVersion},
         {simplaylist_config::kAlbumColors, simplaylist_config::kDefaultAlbumColors ? 1 : 0},
         {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
+        {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
+        {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
@@ -21201,6 +21907,25 @@ void startPlan() {
     NSDictionary *plan = readPlan(g_planPath);
     // First, before any panel reads its settings: on_init comes before any panel (D19).
     pinStyleSettings(plan[@"pin_settings"]);
+    // A2a (display-profiles design A.9, I4): no marks, whatever the daily profile's plorg wrote, so every playlist is Main
+    // until a kinds trial pins its own text. Before any panel resolves a kind, and before the reader's start hop.
+    configOverlay().pinString(jl_kinds::kKindsKey, "");
+    // A kinds trial (A.9): each view's first draw is noted from here (K11), and the search launch's Browser is named by the
+    // owner key, pinned here, before the router's start hop, so no role panel makes a Browser (an owner is recorded, D211)
+    // and the router, which finds no role property on it, resolves none and writes nothing.
+    for (id trial in [plan[@"trials"] isKindOfClass:[NSArray class]] ? plan[@"trials"] : @[]) {
+        if (![trial isKindOfClass:[NSDictionary class]] || ![stringField(trial, @"kind") isEqualToString:@"kinds"]) continue;
+        g_kindsDraws.firstWatch = true;
+        NSString *owner = stringField(trial, @"browser_owner");
+        if (owner && isGuidText(owner.UTF8String ?: "")) {
+            g_kindsBrowserGuid = owner.uppercaseString.UTF8String;
+            configOverlay().pinString(jl_router::kOwnerBrowserKey, g_kindsBrowserGuid);
+            note("kinds_owner", "browser=pinned");
+        } else if (owner) {
+            note("kinds_owner_error", "reason=not_a_guid");
+        }
+        break;
+    }
     applyGroupPreset(plan[@"group_preset"]);
     id trials = plan[@"trials"];
     id then = plan[@"then"];
@@ -21338,6 +22063,20 @@ public:
                  simplaylist::search::providersEnumerated() ? 1 : 0,
                  (unsigned long)simplaylist::search::providerCount(), (unsigned long)stats.builds, stats.engine);
         }
+        // A2a (display-profiles design A.8, M7): what the jl.playlist.kinds reader read since launch. With no mark read
+        // (linked_most=0), Browsing never on and no search view resolved, it read no kind key and no owner key: classic
+        // reads the marks key at start and at each switch, and nothing more.
+        {
+            const simplaylist::PlaylistKindsCounts kinds = simplaylist::playlistKindsCounts();
+            note("kinds_idle",
+                 "key_reads=%llu style_reads=%llu owner_reads=%llu posts=%llu linked_most=%lu browsing_seen=%d "
+                 "search_resolved=%llu linked_resolved=%llu adopts=%llu adopts_applied=%llu",
+                 (unsigned long long)kinds.keyReads, (unsigned long long)kinds.styleReads,
+                 (unsigned long long)kinds.ownerReads, (unsigned long long)kinds.posts, (unsigned long)kinds.linkedMost,
+                 kinds.browsingSeen ? 1 : 0, (unsigned long long)kinds.searchResolved,
+                 (unsigned long long)kinds.linkedResolved, (unsigned long long)kinds.adopts,
+                 (unsigned long long)kinds.adoptsApplied);
+        }
         recordWindows();
         flush("quit");
     }
@@ -21451,6 +22190,7 @@ namespace spl_probe {
 void mark(uint16_t ev, int32_t a, int32_t b, int32_t c) {
     const uint64_t t = writeNow(*g_ring, ev, a, b, c);
     if (g_stylesCounting.load(std::memory_order_relaxed)) countForStyles(ev, a, t);
+    if (g_kindsCounting.load(std::memory_order_relaxed)) noteKindsMark(ev);
     if (g_fieldsWatch.on.load(std::memory_order_relaxed)) noteFieldsMark(ev, a, b, c, t);
     switch (ev) {
         case rebuild_b:
@@ -21746,6 +22486,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
     noteStylesDraw(view, g_lastDrawNs);
+    noteKindsDraw(view, g_lastDrawNs);
     noteStatusDraw(view, dirtyRect);
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;

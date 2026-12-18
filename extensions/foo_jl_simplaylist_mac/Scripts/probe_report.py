@@ -31,6 +31,7 @@ Usage:
     probe_report.py --search-flow-verdict <a launch's folder>
     probe_report.py --search-flow-report <a launch's folder>
     probe_report.py --notify-check <a launch's folder>
+    probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -175,6 +176,12 @@ delete, and on which thread. --notify-check prints the answers as markdown, a ta
 main-queue hops, inside the call and late, and what it means for A.6's change signal; it exits 2 if the check didn't finish
 clean (no line, an error, a read back other than written, the key left or the notify kept). The answers are findings, not a
 pass or a fail.
+
+Kinds (A2a; measure_open_path.sh --kinds): the display style by the kind of the playlist shown (docs/design/
+2026-12-18-display-profiles-and-file-info.md, A.9). --kinds-verdict holds the main launch to K1-K4 and K6-K8 and the search
+launch to K11, K9 and K10, from their "# kinds_step" and "# kinds_first_draw" lines, and exits 2 on a fail; a label's report
+has the checks with their evidence under "Kinds". Every launch with no kinds trial whose "# kinds_idle" says no mark was read,
+Browsing was never on and no search view resolved is flagged if it read a kind style key or an owner key (A.8).
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -656,6 +663,9 @@ class Launch:
         self.fields_errors = []       # of each "# fields_error", in order
         self.search_lines = []        # each "# search_*" line as (tag, its fields), in order (U1-0)
         self.notify_check = None      # of "# notify_check", None with none (A0)
+        self.kinds_steps = []         # of each "# kinds_step", in order (A2a)
+        self.kinds_first_draws = []   # of each "# kinds_first_draw", in order
+        self.kinds_idle = None        # of "# kinds_idle", None with none (A.8)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -902,6 +912,14 @@ def read_events(launch):
                     launch.fields_errors.append(key_values(parts[2]))
                 elif tag == "notify_check" and len(parts) > 2:
                     launch.notify_check = key_values(parts[2])
+                elif tag == "kinds_step" and len(parts) > 2:
+                    launch.kinds_steps.append(key_values(parts[2]))
+                elif tag == "kinds_first_draw" and len(parts) > 2:
+                    launch.kinds_first_draws.append(key_values(parts[2]))
+                elif tag == "kinds_idle" and len(parts) > 2:
+                    launch.kinds_idle = key_values(parts[2])
+                elif tag == "kinds_owner_error" and len(parts) > 2:
+                    launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
@@ -12278,6 +12296,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(search_lines(launches))
     lines.extend(search_host_lines(launches))
     lines.extend(search_flow_lines(launches))
+    lines.extend(kinds_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -12289,7 +12308,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
              styles_flags(launches) + router_flags(launches) + roles_flags(launches) + role_panels_flags(launches) +
              browser_flags(launches) + welcome_flags(launches) + browsing_hidden_flags(launches) + prefs_flags(launches) +
              status_flags(launches) + decorated_flags(launches) + fields_flags(launches) + search_flags(launches) +
-             search_idle_flags(launches) + group_flags(launches) +
+             search_idle_flags(launches) + kinds_idle_flags(launches) + group_flags(launches) +
              sort_flags(launches) + shell_trial_flags(launches) +
              builder_flags(launches) + builder_switch_flags(launches) + style_flags(launches))
     cut_count = sum(1 for l in launches if l.done.get("volume_bookmarks") == "0")
@@ -12316,7 +12335,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
             flags.append("%s: the playback guard stopped playback %d times" % (where, launch.guard_stops))
         panels = sum(1 for e in launch.events if e.name == "instantiate")
         # The panels trial is about more than one, and reads each on its own.
-        if panels > 1 and panels_trial_of(launch) is None:
+        if panels > 1 and panels_trial_of(launch) is None and kinds_trial_of(launch) is None:
             flags.append("%s: %d panels, and draw records assume one" % (where, panels))
         if launch.done.get("prefs") not in (None, "clean"):
             flags.append("%s: prefs %s" % (where, launch.done.get("prefs")))
@@ -12350,6 +12369,251 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, s
     return (build_report(label, launches, left_out, compared, host_deltas, left_out_mount_flags(out, label, launches),
                          spl_allow),
             len(launches), compared)
+
+
+# --- The kinds trial (A2a) ---
+#
+# measure_open_path.sh --kinds ("Kinds trial" in docs/OPEN_PATH_PROBE.md): the display style by the kind of the playlist a
+# panel shows (docs/design/2026-12-18-display-profiles-and-file-info.md, A.2-A.4, A.9). Two launches: the main variant's
+# K1-K4 and K6-K8 on scratch playlists, the search variant's K11, K9 and K10 with the 10k fixture named the Browser.
+# Each check reads the probe's "# kinds_step" lines, one per step, and for K11 each view's "# kinds_first_draw".
+
+KINDS_ANCHOR_PT = 1.0
+KINDS_STYLE_SWITCHES = ("k4_ab", "k4_bc", "k4_cb", "k4_ba")
+KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", "k4_mark") + KINDS_STYLE_SWITCHES + (
+    "k4_ac", "k6_to_b", "k6_preview", "k6_revert", "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
+    "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
+KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
+
+
+def kinds_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "kinds"), None)
+
+
+def kinds_steps(launch):
+    """Each "# kinds_step" by its name."""
+    return {r.get("name"): r for r in launch.kinds_steps}
+
+
+def kinds_step_text(step):
+    return "%s: %s %s (%s, pin %s), the other panel %s" % (
+        step.get("name", "-"), step.get("playlist", "-"), step.get("style", "-"), step.get("kind", "-"),
+        step.get("pin", "-"), step.get("other_style", "-"))
+
+
+def kinds_common_checks(launch, names):
+    """The checks both variants have: the trial's end, every step's settle and styles, no post inside an open."""
+    trial = kinds_trial_of(launch)
+    steps = kinds_steps(launch)
+    end = trial.end_fields if trial else {}
+    present = all(name in steps for name in names)
+    ended = trial is not None and end.get("status") == "ok" and end.get("left") == "0" and present
+    missing = [name for name in names if name not in steps]
+    checks = [("The trial ran every step and left no scratch playlist", ended,
+               "status %s, %s steps, %s left%s" % (end.get("status", "none"), end.get("steps", "-"), end.get("left", "-"),
+                                                   "; missing " + ", ".join(missing) if missing else ""))]
+    wrong = []
+    for name in names:
+        step = steps.get(name)
+        if step is None:
+            continue
+        if step.get("settle") != "ok":
+            wrong.append("%s didn't settle" % name)
+        if step.get("expect", "-") != "-" and step.get("style") != step.get("expect"):
+            wrong.append("%s: %s, %s expected" % (name, step.get("style", "-"), step.get("expect")))
+        if step.get("expect_other", "-") != "-" and step.get("other_style") != step.get("expect_other"):
+            wrong.append("%s: the other panel %s, %s expected" % (name, step.get("other_style", "-"),
+                                                                    step.get("expect_other")))
+    checks.append(("Every step settled with each panel in the style it should show", present and not wrong,
+                   "; ".join(wrong) if wrong else "every step as expected"))
+    inside = ["%s: %s" % (name, steps[name].get("posts_in_open", "-")) for name in names
+              if name in steps and to_int(steps[name].get("posts_in_open"), -1) != 0]
+    checks.append(("No notification was posted from inside an open (I1)", present and not inside,
+                   "; ".join(inside) if inside else "posts_in_open 0 at every step"))
+    return checks
+
+
+def kinds_switch_check(step, applied, derives=1):
+    """A switching step: every draw of the follow panel after it in the target's style, a derive for each panel that
+    switched (one panel follows the active playlist in main, two in search), and the adopt."""
+    return (step is not None and to_int(step.get("draws"), 0) > 0 and step.get("wrong_target") == "0" and
+            step.get("wrong_old") == "0" and step.get("applies") == str(derives) and
+            step.get("adopts_applied") == ("1" if applied else "0"))
+
+
+def kinds_switch_text(step):
+    if step is None:
+        return "no line"
+    return "%s: %s draws, %s of the target in another style, %s of the outgoing in the target's; %s derives; %s adopts " \
+           "applied; first draw %s ms" % (step.get("name", "-"), step.get("draws", "-"), step.get("wrong_target", "-"),
+                                          step.get("wrong_old", "-"), step.get("applies", "-"),
+                                          step.get("adopts_applied", "-"), step.get("first_draw_ms", "-"))
+
+
+def kinds_main_checks(launch):
+    steps = kinds_steps(launch)
+    checks = kinds_common_checks(launch, KINDS_MAIN_STEPS)
+    k1 = steps.get("k1", {})
+    checks.append(("K1: an unmarked playlist is Main, in List, with no kind key or owner key read", (
+        k1.get("style") == "list" and k1.get("kind") == "main" and k1.get("pin") == "none" and
+        k1.get("style_reads") == "0" and k1.get("owner_reads") == "0"),
+        "%s; style_reads %s, owner_reads %s, key_reads %s" % (kinds_step_text(k1), k1.get("style_reads", "-"),
+                                                             k1.get("owner_reads", "-"), k1.get("key_reads", "-"))))
+    anchors = []
+    held = True
+    for name in ("k2", "k3"):
+        step = steps.get(name, {})
+        before, after = to_float(step.get("anchor_y_before")), to_float(step.get("anchor_y_after"))
+        ok = to_int(step.get("anchor_index"), -1) >= 0 and None not in (before, after) and \
+            abs(after - before) <= KINDS_ANCHOR_PT
+        held = held and ok
+        anchors.append("%s: track %s at %s pt in the window before, %s after" % (
+            name, step.get("anchor_index", "-"), step.get("anchor_y_before", "-"), step.get("anchor_y_after", "-")))
+    k2, k3 = steps.get("k2", {}), steps.get("k3", {})
+    marked = (k2.get("style") == "rows" and k2.get("kind") == "linked" and k2.get("pin") == "kind" and
+              k3.get("style") == "list" and k3.get("kind") == "main" and k2.get("adopts") == "0")
+    checks.append(("K2, K3: a mark switches the shown playlist to Rows and its removal back to List, through the settings "
+                   "path", marked, "%s; %s; adopts %s" % (kinds_step_text(k2), kinds_step_text(k3), k2.get("adopts", "-"))))
+    checks.append(("K2, K3: each switch kept its anchor track where it was on screen (D177)", held,
+                   "; ".join(anchors) + "; %.1f pt allowed" % KINDS_ANCHOR_PT))
+    top_offset, k1_offset = to_float(k3.get("top_offset")), to_float(k3.get("k1_offset"))
+    back = (to_int(k3.get("top_index"), -1) >= 0 and k3.get("top_index") == k3.get("k1_top") and
+            None not in (top_offset, k1_offset) and abs(top_offset - k1_offset) <= KINDS_ANCHOR_PT)
+    checks.append(("K3: the round trip came back to K1's top", back, "top %s at %s after K3, %s at %s after K1" % (
+        k3.get("top_index", "-"), k3.get("top_offset", "-"), k3.get("k1_top", "-"), k3.get("k1_offset", "-"))))
+    switches = [steps.get(name) for name in KINDS_STYLE_SWITCHES]
+    same = steps.get("k4_ac")
+    k4_ok = all(kinds_switch_check(step, True) for step in switches) and kinds_switch_check(same, False)
+    checks.append(("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive",
+                   k4_ok, "; ".join(kinds_switch_text(step) for step in switches + [same]) +
+                   " (k4_ac is the same-style reference)"))
+    p, r = steps.get("k6_preview", {}), steps.get("k6_revert", {})
+    k6_ok = (p.get("style") == "list" and r.get("style") == "rows" and r.get("kind") == "linked" and
+             r.get("config_writes") == "0" and r.get("keys_written") == "-" and r.get("welcome") == "0" and
+             p.get("config_writes") == "0")
+    checks.append(("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing "
+                   "written (C1)", k6_ok, "preview %s, revert %s; config writes %s and %s, keys %s" % (
+                       p.get("style", "-"), r.get("style", "-"), p.get("config_writes", "-"), r.get("config_writes", "-"),
+                       r.get("keys_written", "-"))))
+    k7 = steps.get("k7", {})
+    k7_ok = (k7.get("style") == "rows" and k7.get("kind") == "linked" and k7.get("adopts") == "0" and
+             k7.get("adopts_applied") == "0" and k7.get("transitions") == "1" and k7.get("posts_in_open") == "0")
+    checks.append(("K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)",
+                   k7_ok, "%s; adopts %s, style changes in its draws %s, posts %s, inside an open %s" % (
+                       kinds_step_text(k7), k7.get("adopts", "-"), k7.get("transitions", "-"), k7.get("posts", "-"),
+                       k7.get("posts_in_open", "-"))))
+    want = {
+        "k8_done_show": ("grid", "1", "grid", "1"), "k8_done_switch": ("rows", "0", "grid", "1"),
+        "k8_done_again": ("rows", "0", "grid", "1"),
+        "k8_done_end": ("rows", "0", "grid", "0"), "k8_done_restore": ("list", "0", "list", "0"),
+        "k8_skip_show": ("grid", "1", "grid", "1"), "k8_skip_switch": ("rows", "0", "grid", "1"),
+        "k8_skip_end": ("rows", "0", "list", "0"),
+    }
+    wrong = []
+    for name, (style, welcome, other, other_welcome) in want.items():
+        step = steps.get(name, {})
+        got = (step.get("style"), step.get("welcome"), step.get("other_style"), step.get("other_welcome"))
+        if got != (style, welcome, other, other_welcome):
+            wrong.append("%s: %s (welcome %s), the bound panel %s (welcome %s)" % ((name,) + got))
+    for name in ("k8_done_switch", "k8_skip_switch"):
+        step = steps.get(name)
+        if step is None or step.get("wrong_target") != "0" or step.get("wrong_old") != "0":
+            wrong.append(kinds_switch_text(step))
+    checks.append(("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the "
+                   "look for Done and reverted it for Skip (I2)", not wrong,
+                   "; ".join(wrong) if wrong else "every step as expected"))
+    return checks
+
+
+def kinds_search_checks(launch):
+    steps = kinds_steps(launch)
+    checks = kinds_common_checks(launch, KINDS_SEARCH_STEPS)
+    first = {}
+    for r in launch.kinds_first_draws:
+        first.setdefault(r.get("panel"), r)
+    want = {"follow": ("rows", "search"), "styled": ("list", None), "browser": ("rows", "search")}
+    wrong = []
+    for panel, (style, kind) in want.items():
+        r = first.get(panel)
+        if r is None or r.get("style") != style or (kind and r.get("kind") != kind):
+            wrong.append("%s: %s" % (panel, "no first draw" if r is None else "%s (%s, pin %s, on %s)" % (
+                r.get("style", "-"), r.get("kind", "-"), r.get("pin", "-"), r.get("playlist", "-"))))
+    checks.append(("K11: launched with Browsing on and the Browser active, each panel's first draw was in its style",
+                   not wrong, "; ".join(wrong) if wrong else "; ".join(
+                       "%s %s (%s) on %s" % (p, first[p].get("style"), first[p].get("kind"), first[p].get("playlist"))
+                       for p in want)))
+    away, back = steps.get("k9_away", {}), steps.get("k9_back", {})
+    k9_ok = (away.get("kind") == "main" and back.get("kind") == "search" and back.get("pin") == "kind" and
+             back.get("playlist") == "browser" and kinds_switch_check(back, True, 2) and
+             all(steps.get(name, {}).get("browser_style") == "rows" for name in KINDS_SEARCH_STEPS))
+    checks.append(("K9: the classic panel switched to the Browser is in Rows, the jl_style=list one in List, the embedded "
+                   "Browser in Rows", k9_ok, "%s; %s; %s; the embedded Browser %s" % (
+                       kinds_step_text(away), kinds_step_text(back), kinds_switch_text(back),
+                       ", ".join(steps.get(name, {}).get("browser_style", "-") for name in KINDS_SEARCH_STEPS))))
+    off, on = steps.get("k10_off", {}), steps.get("k10_on", {})
+    k10_ok = (off.get("style") == "list" and off.get("kind") == "main" and on.get("style") == "rows" and
+              on.get("kind") == "search" and off.get("adopts") == "0" and on.get("adopts") == "0")
+    checks.append(("K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)", k10_ok,
+                   "%s; %s" % (kinds_step_text(off), kinds_step_text(on))))
+    idle = launch.kinds_idle or {}
+    checks.append(("The quit's count saw Browsing on and owner reads", idle.get("browsing_seen") == "1" and
+                   to_int(idle.get("owner_reads"), 0) > 0, "browsing_seen %s, owner_reads %s" % (
+                       idle.get("browsing_seen", "-"), idle.get("owner_reads", "-"))))
+    return checks
+
+
+def kinds_checks(launch):
+    trial = kinds_trial_of(launch)
+    if trial is None:
+        return [("A kinds trial ran", False, "no kinds trial in %s" % launch.name)]
+    variant = trial.fields.get("variant")
+    return kinds_search_checks(launch) if variant == "search" else kinds_main_checks(launch)
+
+
+def kinds_verdict(main_folder, search_folder):
+    """The two --kinds launches: pass, or fail and which checks."""
+    failed = []
+    for folder, variant in ((main_folder, "main"), (search_folder, "search")):
+        launch = verdict_launch(folder)
+        trial = kinds_trial_of(launch)
+        if trial is None or trial.fields.get("variant") != variant:
+            failed.append("%s: no kinds trial of the %s variant" % (launch.name, variant))
+            continue
+        failed.extend("%s: %s" % (variant, what) for what, passed, _ in kinds_checks(launch) if not passed)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def kinds_lines(launches):
+    """The label report's "Kinds" section: each kinds launch's checks with what they rest on."""
+    taken = [l for l in launches if kinds_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Kinds", "",
+             "The display style by the kind of the playlist shown (A2a, \"Kinds trial\" in docs/OPEN_PATH_PROBE.md). The "
+             "verdict is probe_report.py --kinds-verdict over the two launches' folders.", ""]
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in kinds_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
+def kinds_idle_flags(launches):
+    """A.8's classic gate: a launch with no kinds trial whose quit says no mark was ever read, Browsing never on and no
+    search view resolved must have read no kind style key and no owner key. A launch with no "# kinds_idle" (a probe from
+    before A2a, or no quit) says nothing."""
+    flags = []
+    for launch in launches:
+        idle = launch.kinds_idle
+        if idle is None or kinds_trial_of(launch) is not None:
+            continue
+        classic = (idle.get("linked_most") == "0" and idle.get("browsing_seen") == "0" and
+                   idle.get("search_resolved") == "0")
+        if classic and (idle.get("style_reads") != "0" or idle.get("owner_reads") != "0"):
+            flags.append("%s: a classic launch read kind keys: style_reads=%s owner_reads=%s (A.8 wants 0 and 0)" % (
+                launch.describe(), idle.get("style_reads", "-"), idle.get("owner_reads", "-")))
+    return flags
 
 
 # --- The configStore notify check (A0) ---
@@ -12529,6 +12793,8 @@ def main():
     parser.add_argument("--notify-check", metavar="FOLDER", help="prints what one notify_check launch found (A0): whether "
                         "an in-process configStore write fires addNotify, by write, and on which thread; exits 2 if the "
                         "check didn't finish clean")
+    parser.add_argument("--kinds-verdict", metavar="FOLDER", nargs=2, help="prints what a --kinds pair came to (A2a), the "
+                        "main launch's folder and the search launch's: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -12628,6 +12894,15 @@ def main():
         text, ok = notify_check_report(args.notify_check)
         sys.stdout.write(text)
         if not ok:
+            sys.exit(2)
+        return
+    if args.kinds_verdict:
+        for folder in args.kinds_verdict:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        verdict = kinds_verdict(*args.kinds_verdict)
+        print(verdict)
+        if verdict != "pass":
             sys.exit(2)
         return
     if args.search_offmain and not args.search_report:

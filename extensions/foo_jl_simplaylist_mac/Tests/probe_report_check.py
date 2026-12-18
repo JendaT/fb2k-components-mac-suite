@@ -8248,6 +8248,137 @@ with tempfile.TemporaryDirectory() as folder:
     check("notify check: and 2 when it didn't finish clean", done.returncode, 2)
 
 
+# The kinds trial (A2a): kindsok's pair passes; each case is a copy of it with something changed.
+KD_MAIN = "kindsok.kinds.r1.app.a1"
+KD_SEARCH = "kindsok.kinds_search.r1.app.a1"
+KD_K1 = "K1: an unmarked playlist is Main, in List, with no kind key or owner key read"
+KD_K23 = ("K2, K3: a mark switches the shown playlist to Rows and its removal back to List, through the settings path")
+KD_D177 = "K2, K3: each switch kept its anchor track where it was on screen (D177)"
+KD_BACK = "K3: the round trip came back to K1's top"
+KD_K4 = "K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive"
+KD_K6 = ("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing written (C1)")
+KD_K7 = "K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)"
+KD_K8 = ("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the look for Done "
+         "and reverted it for Skip (I2)")
+KD_RAN = "The trial ran every step and left no scratch playlist"
+KD_STYLES = "Every step settled with each panel in the style it should show"
+KD_INSIDE = "No notification was posted from inside an open (I1)"
+KD_K11 = "K11: launched with Browsing on and the Browser active, each panel's first draw was in its style"
+KD_K9 = "K9: the classic panel switched to the Browser is in Rows, the jl_style=list one in List, the embedded Browser in Rows"
+KD_K10 = "K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)"
+KD_IDLE = "The quit's count saw Browsing on and owner reads"
+
+
+def kd_verdict(main_changes=(), search_changes=()):
+    with tempfile.TemporaryDirectory() as folder:
+        main = os.path.join(folder, KD_MAIN)
+        search = os.path.join(folder, KD_SEARCH)
+        shutil.copytree(os.path.join(FIXTURES, KD_MAIN), main)
+        shutil.copytree(os.path.join(FIXTURES, KD_SEARCH), search)
+        for change in main_changes:
+            change(main)
+        for change in search_changes:
+            change(search)
+        return report.kinds_verdict(main, search)
+
+
+def kd_step(name, field, value):
+    return pf_field("kinds_step", field, value, "name=%s " % name)
+
+
+def kd_fails(*names, variant="main"):
+    return "fail: " + "; ".join("%s: %s" % (variant, name) for name in names)
+
+
+check("kinds: kindsok's pair passes", kd_verdict(), "pass")
+check("kinds: the main launch's checks", [what for what, _, _ in report.kinds_checks(
+    report.verdict_launch(os.path.join(FIXTURES, KD_MAIN)))],
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K7, KD_K8])
+check("kinds: the search launch's checks", [what for what, _, _ in report.kinds_checks(
+    report.verdict_launch(os.path.join(FIXTURES, KD_SEARCH)))],
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_K11, KD_K9, KD_K10, KD_IDLE])
+check("kinds: K1 with a style key read", kd_verdict([kd_step("k1", "style_reads", "1")]), kd_fails(KD_K1))
+check("kinds: K2 through an adopt", kd_verdict([kd_step("k2", "adopts", "1")]), kd_fails(KD_K23))
+check("kinds: K2's anchor moved", kd_verdict([kd_step("k2", "anchor_y_after", "430.00")]), kd_fails(KD_D177))
+check("kinds: K2 with no anchor", kd_verdict([kd_step("k2", "anchor_index", "-1")]), kd_fails(KD_D177))
+check("kinds: K3 back elsewhere", kd_verdict([kd_step("k3", "top_index", "1001")]), kd_fails(KD_BACK))
+check("kinds: a switch drew its target in the old style", kd_verdict([kd_step("k4_ab", "wrong_target", "1")]),
+      kd_fails(KD_K4))
+check("kinds: a switch drew the outgoing rows in the new style", kd_verdict([kd_step("k4_cb", "wrong_old", "2")]),
+      kd_fails(KD_K4))
+check("kinds: a switch derived twice", kd_verdict([kd_step("k4_bc", "applies", "2")]), kd_fails(KD_K4))
+check("kinds: the same-style switch adopted", kd_verdict([kd_step("k4_ac", "adopts_applied", "1")]), kd_fails(KD_K4))
+check("kinds: K6's revert landed in List", kd_verdict([kd_step("k6_revert", "style", "list")]),
+      kd_fails(KD_STYLES, KD_K6))
+check("kinds: K6 wrote a key", kd_verdict([kd_step("k6_revert", "config_writes", "1")]), kd_fails(KD_K6))
+check("kinds: K7's refresh open adopted", kd_verdict([kd_step("k7", "adopts", "1")]), kd_fails(KD_K7))
+check("kinds: K7 changed style twice", kd_verdict([kd_step("k7", "transitions", "2")]), kd_fails(KD_K7))
+check("kinds: a post inside an open", kd_verdict([kd_step("k7", "posts_in_open", "1")]), kd_fails(KD_INSIDE, KD_K7))
+check("kinds: K8's Main panel lost Done's look", kd_verdict([kd_step("k8_done_end", "other_style", "list")]),
+      kd_fails(KD_STYLES, KD_K8))
+check("kinds: K8's switch kept the welcome session", kd_verdict([kd_step("k8_skip_switch", "welcome", "1")]),
+      kd_fails(KD_K8))
+check("kinds: a step that timed out", kd_verdict([kd_step("visit_b", "settle", "timeout")]), kd_fails(KD_STYLES))
+check("kinds: an error at a step", kd_verdict([pf_field("trial_end", "status", "error")]), kd_fails(KD_RAN))
+check("kinds: a scratch playlist left", kd_verdict([pf_field("trial_end", "left", "1")]), kd_fails(KD_RAN))
+check("kinds: a step missing", kd_verdict([pf_drop("name=k3 ")]),
+      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_K23, KD_D177, KD_BACK))
+check("kinds: K11's classic panel drew List first",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "style", "list", "panel=follow ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11 with no first draw line",
+      kd_verdict(search_changes=[pf_drop("panel=browser playlist=none")]), kd_fails(KD_K11, variant="search"))
+check("kinds: K9's Browser in Main's style",
+      kd_verdict(search_changes=[kd_step("k9_back", "kind", "main")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's embedded Browser in List",
+      kd_verdict(search_changes=[kd_step("k10_off", "browser_style", "list")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K10 off kept the search view's style",
+      kd_verdict(search_changes=[kd_step("k10_off", "style", "rows")]), kd_fails(KD_STYLES, KD_K10, variant="search"))
+check("kinds: two launches of the same variant", kd_verdict(search_changes=[
+    edit_file("events-1.tsv", lambda lines: [l.replace("variant=search", "variant=main") for l in lines])]),
+      "fail: %s: no kinds trial of the search variant" % KD_SEARCH)
+with tempfile.TemporaryDirectory() as folder:
+    for name in (KD_MAIN, KD_SEARCH):
+        shutil.copytree(os.path.join(FIXTURES, name), os.path.join(folder, name))
+    pair = [os.path.join(folder, KD_MAIN), os.path.join(folder, KD_SEARCH)]
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--kinds-verdict"] + pair, stdout=subprocess.PIPE, text=True)
+    check("kinds: the command exits 0 on a pass", (done.returncode, done.stdout), (0, "pass\n"))
+    kd_step("k7", "adopts", "1")(pair[0])
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--kinds-verdict"] + pair, stdout=subprocess.PIPE, text=True)
+    check("kinds: and 2 on a fail", (done.returncode, done.stdout), (2, kd_fails(KD_K7) + "\n"))
+    lines = report.kinds_lines([report.verdict_launch(path) for path in pair])
+    check("kinds: the label report's section, K7's row failed", (lines[0], [l.split(" | ")[0] for l in lines if " | FAIL | " in l]),
+          ("## Kinds", ["| " + KD_K7]))
+
+
+def kd_idle(fields, trials=()):
+    launch = report.Launch("idle.cold-10k.r1.app.a1", "cold-10k", 1, "app", 1, FIXTURES)
+    launch.kinds_idle = report.key_values(fields) if fields is not None else None
+    for kind in trials:
+        trial = report.Trial(0)
+        trial.fields = {"kind": kind}
+        launch.trials.append(trial)
+    return report.kinds_idle_flags([launch])
+
+
+KD_CLASSIC = ("key_reads=12 style_reads=0 owner_reads=0 posts=0 linked_most=0 browsing_seen=0 search_resolved=0 "
+              "linked_resolved=0 adopts=0 adopts_applied=0")
+check("kinds idle: a classic launch that read the marks key only says nothing", kd_idle(KD_CLASSIC), [])
+check("kinds idle: one that read a style key is flagged", kd_idle(KD_CLASSIC.replace("style_reads=0", "style_reads=2")),
+      ["cold-10k r1 app: a classic launch read kind keys: style_reads=2 owner_reads=0 (A.8 wants 0 and 0)"])
+check("kinds idle: or an owner key", kd_idle(KD_CLASSIC.replace("owner_reads=0", "owner_reads=1")),
+      ["cold-10k r1 app: a classic launch read kind keys: style_reads=0 owner_reads=1 (A.8 wants 0 and 0)"])
+check("kinds idle: a launch that read a mark isn't classic",
+      kd_idle(KD_CLASSIC.replace("linked_most=0", "linked_most=1").replace("style_reads=0", "style_reads=2")), [])
+check("kinds idle: nor one with Browsing on",
+      kd_idle(KD_CLASSIC.replace("browsing_seen=0", "browsing_seen=1").replace("owner_reads=0", "owner_reads=3")), [])
+check("kinds idle: nor one that resolved a search view",
+      kd_idle(KD_CLASSIC.replace("search_resolved=0", "search_resolved=1").replace("style_reads=0", "style_reads=1")), [])
+check("kinds idle: a kinds launch is the trial's to judge",
+      kd_idle(KD_CLASSIC.replace("style_reads=0", "style_reads=2"), ["kinds"]), [])
+check("kinds idle: no line says nothing", kd_idle(None), [])
+
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

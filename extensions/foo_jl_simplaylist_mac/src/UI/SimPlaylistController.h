@@ -185,6 +185,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
 - (BOOL)probeFollowsActive;
 - (NSInteger)probeShownPlaylistIndex;
+// The kinds trial (display-profiles design A.9): the kind pin the panel last resolved, by NSNumber unless noted. kind
+// (NSString): main, linked or search (Core/KindStyle.h's kindName); from (NSString): none, layout or kind; pinned: the
+// style it pins, -1 for none; style: the display style of the settings the panel applied; view_style: its view's.
+- (NSDictionary<NSString *, id> *)probeKindPin;
 // The status trial (p9s-design section 6, S6): the panel's status pill and what it sits over, by NSNumber unless noted.
 // has_pill: the pill was made (the first line, D3); pill_views: the root's subviews that are status pills (0 with no
 // provider, D3); shown: the pill is made and not hidden; visible: and nothing above it is hidden either; above: the pill is

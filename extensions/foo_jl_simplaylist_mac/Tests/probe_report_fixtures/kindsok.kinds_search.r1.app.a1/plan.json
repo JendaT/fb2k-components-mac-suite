@@ -1,0 +1,5 @@
+{ "sandbox": "/Users/SENTINEL/Projects/Foobar2000-probe/run",
+  "out": "/Users/SENTINEL/Projects/Foobar2000-probe/out/kindsok.kinds_search.r1.app.a1",
+  "launch": 1,
+  "trials": [{"kind": "kinds", "variant": "search", "f10k": {"name": "probe 10k"}, "browser_owner": "E3A3505F-59BE-5976-6B7C-BFB4D1AD9D7B"}],
+  "then": "quit" }
