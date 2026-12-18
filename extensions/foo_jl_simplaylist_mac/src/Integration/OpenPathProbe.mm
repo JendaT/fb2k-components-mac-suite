@@ -20773,6 +20773,231 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
     });
 }
 
+// --- Trial kind "notify_check" (A0): does a configStore write in this process fire addNotify? ---
+//
+// docs/design/2026-12-18-display-profiles-and-file-info.md, A.6 ("A0 runs before A1"); "configStore notify check (A0)" in
+// docs/OPEN_PATH_PROBE.md. configStore.h has callNotify for changes made outside the process, and says nothing of a write
+// made in it. From the first draw, on main: addNotify on a probe key of its own, kNotifyCheckKey, then writes to it through
+// configStore itself, not the probe's overlay or pins: set "a", set "b", set "", set "c", delete. After each write it
+// counts the callbacks that came inside the call, within kNotifyCheckHops main-queue hops, and in kNotifyCheckLateMs after
+// those, and reads the key back; after the last, kNotifyCheckTailMs more for any later one. Then the notify is released
+// and the key read as gone, deleted again if not. One "# notify_check" line has it all. Nothing else in the store is read
+// or written, and the key's values are the trial's own.
+
+constexpr const char *kNotifyCheckKey = "jl.probe.notify_check";
+constexpr int kNotifyCheckHops = 2;
+constexpr int64_t kNotifyCheckLateMs = 250;
+constexpr int64_t kNotifyCheckTailMs = 2000;
+
+struct NotifyCheckStep {
+    const char *name;   // its field in the line
+    const char *value;  // nullptr: the delete
+};
+constexpr NotifyCheckStep kNotifyCheckSteps[] = {
+    {"set", "a"}, {"change", "b"}, {"empty", ""}, {"after_empty", "c"}, {"delete", nullptr},
+};
+constexpr size_t kNotifyCheckStepCount = sizeof(kNotifyCheckSteps) / sizeof(kNotifyCheckSteps[0]);
+
+// The callback's side: it may come on any thread, so atomics only.
+struct NotifyCheckCounts {
+    std::atomic<uint32_t> fired{0};
+    std::atomic<uint32_t> onMain{0};
+    std::atomic<uint32_t> offMain{0};
+};
+
+struct NotifyCheckRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    std::shared_ptr<NotifyCheckCounts> counts = std::make_shared<NotifyCheckCounts>();
+    fb2k::objRef handle;
+    bool pre = false;
+    size_t step = 0;  // the next write; the steps before it are done
+    uint32_t sync[kNotifyCheckStepCount] = {};
+    uint32_t fired[kNotifyCheckStepCount] = {};
+    uint32_t late[kNotifyCheckStepCount] = {};
+    uint32_t tail = 0;
+    bool tailRan = false;
+    std::string readbackBad;       // the steps that didn't read back as written, comma-separated
+    const char *emptyReads = "-";  // set "" read back: missing, empty or other
+};
+using NotifyCheckRunPtr = std::shared_ptr<NotifyCheckRun>;
+std::weak_ptr<NotifyCheckRun> g_notifyCheckRun;
+
+// The key as the store holds it, nullopt when it has none.
+std::optional<std::string> notifyCheckRead(const fb2k::configStore::ptr &store) {
+    fb2k::stringRef value = store->getConfigString(kNotifyCheckKey, nullptr);
+    if (!value.is_valid() || value.get_ptr() == nullptr) return std::nullopt;
+    const char *text = value->c_str();
+    return std::string(text ? text : "");
+}
+
+void notifyCheckHops(int hops, dispatch_block_t then) {
+    if (hops <= 0) {
+        then();
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        notifyCheckHops(hops - 1, then);
+    });
+}
+
+// A step's number, or "-" for one that didn't run.
+std::string notifyCheckValue(const NotifyCheckRun &run, size_t i, uint32_t value) {
+    return i < run.step ? std::to_string(value) : std::string("-");
+}
+
+std::string notifyCheckList(const NotifyCheckRun &run, const uint32_t (&values)[kNotifyCheckStepCount]) {
+    std::string out;
+    for (size_t i = 0; i < kNotifyCheckStepCount; i++) {
+        if (i > 0) out += ",";
+        out += notifyCheckValue(run, i, values[i]);
+    }
+    return out;
+}
+
+// The end, from the last step, an error or on_quit: the notify released first, so a clean-up delete counts nowhere, then
+// the key made sure of. left: it was still there to delete; gone: it isn't now.
+void notifyCheckFinish(const NotifyCheckRunPtr &run, const char *status, const char *where) {
+    if (run->finished) return;
+    run->finished = true;
+    const bool released = run->handle.is_valid();
+    run->handle.release();
+    bool left = false;
+    bool gone = false;
+    try {
+        auto store = fb2k::configStore::get();
+        if (notifyCheckRead(store)) {
+            left = true;
+            store->deleteConfigString(kNotifyCheckKey);
+        }
+        gone = !notifyCheckRead(store);
+    } catch (...) {
+        gone = false;
+    }
+    const NotifyCheckCounts &counts = *run->counts;
+    const uint32_t onMain = counts.onMain.load(std::memory_order_acquire);
+    const uint32_t offMain = counts.offMain.load(std::memory_order_acquire);
+    const char *thread = onMain > 0 && offMain > 0 ? "mixed" : onMain > 0 ? "main" : offMain > 0 ? "other" : "none";
+    const NotifyCheckRun &r = *run;
+    const std::string tail = r.tailRan ? std::to_string(r.tail) : std::string("-");
+    note("notify_check",
+         "index=%lu set=%s change=%s empty=%s delete=%s thread=%s after_empty=%s sync=%s late=%s tail=%s callbacks=%u "
+         "on_main=%u off_main=%u readback=%s empty_reads=%s pre=%d left=%d gone=%d released=%d status=%s where=%s",
+         (unsigned long)r.index, notifyCheckValue(r, 0, r.fired[0]).c_str(), notifyCheckValue(r, 1, r.fired[1]).c_str(),
+         notifyCheckValue(r, 2, r.fired[2]).c_str(), notifyCheckValue(r, 4, r.fired[4]).c_str(), thread,
+         notifyCheckValue(r, 3, r.fired[3]).c_str(), notifyCheckList(r, r.sync).c_str(), notifyCheckList(r, r.late).c_str(),
+         tail.c_str(), counts.fired.load(std::memory_order_acquire), onMain, offMain,
+         r.readbackBad.empty() ? "ok" : r.readbackBad.c_str(), r.emptyReads, r.pre ? 1 : 0, left ? 1 : 0, gone ? 1 : 0,
+         released ? 1 : 0, status, where);
+    note("trial_end", "index=%lu kind=notify_check status=%s elapsed_ms=%llu guard_stops=%u", (unsigned long)r.index, status,
+         (nowNs() - r.startNs) / NSEC_PER_MSEC, g_guardStops);
+    g_notifyCheckRun.reset();
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+void notifyCheckStep(const NotifyCheckRunPtr &run) {
+    if (run->finished) return;
+    if (run->step >= kNotifyCheckStepCount) {
+        const uint32_t before = run->counts->fired.load(std::memory_order_acquire);
+        NotifyCheckRunPtr held = run;
+        afterMs(kNotifyCheckTailMs, ^{
+            if (held->finished) return;
+            held->tail = held->counts->fired.load(std::memory_order_acquire) - before;
+            held->tailRan = true;
+            notifyCheckFinish(held, "ok", "-");
+        });
+        return;
+    }
+    const size_t i = run->step;
+    const NotifyCheckStep &step = kNotifyCheckSteps[i];
+    const uint32_t before = run->counts->fired.load(std::memory_order_acquire);
+    bool same = false;
+    try {
+        auto store = fb2k::configStore::get();
+        if (step.value) {
+            store->setConfigString(kNotifyCheckKey, step.value);
+        } else {
+            store->deleteConfigString(kNotifyCheckKey);
+        }
+        run->sync[i] = run->counts->fired.load(std::memory_order_acquire) - before;
+        const std::optional<std::string> now = notifyCheckRead(store);
+        if (!step.value) {
+            same = !now;
+        } else if (!step.value[0]) {
+            run->emptyReads = !now ? "missing" : now->empty() ? "empty" : "other";
+            same = !now || now->empty();
+        } else {
+            same = now && *now == step.value;
+        }
+    } catch (...) {
+        notifyCheckFinish(run, "error", step.name);
+        return;
+    }
+    if (!same) {
+        if (!run->readbackBad.empty()) run->readbackBad += ",";
+        run->readbackBad += step.name;
+    }
+    NotifyCheckRunPtr held = run;
+    notifyCheckHops(kNotifyCheckHops, ^{
+        if (held->finished) return;
+        held->fired[i] = held->counts->fired.load(std::memory_order_acquire) - before;
+        afterMs(kNotifyCheckLateMs, ^{
+            if (held->finished) return;
+            held->late[i] = held->counts->fired.load(std::memory_order_acquire) - before - held->fired[i];
+            held->step = i + 1;
+            notifyCheckStep(held);
+        });
+    });
+}
+
+void startNotifyCheck(NSUInteger index, dispatch_block_t next) {
+    auto run = std::make_shared<NotifyCheckRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    g_notifyCheckRun = run;
+    bool registered = false;
+    try {
+        auto store = fb2k::configStore::get();
+        // A key a launch cut short left: deleted before the notify is on, so it counts nowhere.
+        run->pre = notifyCheckRead(store).has_value();
+        if (run->pre) store->deleteConfigString(kNotifyCheckKey);
+        std::shared_ptr<NotifyCheckCounts> counts = run->counts;
+        run->handle = store->addNotify(kNotifyCheckKey, [counts] {
+            (pthread_main_np() != 0 ? counts->onMain : counts->offMain).fetch_add(1, std::memory_order_relaxed);
+            counts->fired.fetch_add(1, std::memory_order_release);
+        });
+        registered = run->handle.is_valid();
+    } catch (...) {
+        registered = false;
+    }
+    note("trial_begin", "index=%lu kind=notify_check key=%s on_main=%d pre=%d registered=%d", (unsigned long)index,
+         kNotifyCheckKey, pthread_main_np() != 0 ? 1 : 0, run->pre ? 1 : 0, registered ? 1 : 0);
+    if (!registered) {
+        notifyCheckFinish(run, "error", "register");
+        return;
+    }
+    notifyCheckStep(run);
+}
+
+void runNotifyCheckTrial(NSUInteger index, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startNotifyCheck(index, next);
+    });
+}
+
+// At on_quit: a check cut short ends here, its notify released and its key deleted, with no next trial.
+void notifyCheckQuit() {
+    if (NotifyCheckRunPtr run = g_notifyCheckRun.lock()) {
+        run->next = nil;
+        notifyCheckFinish(run, "quit", run->step < kNotifyCheckStepCount ? kNotifyCheckSteps[run->step].name : "tail");
+    }
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -20877,6 +21102,8 @@ void runNextTrial() {
         runSearchHostTrial(index, trial, next);
     } else if ([name isEqualToString:@"search_flow"]) {
         runSearchFlowTrial(index, trial, next);
+    } else if ([name isEqualToString:@"notify_check"]) {
+        runNotifyCheckTrial(index, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();
@@ -21100,6 +21327,8 @@ public:
         hostQuit();
         // A search_flow trial stops, and its reference index's work aborts.
         flowQuit();
+        // A notify_check trial cut short: its notify goes, and its key is deleted (A0).
+        notifyCheckQuit();
         // U1-3: whether anything of unified search ran. A run with no jl_search element lists no source and builds no
         // corpus: classic is unchanged for anyone without it (sketch 4.4). builds counts since launch, so it reads the
         // same whether SimPlaylist's own quit came first or not.

@@ -8139,6 +8139,115 @@ with tempfile.TemporaryDirectory() as folder:
           "- search_flow r1 app: FAIL: " + SF_FORK + ".")
 
 
+# The configStore notify check (A0): notifyok finished clean, every write notified on main within two hops; each case is a
+# copy of it with something changed.
+NC_OK = "notifyok.notify_check.r1.app.a1"
+NC_ENOUGH = ("A.6's change signal: the notify is enough, every set fired one within two main-queue hops; "
+             "kKindsChangedNotification isn't needed.")
+
+
+def nc_report(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, NC_OK)
+        shutil.copytree(os.path.join(FIXTURES, NC_OK), copied)
+        for change in changes:
+            change(copied)
+        return report.notify_check_report(copied)
+
+
+def nc_lines(start, *changes):
+    """The report's lines that start with start, after the changes."""
+    return [line for line in nc_report(*changes)[0].splitlines() if line.startswith(start)]
+
+
+def nc_rows(*changes):
+    return [line for line in nc_lines("| ", *changes) if not line.startswith("| Write")]
+
+
+def nc_ok(*changes):
+    return nc_report(*changes)[1]
+
+
+def nc_field(field, value):
+    return pf_field("notify_check", field, value)
+
+
+check("notify check: notifyok finished clean", nc_ok(), True)
+check("notify check: a row per write, in the probe's order", nc_rows(), [
+    '| set "a", the first set | yes | 1 | 0 | 0 |', '| set "b", a changed value | yes | 1 | 0 | 0 |',
+    '| set "", the empty string | yes | 1 | 0 | 0 |', '| set "c" after the empty string | yes | 1 | 0 | 0 |',
+    '| delete | yes | 1 | 0 | 0 |'])
+check("notify check: the four answers and the thread", nc_lines("- "), [
+    "- A first set notifies: yes.", "- A changed value notifies: yes.", "- An empty-string set notifies: yes.",
+    "- A delete notifies: yes.", "- The callback's thread: the main thread."])
+check("notify check: what set \"\" read back as, and the counts", nc_lines("set \"\""), [
+    "set \"\" read back as missing. Callbacks in all: 5 (main 5, other 0); in the 2 s after the last write's window: 0."])
+check("notify check: what it means for A.6", nc_lines("A.6"), [NC_ENOUGH])
+check("notify check: an empty set with no notify needs the notification", nc_lines("A.6", nc_field("empty", "0")), [
+    "A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (empty)."])
+check("notify check: and says so in its answer", nc_lines("- An empty", nc_field("empty", "0")),
+      ["- An empty-string set notifies: no."])
+check("notify check: a silent first set and changed value, both named",
+      nc_lines("A.6", nc_field("set", "0"), nc_field("change", "0")),
+      ["A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (set, change)."])
+check("notify check: a silent delete is an answer, not a need: a writer never deletes",
+      (nc_lines("- A delete", nc_field("delete", "0")), nc_lines("A.6", nc_field("delete", "0"))),
+      (["- A delete notifies: no."], [NC_ENOUGH]))
+check("notify check: a notify only after the two hops is late",
+      (nc_lines("- A first", nc_field("set", "0"), nc_field("late", "1,0,0,0,0")),
+       nc_rows(nc_field("set", "0"), nc_field("late", "1,0,0,0,0"))[0],
+       nc_lines("A.6", nc_field("set", "0"), nc_field("late", "1,0,0,0,0"))),
+      (["- A first set notifies: late."], '| set "a", the first set | late | 0 | 0 | 1 |',
+       ["A.6's change signal: the notify is enough, every set fired one, but set only after two main-queue hops."]))
+check("notify check: callbacks inside the call", nc_rows(nc_field("sync", "1,1,1,1,1"))[2],
+      '| set "", the empty string | yes | 1 | 1 | 0 |')
+check("notify check: another thread", nc_lines("- The callback's", nc_field("thread", "other")),
+      ["- The callback's thread: another thread, never main."])
+check("notify check: both", nc_lines("- The callback's", nc_field("thread", "mixed")),
+      ["- The callback's thread: the main thread for some, another thread for others."])
+silent = [nc_field(field, "0") for field in ("set", "change", "empty", "after_empty", "delete")] + [nc_field("thread", "none")]
+check("notify check: no callback at all", (nc_lines("- The callback's", *silent), nc_lines("A.6", *silent), nc_ok(*silent)),
+      (["- The callback's thread: none, no callback came."],
+       ["A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (set, change, empty, after_empty)."],
+       True))
+check("notify check: a callback in the tail says a no may be late", nc_lines("A callback", nc_field("tail", "1")),
+      ["A callback came later than 250 ms after its write, so a \"no\" above may be a late one."])
+check("notify check: a key from an earlier launch is said, and fails nothing",
+      (nc_lines("The key was", nc_field("pre", "1")), nc_ok(nc_field("pre", "1"))),
+      (["The key was there from an earlier launch, and was deleted before the notify went on."], True))
+cut = (nc_field("status", "error"), nc_field("where", "change"), nc_field("change", "-"), nc_field("empty", "-"),
+       nc_field("after_empty", "-"), nc_field("delete", "-"), nc_field("sync", "0,-,-,-,-"), nc_field("late", "0,-,-,-,-"))
+check("notify check: an error at a write isn't clean", nc_ok(*cut), False)
+check("notify check: the writes after it didn't run", nc_rows(*cut)[1:3], [
+    '| set "b", a changed value | not run | - | - | - |', '| set "", the empty string | not run | - | - | - |'])
+check("notify check: and A.6 has no answer", nc_lines("A.6", *cut) + nc_lines("- the", *cut), [
+    "A.6's change signal: no answer, as the check didn't finish clean:", "- the check ended error at change."])
+for what, change, problem in (
+        ("writes off main", pf_field("trial_begin", "on_main", "0"), "the writes weren't made on the main thread"),
+        ("a read back other than written", nc_field("readback", "empty"), "a write didn't read back as written: empty"),
+        ("the key left after its delete", nc_field("left", "1"),
+         "the key was still there after its delete; the clean-up deleted it"),
+        ("the key not gone", nc_field("gone", "0"), "the key jl.probe.notify_check is still in the run copy's store"),
+        ("the notify kept", nc_field("released", "0"), "the notify wasn't released"),
+        ("a guard stop", edit_file("events-1.tsv", lambda lines: lines + ["# guard\t1300000000\tstopped at=arm"]),
+         "the playback guard stopped playback in the sandbox (K2)")):
+    check("notify check: %s isn't clean" % what, (nc_ok(change), nc_lines("- " + problem[:6], change)),
+          (False, ["- %s." % problem]))
+no_line = edit_file("events-1.tsv", lambda lines: [l for l in lines if not l.startswith("# notify_check\t")])
+check("notify check: no line, no answer", (nc_ok(no_line), nc_lines("No answer", no_line)),
+      (False, ["No answer: no \"# notify_check\" line: the trial didn't run, or the probe build is older than it."]))
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, NC_OK)
+    shutil.copytree(os.path.join(FIXTURES, NC_OK), copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--notify-check", copied], stdout=subprocess.PIPE, text=True)
+    check("notify check: the command exits 0 and prints the report", (done.returncode, done.stdout),
+          (0, report.notify_check_report(copied)[0]))
+    nc_field("gone", "0")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--notify-check", copied], stdout=subprocess.PIPE, text=True)
+    check("notify check: and 2 when it didn't finish clean", done.returncode, 2)
+
+
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
     target = os.path.join(folder, "out.md")

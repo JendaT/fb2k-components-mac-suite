@@ -30,6 +30,7 @@ Usage:
     probe_report.py --search-host-report <a launch's folder>
     probe_report.py --search-flow-verdict <a launch's folder>
     probe_report.py --search-flow-report <a launch's folder>
+    probe_report.py --notify-check <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -167,6 +168,13 @@ stated as a fit), flag_sort, the bare word, quoting, the tag edit, the aborts, w
 (section 6). Shape U needs a main-safe build path. It exits 2 if a search launch didn't settle before its search trial or the
 trial didn't end ok; the off-main launch's outcome is an answer, never a failure. A label's report only says how each search
 launch ended.
+
+configStore notify check (A0; probe_sandbox.sh launch <name> --trials notify_check): whether a configStore write made in the
+process fires a notify that addNotify registered for its key, for a first set, a changed value, an empty-string set and a
+delete, and on which thread. --notify-check prints the answers as markdown, a table of each write's callbacks within two
+main-queue hops, inside the call and late, and what it means for A.6's change signal; it exits 2 if the check didn't finish
+clean (no line, an error, a read back other than written, the key left or the notify kept). The answers are findings, not a
+pass or a fail.
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -647,6 +655,7 @@ class Launch:
         self.fields_put_back = None   # of "# fields_put_back", None with none
         self.fields_errors = []       # of each "# fields_error", in order
         self.search_lines = []        # each "# search_*" line as (tag, its fields), in order (U1-0)
+        self.notify_check = None      # of "# notify_check", None with none (A0)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -891,6 +900,8 @@ def read_events(launch):
                     launch.fields_put_back = key_values(parts[2])
                 elif tag == "fields_error" and len(parts) > 2:
                     launch.fields_errors.append(key_values(parts[2]))
+                elif tag == "notify_check" and len(parts) > 2:
+                    launch.notify_check = key_values(parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's status_fault, %s: no fault ran" % parts[2])
                 elif tag == "browsing_offered_error" and len(parts) > 2:
@@ -12341,6 +12352,128 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, s
             len(launches), compared)
 
 
+# --- The configStore notify check (A0) ---
+#
+# probe_sandbox.sh launch <name> --trials notify_check ("configStore notify check (A0)" in docs/OPEN_PATH_PROBE.md): the
+# probe's own key written through configStore on main, with a notify from addNotify on it, and each write's callbacks
+# counted. The answers settle A.6's change signal (docs/design/2026-12-18-display-profiles-and-file-info.md) before A1
+# freezes the contract: with no notify for a set, the header adds kKindsChangedNotification.
+
+NOTIFY_CHECK_KEY = "jl.probe.notify_check"
+# Each write in the probe's order (OpenPathProbe.mm, kNotifyCheckSteps): its field in the line, and what it wrote.
+NOTIFY_CHECK_STEPS = (
+    ("set", 'set "a", the first set'),
+    ("change", 'set "b", a changed value'),
+    ("empty", 'set "", the empty string'),
+    ("after_empty", 'set "c" after the empty string'),
+    ("delete", "delete"),
+)
+# The four the design asks about.
+NOTIFY_CHECK_ANSWERS = (("set", "A first set"), ("change", "A changed value"), ("empty", "An empty-string set"),
+                        ("delete", "A delete"))
+# The writes a kinds writer makes (A.6: the whole text, or "" for no marks). It never deletes.
+NOTIFY_CHECK_WRITER = ("set", "change", "empty", "after_empty")
+NOTIFY_CHECK_THREADS = {"main": "the main thread", "other": "another thread, never main",
+                        "mixed": "the main thread for some, another thread for others", "none": "none, no callback came"}
+
+
+def notify_check_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "notify_check"), None)
+
+
+def notify_check_steps(record):
+    """Each write as (field, what it wrote, its callbacks within two main-queue hops, those inside the call among them, the
+    late ones in the 250 ms after the hops); None where the line has no number, a write that didn't run."""
+    sync = (record.get("sync") or "").split(",")
+    late = (record.get("late") or "").split(",")
+    rows = []
+    for i, (field, what) in enumerate(NOTIFY_CHECK_STEPS):
+        rows.append((field, what, to_int(record.get(field)), to_int(sync[i]) if i < len(sync) else None,
+                     to_int(late[i]) if i < len(late) else None))
+    return rows
+
+
+def notify_check_word(fired, late):
+    """yes: a callback within two main-queue hops; late: only in the 250 ms after them; no: none; not run."""
+    if fired is None:
+        return "not run"
+    if fired > 0:
+        return "yes"
+    return "late" if late else "no"
+
+
+def notify_check_problems(launch):
+    """Why the answers can't stand as they are: [] when the check finished clean."""
+    record = launch.notify_check
+    if record is None:
+        return ["no \"# notify_check\" line: the trial didn't run, or the probe build is older than it"]
+    trial = notify_check_trial_of(launch)
+    problems = []
+    if record.get("status") != "ok":
+        problems.append("the check ended %s at %s" % (record.get("status", "-"), record.get("where", "-")))
+    if trial is not None and trial.fields.get("on_main") != "1":
+        problems.append("the writes weren't made on the main thread")
+    if record.get("readback", "-") != "ok":
+        problems.append("a write didn't read back as written: %s" % record.get("readback", "-"))
+    if record.get("left") == "1":
+        problems.append("the key was still there after its delete; the clean-up deleted it")
+    if record.get("gone") != "1":
+        problems.append("the key %s is still in the run copy's store" % NOTIFY_CHECK_KEY)
+    if record.get("released") != "1":
+        problems.append("the notify wasn't released")
+    if launch.guard_stops:
+        problems.append("the playback guard stopped playback in the sandbox (K2)")
+    return problems
+
+
+def notify_check_report(folder):
+    """One notify_check launch's answers as markdown, and whether the check finished clean."""
+    launch = verdict_launch(folder)
+    record = launch.notify_check
+    problems = notify_check_problems(launch)
+    lines = ["## configStore notify in process (A0)", "",
+             "Launch %s: `%s` written through configStore on the main thread, outside the probe's overlay, with a notify "
+             "from addNotify on it (\"configStore notify check (A0)\" in docs/OPEN_PATH_PROBE.md)." % (
+                 launch.name, NOTIFY_CHECK_KEY), ""]
+    if record is None:
+        lines += ["No answer: %s." % problems[0]]
+        return "\n".join(lines) + "\n", False
+    rows = notify_check_steps(record)
+    words = {field: notify_check_word(fired, late) for field, _, fired, _, late in rows}
+    lines += ["| Write | Notified | Callbacks within two hops | Inside the call | Late, in the 250 ms after |",
+              "|---|---|---|---|---|"]
+    for field, what, fired, sync, late in rows:
+        lines.append("| %s | %s | %s | %s | %s |" % (what, words[field], *("-" if v is None else v for v in (fired, sync, late))))
+    thread = record.get("thread", "-")
+    lines += ["", "Answers:", ""]
+    lines += ["- %s notifies: %s." % (name, words[field]) for field, name in NOTIFY_CHECK_ANSWERS]
+    lines += ["- The callback's thread: %s." % NOTIFY_CHECK_THREADS.get(thread, thread), ""]
+    lines.append("set \"\" read back as %s. Callbacks in all: %s (main %s, other %s); in the 2 s after the last write's window: "
+                 "%s." % (record.get("empty_reads", "-"), record.get("callbacks", "-"), record.get("on_main", "-"),
+                          record.get("off_main", "-"), record.get("tail", "-")))
+    if (to_int(record.get("tail"), 0) or 0) > 0:
+        lines.append("A callback came later than 250 ms after its write, so a \"no\" above may be a late one.")
+    if record.get("pre") == "1":
+        lines.append("The key was there from an earlier launch, and was deleted before the notify went on.")
+    lines.append("")
+    if problems:
+        lines.append("A.6's change signal: no answer, as the check didn't finish clean:")
+        lines += ["- %s." % problem for problem in problems]
+    else:
+        silent = [field for field in NOTIFY_CHECK_WRITER if words[field] == "no"]
+        slow = [field for field in NOTIFY_CHECK_WRITER if words[field] == "late"]
+        if silent:
+            lines.append("A.6's change signal: kKindsChangedNotification is needed, as a set fired no notify (%s)."
+                         % ", ".join(silent))
+        elif slow:
+            lines.append("A.6's change signal: the notify is enough, every set fired one, but %s only after two main-queue "
+                         "hops." % ", ".join(slow))
+        else:
+            lines.append("A.6's change signal: the notify is enough, every set fired one within two main-queue hops; "
+                         "kKindsChangedNotification isn't needed.")
+    return "\n".join(lines) + "\n", not problems
+
+
 def main():
     parser = argparse.ArgumentParser(description="The open-path timing table.")
     parser.add_argument("out", nargs="?", help="the folder holding the launches' folders")
@@ -12393,6 +12526,9 @@ def main():
                         "(U2-1): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-flow-report", metavar="FOLDER", help="prints one --search-flow launch's checks and "
                         "numbers (U2-1) as markdown; exits 2 if a check failed")
+    parser.add_argument("--notify-check", metavar="FOLDER", help="prints what one notify_check launch found (A0): whether "
+                        "an in-process configStore write fires addNotify, by write, and on which thread; exits 2 if the "
+                        "check didn't finish clean")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -12484,6 +12620,14 @@ def main():
         else:
             print(verdict)
         if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.notify_check:
+        if not os.path.isdir(args.notify_check):
+            sys.exit("no such folder: " + args.notify_check)
+        text, ok = notify_check_report(args.notify_check)
+        sys.stdout.write(text)
+        if not ok:
             sys.exit(2)
         return
     if args.search_offmain and not args.search_report:

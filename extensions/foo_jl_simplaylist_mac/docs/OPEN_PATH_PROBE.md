@@ -424,6 +424,57 @@ It creates one playlist in the run copy, and writes to no media file.
 The `on_init` order is in every events file: `comp_loaded`, `init_stage`, `on_init`,
 `instantiate`, `load_view_b`.
 
+### configStore notify check (A0)
+
+Step A0 of `docs/design/2026-12-18-display-profiles-and-file-info.md` (A.6, "A0 runs before A1"): does a configStore write
+made in the process fire a notify that `configStore::addNotify` registered for its key? `configStore.h` has `callNotify` for
+changes made outside the process and says nothing of the rest, and the router's switch notify (`JLPlayRouter.h`) has never been
+seen to fire for one ("Router", "Not verified in the host"). The answer settles A.6's change signal before A1 freezes the
+contract. A launch on a fresh run copy:
+
+```bash
+$S reset
+$S manifest-before notify-1
+$S prefs-before notify-1
+$S census notify-1 before
+$S launch notify-1 --trials notify_check && $S wait notify-1 --timeout 300
+$S prefs-diff notify-1
+$S manifest-diff notify-1
+$S census notify-1 after
+./Scripts/probe_report.py --census-verdict ~/Projects/Foobar2000-probe/out/notify-1
+./Scripts/probe_report.py --notify-check ~/Projects/Foobar2000-probe/out/notify-1
+```
+
+A plan trial, not a launch option or a driver mode: it needs no plan field, no service registered at load and no fixture, and
+nothing runs in a launch that doesn't name it. The trial (`notify_check`), from the first draw, on main: `addNotify` on the
+probe's own key, `jl.probe.notify_check` (a key from an earlier launch deleted first, `pre=1`), then writes through
+`fb2k::configStore` itself, not the probe's overlay or pins: set "a", set "b", set "", set "c", delete. After each write it
+counts the callbacks that came inside the call, within two main-queue hops and in the 250 ms after those, and reads the key
+back; after the last, 2 s more for any later callback. Then the notify is released and the key read as gone (deleted again if
+not, `left=1`). About 3.5 s from the first draw. It writes nothing else; the census doesn't cover `jl.probe.*`, so the probe's
+`gone=1` is what says the run copy holds nothing of it after.
+
+One line, after `trial_begin kind=notify_check key= on_main= pre= registered=`:
+
+```
+# notify_check index= set= change= empty= delete= thread=main|other|mixed|none after_empty= sync=<5> late=<5> tail=
+  callbacks= on_main= off_main= readback=ok|<steps> empty_reads=missing|empty|other pre= left= gone= released=
+  status=ok|error|quit where=-|<step>
+```
+
+`set`, `change`, `empty`, `after_empty` (set "c") and `delete` are each write's callbacks within two hops, `-` for a write
+that didn't run; `sync` and `late` are the five writes' callbacks inside the call and in the 250 ms after, in that order;
+`tail` those in the last 2 s. `thread` is where the callbacks ran. `empty_reads` is what set "" read back as: `missing` if
+the store takes it as a delete. The trial ends `trial_end kind=notify_check status=`, `ok`, `error` (a configStore call threw
+at `where`, or the notify didn't register) or `quit`.
+
+`probe_report.py --notify-check <folder>` prints a table of the writes, the four answers (a first set, a changed value, an
+empty-string set, a delete: yes, late, no or not run) and the thread, as markdown, then what they mean for A.6: no notify for
+any set (the delete aside, which a writer never makes) is the design's case for `kKindsChangedNotification`. It exits 2,
+with no answer for A.6, if the check didn't finish clean: no line, an error, writes off main, a read back other than written,
+the key left or still there, the notify kept. `Tests/probe_report_check.py` holds it on a fixture (`notifyok`, synthetic).
+Not run yet.
+
 ## Timing
 
 `Scripts/measure_open_path.sh` runs the matrix through `probe_sandbox.sh`, and
@@ -2842,6 +2893,8 @@ Kinds:
   `NSHomeDirectory`, the playlist count, whether it's playing, whether `drawRect:` fired,
   `occlusionState` and whether there's a modal window.
 - `probes`: the table above.
+- `notify_check`: under "configStore notify check (A0)". `probe_sandbox.sh launch --trials notify_check` writes it.
+  It writes one probe key, `jl.probe.notify_check`, to the run copy's store and deletes it.
 - `shots`: under "Reference shots". `capture_refshots.sh` writes it.
 - `flick`: under "Flick". `measure_open_path.sh --flick` writes it. With `"browser": 1` (W18) it scrolls the playlist the panel
   shows, not the active one.
@@ -3111,7 +3164,7 @@ as it is; whether the host fires `on_playlist_created` for a playlist it restore
 measures it);
 whether `playlist_undo_restore` on the Browser leaves its properties (the origin) as they were, which `browser_undo`'s
 `label_second` answers; whether a configStore notify fires for a write in process (`browsingChanged` is called directly
-anyway).
+anyway; the `notify_check` trial asks it of a probe key, "configStore notify check (A0)").
 
 ### The second launch: role panels (W15; role-trio.txt since U2-2)
 

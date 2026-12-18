@@ -1,0 +1,16 @@
+# spl_probe	1
+# pid	1
+# plan	/Users/SENTINEL/plan.json
+# profile	/Users/SENTINEL/Library/foobar2000-v2
+# main_thread	259
+# state	900000000	playlists=41	is_playing=0
+t_ns	event	thread	a	b	c
+# pin_settings	500000000	from=default display_style=0 rows_group_headers=1 grid_tile_size=1 jl.browsing.enabled=0 display_size=1 welcome_seen=1 album_colors=0 search_engine=1
+1000000000	instantiate	259	0	0	0
+1100000000	draw_r1	259	0	40	10
+# trial	index=0 kind=notify_check	loadavg=1.00 1.00 1.00
+# trial_begin	1200000000	index=0 kind=notify_check key=jl.probe.notify_check on_main=1 pre=0 registered=1
+# notify_check	4500000000	index=0 set=1 change=1 empty=1 delete=1 thread=main after_empty=1 sync=0,0,0,0,0 late=0,0,0,0,0 tail=0 callbacks=5 on_main=5 off_main=0 readback=ok empty_reads=missing pre=0 left=0 gone=1 released=1 status=ok where=-
+# trial_end	4500000001	index=0 kind=notify_check status=ok elapsed_ms=3300 guard_stops=0
+# census_cfg	4600000000	jl_browsing=0 spl_keys=12 playlists=41 us=200
+# plan_done	4600000001	trials=1 then=quit
