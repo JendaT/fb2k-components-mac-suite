@@ -5311,7 +5311,7 @@ of each section (`meta`, `info`, `loc`), the raw counts of the facts it read (`m
 `path_ok` (Show in Finder on), the caption (spaces as `_`, no digit grouping) and its counters' change in the step: `events`
 (each event that asked for a pass: a focus move with one track selected or a new track with a selection doesn't), `passes` (passes run while showing) and `renders` (passes that rebuilt the
 text). The `want_*` side is the probe's own: the fixture's selection mask and focus read back from the host after the step,
-the track they pick, that track's `get_info_ref` counts (`want_meta`, `want_info`, -1 with no info), and `want_path_ok` 1 for
+the track they pick (by handle, as the core's selection carries handles: a track the fixture holds twice is at its first place), that track's `get_info_ref` counts (`want_meta`, `want_info`, -1 with no info), and `want_path_ok` 1 for
 a `file://` or `mac-volume://` path. `same_track` compares the panel's shown handle with that track's (both none counts).
 `sel_kept` says the fixture's selection and focus are as the step set them. `watches` is the live File Info watches: one
 panel, one.

@@ -21960,7 +21960,9 @@ void fileInfoAbort(const FileInfoRunPtr &run, const std::string &reason) {
 
 void fileInfoRunStep(FileInfoRunPtr run);
 
-// The step's line: the panel's state beside the probe's own reads of the playlist and of the track it should show.
+// The step's line: the panel's state beside the probe's own reads of the playlist and of the track it should show. A
+// "Selected: n of m" caption counts by handle (B.2's place in the selection), so a track the fixture holds twice is at
+// its first place.
 void fileInfoNoteStep(FileInfoRunPtr run, bool settled) {
     const FileInfoStep &step = fileInfoSteps()[run->step];
     const uint64_t now = nowNs();
@@ -21996,10 +21998,20 @@ void fileInfoNoteStep(FileInfoRunPtr run, bool settled) {
             wantCaption = "Playing";
         }
     } else {
+        // By handle, as the selection the core reports carries handles: a fixture may hold a track twice (its sources
+        // as they are), and then the focus's place is its handle's first in the selection.
         wantSource = "selection";
-        const auto at = std::find(selected.begin(), selected.end(), focus);
-        wantIndex = at == selected.end() ? 0 : (size_t)(at - selected.begin());
-        manager->playlist_get_item_handle(want, playlist, selected[wantIndex]);
+        metadb_handle_list handles;
+        manager->playlist_get_selected_items(playlist, handles);
+        metadb_handle_ptr focusTrack;
+        if (focus != SIZE_MAX) manager->playlist_get_item_handle(focusTrack, playlist, focus);
+        for (size_t i = 0; focusTrack.is_valid() && i < handles.get_count(); i++) {
+            if (handles[i] == focusTrack) {
+                wantIndex = i;
+                break;
+            }
+        }
+        if (wantIndex < handles.get_count()) want = handles[wantIndex];
         wantCaption = selected.size() == 1 ? std::string("Selected")
                                            : formatted("Selected: %zu of %zu", wantIndex + 1, selected.size());
     }
