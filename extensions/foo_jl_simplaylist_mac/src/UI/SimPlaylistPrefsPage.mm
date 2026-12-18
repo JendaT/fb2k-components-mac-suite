@@ -40,6 +40,7 @@ NSString *const SimPlaylistPrefsBrowsingId = @"jl.browsing.enabled";
 NSString *const SimPlaylistPrefsCopySearchLineId = @"copy_search_line";
 NSString *const SimPlaylistPrefsCopyBrowserLineId = @"copy_browser_line";
 NSString *const SimPlaylistPrefsCopyNowPlayingLineId = @"copy_nowplaying_line";
+NSString *const SimPlaylistPrefsCopyFileInfoLineId = @"copy_fileinfo_line";
 NSString *const SimPlaylistPrefsCustomColumnsTableId = @"custom_columns_table";
 NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId = @"custom_columns_add_remove";
 NSString *const SimPlaylistPrefsShellGateId = @"shell_gate";
@@ -567,6 +568,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *searchLineCopyButton;
 @property (nonatomic, readwrite) NSButton *browserLineCopyButton;
 @property (nonatomic, readwrite) NSButton *nowPlayingLineCopyButton;
+@property (nonatomic, readwrite) NSButton *fileInfoLineCopyButton;
 @property (nonatomic, readwrite) NSBox *shellCard;
 @property (nonatomic, readwrite) NSButton *shellHelpButton;
 @property (nonatomic, readwrite) SimPlaylistShellPreviewButton *shellPreview;
@@ -1398,8 +1400,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note), the search engine, and the three panel
-// lines, each on its own row with its button at the right.
+// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note), the search engine, and the four panel
+// lines (File Info's since display-profiles B.5), each on its own row with its button at the right.
 - (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1435,6 +1437,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
         {simplaylist::kCopySearchLineTitle, @selector(copySearchPanelLine:), SimPlaylistPrefsCopySearchLineId},
         {simplaylist::kCopyBrowserLineTitle, @selector(copyBrowserPanelLine:), SimPlaylistPrefsCopyBrowserLineId},
         {simplaylist::kCopyNowPlayingLineTitle, @selector(copyNowPlayingPanelLine:), SimPlaylistPrefsCopyNowPlayingLineId},
+        {simplaylist::kCopyFileInfoLineTitle, @selector(copyFileInfoPanelLine:), SimPlaylistPrefsCopyFileInfoLineId},
     };
     NSMutableArray<NSButton *> *made = [NSMutableArray array];
     for (const LineButton &line : buttons) {
@@ -1443,7 +1446,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
         [made addObject:button];
         y += button.frame.size.height + 4;
     }
-    // One width, the widest's, so the three read as a set; still at the inner right edge.
+    // One width, the widest's, so the four read as a set; still at the inner right edge.
     CGFloat widest = 0;
     for (NSButton *button in made) widest = std::max(widest, NSWidth(button.frame));
     for (NSButton *button in made) {
@@ -1453,6 +1456,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.searchLineCopyButton = made[0];
     _c.browserLineCopyButton = made[1];
     _c.nowPlayingLineCopyButton = made[2];
+    _c.fileInfoLineCopyButton = made[3];
     return [self closeCardAtX:cardX top:top bottom:y - 4 width:kColumnWidth];
 }
 

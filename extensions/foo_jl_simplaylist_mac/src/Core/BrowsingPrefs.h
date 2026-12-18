@@ -7,8 +7,8 @@
 //  D250 (p9-design P9-1) hid Browsing in 2.0: with kBrowsingOffered (Core/BrowsingOffered.h) false, effectiveBrowsingMode
 //  makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a probe's value when there
 //  is one and as 0 otherwise. Unified search brings it back (U2-2, design 4.2): kBrowsingOffered is true, so the stored
-//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine and the three
-//  panel lines. Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome
+//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine and the panel
+//  lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5). Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome
 //  Sheet button's title (p8-design Z7, 4.6) is the page's.
 //
 //  The router reads the switch as on only at 1, and any other value as off (jl_router::Router::browsingOn), so the box
@@ -40,6 +40,7 @@ inline constexpr const char *kBrowsingNote =
 inline constexpr const char *kCopyBrowserLineTitle = "Copy Browser Panel Line";
 inline constexpr const char *kCopyNowPlayingLineTitle = "Copy Now Playing Panel Line";
 inline constexpr const char *kCopySearchLineTitle = "Copy Search Panel Line";
+inline constexpr const char *kCopyFileInfoLineTitle = "Copy File Info Panel Line";
 // The search engine (S30): the config key search_engine, 0 foobar2000's index, 1 SimPlaylist's own. The pop-up's items are
 // in the key's order.
 inline constexpr const char *kSearchEngineHeading = "Search engine";
@@ -48,7 +49,7 @@ inline constexpr const char *kSearchEngineHint =
     "A search with field syntax, such as artist HAS bach, always uses foobar2000's.";
 inline constexpr const char *kPanelLinesHeading = "Panel lines";
 inline constexpr const char *kPanelLinesHint = "Copies a line to paste into the layout editor or a JL Shell layout.";
-// The heading's (?): what each of the three panels is, then how to place one.
+// The heading's (?): what each of the four panels is, then how to place one.
 inline constexpr const char *kPanelLinesTopic = "Panel lines";
 inline constexpr const char *kPanelLinesHelp =
     "Each button copies one line that adds a panel to your layout. JL Shell's Playlist page choice \"SimPlaylist with "
@@ -62,6 +63,9 @@ inline constexpr const char *kPanelLinesHelp =
     "\n"
     "Now Playing panel: shows the Now Playing playlist, which a Play from the Browser fills, so what plays stays in view "
     "while you browse.\n"
+    "\n"
+    "File Info panel: the selected track's tags, technical details and file location, or the playing track's when nothing "
+    "is selected.\n"
     "\n"
     "To add one:\n"
     "1. Click its button.\n"
@@ -106,6 +110,12 @@ inline std::string roleLayoutLine(PanelRole role) {
 // The search element's layout line (U2-2): its name alone, which match_name takes (Integration/SearchElement.mm).
 inline std::string searchLayoutLine() {
     return "jl_search";
+}
+
+// The File Info element's layout line (display-profiles design B.5): its name alone, Core/FileInfoModel.h's kLayoutLine,
+// which match_name takes (Integration/FileInfoElement.mm).
+inline std::string fileInfoLayoutLine() {
+    return "jl_fileinfo";
 }
 
 // The engine pop-up's item for the key's value: 1 SimPlaylist's own, any other value foobar2000's, as Local reads it.

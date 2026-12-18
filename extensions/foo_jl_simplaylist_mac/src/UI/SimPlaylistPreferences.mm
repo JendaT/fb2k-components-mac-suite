@@ -542,6 +542,10 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     [self copyPanelLine:simplaylist::roleLayoutLine(simplaylist::PanelRole::NowPlaying)];
 }
 
+- (void)copyFileInfoPanelLine:(id)sender {
+    [self copyPanelLine:simplaylist::fileInfoLayoutLine()];
+}
+
 - (void)updateFieldsForPreset:(GroupPreset *)preset {
     _headerPatternField.stringValue = preset.headerPattern ?: @"";
     _subgroupPatternField.stringValue = preset.subgroupPattern ?: @"";

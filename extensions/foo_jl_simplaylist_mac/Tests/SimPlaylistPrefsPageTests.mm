@@ -69,6 +69,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -125,6 +126,7 @@ RECORD(searchEngineChanged)
 RECORD(copySearchPanelLine)
 RECORD(copyBrowserPanelLine)
 RECORD(copyNowPlayingPanelLine)
+RECORD(copyFileInfoPanelLine)
 RECORD(switchToShell)
 RECORD(backToMyLayout)
 RECORD(showSavedLayout)
@@ -542,8 +544,9 @@ void checkMainPage() {
     CHECK(cardOf(c.cards, c.layoutLineCopyButton) == cardTitled(page, c.cards, prefs_text::kLayoutLinesCard),
           "Copy Line in Layout Lines");
     {
-        // Browsing and Search (S20, U2-2): the switch, the engine and the three panel lines in one card, each control with
-        // its id and its action, the buttons at the inner right edge and in this order top to bottom.
+        // Browsing and Search (S20, U2-2): the switch, the engine and the four panel lines (File Info's, display-profiles
+        // B.5) in one card, each control with its id and its action, the buttons at the inner right edge, one width, and in
+        // this order top to bottom.
         g_context = "Browsing and Search";
         NSBox *card = cardTitled(page, c.cards, simplaylist::kBrowsingSearchCardTitle);
         CHECK(card != nil && c.cards.count > 6 && c.cards[6] == card, "the seventh card, the last column card");
@@ -573,7 +576,10 @@ void checkMainPage() {
              @selector(copyBrowserPanelLine:)},
             {c.nowPlayingLineCopyButton, simplaylist::kCopyNowPlayingLineTitle, SimPlaylistPrefsCopyNowPlayingLineId,
              @selector(copyNowPlayingPanelLine:)},
+            {c.fileInfoLineCopyButton, simplaylist::kCopyFileInfoLineTitle, SimPlaylistPrefsCopyFileInfoLineId,
+             @selector(copyFileInfoPanelLine:)},
         };
+        CHECK_EQ(std::size(lines), 4u, "four panel lines");
         CGFloat above = NSMaxY(engine.frame);
         for (const Expected &line : lines) {
             NSButton *button = line.button;
@@ -583,6 +589,10 @@ void checkMainPage() {
             CHECK(card != nil && std::fabs(NSMaxX(button.frame) - (NSMaxX(card.frame) - kCardPad)) < 0.001,
                   "at the card's inner right edge");
             CHECK(NSMinY(button.frame) >= above - 0.001, "under the one before");
+            CHECK(button != nil && lines[0].button != nil &&
+                      std::fabs(NSWidth(button.frame) - NSWidth(lines[0].button.frame)) < 0.001,
+                  "one width, the widest's");
+            CHECK_EQ([NSApp sendAction:line.action to:button.target from:button] ? 1 : 0, 1, "its action reaches the target");
             above = NSMaxY(button.frame);
         }
         g_context = "the cards";

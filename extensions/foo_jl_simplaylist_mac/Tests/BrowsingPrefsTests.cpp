@@ -13,6 +13,7 @@
 //
 
 #include "../src/Core/BrowsingPrefs.h"
+#include "../src/Core/FileInfoModel.h"
 #include "../../../shared/JLPlayRouterCore.h"
 #include "TestHarness.h"
 
@@ -109,6 +110,10 @@ int main() {
     CHECK(std::string(kCopyBrowserLineTitle) == "Copy Browser Panel Line", "the first button");
     CHECK(std::string(kCopyNowPlayingLineTitle) == "Copy Now Playing Panel Line", "the second button");
     CHECK(std::string(kCopySearchLineTitle) == "Copy Search Panel Line", "the search element's button (U2-2)");
+    CHECK(std::string(kCopyFileInfoLineTitle) == "Copy File Info Panel Line", "the File Info element's button (B.5)");
+    CHECK(std::string(kPanelLinesHelp).find("File Info panel: the selected track's tags, technical details and file "
+                                            "location, or the playing track's when nothing is selected.") != std::string::npos,
+          "the (?) says what the File Info panel is");
     CHECK(std::string(kWelcomeSheetButtonTitle) == "Welcome Sheet\xE2\x80\xA6", "the welcome sheet's, with an ellipsis (Z7)");
     CHECK(std::string(kSearchEngineHeading) == "Search engine", "the engine's heading");
     CHECK(sizeof(kSearchEngineItems) / sizeof(kSearchEngineItems[0]) == 2, "two engines");
@@ -130,6 +135,10 @@ int main() {
     CHECK(roleLayoutLine(PanelRole::Browser) == "simplaylist jl_bind=role:browser", "Browser");
     CHECK(roleLayoutLine(PanelRole::NowPlaying) == "simplaylist jl_bind=role:nowplaying", "Now Playing");
     CHECK(searchLayoutLine() == "jl_search", "the search element, by its name alone");
+    CHECK(fileInfoLayoutLine() == "jl_fileinfo", "the File Info element, by its name alone");
+    CHECK(fileInfoLayoutLine() == simplaylist::fileinfo::kLayoutLine &&
+              simplaylist::fileinfo::fileInfoElementMatches(fileInfoLayoutLine().c_str()),
+          "the line the element answers to");
 
     TEST_MAIN_END();
 }

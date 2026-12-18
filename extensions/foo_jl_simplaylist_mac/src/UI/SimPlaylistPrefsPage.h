@@ -104,6 +104,7 @@ extern NSString *const SimPlaylistPrefsBrowsingId;               // Browsing and
 extern NSString *const SimPlaylistPrefsCopySearchLineId;         // [Copy Search Panel Line]
 extern NSString *const SimPlaylistPrefsCopyBrowserLineId;        // [Copy Browser Panel Line]
 extern NSString *const SimPlaylistPrefsCopyNowPlayingLineId;     // [Copy Now Playing Panel Line]
+extern NSString *const SimPlaylistPrefsCopyFileInfoLineId;       // [Copy File Info Panel Line]
 extern NSString *const SimPlaylistPrefsCustomColumnsTableId;     // the Custom Columns table
 extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- control
 extern NSString *const SimPlaylistPrefsShellGateId;              // Try JL Shell's install gate, as given
@@ -167,6 +168,7 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)copySearchPanelLine:(id)sender;
 - (void)copyBrowserPanelLine:(id)sender;
 - (void)copyNowPlayingPanelLine:(id)sender;
+- (void)copyFileInfoPanelLine:(id)sender;
 // Try JL Shell's buttons
 - (void)switchToShell:(id)sender;
 - (void)backToMyLayout:(id)sender;
@@ -297,6 +299,7 @@ typedef struct {
 @property (nonatomic, readonly) NSButton *searchLineCopyButton;
 @property (nonatomic, readonly) NSButton *browserLineCopyButton;
 @property (nonatomic, readonly) NSButton *nowPlayingLineCopyButton;
+@property (nonatomic, readonly) NSButton *fileInfoLineCopyButton;
 // Try JL Shell, as laid out last
 @property (nonatomic, readonly) NSBox *shellCard;
 @property (nonatomic, readonly) NSButton *shellHelpButton;
