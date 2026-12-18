@@ -12375,8 +12375,8 @@ def make_report_compared(out, label, compare, host_deltas=DEFAULT_HOST_DELTAS, s
 #
 # measure_open_path.sh --kinds ("Kinds trial" in docs/OPEN_PATH_PROBE.md): the display style by the kind of the playlist a
 # panel shows (docs/design/2026-12-18-display-profiles-and-file-info.md, A.2-A.4, A.9). Two launches: the main variant's
-# K1-K4 and K6-K8 on scratch playlists, the search variant's K11, K9 and K10 with the 10k fixture named the Browser.
-# Each check reads the probe's "# kinds_step" lines, one per step, and for K11 each view's "# kinds_first_draw".
+# K1-K4 and K6-K8 on scratch playlists, the search variant's K11, K9 and K10 with the playlist active at launch named the
+# Browser. Each check reads the probe's "# kinds_step" lines, one per step, and for K11 each view's "# kinds_first_draw".
 
 KINDS_ANCHOR_PT = 1.0
 KINDS_STYLE_SWITCHES = ("k4_ab", "k4_bc", "k4_cb", "k4_ba")
@@ -12384,6 +12384,25 @@ KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", 
     "k4_ac", "k6_to_b", "k6_preview", "k6_revert", "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
     "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
 KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
+# What no step may write to the store: the style keys, the two kind style keys and any suite key, which the trial holds in
+# the overlay. A step's keys_written names each write as "# welcome_writes" does, a suite key by its full name, with a count.
+KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "row_size", "tile_size")
+
+
+def kinds_written(step):
+    """A step's keys_written as (name, count) pairs, [] for "-" or none."""
+    text = step.get("keys_written", "-")
+    if text in ("", "-"):
+        return []
+    pairs = []
+    for item in text.split(","):
+        name, _, count = item.rpartition(":")
+        pairs.append((name or item, to_int(count, 1) if name else 1))
+    return pairs
+
+
+def kinds_forbidden_write(name):
+    return name in KINDS_UNWRITTEN or name.startswith("jl.") or name == "jl_other"
 
 
 def kinds_trial_of(launch):
@@ -12430,24 +12449,39 @@ def kinds_common_checks(launch, names):
               if name in steps and to_int(steps[name].get("posts_in_open"), -1) != 0]
     checks.append(("No notification was posted from inside an open (I1)", present and not inside,
                    "; ".join(inside) if inside else "posts_in_open 0 at every step"))
+    writes = ["%s %s" % (name, steps[name].get("keys_written", "-")) for name in names
+              if name in steps and steps[name].get("keys_written", "-") != "-"]
+    forbidden = ["%s %s" % (name, written) for name in names if name in steps
+                 for written, _ in kinds_written(steps[name]) if kinds_forbidden_write(written)]
+    unnamed = [name for name in names if name in steps and "keys_written" not in steps[name]]
+    checks.append(("No step wrote a style, kind style or suite key to the store", present and not forbidden and not unnamed,
+                   ("; ".join(forbidden) if forbidden else "none") + "; the steps' writes: " +
+                   ("; ".join(writes) if writes else "none") + ("; no keys_written at " + ", ".join(unnamed)
+                                                               if unnamed else "")))
     return checks
 
 
-def kinds_switch_check(step, applied, derives=1):
-    """A switching step: every draw of the follow panel after it in the target's style, a derive for each panel that
-    switched (one panel follows the active playlist in main, two in search), and the adopt."""
-    return (step is not None and to_int(step.get("draws"), 0) > 0 and step.get("wrong_target") == "0" and
-            step.get("wrong_old") == "0" and step.get("applies") == str(derives) and
+def kinds_switch_check(step, applied, panels=1):
+    """A switching step: every draw of the follow panel after it in the target's style; an open in each panel that
+    switched (one panel follows the active playlist in main, two in search) with one derive in it; every other derive a
+    detection job's landing, which a large list's open has later as on any open (no derive of the adopt's own); and the
+    adopt."""
+    if step is None:
+        return False
+    applies, inside, landed = (to_int(step.get(k), -1) for k in ("applies", "open_applies", "land_applies"))
+    return (to_int(step.get("draws"), 0) > 0 and step.get("wrong_target") == "0" and step.get("wrong_old") == "0" and
+            step.get("opens") == str(panels) and inside == panels and landed >= 0 and applies == inside + landed and
             step.get("adopts_applied") == ("1" if applied else "0"))
 
 
 def kinds_switch_text(step):
     if step is None:
         return "no line"
-    return "%s: %s draws, %s of the target in another style, %s of the outgoing in the target's; %s derives; %s adopts " \
-           "applied; first draw %s ms" % (step.get("name", "-"), step.get("draws", "-"), step.get("wrong_target", "-"),
-                                          step.get("wrong_old", "-"), step.get("applies", "-"),
-                                          step.get("adopts_applied", "-"), step.get("first_draw_ms", "-"))
+    return "%s: %s draws, %s of the target in another style, %s of the outgoing in the target's; %s opens, %s derives in " \
+           "them, %s in detection landings, %s in all; %s adopts applied; first draw %s ms" % (
+               step.get("name", "-"), step.get("draws", "-"), step.get("wrong_target", "-"), step.get("wrong_old", "-"),
+               step.get("opens", "-"), step.get("open_applies", "-"), step.get("land_applies", "-"),
+               step.get("applies", "-"), step.get("adopts_applied", "-"), step.get("first_draw_ms", "-"))
 
 
 def kinds_main_checks(launch):
@@ -12484,7 +12518,8 @@ def kinds_main_checks(launch):
     switches = [steps.get(name) for name in KINDS_STYLE_SWITCHES]
     same = steps.get("k4_ac")
     k4_ok = all(kinds_switch_check(step, True) for step in switches) and kinds_switch_check(same, False)
-    checks.append(("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive",
+    checks.append(("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive in "
+                   "its open",
                    k4_ok, "; ".join(kinds_switch_text(step) for step in switches + [same]) +
                    " (k4_ac is the same-style reference)"))
     p, r = steps.get("k6_preview", {}), steps.get("k6_revert", {})
@@ -12531,24 +12566,30 @@ def kinds_search_checks(launch):
     first = {}
     for r in launch.kinds_first_draws:
         first.setdefault(r.get("panel"), r)
-    want = {"follow": ("rows", "search"), "styled": ("list", None), "browser": ("rows", "search")}
+    # The two panels that follow the active playlist draw the Browser first; the embedded one shows no playlist (the
+    # router resolves no Browser from the bare owner key, K15) and is judged by its role.
+    want = {"follow": ("rows", "search", "browser"), "styled": ("list", None, "browser"),
+            "browser": ("rows", "search", "none")}
     wrong = []
-    for panel, (style, kind) in want.items():
+    for panel, (style, kind, playlist) in want.items():
         r = first.get(panel)
-        if r is None or r.get("style") != style or (kind and r.get("kind") != kind):
+        if r is None or r.get("style") != style or (kind and r.get("kind") != kind) or r.get("playlist") != playlist:
             wrong.append("%s: %s" % (panel, "no first draw" if r is None else "%s (%s, pin %s, on %s)" % (
                 r.get("style", "-"), r.get("kind", "-"), r.get("pin", "-"), r.get("playlist", "-"))))
     checks.append(("K11: launched with Browsing on and the Browser active, each panel's first draw was in its style",
                    not wrong, "; ".join(wrong) if wrong else "; ".join(
                        "%s %s (%s) on %s" % (p, first[p].get("style"), first[p].get("kind"), first[p].get("playlist"))
                        for p in want)))
-    away, back = steps.get("k9_away", {}), steps.get("k9_back", {})
-    k9_ok = (away.get("kind") == "main" and back.get("kind") == "search" and back.get("pin") == "kind" and
-             back.get("playlist") == "browser" and kinds_switch_check(back, True, 2) and
+    away, back = steps.get("k9_away"), steps.get("k9_back")
+    k9_ok = (away is not None and back is not None and away.get("kind") == "main" and away.get("playlist") == "D" and
+             back.get("kind") == "search" and back.get("pin") == "kind" and back.get("playlist") == "browser" and
+             kinds_switch_check(away, True, 2) and kinds_switch_check(back, True, 2) and
              all(steps.get(name, {}).get("browser_style") == "rows" for name in KINDS_SEARCH_STEPS))
-    checks.append(("K9: the classic panel switched to the Browser is in Rows, the jl_style=list one in List, the embedded "
-                   "Browser in Rows", k9_ok, "%s; %s; %s; the embedded Browser %s" % (
-                       kinds_step_text(away), kinds_step_text(back), kinds_switch_text(back),
+    checks.append(("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list "
+                   "one in List, the embedded Browser in Rows; one derive in each switching panel's open",
+                   k9_ok, "%s; %s; %s; %s; the embedded Browser %s" % (
+                       kinds_step_text(away or {}), kinds_step_text(back or {}), kinds_switch_text(away),
+                       kinds_switch_text(back),
                        ", ".join(steps.get(name, {}).get("browser_style", "-") for name in KINDS_SEARCH_STEPS))))
     off, on = steps.get("k10_off", {}), steps.get("k10_on", {})
     k10_ok = (off.get("style") == "list" and off.get("kind") == "main" and on.get("style") == "rows" and

@@ -20781,10 +20781,13 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // {"kind": "kinds", "variant": "main"|"search", "f10k": {"name": "probe 10k"}, "browser_owner": <GUID>} (the last for
 // search only). startPlan pins the marks key, jl.playlist.kinds, to "" for every run; this trial pins its own text in its
 // place and calls the reader's playlistKindsChanged() itself, as plorg's write would set off the key's notify (D230). The
-// search launch's Browser is the 10k fixture, named by the owner key jl.browsing.owner.browser, which startPlan pins from
-// browser_owner before the router's start hop: the kind goes by that key (A.4, I7), the router resolves no Browser (the
-// fixture carries no role property) and no role panel makes one (an owner is recorded, D211). Its welcome Done writes
-// display_style to the overlay. So nothing the trial does reaches the store, and its scratch playlists go at its end.
+// search launch's Browser is the playlist the host goes back to at launch (D46: base's active one, which the driver reads
+// from base and seeds at the same index, so nothing switches), named by the owner key jl.browsing.owner.browser, which
+// startPlan pins from browser_owner before the router's start hop: the kind goes by that key (A.4, I7), the router
+// resolves no Browser (the playlist carries no role property, and a role is the resolved owner, never the bare key, K15)
+// and no role panel makes one (an owner is recorded, D211), so the embedded Browser shows no playlist and is judged by
+// its role. Main's welcome Done writes display_style to the overlay. So nothing the trial does reaches the store; its
+// scratch playlists go at its end, and the playlist active at its start is made active again.
 //
 // main (layout kinds-pair.txt: a panel that follows the active playlist and one bound to the 10k fixture; Browsing off;
 // both Main): scratch playlists A, B and C, each 2000 of the fixture's tracks, each visited once, then
@@ -20802,25 +20805,32 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //             display_style=2 written to the overlay, SettingsChanged, each panel's keep) or Skip (k8_skip_end: each
 //             panel's revert): B in Rows from the switch on, the bound panel keeping or reverting the look;
 //             k8_done_restore puts display_style back between the two
-//   cleanup   the marks key "", the fixture active again, the scratch playlists removed
-// search (layout kinds-search.txt: jl_search, a classic panel and a jl_style=list one; the 10k fixture active; Browsing,
-// search_display_style pinned 1):
+//   cleanup   the marks key "", the playlist active at the start active again, the scratch playlists removed
+// search (layout kinds-search.txt: jl_search, a classic panel and a jl_style=list one; the Browser active from launch;
+// Browsing, search_display_style pinned 1):
 //   k11       each panel's state at the trial's start; each view's first draw is its "# kinds_first_draw" line
-//   k9_away   the active playlist a scratch playlist D (200 tracks): the classic panel Main, List
-//   k9_back   the Browser active again: the classic panel Search, Rows, every draw after the switch in Rows; the
-//             jl_style=list panel List; the embedded Browser Rows by its role
+//   k9_away   the active playlist a scratch playlist D (200 tracks): the classic panel Main, List, an adopt applied
+//   k9_back   the Browser active again: the classic panel Search, Rows, an adopt applied; at both, every draw after
+//             the switch in the target's style and one derive in each switching panel's open; the jl_style=list panel
+//             List; the embedded Browser Rows by its role
 //   k10_off   Browsing pinned off (browsingChanged): the classic panel Main, List; k10_on: on again, Rows (A.4 case a)
 //   cleanup   D removed
 // A step's settle: at least kFirstSettledPollMs, then no draw for kSettledQuietNs with no detection, edit work or art
-// out, else kTrialTimeoutNs. Lines (docs/OPEN_PATH_PROBE.md has every field):
+// out, else kTrialTimeoutNs. A step counts the opens (the session's rebuild scope, on main) and the derives inside them:
+// a switch's open derives once in each panel that switched, and a large list's background continuation derives again
+// later, outside the open in the detection's landing, as on any open. It records the component's config writes by name
+// or family (keys_written: as "# welcome_writes" names them, anchors for the scroll anchors, a suite key by its full
+// name, each with a count), so a write of a style, kind or suite key would show. Lines (docs/OPEN_PATH_PROBE.md has
+// every field):
 //
 //   # trial_begin       index= kind=kinds variant= panels= follow=0|1 other=0|1 browser=0|1 f10k=<n>
 //   # kinds_first_draw  panel= playlist= kind= style= pin= ms=
 //   # kinds_step        index= step= name= settle= waited_ms= playlist= kind= style= pin= expect= other_style=
 //                       expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
-//                       transitions= first_draw_ms= applies= adopts= adopts_applied= posts= posts_in_open= applied=
-//                       config_writes= keys_written= key_reads= style_reads= owner_reads= top_index= top_offset=
-//                       anchor_index= anchor_y_before= anchor_y_after= result=
+//                       transitions= first_draw_ms= applies= opens= open_applies= land_applies= adopts=
+//                       adopts_applied= posts= posts_in_open= applied= config_writes= keys_written= key_reads=
+//                       style_reads= owner_reads= top_index= top_offset= k1_top= k1_offset= anchor_index=
+//                       anchor_y_before= anchor_y_after=
 //   # kind_style        index= step= panel=follow|bound|styled|browser playlist=A|B|C|D|browser|f10k|other|none kind=
 //                       style= pin=
 //   # trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
@@ -20851,23 +20861,66 @@ struct KindsDrawWatch {
 };
 KindsDrawWatch g_kindsDraws;
 
-// While a kinds trial counts: the derive spans begun (apply_b, any thread); the opens under way on main (the session's
-// open is the rebuild scope, rebuild_b to rebuild_e); the panels' notifications posted, all and those posted while an
-// open runs (I1). Main thread but the first.
+// While a kinds trial counts: the derive spans begun (apply_b, any thread), and on main those inside an open and those
+// inside a detection job's landing (job_land_b to job_land_e: a continuation's merge or a validation); the opens on main
+// (the session's open is the rebuild scope, rebuild_b to rebuild_e), begun and under way; the panels' notifications
+// posted, all and those posted while an open runs (I1). Main thread but the first.
 std::atomic<bool> g_kindsCounting{false};
 std::atomic<uint64_t> g_kindsApplies{0};
+uint64_t g_kindsOpenApplies = 0;
+uint64_t g_kindsLandApplies = 0;
+uint64_t g_kindsOpens = 0;
 int g_kindsOpenDepth = 0;
+int g_kindsLandDepth = 0;
 uint64_t g_kindsPosts = 0;
 uint64_t g_kindsPostsInOpen = 0;
 
 void noteKindsMark(uint16_t ev) {
+    const bool onMain = pthread_main_np() != 0;
     if (ev == apply_b) {
         g_kindsApplies.fetch_add(1, std::memory_order_relaxed);
+        if (onMain && g_kindsOpenDepth > 0) {
+            g_kindsOpenApplies++;
+        } else if (onMain && g_kindsLandDepth > 0) {
+            g_kindsLandApplies++;
+        }
         return;
     }
-    if (!pthread_main_np()) return;
-    if (ev == rebuild_b) g_kindsOpenDepth++;
+    if (!onMain) return;
+    if (ev == rebuild_b) {
+        g_kindsOpenDepth++;
+        g_kindsOpens++;
+    }
     if (ev == rebuild_e && g_kindsOpenDepth > 0) g_kindsOpenDepth--;
+    if (ev == job_land_b) g_kindsLandDepth++;
+    if (ev == job_land_e && g_kindsLandDepth > 0) g_kindsLandDepth--;
+}
+
+// The config writes recorded since the step began, each named as "# welcome_writes" names it (welcomeWriteName: a key
+// that holds a playlist's GUID or name only by its family, anchors for scroll_anchor.g.<GUID>) but a suite key (jl.) by its
+// full name, with a count, in the order first seen; "-" for none.
+std::string kindsWriteFamiliesText() {
+    std::vector<std::pair<std::string, unsigned>> families;
+    {
+        std::lock_guard<std::mutex> lock(g_configWriteKeysMutex);
+        for (const std::string &key : g_configWriteKeys) {
+            const bool suite = key.compare(0, 3, "jl.") == 0 &&
+                               std::all_of(key.begin(), key.end(), [](char c) {
+                                   return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+                               });
+            const std::string family = suite ? key : welcomeWriteName(key);
+            auto found = std::find_if(families.begin(), families.end(),
+                                      [&](const std::pair<std::string, unsigned> &f) { return f.first == family; });
+            if (found == families.end()) {
+                families.emplace_back(family, 1);
+            } else {
+                found->second++;
+            }
+        }
+    }
+    std::string text;
+    for (const auto &[family, count] : families) text += (text.empty() ? "" : ",") + formatted("%s:%u", family.c_str(), count);
+    return text.empty() ? std::string("-") : text;
 }
 
 const char *kindsStyleName(long style) {
@@ -20910,6 +20963,9 @@ struct KindsStep {
 struct KindsCountsAt {
     simplaylist::PlaylistKindsCounts kinds;
     uint64_t applies = 0;
+    uint64_t openApplies = 0;
+    uint64_t landApplies = 0;
+    uint64_t opens = 0;
     uint64_t posts = 0;
     uint64_t postsInOpen = 0;
     unsigned long long applied = 0;
@@ -20920,6 +20976,9 @@ KindsCountsAt kindsCountsNow() {
     KindsCountsAt counts;
     counts.kinds = simplaylist::playlistKindsCounts();
     counts.applies = g_kindsApplies.load(std::memory_order_relaxed);
+    counts.openApplies = g_kindsOpenApplies;
+    counts.landApplies = g_kindsLandApplies;
+    counts.opens = g_kindsOpens;
     counts.posts = g_kindsPosts;
     counts.postsInOpen = g_kindsPostsInOpen;
     counts.applied = g_settingsApplied.load(std::memory_order_relaxed);
@@ -20938,6 +20997,7 @@ struct KindsRun {
     unsigned timeouts = 0;
     bool finished = false;
     std::string f10k;        // the fixture's GUID text
+    std::string home;        // the playlist active at the trial's start, made active again at its end
     std::string scratch[4];  // A, B, C, D: GUID texts, "" until made
     SimPlaylistController *follow = nil;
     SimPlaylistController *other = nil;    // the bound panel (main) or the jl_style one (search)
@@ -21073,13 +21133,14 @@ std::string kindsMakeScratch(KindsRun &run, int which, size_t from, size_t first
     return "";
 }
 
-// The marks back to none, the fixture active again, the scratch playlists removed. What's left is counted at the end.
+// The marks back to none, the playlist active at the start active again, the scratch playlists removed. What's left is
+// counted at the end.
 void kindsCleanup(KindsRun &run) {
     configOverlay().pinString(jl_kinds::kKindsKey, "");
     simplaylist::playlistKindsChanged();
     auto manager = playlist_manager::get();
-    const size_t f10k = playlistIndexOfGuidText(run.f10k);
-    if (f10k != SIZE_MAX) manager->set_active_playlist(f10k);
+    const size_t home = playlistIndexOfGuidText(run.home);
+    if (home != SIZE_MAX) manager->set_active_playlist(home);
     for (int which = 3; which >= 0; which--) {
         const size_t at = kindsScratchIndex(run, which);
         if (at != SIZE_MAX) manager->remove_playlist(at);
@@ -21128,8 +21189,6 @@ std::vector<KindsStep> kindsMainSteps() {
         {"k4_ac", kDisplayStyleList, kDisplayStyleList, true, to(2, kDisplayStyleList)},
         {"k6_to_b", kDisplayStyleRows, kDisplayStyleList, true, to(1, kDisplayStyleRows)},
         {"k6_preview", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &run) {
-             clearConfigWriteKeys();
-             g_recordConfigWrites.store(true, std::memory_order_relaxed);
              [run.follow probeStylePreviewBegin:-1];
              [run.follow probeStylePreviewChoice:0];
              return std::string();
@@ -21215,7 +21274,7 @@ std::vector<KindsStep> kindsSearchSteps() {
              return kindsActivate(run, kindsScratchIndex(run, 3), kDisplayStyleList);
          }},
         {"k9_back", kDisplayStyleRows, kDisplayStyleList, true, [](KindsRun &run) {
-             return kindsActivate(run, playlistIndexOfGuidText(run.f10k), kDisplayStyleRows);
+             return kindsActivate(run, playlistIndexOfGuidText(g_kindsBrowserGuid), kDisplayStyleRows);
          }},
         {"k10_off", kDisplayStyleList, kDisplayStyleList, false, [](KindsRun &) {
              configOverlay().pinInt(jl_router::kModeKey, 0);
@@ -21328,16 +21387,15 @@ void kindsNoteStep(KindsRunPtr run, bool settled) {
         run->k1Top = top;
         run->k1Offset = offset;
     }
-    const bool recordKeys = strcmp(step.name, "k6_revert") == 0;
-    const std::string keys = recordKeys ? configWriteKeysText() : std::string("-");
-    if (recordKeys) g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    const std::string keys = kindsWriteFamiliesText();
     const long browserStyle = run->browser ? [[run->browser probeKindPin][@"view_style"] longValue] : -1;
     flush(nullptr);
     noteAt("kinds_step", now,
            "index=%lu step=%zu name=%s settle=%s waited_ms=%llu playlist=%s kind=%s style=%s pin=%s expect=%s other_style=%s "
            "expect_other=%s welcome=%d other_welcome=%d browser_style=%s draws=%u wrong_target=%u wrong_old=%u "
-           "transitions=%u first_draw_ms=%s applies=%llu adopts=%llu adopts_applied=%llu posts=%llu posts_in_open=%llu "
-           "applied=%llu config_writes=%llu keys_written=%s key_reads=%llu style_reads=%llu owner_reads=%llu top_index=%ld "
+           "transitions=%u first_draw_ms=%s applies=%llu opens=%llu open_applies=%llu land_applies=%llu adopts=%llu "
+           "adopts_applied=%llu posts=%llu posts_in_open=%llu applied=%llu config_writes=%llu keys_written=%s "
+           "key_reads=%llu style_reads=%llu owner_reads=%llu top_index=%ld "
            "top_offset=%.2f k1_top=%ld k1_offset=%.2f anchor_index=%ld anchor_y_before=%s anchor_y_after=%s",
            (unsigned long)run->index, run->step, step.name, settled ? "ok" : "timeout", (now - run->stepNs) / NSEC_PER_MSEC,
            playlist.c_str(), [pin[@"kind"] UTF8String] ?: "-", kindsStyleName([look[@"style"] longValue]),
@@ -21345,7 +21403,10 @@ void kindsNoteStep(KindsRunPtr run, bool settled) {
            otherLook ? kindsStyleName([otherLook[@"style"] longValue]) : "-", kindsStyleName(step.expectOther),
            [look[@"welcome"] intValue], otherLook ? [otherLook[@"welcome"] intValue] : -1, kindsStyleName(browserStyle),
            draws, wrongTarget, wrongOld, transitions, firstDraw.c_str(),
-           (unsigned long long)(counts.applies - at.applies), (unsigned long long)(counts.kinds.adopts - at.kinds.adopts),
+           (unsigned long long)(counts.applies - at.applies), (unsigned long long)(counts.opens - at.opens),
+           (unsigned long long)(counts.openApplies - at.openApplies),
+           (unsigned long long)(counts.landApplies - at.landApplies),
+           (unsigned long long)(counts.kinds.adopts - at.kinds.adopts),
            (unsigned long long)(counts.kinds.adoptsApplied - at.kinds.adoptsApplied),
            (unsigned long long)(counts.posts - at.posts), (unsigned long long)(counts.postsInOpen - at.postsInOpen),
            counts.applied - at.applied, (unsigned long long)(counts.configWrites - at.configWrites), keys.c_str(),
@@ -21401,6 +21462,7 @@ void kindsRunStep(KindsRunPtr run) {
         run->anchorIndex = -1;
         run->anchorYBefore = NAN;
     }
+    clearConfigWriteKeys();
     g_kindsDraws.draws.clear();
     g_kindsDraws.view = (__bridge const void *)run->follow.playlistView;
     g_kindsDraws.on = true;
@@ -21437,11 +21499,16 @@ void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     id f10kField = spec[@"f10k"];
     const size_t f10k = [f10kField isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kField, &resolvedBy) : SIZE_MAX;
     run->f10k = playlistGuidText(f10k);
+    run->home = playlistGuidText(playlist_manager::get()->get_active_playlist());
     note("trial_begin", "index=%lu kind=kinds variant=%s panels=%lu follow=%d other=%d browser=%d f10k=%ld",
          (unsigned long)index, run->variant.c_str(), (unsigned long)SimPlaylistCallbackManager_probeControllers().count,
          run->follow ? 1 : 0, run->other ? 1 : 0, run->browser ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k);
     if (f10k == SIZE_MAX) {
         kindsAbort(run, "no_fixture");
+        return;
+    }
+    if (run->variant == "search" && playlistIndexOfGuidText(g_kindsBrowserGuid) == SIZE_MAX) {
+        kindsAbort(run, "no_browser");
         return;
     }
     run->steps = run->variant == "search" ? kindsSearchSteps() : kindsMainSteps();
@@ -21457,6 +21524,9 @@ void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         [run->observers addObject:observer];
     }
     g_kindsOpenDepth = 0;
+    g_kindsLandDepth = 0;
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
     g_kindsCounting.store(true, std::memory_order_relaxed);
     kindsRunStep(run);
 }

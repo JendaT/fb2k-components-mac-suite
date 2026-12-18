@@ -8255,7 +8255,8 @@ KD_K1 = "K1: an unmarked playlist is Main, in List, with no kind key or owner ke
 KD_K23 = ("K2, K3: a mark switches the shown playlist to Rows and its removal back to List, through the settings path")
 KD_D177 = "K2, K3: each switch kept its anchor track where it was on screen (D177)"
 KD_BACK = "K3: the round trip came back to K1's top"
-KD_K4 = "K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive"
+KD_K4 = ("K4: every switch between marked B and unmarked A and C drew only the target's style, with one derive in its "
+         "open")
 KD_K6 = ("K6: the menu's preview of List on linked B, closed with no choice, came back to Rows with nothing written (C1)")
 KD_K7 = "K7: a track added and C marked in one turn: no adopt, one style change, no post inside the open (I1)"
 KD_K8 = ("K8: with the welcome sheet's look up, B showed Rows from the switch on, and the Main panel kept the look for Done "
@@ -8263,8 +8264,10 @@ KD_K8 = ("K8: with the welcome sheet's look up, B showed Rows from the switch on
 KD_RAN = "The trial ran every step and left no scratch playlist"
 KD_STYLES = "Every step settled with each panel in the style it should show"
 KD_INSIDE = "No notification was posted from inside an open (I1)"
+KD_WRITES = "No step wrote a style, kind style or suite key to the store"
 KD_K11 = "K11: launched with Browsing on and the Browser active, each panel's first draw was in its style"
-KD_K9 = "K9: the classic panel switched to the Browser is in Rows, the jl_style=list one in List, the embedded Browser in Rows"
+KD_K9 = ("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list one in "
+         "List, the embedded Browser in Rows; one derive in each switching panel's open")
 KD_K10 = "K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)"
 KD_IDLE = "The quit's count saw Browsing on and owner reads"
 
@@ -8293,10 +8296,10 @@ def kd_fails(*names, variant="main"):
 check("kinds: kindsok's pair passes", kd_verdict(), "pass")
 check("kinds: the main launch's checks", [what for what, _, _ in report.kinds_checks(
     report.verdict_launch(os.path.join(FIXTURES, KD_MAIN)))],
-      [KD_RAN, KD_STYLES, KD_INSIDE, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K7, KD_K8])
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K7, KD_K8])
 check("kinds: the search launch's checks", [what for what, _, _ in report.kinds_checks(
     report.verdict_launch(os.path.join(FIXTURES, KD_SEARCH)))],
-      [KD_RAN, KD_STYLES, KD_INSIDE, KD_K11, KD_K9, KD_K10, KD_IDLE])
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K11, KD_K9, KD_K10, KD_IDLE])
 check("kinds: K1 with a style key read", kd_verdict([kd_step("k1", "style_reads", "1")]), kd_fails(KD_K1))
 check("kinds: K2 through an adopt", kd_verdict([kd_step("k2", "adopts", "1")]), kd_fails(KD_K23))
 check("kinds: K2's anchor moved", kd_verdict([kd_step("k2", "anchor_y_after", "430.00")]), kd_fails(KD_D177))
@@ -8306,11 +8309,36 @@ check("kinds: a switch drew its target in the old style", kd_verdict([kd_step("k
       kd_fails(KD_K4))
 check("kinds: a switch drew the outgoing rows in the new style", kd_verdict([kd_step("k4_cb", "wrong_old", "2")]),
       kd_fails(KD_K4))
-check("kinds: a switch derived twice", kd_verdict([kd_step("k4_bc", "applies", "2")]), kd_fails(KD_K4))
+check("kinds: a switch derived twice outside its open and any landing", kd_verdict([kd_step("k4_bc", "applies", "2")]),
+      kd_fails(KD_K4))
+check("kinds: a switch derived twice in its open",
+      kd_verdict([kd_step("k4_bc", "applies", "2"), kd_step("k4_bc", "open_applies", "2")]), kd_fails(KD_K4))
+check("kinds: a switch whose derive was a landing's, none in the open",
+      kd_verdict([kd_step("k4_bc", "open_applies", "0"), kd_step("k4_bc", "land_applies", "1")]), kd_fails(KD_K4))
+check("kinds: a switch with no open", kd_verdict([kd_step("k4_ab", "opens", "0")]), kd_fails(KD_K4))
+check("kinds: a switch with a landing's derive after its open passes",
+      kd_verdict([kd_step("k4_ab", "applies", "2"), kd_step("k4_ab", "land_applies", "1")]), "pass")
+check("kinds: a line with no opens count", kd_verdict([pf_field("kinds_step", "opens", "-", "name=k4_ba ")]),
+      kd_fails(KD_K4))
 check("kinds: the same-style switch adopted", kd_verdict([kd_step("k4_ac", "adopts_applied", "1")]), kd_fails(KD_K4))
 check("kinds: K6's revert landed in List", kd_verdict([kd_step("k6_revert", "style", "list")]),
       kd_fails(KD_STYLES, KD_K6))
 check("kinds: K6 wrote a key", kd_verdict([kd_step("k6_revert", "config_writes", "1")]), kd_fails(KD_K6))
+check("kinds: a switch wrote display_style",
+      kd_verdict([kd_step("k4_ab", "keys_written", "anchors:1,display_style:1")]), kd_fails(KD_WRITES))
+check("kinds: a step wrote a kind style key",
+      kd_verdict([kd_step("k2", "keys_written", "linked_display_style:1")]), kd_fails(KD_WRITES))
+check("kinds: a step wrote the marks key",
+      kd_verdict(search_changes=[kd_step("k10_on", "keys_written", "jl.playlist.kinds:1")]),
+      kd_fails(KD_WRITES, variant="search"))
+check("kinds: or an unknown suite key",
+      kd_verdict(search_changes=[kd_step("k9_back", "keys_written", "anchors:4,jl_other:1")]),
+      kd_fails(KD_WRITES, variant="search"))
+check("kinds: anchors and other SimPlaylist keys are allowed",
+      kd_verdict([kd_step("k1", "keys_written", "anchors:2,columns:1,group_presets:1")]), "pass")
+check("kinds: a line with no keys_written", kd_verdict([edit_file("events-1.tsv", lambda lines: [
+    " ".join(w for w in l.split(" ") if not w.startswith("keys_written=")) if "name=k1 " in l and
+    l.startswith("# kinds_step\t") else l for l in lines])]), kd_fails(KD_WRITES))
 check("kinds: K7's refresh open adopted", kd_verdict([kd_step("k7", "adopts", "1")]), kd_fails(KD_K7))
 check("kinds: K7 changed style twice", kd_verdict([kd_step("k7", "transitions", "2")]), kd_fails(KD_K7))
 check("kinds: a post inside an open", kd_verdict([kd_step("k7", "posts_in_open", "1")]), kd_fails(KD_INSIDE, KD_K7))
@@ -8322,14 +8350,29 @@ check("kinds: a step that timed out", kd_verdict([kd_step("visit_b", "settle", "
 check("kinds: an error at a step", kd_verdict([pf_field("trial_end", "status", "error")]), kd_fails(KD_RAN))
 check("kinds: a scratch playlist left", kd_verdict([pf_field("trial_end", "left", "1")]), kd_fails(KD_RAN))
 check("kinds: a step missing", kd_verdict([pf_drop("name=k3 ")]),
-      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_K23, KD_D177, KD_BACK))
+      kd_fails(KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K23, KD_D177, KD_BACK))
 check("kinds: K11's classic panel drew List first",
       kd_verdict(search_changes=[pf_field("kinds_first_draw", "style", "list", "panel=follow ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11's classic panel drew another playlist first",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "playlist", "other", "panel=follow ")]),
+      kd_fails(KD_K11, variant="search"))
+check("kinds: K11's embedded Browser showed a playlist",
+      kd_verdict(search_changes=[pf_field("kinds_first_draw", "playlist", "browser", "panel=browser ")]),
       kd_fails(KD_K11, variant="search"))
 check("kinds: K11 with no first draw line",
       kd_verdict(search_changes=[pf_drop("panel=browser playlist=none")]), kd_fails(KD_K11, variant="search"))
 check("kinds: K9's Browser in Main's style",
       kd_verdict(search_changes=[kd_step("k9_back", "kind", "main")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way back derived twice in an open",
+      kd_verdict(search_changes=[kd_step("k9_back", "open_applies", "3"), kd_step("k9_back", "applies", "5")]),
+      kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way back with one panel's open",
+      kd_verdict(search_changes=[kd_step("k9_back", "opens", "1")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9's way away kept Rows",
+      kd_verdict(search_changes=[kd_step("k9_away", "adopts_applied", "0")]), kd_fails(KD_K9, variant="search"))
+check("kinds: K9 away to another playlist",
+      kd_verdict(search_changes=[kd_step("k9_away", "playlist", "f10k")]), kd_fails(KD_K9, variant="search"))
 check("kinds: K9's embedded Browser in List",
       kd_verdict(search_changes=[kd_step("k10_off", "browser_style", "list")]), kd_fails(KD_K9, variant="search"))
 check("kinds: K10 off kept the search view's style",

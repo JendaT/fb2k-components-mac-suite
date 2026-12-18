@@ -5160,28 +5160,38 @@ daily profile's marks and kind styles never reach a trial. A kinds trial pins it
 reader's `playlistKindsChanged()`, as plorg's write would set off the key's notify (A0). A plan with a `kinds` trial that
 gives `browser_owner` (a GUID) has the owner key pinned to it in `startPlan`, before the router's start hop: the kind goes by
 that key, the router finds no role property on the playlist and resolves no Browser, and no role panel makes one (an owner
-is recorded, D211). Nothing the trial does reaches the store.
+is recorded, D211). A `role:browser` panel's playlist is the router's find (`RoleTarget`, K15: the resolved owner, never
+the bare key), so the embedded Browser shows no playlist and is judged by its role. Nothing the trial does reaches the
+store: every step records the component's config writes by name or family (`keys_written`), and the trial makes the
+playlist active at its start active again at its end.
 
-`measure_open_path.sh --kinds --label <name>` runs two launches, each on a fresh run copy owned by the label, with the 10k
-fixture active and a quit-check:
+`measure_open_path.sh --kinds --label <name>` runs two launches, each on a fresh run copy owned by the label, with a
+quit-check:
 
 | Launch | Row | Layout | Pinned |
 |---|---|---|---|
 | 1 | `kinds` | `Scripts/layouts/kinds-pair.txt`: a panel that follows the active playlist (follow) beside one bound to the fixture (bound) | Browsing off, as every run |
-| 2 | `kinds_search` | `Scripts/layouts/kinds-search.txt`: `jl_search` (its embedded Browser, browser), a classic panel (follow) and a `jl_style=list` one (styled) | `jl.browsing.enabled` 1, `search_display_style` 1, the fixture the Browser (`browser_owner`, from base's index.txt) |
+| 2 | `kinds_search` | `Scripts/layouts/kinds-search.txt`: `jl_search` (its embedded Browser, browser), a classic panel (follow) and a `jl_style=list` one (styled) | `jl.browsing.enabled` 1, `search_display_style` 1, the playlist active at launch the Browser (`browser_owner`) |
+
+The search launch's Browser is the playlist the host goes back to at launch (D46): base's `core.activePlaylistIndex`, its
+GUID from that line of base's index.txt, seeded with `prepare-run --active` at the same index so nothing switches. The 10k
+fixture seeded with `--active` isn't active by the first draw (a2akinds1: the host had gone back to base's playlist, so K11
+drew another playlist and K9's way back went to the fixture). The main launch's steps make each playlist active
+themselves.
 
 A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 4 min, not measured yet. The plans:
 
 ```json
 {"kind": "kinds", "variant": "main", "f10k": {"name": "probe 10k"}}
-{"kind": "kinds", "variant": "search", "f10k": {"name": "probe 10k"}, "browser_owner": "<the fixture's GUID>"}
+{"kind": "kinds", "variant": "search", "f10k": {"name": "probe 10k"}, "browser_owner": "<base's active playlist's GUID>"}
 ```
 
 The trial starts from the first draw. Each step acts, then settles: at least 300 ms, then no draw for 300 ms with no
-detection, edit work or art out, else 60 s (`settle=timeout`). While it runs the probe counts the derive spans (`apply_b`),
-the opens under way on main (the session's open is the `rebuild` scope) and the SettingsChanged, ColumnsChanged and
-RedrawNeeded posts, all and those made inside an open, and records the follow panel's draws: its style and the playlist it
-shows. Main's steps, on scratch playlists A, B and C of 2000 of the fixture's tracks each, made and visited once
+detection, edit work or art out, else 60 s (`settle=timeout`). While it runs the probe counts the derive spans (`apply_b`,
+`applies`), on main those inside an open (`open_applies`) and those inside a detection job's landing (`job_land`,
+`land_applies`: a large list's continuation derives there again after its open, as on any open), the opens begun on main
+(`opens`: the session's open is the `rebuild` scope) and the SettingsChanged, ColumnsChanged and RedrawNeeded posts, all
+and those made inside an open, and records the follow panel's draws: its style and the playlist it shows. Main's steps, on scratch playlists A, B and C of 2000 of the fixture's tracks each, made and visited once
 (`setup`, `visit_b`, `visit_c`, `visit_a`) and removed at the end (`cleanup`):
 
 | Step | Does | Expected |
@@ -5189,15 +5199,17 @@ shows. Main's steps, on scratch playlists A, B and C of 2000 of the fixture's tr
 | k1 | the follow panel on A, scrolled to track 1000 | List, Main; no style key and no owner key read since launch |
 | k2 | A marked `linked:traktor` | Rows through the settings path (no adopt); the first track at or below the clip's top before it at the same place in the window after (D177, 1 pt) |
 | k3 | the mark taken out | List, the same anchor check, the top as k1 left it |
-| k4_mark, k4_ab, k4_bc, k4_cb, k4_ba, k4_ac | B marked; then A to B, B to C, C to B, B to A, and A to C (the same style, for timing) | every draw of the follow panel after the switch in the target's style (`wrong_target=0`: the target in another; `wrong_old=0`: the outgoing in the target's), one derive, one adopt applied (none for k4_ac); `first_draw_ms` is reported |
+| k4_mark, k4_ab, k4_bc, k4_cb, k4_ba, k4_ac | B marked; then A to B, B to C, C to B, B to A, and A to C (the same style, for timing) | every draw of the follow panel after the switch in the target's style (`wrong_target=0`: the target in another; `wrong_old=0`: the outgoing in the target's), one open with one derive in it, every other derive a landing's, one adopt applied (none for k4_ac); `first_draw_ms` is reported |
 | k6_to_b, k6_preview, k6_revert | on B, the Display Style menu's preview of List (`probeStylePreviewBegin`, `Choice:0`), then closed with no choice | List in the preview, Rows after, nothing written (C1) |
 | k7_to_c, k7, k7_undo | on C, in one turn a track added to C and C marked; then both taken out | no adopt, one style change among the draws, no post inside an open (I1) |
 | k8_to_a, k8_done_show, k8_done_switch, k8_done_again, k8_done_end, k8_done_restore, k8_skip_show, k8_skip_switch, k8_skip_end | the welcome sheet's look (Grid) on both panels as WelcomeCoordinator's previewChanged gives it (`welcomePreviewShow:`), the follow panel switched to B, the sheet's next change (large tiles); Done: `display_style` 2 written to the overlay, SettingsChanged and each panel's keep in one turn, then put back; Skip: each panel's revert | B in Rows from the switch on with its welcome session ended there and none begun by the next change (I2); the bound panel keeping Grid for Done and back to List for Skip |
 
-The search launch's: `k11` (each view's first draw, from process start: `# kinds_first_draw`), `k9_away` (a scratch
-playlist D of 200 tracks active: the follow panel Main, List), `k9_back` (the Browser active again: Search, Rows, every
-draw after the switch in Rows, a derive in each of the two panels that follow the active playlist), `k10_off` and `k10_on`
-(Browsing pinned off and on through `browsingChanged`: Main's List, then Rows through case (a)), `cleanup`.
+The search launch's: `k11` (each view's first draw, from process start: `# kinds_first_draw`: follow and styled on the
+Browser, the embedded Browser on none), `k9_away` (a scratch playlist D of 200 tracks active: the follow panel Main, List,
+an adopt applied), `k9_back` (the Browser active again: Search, Rows, an adopt applied); at both, every draw after the
+switch in the target's style and an open with one derive in it in each of the two panels that follow the active playlist,
+every other derive a landing's; `k10_off` and `k10_on` (Browsing pinned off and on through `browsingChanged`: Main's
+List, then Rows through case (a)), `cleanup`.
 
 Lines:
 
@@ -5206,9 +5218,9 @@ Lines:
 # kinds_first_draw  panel=follow|bound|styled|browser playlist= kind=main|linked|search style=list|rows|grid pin=none|layout|kind ms=
 # kinds_step        index= step= name= settle=ok|timeout waited_ms= playlist=A|B|C|D|browser|f10k|other|none kind= style= pin=
                     expect= other_style= expect_other= welcome= other_welcome= browser_style= draws= wrong_target= wrong_old=
-                    transitions= first_draw_ms= applies= adopts= adopts_applied= posts= posts_in_open= applied= config_writes=
-                    keys_written= key_reads= style_reads= owner_reads= top_index= top_offset= k1_top= k1_offset= anchor_index=
-                    anchor_y_before= anchor_y_after=
+                    transitions= first_draw_ms= applies= opens= open_applies= land_applies= adopts= adopts_applied= posts=
+                    posts_in_open= applied= config_writes= keys_written= key_reads= style_reads= owner_reads= top_index=
+                    top_offset= k1_top= k1_offset= anchor_index= anchor_y_before= anchor_y_after=
 # kind_style        index= step= name= panel= playlist= kind= style= pin=
 # trial_end         index= kind=kinds variant= status=ok|timeout|error elapsed_ms= steps= timeouts= left=
 # kinds_idle        key_reads= style_reads= owner_reads= posts= linked_most= browsing_seen= search_resolved= linked_resolved= adopts= adopts_applied=
@@ -5218,6 +5230,10 @@ Lines:
 (main) or styled (search) one, "-" for none. `welcome` is 1 while a panel's welcome session is under way. `adopts` counts
 the opens whose incoming playlist pinned another style; `adopts_applied` those that changed the settings. `transitions`
 counts the follow panel's style changes from one draw to the next. The read counts are the reader's since launch.
+`config_writes` counts the component's writes in the step, and `keys_written` names them as `# welcome_writes` does, a
+suite key by its full name, each with a count (`anchors:4`), "-" for none. A switch saves the outgoing playlist's scroll
+anchor in each panel that switched, and a detection's landing saves the incoming one's again (`storeFullLayout`): a2akinds1's
+`config_writes=4` at `k9_away` and `k9_back` were those, two panels times two.
 
 `# kinds_idle` is written at every launch's quit, after `# search_idle` (A.8, M7). A launch with no kinds trial whose line
 says no mark was read (`linked_most=0`), Browsing was never on and no search view resolved is flagged in the label's report
@@ -5225,12 +5241,15 @@ if `style_reads` or `owner_reads` isn't 0: classic reads the marks key at start 
 
 `probe_report.py --kinds-verdict <main folder> <search folder>` prints pass, or fail and which checks, and exits 2 on a
 fail; the label's report has a "Kinds" section with each check's evidence. The checks: the trial ran every step and left
-no scratch playlist; every step settled with each panel in its expected style; no post inside an open; then K1, K2/K3
+no scratch playlist; every step settled with each panel in its expected style; no post inside an open; no step wrote
+`display_style`, `row_size`, `tile_size`, a kind style key or a suite key (`jl.`); then K1, K2/K3
 through the settings path, D177, K3's round trip, K4, K6, K7 and K8 (main), K11, K9, K10 and the quit's count of Browsing
 and owner reads (search). `Tests/probe_report_check.py` holds the verdict on two synthetic fixtures (`kindsok`), each check
 broken in turn, the command line, the report's section and the `# kinds_idle` flag.
 
-**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet.
+**Runs:** a2akinds1 (2026-12-18): main passed; search failed K11, the settled styles and K9, a setup error (the Browser
+was the 10k fixture, not active at launch, D46) and a count that took the landings' derives for the open's. Fixed in the
+driver and the probe; not run again yet. Before it runs: a probe build (`./Scripts/build_probe.sh`).
 
 ## Census
 

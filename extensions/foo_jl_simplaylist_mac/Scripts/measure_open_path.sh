@@ -534,13 +534,13 @@
 #                  its launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component,
 #                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
 #   --kinds        A2a, the display style by playlist kind (docs/design/2026-12-18-display-profiles-and-file-info.md,
-#                  A.9): two launches, each on a fresh copy with the 10k fixture active. Launch 1, Scripts/layouts/
-#                  kinds-pair.txt (a panel that follows the active playlist beside one bound to the fixture), Browsing
-#                  off: K1-K4 and K6-K8 on three scratch playlists the trial makes and removes, its marks pinned through
-#                  the overlay. Launch 2, kinds-search.txt (jl_search, a classic panel and a jl_style=list one), with
-#                  Browsing and search_display_style pinned 1 and the fixture named the Browser by the owner key, pinned
-#                  through the overlay from its GUID in base's index.txt: K11's first draws, K9 and K10. Nothing reaches
-#                  the store. The verdict is probe_report.py --kinds-verdict over the two folders. The copy is the
+#                  A.9): two launches, each on a fresh copy. Launch 1, Scripts/layouts/kinds-pair.txt (a panel that
+#                  follows the active playlist beside one bound to the 10k fixture), Browsing off: K1-K4 and K6-K8 on
+#                  three scratch playlists the trial makes and removes, its marks pinned through the overlay. Launch 2,
+#                  kinds-search.txt (jl_search, a classic panel and a jl_style=list one), with Browsing and
+#                  search_display_style pinned 1 and the playlist the host goes back to at launch (base's active one,
+#                  D46) named the Browser by the owner key, pinned through the overlay from its GUID in base's
+#                  index.txt: K11's first draws, K9 and K10. Nothing reaches the store. The verdict is probe_report.py --kinds-verdict over the two folders. The copy is the
 #                  label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else.
 #                  See "Kinds trial" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
@@ -822,6 +822,23 @@ name_index() {
 name_guid() {
     [ -f "$BASE_INDEX" ] || return 0
     awk -v want=":$1" '{ sub(/\r$/, ""); sub(/^\357\273\277/, ""); if (substr($0, length($0) - length(want) + 1) == want) { print substr($0, 1, length($0) - length(want)); exit } }' "$BASE_INDEX"
+}
+
+# The playlist the host goes back to at launch (D46): the one at base's core.activePlaylistIndex, whatever a run copy's
+# config.sqlite holds by then. Its 0-based index, or empty when base's config.sqlite can't be read (a journal beside it, no
+# row, not a number).
+base_active_index() {
+    local db="$ROOT/base/$PROFILE_REL/config.sqlite" value
+    [ -f "$db" ] && [ ! -L "$db" ] && [ ! -e "$db-journal" ] || return 0
+    value="$(/usr/bin/sqlite3 -readonly "$db" "SELECT value FROM configInts WHERE name='core.activePlaylistIndex';" 2>/dev/null)"
+    case "$value" in ''|*[!0-9]*) return 0 ;; esac
+    printf '%s\n' "$value"
+}
+
+# The GUID on a 0-based line of base's index.txt, or empty.
+index_guid() {
+    [ -f "$BASE_INDEX" ] && [ -n "$1" ] || return 0
+    awk -v line="$(( $1 + 1 ))" 'NR == line { sub(/\r$/, ""); sub(/^\357\273\277/, ""); if (index($0, ":") == 37) print substr($0, 1, 36); exit }' "$BASE_INDEX"
 }
 
 base_has_fixtures() {
@@ -3227,9 +3244,9 @@ run_search_flow() {
 
 # ---------------------------------------------------------------------------------- kinds
 
-# A2a (docs/design/2026-12-18-display-profiles-and-file-info.md, A.9): one launch on a fresh copy, owned at once, with the
-# 10k fixture active and a quit-check. $1 the row: kinds (kinds-pair.txt, the main variant) or kinds_search
-# (kinds-search.txt, Browsing and search_display_style pinned 1, the fixture named the Browser by the owner key).
+# A2a (docs/design/2026-12-18-display-profiles-and-file-info.md, A.9): one launch on a fresh copy, owned at once, with a
+# quit-check. $1 the row: kinds (kinds-pair.txt, the main variant, whose steps make each playlist active) or kinds_search
+# (kinds-search.txt, Browsing and search_display_style pinned 1, base's active playlist named the Browser by the owner key).
 kinds_attempt() {
     local row="$1" index owner result
     reset_run || return $?
@@ -3240,12 +3257,15 @@ kinds_attempt() {
         TRIALS_JSON="{\"kind\": \"kinds\", \"variant\": \"main\", \"f10k\": {$(target_fields 10k)}}"
         TRIALS_TEXT="kinds with kinds-pair.txt, Browsing off: K1-K4 and K6-K8 on scratch playlists A, B and C, the marks pinned through the overlay"
     else
-        owner="$(name_guid "probe 10k")"
-        [ -n "$owner" ] || [ "$DRY_RUN" = 1 ] || { say "base's index.txt has no GUID for probe 10k"; return 1; }
+        # The Browser is the playlist the host goes back to at launch (D46), seeded as the active one too, so the first
+        # draws are on it: the 10k fixture seeded with --active isn't active by then (a2akinds1).
+        index="$(base_active_index)"
+        owner="$(index_guid "$index")"
+        [ -n "$owner" ] || [ "$DRY_RUN" = 1 ] || { say "no playlist active in base to make the Browser (core.activePlaylistIndex '$index')"; return 1; }
         sandbox prepare-run --layout "$SCRIPT_DIR/layouts/kinds-search.txt" --active "${index:-0}" || return $?
         STYLE_PIN_JSON="{\"jl.browsing.enabled\": 1, \"search_display_style\": 1}"
         TRIALS_JSON="{\"kind\": \"kinds\", \"variant\": \"search\", \"f10k\": {$(target_fields 10k)}, \"browser_owner\": \"${owner:-00000000-0000-0000-0000-000000000000}\"}"
-        TRIALS_TEXT="kinds with kinds-search.txt, Browsing and search_display_style pinned 1, the 10k fixture the Browser by the owner key: K11, K9, K10"
+        TRIALS_TEXT="kinds with kinds-search.txt, Browsing and search_display_style pinned 1, base's active playlist the Browser by the owner key: K11, K9, K10"
     fi
     set_run_owner "$LABEL.$row"
     ART_EXPECT=any
@@ -3267,7 +3287,7 @@ run_kinds() {
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "The kinds run: two launches, each on a fresh run copy with the 10k fixture active. Estimate: about 4 min, not measured yet."
+    say "The kinds run: two launches, each on a fresh run copy, the search one with base's active playlist the Browser. Estimate: about 4 min, not measured yet."
     for row in kinds kinds_search; do
         if launch_done "$LABEL.$row.r1.app"; then
             say "$row: nothing to run."
