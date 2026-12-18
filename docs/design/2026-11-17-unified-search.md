@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S36 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S37 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S36)
+## Corrections after 2.0.0 (S15-S37)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), and S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S36 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), and S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S37 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -134,7 +134,7 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 
 **S29 (blocking U1-3 and U2-3; D458): the user stop before U1-3, and ⌘F's registry.**
 - **The stop:** U1-3 builds the Local corpus, so it waits for the user's answer to section 9 item 2. The orchestrator stops after U1-0's report and asks for that answer with U1-0's numbers and the daily library's track count (S28). U1-1 and U1-2 don't depend on the corpus and go ahead meanwhile.
-- **⌘F, decided now from KB 15 section 3:** the shell switches pages by hiding views, not destroying them. So section 2.5's window registry counts only visible controllers: a search controller whose view is in a window and not hidden. A `jl_search` on a hidden shell page doesn't count, and ⌘F then runs the core's search item. Built in U2-3, with `SimPlaylistMenuSearchTests` rows.
+- **⌘F, decided now from KB 15 section 3:** the shell switches pages by hiding views, not destroying them. So section 2.5's window registry counts only visible controllers: a search controller whose view is in a window and not hidden. A `jl_search` on a hidden shell page doesn't count, and ⌘F then runs the core's search item. Built in U2-3, with `SimPlaylistMenuSearchTests` rows. Since S37 this is Cmd+Shift+F's rule, with the shell asked for its page first; Cmd+F finds in the panel's playlist.
 
 **S30 (blocking U1-3; D479): U1-0's numbers, the build path and two search engines.**
 - **Measured** (run u10-r3 of the trial as built at ddfa7e94, rebased since as 3c419882, 2026-12-15: 80,240 tracks in 41 playlists, the sandbox library's 10; machine load 15-18 on 18 cores, 6 of them performance cores) [measured]:
@@ -179,7 +179,7 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **A double quote inside a value or word** (no rule quotes it, U1-0) splits it into pieces, each its own clause or word: wider than the text, never narrower. The own index splits its words the same way.
 - **`narrows(prev, next)`** works on folded words: every word of prev inside some word of next. It applies to the own index only; the core doesn't narrow (S30).
 - **`albumQuery` and `artistQuery` are not built:** S30 made album and artist ids formatted values, so U1-2 has no query text to build for them; U3 compares formatted values.
-- **`SearchSession`:** a source not ready isn't searched and its line shows the provider's reason, or a fallback; one that turns ready searches the text already typed. Lines the design didn't word: "<name> — searching…", "<name> — no matches", "<name> — stopped", "<name> — couldn't search", "<name> is loading…", "<name> needs setting up". Counts read "1,204 tracks, 12 albums", "10+ tracks" when the total is unknown at the limit. Playlists have no section in v1. `searchElementMatches` sits in `SearchElementPolicy.h`, which U2's ⌘F rule joins.
+- **`SearchSession`:** a source not ready isn't searched and its line shows the provider's reason, or a fallback; one that turns ready searches the text already typed. Lines the design didn't word: "<name> — searching…", "<name> — no matches", "<name> — stopped", "<name> — couldn't search", "<name> is loading…", "<name> needs setting up". Counts read "1,204 tracks, 12 albums", "10+ tracks" when the total is unknown at the limit. Playlists have no section in v1. `searchElementMatches` sits in `SearchElementPolicy.h`, which U2's ⌘F rule joins (Cmd+Shift+F's since S37).
 - **`TextIndex`:** rows in the caller's order; one byte store with spans; a shorter text replaced in place, a longer one appended, compacted when the old bytes pass half the store; longest word first; abort every 4,096 rows and once at the end. Ad hoc at 100k synthetic rows (64 bytes each, load about 10): 0.3-2 ms per search, not a gate.
 
 **S32 (U1-3 as built; D483): the source host and the Local provider.**
@@ -217,7 +217,7 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **The card (4.2, D492):** "Browsing and Search" is the seventh column card, built last and placed in the shortest column: 2 columns right, 3 columns under Behavior, 4 columns under Layout Lines. In order: D210's checkbox and note, the "Search engine" pop-up (foobar2000 / SimPlaylist (fast)) with a hint that field syntax always uses foobar2000's, then "Panel lines" with a hint and the three Copy buttons at one width. The engine pop-up is a Preferences control row (`search_engine`, 25 rows); the checkbox isn't, as it writes the suite key.
 - **The prompt (3.2, D493):** a strip line whose text wraps over the width, with [Not Now] [Turn On Browsing] on a row under it at the right. [Turn On Browsing] writes what the card writes (`storeBrowsingMode(1)`); once the router has applied it, the same Return goes on if the field still holds that text. [Not Now] only clears the prompt; the next Return with Browsing off asks again. The words are in `Core/BrowsingPrefs.h`.
 - **S21 as built (D494):** one process-wide test, `SimPlaylistVisibleBrowserPanelExists()`, read when the track menu opens and at Option+Return. Without such a panel the menu has no Show in Browser, and Option+Return is still taken (it doesn't play) and beeps.
-- **Cmd+F (2.5, U2-3, D498; amends S31's last clause and 2.3's "pure Core" list: the rule is in a UI header, tested by `SimPlaylistMenuSearchTests`):** `searchKeyAction` and a weak registry of `jl_search` elements live in `SimPlaylistMenuSearch.h`. An element counts in a window while its view is in it, the window is visible and nothing on the way up is hidden. A panel's Cmd+F asks the registry first; the element's root takes Cmd+F while the focus is inside it, its field included.
+- **Cmd+F (2.5, U2-3, D498; amends S31's last clause and 2.3's "pure Core" list: the rule is in a UI header, tested by `SimPlaylistMenuSearchTests`):** `searchKeyAction` and a weak registry of `jl_search` elements live in `SimPlaylistMenuSearch.h`. An element counts in a window while its view is in it, the window is visible and nothing on the way up is hidden. A panel's Cmd+F asks the registry first; the element's root takes Cmd+F while the focus is inside it, its field included. **Amended by S37:** the rule is Cmd+Shift+F's (`searchPageStep`), a panel's Cmd+F finds in its playlist, and the element's root takes Cmd+F only in its field.
 - **The trials (D495-D497):** `search_flow` mode 0 adds `turn_on` (of the click's config writes the switch is the one setting, written once; the router's owner keys for the Browser it makes are its own record and a panel's scroll anchor for the playlist it now shows is view state, both counted apart since the first runs in the host, D512; the Browser made at the click, the Return shown into it, no Now Playing yet) and its fork's `np_made` (Now Playing made by the first Play). `turn_on` replaces section 6's mode-0 `prepare-run --clear-roles` (D497): the step asserts the first-use state (no switch, Browser or Now Playing before the click), so a base holding role playlists fails it instead of being cleaned. `search_host` leaves a key that doesn't change the normalized query out of the p95, and its storm script stays within the limit. `--browsing-hidden` stays in the classic set: with `build_offered=1` both bands must show [Turn On…]; the `new` run becomes a negative control like `offered-new`.
 
 **S36 (2026-12-17; D499-D501, D503): the review of S31-S35, the default engine and the shell's Search page.**
@@ -227,14 +227,19 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
   - **S21 in the router trial:** launch 1 (base's layout, no Browser panel) sent Option+Return and wanted a Show, which S21 refuses. Its `key_show` now checks the no-panel half (no Show in Browser in the menu, the key taken, nothing shown, played or written). Launch 2 moves to `role-trio.txt` (role-pair's two role panels and a plain one) and adds `key_show` with the panel in view, the Show as W16 wanted. Together they are S21's exit row.
   - **A kept Show and the focus (S34, Return):** a Show that ends after more keys reached the field (a trailing space keeps it) leaves the focus in the field. In the Browser, Space would play and Q queue.
   - **The empty-field hint (S34, Strip; 3.5):** "Type to search. Return shows the results in the Browser." An empty Return still does nothing.
-  - **Visible (S21, Cmd+F):** a panel or element counts only while some of it isn't clipped away, so a pane collapsed to no size takes neither Cmd+F nor a Show.
-  - **Cmd+F's registry (S35):** kept in registration order, a weak `NSPointerArray`. A hash table picked between two elements in one window at random.
+  - **Visible (S21, Cmd+F):** a panel or element counts only while some of it isn't clipped away, so a pane collapsed to no size takes neither Cmd+F nor a Show. (Cmd+Shift+F since S37.)
+  - **Cmd+F's registry (S35):** kept in registration order, a weak `NSPointerArray`. A hash table picked between two elements in one window at random. (Cmd+Shift+F's since S37.)
   - Stale comments and docs that still said Browsing was hidden.
 - **Recorded, not changed (D500):**
   - **Quoted text (amends S30's "no quoting" and S31):** a double-quoted run stays one word with its spaces, a phrase, on both engines.
   - **Syntax under `own` (S32):** text with syntax or a prefix runs on the core with `own`'s debounce of 0, so each key starts a core search the next key aborts (about 10 ms). CPU only: the provider can't see the text when the host asks for `debounce_ms`. Left for U3.
   - **Source order (S32 against 3.2):** 3.2's table of known sources (TIDAL, Mixcloud, SoundCloud) comes with U3; until then Local, then the others by name.
 - **The shell's Search page (section 9 item 13, answered yes; D501, D503):** JL Shell's Playlist page gets a third choice, "SimPlaylist with Search". Its pages are then Playlist, Search (`jl_search`) and Now Playing. Search in place of the playlist would leave the shell no page that shows the active playlist, and with Browsing off nothing but the prompt. Search comes second, not first as 2.4's layout-line recipe has it: the shell doesn't remember its selected page, so it opens on the first at every launch (D503). The default stays SimPlaylist, so Try JL Shell's drawing and card text don't change. While the Playlist page shows, the Search page's Browser is hidden, so Show in Browser isn't offered there (S21). It is a shell release, with or after SimPlaylist 2.1; its plan was reviewed before building (D503).
+
+**S37 (2026-12-18, the user's hands-on; D521, D522): Cmd+F finds in the panel's playlist, Cmd+Shift+F goes to the search field.**
+- **Cmd+F (H4):** in any SimPlaylist panel, the embedded Browser included, Cmd+F opens a find bar at the panel's top with "n of m". Typing marks the matching rows with a find highlight, not the selection, and brings the first into view. The match is the own engine's: `searchFold`, the own index's eight fields, every word a substring, a quoted run one word (`Core/PlaylistFind.h`). Return and Cmd+G go to the next match, Shift+Return and Cmd+Shift+G to the previous one, both wrapping. Esc closes the bar and selects and focuses the current match; Done closes it alone. No row is hidden, so selection, Delete, drag, reorder, undo and grouping work as without it. An edit of the playlist while the bar is open searches it again. Inside `jl_search`'s own field Cmd+F still selects the field's text.
+- **Cmd+Shift+F (H5):** takes over the old Cmd+F rule (2.5, S29, S35), through one local key monitor in a window with a SimPlaylist panel or a `jl_search`, whatever has the focus: the window's visible `jl_search` field, its text selected; else a `JLSearchPageRequest` notification (`shared/jl_search_page.h`, the object the window), which the shell answers by showing its `jl_search` page, and the field tried again on the next run-loop turn; else the core's search item. The probe's M8 step lists any main-menu item with Cmd+Shift+F (or Cmd+Option+F, the fallback chord) as its key.
+- **Classic change, said openly:** Cmd+F in a SimPlaylist panel no longer opens foobar2000's search dialog, for classic users too. The dialog stays in its menu, and Cmd+Shift+F runs it when the window has no `jl_search`. This amends 2.5, 2.6, 3.3 and 4.4's "Menus and Cmd+F behave as today".
 
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
@@ -293,6 +298,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D501:** Section 9 item 13, answered yes by the user (2026-12-17): JL Shell's Playlist page offers "SimPlaylist with Search", which adds a Search page (S36).
 - **D503:** The shell plan's fresh review (2026-12-17): Search goes after the Playlist page, as the shell opens on its first page at every launch; a line's `titles=` keeps its labels (S36).
 - **D512:** The first host runs of `turn_on` (2026-12-18) counted 3 writes: the switch, the router's owner key for the Browser it made, and the panel's `scroll_anchor.*` for the playlist it now shows (named on the second run, which records other keys with ids masked). The trial counts owner keys and view state apart; the check is that no other setting is written.
+- **D522:** The user approved H4 (Cmd+F finds in the panel's playlist, find and jump, not a filter) and H5 (Cmd+Shift+F goes to the search field) on 2026-12-18 (S37).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
@@ -408,7 +414,7 @@ Parsed by `SearchHostParams` with `PanelHostParams`' rules: exact keys, ASCII ca
   - `SearchSession`;
   - `searchOrigin`;
   - `searchElementMatches`;
-  - the ⌘F rule.
+  - the ⌘F rule (a UI header, S35; Cmd+Shift+F's since S37, and Cmd+F's find in `Core/PlaylistFind.h`).
 - **Frame rule.** The search controller places the child controller's root view as any host does. `SimPlaylistView` stays the only writer of its document frame (VIEW_BOUNDARY "The frame").
 - **Layout.** A vertical stack: the field (fixed height), the strip (sized to its content), and the Browser (fills the rest).
   - U2: the strip is 1-3 lines, so both stay visible.
@@ -424,13 +430,15 @@ Parsed by `SearchHostParams` with `PanelHostParams`' rules: exact keys, ASCII ca
 
 ### 2.5 ⌘F
 
+**Amended by S37:** this is now Cmd+Shift+F's rule, with the shell asked for its page before the core's search item; Cmd+F finds in the panel's playlist.
+
 - When the window holds a live `jl_search`, ⌘F in any SimPlaylist panel, or inside the element, focuses its field with the text selected.
 - Otherwise ⌘F runs the core's search item, as it does today (`SimPlaylistMenuSearch.h`).
 - The rule is pure, `searchKeyAction(hasSearchInWindow)`, backed by a weak in-process registry of live search controllers keyed by window.
 
 ### 2.6 Classic unchanged
 
-`simplaylist_ui_element` gets no new branch. `SimPlaylistController` gets one: its ⌘F asks the section 2.5 rule. The proof is the classic gate set (section 7).
+`simplaylist_ui_element` gets no new branch. `SimPlaylistController` gets one: its ⌘F asks the section 2.5 rule. The proof is the classic gate set (section 7). **Amended by S37:** Cmd+F in a panel finds in its playlist for classic users too; foobar2000's search dialog stays in its menu.
 
 ---
 
@@ -500,7 +508,7 @@ Play from a result row writes Now Playing. Typing writes nothing.
 
 | Where | Key | Does |
 |---|---|---|
-| window (SimPlaylist panel or element) | ⌘F | focus the field, text selected |
+| window (SimPlaylist panel or element) | ⌘F | focus the field, text selected (S37: now ⌘⇧F; ⌘F finds in the panel's playlist) |
 | field | type | search; strip and sections update; nothing written |
 | field | Return | Show the marked source's full result; start Enter-only sources |
 | field | Esc | clear the text; if already empty, focus the Browser |
@@ -589,7 +597,7 @@ Show in Browser and ⌥Return come back on their own once Browsing is on, becaus
 
 - **2.0:** nothing new.
 - **2.1:** one unticked card and one extra entry under Layout Lines.
-- **Unchanged:** no role playlist, lock, playlist callback, property read or key write (p7 3.12 still holds). Menus and Cmd+F behave as today.
+- **Unchanged:** no role playlist, lock, playlist callback, property read or key write (p7 3.12 still holds). Menus behave as today; Cmd+F finds in the panel's playlist instead of opening foobar2000's search dialog (S37).
 - **No search work:** providers are registered but never enumerated, so no index is obtained.
 - **Proof:** `# search_idle enumerated=0 index=0` at quit, census untouched, classic set identical.
 
@@ -1309,7 +1317,7 @@ U0-2 sent these briefs, revised against the branches as they then stood, as Appe
 8. **Send the plorg note with the two briefs.** **Yes.** Without it, the drag to plorg fails by design.
 9. **Labels as typed** ("Browser · coltrane", "Playing from coltrane", Save named "coltrane"). **Yes.**
 10. **Very large Shows** (a one-letter query hitting 100k): no cap if W18's 200k Show meets its targets. Otherwise cap at 50k, and the strip says "Showing the first 50,000 of N". **That rule.**
-11. **⌘F** focuses the window's `jl_search`, and otherwise runs the core search as today. **Yes.**
+11. **⌘F** focuses the window's `jl_search`, and otherwise runs the core search as today. **Yes.** (S37 moves this to ⌘⇧F.)
 12. **"Swap playlist to the browser view":** does it mean the sections cover the Browser while typing (as designed for U3, section 2.3), or something else? **Open.**
 13. **`jl_search` as a JL Shell Playlist page choice:** the default Try JL Shell setup (bare `jl_shell`, window mode) can't host `jl_search`. Today it gets into the shell only through the "From the layout line" preset, which drops your own shell preset and forces the side columns, or through `mode=tabs`, a different shell mode (S16). Should JL Shell offer `jl_search` as a Playlist page choice, next to simplaylist and playlist? That is a shell release, and Try JL Shell's drawing and card text follow. **Answered 2026-12-17: yes (D501, S36).**
 

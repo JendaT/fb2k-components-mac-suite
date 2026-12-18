@@ -249,9 +249,14 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 
 - **Return with Browsing off**: the strip asks first (design 3.2) with [Not Now] [Turn On Browsing]; nothing is resolved or
   written until the button, which writes `jl.browsing.enabled` alone and then runs the same Return.
-- **Cmd+F** (U2-3): with a `jl_search` visible in the window (in it, the window visible, nothing on the way up hidden, so
-  not on a hidden shell page, and not collapsed to no size), Cmd+F in any SimPlaylist panel or inside the element focuses its field with the text
-  selected; otherwise foobar2000's search item runs as before (`UI/SimPlaylistMenuSearch.h`).
+- **Cmd+Shift+F** (U2-3's Cmd+F rule, moved by design S37): in a window with a SimPlaylist panel or a `jl_search`,
+  whatever has the focus, a `jl_search` visible in the window (in it, the window visible, nothing on the way up hidden, so
+  not on a hidden shell page, and not collapsed to no size) gets the focus in its field with the text selected. With
+  none, SimPlaylist posts `JLSearchPageRequest` (`shared/jl_search_page.h`, the object the window), which the shell
+  answers by showing its `jl_search` page, and tries again on the next run-loop turn; still none, foobar2000's search item
+  runs (`UI/SimPlaylistMenuSearch.h`, `Integration/SearchPageShortcut.h`).
+- **Cmd+F** (H4, S37): finds in the panel's own playlist, the embedded Browser included (`UI/SimPlaylistController+Find.h`).
+  In the element's field it selects the field's text.
 - **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
   role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
 - **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser` and
@@ -259,8 +264,8 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 - **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
   "SimPlaylist with Search" (`playlist_element=jl_search`), keeps SimPlaylist as the Playlist page and adds a Search page
   after it. The shell opens on its first page and doesn't remember the selected one, hence Search second. While the
-  Playlist page shows, the Search page is hidden: Cmd+F runs foobar2000's search there and Show in Browser isn't offered,
-  unless another Browser panel is in view.
+  Playlist page shows, the Search page is hidden: Cmd+Shift+F asks the shell to show it, and Show in Browser isn't
+  offered, unless another Browser panel is in view.
 
 ## A typed jl_host=shell in a classic layout
 

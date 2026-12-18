@@ -32,7 +32,8 @@ Unified search, first cut; untested in the app.
 #### Added
 - **Search element (`jl_search`)**: A search field over an embedded Browser; Return shows the results there.
 - **Browsing and Search card**: Turns Browsing on or off, picks the search engine (SimPlaylist's own by default), copies the panel lines.
-- **Cmd+F**: Focuses the window's search field when one is showing.
+- **Cmd+F**: Finds in the panel's playlist and jumps between matches; foobar2000's search dialog stays in its menu.
+- **Cmd+Shift+F**: Goes to the window's search field, or JL Shell's Search page.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.

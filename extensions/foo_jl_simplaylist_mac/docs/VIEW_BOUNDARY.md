@@ -76,7 +76,8 @@ equivalents it would take to super. In the app it's the controller, which sets i
 | `playlistViewRequestsUndo:`, `playlistViewRequestsRedo:` | Cmd+Z, Cmd+Shift+Z, while the view is first responder | `-undoPanelPlaylist`, `-redoPanelPlaylist` |
 | `playlistViewRequestsPlayPause:` | Space, once a press | `SdkPlaylistHost::togglePlayPause` |
 | `playlistView:handleReturnWithModifiers:focusIndex:` | Option+Return or Option+keypad Enter (Option alone of Cmd, Shift, Option and Control), once a press, before the view's Return; never for another modifier (phase 7, W16, K14) | `-mayShowInBrowser`, then `-showIndices:` with the view's selection and YES (Show in Browser); NO with Browsing off or in the Browser, and the view goes on as for Return, which is all the key did before |
-| `playlistViewRequestsSearch:` | Cmd+F, while the view is first responder | The main menu's first search item, by `SimPlaylistMenuSearch.h`; NO lets the menu bar try |
+| `playlistViewRequestsFind:` | Cmd+F, while the view is first responder | The panel's find bar (`SimPlaylistController+Find.h`, H4) |
+| `playlistView:requestsFindNextBackward:` | Cmd+G, Cmd+Shift+G, while the view is first responder | The find bar's next or previous match; NO while it's closed lets the menu bar try |
 | `playlistView:visibleWidthDidChange:` | The clip shows a new width, once a change, never for height alone (below) | The columns' `-refitIfClipWidthChanged` |
 | `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |
 | `playlistViewDidFirstDraw:` (`@optional`) | Once in the view's life, at the end of its first `-drawRect:`, an empty list's included; nothing drawn differs (P9-S, S5) | The status category's draw order, and, when the status host wants it, one hop to `simplaylistStatusPanelDrew`: the process's first draw, which enumerates the providers, and every panel once there are any (C7) |
@@ -174,7 +175,7 @@ Where each user action lands:
 
 The context menu holds the commands weakly. It still collects its handles through the controller and the SDK, and Focus
 Playing Now still goes through the controller and the session; only Remove and Sort go through the commands. Space and Cmd+F
-don't touch the playlist: the controller sends them to the host and the menu bar.
+don't touch the playlist: Space goes to the host, Cmd+F to the panel's find bar, which reads the playlist and selects.
 
 **The quirks it keeps** are in `BACKLOG.md`, "Found in the phase 4 design read": among them the push's count-only check after its
 hop, the undo backup before the empty check, no click-time lock check on Sort, and `planRemoval`'s stale-last clamp.
