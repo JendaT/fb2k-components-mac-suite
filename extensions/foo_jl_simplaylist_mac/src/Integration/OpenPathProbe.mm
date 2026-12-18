@@ -55,6 +55,7 @@
 #import "../UI/SimPlaylistFindBar.h"
 #import "../UI/JLSearchBar.h"
 #import "../UI/JLSearchController.h"
+#import "../UI/JLFileInfoController.h"
 #import "../UI/JLSearchStripView.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
@@ -93,6 +94,8 @@
 #include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "DragNativePath.h"
+#include "FileInfoReader.h"
+#include "../Core/VolumeLocality.h"
 #include "DragSourceBuilder.h"
 #include "GroupDetectionService.h"
 #include "PlayRouterService.h"
@@ -21816,6 +21819,372 @@ void notifyCheckQuit() {
     }
 }
 
+// --- Trial kind "fileinfo" (display-profiles design B.5, B1): the File Info panel follows the selection. ---
+//
+// docs/design/2026-12-18-display-profiles-and-file-info.md, B.2-B.5; "File Info trial (B1)" in docs/OPEN_PATH_PROBE.md.
+// {"kind": "fileinfo", "f10k": {"name": "probe 10k"}}, with Scripts/layouts/fileinfo-pair.txt: a panel that follows the
+// active playlist beside a jl_fileinfo element. From the first draw, on main: the 10k fixture made active (seeded active,
+// it isn't by then, D46), its selection and focus saved, then each step sets them as a user's clicks would, through the
+// host, and waits until the panel has no pass queued and its counters stood still for kFileInfoQuietMs:
+//   setup            the fixture active, its selection as it was
+//   none             nothing selected: the playing track, or none (the sandbox plays nothing)
+//   one              track 5 alone, the focus on it: "Selected"
+//   three_focus_in   tracks 10-12, the focus on 11: the focus track, "Selected: 2 of 3"
+//   three_focus_out  the same, the focus on 20: the first selected, 10
+//   same_track       tracks 10-13, the focus still on 20: track 10 again, so only the caption changes (no render)
+//   all              all 10,000, the focus on 100: one render, not one per track (the coalescing, B.5)
+//   refresh          metadb_io::dispatch_refresh on the track shown: a display hook's change (fromhook), no pass
+//   one_again        track 5 alone again after the 10,000
+// Each step notes a "# fileinfo_step": what the panel shows (probeState) beside what the probe reads itself from the
+// playlist and the track (want_*), and the panel's counters' change in the step. Then the fixture's selection and focus go
+// back and the playlist active at the start is made active again. No tag, file or key is written: the probe sets only a
+// selection and a focus, and dispatch_refresh opens no file.
+
+constexpr int64_t kFileInfoMinWaitMs = 600;       // a selection's callback comes after a refresh the core posts
+constexpr int64_t kFileInfoRefreshWaitMs = 1500;  // and the refresh step waits for any late metadb callback
+constexpr uint64_t kFileInfoQuietNs = 400 * NSEC_PER_MSEC;
+constexpr uint64_t kFileInfoStepTimeoutNs = 10 * NSEC_PER_SEC;
+
+struct FileInfoStep {
+    const char *name;
+    bool setsSelection = true;   // false: the selection and focus as they are
+    bool all = false;            // every track
+    std::vector<size_t> select;  // else these, in playlist order; none: nothing selected
+    size_t focus = SIZE_MAX;     // SIZE_MAX: the focus where it is
+    bool refresh = false;        // dispatch_refresh on the track shown
+};
+
+const std::vector<FileInfoStep> &fileInfoSteps() {
+    static const std::vector<FileInfoStep> steps = {
+        {"setup", false},
+        {"none", true, false, {}},
+        {"one", true, false, {5}, 5},
+        {"three_focus_in", true, false, {10, 11, 12}, 11},
+        {"three_focus_out", true, false, {10, 11, 12}, 20},
+        {"same_track", true, false, {10, 11, 12, 13}},
+        {"all", true, true, {}, 100},
+        {"refresh", false, false, {}, SIZE_MAX, true},
+        {"one_again", true, false, {5}, 5},
+    };
+    return steps;
+}
+
+struct FileInfoRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    bool finished = false;
+    uint64_t startNs = 0;
+    uint64_t stepNs = 0;
+    uint64_t lastChangeNs = 0;
+    size_t step = 0;
+    unsigned timeouts = 0;
+    JLFileInfoController *panel = nil;
+    std::string f10k;  // the fixture's GUID text
+    std::string home;  // the playlist active at the start, made active again at the end
+    size_t items = 0;
+    bool saved = false;
+    pfc::bit_array_bittable savedSelection;
+    size_t savedFocus = SIZE_MAX;
+    NSDictionary *atStep = nil;  // the panel's probeState as the step began
+    uint64_t lastEvents = 0;
+    uint64_t lastPasses = 0;
+    uint64_t writesAtStart = 0;
+};
+using FileInfoRunPtr = std::shared_ptr<FileInfoRun>;
+
+// The layout's first jl_fileinfo element in a visible window: a view whose next responder is its controller.
+JLFileInfoController *fileInfoFindElement() {
+    NSMutableArray<NSView *> *stack = [NSMutableArray array];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.isVisible && window.contentView) [stack addObject:window.contentView];
+    }
+    while (stack.count > 0) {
+        NSView *view = stack.lastObject;
+        [stack removeLastObject];
+        if ([view.nextResponder isKindOfClass:[JLFileInfoController class]] && !view.isHiddenOrHasHiddenAncestor) {
+            return (JLFileInfoController *)view.nextResponder;
+        }
+        [stack addObjectsFromArray:view.subviews];
+    }
+    return nil;
+}
+
+uint64_t fileInfoCounter(NSDictionary *state, NSString *key) {
+    return [state[key] unsignedLongLongValue];
+}
+
+// A caption as a note's word: no spaces and no digit grouping, "-" for none.
+std::string fileInfoCaptionWord(std::string text) {
+    text.erase(std::remove(text.begin(), text.end(), ','), text.end());
+    std::replace(text.begin(), text.end(), ' ', '_');
+    return text.empty() ? std::string("-") : text;
+}
+
+void fileInfoEnd(const FileInfoRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    bool restored = false;
+    try {
+        auto manager = playlist_manager::get();
+        const size_t playlist = playlistIndexOfGuidText(run->f10k);
+        if (playlist != SIZE_MAX && run->saved && manager->playlist_get_item_count(playlist) == run->items) {
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), run->savedSelection);
+            if (run->savedFocus != SIZE_MAX) manager->playlist_set_focus_item(playlist, run->savedFocus);
+            restored = true;
+        }
+        const size_t home = playlistIndexOfGuidText(run->home);
+        if (home != SIZE_MAX) manager->set_active_playlist(home);
+    } catch (const std::exception &) {
+        restored = false;
+    }
+    note("trial_end",
+         "index=%lu kind=fileinfo status=%s elapsed_ms=%llu steps=%zu timeouts=%u restored=%d config_writes=%llu "
+         "keys_written=%s guard_stops=%u",
+         (unsigned long)run->index, status, (nowNs() - run->startNs) / NSEC_PER_MSEC, run->step, run->timeouts,
+         restored ? 1 : 0,
+         (unsigned long long)(g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart),
+         configWriteKeysText().c_str(), g_guardStops);
+    g_recordConfigWrites.store(false, std::memory_order_relaxed);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) afterMs(kBetweenTrialsMs, next);
+}
+
+void fileInfoAbort(const FileInfoRunPtr &run, const std::string &reason) {
+    if (run->finished) return;
+    const auto &steps = fileInfoSteps();
+    note("trial_error", "index=%lu reason=%s step=%zu name=%s", (unsigned long)run->index, reason.c_str(), run->step,
+         run->step < steps.size() ? steps[run->step].name : "-");
+    fileInfoEnd(run, "error");
+}
+
+void fileInfoRunStep(FileInfoRunPtr run);
+
+// The step's line: the panel's state beside the probe's own reads of the playlist and of the track it should show.
+void fileInfoNoteStep(FileInfoRunPtr run, bool settled) {
+    const FileInfoStep &step = fileInfoSteps()[run->step];
+    const uint64_t now = nowNs();
+    NSDictionary *state = [run->panel probeState];
+    auto manager = playlist_manager::get();
+    const size_t playlist = playlistIndexOfGuidText(run->f10k);
+    if (playlist == SIZE_MAX) {
+        fileInfoAbort(run, "fixture_gone");
+        return;
+    }
+    const size_t items = manager->playlist_get_item_count(playlist);
+    pfc::bit_array_bittable mask(items);
+    manager->playlist_get_selection_mask(playlist, mask);
+    std::vector<size_t> selected;
+    for (size_t i = 0; i < items; i++) {
+        if (mask.get(i)) selected.push_back(i);
+    }
+    const size_t focus = manager->playlist_get_focus_item(playlist);
+    // What the step set, read back: the panel changed neither.
+    bool selectionKept = true;
+    if (step.setsSelection) selectionKept = step.all ? selected.size() == items : selected == step.select;
+    if (step.focus != SIZE_MAX && focus != step.focus) selectionKept = false;
+    // The track it should show, from the playlist (B.2): the focus when selected, else the first selected, else playing.
+    const char *wantSource = "none";
+    size_t wantIndex = 0;
+    metadb_handle_ptr want;
+    std::string wantCaption;
+    if (selected.empty()) {
+        metadb_handle_ptr playing;
+        if (playback_control::get()->get_now_playing(playing)) {
+            wantSource = "playing";
+            want = playing;
+            wantCaption = "Playing";
+        }
+    } else {
+        wantSource = "selection";
+        const auto at = std::find(selected.begin(), selected.end(), focus);
+        wantIndex = at == selected.end() ? 0 : (size_t)(at - selected.begin());
+        manager->playlist_get_item_handle(want, playlist, selected[wantIndex]);
+        wantCaption = selected.size() == 1 ? std::string("Selected")
+                                           : formatted("Selected: %zu of %zu", wantIndex + 1, selected.size());
+    }
+    // The track's info as the metadb holds it, read here on its own: the counts the panel's facts should have.
+    long wantMeta = -1, wantInfo = -1;
+    int wantLoaded = 0, wantPathOk = 0;
+    if (want.is_valid()) {
+        metadb_info_container::ptr info;
+        if (want->get_info_ref(info)) {
+            wantLoaded = 1;
+            wantMeta = (long)info->info().meta_get_count();
+            wantInfo = (long)info->info().info_get_count();
+        }
+        const char *path = want->get_path();
+        wantPathOk = path && (strncmp(path, "file://", 7) == 0 || simplaylist::isMacVolumePath(path)) ? 1 : 0;
+    }
+    const void *shown = [run->panel probeShownTrack];
+    NSDictionary *at = run->atStep;
+    const std::string caption = fileInfoCaptionWord([state[@"caption"] UTF8String] ?: "");
+    flush(nullptr);
+    noteAt("fileinfo_step", now,
+           "index=%lu step=%zu name=%s settle=%s waited_ms=%llu source=%s want_source=%s shown_index=%ld want_index=%zu "
+           "count=%ld want_count=%zu same_track=%d meta=%ld meta_fields=%ld want_meta=%ld info=%ld info_fields=%ld "
+           "want_info=%ld loc=%ld loaded=%d want_loaded=%d path_ok=%d want_path_ok=%d caption=%s want_caption=%s "
+           "events=%llu passes=%llu renders=%llu queued=%d dirty=%d showing=%d attached=%d sel_kept=%d selected=%zu "
+           "focus=%ld",
+           (unsigned long)run->index, run->step, step.name, settled ? "ok" : "timeout", (now - run->stepNs) / NSEC_PER_MSEC,
+           [state[@"source"] UTF8String] ?: "-", wantSource, [state[@"index"] longValue], wantIndex,
+           [state[@"count"] longValue], selected.size(), shown == (const void *)want.get_ptr() ? 1 : 0,
+           [state[@"meta"] longValue], [state[@"meta_fields"] longValue], wantMeta, [state[@"info"] longValue],
+           [state[@"info_fields"] longValue], wantInfo, [state[@"loc"] longValue], [state[@"loaded"] intValue], wantLoaded,
+           [state[@"path_ok"] intValue], wantPathOk, caption.c_str(), fileInfoCaptionWord(wantCaption).c_str(),
+           (unsigned long long)(fileInfoCounter(state, @"events") - fileInfoCounter(at, @"events")),
+           (unsigned long long)(fileInfoCounter(state, @"passes") - fileInfoCounter(at, @"passes")),
+           (unsigned long long)(fileInfoCounter(state, @"renders") - fileInfoCounter(at, @"renders")),
+           [state[@"queued"] intValue], [state[@"dirty"] intValue], [state[@"showing"] intValue],
+           [state[@"attached"] intValue], selectionKept ? 1 : 0, selected.size(),
+           focus == SIZE_MAX ? -1L : (long)focus);
+    if (!settled) run->timeouts++;
+    run->step++;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        fileInfoRunStep(run);
+    });
+}
+
+void fileInfoWaitForStep(FileInfoRunPtr run) {
+    if (run->finished) return;
+    try {
+        NSDictionary *state = [run->panel probeState];
+        const uint64_t now = nowNs();
+        const uint64_t events = fileInfoCounter(state, @"events"), passes = fileInfoCounter(state, @"passes");
+        const bool queued = [state[@"queued"] boolValue];
+        if (queued || events != run->lastEvents || passes != run->lastPasses) {
+            run->lastEvents = events;
+            run->lastPasses = passes;
+            run->lastChangeNs = now;
+        }
+        const int64_t least = fileInfoSteps()[run->step].refresh ? kFileInfoRefreshWaitMs : kFileInfoMinWaitMs;
+        const bool quiet = !queued && now - run->stepNs >= (uint64_t)least * NSEC_PER_MSEC &&
+                           now - run->lastChangeNs >= kFileInfoQuietNs;
+        if (quiet || now - run->stepNs >= kFileInfoStepTimeoutNs) {
+            fileInfoNoteStep(run, quiet);
+            return;
+        }
+        afterMs(kSettledPollMs, ^{
+            fileInfoWaitForStep(run);
+        });
+    } catch (const std::exception &) {
+        fileInfoAbort(run, "exception");
+    }
+}
+
+// The step's act, as a user's clicks would set it, through the host: "" or why the trial ends.
+std::string fileInfoAct(FileInfoRun &run, const FileInfoStep &step) {
+    auto manager = playlist_manager::get();
+    const size_t playlist = playlistIndexOfGuidText(run.f10k);
+    if (playlist == SIZE_MAX) return "fixture_gone";
+    if (strcmp(step.name, "setup") == 0) {
+        manager->set_active_playlist(playlist);
+        return std::string();
+    }
+    if (step.refresh) {
+        metadb_handle_ptr track;
+        const size_t focus = manager->playlist_get_focus_item(playlist);
+        if (focus == SIZE_MAX || !manager->playlist_get_item_handle(track, playlist, focus)) return "no_track_to_refresh";
+        metadb_io::get()->dispatch_refresh(track);
+        return std::string();
+    }
+    if (step.setsSelection) {
+        for (size_t at : step.select) {
+            if (at >= run.items) return "fixture_too_short";
+        }
+        if (step.all) {
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_true());
+        } else {
+            pfc::bit_array_bittable mask(run.items);
+            for (size_t at : step.select) mask.set(at, true);
+            manager->playlist_set_selection(playlist, pfc::bit_array_true(), mask);
+        }
+    }
+    if (step.focus != SIZE_MAX) {
+        if (step.focus >= run.items) return "fixture_too_short";
+        manager->playlist_set_focus_item(playlist, step.focus);
+    }
+    return std::string();
+}
+
+void fileInfoRunStep(FileInfoRunPtr run) {
+    if (run->finished) return;
+    const auto &steps = fileInfoSteps();
+    if (run->step >= steps.size()) {
+        fileInfoEnd(run, run->timeouts == 0 ? "ok" : "timeout");
+        return;
+    }
+    run->atStep = [run->panel probeState];
+    run->lastEvents = fileInfoCounter(run->atStep, @"events");
+    run->lastPasses = fileInfoCounter(run->atStep, @"passes");
+    run->stepNs = nowNs();
+    run->lastChangeNs = run->stepNs;
+    std::string why;
+    try {
+        why = fileInfoAct(*run, steps[run->step]);
+    } catch (const std::exception &) {
+        why = "exception";
+    }
+    if (!why.empty()) {
+        fileInfoAbort(run, why);
+        return;
+    }
+    afterMs(kFirstSettledPollMs, ^{
+        fileInfoWaitForStep(run);
+    });
+}
+
+void startFileInfo(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<FileInfoRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->panel = fileInfoFindElement();
+    auto manager = playlist_manager::get();
+    std::string resolvedBy;
+    id f10kField = spec[@"f10k"];
+    const size_t f10k = [f10kField isKindOfClass:[NSDictionary class]] ? resolvePlaylist(f10kField, &resolvedBy) : SIZE_MAX;
+    run->f10k = playlistGuidText(f10k);
+    run->home = playlistGuidText(manager->get_active_playlist());
+    run->items = f10k == SIZE_MAX ? 0 : manager->playlist_get_item_count(f10k);
+    if (f10k != SIZE_MAX) {
+        run->savedSelection.resize(run->items);
+        manager->playlist_get_selection_mask(f10k, run->savedSelection);
+        run->savedFocus = manager->playlist_get_focus_item(f10k);
+        run->saved = true;
+    }
+    NSDictionary *state = run->panel ? [run->panel probeState] : nil;
+    note("trial_begin",
+         "index=%lu kind=fileinfo element=%d f10k=%ld items=%zu watches=%zu watches_made=%zu attached=%d showing=%d "
+         "renders=%llu playing=%d",
+         (unsigned long)index, run->panel ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k, run->items,
+         simplaylist::fileInfoWatchCount(), simplaylist::fileInfoWatchesMade(), [state[@"attached"] intValue],
+         [state[@"showing"] intValue], fileInfoCounter(state, @"renders"), routerPlaying() ? 1 : 0);
+    if (!run->panel) {
+        fileInfoAbort(run, "no_element");
+        return;
+    }
+    if (f10k == SIZE_MAX) {
+        fileInfoAbort(run, "no_fixture");
+        return;
+    }
+    run->writesAtStart = g_componentConfigWrites.load(std::memory_order_relaxed);
+    clearConfigWriteKeys();
+    g_recordConfigWrites.store(true, std::memory_order_relaxed);
+    fileInfoRunStep(run);
+}
+
+void runFileInfoTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        try {
+            startFileInfo(index, spec, next);
+        } catch (const std::exception &) {
+            note("trial_error", "index=%lu reason=exception", (unsigned long)index);
+            if (next) next();
+        }
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -21924,6 +22293,8 @@ void runNextTrial() {
         runNotifyCheckTrial(index, next);
     } else if ([name isEqualToString:@"kinds"]) {
         runKindsTrial(index, trial, next);
+    } else if ([name isEqualToString:@"fileinfo"]) {
+        runFileInfoTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

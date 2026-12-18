@@ -5254,6 +5254,83 @@ was the 10k fixture, not active at launch, D46) and a count that took the landin
 driver and the probe; not run again yet. Before it runs: a probe build (`./Scripts/build_probe.sh`). A2b added K5
 (2026-12-18); not run yet.
 
+## File Info trial (B1)
+
+B1 of `docs/design/2026-12-18-display-profiles-and-file-info.md` (B.2-B.5): the `jl_fileinfo` element, SimPlaylist's File
+Info panel, follows the selection. It shows the active playlist's focus track when that is selected, else the first
+selected, else the playing track, else nothing; it reads cached info only, leaves the selection as it is, and runs one pass
+per main-queue turn for whatever events came before it, a pass on the track it already shows changing only the caption.
+A display hook's metadb change (`fromhook`) brings no pass.
+
+`measure_open_path.sh --fileinfo --label <name>` runs one launch on a fresh run copy owned by the label, with a quit-check:
+row `fileinfo`, `Scripts/layouts/fileinfo-pair.txt` (a panel that follows the active playlist beside `jl_fileinfo`),
+Browsing off as every run. The 10k fixture is seeded with `--active`, but isn't active by the first draw (D46): the trial's
+`setup` makes it active, and the end makes the playlist active at the start active again. A label, `--component`,
+`--dry-run` and `--no-daily-ok`, nothing else. About 2 min, not measured yet. The plan:
+
+```json
+{"kind": "fileinfo", "f10k": {"name": "probe 10k"}}
+```
+
+From the first draw the trial finds the element (a visible view whose next responder is a `JLFileInfoController`), saves
+the fixture's selection and focus, and runs its steps. Each sets the selection and the focus through the host as a click
+would, then waits at least 600 ms (1.5 s for `refresh`), until the panel has no pass queued and its event and pass counts
+stood still for 400 ms, else 10 s (`settle=timeout`):
+
+| Step | Does | Expected |
+|---|---|---|
+| setup | the fixture made active, its selection as saved | the track the saved selection and focus pick |
+| none | nothing selected | none (the sandbox plays nothing; with a playing track, the playing one) |
+| one | track 5 selected, focus on it | track 5, "Selected", one render |
+| three_focus_in | tracks 10-12, focus on 11 | track 11, "Selected: 2 of 3" |
+| three_focus_out | the same, focus on 20 | track 10, the first selected, "Selected: 1 of 3" |
+| same_track | tracks 10-13, focus still on 20 | track 10 again: the caption alone, no render |
+| all | all 10,000, focus on 100 | track 100, "Selected: 101 of 10,000", exactly one render |
+| refresh | `metadb_io::dispatch_refresh` on the focus track | no event, no render (`fromhook`, as the fields trial measured) |
+| one_again | track 5 alone again | track 5, one render |
+
+Then the fixture's selection goes back, and its focus when it had one at the start: a fixture with no focus then keeps
+`one_again`'s, which the host saves at quit (the census would show `markers:fixture`). Nothing else is written: no tag, no
+file, and the panel writes no key. The trial records the component's writes over the whole trial in `trial_end`
+(`config_writes`, `keys_written`), not judged.
+
+Lines:
+
+```
+# trial_begin    index= kind=fileinfo element=0|1 f10k=<index> items= watches= watches_made= attached= showing= renders= playing=
+# fileinfo_step  index= step= name= settle=ok|timeout waited_ms= source=selection|playing|none want_source= shown_index=
+                 want_index= count= want_count= same_track=0|1 meta= meta_fields= want_meta= info= info_fields= want_info= loc=
+                 loaded= want_loaded= path_ok= want_path_ok= caption= want_caption= events= passes= renders= queued= dirty=
+                 showing= attached= sel_kept=0|1 selected= focus=
+# trial_end      index= kind=fileinfo status=ok|timeout|error elapsed_ms= steps= timeouts= restored=0|1 config_writes=
+                 keys_written= guard_stops=
+```
+
+The panel's side is its `probeState`: `source`, `shown_index` and `count` (the selection's size at its last pass), the rows
+of each section (`meta`, `info`, `loc`), the raw counts of the facts it read (`meta_fields`, `info_fields`), `loaded`,
+`path_ok` (Show in Finder on), the caption (spaces as `_`, no digit grouping) and its counters' change in the step: `events`
+(each event that asked for a pass: a focus move with one track selected or a new track with a selection doesn't), `passes` (passes run while showing) and `renders` (passes that rebuilt the
+text). The `want_*` side is the probe's own: the fixture's selection mask and focus read back from the host after the step,
+the track they pick, that track's `get_info_ref` counts (`want_meta`, `want_info`, -1 with no info), and `want_path_ok` 1 for
+a `file://` or `mac-volume://` path. `same_track` compares the panel's shown handle with that track's (both none counts).
+`sel_kept` says the fixture's selection and focus are as the step set them. `watches` is the live File Info watches: one
+panel, one.
+
+`probe_report.py --fileinfo-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "File Info" section with each check's evidence. The checks: the element was found with one watch attached, every
+step ran, the fixture was put back and the guard never stopped playback; every step settled, showing, with the source,
+count, caption, place and track the playlist gives; each shown track's tags (facts and rows), info fields (facts, rows at
+least as many), Show in Finder and location rows (3 or more for a file) as the metadb holds them; the selection and focus as
+set at every step; at most one render a step, none at `same_track` and `refresh`, exactly one at `all`, and no event at
+`refresh`. `Tests/probe_report_check.py` holds the verdict on a synthetic fixture (`fileinfook`), each check broken in turn,
+the probe's step table against the report's, the command line and the report's section.
+
+Not covered by the trial: the playing fallback (the sandbox plays nothing: `Tests/FileInfoModelTests.cpp` holds it), a
+metadb change that isn't a display hook's (it needs a tag write), and a hidden panel's refresh at its next show (needs JL
+Shell's tab, B.6).
+
+**Runs:** none yet (2026-12-18). Before it runs: a probe build (`./Scripts/build_probe.sh`).
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's

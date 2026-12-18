@@ -46,9 +46,11 @@
 #   ./Scripts/measure_open_path.sh --search-flow --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --kinds --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --fileinfo --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
-#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host, --search-flow and --kinds
-#   also takes --style list|rows|grid.
+#   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host, --search-flow, --kinds and
+#   --fileinfo also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -544,6 +546,13 @@
 #                  index.txt: K11's first draws, K9 and K10. Nothing reaches the store. The verdict is probe_report.py --kinds-verdict over the two folders. The copy is the
 #                  label's: no --reuse-run runs on it. A label, --component, --dry-run and --no-daily-ok, nothing else.
 #                  See "Kinds trial" in docs/OPEN_PATH_PROBE.md.
+#   --fileinfo     B1, the File Info panel (docs/design/2026-12-18-display-profiles-and-file-info.md, B.5): one launch on
+#                  a fresh copy, Scripts/layouts/fileinfo-pair.txt (a panel that follows the active playlist beside a
+#                  jl_fileinfo element), Browsing off. The trial makes the 10k fixture active, sets its selection and
+#                  focus step by step (none, one, three with the focus in and out, all 10,000, a display hook's refresh)
+#                  and puts them back. Nothing reaches the store. The verdict is probe_report.py --fileinfo-verdict over
+#                  the launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component, --dry-run
+#                  and --no-daily-ok, nothing else. See "File Info trial (B1)" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -758,6 +767,8 @@ FAKE_SOURCE_PROVIDER=()
 SEARCH_FLOW=0
 # --kinds (A2a).
 KINDS=0
+# --fileinfo (B1).
+FILEINFO=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -915,7 +926,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow or --kinds): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --kinds or --fileinfo): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1532,14 +1543,14 @@ set_run_owner() {
 # and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
 # --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
 # of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made;
-# one --kinds had (A2a), its layout.
+# one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
-        *.search_flow|*.search_flow_off|*.search_flow_split|*.kinds|*.kinds_search) return 0 ;;
+        *.search_flow|*.search_flow_off|*.search_flow_split|*.kinds|*.kinds_search|*.fileinfo) return 0 ;;
     esac
     return 1
 }
@@ -3315,6 +3326,56 @@ run_kinds() {
     [ "$code" = 0 ] || fail_exit "a check of the kinds trial failed. See the report's \"Kinds\"."
 }
 
+# ---------------------------------------------------------------------------------- fileinfo
+
+# B1 (docs/design/2026-12-18-display-profiles-and-file-info.md, B.5): one launch on a fresh copy, owned at once, with a
+# quit-check: fileinfo-pair.txt, the 10k fixture seeded active (the trial makes it active itself: seeded, it isn't by the
+# first draw, D46).
+fileinfo_attempt() {
+    local index result
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/fileinfo-pair.txt" --active "${index:-0}" || return $?
+    STYLE_PIN_JSON=""
+    TRIALS_JSON="{\"kind\": \"fileinfo\", \"f10k\": {$(target_fields 10k)}}"
+    TRIALS_TEXT="fileinfo with fileinfo-pair.txt, Browsing off: the 10k fixture's selection and focus step by step, then put back"
+    set_run_owner "$LABEL.fileinfo"
+    ART_EXPECT=any
+    QUIT_CHECK=1
+    run_launch "$LABEL.fileinfo.r1.app" fileinfo 1 app
+    result=$?
+    return "$result"
+}
+
+run_fileinfo() {
+    local verdict folder code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The File Info run: one launch on a fresh run copy. Estimate: about 2 min, not measured yet."
+    if launch_done "$LABEL.fileinfo.r1.app"; then
+        say "fileinfo: nothing to run."
+    else
+        with_retry fileinfo_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --fileinfo-verdict $OUTS/$LABEL.fileinfo.r1.app.a<n>"
+        return 0
+    fi
+    folder="$(roles_latest "$LABEL.fileinfo.r1.app")"
+    [ -n "$folder" ] || fail_exit "no finished fileinfo launch for $LABEL"
+    verdict="$("$REPORT" --fileinfo-verdict "$folder")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $folder"
+    say "File Info: $verdict"
+    say "The numbers: the report's \"File Info\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the File Info trial failed. See the report's \"File Info\"."
+}
+
 # ---------------------------------------------------------------------------------- search host
 
 # U1-4 (docs/design/2026-11-17-unified-search.md, section 6): one launch on a fresh copy, owned at once, with the 10k fixture
@@ -4205,6 +4266,7 @@ main() {
             --search-host) SEARCH_HOST=1 ;;
             --search-flow) SEARCH_FLOW=1 ;;
             --kinds) KINDS=1 ;;
+            --fileinfo) FILEINFO=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -4260,6 +4322,27 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
+    # --fileinfo (B1) is a mode of its own: a label and nothing else.
+    if [ "$FILEINFO" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--fileinfo takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=fileinfo
+        run_fileinfo
+        return
+    fi
     # --kinds (A2a) is a mode of its own: a label and nothing else.
     if [ "$KINDS" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&

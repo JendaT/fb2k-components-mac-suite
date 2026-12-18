@@ -32,6 +32,7 @@ Usage:
     probe_report.py --search-flow-report <a launch's folder>
     probe_report.py --notify-check <a launch's folder>
     probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
+    probe_report.py --fileinfo-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -182,6 +183,11 @@ Kinds (A2a; measure_open_path.sh --kinds): the display style by the kind of the 
 launch to K11, K9 and K10, from their "# kinds_step" and "# kinds_first_draw" lines, and exits 2 on a fail; a label's report
 has the checks with their evidence under "Kinds". Every launch with no kinds trial whose "# kinds_idle" says no mark was read,
 Browsing was never on and no search view resolved is flagged if it read a kind style key or an owner key (A.8).
+
+File Info (B1; measure_open_path.sh --fileinfo): the jl_fileinfo panel beside a panel that follows the active playlist
+(docs/design/2026-12-18-display-profiles-and-file-info.md, B.2-B.5). --fileinfo-verdict holds the launch's "# fileinfo_step"
+lines to the track B.2 picks, the metadb's own counts, a selection left as set, one render per change and none for a
+display hook's refresh, and exits 2 on a fail; a label's report has the checks with their evidence under "File Info".
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -666,6 +672,7 @@ class Launch:
         self.kinds_steps = []         # of each "# kinds_step", in order (A2a)
         self.kinds_first_draws = []   # of each "# kinds_first_draw", in order
         self.kinds_idle = None        # of "# kinds_idle", None with none (A.8)
+        self.fileinfo_steps = []      # of each "# fileinfo_step", in order (B1)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -918,6 +925,8 @@ def read_events(launch):
                     launch.kinds_first_draws.append(key_values(parts[2]))
                 elif tag == "kinds_idle" and len(parts) > 2:
                     launch.kinds_idle = key_values(parts[2])
+                elif tag == "fileinfo_step" and len(parts) > 2:
+                    launch.fileinfo_steps.append(key_values(parts[2]))
                 elif tag == "kinds_owner_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
@@ -12297,6 +12306,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(search_host_lines(launches))
     lines.extend(search_flow_lines(launches))
     lines.extend(kinds_lines(launches))
+    lines.extend(fileinfo_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -12684,6 +12694,150 @@ def kinds_idle_flags(launches):
     return flags
 
 
+# --- The File Info trial (B1) ---
+#
+# measure_open_path.sh --fileinfo ("File Info trial (B1)" in docs/OPEN_PATH_PROBE.md): the jl_fileinfo element beside a
+# panel that follows the active playlist, the 10k fixture's selection and focus set step by step (docs/design/
+# 2026-12-18-display-profiles-and-file-info.md, B.2-B.5). Each check reads the probe's "# fileinfo_step" lines, one per step:
+# the panel's state beside the probe's own reads of the playlist and the track (want_*), and the panel's counters' change.
+
+FILEINFO_STEPS = ("setup", "none", "one", "three_focus_in", "three_focus_out", "same_track", "all", "refresh", "one_again")
+# The steps whose track is the one shown before them, so the caption alone changes; and the display hook's refresh.
+FILEINFO_NO_RENDER = ("same_track", "refresh")
+# The 10,000: one render, not one per track.
+FILEINFO_ONE_RENDER = ("all",)
+
+
+def fileinfo_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "fileinfo"), None)
+
+
+def fileinfo_steps(launch):
+    """Each "# fileinfo_step" by its name."""
+    return {r.get("name"): r for r in launch.fileinfo_steps}
+
+
+def fileinfo_shown_text(step):
+    return "%s: %s %s of %s, caption %s" % (step.get("name", "-"), step.get("source", "-"), step.get("shown_index", "-"),
+                                            step.get("count", "-"), step.get("caption", "-"))
+
+
+def fileinfo_checks(launch):
+    trial = fileinfo_trial_of(launch)
+    if trial is None:
+        return [("A File Info trial ran", False, "no fileinfo trial in %s" % launch.name)]
+    steps = fileinfo_steps(launch)
+    begin, end = trial.fields, trial.end_fields
+    missing = [name for name in FILEINFO_STEPS if name not in steps]
+    present = not missing
+    ran = (begin.get("element") == "1" and begin.get("watches") == "1" and begin.get("attached") == "1" and
+           end.get("status") == "ok" and end.get("restored") == "1" and end.get("guard_stops") == "0" and present)
+    checks = [("The trial found the File Info panel, ran every step and put the fixture back", ran,
+               "element %s, watches %s, attached %s; status %s, %s steps, restored %s, guard_stops %s; the trial's "
+               "writes %s (%s)%s" % (
+                   begin.get("element", "-"), begin.get("watches", "-"), begin.get("attached", "-"),
+                   end.get("status", "none"), end.get("steps", "-"), end.get("restored", "-"), end.get("guard_stops", "-"),
+                   end.get("config_writes", "-"), end.get("keys_written", "-"),
+                   "; missing " + ", ".join(missing) if missing else ""))]
+    wrong = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None:
+            continue
+        if step.get("settle") != "ok":
+            wrong.append("%s didn't settle" % name)
+        if step.get("showing") != "1":
+            wrong.append("%s: the panel wasn't showing" % name)
+        for field in ("source", "count", "caption"):
+            if step.get(field) != step.get("want_" + field):
+                wrong.append("%s: %s %s, %s expected" % (name, field, step.get(field, "-"), step.get("want_" + field, "-")))
+        if step.get("want_source") == "selection" and step.get("shown_index") != step.get("want_index"):
+            wrong.append("%s: shown_index %s, %s expected" % (name, step.get("shown_index", "-"), step.get("want_index", "-")))
+        if step.get("same_track") != "1":
+            wrong.append("%s: another track than the playlist's" % name)
+    checks.append(("Every step showed the track B.2 picks: the focus when selected, else the first selected, else the "
+                   "playing track, else none", present and not wrong,
+                   "; ".join(wrong) if wrong else "; ".join(fileinfo_shown_text(steps[n]) for n in FILEINFO_STEPS
+                                                              if n in steps)))
+    data = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None or step.get("want_source") == "none":
+            continue
+        if step.get("loaded") != step.get("want_loaded"):
+            data.append("%s: loaded %s, the metadb %s" % (name, step.get("loaded", "-"), step.get("want_loaded", "-")))
+            continue
+        if step.get("loaded") == "1":
+            if not (step.get("meta_fields") == step.get("want_meta") == step.get("meta")):
+                data.append("%s: %s tags, %s rows, the metadb %s" % (name, step.get("meta_fields", "-"),
+                                                                    step.get("meta", "-"), step.get("want_meta", "-")))
+            if step.get("info_fields") != step.get("want_info") or \
+                    to_int(step.get("info"), -1) < to_int(step.get("info_fields"), 0):
+                data.append("%s: %s info fields, %s rows, the metadb %s" % (
+                    name, step.get("info_fields", "-"), step.get("info", "-"), step.get("want_info", "-")))
+        if step.get("path_ok") != step.get("want_path_ok"):
+            data.append("%s: Show in Finder %s, %s expected" % (name, step.get("path_ok", "-"), step.get("want_path_ok", "-")))
+        least = 3 if step.get("want_path_ok") == "1" else 1
+        if to_int(step.get("loc"), 0) < least:
+            data.append("%s: %s location rows, at least %d expected" % (name, step.get("loc", "-"), least))
+    shown = [n for n in FILEINFO_STEPS if n in steps and steps[n].get("want_source") != "none"]
+    checks.append(("Each track's tags, technical info and location match what the metadb holds for it", present and
+                   bool(shown) and not data,
+                   "; ".join(data) if data else "; ".join(
+                       "%s: %s tags, %s info, %s location rows" % (n, steps[n].get("meta", "-"), steps[n].get("info", "-"),
+                                                                   steps[n].get("loc", "-")) for n in shown) or
+                   "no step showed a track"))
+    moved = ["%s (%s selected, focus %s)" % (n, steps[n].get("selected", "-"), steps[n].get("focus", "-"))
+             for n in FILEINFO_STEPS if n in steps and steps[n].get("sel_kept") != "1"]
+    checks.append(("The panel left the selection and the focus as each step set them", present and not moved,
+                   "; ".join(moved) if moved else "as set at every step"))
+    renders = []
+    for name in FILEINFO_STEPS:
+        step = steps.get(name)
+        if step is None:
+            continue
+        count = to_int(step.get("renders"), -1)
+        if name in FILEINFO_NO_RENDER and count != 0:
+            renders.append("%s: %s renders, 0 expected" % (name, step.get("renders", "-")))
+        elif name in FILEINFO_ONE_RENDER and count != 1:
+            renders.append("%s: %s renders, 1 expected" % (name, step.get("renders", "-")))
+        elif not 0 <= count <= 1:
+            renders.append("%s: %s renders, at most 1 expected" % (name, step.get("renders", "-")))
+    refresh = steps.get("refresh", {})
+    if refresh and refresh.get("events") != "0":
+        renders.append("refresh: %s events, a display hook's change should bring none" % refresh.get("events", "-"))
+    checks.append(("One render per change, none for the same track or a display hook's refresh, one for all 10,000 (B.5)",
+                   present and not renders,
+                   "; ".join(renders) if renders else "; ".join(
+                       "%s %s/%s/%s" % (n, steps[n].get("events", "-"), steps[n].get("passes", "-"),
+                                        steps[n].get("renders", "-")) for n in FILEINFO_STEPS if n in steps) +
+                   " (events/passes/renders)"))
+    return checks
+
+
+def fileinfo_verdict(folder):
+    """One --fileinfo launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    failed = [what for what, passed, _ in fileinfo_checks(launch) if not passed]
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def fileinfo_lines(launches):
+    """The label report's "File Info" section: each fileinfo launch's checks with what they rest on."""
+    taken = [l for l in launches if fileinfo_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## File Info", "",
+             "The jl_fileinfo panel follows the selection (B1, \"File Info trial (B1)\" in docs/OPEN_PATH_PROBE.md). The "
+             "verdict is probe_report.py --fileinfo-verdict over the launch's folder.", ""]
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in fileinfo_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("")
+    return lines
+
+
 # --- The configStore notify check (A0) ---
 #
 # probe_sandbox.sh launch <name> --trials notify_check ("configStore notify check (A0)" in docs/OPEN_PATH_PROBE.md): the
@@ -12863,6 +13017,8 @@ def main():
                         "check didn't finish clean")
     parser.add_argument("--kinds-verdict", metavar="FOLDER", nargs=2, help="prints what a --kinds pair came to (A2a), the "
                         "main launch's folder and the search launch's: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--fileinfo-verdict", metavar="FOLDER", help="prints what one --fileinfo launch came to (B1): "
+                        "pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -12969,6 +13125,14 @@ def main():
             if not os.path.isdir(folder):
                 sys.exit("no such folder: " + folder)
         verdict = kinds_verdict(*args.kinds_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.fileinfo_verdict:
+        if not os.path.isdir(args.fileinfo_verdict):
+            sys.exit("no such folder: " + args.fileinfo_verdict)
+        verdict = fileinfo_verdict(args.fileinfo_verdict)
         print(verdict)
         if verdict != "pass":
             sys.exit(2)

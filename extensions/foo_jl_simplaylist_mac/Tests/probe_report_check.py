@@ -6459,6 +6459,7 @@ with open(os.path.join(HERE, "..", "src", "Core", "ShellTrial.h"), encoding="utf
     ST_SOURCE_MODES = re.findall(r'case ShellTrialMode::\w+: return "([a-z_]+)";', f.read())
 with open(os.path.join(HERE, "..", "src", "Integration", "OpenPathProbe.mm"), encoding="utf-8") as f:
     ST_PROBE = f.read()
+ST_PROBE_ALL = ST_PROBE
 ST_PROBE = ST_PROBE[ST_PROBE.index('// --- Trial kind "shell_trial"'):ST_PROBE.index("void runShellTrialTrial(")]
 ST_SOURCE_RESULTS = set(re.findall(r'\bresult = "([a-z_]+)"', ST_PROBE))
 check("shell trial: the report's modes are ShellTrial.h's", sorted(report.SHELL_TRIAL_MODES), sorted(ST_SOURCE_MODES))
@@ -8442,6 +8443,99 @@ check("kinds idle: a kinds launch is the trial's to judge",
       kd_idle(KD_CLASSIC.replace("style_reads=0", "style_reads=2"), ["kinds"]), [])
 check("kinds idle: no line says nothing", kd_idle(None), [])
 
+
+# The File Info trial (B1): fileinfook passes; each case is a copy of it with something changed.
+FI_OK = "fileinfook.fileinfo.r1.app.a1"
+FI_RAN = "The trial found the File Info panel, ran every step and put the fixture back"
+FI_SHOWN = ("Every step showed the track B.2 picks: the focus when selected, else the first selected, else the playing "
+            "track, else none")
+FI_DATA = "Each track's tags, technical info and location match what the metadb holds for it"
+FI_SEL = "The panel left the selection and the focus as each step set them"
+FI_RENDERS = "One render per change, none for the same track or a display hook's refresh, one for all 10,000 (B.5)"
+
+
+def fi_verdict(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, FI_OK)
+        shutil.copytree(os.path.join(FIXTURES, FI_OK), copied)
+        for change in changes:
+            change(copied)
+        return report.fileinfo_verdict(copied)
+
+
+def fi_step(name, field, value):
+    return pf_field("fileinfo_step", field, value, "name=%s " % name)
+
+
+def fi_fails(*names):
+    return "fail: " + "; ".join(names)
+
+
+check("file info: fileinfook passes", fi_verdict(), "pass")
+check("file info: its checks", [what for what, _, _ in report.fileinfo_checks(
+    report.verdict_launch(os.path.join(FIXTURES, FI_OK)))], [FI_RAN, FI_SHOWN, FI_DATA, FI_SEL, FI_RENDERS])
+check("file info: a launch with no fileinfo trial", report.fileinfo_verdict(os.path.join(FIXTURES, KD_MAIN)),
+      "fail: A File Info trial ran")
+check("file info: no element in the layout", fi_verdict(pf_field("trial_begin", "element", "0")), fi_fails(FI_RAN))
+check("file info: two watches for one panel", fi_verdict(pf_field("trial_begin", "watches", "2")), fi_fails(FI_RAN))
+check("file info: the panel's callbacks gone", fi_verdict(pf_field("trial_begin", "attached", "0")), fi_fails(FI_RAN))
+check("file info: the fixture not put back", fi_verdict(pf_field("trial_end", "restored", "0")), fi_fails(FI_RAN))
+check("file info: the trial timed out", fi_verdict(pf_field("trial_end", "status", "timeout")), fi_fails(FI_RAN))
+check("file info: the guard stopped playback", fi_verdict(pf_field("trial_end", "guard_stops", "1")), fi_fails(FI_RAN))
+check("file info: a step missing fails every check", fi_verdict(pf_drop("name=refresh ")),
+      fi_fails(FI_RAN, FI_SHOWN, FI_DATA, FI_SEL, FI_RENDERS))
+check("file info: a step that didn't settle", fi_verdict(fi_step("one", "settle", "timeout")), fi_fails(FI_SHOWN))
+check("file info: the panel hidden", fi_verdict(fi_step("one", "showing", "0")), fi_fails(FI_SHOWN))
+check("file info: another track than the playlist's", fi_verdict(fi_step("three_focus_in", "same_track", "0")),
+      fi_fails(FI_SHOWN))
+check("file info: the first selected for a selected focus", fi_verdict(fi_step("three_focus_in", "shown_index", "0")),
+      fi_fails(FI_SHOWN))
+check("file info: the playing track shown with a selection", fi_verdict(fi_step("one", "source", "playing")),
+      fi_fails(FI_SHOWN))
+check("file info: a track shown with nothing selected or playing", fi_verdict(fi_step("none", "source", "selection")),
+      fi_fails(FI_SHOWN))
+check("file info: a count other than the selection's", fi_verdict(fi_step("all", "count", "9999")), fi_fails(FI_SHOWN))
+check("file info: a caption other than the place's", fi_verdict(fi_step("same_track", "caption", "Selected:_1_of_3")),
+      fi_fails(FI_SHOWN))
+check("file info: fewer tags than the metadb's", fi_verdict(fi_step("one", "meta_fields", "11")), fi_fails(FI_DATA))
+check("file info: a tag without its row", fi_verdict(fi_step("one", "meta", "11")), fi_fails(FI_DATA))
+check("file info: info fields other than the metadb's", fi_verdict(fi_step("one", "info_fields", "9")),
+      fi_fails(FI_DATA))
+check("file info: an info field without its row", fi_verdict(fi_step("one", "info", "9")), fi_fails(FI_DATA))
+check("file info: not loaded when the metadb has it", fi_verdict(fi_step("one", "loaded", "0")), fi_fails(FI_DATA))
+check("file info: Show in Finder off for a file", fi_verdict(fi_step("one", "path_ok", "0")), fi_fails(FI_DATA))
+check("file info: a file with its path alone", fi_verdict(fi_step("one", "loc", "1")), fi_fails(FI_DATA))
+check("file info: nothing shown is no data to check", fi_verdict(fi_step("none", "want_meta", "3")), "pass")
+check("file info: the selection changed", fi_verdict(fi_step("all", "sel_kept", "0")), fi_fails(FI_SEL))
+check("file info: two renders for one change", fi_verdict(fi_step("one", "renders", "2")), fi_fails(FI_RENDERS))
+check("file info: a render for the same track", fi_verdict(fi_step("same_track", "renders", "1")), fi_fails(FI_RENDERS))
+check("file info: no render for the 10,000", fi_verdict(fi_step("all", "renders", "0")), fi_fails(FI_RENDERS))
+check("file info: a render for a display hook's refresh", fi_verdict(fi_step("refresh", "renders", "1")),
+      fi_fails(FI_RENDERS))
+check("file info: an event for a display hook's refresh", fi_verdict(fi_step("refresh", "events", "1")),
+      fi_fails(FI_RENDERS))
+check("file info: a step with no renders count", fi_verdict(fi_step("one", "renders", "-")), fi_fails(FI_RENDERS))
+FI_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "fileinfo"'):ST_PROBE_ALL.index("void runFileInfoTrial(")]
+FI_TABLE = FI_TRIAL[FI_TRIAL.index("&fileInfoSteps()"):FI_TRIAL.index("return steps;")]
+check("file info: the probe's steps are the report's, in order", tuple(re.findall(r'\{"([a-z_]+)"', FI_TABLE)),
+      report.FILEINFO_STEPS)
+check_true("file info: the probe dispatches the kind", '[name isEqualToString:@"fileinfo"]' in ST_PROBE_ALL)
+fi_launch = report.verdict_launch(os.path.join(FIXTURES, FI_OK))
+fi_report = report.fileinfo_lines([fi_launch])
+check("file info: the label report's section", (fi_report[0], sum(1 for line in fi_report if "| pass |" in line)),
+      ("## File Info", 5))
+check("file info: no section without the trial", report.fileinfo_lines(
+    [report.verdict_launch(os.path.join(FIXTURES, KD_MAIN))]), [])
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, FI_OK)
+    shutil.copytree(os.path.join(FIXTURES, FI_OK), copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fileinfo-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("file info: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    fi_step("same_track", "renders", "1")(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fileinfo-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("file info: and 2 on a fail", (done.returncode, done.stdout), (2, fi_fails(FI_RENDERS) + "\n"))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
