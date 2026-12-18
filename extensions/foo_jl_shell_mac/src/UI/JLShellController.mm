@@ -1759,7 +1759,11 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     JLShellPagesViewController* pages = [self contentPages];
     const int index = jlshell::browserPageIndex(JLShellStrings(pages.elements));
     if (index < 0 || (pages.selectedIndex == index && !pages.overlayCovers)) return;
-    if ([pages showPageAtIndex:index]) JLShellLog(@"Cmd+Shift+F: Browser page");
+    if ([pages showPageAtIndex:index]) {
+        JLShellLog(@"Cmd+Shift+F: Browser page");
+    } else {
+        JLShellLog(@"Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet");
+    }
 }
 
 /// S5 (Core/ShellPages.h, pageForActivePlaylist): the Browser playlist made
@@ -1779,10 +1783,18 @@ static NSString* JLShellNotchText(const jlshell::Notch& notch) {
     facts.browserPageShown = browser >= 0 && pages.selectedIndex == browser && !pages.overlayCovers;
     switch (jlshell::pageForActivePlaylist(facts)) {
         case jlshell::PageSwitch::Browser:
-            if ([pages showPageAtIndex:browser]) JLShellLog(@"active playlist: the Browser playlist; Browser page");
+            if ([pages showPageAtIndex:browser]) {
+                JLShellLog(@"active playlist: the Browser playlist; Browser page");
+            } else {
+                JLShellLog(@"active playlist: the Browser playlist; Browser page not shown, the pages haven't loaded yet");
+            }
             break;
         case jlshell::PageSwitch::Playlist:
-            if ([pages showPageAtIndex:playlist]) JLShellLog(@"active playlist: another playlist; Playlist page");
+            if ([pages showPageAtIndex:playlist]) {
+                JLShellLog(@"active playlist: another playlist; Playlist page");
+            } else {
+                JLShellLog(@"active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
+            }
             break;
         case jlshell::PageSwitch::None:
             break;
