@@ -91,8 +91,10 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 
 - (void)drawRect:(NSRect)dirtyRect {
     const NSRect b = self.bounds;
-    JLShellDrawButtonWell(b, NSColor.labelColor, NSHeight(b) / 2, self.highlighted);
-    NSColor* tint = NSColor.secondaryLabelColor;
+    // Open while its menu shows: mouseDown opens the menu without tracking,
+    // so highlighted alone never says so.
+    JLShellDrawButtonWell(b, NSColor.labelColor, NSHeight(b) / 2, _menuOpen || self.highlighted);
+    NSColor* tint = self.contentTintColor ?: NSColor.secondaryLabelColor;
     JLShellDrawSymbol(@"hifispeaker", NSMakeRect(6, NSMidY(b) - 8, 16, 16), tint);
     JLShellDrawSymbol(@"chevron.down", NSMakeRect(24, NSMidY(b) - 4.5, 9, 9), tint);
 }
@@ -180,11 +182,13 @@ FB2K_SERVICE_FACTORY(jl_shell_dsp_config_callback);
 - (void)menuWillOpen:(NSMenu*)menu {
     _menuOpen = YES;
     self.contentTintColor = NSColor.labelColor;
+    self.needsDisplay = YES;
 }
 
 - (void)menuDidClose:(NSMenu*)menu {
     _menuOpen = NO;
     self.contentTintColor = NSColor.secondaryLabelColor;
+    self.needsDisplay = YES;
 }
 
 static NSMenuItem* JLShellSectionHeader(NSString* title) {

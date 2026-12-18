@@ -81,7 +81,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
   - The rows stay enabled in every preset and with a side off, so the tabs can be set ahead. Under "From the layout line" the line's `sidebar_drawer=` and `inspector_drawer=` come first.
 - **Visualisation pane**: Spectrum and Vectorscope, each on or off. With neither, the first mode has no pane and no button; the shell menu still switches to a Spectrogram mode when Spectrogram is installed.
 - **Appearance**:
-  - **Style** offers Refined (default) and Glass. Existing Solid selections now appear as Refined.
+  - **Style** offers Refined (default) and Glass. Existing Solid selections now appear as Refined; a setup that never picked a Style opens in Refined, also where 0.2.1 showed Glass.
   - **Glass**: Frosted (default) or Clear, see [Look variants](#look-variants). Disabled under Refined and while Reduce Transparency is on. With Increase Contrast on, Frosted is used, and a note says so.
   - **Corners**: Standard (default, 12 pt) or Large (18 pt).
   - **Titlebar**:

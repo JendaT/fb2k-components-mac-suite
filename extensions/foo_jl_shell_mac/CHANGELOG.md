@@ -5,9 +5,13 @@ All notable changes to JL Shell will be documented in this file.
 ## [0.2.2] - 2026-12-17
 
 ### Changed
-- **Refined** is the default window style. Side headers identify their panels, the page switcher adds icons when space allows, and drawer buttons show what they open and highlight when open. Compact adds a disclosure arrow to the audio output button.
-- **Glass** adds a subtle tint over the window blur and a brighter header highlight. Existing Glass and Solid choices carry over as Glass and Refined.
-- **Waveform on top** shrinks to a slim strip when playback stops. Pausing keeps the full waveform and time ruler visible.
+- **Default style**: Refined replaces Glass for anyone who never picked a Style; a chosen Glass stays Glass and a chosen Solid shows as Refined.
+- **Side headers**: name the panel below them.
+- **Page switcher**: the Playlist and Now Playing tabs add icons when space allows.
+- **Drawer buttons**: show what they open and highlight while open.
+- **Output button**: Compact adds a disclosure arrow; the button highlights while its menu is open.
+- **Glass**: a subtle tint over the window blur and a brighter header highlight.
+- **Waveform on top**: shrinks to a slim strip when playback stops; pausing keeps the full waveform and time ruler.
 
 ## [0.2.1] - 2026-12-08
 
