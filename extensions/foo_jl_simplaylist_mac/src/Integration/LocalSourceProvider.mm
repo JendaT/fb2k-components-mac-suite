@@ -9,7 +9,9 @@
 //  - The snapshot is read on main in slices: the library's get_all_items in one call first, then each playlist, at most
 //    kLocalSliceTracks tracks a run-loop turn (a long one in ranges). In mode 1 the two live role playlists are left
 //    out.
-//  - On the build queue it is deduplicated in its own order (the first place a track has wins).
+//  - On the build queue it is deduplicated in its own order (the first place a track has wins): by handle, and a path
+//    with a non-ASCII byte also by its NFC form and subsong (Core/TrackPathKey.h), so a file the library has in an SMB
+//    share's decomposed form and a playlist in the composed one is found once.
 //  - The core engine: create_index over no tracks on main (it bugchecks off main on the Mac core 2.26, U1-0), then
 //    add_tracks on the build queue kAddChunk tracks at a time, the build's abort checked between chunks. Its last
 //    reference goes on main: a Build is always deleted there.
@@ -42,6 +44,7 @@
 #include "../Core/ShutdownGate.h"
 #include "../Core/TextIndex.h"
 #include "../Core/TitleFormatHelper.h"
+#include "../Core/TrackPathKey.h"
 #include "PlayRouterService.h"
 
 #import <Foundation/Foundation.h>
@@ -473,6 +476,7 @@ void finishSnapshot(const SnapshotPtr &snap) {
             Build &build = *w.snap->build;
             const size_t count = w.snap->items.get_count();
             std::unordered_set<const metadb_handle *> seen;
+            std::unordered_set<std::string> seenPaths;  // non-ASCII paths only, NFC and subsong (TrackPathKey.h)
             seen.reserve(count);
             build.tracks.prealloc(count);
             for (size_t i = 0; i < count; i++) {
@@ -481,7 +485,13 @@ void finishSnapshot(const SnapshotPtr &snap) {
                     break;
                 }
                 const metadb_handle_ptr &track = w.snap->items[i];
-                if (track.is_valid() && seen.insert(track.get_ptr()).second) build.tracks.add_item(track);
+                if (!track.is_valid() || !seen.insert(track.get_ptr()).second) continue;
+                const char *path = track->get_path();
+                if (!simplaylist::isAsciiPath(path) &&
+                    !seenPaths.insert(simplaylist::nfcPathKey(path, track->get_subsong_index())).second) {
+                    continue;  // the same file through another Unicode form of its path
+                }
+                build.tracks.add_item(track);
             }
             w.snap->items.remove_all();
         } catch (...) {
