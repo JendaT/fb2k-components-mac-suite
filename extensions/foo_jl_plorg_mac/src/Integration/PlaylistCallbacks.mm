@@ -10,6 +10,9 @@
 // [plorg traktor selftest] begin (temporary, revert before merge)
 void PlorgTraktorSelfTestStart();
 // [plorg traktor selftest] end
+// [plorg linkpaths selftest] begin (temporary, revert before merge)
+void PlorgLinkPathsSelfTestStart();
+// [plorg linkpaths selftest] end
 
 #include <map>
 #include <string>
@@ -268,6 +271,9 @@ public:
         // [plorg traktor selftest] begin (temporary, revert before merge)
         PlorgTraktorSelfTestStart();
         // [plorg traktor selftest] end
+        // [plorg linkpaths selftest] begin (temporary, revert before merge)
+        PlorgLinkPathsSelfTestStart();
+        // [plorg linkpaths selftest] end
         console::info("[Plorg] Playlist Organizer initialized");
     }
 
