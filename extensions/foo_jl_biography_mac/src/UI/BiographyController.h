@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// View states for the biography component
 typedef NS_ENUM(NSInteger, BiographyViewState) {
-    BiographyViewStateEmpty = 0,    // No track playing
+    BiographyViewStateEmpty = 0,    // No track playing, or no biography for its artist
     BiographyViewStateLoading,       // Fetching biography
     BiographyViewStateContent,       // Biography displayed
     BiographyViewStateError,         // Error occurred

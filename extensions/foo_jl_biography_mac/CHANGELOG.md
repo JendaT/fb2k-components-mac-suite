@@ -1,5 +1,10 @@
 # Changelog - Artist Biography
 
+## [Unreleased]
+
+### Fixed
+- **No biography**: An artist with no biography on Last.fm or Wikipedia now shows "No biography found for <artist>" instead of "No track playing".
+
 ## [1.1.0] - 2026-07-17
 
 ### Added
