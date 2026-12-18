@@ -36,6 +36,7 @@
 #include <initializer_list>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace fixtures;
@@ -50,6 +51,8 @@ using namespace fixtures;
 @property (nonatomic) std::vector<NSInteger> clicks;
 @property (nonatomic) std::vector<NSInteger> menus;
 @property (nonatomic) int resizeEnds;
+@property (nonatomic) NSInteger lastResizeEndColumn;
+@property (nonatomic) std::vector<std::pair<NSInteger, CGFloat>> resizes;  // each tick: column, width
 @end
 
 @implementation HeaderBarRecorder
@@ -61,6 +64,10 @@ using namespace fixtures;
 }
 - (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
     _resizeEnds++;
+    _lastResizeEndColumn = columnIndex;
+}
+- (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth {
+    _resizes.push_back({columnIndex, newWidth});
 }
 @end
 
@@ -259,7 +266,8 @@ void testResizeHandles() {
     checkHandles(bar, {{0, -1}, {3, -1}, {97, 0}, {103, 0}, {247, 1}, {327, 2}, {333.1, -1}});
 }
 
-// A locked column (ColumnFitter's fill column) has no handle; its neighbours' and the group column's are where they were.
+// A locked column (ColumnFitter's fill column) keeps its handle, which drags the next column (mouseDown:); as the last
+// column it has none. Its neighbours' and the group column's are where they were.
 void testLockedColumn() {
     SimPlaylistHeaderBar *bar = makeBar(false);
 
@@ -268,13 +276,13 @@ void testLockedColumn() {
 
     g_context = "locked column 1";
     bar.lockedColumnIndex = 1;
-    checkHandles(bar, {{327, -1}, {330, -1}, {333, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
+    checkHandles(bar, {{326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
                        {406.9, -1}, {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {76.9, -1}, {77, -2}, {80, -2},
                        {83, -2}, {83.1, -1}});
 
     g_context = "locked column 0";
     bar.lockedColumnIndex = 0;
-    checkHandles(bar, {{177, -1}, {180, -1}, {183, -1}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}});
+    checkHandles(bar, {{177, 0}, {180, 0}, {183, 0}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}});
 
     g_context = "locked column 2, the last";
     bar.lockedColumnIndex = 2;
@@ -283,7 +291,8 @@ void testLockedColumn() {
     g_context = "locked column 1, scrolled 20 points";
     bar.lockedColumnIndex = 1;
     [bar setScrollOffset:20];
-    checkHandles(bar, {{307, -1}, {310, -1}, {313, -1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2}, {393, 2}});
+    checkHandles(bar, {{306.9, -1}, {307, 1}, {310, 1}, {313, 1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2},
+                       {393, 2}});
     [bar setScrollOffset:0];
 
     g_context = "unlocked again";
@@ -457,6 +466,39 @@ void testClicks() {
     CHECK(recorder.clicks.empty(), "and no click");
 }
 
+// A drag of a divider resizes the column left of it; the locked column's divider resizes the column right of it,
+// narrower as the pointer goes right, and never under 40 points. Column 2 is 80 points wide, 330-410.
+void testResizeDrags() {
+    struct Row {
+        const char *what;
+        NSInteger locked;
+        std::initializer_list<CGFloat> moves;
+        NSInteger column;
+        std::vector<CGFloat> widths;
+    };
+    const Row rows[] = {
+        {"unlocked: column 1 by its right edge", -1, {350, 300}, 1, {170, 120}},
+        {"locked column 1: column 2 by its left edge", 1, {350, 300}, 2, {60, 110}},
+        {"locked column 1: column 2 kept at 40", 1, {400}, 2, {40}},
+    };
+    for (const Row &row : rows) {
+        g_context = std::string("resize drag: ") + row.what;
+        SimPlaylistHeaderBar *bar = makeSortBar(false);
+        bar.lockedColumnIndex = row.locked;
+        HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
+        bar.delegate = recorder;
+        press(bar, 330, row.moves);
+        CHECK_EQ(recorder.resizes.size(), row.widths.size(), "one resize a move");
+        for (size_t i = 0; i < recorder.resizes.size() && i < row.widths.size(); i++) {
+            CHECK_EQ(recorder.resizes[i].first, row.column, "the column resized");
+            CHECK_DOUBLE_EQ(recorder.resizes[i].second, row.widths[i], "its width");
+        }
+        CHECK_EQ(recorder.resizeEnds, 1, "one end");
+        CHECK_EQ(recorder.lastResizeEndColumn, row.column, "for that column");
+        CHECK(recorder.clicks.empty(), "and no click");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -477,6 +519,7 @@ int main() {
         testLockedColumn();
         testSortIndicator();
         testClicks();
+        testResizeDrags();
     }
     TEST_MAIN_END();
 }

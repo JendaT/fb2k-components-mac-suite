@@ -24,6 +24,8 @@ static const CGFloat kChevronTitleCut = 12;
 @property (nonatomic, assign) NSInteger resizingColumn;      // kNoColumn if not resizing
 @property (nonatomic, assign) CGFloat resizeStartX;
 @property (nonatomic, assign) CGFloat resizeStartWidth;
+// The gesture started on the locked column's edge: resizingColumn is the next column, dragged by its left edge.
+@property (nonatomic, assign) BOOL resizeFromLeftEdge;
 @property (nonatomic, assign) NSInteger draggingColumn;      // kNoColumn if not dragging
 @property (nonatomic, assign) CGFloat dragStartX;
 @property (nonatomic, assign) NSInteger dropTargetIndex;
@@ -160,7 +162,8 @@ static const CGFloat kChevronTitleCut = 12;
 }
 
 // Returns kGroupColumn for the group column resize handle, kNoColumn for none, >=0 for a regular column. The locked
-// column has none, so the cursor and mouseDown: pass it by.
+// column (the fitter's fill) takes what the others leave, so its own width can't be dragged: its handle moves the next
+// column's left edge instead (mouseDown:), and as the last column it has none.
 - (NSInteger)resizeHandleAtX:(CGFloat)x {
     // Check group column resize handle first (right edge of group column)
     if (_groupColumnWidth > 0) {
@@ -176,7 +179,8 @@ static const CGFloat kChevronTitleCut = 12;
         CGFloat colWidth = _columns[i].width;
         CGFloat handleX = currentX + colWidth - fb2k_ui::kResizeHandleWidth / 2;
 
-        if (i != _lockedColumnIndex && x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
+        const bool handled = i != _lockedColumnIndex || i + 1 < (NSInteger)_columns.count;
+        if (handled && x >= handleX && x <= handleX + fb2k_ui::kResizeHandleWidth) {
             return i;
         }
         currentX += colWidth;
@@ -413,9 +417,12 @@ static const CGFloat kChevronTitleCut = 12;
         [[NSCursor resizeLeftRightCursor] push];
         return;
     } else if (resizeHandle >= 0) {
-        _resizingColumn = resizeHandle;
+        // The locked column's edge drags the next column's left edge: that column narrows as the pointer goes right,
+        // and the locked one takes the room, so the edge follows the pointer.
+        _resizeFromLeftEdge = resizeHandle == _lockedColumnIndex;
+        _resizingColumn = _resizeFromLeftEdge ? resizeHandle + 1 : resizeHandle;
         _resizeStartX = location.x;
-        _resizeStartWidth = _columns[resizeHandle].width;
+        _resizeStartWidth = _columns[_resizingColumn].width;
         [[NSCursor resizeLeftRightCursor] push];
         return;
     }
@@ -462,6 +469,7 @@ static const CGFloat kChevronTitleCut = 12;
 
         // Resizing regular column
         CGFloat delta = location.x - _resizeStartX;
+        if (_resizeFromLeftEdge) delta = -delta;
         CGFloat newWidth = MAX(40, _resizeStartWidth + delta);  // Min width 40
 
         if ([_delegate respondsToSelector:@selector(headerBar:didResizeColumn:toWidth:)]) {
