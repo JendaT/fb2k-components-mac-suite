@@ -32,7 +32,9 @@
 //  reload that moves nothing between a look and Skip leaves the clip where the session began, where the viewport's mark
 //  with its generation would have read the pin again from Rows' capture and landed off (the control); a regroup above the
 //  view keeps the track and offset; a regroup between the top and a selected track's pin reads it again, so Skip keeps
-//  that track where the regroup left it. Run by Scripts/build.sh.
+//  that track where the regroup left it. A2a's kind-pinned base (display-profiles design C1): a preview with no option, a
+//  revert and a welcome keep from the stored settings with a kind's style pinned step back to that style, not Main's; the
+//  raw base, the control, lands in Main's. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
@@ -317,6 +319,65 @@ void testLoadMidPreview() {
     CHECK(panel.shown.glass == stored.glass, "and the glass");
     CHECK_ANCHOR(panel.at, 5, -58, "the pin re-based into Grid");
     (void)previewed;
+}
+
+// A2a (display-profiles design A.3, C1): the controller hands the session the stored settings with the kind's style
+// pinned (-panelStoredSettings, withLayoutStyle), so on a linked panel, display_style List with the kind in Rows, a
+// preview with no option, a revert and a keep step back to Rows, not Main's List. The control: handed the raw stored
+// settings, as before A2a, the same revert lands in List.
+void testKindPinnedBase() {
+    g_context = "kind-pinned base: the menu";
+    const SimPlaylistSettings stored = storedDefaults();  // display_style List
+    const SimPlaylistSettings linked = withLayoutStyle(stored, kDisplayStyleRows);
+    {
+        StylePreview preview;
+        FakePanel panel;
+        panel.shown = linked;
+        preview.begin(pinOfItem(ScrollAnchor{40, -92}, kDisplayStyleRows, 0));
+        panel.apply(preview.preview(linked, kGridMedium, headerTop));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "Grid previewed over the linked base");
+        panel.apply(preview.preview(linked, -1, headerTop));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "no option: the kind's Rows, not Main's List");
+        panel.apply(preview.preview(linked, kListUnderArt, headerTop));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleList, "a List option previewed");
+        const std::optional<StylePreviewStep> back = preview.revert(linked, headerTop);
+        CHECK(back.has_value(), "a revert");
+        if (back) panel.apply(*back);
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "reverted to the kind's Rows");
+        CHECK(diffSettings(panel.shown, linked) == 0, "the linked base exactly");
+        CHECK_ANCHOR(panel.at, 40, -92, "at the pin");
+    }
+    {
+        // The control: the raw stored settings, as the sites passed before -panelStoredSettings.
+        StylePreview preview;
+        FakePanel panel;
+        panel.shown = linked;
+        preview.begin(pinOfItem(ScrollAnchor{40, -92}, kDisplayStyleRows, 0));
+        panel.apply(preview.preview(stored, kGridMedium, headerTop));
+        const std::optional<StylePreviewStep> back = preview.revert(stored, headerTop);
+        if (back) panel.apply(*back);
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleList, "control: the raw base reverts a linked panel to List");
+    }
+
+    g_context = "kind-pinned base: the welcome keep";
+    {
+        // A panel that went to a linked playlist with the sheet up had its session ended there; one that showed Main's
+        // look on its own base keeps, after Done stored Grid, what its own base says: Grid for Main, Rows for linked.
+        StylePreview preview;
+        FakePanel panel;
+        panel.shown = linked;
+        preview.begin(pinOfItem(ScrollAnchor{12, -40}, kDisplayStyleRows, 0), StylePreviewOwner::Welcome);
+        PreviewLook look;
+        look.displayStyle = kDisplayStyleGrid;
+        panel.apply(preview.previewLook(linked, look, headerTop));
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleGrid, "the look shown");
+        SimPlaylistSettings doneStored = stored;
+        doneStored.displayStyle = kDisplayStyleGrid;  // Done writes Main's display_style
+        const std::optional<StylePreviewStep> kept = preview.keep(withLayoutStyle(doneStored, kDisplayStyleRows), headerTop);
+        CHECK(kept.has_value(), "a keep step");
+        if (kept) panel.apply(*kept);
+        CHECK_EQ(panel.shown.displayStyle, kDisplayStyleRows, "kept on the linked base: Rows, not Main's new Grid");
+    }
 }
 
 // The row height the loader gives a row size, as shared/UIStyles.h's rowHeight does.
@@ -1227,6 +1288,7 @@ int main() {
         testNoDrift();
         testCommit();
         testLoadMidPreview();
+        testKindPinnedBase();
         testApplyLook();
         testWelcomeSession();
         testWelcomeRepin();
