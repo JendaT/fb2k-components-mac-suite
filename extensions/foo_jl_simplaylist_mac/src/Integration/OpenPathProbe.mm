@@ -76,6 +76,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/DisplayStyle.h"
 #include "../Core/DisplayStyleOptions.h"
+#include "../Core/TrackPathKey.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/SearchFold.h"
@@ -19688,7 +19689,7 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // role:browser panel), typed into through its field editor's insertText: and Return through doCommandBySelector:
 // insertNewline:, as a key press reaches them. The steps, each a "# search_flow_<step>" line:
 //   ref      a reference index the trial builds itself over Local's corpus (the library and every playlist, as Local
-//            takes it), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
+//            takes it, a file whose path comes in two Unicode forms once: Core/TrackPathKey.h), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
 //            main. Local's query for a text is the reference's: the core's LocalQuery::build, the own's folded words
 //   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
 //            first; once Local's last search has ended, the strip's Local count against the reference's hits
@@ -19926,14 +19927,40 @@ void flowRef(FlowRunPtr run) {
         manager->playlist_get_all_items(p, items);
         ref->unionList.add_items(items);
     }
+    // Local's rule (LocalSourceProvider.mm finishSnapshot): in this order, library first, a non-ASCII path's second
+    // Unicode form is left out. Which handles go is decided before the sort, so the first place wins as in Local.
+    std::unordered_set<const metadb_handle *> secondForms;
+    {
+        std::unordered_set<const metadb_handle *> seen;
+        std::unordered_set<std::string> seenPaths;
+        for (size_t i = 0; i < ref->unionList.get_count(); i++) {
+            const metadb_handle_ptr &track = ref->unionList[i];
+            if (!track.is_valid() || !seen.insert(track.get_ptr()).second) continue;
+            const char *path = track->get_path();
+            if (!simplaylist::isAsciiPath(path) &&
+                !seenPaths.insert(simplaylist::nfcPathKey(path, track->get_subsong_index())).second) {
+                secondForms.insert(track.get_ptr());
+            }
+        }
+    }
     metadb_handle_list_helper::sort_by_pointer_remove_duplicates(ref->unionList);
+    if (!secondForms.empty()) {
+        metadb_handle_list kept;
+        kept.prealloc(ref->unionList.get_count());
+        for (size_t i = 0; i < ref->unionList.get_count(); i++) {
+            if (!secondForms.count(ref->unionList[i].get_ptr())) kept.add_item(ref->unionList[i]);
+        }
+        ref->unionList = kept;
+    }
+    const size_t secondFormCount = secondForms.size();
     run->ref = ref;
     run->refCore = run->engine == 0;
     const size_t count = ref->unionList.get_count();
     if (run->refCore) {
         double ms = 0;
         search_index::ptr built = ref->sim.is_valid() ? searchCreateIndex(*ref, ref->unionList, ms) : search_index::ptr();
-        note("search_flow_ref", "index=%lu engine=core n=%zu ok=%d ms=%.2f", (unsigned long)run->index, count,
+        note("search_flow_ref", "index=%lu engine=core n=%zu second_forms=%zu ok=%d ms=%.2f", (unsigned long)run->index,
+             count, secondFormCount,
              built.is_valid() ? 1 : 0, ms);
         if (built.is_empty() || ref->sfm.is_empty()) {
             flowFinish(run, "no_reference");
@@ -19963,8 +19990,8 @@ void flowRef(FlowRunPtr run) {
         *built = true;
     }, ^{
         flowGuard(run, ^{
-            note("search_flow_ref", "index=%lu engine=own n=%zu ok=%d ms=%.2f", (unsigned long)run->index, count,
-                 *built ? 1 : 0, *ms);
+            note("search_flow_ref", "index=%lu engine=own n=%zu second_forms=%zu ok=%d ms=%.2f",
+                 (unsigned long)run->index, count, secondFormCount, *built ? 1 : 0, *ms);
             if (!*built) {
                 flowFinish(run, "no_reference");
                 return;

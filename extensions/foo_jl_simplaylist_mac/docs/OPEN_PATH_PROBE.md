@@ -5035,7 +5035,7 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 
 | Step | What it does | Fields |
 |---|---|---|
-| ref | builds the reference index | `search_flow_ref engine= n= ok= ms=` |
+| ref | builds the reference index over Local's corpus, a file whose path comes in two Unicode forms once (Local's rule) | `search_flow_ref engine= n= second_forms= ok= ms=` |
 | key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks" | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms=` (`match=-1`: not comparable) |
 | typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
 | prompt | Browsing off: Return on the last pick's text, the strip's last line read, its two buttons looked up | `returned= notice= buttons= showing=` and the writes |
