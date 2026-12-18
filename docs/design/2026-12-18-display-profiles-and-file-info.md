@@ -205,7 +205,7 @@ What happens:
   - the option (header style, Rows group headers, tile size) to its global key, as today.
 - `storeDisplayStyleKeyWrite` (`src/Integration/SimPlaylistSettingsLoader.mm:19-36`) gains two `DisplayStyleKey` values.
 - The menu host protocol (`src/UI/SimPlaylistStyleMenu.h:42-62`) gains `-styleMenuKindTitle`: nil for Main, otherwise "Linked playlists" or "Search view". The menu shows it as a disabled first line, the way it shows `SimPlaylistStyleMenuLayoutTitle` today.
-- The menu offers only List, Rows and Grid. A menu choice on a kind panel makes that kind stop following Main. "Same as Playlists" is set back only in Preferences. The menu line's tooltip says so.
+- On a kind panel the menu offers "Same as Playlists" above List, Rows and Grid (answer 4). It writes -1 to that kind's key, and the check mark sits on it while the key is -1. Hovering it previews the ordinary style. A List, Rows or Grid choice makes that kind stop following Main until "Same as Playlists" is chosen here or in Preferences. A Main panel's menu is unchanged.
 
 **Preferences:**
 - Two pop-ups go in the Display Style card (`src/UI/SimPlaylistPrefsPage.mm:1096-1190`), under its Style pop-up:
@@ -587,13 +587,14 @@ None declined.
    - It truncates long values on screen, not in Copy.
    - It never acquires a selection holder.
 
-## Open questions for the user
+## Answers (2026-12-18)
 
-1. Should the Browser playlist use the Search view style in any panel, including a normal playlist panel switched to it? And should Now Playing stay with the ordinary style?
-2. One Linked style for both Traktor and TIDAL links, or one each?
-3. File Info with several tracks selected: the focused or first track, as now designed, or a merged view where differing fields show "multiple values"?
-4. Menu choices on a linked or search-view panel stop that kind from following the ordinary style until Preferences sets it back. Is that acceptable, or should the menu offer "Same as Playlists" too?
-5. JL Shell: should `biography,jl_fileinfo` become the default inspector, also for existing users who never set `inspector=`? They would see a tab row appear.
+The user approved this design on 2026-12-18. The orchestrator answered the open questions:
+1. Yes. The Browser playlist takes the Search view style in any panel, and Now Playing keeps the ordinary style.
+2. One Linked style for Traktor and TIDAL links alike.
+3. The focused track when it is selected, else the first selected (B.2).
+4. The menu on a linked or search-view panel also offers "Same as Playlists", so a choice made there can be undone there (A2b).
+5. Yes. `biography,jl_fileinfo` becomes JL Shell's default inspector, also for users who never set `inspector=` (B2).
 
 ## Rejected
 
