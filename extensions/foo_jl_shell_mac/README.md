@@ -12,8 +12,8 @@ This is a preview: the layout comes from presets and cannot be edited freely yet
 
 ```
 ┌ Sidebar ─────── [_] ┐ ┌ Playlist | Now Playing ── [_] ┐ ┌ Inspector ───── [_] ┐
-│ Playlist Organizer  │ │ SimPlaylist, or Album Art     │ │ Biography           │
-│                     │ │                               │ │                     │
+│ Playlist Organizer  │ │ SimPlaylist, or Album Art     │ │ Biography, or       │
+│                     │ │                               │ │ File Info           │
 ├── Queue | Library ──┤ ├───────────────┬───────────────┤ ├ Last.fm|Tidal|Cloud ┤
 │ Queue Manager,      │ │ Spectrum      │ Vectorscope   │ │ Last.fm Scrobbler,  │
 │ or Album List       │ │               │               │ │ Tidal or Cloud      │
@@ -54,7 +54,7 @@ The regions under the first two presets:
 | Sidebar | Playlist Organizer, or foobar2000's playlist list ([Preferences](#preferences)) | `plorg` (`playlist-picker`) |
 | Sidebar drawer | Queue Manager, Album List | `queue_manager`, `albumlist` |
 | Pages | Playlist (SimPlaylist, or foobar2000's playlist view), Search (a Preferences choice), Now Playing | `simplaylist` (`playlist`), `jl_search`, `albumart_ext` |
-| Inspector | Biography | `biography` |
+| Inspector | Biography and File Info (SimPlaylist), as two pages | `biography`, `jl_fileinfo` |
 | Inspector drawer | Last.fm Scrobbler, Tidal, Cloud Streamer | `lastfm_scrobbler`, `tidal-browser`, `cloud_browser` |
 | Player bar, controls | Playback Controls | `playback_controls` |
 | Player bar or top band, seekbar | Waveform Seekbar | `waveform-seekbar` |
@@ -73,7 +73,7 @@ Display › JL Shell. A change applies at once to every open shell (tabs mode re
   - **Playlist page**: SimPlaylist (default) or Playlist (foobar2000), foobar2000's own playlist view (`playlist`), as the first page; the page is still titled Playlist. SimPlaylist with Search (`jl_search`, SimPlaylist 2.1 or later) keeps SimPlaylist there and adds a Search page after it: SimPlaylist's search field over its own Browser. A change rebuilds the pages.
   - Sidebar and Playlist page count in both presets. Under "From the layout line" the line's `sidebar=` and `pages=` come first, and a choice fills in only what the line leaves out. A component that isn't installed is disabled and marked "(not installed)".
   - foobar2000's own playlist view and playlist list are hosted as the core elements the census lists as hostable (`meter=1`, see [Diagnostics](#diagnostics-meter1)), with foobar2000's own look. They haven't been tried in the app yet.
-- **Panels**: the sidebar (the component chosen under Layout) and the inspector (Biography), each on or off. Off folds the panel away, its drawer with it; the components inside keep their state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)".
+- **Panels**: the sidebar (the component chosen under Layout) and the inspector (Biography and File Info, or the one installed), each on or off. Off folds the panel away, its drawer with it; the components inside keep their state. Under "From the layout line" the line decides and both checkboxes are disabled. A component that isn't installed gets a disabled checkbox marked "(not installed)"; the inspector's is disabled only when neither Biography nor File Info is.
 - **Drawers**: each drawer's tabs from left to right, in three pop-ups per row: None, Queue, Library, Last.fm, Tidal or Cloud.
   - Picking a tab that is already in the row swaps the two, which is how the order changes; a None moves to the end.
   - A tab used by the other drawer is disabled, and one that isn't installed is disabled and marked "(not installed)".
@@ -93,7 +93,7 @@ The sidebar and inspector widths are remembered after you drag a divider (sideba
 
 ## Look
 
-The sidebar and inspector headers identify the component below them. The Playlist and Now Playing tabs include icons when space allows (two pages only; with the Search page the switcher shows titles). Open drawers and the visualisation pane highlight their buttons in the system accent colour.
+The sidebar and inspector headers identify the component below them. With both Biography and File Info installed, the inspector's header switches between them, as the pages' does, and opens on the first page, Biography. The Playlist and Now Playing tabs include icons when space allows (two pages only; with the Search page the switcher shows titles). Open drawers and the visualisation pane highlight their buttons in the system accent colour.
 
 - **Refined** uses opaque panels and bars on a neutral background with a fine divider under each header.
 - **Glass** adds a soft tint over the window blur, translucent panels and brighter header highlights. On macOS 26 and later the player bar and the top band are Liquid Glass; nothing else is, so glass never sits on glass. Before macOS 26 the bars get the translucent panel fill.
@@ -133,7 +133,7 @@ The sidebar and the inspector each have a drawer with tabs that folds open below
 
 - **Drawer buttons** sit at the right of the 36 pt side headers. A list icon opens Queue or Library, and a grid opens drawers that include services. The waveform button opens the visualisation pane. Show or Hide with the tab names ("Show Queue and Library") in the shell menu does the same. The header and the button are there only while the drawer has a tab that is installed.
 - **Tabs**: switched with a control at the top of the drawer, as the pages are; with one tab there is no control. Defaults: Queue (Queue Manager) and Library (foobar2000's Album List) in the sidebar; Last.fm (Last.fm Scrobbler), Tidal and Cloud (Cloud Streamer) in the inspector. Preferences pick up to 3 per drawer from these five; under "From the layout line" the line can list any hostable elements, with no cap (see [Parameters](#parameters)).
-- **One of each**: a tab is left out when its component is already shown as a side's component, a page, or (in the inspector's drawer) a sidebar tab, under any name the component answers to. A tab that isn't installed is left out too. The console names both, at start and whenever a Preferences change alters the list.
+- **One of each**: a tab is left out when its component is already shown as the sidebar's component, an inspector page, a page, or (in the inspector's drawer) a sidebar tab, under any name the component answers to. A tab that isn't installed is left out too. The console names both, at start and whenever a Preferences change alters the list.
 - **Created when first shown**: a tab's component is created only when the drawer is open, that tab is selected and the side is on, so Tidal and Cloud start their saved search, and Last.fm its fetch, only once their tab shows. A created tab stays loaded, hidden, while the drawer is folded, another tab is selected or the side is off. Changing the drawer's tabs or the side's component, or closing the shell, removes them.
 - **Remembered**: the open state, the height and the selected tab, per drawer.
 - **Size**: it opens at half the column, or at its dragged height fitted to the column; drag the gap above it to resize. Opening never changes the window's size, as with the pane, and neither does turning a side back on with its drawer left open. A tab never resizes the drawer, the side or the window: one bigger than the drawer is clipped at its right and bottom, and one that keeps a smaller size of its own sits at the drawer's top left.
@@ -151,6 +151,7 @@ The shell hosts whatever is installed. An older version still works, but looks a
 | Pages, sidebar | foobar2000's playlist view and playlist list (Preferences choices) | any (not tried in the app yet) | |
 | Sidebar | Playlist Organizer | any | |
 | Inspector | Biography | any | |
+| Inspector | File Info (SimPlaylist's `jl_fileinfo`) | SimPlaylist 2.1 or later | not shown: the inspector is Biography alone |
 | Player bar | Playback Controls | 0.2.0 or later | its classic layout, the track name beside the buttons |
 | Player bar or top band | Waveform Seekbar | 2.1.1 or later | its classic look, with its own background |
 | Pane | Spectrum | 1.1.2 or later | starts moving about 3 s after the pane opens; draws its own background |
@@ -172,7 +173,7 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 | `sidebar` | `plorg`, or the Preferences choice | sidebar element, or `none` |
 | `pages` | `simplaylist,albumart_ext`, with the Preferences choice first (`simplaylist,jl_search,albumart_ext` with SimPlaylist with Search) | pages, comma-separated, switched with the control above them |
 | `titles` | built-in labels | page labels in page order, comma-separated |
-| `inspector` | `biography` | inspector element, or `none` |
+| `inspector` | `biography,jl_fileinfo` | inspector pages, comma-separated, switched with the control above them, or `none`; one name is one page with no control |
 | `controls` | `playback_controls` | left part of the bar, or `none` |
 | `seekbar` | `waveform-seekbar` | rest of the bar, or `none` |
 | `sidebar_drawer` | the Preferences tabs | sidebar drawer tabs, comma-separated in tab order, or `none` |
@@ -180,6 +181,7 @@ Most setups need none: Preferences pick the layout. The layout line still takes 
 
 - **Region keys** (`sidebar`, `pages`, `titles`, `inspector`, `controls`, `seekbar`, `sidebar_drawer`, `inspector_drawer`) count only under the preset "From the layout line". Under the other two they are ignored, and the console says so once.
 - **Under "From the layout line"**: a key the line leaves out gets its default if that component is installed (`sidebar` and the first page: the components chosen in Preferences, and with SimPlaylist with Search the Search page too, `titles=` then giving it no title of its own; a drawer key: the tabs chosen in Preferences); `none` or an empty value means no region or no drawer; a name that isn't installed shows a placeholder that names it.
+- **`inspector=`** is a list. Its default keeps the pages that are installed, so without File Info the inspector is Biography alone; a name the line gives that isn't installed shows a placeholder page. A component named twice, under any of its names, is shown once.
 - **Drawer lists** differ in two ways: a name that isn't installed, or that is shown elsewhere, is left out instead of getting a placeholder; and there is no cap on the number of tabs. A tab's label is its Preferences title (Queue, Library, Last.fm, Tidal, Cloud), otherwise the page label rules.
 - **`chrome=`** from the prototype is ignored: the titlebar is in Preferences.
 
@@ -187,6 +189,7 @@ Examples, with "From the layout line":
 
 - `jl_shell inspector=queue_manager pages=simplaylist,albumlist titles=Playlist,Library`: Queue Manager and Album List are now shown elsewhere, so the default sidebar drawer has no tab left and no button.
 - `jl_shell sidebar_drawer=queue_manager,playlist-picker inspector_drawer=none`
+- `jl_shell inspector=jl_fileinfo,biography`: File Info first, then Biography. `inspector=biography` is Biography alone, as before.
 
 Any element the census lists as hostable works (`meter=1`, below), foobar2000's own panes included: playlist, albumlist, playlist-picker, selection-properties, console, audiounit, albumart. Containers (`splitter`, `tabs`) are not elements.
 
@@ -196,7 +199,8 @@ Any element the census lists as hostable works (`meter=1`, below), foobar2000's 
 
 - pages default to `simplaylist,albumart_ext,spectrum`, with the Playlist page chosen in Preferences in place of `simplaylist` (SimPlaylist with Search: `jl_search` after it; applied at once; `pages=` comes first); sidebar, inspector, controls and seekbar to none; `meter` to 0;
 - no background, panels, pane, drawers, pane modes or look variants, and it never changes the window; `sidebar_drawer=` and `inspector_drawer=` are ignored;
-- a bar along its bottom when `controls=` or `seekbar=` is given.
+- a bar along its bottom when `controls=` or `seekbar=` is given;
+- an `inspector=` list of two or more names gives pages with a switcher, as `pages=` does.
 
 Example: `jl_shell mode=tabs pages=albumlist,playlist-picker,plorg titles=Library,Playlists,Organizer`
 
@@ -211,7 +215,7 @@ The shell creates each hosted component with an `NSDictionary` of exactly two la
 | `pane` | each visualisation in the pane, Spectrogram included |
 | `page` | each page, and the Spectrogram over the playlist |
 | `sidebar` | the sidebar |
-| `inspector` | the inspector |
+| `inspector` | each inspector page |
 | `drawer` | each drawer tab |
 
 Reading them:
@@ -284,7 +288,7 @@ State the shell writes itself, with no notification:
 - **Spectrogram over the playlist** answers a right-click with its own menu; the page switcher's header and the gaps still give the shell menu.
 - **Vectorscope** has no slot support yet: it draws its own background, an opaque tile beside a transparent Spectrum. Before 1.1.2 it is also blank for about 3 s each time the pane opens.
 - **Biography** turned on mid-track shows no track until the next one starts.
-- **Side headers**: while a drawer has tabs, its side's component is 36 pt shorter, for the header that holds the button.
+- **Side headers**: while a drawer has tabs, or the inspector has two pages, the side's component is 36 pt shorter, for the header that holds the button or the switcher.
 - **Narrow window**: turning the sidebar or inspector on can make the window wider when the other regions are already at their minimum widths (AppKit's rule).
 - **Very short window**: in a column under 288 pt, the pane or a drawer opens at half of it and the part above gets the rest, both under their usual minimum heights (160 and 120 pt); so does a drawer left open when its side is turned back on.
 - **A fold already open**: with the pane or a drawer open, a preset switch, a titlebar change or leaving full screen may still grow a short window (not checked).
@@ -297,7 +301,7 @@ State the shell writes itself, with no notification:
   - Any other items added to foobar2000's toolbar aren't in the button while Compact is on.
   - Full screen follows macOS: the toolbar stays hidden and the waveform band's strip keeps its height.
 - **Before macOS 26**: Glass has no Liquid Glass. Nothing before macOS 26 has been tested.
-- **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page (drawer tabs are remembered), more than 3 tabs per drawer in Preferences, a resizable top band, a main-menu command or shortcut for the pane or the drawers, cover art in the bar.
+- **Not in the preview**: editing the regions (edit mode, page templates), a theme palette, remembering the selected page or inspector page (drawer tabs are remembered), more than 3 tabs per drawer in Preferences, a resizable top band, a main-menu command or shortcut for the pane or the drawers, cover art in the bar.
 
 ## Building
 

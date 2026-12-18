@@ -1129,6 +1129,7 @@ First release, contributed by @Scannou (#56).
 
 #### Added
 - **SimPlaylist with Search**: a third Playlist page choice adds a Search page after the Playlist page (needs SimPlaylist 2.1).
+- **Inspector pages**: Biography and File Info share the inspector, switched at its top (File Info needs SimPlaylist 2.1; without it the inspector stays Biography alone); `inspector=` takes a comma list.
 
 ### [0.2.2] - 2026-12-17
 
