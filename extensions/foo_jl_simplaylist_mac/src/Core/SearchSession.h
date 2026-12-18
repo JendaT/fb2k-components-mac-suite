@@ -13,7 +13,6 @@
 //    keeps it; later pages only fill empty slots. Playlists have no section in v1.
 //  - The Enter target: the marked source, the first visible one until moved (U3's up and down arrows).
 //  - The texts each source's line shows (3.5).
-//  - The Show cap (S22, D458): a Show takes the first 50,000 handles of the sorted result, and the strip says so.
 //  And searchOrigin(), the origin a search Show writes (5.5).
 //
 //  Its enums mirror jl_source_api.h's values, because that header includes the SDK: EntityKind is jl_entity_kind,
@@ -82,11 +81,6 @@ inline size_t slotCount(Section section) {
 
 inline const char *emptyFieldText() { return "Type to search. Return shows the results in the Browser."; }
 
-// The Show cap (S22, D458): until W18b makes a 200k Show fast enough, a Show takes the first kShowCap handles in the
-// sort's order (the sort runs on all of them).
-inline constexpr size_t kShowCap = 50000;
-inline size_t showCount(size_t hits) { return hits < kShowCap ? hits : kShowCap; }
-
 // "1,204": digits grouped by threes with commas.
 inline std::string groupDigits(uint64_t value) {
     std::string digits = std::to_string(value);
@@ -96,12 +90,6 @@ inline std::string groupDigits(uint64_t value) {
         out += digits[i];
     }
     return out;
-}
-
-// What the strip says after a capped Show: "Showing the first 50,000 of 61,204"; empty when nothing was cut.
-inline std::string showCapText(size_t hits) {
-    if (hits <= kShowCap) return std::string();
-    return "Showing the first " + groupDigits(kShowCap) + " of " + groupDigits(hits);
 }
 
 inline const char *kindNoun(EntityKind kind, bool plural) {

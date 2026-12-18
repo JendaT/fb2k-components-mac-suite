@@ -10336,7 +10336,8 @@ def search_flow_check_show(launch):
                                                                                         r.get("shows", "-"))
         if bad:
             b = bad[0]
-            reasons = [k for k in ("count_ok", "kind_ok", "label_ok", "gen_ok", "holds", "cap_ok", "responder", "focus",
+            # strip_ok from D455's cap's removal (W18b); cap_ok on a label from before it.
+            reasons = [k for k in ("count_ok", "kind_ok", "label_ok", "gen_ok", "holds", "strip_ok", "cap_ok", "responder", "focus",
                                    "same_browser", "settled", "came") if b.get(k) == "0" and not (
                                        k in ("responder", "focus") and b.get("embedded") == "0")]
             text += "; show %s: %s (hits %s, count %s)" % (b.get("show"), ", ".join(reasons) or "-", b.get("hits"),

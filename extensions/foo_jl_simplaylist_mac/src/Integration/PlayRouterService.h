@@ -106,8 +106,8 @@ struct FoundShow {
     std::string entity;  // the provider's GUID text, or "<guid>/<kind>/<id>" for a container (U3)
 };
 
-// Enter's Show: the tracks, in order, into the router's Browser after one undo point there, as showTracksAt does. The
-// caller has capped them (SearchSession::showCount). False in mode 0, with no track, or when the router refuses. Main.
+// Enter's Show: the tracks, in order, into the router's Browser after one undo point there, as showTracksAt does. All of
+// them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the router refuses. Main.
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show);
 
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the

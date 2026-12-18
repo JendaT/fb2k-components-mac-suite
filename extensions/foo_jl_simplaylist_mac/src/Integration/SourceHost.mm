@@ -454,23 +454,16 @@ public:
             impl->finishShow(ShowOutcome::NoMatches, impl->session.noMatchesText(impl->showSource));
             return;
         }
-        const size_t shown = SearchSession::showCount(hits);
-        metadb_handle_list capped;
-        if (shown == hits) {
-            capped = tracks;
-        } else {
-            capped.prealloc(shown);
-            for (size_t i = 0; i < shown; i++) capped.add_item(tracks[i]);
-        }
+        // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
         FoundShow show;
         show.label = impl->label;
         show.query = impl->text;
         show.entity = impl->provider(impl->showSource).guid;
-        if (!simplaylist::showFound(capped, show)) {
+        if (!simplaylist::showFound(tracks, show)) {
             impl->finishShow(ShowOutcome::Refused, std::string());
             return;
         }
-        impl->finishShow(ShowOutcome::Shown, shown < hits ? SearchSession::showCapText(hits) : std::string());
+        impl->finishShow(ShowOutcome::Shown, std::string());
     }
 
 private:

@@ -8150,14 +8150,14 @@ check("search flow: a drag out of order fails", sf_case(pf_field("search_flow_st
 check("search flow: a missing step fails", sf_case(pf_drop("step=drag")), "fail: " + SF_DRAG)
 # H4 (design S37): the find step.
 check("search flow: the find's evidence", sf_evidence(SF_FIND),
-      ["50000 of 50000 Browser tracks found (every one expected: own engine, plain words); steps, Esc and Cmd+Shift+F as "
+      ["61000 of 61000 Browser tracks found (every one expected: own engine, plain words); steps, Esc and Cmd+Shift+F as "
        "expected"])
 SF_FIND_OFF = edit_file("events-1.tsv", lambda lines: [
     l.replace("step=find ok=1", "step=find ok=0").replace("count_ok=1", "count_ok=0").replace("host_focus=1", "host_focus=0")
     if "step=find" in l else l for l in lines])
 check("search flow: a find that missed tracks fails", sf_case(SF_FIND_OFF), "fail: " + SF_FIND)
 check("search flow: and says what", sf_evidence(SF_FIND, SF_FIND_OFF),
-      ["50000 of 50000 Browser tracks found (every one expected: own engine, plain words); failed: count, host focus"])
+      ["61000 of 61000 Browser tracks found (every one expected: own engine, plain words); failed: count, host focus"])
 check("search flow: a missing find step fails", sf_case(pf_drop("step=find")), "fail: " + SF_FIND)
 check("search flow: a find with no Browser says why",
       sf_evidence(SF_FIND, pf_field("search_flow_step", "ok", "0 why=no_browser", "step=find")), ["no_browser"])

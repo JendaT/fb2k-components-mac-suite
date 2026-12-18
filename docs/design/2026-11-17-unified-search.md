@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S38)
+## Corrections after 2.0.0 (S15-S39)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), and S38 the shell's Search page renamed Browser (D539). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S38 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), and S39 the 50k Show cap's removal (D545). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S39 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -244,6 +244,12 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 **S38 (2026-12-18, the user's hands-on S1, S2, S5; D539): JL Shell's Search page is called Browser.**
 - **Name:** JL Shell titles its `jl_search` page "Browser" and the Playlist page's third choice "SimPlaylist with Browser". Stored values (`playlist_element=jl_search`) and the element name are unchanged. This amends S36's page and choice names.
 - **Shell behaviour around it (shell side, `dev/shell-search`):** the visualization pane's fold is kept per page in layouts with a Browser page, the Browser page starting folded (S2); with Browsing on, activating the Browser playlist shows the Browser page and activating another while it shows goes to the Playlist page (S5).
+
+**S39 (2026-12-18, W18b; D545): the 50k Show cap is gone.**
+- **Why:** W18b met p7-design section 6's item 3 at 200k, with the role band's reads counted in the gate: the longest block of the panel's work on main was 6.5 ms median, 6.6 highest, against 16 ms (label w18b1). D455 removes the cap once that holds.
+- **What changes:** a Show puts every hit in the Browser. `SearchSession`'s `kShowCap`, `showCount` and `showCapText` are gone, and the host passes the resolved list to `showFound` as it is. The strip says nothing after a Show; no "Showing the first 50,000 of N".
+- **Amended:** S22's second and third bullets, section 9 item 10's cap and where the cap sits (D455, D458); section 9 item 10 itself (now: no cap); and S34's "a capped Show's text is the notice" (its Return bullet). S22's other bullets stand as history.
+- **Probe:** the search flow's Show expects the Browser's count to equal the hits and the strip's line to be Local's (`strip_ok`, in place of `capped` and `cap_ok`).
 
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.

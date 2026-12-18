@@ -350,7 +350,7 @@ NSString *stringOf(const std::string &text) {
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
             // would play and Q queue.
             if (_edits == _editsAtReturn) [self focusBrowserAtFirstItem:YES];
-            [self setNotice:text action:nil tag:kNoticeTag];  // the cap's "Showing the first 50,000 of N", if any
+            [self setNotice:text action:nil tag:kNoticeTag];  // empty: the strip's own lines again
         } else if (!SimPlaylistVisibleBrowserPanelExists()) {
             [self setNotice:kNoBrowserPanelText action:@(simplaylist::kCopyBrowserLineTitle) tag:kCopyLineTag];
         } else {

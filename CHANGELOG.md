@@ -43,6 +43,7 @@ Unified search, first cut; untested in the app.
 - **Show in Browser**: Only while a Browser panel is visible.
 - **Panel lines**: A (?) explains the four panels and how to add one.
 - **Browser**: Large Shows spend less time on the main thread updating the Browser panel.
+- **Large searches**: Return shows every match in the Browser; the 50,000-track cap is gone.
 
 #### Fixed
 - **Search duplicates**: Accented paths in two Unicode forms show once.

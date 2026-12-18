@@ -13,8 +13,8 @@
 //    or written; its [Turn On Browsing] writes jl.browsing.enabled = 1 alone, as Preferences' checkbox does, and once the
 //    router has applied it the same Return goes on, if the field still holds its text; [Not Now] clears the prompt.
 //    Otherwise the host resolves the marked source's full result and shows it in the Browser (PlayRouterService's
-//    showFound), and focus moves to the embedded Browser at its first row. No matches, a failure or a cap (the first
-//    50,000) are said on the strip. Return on an empty field does nothing.
+//    showFound), every match (no cap since W18b, D455), and focus moves to the embedded Browser at its first row. No
+//    matches or a failure are said on the strip. Return on an empty field does nothing.
 //  - Esc clears the text; on an empty field, and Down at any time, it focuses the embedded Browser.
 //  - Cmd+Shift+F anywhere in its window while it shows there focuses the field with the text selected (design S37, H5;
 //    SimPlaylistMenuSearch.h's registry, Integration/SearchPageShortcut.h). Cmd+F in the field selects its text; in the

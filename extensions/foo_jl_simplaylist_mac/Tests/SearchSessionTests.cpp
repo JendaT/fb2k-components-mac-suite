@@ -7,7 +7,7 @@
 //  source from searching; Return starts enter-only sources and ends a debounce); generations (stale and finished
 //  deliveries dropped, unique across sources); expire and nextWake; fixed slots, append-only, mixes in Tracks; a flood
 //  (rows past the limit dropped, a page that changes nothing says so, U1-4); the Enter target and its moves;
-//  knownEmpty; every line text; groupDigits; the Show cap; searchOrigin.
+//  knownEmpty; every line text; groupDigits; searchOrigin. (The Show cap's tests went with the cap: W18b, D455.)
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -322,16 +322,6 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
 }
 
-void testShowCap() {
-    g_context = "show cap";
-    CHECK_EQ(showCount(0), 0, "none");
-    CHECK_EQ(showCount(49999), 49999, "under the cap");
-    CHECK_EQ(showCount(50000), 50000, "at the cap");
-    CHECK_EQ(showCount(200000), 50000, "over the cap");
-    CHECK_STR(showCapText(50000), "", "nothing cut at the cap");
-    CHECK_STR(showCapText(61204), "Showing the first 50,000 of 61,204", "the strip's text");
-}
-
 void testOrigin() {
     g_context = "origin";
     const jl_router::Origin o =
@@ -367,7 +357,6 @@ int main() {
     testEnterTarget();
     testKnownEmpty();
     testLines();
-    testShowCap();
     testOrigin();
     TEST_MAIN_END();
 }

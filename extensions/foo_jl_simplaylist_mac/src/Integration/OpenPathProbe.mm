@@ -19928,9 +19928,9 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //            whose np_made says the first Play made Now Playing, and the trial ends
 //   show     mode 1: Shows at the candidates' hits (each pick's first characters, counted on the reference): the two
 //            nearest kFlowTarget alternating kFlowPairShows times, then the nearest kFlowTargetLarge, then the largest.
-//            Each: the Browser holds min(hits, the cap), its origin a search with the text's label and a new gen, the cap
-//            text when capped, the embedded Browser first responder at item 0. "# search_flow_return" is stamped at
-//            the Return, so the report finds the first grouped draw after it
+//            Each: the Browser holds every hit (no cap since W18b, D455), its origin a search with the text's label and a
+//            new gen, the strip's line Local's, the embedded Browser first responder at item 0. "# search_flow_return" is
+//            stamped at the Return, so the report finds the first grouped draw after it
 //   undo     Cmd+Z through the Browser panel: the Show before the last; Cmd+Shift+Z: the last again
 //   empty    Return on an empty field: the Browser's list and origin as they were, no notice
 //   fork     Return in the Browser panel on row kFlowForkItem: the router's fork, its start recorded at Now Playing's
@@ -20583,16 +20583,15 @@ void flowShowNext(FlowRunPtr run) {
                         const size_t browser = rolePlaylist(jl_router::Role::Browser);
                         const RouterList after = routerList(browser);
                         const std::optional<jl_router::Origin> origin = routerOrigin(browser);
-                        const size_t want = std::min<size_t>(shown.hits, SearchSession::kShowCap);
-                        const bool countOk = after.found && after.count == want;
+                        // Every hit: no cap since W18b (D455).
+                        const bool countOk = after.found && after.count == shown.hits;
                         const bool kindOk = origin && origin->kind == "search";
                         const bool labelOk = origin && origin->label == LocalQuery::searchLabel(shown.text);
                         const bool genOk = origin && origin->gen != 0 && origin->gen != run->lastGen;
                         const bool holds = routerHolds(origin, after);
-                        const bool capped = shown.hits > SearchSession::kShowCap;
+                        // The strip's usual line after a Show, Local's.
                         const std::string notice = flowStripLast(*run);
-                        const bool capOk = capped ? notice == SearchSession::showCapText(shown.hits)
-                                                  : notice.rfind("Local", 0) == 0;
+                        const bool stripOk = notice.rfind("Local", 0) == 0;
                         SimPlaylistController *panel = flowBrowserPanel(*run);
                         const bool embedded = run->element.browserController != nil;
                         NSWindow *window = panel.playlistView.window;
@@ -20600,16 +20599,16 @@ void flowShowNext(FlowRunPtr run) {
                         const bool focus = browser != SIZE_MAX && after.count > 0 && manager->playlist_get_focus_item(browser) == 0;
                         const bool warm = run->showAt >= spl_probe::kFlowWarmShows;
                         const bool pair = run->showAt < spl_probe::kFlowPairShows;
-                        const bool ok = returned && settled && came && countOk && kindOk && labelOk && genOk && holds && capOk &&
+                        const bool ok = returned && settled && came && countOk && kindOk && labelOk && genOk && holds && stripOk &&
                                         responder && (!embedded || focus) && browser == browserBefore;
                         noteAt("search_flow_return", returnNs,
                                "index=%lu show=%zu hits=%zu pair=%d warm=%d resolve_ms=%.1f", (unsigned long)run->index,
                                run->showAt, shown.hits, pair ? 1 : 0, warm ? 1 : 0, (double)(cameNs - returnNs) / 1e6);
                         note("search_flow_show",
                              "index=%lu show=%zu ok=%d hits=%zu count=%zu count_ok=%d kind_ok=%d label_ok=%d gen_ok=%d holds=%d "
-                             "capped=%d cap_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu",
+                             "strip_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu",
                              (unsigned long)run->index, run->showAt, ok ? 1 : 0, shown.hits, after.count, countOk ? 1 : 0,
-                             kindOk ? 1 : 0, labelOk ? 1 : 0, genOk ? 1 : 0, holds ? 1 : 0, capped ? 1 : 0, capOk ? 1 : 0,
+                             kindOk ? 1 : 0, labelOk ? 1 : 0, genOk ? 1 : 0, holds ? 1 : 0, stripOk ? 1 : 0,
                              embedded ? 1 : 0, responder ? 1 : 0, focus ? 1 : 0, browser == browserBefore ? 1 : 0,
                              settled ? 1 : 0, came ? 1 : 0, spl_probe::searchTextLength(shown.text));
                         if (ok) run->showsOk++;

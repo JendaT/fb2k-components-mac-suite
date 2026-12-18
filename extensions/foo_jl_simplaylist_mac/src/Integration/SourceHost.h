@@ -11,8 +11,8 @@
 //  - Guarding: every provider call is in a catch (...), which here catches an Objective-C exception too. One that
 //    throws hides that source for the process, logged once.
 //  - One task per source: a keystroke cancels the running search; a delivery for any other generation is dropped.
-//  - Enter: the marked source's resolve of a query ref for the text, the first SearchSession::kShowCap handles shown
-//    through PlayRouterService::showFound. The next keystroke cancels it.
+//  - Enter: the marked source's resolve of a query ref for the text, every handle it gives shown through
+//    PlayRouterService::showFound (no cap since W18b, D455). The next keystroke cancels it.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -40,7 +40,7 @@ struct HostLine {
 };
 
 enum class ShowOutcome {
-    Shown,      // the Browser holds the result; the text says if it was capped
+    Shown,      // the Browser holds the result, all of it; the text is empty
     NoMatches,  // nothing found: nothing was written; the text is "No matches in <source>"
     Failed,     // the source failed or timed out; the text says so
     Refused,    // Browsing is off, or the router refused the Show
