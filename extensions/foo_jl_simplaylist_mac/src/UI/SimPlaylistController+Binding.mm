@@ -16,6 +16,7 @@
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/RoleBandText.h"
+#include "../Core/OpenPathTimers.h"
 #include "../Core/RolePanelPlan.h"
 #include "../Core/ShutdownGate.h"
 #include "../Integration/PanelTargets.h"
@@ -90,6 +91,11 @@ static const int64_t kBandNoteSeconds = 3;
 // state's button, [Save] while the playlist has tracks (W17). For 3 s after a Save the note "Saved as ..." in its place,
 // while the band would still offer [Save]; a state that wouldn't drops the note.
 - (void)refreshRoleBand {
+    // W18b: the band's whole read, with how many order hashes it made (band_hash, the probe's count).
+    SPL_BEGIN(band);
+#if SIMPLAYLIST_PROBE
+    const unsigned hashesBefore = simplaylist::routerProbeCounts().bandHashes;
+#endif
     const simplaylist::RolePanelPlan plan = [self rolePanelPlan];
     const bool holdsList = simplaylist::roleBandSaves(plan.band);
     std::string label;
@@ -114,6 +120,12 @@ static const int64_t kBandNoteSeconds = 3;
         [self setRoleBandButton:said.button forState:state];
     }
     _bandState = state;
+#if SIMPLAYLIST_PROBE
+    const t_size shownIndex = [self bandPlaylistIndex];
+    const t_size shownCount = shownIndex != SIZE_MAX ? playlist_manager::get()->playlist_get_item_count(shownIndex) : 0;
+    SPL_END(band, (int32_t)(simplaylist::routerProbeCounts().bandHashes - hashesBefore), label.empty() ? 0 : 1,
+            (int32_t)shownCount);
+#endif
 }
 
 // [Turn On...] opens SimPlaylist's Preferences, where the switch is (D226), only while Browsing is offered: with it hidden

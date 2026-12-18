@@ -88,6 +88,7 @@
 #include "../Core/TextIndex.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
+#include "../Core/RoleBandText.h"
 #include "../Core/TitleFormatHelper.h"
 #include "../Core/WelcomeSheetPolicy.h"
 #include "BackgroundLayoutBuilder.h"
@@ -3021,6 +3022,7 @@ void startBrowserEdits(std::shared_ptr<EditsTrial> trial, dispatch_block_t next)
 void browserShowItems(const EditsTrial &trial, EditStep step, size_t count, metadb_handle_list &out);
 void browserShow(EditsTrial &trial);
 void noteBrowserShow(const EditsTrial &trial, int step);
+void checkBrowserBand(std::shared_ptr<EditsTrial> trial, dispatch_block_t then);
 
 size_t editStepCount(const EditsTrial &trial) {
     if (trial.browser) return sizeof(kBrowserEditSteps) / sizeof(kBrowserEditSteps[0]);
@@ -3215,6 +3217,13 @@ void waitForEditStep(std::shared_ptr<EditsTrial> trial, EditStep step, dispatch_
             afterMs(kBetweenTrialsMs, ^{
                 if (step == edit_put_back) {
                     finishPutBack(trial, next);
+                } else if (trial->browser && step == edit_show_same_count) {
+                    // W18b: the band across a same-count undo and redo, between this step and the next, outside both.
+                    checkBrowserBand(trial, ^{
+                        afterMs(kBetweenTrialsMs, ^{
+                            runEditStep(trial, next);
+                        });
+                    });
                 } else {
                     runEditStep(trial, next);
                 }
@@ -7070,7 +7079,9 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 performKeyEquivalent: gives the first Show's list back, and the band reads plain "Browser" (the origin
 //                 no longer holds the list) or the first Show's label (an origin that holds it and names the first),
 //                 never the second's (band=plain|first|second|other; label_second says whether the origin still names
-//                 the second, reported, not gated, BC-F); Cmd+Shift+Z gives the second list back, which its origin holds
+//                 the second, reported, not gated, BC-F); Cmd+Shift+Z gives the second list back, which its origin holds.
+//                 W18b: each read waits for the flush the key brings; band_undo_ok and band_redo_ok say whether the
+//                 panel's band shows the probe's own verdict, "-" here, as this panel follows the active playlist
 //   key_show      W16: "# menu_keys" first, the main menu's items bound to Option+Return (K14), none expected. Then the
 //                 10k fixture made active, a panel showing it first responder, its rows 2-4 selected (a click and a
 //                 shift-click) and Option+Return through its keyDown:: SimPlaylist's own Show (shows=1) puts those 3
@@ -7112,7 +7123,8 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 Playing as it was). A toggle would be a play_pause line, which the verdict holds to none
 //   key_return2   show(the 50k fixture's tracks), a new generation, then row 7 and Return: Now Playing holds the 50k list
 //   np_undo       Cmd+Z through the Now Playing panel: the first Show's list back; Cmd+Shift+Z: the second's
-//   browser_undo  as above, through the role:browser panel, the Browser never made active
+//   browser_undo  as above, through the role:browser panel, the Browser never made active; band_undo_ok and
+//                 band_redo_ok 1 or 0 (W18b)
 //   key_queue     the queue flushed; rows 0-4 of the Browser panel clicked and Q: 5 entries, each by handle and holding
 //                 the Browser's tracks 0-4 in order, and the queue column's map there names rows 0-4 as 1-5 (a queue_map
 //                 mark); then rows 0-1 of the Now Playing panel and Q: 2 more, by handle. Then flushed
@@ -7572,6 +7584,26 @@ SimPlaylistController *routerBrowserUndoPanel(const RouterRun &run) {
     return routerPanelShows(panel, routerBrowser(run)) ? panel : nil;
 }
 
+// W18b: what the Browser's band should read, by the probe's own verdict and never the panel's code: "Browser" and the
+// origin's label while the Browser holds the list that origin was written with (routerHolds), plain "Browser" otherwise.
+std::string browserBandExpected(const std::optional<jl_router::Origin> &origin, bool holds) {
+    return simplaylist::roleBandText(simplaylist::RoleBandState::Browser, holds && origin ? origin->label : std::string()).text;
+}
+
+// Whether the panel's band shows that, compared in the panel: only the answer leaves it (probeBandShows:).
+bool bandShowsExpected(SimPlaylistController *panel, const std::optional<jl_router::Origin> &origin, bool holds) {
+    const std::string expected = browserBandExpected(origin, holds);
+    return panel != nil && [panel probeBandShows:@(expected.c_str())];
+}
+
+// W18b: after a key in the Browser panel of the panels' launch, the flush it brings (the bound callback's) has come and
+// nothing of the panel's is out, so the band has been read again (refreshRoleBandForChanges). Launch 1's panel follows the
+// active playlist, whose undo no item callback of the panels' hears (D303), and has no band: nothing to wait for there.
+bool routerBandHeard(const RouterRun &run, SimPlaylistController *panel, uint64_t flushesBefore) {
+    if (!run.panels) return true;
+    return g_flushMarks.load(std::memory_order_relaxed) > flushesBefore && ![panel probeEditWorkPending];
+}
+
 void routerStepBrowserUndo(RouterRunPtr run) {
     const size_t browser = routerBrowser(*run);
     if (browser == SIZE_MAX) {
@@ -7587,32 +7619,51 @@ void routerStepBrowserUndo(RouterRunPtr run) {
             routerDone(run, "browser_undo", false, "no_panel", "panel=0");
             return;
         }
-        const size_t at = routerBrowser(*run);
+        const uint64_t flushesAtUndo = g_flushMarks.load(std::memory_order_relaxed);
         const bool keyUndo = routerUndoKey(*run, panel.playlistView, false);
-        const RouterList afterUndo = routerList(at);
-        const std::optional<jl_router::Origin> originUndo = routerOrigin(at);
-        const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
-        const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
-        const bool holdsUndo = routerHolds(originUndo, afterUndo);
-        // What the band reads after the undo (K18, BC-F): plain while the origin doesn't hold the list, its label while it
-        // does. Plain or the first Show's label pass; the second's never.
-        const char *band = !holdsUndo                                        ? "plain"
-                           : originUndo && originUndo->label == kRouterLabel1 ? "first"
-                           : originUndo && originUndo->label == kRouterLabel2 ? "second"
-                                                                             : "other";
-        const bool bandOk = strcmp(band, "plain") == 0 || strcmp(band, "first") == 0;
-        const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
-        const RouterList afterRedo = routerList(at);
-        const std::optional<jl_router::Origin> originRedo = routerOrigin(at);
-        const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
-        const bool holdsRedo = routerHolds(originRedo, afterRedo);
-        routerRestoreResponder(*run);
-        const bool ok = keyUndo && undoFirst && bandOk && keyRedo && redoSecond && holdsRedo;
-        routerDone(run, "browser_undo", ok, !keyUndo ? "key_not_taken" : !bandOk ? "band_second" : "",
-                   formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
-                             "redo_second=%d holds_after_redo=%d",
-                             keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0, band,
-                             keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0));
+        // The band is read again by the flush the undo brings, a turn or more later (I2): read after it.
+        routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+            return routerBandHeard(*run, panel, flushesAtUndo);
+        }, ^(bool undoHeard) {
+            const size_t at = routerBrowser(*run);
+            const RouterList afterUndo = routerList(at);
+            const std::optional<jl_router::Origin> originUndo = routerOrigin(at);
+            const bool undoFirst = sameList(afterUndo, routerList(playlistByGuid(run->f10k)));
+            const bool labelSecond = originUndo && originUndo->label == kRouterLabel2 && originUndo->gen == run->g2;
+            const bool holdsUndo = routerHolds(originUndo, afterUndo);
+            // What the band reads after the undo (K18, BC-F): plain while the origin doesn't hold the list, its label while
+            // it does. Plain or the first Show's label pass; the second's never.
+            const char *band = !holdsUndo                                        ? "plain"
+                               : originUndo && originUndo->label == kRouterLabel1 ? "first"
+                               : originUndo && originUndo->label == kRouterLabel2 ? "second"
+                                                                                 : "other";
+            const bool bandOk = strcmp(band, "plain") == 0 || strcmp(band, "first") == 0;
+            // W18b: what the panel's band shows, against that verdict; the panels' launch only, "-" in launch 1's.
+            const bool bandUndoShown = undoHeard && bandShowsExpected(panel, originUndo, holdsUndo);
+            const uint64_t flushesAtRedo = g_flushMarks.load(std::memory_order_relaxed);
+            const bool keyRedo = routerUndoKey(*run, panel.playlistView, true);
+            routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+                return routerBandHeard(*run, panel, flushesAtRedo);
+            }, ^(bool redoHeard) {
+                const size_t again = routerBrowser(*run);
+                const RouterList afterRedo = routerList(again);
+                const std::optional<jl_router::Origin> originRedo = routerOrigin(again);
+                const bool redoSecond = sameList(afterRedo, routerList(playlistByGuid(run->f50k)));
+                const bool holdsRedo = routerHolds(originRedo, afterRedo);
+                const bool bandRedoShown = redoHeard && bandShowsExpected(panel, originRedo, holdsRedo);
+                routerRestoreResponder(*run);
+                const bool bandsShown = !run->panels || (bandUndoShown && bandRedoShown);
+                const bool ok = keyUndo && undoFirst && bandOk && keyRedo && redoSecond && holdsRedo && bandsShown;
+                routerDone(run, "browser_undo", ok,
+                           !keyUndo ? "key_not_taken" : !bandOk ? "band_second" : !bandsShown ? "band_shown" : "",
+                           formatted("panel=1 key_undo=%d undo_first=%d label_second=%d holds_after_undo=%d band=%s key_redo=%d "
+                                     "redo_second=%d holds_after_redo=%d band_undo_ok=%s band_redo_ok=%s",
+                                     keyUndo ? 1 : 0, undoFirst ? 1 : 0, labelSecond ? 1 : 0, holdsUndo ? 1 : 0, band,
+                                     keyRedo ? 1 : 0, redoSecond ? 1 : 0, holdsRedo ? 1 : 0,
+                                     !run->panels ? "-" : bandUndoShown ? "1" : "0",
+                                     !run->panels ? "-" : bandRedoShown ? "1" : "0"));
+            });
+        });
     });
 }
 
@@ -8352,7 +8403,11 @@ void runRouterTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
 //            it is the router's resolved Browser, K15), and how many rows; the active playlist by class, whether it is the
 //            one at the start (active_same) and whether the Browser is active (browser_active, never: K12); and the
 //            distinct tracks in the list shown, with how many times over (the 200k's duplicates). Step 0 is before the
-//            first Show
+//            first Show. W18b: band_ok, whether the panel's band shows what the probe's own verdict says it should
+//            ("Browser" and the origin's label while holds, plain "Browser" otherwise), and hash_us, the router's order
+//            hash over the list alone, timed after edit_e. Between show_same_count and show_50k, "# browser_band": the
+//            Browser's undo (step 11's list back at the same count, the origin kept, so plain) and redo (the label back),
+//            each read after its flush has settled (checkBrowserBand)
 //   flick    "browser": 1, on the playlist the panel shows, the 200k Browser: 40 steps of 400 pt every 16 ms from its top
 //   browser  the fork at 200k through the installed lock (K2: never the core's default action, the start a recorder),
 //            then the cleanup
@@ -8406,6 +8461,17 @@ void browserShow(EditsTrial &trial) {
     trial.showResult = (int)result;
 }
 
+// The router's own order hash over a list, alone (jl_router's trackKey and orderHashAdd, as recordList makes it in a Show):
+// what hash_us times (W18b).
+uint64_t routerOrderOf(const metadb_handle_list &items) {
+    uint64_t order = jl_router::kOrderHashEmpty;
+    for (size_t i = 0; i < items.get_count(); i++) {
+        const playable_location &location = items[i]->get_location();
+        order = jl_router::orderHashAdd(order, jl_router::trackKey(location.get_path() ?: "", location.get_subsong()));
+    }
+    return order;
+}
+
 // How many different tracks a list holds: a location has one handle, so by the handle.
 size_t distinctTracks(const metadb_handle_list &items) {
     std::set<const metadb_handle *> seen;
@@ -8429,7 +8495,7 @@ void noteBrowserShow(const EditsTrial &trial, int step) {
     if (step == 0) {
         note("browser_show",
              "index=%lu step=0 result=- show_us=- count=%zu expected=- same=- holds=- undo=- panel_ref=%s panel_count=%ld "
-             "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=- repeats=-",
+             "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=- repeats=- band_ok=- hash_us=-",
              (unsigned long)trial.timed.index, held.count, panelRef, panelCount, opens, boundRefClassOf(trial.refs, active),
              activeSame ? 1 : 0, browserActive ? 1 : 0);
         return;
@@ -8438,13 +8504,125 @@ void noteBrowserShow(const EditsTrial &trial, int step) {
     const std::optional<jl_router::Origin> origin = routerOrigin(browser);
     const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser);
     const bool same = sameList(held, shown);
+    const bool holds = routerHolds(origin, held);
+    // W18b: the band against the probe's own verdict, and the router's order hash over the list alone, as the Show's
+    // recordList makes it, timed here after edit_e, never before the Show: show_us times what it always did.
+    const bool bandOk = bandShowsExpected(controller, origin, holds);
+    const uint64_t hashBegan = nowNs();
+    const uint64_t routerOrder = routerOrderOf(trial.shown);
+    const uint64_t hashNs = nowNs() - hashBegan;
     note("browser_show",
          "index=%lu step=%d result=%d show_us=%llu count=%zu expected=%zu same=%d holds=%d undo=%d panel_ref=%s panel_count=%ld "
-         "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=%zu repeats=%d",
+         "panel_opens=%ld active=%s active_same=%d browser_active=%d distinct=%zu repeats=%d band_ok=%d hash_us=%llu",
          (unsigned long)trial.timed.index, step, trial.showResult, (unsigned long long)(trial.showNs / NSEC_PER_USEC), held.count,
-         shown.count, same ? 1 : 0, routerHolds(origin, held) ? 1 : 0, undo ? 1 : 0, panelRef, panelCount, opens,
+         shown.count, same ? 1 : 0, holds ? 1 : 0, undo ? 1 : 0, panelRef, panelCount, opens,
          boundRefClassOf(trial.refs, active), activeSame ? 1 : 0, browserActive ? 1 : 0, distinctTracks(trial.shown),
-         step == edit_show_200k ? kBrowserScratchRepeats : 1);
+         step == edit_show_200k ? kBrowserScratchRepeats : 1, bandOk ? 1 : 0,
+         (unsigned long long)(routerOrder == shown.routerOrder ? hashNs / NSEC_PER_USEC : 0));
+}
+
+// W18b: one read of the Browser for "# browser_band": its list against step 12's, its origin, the probe's own verdict, the
+// panel's band against that verdict (in the panel, only the answer leaves it), and the band's order hashes since `hashes`.
+struct BrowserBandRead {
+    bool changed = false;     // not the list step 12 showed
+    bool countKept = false;   // the same count as step 12's
+    bool holds = false;       // routerHolds: the origin's list is the one held
+    bool bandOk = false;
+    unsigned hashes = 0;
+};
+
+BrowserBandRead readBrowserBand(const EditsTrial &trial, unsigned hashesBefore) {
+    BrowserBandRead read;
+    const size_t browser = playlistByGuid(trial.browserGuid);
+    const RouterList held = routerList(browser);
+    const RouterList shown = routerListOf(trial.shown);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    read.changed = !sameList(held, shown);
+    read.countKept = held.found && held.count == shown.count;
+    read.holds = routerHolds(origin, held);
+    read.bandOk = bandShowsExpected(g_controller, origin, read.holds);
+    read.hashes = simplaylist::routerProbeCounts().bandHashes - hashesBefore;
+    return read;
+}
+
+// Until the undo's or the redo's flush has come and the panel has settled after it as an edit step does
+// (isEditStepSettled: a flush, nothing of the panel's out, a draw and the usual quiet after it), or the trial's timeout.
+// Nothing to wait for when the restore didn't happen.
+void waitForBrowserBand(bool restored, uint64_t sinceNs, uint64_t flushesBefore, uint64_t drawsBefore,
+                        void (^then)(bool settled)) {
+    if (!restored) {
+        then(false);
+        return;
+    }
+    const uint64_t now = nowNs();
+    EditStepProgress progress;
+    progress.flushes = g_flushMarks.load(std::memory_order_relaxed) - flushesBefore;
+    progress.detectionOpen = g_detectionOpen.load(std::memory_order_relaxed);
+    progress.panelWorkOut = [g_controller probeEditWorkPending];
+    progress.draws = g_drawCount - drawsBefore;
+    progress.sinceLastDrawNs = progress.draws > 0 ? now - g_lastDrawNs : 0;
+    if (progress.flushes > 0 && !progress.panelWorkOut && progress.draws > 0 && progress.sinceLastDrawNs >= kSettledQuietNs) {
+        progress.artPending = [[AlbumArtCache sharedCache] probePendingLoadCount];
+        progress.artRedrawPending = artRedrawPending();
+    }
+    const bool settled = isEditStepSettled(progress);
+    if (settled || now - sinceNs >= kTrialTimeoutNs) {
+        then(settled);
+        return;
+    }
+    afterMs(kSettledPollMs, ^{
+        waitForBrowserBand(true, sinceNs, flushesBefore, drawsBefore, then);
+    });
+}
+
+// The band memo's forgetting, in the app (W18b, I1): after step 12's Show, the host's undo puts step 11's list back at the
+// same count without the origin (u2xrouter: label_second=1 holds_after_undo=0), so the band must read plain "Browser"; a
+// memo that kept step 12's entry would show the label. The redo puts step 12's list back, and the label must come back.
+// Each read waits for the flush the restore brings. Called between step 12's edit_e and step 13's edit_b, outside every
+// step's window; step 13 then starts from step 12's list as it always did.
+void checkBrowserBand(std::shared_ptr<EditsTrial> trial, dispatch_block_t then) {
+    try {
+        auto manager = playlist_manager::get();
+        const size_t browser = playlistByGuid(trial->browserGuid);
+        const unsigned hashesAtUndo = simplaylist::routerProbeCounts().bandHashes;
+        const uint64_t undoNs = nowNs();
+        const uint64_t flushesAtUndo = g_flushMarks.load(std::memory_order_relaxed);
+        const uint64_t drawsAtUndo = g_drawCount;
+        const bool undo = browser != SIZE_MAX && manager->playlist_is_undo_available(browser) &&
+                          manager->playlist_undo_restore(browser);
+        waitForBrowserBand(undo, undoNs, flushesAtUndo, drawsAtUndo, ^(bool undoSettled) {
+            try {
+                const BrowserBandRead afterUndo = readBrowserBand(*trial, hashesAtUndo);
+                auto pm = playlist_manager::get();
+                const size_t again = playlistByGuid(trial->browserGuid);
+                const unsigned hashesAtRedo = simplaylist::routerProbeCounts().bandHashes;
+                const uint64_t redoNs = nowNs();
+                const uint64_t flushesAtRedo = g_flushMarks.load(std::memory_order_relaxed);
+                const uint64_t drawsAtRedo = g_drawCount;
+                const bool redo = undo && again != SIZE_MAX && pm->playlist_is_redo_available(again) &&
+                                  pm->playlist_redo_restore(again);
+                waitForBrowserBand(redo, redoNs, flushesAtRedo, drawsAtRedo, ^(bool redoSettled) {
+                    const BrowserBandRead afterRedo = readBrowserBand(*trial, hashesAtRedo);
+                    note("browser_band",
+                         "index=%lu step=%d undo=%d undo_settled=%d undo_changed=%d undo_count_kept=%d undo_holds=%d "
+                         "undo_band_ok=%d undo_hashes=%u redo=%d redo_settled=%d redo_same=%d redo_holds=%d redo_band_ok=%d "
+                         "redo_hashes=%u",
+                         (unsigned long)trial->timed.index, (int)edit_show_same_count, undo ? 1 : 0,
+                         undo && undoSettled ? 1 : 0, afterUndo.changed ? 1 : 0, afterUndo.countKept ? 1 : 0,
+                         afterUndo.holds ? 1 : 0, afterUndo.bandOk ? 1 : 0, afterUndo.hashes, redo ? 1 : 0,
+                         redo && redoSettled ? 1 : 0, afterRedo.changed ? 0 : 1, afterRedo.holds ? 1 : 0,
+                         afterRedo.bandOk ? 1 : 0, afterRedo.hashes);
+                    then();
+                });
+            } catch (const std::exception &e) {
+                note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+                then();
+            }
+        });
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)trial->timed.index, e.what());
+        then();
+    }
 }
 
 // Before the first Show: nothing of the panel's still out and no draw for the usual quiet, or kBrowserQuietWaitNs. The

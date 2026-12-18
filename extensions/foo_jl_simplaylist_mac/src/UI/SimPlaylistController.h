@@ -185,6 +185,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeSetBandText:(nullable NSString *)text state:(nullable NSString *)state;
 - (BOOL)probeFollowsActive;
 - (NSInteger)probeShownPlaylistIndex;
+// W18b: whether the panel's band is up and shows exactly text, which the probe works out from its own read of the playlist
+// and its origin. NO for a panel with no band, or a hidden one. Only the answer leaves the panel, never its text, which names
+// a playlist (the "# panel" line's band= names the state alone).
+- (BOOL)probeBandShows:(NSString *)text;
 // The kinds trial (display-profiles design A.9): the kind pin the panel last resolved, by NSNumber unless noted. kind
 // (NSString): main, linked or search (Core/KindStyle.h's kindName); from (NSString): none, layout or kind; pinned: the
 // style it pins, -1 for none; style: the display style of the settings the panel applied; view_style: its view's.

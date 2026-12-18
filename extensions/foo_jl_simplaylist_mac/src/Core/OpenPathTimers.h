@@ -258,6 +258,11 @@
 //                      a = 1 if the host took it, b = tracks
 //   sort_flush         the panel's flush right after a Sorted reorder (the flush-first rule), before it sets its mark: every
 //                      panel's refresh of the reorder. a = 1 for the panel that sorted
+//   band               a role panel's band read again (-[SimPlaylistController refreshRoleBand], W18b): its plan, its label
+//                      and its text. a = order hashes made in it (band_hash), b = 1 if it shows a label, c = the playlist's
+//                      count (0 with none). An open's nests inside its delta; a flush's own comes after it
+//   band_hash          the label's check over every track (SdkRoleReads::orderHash, K18): the list taken and each track's key
+//                      hashed. a = tracks
 #define SPL_PROBE_SPANS(X)                                                         \
     X(load_view)                                                                   \
     X(rebuild) X(out_save) X(anchor_load)                                          \
@@ -282,7 +287,8 @@
     X(frame_cb) X(win_order) X(win_layout) X(win_display)                          \
     X(bld_handles) X(bld_read) X(bld_hop)                                          \
     X(router_fork)                                                                 \
-    X(sort_snapshot) X(sort_order) X(sort_apply) X(sort_reorder) X(sort_flush)
+    X(sort_snapshot) X(sort_order) X(sort_apply) X(sort_reorder) X(sort_flush)     \
+    X(band) X(band_hash)
 
 namespace spl_probe {
 

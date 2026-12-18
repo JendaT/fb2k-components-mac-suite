@@ -4140,6 +4140,12 @@ check("router: browser_undo with the second Show's label fails, whatever its rec
       router_case(router_step_field("browser_undo", "band", "second")), "fail: " + ROUTER_UNDO)
 check("router: a browser_undo band from before BC-F (label) fails", router_case(router_step_field("browser_undo", "band", "label")),
       "fail: " + ROUTER_UNDO)
+# W18b: launch 1's panel follows the active playlist and has no band, so its browser_undo says "-" for the band shown.
+check("router: launch 1's browser_undo with a band shown fails (W18b)",
+      router_case(router_step_field("browser_undo", "band_undo_ok", "1")), "fail: " + ROUTER_UNDO)
+check("router: a launch 1 browser_undo from before W18b fails", router_case(router_events(lambda lines: [
+    l.replace(" band_undo_ok=- band_redo_ok=-", "") if l.startswith("# router_step") and "step=browser_undo " in l else l
+    for l in lines])), "fail: " + ROUTER_UNDO)
 
 # BC-F: mode_off's record must say no panel kept its echo when Browsing went off.
 ROUTER_MODE_OFF = report.ROUTER_STEP_CHECKS["mode_off"]
@@ -4216,6 +4222,20 @@ check("router panels: Return reaching the Browser's default action", router_pane
 check("router panels: Space toggling instead", router_panels_case(router_events(
     lambda lines: lines + ["# play_pause\t8000000000\tplaying=0 paused=0"])),
       "fail: No default action or play/pause of SimPlaylist's own reached the host")
+ROUTER_PANEL_UNDO = report.ROUTER_PANEL_STEP_CHECKS["browser_undo"]
+for field in ("band_undo_ok", "band_redo_ok"):
+    check("router panels: browser_undo with %s=0 fails (W18b)" % field,
+          router_panels_case(router_step_field("browser_undo", field, "0")), "fail: " + ROUTER_PANEL_UNDO)
+    check("router panels: browser_undo with %s=- fails (W18b)" % field,
+          router_panels_case(router_step_field("browser_undo", field, "-")), "fail: " + ROUTER_PANEL_UNDO)
+no_fields = report.verdict_launch(os.path.join(FIXTURES, ROUTER_PANELS_OK))
+for record in no_fields.router_steps:
+    if record.get("step") == "browser_undo":
+        record.pop("band_undo_ok")
+        record.pop("band_redo_ok")
+check_true("router panels: a browser_undo from before W18b fails, and says so", next(
+    (not passed and evidence.endswith("; no band_undo_ok or band_redo_ok: a probe build from before W18b"))
+    for what, passed, evidence in report.router_checks(no_fields) if what == ROUTER_PANEL_UNDO))
 check("router panels: a key step that failed", router_panels_case(router_step_field("key_space", "ok", "0")),
       "fail: " + report.ROUTER_PANEL_STEP_CHECKS["key_space"])
 check("router panels: Q's record passing with no queue_map mark under it", router_panels_case(router_events(
@@ -4645,6 +4665,9 @@ B_CLEANUP = "Cleanup removed the Browser and Now Playing and made the playlist a
 B_PLAYED = "Nothing played: no guard stop, nothing playing (K2)"
 B_PLAY = "The one Play, the fork's, recorded at Now Playing; no default action or play/pause reached the host"
 B_RAN = "The Shows ran to their end, every step settled"
+B_BAND_OK = report.B_BAND_OK_TEXT
+B_NO_HASH = report.B_NO_HASH_TEXT
+B_UNDO = report.B_UNDO_TEXT
 
 
 def browser_launch():
@@ -4690,7 +4713,15 @@ check_true("browser: two Shows judged as X1, the rest shown", report.JUDGED_REPL
 ok_launch = browser_launch()
 check("browser: the 200k Show's blocks on main, the delta and the continuation's hop",
       (round(browser_step_of(ok_launch, 14)["main_longest"], 1), browser_step_of(ok_launch, 14)["main_blocks"],
-       round(browser_step_of(ok_launch, 14)["main_sum"], 1)), (11.9, 2, 17.8))
+       round(browser_step_of(ok_launch, 14)["main_sum"], 1)), (11.9, 3, 17.9))
+# W18b: the band's reads, one nested in the delta and one after the draw, which is a block of its own; and the 200k flush in
+# parts, the nested read counted once (in the delta), the draw and the later read outside it.
+check("browser: the band's reads at each Show, none hashed",
+      [(browser_step_of(ok_launch, n)["band_checks"], browser_step_of(ok_launch, n)["band_hashes"]) for n in report.BROWSER_SHOWS],
+      [(2, 0)] * 5)
+check("browser: the 200k flush in parts", {k: round(v, 1) for k, v in browser_step_of(ok_launch, 14)["flush_parts"].items()},
+      {"flush": 16.4, "delta": 11.9, "draws": 2.0, "band": 0.1, "rest": 2.4})
+check("browser: no flush span, no parts", "flush_parts" in browser_step_of(ok_launch, 13), False)
 check("browser: the same-count Show kept the old groups until validation", report.browser_stale_ms(browser_step_of(ok_launch, 12)),
       141.0)
 check("browser: a Show that put up a window kept none", report.browser_stale_ms(browser_step_of(ok_launch, 11)), 0.0)
@@ -4740,13 +4771,51 @@ check("browser: a 200k list four times its own distinct but not four times the 5
 check("browser: the 200k's distinct not the 50k Show's", browser_case(browser_show_field(13, "distinct", "49996")),
       "fail: " + B_SCRATCH)
 check("browser: no 50k Show record, the cold Show's taken", browser_case(edit_file("events-1.tsv", lambda lines: [
-    l for l in lines if not (l.startswith("# browser_show") and " step=13 " in l)])), "fail: " + B_SHOWS)
+    l for l in lines if not (l.startswith("# browser_show") and " step=13 " in l)])), "fail: " + "; ".join((B_SHOWS, B_BAND_OK)))
 check("browser: neither 50k Show recorded", browser_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not (l.startswith("# browser_show") and (" step=13 " in l or " step=10 " in l))])),
-    "fail: " + "; ".join((B_SHOWS, B_SCRATCH)))
+    "fail: " + "; ".join((B_SHOWS, B_SCRATCH, B_BAND_OK)))
 check("browser: a probe from before W18", browser_case(edit_file("events-1.tsv", lambda lines: [
     l for l in lines if not l.startswith("# browser_show")])),
-    "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH)))
+    "fail: " + "; ".join((B_SHOWS, B_PANEL, B_SCRATCH, B_BAND_OK)))
+# W18b: the band at each Show, its order hashes, and the undo and redo after the same-count Show. A probe build from before
+# W18b writes none of them, and fails each.
+check("browser: a Show whose band didn't show what the probe reads", browser_case(browser_show_field(13, "band_ok", "0")),
+      "fail: " + B_BAND_OK)
+check("browser: a Show record with no band_ok", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" band_ok=1", "") if l.startswith("# browser_show") and " step=11 " in l else l for l in lines])),
+    "fail: " + B_BAND_OK)
+no_field = browser_launch()
+for record in no_field.browser_shows:
+    if record.get("step") == "11":
+        record.pop("band_ok")
+check("browser: no band_ok says before W18b",
+      next(evidence for what, _, evidence in report.browser_checks(no_field) if what == B_BAND_OK),
+      "show the 10k over the 50k: no band_ok, a probe build from before W18b")
+check("browser: a band read that hashed the list", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for line in lines for l in ([line, "8372960000\tband_hash_b\t259\t0\t0\t0", "8372980000\tband_hash_e\t259\t200000\t0\t0"]
+                                  if line.startswith("8372950000\tband_b") else [line])])), "fail: " + B_NO_HASH)
+check("browser: a Show with no band read", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.split("\t")[1:2] in (["band_b"], ["band_e"]) and l.startswith("50"))])), "fail: " + B_NO_HASH)
+check("browser: a probe from before W18b, no band span at all", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if l.split("\t")[1:2] not in (["band_b"], ["band_e"])])), "fail: " + B_NO_HASH)
+check("browser: the flush's band read over 16 ms", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace("8377200000\tband_e", "8394200000\tband_e") for l in lines])), "fail: " + B_MAIN)
+for field, value in (("undo_band_ok", "0"), ("undo_holds", "1"), ("undo_changed", "0"), ("undo_settled", "0"),
+                     ("redo_band_ok", "0"), ("redo_same", "0"), ("undo", "0")):
+    check("browser: browser_band with %s=%s" % (field, value), browser_case(edit_file("events-1.tsv", lambda lines, f=field, v=value: [
+        " ".join(f + "=" + v if w.startswith(f + "=") else w for w in l.split(" ")) if l.startswith("# browser_band") else l
+        for l in lines])), "fail: " + B_UNDO)
+check("browser: no browser_band line", browser_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not l.startswith("# browser_band")])), "fail: " + B_UNDO)
+no_band = browser_launch()
+no_band.browser_band = None
+check("browser: no browser_band line says before W18b",
+      next(evidence for what, _, evidence in report.browser_checks(no_band) if what == B_UNDO),
+      "no browser_band line: a probe build from before W18b")
+check("browser: the undo check's evidence",
+      next(evidence for what, _, evidence in report.browser_checks(ok_launch) if what == B_UNDO),
+      "undo: plain, 2 hashes; redo: the label, 1 hashes")
 check("browser: a fork that didn't", browser_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("ok=1 why=- took=1", "ok=0 why=lock_said_no took=0") for l in lines])), "fail: " + B_FORK)
 check("browser: Now Playing short of the Browser", browser_case(edit_file("events-1.tsv", lambda lines: [
@@ -4777,7 +4846,9 @@ for row in ("| 1 | Show 50k to 10k: edit to grouped draw, nothing moving after, 
             "| 3 | 200k Show: the longest block of the panel's work on main | 11.9 / 11.9 | under 16 ms | met |",
             "| 4 | 200k flick: the longest draw | 6.2 / 6.2 | under 16.7 ms | met |",
             "| 5 | Fork at 200k on main (router_fork) | 31.0 / 31.0 | under 50 ms (reported) | met |",
-            "| - | Cold-tags Show: edit to grouped draw; to the whole list grouped | 36.0 / 36.0; 1100.0 / 1100.0 | reported | - |"):
+            "| - | Cold-tags Show: edit to grouped draw; to the whole list grouped | 36.0 / 36.0; 1100.0 / 1100.0 | reported | - |",
+            "| - | 200k: the router's order hash of the list alone (hash_us, W18b), a part of that call | 16.0 / 16.0 | reported "
+            "| - |"):
     check_true("browser: the targets' row %s" % row[:40], row in browser_text)
 check_true("browser: the judged Shows in X1's table", any(
     line.startswith("| browser | show the 10k over the 50k | 1 | 50000 to 10000 |") and line.endswith("| 1 of 1 |")
@@ -4790,6 +4861,13 @@ check_true("browser: the same-count Show shown, its old layout kept", any(
 check_true("browser: the flick on the Browser in Flick's table", "| browser-200k | 1 | " in browser_text)
 check_true("browser: no Finder-open note, as the Browser is never active", "Finder-open policy" not in browser_text)
 check_true("browser: nothing flagged", "## Flags\n\nNone." in browser_text)
+check_true("browser: the band's reads, the flush's parts and the undo's record in the launch's section",
+           "The band's reads on main (W18b): show, cold tags 2 (0 hashed, 0.1 ms);" in browser_text and
+           "The 200k Show's flush on main (cb_flush): 16.4 ms; its delta 11.9, draws outside it 2.0, band reads outside it "
+           "0.1, the rest 2.4." in browser_text and
+           "The undo and redo after the same-count Show (browser_band): step=12 undo=1 " in browser_text)
+check_true("browser: band_ok and hash_us in the records' table", "| distinct | repeats | band_ok | hash_us |" in browser_text and
+           "| 50000 | 4 | 1 | 16000 |" in browser_text)
 over = browser_launch()
 browser_step_of(over, 14)["main_longest"] = 20.0
 over_text = report.build_report("browserok", [over], 0)

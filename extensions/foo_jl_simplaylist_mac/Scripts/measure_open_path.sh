@@ -254,7 +254,8 @@
 #                  fresh run copy with Scripts/layouts/roles-browser.txt (one role:browser panel) and the 10k fixture
 #                  active, jl.browsing.enabled pinned to 1. Each makes the same Shows through the play router into the
 #                  Browser, timed as X1's full replace: the 50k fixture with its tags unread (cold, reported), the 10k over
-#                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported), and the 50k
+#                  it and the 50k over a 10k (each judged as X1, D11's 50 ms), a same-count Show (reported) and its undo
+#                  and redo with the band read after each (W18b), and the 50k
 #                  fixture's tracks four times over, the scratch 200k Browser; then the flick trial on that Browser, the fork
 #                  at 200k through the router's lock (the start a recorder), and the cleanup. The run copy keeps the owner
 #                  keys, so it is this label's and no --reuse-run runs on it. The verdict is probe_report.py
@@ -2615,7 +2616,7 @@ browser_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"edits\", \"label\": \"browser\", \"anchor\": \"top\", \"visit\": \"edits\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}, {\"kind\": \"flick\", \"label\": \"browser-200k\", \"anchor\": \"top\", \"visit\": \"flick\", \"expect\": \"any\", \"expect_art\": \"any\", \"browser\": 1, \"steps\": 40, \"step_ms\": 16, \"step_points\": 400}, {\"kind\": \"browser\", \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
+    TRIALS_TEXT="browser with roles-browser.txt: Shows cold 50k, 10k, same count (its undo and redo), 50k, 200k; the flick on the 200k Browser; the fork at 200k, cleanup"
     # Five Shows at their 60 s timeouts, the flick's and the fork's, beyond a launch's usual wait.
     LAUNCH_EXTRA_WAIT=480
     run_launch "$LABEL.browser.r$rep.app" browser "$rep" app

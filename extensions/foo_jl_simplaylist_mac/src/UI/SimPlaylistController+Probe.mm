@@ -301,6 +301,10 @@
     return YES;
 }
 
+- (BOOL)probeBandShows:(NSString *)text {
+    return _band != nil && !_band.hidden && text != nil && [_band.text isEqualToString:text];
+}
+
 - (BOOL)probeFollowsActive {
     return _session->followsActive();
 }

@@ -161,6 +161,7 @@ struct RouterProbeCounts {
     unsigned propertyWrites = 0;        // router_prop
     unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt)
     int lastShowResult = -1;            // that Show's jl_router::Result
+    unsigned bandHashes = 0;            // W18b: a band's label checked over every track (heldOriginLabel's order hash)
 };
 RouterProbeCounts routerProbeCounts();
 

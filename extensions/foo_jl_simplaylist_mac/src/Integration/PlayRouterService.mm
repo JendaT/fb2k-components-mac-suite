@@ -164,6 +164,10 @@ struct SdkRoleReads {
     size_t itemCount(size_t playlist) { return playlist_manager::get()->playlist_get_item_count(playlist); }
     // Every track's path and subsong, in order, as the router records a list (JLPlayRouterCore.h's trackKey).
     uint64_t orderHash(size_t playlist) {
+        SPL_BEGIN(band_hash);
+#if SIMPLAYLIST_PROBE
+        g_probeCounts.bandHashes++;
+#endif
         metadb_handle_list items;
         playlist_manager::get()->playlist_get_all_items(playlist, items);
         uint64_t order = jl_router::kOrderHashEmpty;
@@ -173,6 +177,7 @@ struct SdkRoleReads {
             order = jl_router::orderHashAdd(order, jl_router::trackKey(path ? std::string_view(path) : std::string_view(),
                                                                        location.get_subsong()));
         }
+        SPL_END(band_hash, (int32_t)items.get_count());
         return order;
     }
     // One handle each; a metadb handle is one object per location, so equal pointers are the same track.

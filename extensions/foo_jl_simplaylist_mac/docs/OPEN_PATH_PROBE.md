@@ -3007,7 +3007,7 @@ and what this process's window and split views hold, which `prefs-diff` compares
 `# prefs_overlay`, `# prefs_diverted`, `# plan_done`, `# trial_begin`, `# trial_end`,
 `# trial_skipped`, `# fixture`, `# trial_error`, `# quiet_timeout`, `# loads_wait`, `# recheck_wait`, `# art_fault`, `# art_slots`,
 `# art_slots_error`, `# shots`, `# shot`,
-`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, the search trial's `# search_*` lines (see "Search trial"), and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
+`# shot_error`, `# pin_settings`, `# pin_error`, `# router_step`, `# browser_show`, `# browser_band`, `# browser_fork`, `# browser_cleanup`, `# router_start`, `# default_action`, `# play_pause`, `# gap_watch`, `# first_draw`, `# screen`, `# prepared_content`, `# return_png`, `# sample`, `# shadow`, `# edits_skipped`, `# edits_put_back`, `# estimated_landed`, `# estimated_place`, `# estimated_click`, `# estimated_straddle`, `# estimated_png`, `# background_builder`, `# builder_at_switch`, `# listops_step`, `# listops_drag`, `# drag_entities`, `# listops_console`, `# panels_step`, `# panel`, `# panels_resize`, `# panels_png`, `# panels_hold`, `# styles_open`, `# styles_step`, `# styles_png`, `# styles_error`, `# styles_width`, `# census_pl`, `# census_cfg`, `# census_error`, `# welcome_check`, `# welcome_shown`, `# welcome_end`, `# sort_target`, `# sort_step`, `# sort_quit`, `# sort_quit_check`, the search trial's `# search_*` lines (see "Search trial"), and `# trial`, `# dropped` and `# ring_wrapped`, which have no `t_ns`. A timed trial's
 begin line:
 
 ```
@@ -3140,7 +3140,7 @@ as 0 or 1, the recorder's last call as `<role>:<item>`, never a name, a GUID or 
 | `fork1` | 3 tracks queued by handle, the lock's `execute_default_action(37)`, its hop | the lock said it forks; the recorder at `nowplaying:37`; Now Playing holds the Browser's list with an origin via the Browser at show1's generation that holds it; the Browser and the fixture as they were; undo on Now Playing. The queue's count after is reported |
 | `start_only` | the same call again | the recorder again, Now Playing as it was; one `playlist_undo_restore` on it empties it (no second undo point), `playlist_redo_restore` puts the list back |
 | `fork2` | `show` the 50k fixture (a new generation), the lock's call at 7 | Now Playing holds the 50k list at that generation; its undo gives show1's 10k list, redo the 50k one (master phase A's undo exit) |
-| `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list, and the band reads plain "Browser" or the first Show's label, never the second's (`band=plain\|first\|second\|other`: plain while the origin doesn't hold the list, else the label it names; `plain` and `first` pass, from BC-F; `label_second` says whether the origin still names the second, reported only, as the host's undo may restore the origin too); Cmd+Shift+Z gives the second, which its origin holds |
+| `browser_undo` | the Browser made active, Cmd+Z then Cmd+Shift+Z through a visible panel showing it, by its `performKeyEquivalent:` (K18) | Cmd+Z gives the first Show's list, and the band reads plain "Browser" or the first Show's label, never the second's (`band=plain\|first\|second\|other`: plain while the origin doesn't hold the list, else the label it names; `plain` and `first` pass, from BC-F; `label_second` says whether the origin still names the second, reported only, as the host's undo may restore the origin too); Cmd+Shift+Z gives the second, which its origin holds. From W18b each read waits for the flush the key brings, in the panels' launch, and `band_undo_ok`/`band_redo_ok` say whether the panel's band shows the probe's own verdict: `-` here, as this panel follows the active playlist and has no band |
 | `key_show` | W16: first `# menu_keys opt_return= titles=`, the main menu's items at any depth whose key equivalent is Return or keypad Enter with Option alone of the four modifiers (K14), their titles joined by `,` (spaces, tabs, `=` and `,` in a title as `_`), `-` for none. Then the 10k fixture made active, a visible panel showing it first responder, scrolled to its top, rows 2-4 clicked (a click, a shift-click), Option+Return through the view's `keyDown:`. Since U2-2 (S21) a Show needs a Browser panel in view, and this launch's base layout has none: the record adds `browser_panel=0 show_item=` (`SimPlaylistVisibleBrowserPanelExists()`, and whether the panel's menu would offer Show in Browser), and no undo is made | No Browser panel in view and no Show in Browser item; Option+Return did nothing: no Show reached the router (`shows=0`), the Browser's list and origin as they were, the fixture still active and its list as it was, the Browser not active; no Play recorded, nothing playing; `menu_keys=0`. Until U2-2 (`browser_panel` absent, which the report now fails) the Show took, as the second launch's `key_show` below: SimPlaylist's own Show reached the router once (`shows=1`, `RouterProbeCounts.shows`) and took: the Browser holds those 3 tracks in order (`same=1`) at a new generation, its origin of kind `playlist` labelled with the fixture's name (`label=1`, compared in process, never printed) and holding the list; the fixture still active and the Browser not (K12); the fixture's own list as it was; the undo gives back the Browser's list before the Show and the redo the 3 (one undo point, K18); no Play recorded, nothing playing; `menu_keys=0` |
 | `finder` | `finder_open_behavior` 1, then 2 with the target, through the overlay: (a) Now Playing active, a Show and a fork into it; (b) the Browser active and a Show | from W13 (D217): the Finder-open policy changed no list (`acts_*=0`, from `finder_exit` acted or cleared) and kept each part's clear of the active role playlist from its detector (`skips_*=1`, from `finder_role_skip`). On W12's archive it acts in each part and skips none: the negative control. The target playlist isn't made from W13 (`target_made=0`, reported) |
 | `queue` | the queue flushed, `addToQueue` 3 tracks, `playNext` 1 | 3 entries, all by handle (`m_playlist` infinite); then 4, the new one first and the 3 after in their order |
@@ -3158,7 +3158,8 @@ gated, on its record and on the marks under it: at least 4 `finder_role_skip` an
 launch (`ROUTER_UNGATED` is empty). From W16 `key_show` is gated on its record and on the record's `menu_keys=0`, whatever
 its `ok` says, and since U2-2 on its `browser_panel` (0 here, 1 in the second launch): a main-menu item on Option+Return would take the key before the view's `keyDown:` sees it, which the trial,
 calling `keyDown:` itself, can't tell otherwise. From BC-F three more: `browser_undo` on its record's `band` (`plain` or
-`first`), `mode_off` on its record's `echoes=0`, and the whole launch on its K11 marks: at least one `router_lock` install
+`first`) and, from W18b, on `band_undo_ok` and `band_redo_ok` (`-` here, `1` in the second launch; a record without them is
+from before W18b and fails), `mode_off` on its record's `echoes=0`, and the whole launch on its K11 marks: at least one `router_lock` install
 (a = 1) and one `router_prop`, as the mode-0 census gate (`router_marks`) counts those marks and would otherwise pass on
 marks that never fire. The report's "Router" section has the checks and the forks' times on main; a failing launch is
 flagged. The driver exits 2 when the verdict fails.
@@ -3194,7 +3195,7 @@ Space that toggled would be a `# play_pause` line, which the verdict holds to no
 | `key_space` | playback stopped, the view's focus still row 3; Space | `stopped=1`, the recorder at `nowplaying:3` again, Now Playing as it was (only started: the same generation in the same order, D214) |
 | `key_return2` | `show` the 50k fixture (a new generation), row 7, Return | as `key_return`, at `nowplaying:7`, Now Playing the 50k list at the new generation |
 | `np_undo` | Cmd+Z, then Cmd+Shift+Z, through the Now Playing panel | Cmd+Z gives the first Show's 10k list back, Cmd+Shift+Z the 50k one |
-| `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active | as launch 1's (K18) |
+| `browser_undo` | as launch 1's, through the `role:browser` panel; the Browser never made active. Each read waits until the key's flush has come and nothing of the panel's is out (W18b) | as launch 1's (K18), and the panel's band showing the probe's verdict after each key: `band_undo_ok=1 band_redo_ok=1` (W18b) |
 | `key_queue` | the queue flushed; the Browser panel's rows 0-4 clicked (a click, a shift-click), Q; the queue column's map read through the panel (`probeQueueMap`, whether or not a queue column shows); then the Now Playing panel's rows 0-1 and Q; the queue flushed | 5 entries, each by handle (`m_playlist` infinite) holding the Browser's tracks 0-4 in order; the map names rows 0-4 as 1-5; then 2 more by handle, Now Playing's tracks 0-1 |
 | `key_show` | since U2-2 (S21): `# menu_keys`, then as launch 1's up to Option+Return in the plain panel showing the 10k fixture, with the `role:browser` panel in view; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | `browser_panel=1 show_item=1`, then launch 1's checks from before U2-2: the Show reached the router once and took (the 3 tracks in order at a new generation, its origin labelled with the fixture), the fixture still active, one undo point; nothing played; `menu_keys=0` |
 | `cleanup` | as launch 1's | the playlist count back at `base`, the active playlist back |
@@ -3327,7 +3328,7 @@ report holds the time to the whole list's `groups_complete` instead when the pat
 After each step, and once before the first (step 0):
 
 ```
-# browser_show  <t_ns>  index= step= result=<jl_router::Result>|- show_us=|- count= expected=|- same=0|1|- holds=0|1|- undo=0|1|- panel_ref= panel_count= panel_opens= active= active_same=0|1 browser_active=0|1 distinct=|- repeats=|-
+# browser_show  <t_ns>  index= step= result=<jl_router::Result>|- show_us=|- count= expected=|- same=0|1|- holds=0|1|- undo=0|1|- panel_ref= panel_count= panel_opens= active= active_same=0|1 browser_active=0|1 distinct=|- repeats=|- band_ok=0|1|- hash_us=|-
 ```
 
 `show_us` is the Show call on main, the host's callbacks inside it. `count` is the Browser's, `expected` the list's shown,
@@ -3337,6 +3338,28 @@ steps name them), `panel_count` its rows. `active` is the active playlist by cla
 start, `browser_active` whether the Browser is. `distinct` is the list's different tracks, by handle, and `repeats` 4 for the
 200k list. The 50k fixture's `distinct` can be under its count: a track its sources list twice, in two ranges, is one
 handle, and the fixture copies the sources as they are.
+
+From W18b two more. `band_ok` says whether the panel's band shows what the probe's own read says it should:
+`roleBandText(Browser, label)` with the origin's label while `holds`, plain "Browser" otherwise. The panel compares in
+process (`-probeBandShows:`) and only the answer is logged, as the text names a playlist. `hash_us` is the router's order
+hash (`trackKey` and `orderHashAdd`) over the list alone, as the Show makes it: a part of `show_us`, timed after `edit_e`,
+so `show_us` times what it always did.
+
+**The undo and redo after step 12** (W18b): between step 12's `edit_e` and step 13's `edit_b`, outside every step's window,
+the probe calls `playlist_undo_restore` on the Browser, waits as an edit step does (`isEditStepSettled`: a flush, nothing
+of the panel's out, a draw and the quiet after it, or the trial's timeout) and reads; then `playlist_redo_restore`, the same
+wait and read:
+
+```
+# browser_band  <t_ns>  index= step=12 undo=0|1 undo_settled=0|1 undo_changed=0|1 undo_count_kept=0|1 undo_holds=0|1 undo_band_ok=0|1 undo_hashes= redo=0|1 redo_settled=0|1 redo_same=0|1 redo_holds=0|1 redo_band_ok=0|1 redo_hashes=
+```
+
+The host's undo puts step 11's 10k list back, the same count, and leaves the origin step 12 wrote (the router trial's
+`label_second=1 holds_after_undo=0` says so), so the band must read plain "Browser": a band that remembered step 12's list
+past the undo would show the label. The redo puts step 12's list back and the label must come back. `*_changed` and
+`*_same` compare the Browser's list with step 12's, `*_holds` is the probe's own `holdsList`, and `*_hashes` the band's
+order hashes over the list in the wait (`RouterProbeCounts::bandHashes`), reported only. Step 13 then starts from step 12's
+list, as before.
 
 **The flick** with `"browser": 1` scrolls the panel's playlist, the 200k Browser the Shows left, from its top: Flick's 40
 steps of 400 pt every 16 ms. Its target is the panel's playlist (`resolved_by=panel`), and its `active_ok` says whether the
@@ -3360,9 +3383,22 @@ removes the Browser and Now Playing by GUID (found while Browsing was on) and fl
 
 **The panel's work on main** for a Show is the merged blocks of its spans on the main thread from the Show on: `delta` (the
 flush, with the open inside it), `rebuild`, `sync`, `cont_hop`, `val_main`, `span_hop`, `find_hop`, `async_hop`, `bld_hop`,
-`job_compile`, `restore_deferred`, `apply`, `reload`, `dur_walk`, `out_save` and `frame_cb`, merged where they nest or overlap.
-The longest block, how many and their sum go in the report per Show. The Show call (`show_us`) and the draws aren't in it:
-the Show is the router's and the host's, and the draws are the flick's target.
+`job_compile`, `restore_deferred`, `apply`, `reload`, `dur_walk`, `out_save`, `frame_cb` and, from W18b, `band`, merged where
+they nest or overlap. The longest block, how many and their sum go in the report per Show. The Show call (`show_us`) and the
+draws aren't in it: the Show is the router's and the host's, and the draws are the flick's target.
+
+`band` (W18b) is the role panel's band read again, `-refreshRoleBand`: `a` the order hashes made in it, `b` 1 when it shows a
+label, `c` the playlist's count. Each Show reads it twice: in the open, nested inside `delta`, and in the flush's tail
+(`refreshRoleBandForChanges`), after the delta and the draw, a block of its own. `band_hash` is the label's check over every
+track inside it (`SdkRoleReads::orderHash`, `a` the tracks). Before W18b the tail read ran in the flush's unmarked rest and
+outside the gate, so a label from before W18b isn't comparable on item 3: w18b0 is the baseline. The report also gives,
+per Show, the band's reads, hashes and ms, and for the 200k Show its flush (`cb_flush`) in parts: the delta, the draws
+outside it, the band reads outside it, and the rest. Only the reads outside the delta are taken off: the open's nests inside
+it, and taking it off again would count it twice.
+
+Only SimPlaylist's own router's Shows are covered. TIDAL and Cloud Streamer each have their own router instance (D218): their
+Shows' origin writes never reach SimPlaylist's band memo, so after such a Show the panel's first band read still hashes the
+list once. No trial here measures them; remote providers' result lists are small.
 
 **The verdict**, `probe_report.py --browser-verdict <launch folder>`, pass or fail and which:
 
@@ -3375,7 +3411,11 @@ the Show is the router's and the host's, and the draws are the flick's target.
   grouped;
 - the 200k list's count is four times the 50k Show's (step 13's record, else step 10's), its distinct tracks are that Show's,
   and it says so: its duplicates are its count less those, 150,000 only when the fixture holds no track twice;
-- section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms;
+- W18b: each Show's record has `band_ok=1`;
+- W18b: each Show's window has at least one `band` read and no `band_hash`;
+- W18b: the `# browser_band` record has `undo=1 undo_settled=1 undo_changed=1 undo_count_kept=1 undo_holds=0 undo_band_ok=1
+  redo=1 redo_settled=1 redo_same=1 redo_holds=1 redo_band_ok=1`;
+- section 6 item 3: every block of the panel's work on main after the 200k Show under 16 ms, the `band` reads in them;
 - section 6 item 4: the flick on the Browser settled on it with its longest draw under 16.7 ms;
 - the fork at 200k as above, and the cleanup;
 - nothing played (no `# guard`, `playing=0 guard_stops=0` at the fork and at the trial's end), and the one recorded Play is
@@ -3393,8 +3433,10 @@ label's launches, median / highest:
 | 5 | the fork at 200k on main | under 50 ms | reported; over it, a phase C item (StartOnly covers repeats) |
 | - | the cold-tags Show: edit to grouped draw, and to the whole list grouped | - | reported |
 | - | the 200k Show call on main | - | reported |
+| - | the 200k: the router's order hash of the list alone (`hash_us`, W18b) | - | reported |
 
-The Shows' times are also in "Edits on a large list" under `browser`, where 11 and 13 are judged and the rest shown, and the
+A missing `band_ok`, a Show with no `band` read, or no `# browser_band` line fails its check, "a probe build from before
+W18b". The Shows' times are also in "Edits on a large list" under `browser`, where 11 and 13 are judged and the rest shown, and the
 flick's in "Flick". A failing launch is flagged. The driver prints `Browser r<n>: pass|fail: ...` for each launch and exits 2
 if one fails.
 

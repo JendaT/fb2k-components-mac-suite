@@ -624,6 +624,7 @@ class Launch:
         self.browser_shows = []       # the fields of each "# browser_show", in order, step 0 first (W18)
         self.browser_fork = None      # of "# browser_fork", None with none (W18)
         self.browser_cleanup = None   # of "# browser_cleanup", None with none (W18)
+        self.browser_band = None      # of "# browser_band", None with none (W18b)
         self.welcome_lines = []       # each "# welcome_*" line as (tag, t_ns, its fields, with its text as _text) (Z5, Z6;
                                       # welcome_return, D292, D303)
         self.browsing_hidden = None   # of "# browsing_hidden", None with none (P9-1)
@@ -829,6 +830,8 @@ def read_events(launch):
                     launch.browser_fork = key_values(parts[2])
                 elif tag == "browser_cleanup" and len(parts) > 2:
                     launch.browser_cleanup = key_values(parts[2])
+                elif tag == "browser_band" and len(parts) > 2:
+                    launch.browser_band = key_values(parts[2])
                 elif tag == "browsing_hidden" and len(parts) > 2:
                     launch.browsing_hidden = key_values(parts[2])
                 elif tag == "prefs_open" and len(parts) > 2:
@@ -1794,6 +1797,10 @@ def analyse_edits(launch, trial, events):
                 trial.flags.extend("%s: %s" % (name, problem) for problem in replace_problems(step))
         if begin.a in BROWSER_SHOWS:
             step.update(main_blocks(launch, window, begin.t))
+            step.update(band_reads(launch, window))
+            split = flush_parts(launch, window, begin.t)
+            if split is not None:
+                step["flush_parts"] = split
         if not step["settled"]:
             trial.flags.append("%s: %s" % (name, "timed out" if end is not None else "no edit_e"))
         if flush is None:
@@ -1875,9 +1882,10 @@ def replace_path(window, flush, step):
 # What the panel does on main for a Show (W18), span by span: the flush's delta and the open inside it, and each later hop's
 # answer and its commit, merged where they nest or overlap, each merged run a block. p7-design section 6 item 3 holds every
 # such block of the 200k Show to 16 ms. The Show itself (the router's undo point, clear, add and origin, with the host's
-# callbacks) is "# browser_show"'s show_us, and the draws are the flick's (item 4): neither is in them.
+# callbacks) is "# browser_show"'s show_us, and the draws are the flick's (item 4): neither is in them. From W18b the role
+# band's read (band) is in them too: the open's nests inside the delta, and the flush's own after it is a block of its own.
 MAIN_WORK_SPANS = ("delta", "rebuild", "sync", "cont_hop", "val_main", "span_hop", "find_hop", "async_hop", "bld_hop",
-                   "job_compile", "restore_deferred", "apply", "reload", "dur_walk", "out_save", "frame_cb")
+                   "job_compile", "restore_deferred", "apply", "reload", "dur_walk", "out_save", "frame_cb", "band")
 BROWSER_MAIN_TARGET_MS = 16.0
 FLICK_DRAW_TARGET_MS = 16.7
 FORK_TARGET_MS = 50.0
@@ -1895,6 +1903,49 @@ def main_blocks(launch, window, low):
         return {}
     lengths = [stop - start for start, stop in blocks]
     return {"main_longest": max(lengths) / 1e6, "main_blocks": len(blocks), "main_sum": sum(lengths) / 1e6}
+
+
+def band_reads(launch, window):
+    """A Show's role band reads on main (W18b): how many, the order hashes over the list in them (band_hash), and their ms."""
+    bands = [(b, e) for b, e in spans_of(window, "band") if b.thread == launch.main_thread]
+    hashes = [(b, e) for b, e in spans_of(window, "band_hash") if b.thread == launch.main_thread]
+    return {"band_checks": len(bands), "band_hashes": len(hashes),
+            "band_ms": sum(e.t - b.t for b, e in bands) / 1e6, "band_hash_ms": sum(e.t - b.t for b, e in hashes) / 1e6}
+
+
+def flush_parts(launch, window, low):
+    """The first flush on main from low on (cb_flush), in parts (W18b): its delta, its draws outside the delta, its band
+    reads outside the delta, and the rest. Each part outside the delta is counted once: the open's band read nests inside
+    the delta, and taking it off again would count it twice. None with no flush."""
+    flushes = [(b, e) for b, e in spans_of(window, "cb_flush") if b.thread == launch.main_thread and b.t >= low]
+    if not flushes:
+        return None
+    start, stop = flushes[0][0].t, flushes[0][1].t
+
+    def within(name):
+        return [(b.t, e.t) for b, e in spans_of(window, name) if b.thread == launch.main_thread]
+
+    deltas = merged_intervals(within("delta"), start, stop)
+    draws = [(r["begin"], r["t"]) for r in draw_records(window, launch.main_thread)]
+
+    def outside_delta(intervals):
+        kept = []
+        for a, b in merged_intervals(intervals, start, stop):
+            pieces = [(a, b)]
+            for d0, d1 in deltas:
+                pieces = [piece for p0, p1 in pieces for piece in ((p0, min(p1, d0)), (max(p0, d1), p1)) if piece[0] < piece[1]]
+            kept.extend(pieces)
+        return kept
+
+    draw_out = outside_delta(draws)
+    band_out = outside_delta(within("band"))
+    covered = merged_intervals([tuple(i) for i in deltas] + draw_out + band_out, start, stop)
+
+    def total(intervals):
+        return sum(b - a for a, b in intervals) / 1e6
+
+    return {"flush": (stop - start) / 1e6, "delta": total(deltas), "draws": total(draw_out), "band": total(band_out),
+            "rest": (stop - start) / 1e6 - total(covered)}
 
 
 def replace_problems(step):
@@ -6031,7 +6082,7 @@ ROUTER_PANEL_STEP_CHECKS = {
     "key_return2": "A second Show, then Return on row 7: Now Playing holds the 50k list at the new generation",
     "np_undo": "Cmd+Z in the Now Playing panel gave the first Show's list back, Cmd+Shift+Z the second's",
     "browser_undo": "Cmd+Z in the Browser panel gave the first Show's list, the band plain or the first Show's label, never "
-                    "the second's; Cmd+Shift+Z the second (K18)",
+                    "the second's; Cmd+Shift+Z the second (K18); the panel's band showing each after its flush (W18b)",
     "key_queue": "Q in the Browser panel queued rows 0-4 by handle, the queue column's map naming them 1-5 (queue_map); Q in "
                  "the Now Playing panel 2 more by handle (D223)",
     "key_show": "Option+Return in the plain panel showing the fixture, the Browser panel in view (S21): Show in Browser in "
@@ -6122,8 +6173,14 @@ def router_checks(launch):
             # from before S21).
             passed = passed and record.get("menu_keys") == "0" and record.get("browser_panel") == ("1" if panels else "0")
         elif step == "browser_undo":
-            # K18 (BC-F): the record's band after the undo, plain or the first Show's label, whatever its ok says.
-            passed = passed and record.get("band") in ROUTER_UNDO_BANDS
+            # K18 (BC-F): the record's band after the undo, plain or the first Show's label, whatever its ok says. W18b: the
+            # panel's band against the probe's own read after each key's flush, 1 in the panels' launch, "-" in launch 1's,
+            # whose panel follows the active playlist and has no band.
+            shown = "1" if panels else "-"
+            fields = (record or {}).get("band_undo_ok"), (record or {}).get("band_redo_ok")
+            passed = passed and record.get("band") in ROUTER_UNDO_BANDS and fields == (shown, shown)
+            if record is not None and None in fields:
+                evidence += "; no band_undo_ok or band_redo_ok: " + BEFORE_W18B
         elif step == "mode_off":
             # BC-F: the record must also say every panel let go of its echo at the event; one with no echoes= is from
             # before the echo was cleared there.
@@ -6689,7 +6746,14 @@ BROWSER_STEP_TEXT = {
     EDIT_SHOW_200K: "the 50k fixture four times over (200k)",
 }
 BROWSER_SHOW_COLUMNS = ("step", "result", "show_us", "count", "expected", "same", "holds", "undo", "panel_ref", "panel_count",
-                        "panel_opens", "active", "active_same", "browser_active", "distinct", "repeats")
+                        "panel_opens", "active", "active_same", "browser_active", "distinct", "repeats", "band_ok", "hash_us")
+# W18b: what "# browser_band" must say: the undo after the same-count Show put the step before's list back at the same
+# count with the origin kept, so the band reads plain, and the redo put the Show's list back with its label.
+BROWSER_BAND_WANTED = (("undo", "1"), ("undo_settled", "1"), ("undo_changed", "1"), ("undo_count_kept", "1"),
+                       ("undo_holds", "0"), ("undo_band_ok", "1"), ("redo", "1"), ("redo_settled", "1"), ("redo_same", "1"),
+                       ("redo_holds", "1"), ("redo_band_ok", "1"))
+# The wording for a record or a field a probe build doesn't write yet.
+BEFORE_W18B = "a probe build from before W18b"
 # The old layout kept and checked, as replace_path says it: what a same-count Show does until validation has read the list.
 OLD_LAYOUT_KEPT = "the old layout kept and checked"
 
@@ -6816,6 +6880,7 @@ def browser_checks(launch):
                        "no record" if base is None else "expected=%s distinct=%s" % (base.get("expected", "-"),
                                                                                      base.get("distinct", "-")),
                        count - distinct if count is not None and distinct is not None else "-")))
+    checks.extend(browser_band_checks(launch, trial))
     step = browser_step(trial, EDIT_SHOW_200K)
     longest = step.get("main_longest") if step else None
     checks.append(("200k: each block of the panel's work on main under %g ms (p7-design section 6 item 3)" % BROWSER_MAIN_TARGET_MS,
@@ -6858,6 +6923,52 @@ def browser_checks(launch):
                    len(starts) == 1 and not elsewhere and not host,
                    "%d router_start lines%s; %s" % (len(starts), "; at %s" % ", ".join(elsewhere) if elsewhere else "",
                                                      "%d recorded besides" % len(host) if host else "nothing else recorded")))
+    return checks
+
+
+B_BAND_OK_TEXT = ("Each Show's band showed what the probe reads: the Show's label while its origin holds the list, plain "
+                  "\"Browser\" otherwise (W18b)")
+B_NO_HASH_TEXT = "Each Show's band read its label with no order hash over the list (W18b)"
+B_UNDO_TEXT = ("The Browser's undo after the same-count Show made the band plain, the redo brought the label back, each "
+               "read after its flush (W18b)")
+
+
+def browser_band_checks(launch, trial):
+    """W18b's three checks of the role band: what it showed at each Show, that no Show's band hashed the list, and the
+    undo and redo after the same-count Show. A record or a field a probe build doesn't write yet fails, BEFORE_W18B."""
+    checks = []
+    wrong = []
+    for number in BROWSER_SHOWS:
+        record = browser_record(launch, number)
+        value = None if record is None else record.get("band_ok")
+        if value != "1":
+            wrong.append("%s: %s" % (EDIT_STEPS[number], "no record" if record is None else
+                                     "no band_ok, " + BEFORE_W18B if value is None else "band_ok=" + value))
+    checks.append((B_BAND_OK_TEXT, not wrong, "; ".join(wrong[:3]) if wrong else "%d Shows" % len(BROWSER_SHOWS)))
+    wrong = []
+    reads = []
+    for number in BROWSER_SHOWS:
+        step = browser_step(trial, number)
+        if step is None:
+            wrong.append("%s: no step" % EDIT_STEPS[number])
+            continue
+        checks_made, hashes = step.get("band_checks", 0), step.get("band_hashes", 0)
+        reads.append("%d/%d" % (checks_made, hashes))
+        if not checks_made:
+            wrong.append("%s: no band span, %s" % (EDIT_STEPS[number], BEFORE_W18B))
+        elif hashes:
+            wrong.append("%s: %d of %d reads hashed (%.1f ms)" % (EDIT_STEPS[number], hashes, checks_made,
+                                                                  step.get("band_hash_ms", 0.0)))
+    checks.append((B_NO_HASH_TEXT, not wrong, "; ".join(wrong[:3]) if wrong else
+                   "reads/hashes by Show: %s" % ", ".join(reads)))
+    band = launch.browser_band
+    if band is None:
+        checks.append((B_UNDO_TEXT, False, "no browser_band line: " + BEFORE_W18B))
+    else:
+        off = ["%s=%s" % (field, band.get(field, "-")) for field, wanted in BROWSER_BAND_WANTED if band.get(field) != wanted]
+        checks.append((B_UNDO_TEXT, not off, ", ".join(off) if off else
+                       "undo: plain, %s hashes; redo: the label, %s hashes" % (band.get("undo_hashes", "-"),
+                                                                             band.get("redo_hashes", "-"))))
     return checks
 
 
@@ -6918,6 +7029,13 @@ def browser_target_rows(launches):
             calls.append(value / 1e3)
     rows.append(("-", "200k Show call on main: the router's undo point, clear, add and origin, the host's callbacks in it",
                  fmt_high(calls), "reported", "-"))
+    hashes = []
+    for launch in launches:
+        value = to_int((browser_record(launch, EDIT_SHOW_200K) or {}).get("hash_us"))
+        if value:
+            hashes.append(value / 1e3)
+    rows.append(("-", "200k: the router's order hash of the list alone (hash_us, W18b), a part of that call",
+                 fmt_high(hashes), "reported", "-"))
     return rows
 
 
@@ -6960,6 +7078,23 @@ def browser_lines(launches):
                                                                        step["main_blocks"], step["main_sum"]))
         if parts:
             lines.extend(["The panel's work on main, the longest block: %s." % "; ".join(parts), ""])
+        bands = []
+        for number in BROWSER_SHOWS:
+            step = browser_step(trial, number)
+            if step is not None and "band_checks" in step:
+                bands.append("%s %d (%d hashed, %.1f ms)" % (EDIT_STEPS[number], step["band_checks"], step["band_hashes"],
+                                                             step["band_ms"]))
+        if bands:
+            lines.extend(["The band's reads on main (W18b): %s." % "; ".join(bands), ""])
+        split = (browser_step(trial, EDIT_SHOW_200K) or {}).get("flush_parts")
+        if split is not None:
+            lines.extend(["The 200k Show's flush on main (cb_flush): %.1f ms; its delta %.1f, draws outside it %.1f, band "
+                          "reads outside it %.1f, the rest %.1f." % (split["flush"], split["delta"], split["draws"],
+                                                                     split["band"], split["rest"]), ""])
+        band = launch.browser_band
+        if band is not None:
+            lines.extend(["The undo and redo after the same-count Show (browser_band): %s." % " ".join(
+                "%s=%s" % (k, v) for k, v in band.items() if k != "index"), ""])
         fork = browser_fork_ms(launch)
         if fork is not None:
             lines.extend(["The fork at 200k on main: %.1f ms." % fork, ""])
