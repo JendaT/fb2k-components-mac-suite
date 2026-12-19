@@ -51,6 +51,7 @@ Unified search, first cut; untested in the app.
 - **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
 - **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Elsewhere (tracks only playlists hold), each with its own count and Return; off by default.
 - **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
+- **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
 
 #### Fixed

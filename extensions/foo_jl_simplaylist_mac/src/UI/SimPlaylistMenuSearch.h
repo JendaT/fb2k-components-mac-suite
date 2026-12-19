@@ -18,6 +18,10 @@
 //  playlist (H4, SimPlaylistController+Find.h); in jl_search's own field it selects the field's text
 //  (isSearchKeyEquivalent). Tests/SimPlaylistMenuSearchTests.mm holds the rules.
 //
+//  Back to the results (S43): Backspace in a Browser panel that is no jl_search's own goes to the element in its window
+//  whose Show the Browser holds (backOwner), on a hidden shell page too: the page is then asked for as above, and the
+//  element tried again on the next run-loop turn (backStep). It never runs foobar2000's search.
+//
 //  AppKit only, no SDK. Main thread.
 //
 
@@ -68,6 +72,9 @@ inline SearchPageStep searchPageStep(bool hasSearchInWindow, bool pageRequested)
 @protocol SimPlaylistSearchFieldOwner <NSObject>
 - (nullable NSView *)searchFieldOwnerView;  // nil until its view loads
 - (void)focusField;                         // its field first responder, the text selected
+@optional
+- (BOOL)canGoBackFromBrowser;  // the Browser holds its last Show (S43)
+- (void)backFromBrowser;       // its results again, with the focus where the Show came from; nothing unless it can
 @end
 
 namespace simplaylist {
@@ -113,6 +120,44 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable visibleSearchFieldOwner(NSWindo
         if (searchFieldOwnerShowsIn([owner searchFieldOwnerView], window)) return owner;
     }
     return nil;
+}
+
+// Back's element in that window: the first registered one there whose Show the Browser holds, shown or not; nil for none.
+inline id<SimPlaylistSearchFieldOwner> _Nullable backOwner(NSWindow *_Nullable window) {
+    if (!window) return nil;
+    for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {
+        if ([owner searchFieldOwnerView].window != window) continue;
+        if ([owner respondsToSelector:@selector(canGoBackFromBrowser)] && [owner canGoBackFromBrowser]) return owner;
+    }
+    return nil;
+}
+
+// Back's next step, from whether there is such an element, whether the user can see it, and whether the shell has been
+// asked for its page this time.
+enum class BackStep {
+    Back,         // the element's backFromBrowser
+    RequestPage,  // ask the shell for its jl_search page, then ask again on the next run-loop turn
+    Nothing,
+};
+
+inline BackStep backStep(bool hasOwner, bool ownerShows, bool pageRequested) {
+    if (!hasOwner) return BackStep::Nothing;
+    if (ownerShows) return BackStep::Back;
+    return pageRequested ? BackStep::Nothing : BackStep::RequestPage;
+}
+
+// A key event of Backspace, as either character a keyboard gives, or with forward also forward delete; any modifiers.
+inline bool isDeleteKeyEvent(NSEvent *_Nullable event, bool forward) {
+    if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return false;
+    NSString *characters = event.charactersIgnoringModifiers;
+    if (characters.length == 0) return false;
+    const unichar key = [characters characterAtIndex:0];
+    return key == NSDeleteCharacter || key == NSBackspaceCharacter || (forward && key == NSDeleteFunctionKey);
+}
+
+// Back's key in a panel showing the Browser: a fresh press of Backspace.
+inline bool isBackKey(NSEvent *_Nullable event) {
+    return event.type == NSEventTypeKeyDown && isDeleteKeyEvent(event, false) && !event.isARepeat;
 }
 
 // Whether the event is the F key with exactly these of the four modifiers.

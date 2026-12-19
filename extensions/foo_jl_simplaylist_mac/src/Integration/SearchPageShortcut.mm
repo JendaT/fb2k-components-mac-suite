@@ -18,6 +18,12 @@ namespace {
 
 id g_monitor = nil;  // the monitor while installed; main thread only
 
+// The shell asked for its jl_search page in that window, and next run on the next run-loop turn.
+void requestPageThen(NSWindow *window, void (^next)(void)) {
+    [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
+    dispatch_async(dispatch_get_main_queue(), next);
+}
+
 // One step, with whether the shell has been asked this time. The core's search item runs through the responder chain
 // as its menu would.
 bool runStep(NSWindow *window, bool pageRequested) {
@@ -27,10 +33,8 @@ bool runStep(NSWindow *window, bool pageRequested) {
             [owner focusField];
             return true;
         case SearchPageStep::RequestPage: {
-            [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
-            NSWindow *asked = window;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                runStep(asked, true);
+            requestPageThen(window, ^{
+                runStep(window, true);
             });
             return false;
         }
@@ -41,6 +45,24 @@ bool runStep(NSWindow *window, bool pageRequested) {
         }
     }
     return false;
+}
+
+// One step of Back, as runStep.
+void runBackStep(NSWindow *window, bool pageRequested) {
+    id<SimPlaylistSearchFieldOwner> owner = backOwner(window);
+    switch (backStep(owner != nil, searchFieldOwnerShowsIn([owner searchFieldOwnerView], window), pageRequested)) {
+        case BackStep::Back:
+            [owner backFromBrowser];
+            return;
+        case BackStep::RequestPage: {
+            requestPageThen(window, ^{
+                runBackStep(window, true);
+            });
+            return;
+        }
+        case BackStep::Nothing:
+            return;
+    }
 }
 
 }  // namespace
@@ -59,6 +81,10 @@ bool searchPageShortcutOwns(NSWindow *window) {
 bool runSearchPageShortcut(NSWindow *window) {
     if (!window) return false;
     return runStep(window, false);
+}
+
+void runBackToResults(NSWindow *window) {
+    if (window) runBackStep(window, false);
 }
 
 void installSearchPageShortcut() {

@@ -259,6 +259,10 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
   In the element's field it selects the field's text.
 - **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
   role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
+- **Backspace in a Browser panel** (S43): goes back to the results of the `jl_search` whose Show the Browser still holds:
+  the embedded Browser's own element, or for any other Browser panel the one in its window. On a hidden shell page the
+  element is reached as Cmd+Shift+F reaches it: SimPlaylist posts `JLSearchPageRequest` and tries once more on the next
+  run-loop turn; not shown then, nothing happens. The page has to stay in the window while hidden, as it does now.
 - **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
   `simplaylist jl_bind=role:nowplaying` and, since B1, `jl_fileinfo`.
 - **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,

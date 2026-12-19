@@ -69,6 +69,14 @@ struct PendingAction {
     SearchRowVerbs::Verb verb = SearchRowVerbs::Verb::Return;
 };
 
+// Where a Show was asked from (S43): where Back goes while the Browser holds it. The row's place and id for a result row's
+// Show; none for Return and Show all.
+struct ShowOrigin {
+    uint64_t edits = 0;  // the text changes before it
+    std::optional<SearchSession::LayoutItem> row;
+    std::string rowId;
+};
+
 SearchRowVerbs::Verb rowVerbOf(JLSearchResultVerb verb) {
     switch (verb) {
         case JLSearchResultVerbShow: return SearchRowVerbs::Verb::Show;
@@ -199,6 +207,11 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     uint64_t _edits;                        // text changes so far; a Show moves the focus only if none came after its Return
     uint64_t _editsAtReturn;
     BOOL _spinnerDue;
+    // Back to the results (S43).
+    ShowOrigin _askedFrom;         // the Show whose outcome is awaited
+    ShowOrigin _shownFrom;         // the Show the session's hold is for
+    DeleteRepeats _deleteRepeats;  // the held Backspace's repeats after a Back
+    id _repeatMonitor;             // the key monitor that swallows them, while they may come
     // U3-1 P3: the results and their cover.
     std::vector<SearchSession::LayoutItem> _layout;          // what the results view shows, item for item
     std::optional<SearchSession::LayoutItem> _focusedItem;  // the selected row's, while it is
@@ -230,6 +243,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (_repeatMonitor) [NSEvent removeMonitor:_repeatMonitor];
 }
 
 - (JLSearchBar *)searchBar {
@@ -284,6 +298,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [root addSubview:_results];
 
     __weak JLSearchController *weakSelf = self;
+    _browser.backToResults = ^{
+        [weakSelf backFromBrowser];
+    };
     _bar.onTextChanged = ^(NSString *text) {
         [weakSelf textChanged:text];
     };
@@ -398,12 +415,15 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never
 // reach none in between, so Local's corpus stays (SourceHost.h). The old session's Show, notice and replay go with it, and
 // so do its focused row and the selection: the new session's generations start again, so a kept focus could match another
-// row. Focus in the rows goes to the field, its text kept, as Up on the first row takes it.
+// row. Focus in the rows goes to the field, its text kept, as Up on the first row takes it. The Browser's hold stays, so
+// Back still works, to the field (S43).
 - (void)reopenSession {
     __weak JLSearchController *weakSelf = self;
     std::shared_ptr<HostSession> next = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
     const std::string typed = _bar.text.UTF8String ?: "";
     if (!typed.empty()) next->setText(typed);
+    if (_session) next->takeHold(*_session);
+    _shownFrom.row.reset();
     _session = std::move(next);
     [self setNotice:nil action:nil tag:kNoticeTag];
     _pending.reset();
@@ -665,6 +685,7 @@ uint64_t g_probeRefreshNs = 0;
     [self setNotice:nil action:nil tag:kNoticeTag];
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
+    _askedFrom = ShowOrigin{_edits, std::nullopt, std::string()};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     __weak JLSearchController *weakSelf = self;
@@ -702,7 +723,7 @@ uint64_t g_probeRefreshNs = 0;
             pending.text = _bar.text.UTF8String ?: "";
             pending.item = true;
             pending.at = item;
-            if (const std::optional<SearchSession::RowData> row = _session->rowAt(item)) pending.rowId = row->id;
+            pending.rowId = [self rowIdOf:item];
             pending.verb = verb;
             _pending = std::move(pending);
             [self showBrowsingPrompt];
@@ -720,6 +741,7 @@ uint64_t g_probeRefreshNs = 0;
     const BOOL shows = SearchRowVerbs::shows(plan.action);
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
+    _askedFrom = ShowOrigin{_edits, item, [self rowIdOf:item]};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     __weak JLSearchController *weakSelf = self;
@@ -800,6 +822,7 @@ uint64_t g_probeRefreshNs = 0;
         [self applyCover];
     }
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
+        _shownFrom = _askedFrom;
         if (_browser) {
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
             // would play and Q queue. A Show the Browser held already leaves its focus where it is (S43).
@@ -875,14 +898,78 @@ uint64_t g_probeRefreshNs = 0;
 - (void)replayVerb:(const PendingAction &)pending {
     if (!_session) return;
     [self refreshResults];
+    const NSInteger index = [self usableIndexOf:pending.at rowId:pending.rowId];
+    if (index >= 0) [self resultVerb:pending.verb index:index];
+}
+
+// The id of an item's row; "" for one with none.
+- (std::string)rowIdOf:(const SearchSession::LayoutItem &)item {
+    const std::optional<SearchSession::RowData> row = _session ? _session->rowAt(item) : std::nullopt;
+    return row ? row->id : std::string();
+}
+
+// Where the results show an earlier layout's item now: at its place, usable and with the same row id; -1 otherwise.
+- (NSInteger)usableIndexOf:(const SearchSession::LayoutItem &)at rowId:(const std::string &)rowId {
     for (size_t i = 0; i < _layout.size(); i++) {
-        const SearchSession::LayoutItem &item = _layout[i];
-        if (!sameItem(item, pending.at) || !SearchSession::usable(item)) continue;
-        const std::optional<SearchSession::RowData> row = _session->rowAt(item);
-        if ((row ? row->id : std::string()) != pending.rowId) return;
-        [self resultVerb:pending.verb index:(NSInteger)i];
-        return;
+        if (!sameItem(_layout[i], at) || !SearchSession::usable(_layout[i])) continue;
+        return [self rowIdOf:_layout[i]] == rowId ? (NSInteger)i : -1;
     }
+    return -1;
+}
+
+#pragma mark - Back to the results (S43)
+
+- (BOOL)canGoBackFromBrowser {
+    return _session && _session->browserHoldsShow();
+}
+
+// Backspace in a panel showing the Browser, while it holds this element's Show: the results cover again, the Browser as it
+// is, and the focus goes where the Show came from (SearchElementPolicy.h's backTarget). The field takes the focus before
+// the cover is read, as the cover needs it there or in the rows, and before a row takes it. An edit since the Show leaves
+// the current text's results to cover, not the Show's.
+- (void)backFromBrowser {
+    if (![self canGoBackFromBrowser]) return;
+    [self swallowDeleteRepeats];
+    _dismissedText.clear();
+    [_bar focusKeepingText];
+    [self refreshResults];
+    [self applyCover];
+    const NSInteger row = _covered && _shownFrom.row ? [self usableIndexOf:*_shownFrom.row rowId:_shownFrom.rowId] : -1;
+    if (backTarget(true, _shownFrom.row.has_value(), _edits != _shownFrom.edits, row >= 0) == BackTarget::Row) {
+        _results.selectedIndex = row;
+        [self resultSelected:row];
+        [self.view.window makeFirstResponder:_results.rowsView];
+    }
+    [self refreshStrip];
+}
+
+// The Backspace that went back may still be down, and its repeats would delete in the field: a key monitor swallows them,
+// wherever the focus is, until the first key event that isn't one (DeleteRepeats). It goes a hop after that, not from
+// inside its own block.
+- (void)swallowDeleteRepeats {
+    _deleteRepeats.back();
+    if (_repeatMonitor) return;
+    __weak JLSearchController *weakSelf = self;
+    _repeatMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp
+                                                           handler:^NSEvent *_Nullable(NSEvent *event) {
+        JLSearchController *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_deleteRepeats.swallowing()) return event;
+        if (strongSelf->_deleteRepeats.swallows(event.type == NSEventTypeKeyDown,
+                                                simplaylist::isDeleteKeyEvent(event, true), event.isARepeat)) {
+            return nil;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf stopSwallowingDeleteRepeats];
+        });
+        return event;
+    }];
+}
+
+// Nothing when another Back came in between.
+- (void)stopSwallowingDeleteRepeats {
+    if (!_repeatMonitor || _deleteRepeats.swallowing()) return;
+    [NSEvent removeMonitor:_repeatMonitor];
+    _repeatMonitor = nil;
 }
 
 - (BOOL)browserHasFocusItem {

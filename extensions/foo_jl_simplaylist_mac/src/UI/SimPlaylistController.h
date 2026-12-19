@@ -34,6 +34,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, readonly) SimPlaylistView *playlistView;
 
+// Back to the results (S43), for the embedded Browser of a jl_search: a fresh Backspace in this panel while it shows the
+// router's Browser calls it. nil in any other panel, which asks for the element in its window (SearchPageShortcut.h's
+// runBackToResults).
+@property (nonatomic, copy, nullable) void (^backToResults)(void);
+
 // Playlist event handlers (called from PlaylistCallbacks)
 - (void)handlePlaylistSwitched;
 // What the active playlist's item callbacks and the metadb's said since the last flush, the same for

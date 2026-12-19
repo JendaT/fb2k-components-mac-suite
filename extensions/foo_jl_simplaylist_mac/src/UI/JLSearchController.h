@@ -17,6 +17,10 @@
 //    matches or a failure are said on the strip. Return on an empty field does nothing. While the Browser still holds that
 //    Show (S43), Return, Show all or the same row's Show again writes nothing: the results are dismissed and the Browser
 //    takes focus where its focus is, or at its first row when it has none.
+//  - Back to the results (S43): Backspace in the embedded Browser, or in another Browser panel of the window, while the
+//    Browser holds this element's Show. The results cover again, the Browser untouched, and the focus goes to the row the
+//    Show came from, or to the field, the caret at its end: after Return or Show all, after an edit, or with the row gone.
+//    The key's repeats are swallowed until it is let go.
 //  - Esc clears the text; on an empty field it focuses the embedded Browser.
 //  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
 //    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown), they

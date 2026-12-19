@@ -20,6 +20,7 @@
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistContextMenu.h"
+#import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
 #import "SimPlaylistRowProvider.h"
@@ -982,12 +983,19 @@
     [self styleMenuTrackingDidReturn];
 }
 
-// A Delete key in a panel showing the router's Browser with Browsing on (S43, K1): taken, and nothing is removed. NO
-// anywhere else, with nothing read past the mode in mode 0, and the view goes on to the removal below.
+// A Delete key in a panel showing the router's Browser with Browsing on (S43, K1): taken, and nothing is removed. A fresh
+// Backspace goes back to the results the Browser's Show came from, while it holds one; a repeat and forward delete do
+// nothing. NO anywhere else, with nothing read past the mode in mode 0, and the view goes on to the removal below.
 - (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
     __block BOOL browser = NO;
     simplaylist::runGuarded("Delete key", ^{
         browser = [self->_commands showsBrowser];
+        if (!browser || !simplaylist::isBackKey(event)) return;
+        if (self.backToResults) {
+            self.backToResults();
+        } else {
+            simplaylist::runBackToResults(self.view.window);
+        }
     });
     return browser;
 }

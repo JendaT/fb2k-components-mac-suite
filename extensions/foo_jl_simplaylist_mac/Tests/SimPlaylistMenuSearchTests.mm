@@ -13,6 +13,8 @@
 //  alive), Cmd+F in jl_search's field (isSearchKeyEquivalent) and the Cmd+Shift+F shortcut (isSearchPageShortcut). The
 //  windows here are never ordered in: their visibility is a property the test sets.
 //
+//  S43: Back's key (isBackKey, isDeleteKeyEvent), its element in a window (backOwner) and its steps (backStep).
+//
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
@@ -48,6 +50,19 @@
 }
 @end
 
+// A jl_search that can go back: whether the Browser holds its Show, and how often it was asked to.
+@interface MenuSearchTestBackOwner : MenuSearchTestOwner
+@property (nonatomic) BOOL held;
+@end
+
+@implementation MenuSearchTestBackOwner
+- (BOOL)canGoBackFromBrowser {
+    return self.held;
+}
+- (void)backFromBrowser {
+}
+@end
+
 using namespace simplaylist;
 
 namespace {
@@ -62,8 +77,9 @@ MenuSearchTestWindow *testWindow(BOOL shown) {
     return window;
 }
 
-NSEvent *keyEvent(NSString *characters, NSEventModifierFlags flags) {
-    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+NSEvent *keyEvent(NSString *characters, NSEventModifierFlags flags, NSEventType type = NSEventTypeKeyDown,
+                  BOOL repeat = NO) {
+    return [NSEvent keyEventWithType:type
                             location:NSZeroPoint
                        modifierFlags:flags
                            timestamp:0
@@ -71,8 +87,12 @@ NSEvent *keyEvent(NSString *characters, NSEventModifierFlags flags) {
                              context:nil
                           characters:characters
          charactersIgnoringModifiers:characters
-                           isARepeat:NO
+                           isARepeat:repeat
                              keyCode:3];
+}
+
+NSString *keyText(unichar key) {
+    return [NSString stringWithCharacters:&key length:1];
 }
 
 #define CHECK_STR(actual, expected, what)                                        \
@@ -249,6 +269,65 @@ int main(void) {
         CHECK(!isSearchPageShortcut(keyEvent(@"G", NSEventModifierFlagCommand | NSEventModifierFlagShift)),
               "not Cmd+Shift+G");
         CHECK(!isSearchPageShortcut(nil), "no event");
+    }
+
+    {
+        g_context = "Back's key (S43)";
+        NSString *del = keyText(NSDeleteCharacter), *back = keyText(NSBackspaceCharacter);
+        NSString *forward = keyText(NSDeleteFunctionKey);
+        CHECK(isBackKey(keyEvent(del, 0)), "Backspace");
+        CHECK(isBackKey(keyEvent(back, 0)), "as its other character");
+        for (NSEventModifierFlags flags : {NSEventModifierFlagCommand, NSEventModifierFlagShift, NSEventModifierFlagOption,
+                                           NSEventModifierFlagControl}) {
+            CHECK(isBackKey(keyEvent(del, flags)), "with any modifier");
+        }
+        CHECK(!isBackKey(keyEvent(del, 0, NSEventTypeKeyDown, YES)), "not its repeat");
+        CHECK(!isBackKey(keyEvent(del, 0, NSEventTypeKeyUp)), "not its key-up");
+        CHECK(!isBackKey(keyEvent(forward, 0)), "not forward delete");
+        CHECK(!isBackKey(keyEvent(@"a", 0)), "not a letter");
+        CHECK(!isBackKey(nil), "no event");
+        CHECK(isDeleteKeyEvent(keyEvent(forward, NSEventModifierFlagCommand), true), "forward delete, when asked for");
+        CHECK(isDeleteKeyEvent(keyEvent(del, 0, NSEventTypeKeyDown, YES), true), "a repeat");
+        CHECK(isDeleteKeyEvent(keyEvent(del, 0, NSEventTypeKeyUp), true), "a key-up");
+        CHECK(!isDeleteKeyEvent(keyEvent(@"", 0), true), "a dead key, with no character");
+        CHECK(!isDeleteKeyEvent(nil, true), "no event");
+    }
+
+    {
+        g_context = "backStep (S43)";
+        CHECK(backStep(true, true, false) == BackStep::Back, "the element in sight: back");
+        CHECK(backStep(true, false, false) == BackStep::RequestPage, "on a hidden page: ask the shell");
+        CHECK(backStep(true, true, true) == BackStep::Back, "shown when asked: back");
+        CHECK(backStep(true, false, true) == BackStep::Nothing, "not shown when asked: nothing");
+        CHECK(backStep(false, false, false) == BackStep::Nothing, "no element: the shell isn't asked");
+        CHECK(backStep(false, false, true) == BackStep::Nothing, "its Show gone meanwhile: nothing");
+    }
+
+    {
+        g_context = "backOwner (S43)";
+        MenuSearchTestWindow *window = testWindow(YES);
+        MenuSearchTestWindow *other = testWindow(YES);
+        NSView *page = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
+        [window.contentView addSubview:page];
+        MenuSearchTestOwner *plain = [[MenuSearchTestOwner alloc] init];
+        MenuSearchTestBackOwner *first = [[MenuSearchTestBackOwner alloc] init];
+        MenuSearchTestBackOwner *second = [[MenuSearchTestBackOwner alloc] init];
+        for (MenuSearchTestOwner *each in @[plain, first, second]) {
+            each.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 100)];
+            [page addSubview:each.view];
+            registerSearchFieldOwner(each);
+        }
+        CHECK(backOwner(window) == nil, "no Show held: none");
+        second.held = YES;
+        CHECK(backOwner(window) == second, "the one whose Show is held, not the first in sight");
+        CHECK(backOwner(other) == nil, "another window: none");
+        CHECK(backOwner(nil) == nil, "no window: none");
+        page.hidden = YES;
+        CHECK(backOwner(window) == second, "on a hidden page too");
+        CHECK(!searchFieldOwnerShowsIn(second.view, window), "which the step sees as hidden");
+        [second.view removeFromSuperview];
+        CHECK(backOwner(window) == nil, "out of the window: none");
+        [page removeFromSuperview];
     }
 
     {

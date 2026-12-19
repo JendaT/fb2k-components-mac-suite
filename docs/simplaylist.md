@@ -120,7 +120,7 @@ Keyboard support (hold Shift with the movement keys to extend the selection). Th
 - **Home/End** - Jump to the first/last track
 - **Return/keypad Enter** - Play the focused track
 - **Space** - Toggle play/pause
-- **Delete/Backspace/Forward Delete** - Remove the selected tracks
+- **Delete/Backspace/Forward Delete** - Remove the selected tracks; in the Browser, with Browsing on, nothing is removed (see Search)
 - **Q** - Add the selected tracks to the playback queue
 - **Cmd+A** - Select all
 - **Cmd+Z / Cmd+Shift+Z** - Undo / redo playlist changes
@@ -274,13 +274,19 @@ In the results:
 - **Cmd+F** - Back to the field, text selected
 - On **Show all (N)**, Return or a double-click shows every match, as Return in the field does
 
+In the Browser, after a result was shown there:
+- **Delete (Backspace)** - Back to the results, on the row you showed or in the field. An edit of the text since then brings up the results for the text as it is now. It works as long as the Browser holds the tracks shown: sorting or reordering them is fine, adding or removing some ends it
+- **Forward Delete** - Nothing
+- Showing the same result again only moves the focus to the Browser: it isn't rewritten, and Undo gets no extra step
+- With Browsing on, no tracks leave the Browser by these keys, the track menu or a drag: a drag between the Browser and another playlist copies
+
 The ↵ mark follows the source of the row you are on; click a source's line to mark it. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
 
 **Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
 
 **Split Local Results (Test).** Right-click a source's line and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track.
 
-The results, row actions, drags and the split are untested in the app.
+The results, row actions, drags, the split and going back to the results are untested in the app.
 
 ## Try JL Shell (Experimental)
 
