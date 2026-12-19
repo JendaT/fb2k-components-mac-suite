@@ -1178,10 +1178,13 @@ def search_flow_trial(index, trial):
         sections(pick, 0, 40, 3, 2)
     writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
     step("typing", "keys_checked=%d keys_matched=%d %s" % (1 if shell else 8, 1 if shell else 8, writes))
-    def png(name):
-        note("search_flow_png", "status=ok file=%s w=800 h=900 display=on locked=0 shown=1 capture=window" % name)
+    # The PNGs as files too (the Glass check compares the dark and Glass ones' bytes), each line with Glass as it was.
+    def png(name, red, glass=0, dark=0):
+        write_png(os.path.join(os.path.dirname(plan_path), name), red)
+        note("search_flow_png", "status=ok file=%s w=800 h=900 display=on locked=0 shown=1 glass=%d fill=%d own_blur=%d "
+             "reduce=0 appearance=%s capture=window" % (name, glass, 0 if glass else 1, glass, "dark" if dark else "light"))
     if shell:
-        png("search-shell.png")
+        png("search-shell.png", 120)
         note("trial_end", "kind=search_flow status=ok elapsed_ms=3000 steps=1 passed=1 guard_stops=0")
         return
     if not browsing:
@@ -1192,8 +1195,9 @@ def search_flow_trial(index, trial):
              "np_same=1 np_made=1")
         note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0")
         return
-    for name in ("search-sections-light.png", "search-sections-dark.png", "search-sections-glass.png"):
-        png(name)
+    png("search-sections-light.png", 200)
+    png("search-sections-dark.png", 30, dark=1)
+    png("search-sections-glass.png", 50, glass=1, dark=1)
     step("focus", "covered=1 first=2 down_row=1 mark_local=1 cover_kept=1 up_field=1 esc_field=1 cover_after_keys=1 "
          "uncovered=1 recovered=1 empty_down=%d" % (1 if embedded else -1))
     note("search_flow_candidates", "candidates=20 a_hits=9000 b_hits=8000 large_hits=10000 largest_hits=10000")
@@ -6022,6 +6026,7 @@ if [ -d "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell" ]; then o
 if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 4 ]; then ok; else bad "the numbers don't have the four launches"; fi
 if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
 if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the focus row in launches 1 and 3"; fi
+if [ "$(grep -c '^| Glass shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the Glass row in launches 1 and 3"; fi
 if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the uncover row in launches 1 and 3"; fi
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
 if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi

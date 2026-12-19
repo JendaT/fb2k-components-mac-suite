@@ -31,9 +31,9 @@ t_ns	event	thread	a	b	c
 # search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
 # search_flow_sections	2171000000	index=0 pick=7 window=0 settled=1 ref=507 shown=1 covers=1 browser_alpha=0.00 tracks_rows=4 albums_rows=3 artists_rows=2 stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.80 passes=54 pill_same=1
 # search_flow_step	2180000000	index=0 step=typing ok=1 playing=0 guard_stops=0 keys_checked=8 keys_matched=8 playlists_same=1 browser_same=1 undo_same=1 active_same=1
-# search_flow_png	2181000000	status=ok file=search-sections-light.png w=1200 h=1400 display=on locked=0 shown=1 capture=window
-# search_flow_png	2182000000	status=ok file=search-sections-dark.png w=1200 h=1400 display=on locked=0 shown=1 capture=window
-# search_flow_png	2183000000	status=ok file=search-sections-glass.png w=1200 h=1400 display=on locked=0 shown=1 capture=window
+# search_flow_png	2181000000	status=ok file=search-sections-light.png w=1200 h=1400 display=on locked=0 shown=1 glass=0 fill=1 own_blur=0 reduce=0 appearance=light capture=window
+# search_flow_png	2182000000	status=ok file=search-sections-dark.png w=1200 h=1400 display=on locked=0 shown=1 glass=0 fill=1 own_blur=0 reduce=0 appearance=dark capture=window
+# search_flow_png	2183000000	status=ok file=search-sections-glass.png w=1200 h=1400 display=on locked=0 shown=1 glass=1 fill=0 own_blur=1 reduce=0 appearance=dark capture=window
 # search_flow_step	2185000000	index=0 step=focus ok=1 playing=0 guard_stops=0 covered=1 first=1 down_row=1 mark_local=1 cover_kept=1 up_field=1 esc_field=1 cover_after_keys=1 uncovered=1 recovered=1 empty_down=1
 # search_flow_candidates	2190000000	index=0 candidates=30 a_hits=10200 b_hits=9800 large_hits=48000 largest_hits=61000
 3003000000	draw_b	259	0	0	0

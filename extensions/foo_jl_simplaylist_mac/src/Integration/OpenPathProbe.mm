@@ -68,6 +68,7 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../UI/IconGlyphs.h"
+#import "../../../../shared/UIStyles.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/DecorationStore.h"
@@ -20388,7 +20389,20 @@ void flowElementPng(const FlowRun &run, const char *name) {
         return;
     }
     const StatusDisplay display = statusDisplayOf(window);
-    const std::string tail = formatted(" %s shown=%d", statusDisplayText(display).c_str(), run.element.resultsCover ? 1 : 0);
+    // Glass as the element has it at the capture (run17: the sandbox's profile has glass_background 1, so the light and
+    // dark shots were Glass too and the Glass shot matched the dark one): the setting as read now, and the results view's
+    // fill and own glass (Core/PanelHostParams.h's panelBackground), Reduce Transparency, and the window's appearance.
+    JLSearchResultsView *results = run.element.resultsView;
+    const bool glass =
+        simplaylist_config::getConfigBool(simplaylist_config::kGlassBackground, simplaylist_config::kDefaultGlassBackground);
+    NSString *appearance = [window.effectiveAppearance bestMatchFromAppearancesWithNames:@[
+        NSAppearanceNameAqua, NSAppearanceNameDarkAqua
+    ]];
+    const std::string tail =
+        formatted(" %s shown=%d glass=%d fill=%d own_blur=%d reduce=%d appearance=%s", statusDisplayText(display).c_str(),
+                  run.element.resultsCover ? 1 : 0, glass ? 1 : 0, results.fill ? 1 : 0, results.ownBlur ? 1 : 0,
+                  fb2k_ui::shouldReduceTransparency() ? 1 : 0,
+                  [appearance isEqualToString:NSAppearanceNameDarkAqua] ? "dark" : "light");
     CGImageRef image = display.on ? captureWindowImage(window, "search_flow_capture") : nullptr;
     if (image) {
         const NSRect frame = [root convertRect:root.bounds toView:nil];
@@ -20758,8 +20772,23 @@ void flowKeys(FlowRunPtr run) {
 void flowFocus(FlowRunPtr run);
 void flowFocusKeys(FlowRunPtr run);
 
-// U3-1 P3, mode 1: the element as drawn with the last pick's sections, light, dark and Glass (the window's appearance, then
-// the config overlay as the panels trial's glass1 sets it); the shell launch's one, then its end.
+// Glass through the config overlay, as the panels trial's glass1 sets it, and the panels told; then once they applied it
+// (or the wait ran out).
+void flowSetGlass(FlowRunPtr run, bool on, dispatch_block_t then) {
+    const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+    configOverlay().setOn(true);
+    configOverlay().writeInt(simplaylist_config::kGlassBackground, on ? 1 : 0);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore;
+    }, ^(bool) {
+        then();
+    });
+}
+
+// U3-1 P3, mode 1: the element as drawn with the last pick's sections, light and dark with Glass off, then Glass on (the
+// window's appearance, then the config overlay; the profile's own glass_background is 1, so both are set, run17); the
+// shell launch's one, then its end. The PNG lines say what Glass was at each capture.
 void flowPngs(FlowRunPtr run) {
     NSWindow *window = run->element.view.window;
     NSAppearance *saved = window.appearance;
@@ -20772,28 +20801,25 @@ void flowPngs(FlowRunPtr run) {
         });
         return;
     }
-    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
-    flowAfter(run, kFlowPngWaitMs, ^{
-        flowElementPng(*run, "search-sections-light.png");
-        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    flowSetGlass(run, false, ^{
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         flowAfter(run, kFlowPngWaitMs, ^{
-            flowElementPng(*run, "search-sections-dark.png");
-            window.appearance = saved;
-            const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
-            configOverlay().setOn(true);
-            configOverlay().writeInt(simplaylist_config::kGlassBackground, 1);
-            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
-            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
-                return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore;
-            }, ^(bool) {
-                flowAfter(run, kFlowPngWaitMs, ^{
-                    flowElementPng(*run, "search-sections-glass.png");
-                    configOverlay().remove(simplaylist_config::kGlassBackground);
-                    configOverlay().setOn(false);
-                    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
-                                                                        object:nil];
+            flowElementPng(*run, "search-sections-light.png");
+            window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+            flowAfter(run, kFlowPngWaitMs, ^{
+                flowElementPng(*run, "search-sections-dark.png");
+                // Glass on, still dark: so the Glass shot differs from the dark one by Glass alone.
+                flowSetGlass(run, true, ^{
                     flowAfter(run, kFlowPngWaitMs, ^{
-                        flowFocus(run);
+                        flowElementPng(*run, "search-sections-glass.png");
+                        window.appearance = saved;
+                        configOverlay().remove(simplaylist_config::kGlassBackground);
+                        configOverlay().setOn(false);
+                        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                                            object:nil];
+                        flowAfter(run, kFlowPngWaitMs, ^{
+                            flowFocus(run);
+                        });
                     });
                 });
             });

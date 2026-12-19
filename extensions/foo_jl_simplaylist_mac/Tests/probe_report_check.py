@@ -8155,6 +8155,7 @@ SF_SECTIONS = ("Sections while typing: shown at every settled pick, over an embe
                "waiting, longest pass < 16 ms, the pill's facts kept")
 SF_FOCUS = "Cover follows focus: Down, Up and Esc keep it; the Browser's focus uncovers"
 SF_UNCOVER = "Return uncovers: every Show and a no-match Return"
+SF_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8186,8 +8187,8 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND,
-       SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG,
+       SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8421,6 +8422,37 @@ check("search flow: nor a pick with no hits", sf_case(lambda f: (
     pf_field("search_flow_sections", "shown", "0", "pick=2 ")(f))), "pass")
 check("search flow: a launch from before U3-1 P3 fails the sections", sf_evidence(SF_SECTIONS, pf_drop(
     "# search_flow_sections\t")), ["no settled sections line (a probe from before U3-1 P3?)"])
+# The U3-1 P3 review's Glass shot (run17: every shot was Glass, the Glass one the dark one's bytes).
+check("search flow: the Glass shot's evidence", sf_evidence(SF_GLASS),
+      ["light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
+       "from the dark one"])
+
+
+def sf_glass_same(folder):
+    shutil.copyfile(os.path.join(folder, "search-sections-dark.png"), os.path.join(folder, "search-sections-glass.png"))
+
+
+check("search flow: a Glass PNG the dark one's bytes fails", sf_case(sf_glass_same), "fail: " + SF_GLASS)
+check("search flow: and says so", sf_evidence(SF_GLASS, sf_glass_same), ["the Glass PNG is the dark one, byte for byte"])
+check("search flow: Glass off at the Glass shot fails", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "own_blur", "0", "search-sections-glass.png")),
+      ["search-sections-glass.png with glass=1 own_blur=0 (want 1)"])
+check("search flow: so does Glass on for the light shot", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "glass", "1", "search-sections-light.png")),
+      ["search-sections-light.png with glass=1 own_blur=0 (want 0)"])
+check("search flow: and Reduce Transparency", sf_evidence(SF_GLASS, pf_field(
+    "search_flow_png", "reduce", "1", "search-sections-dark.png")),
+      ["search-sections-dark.png with Reduce Transparency on: no Glass to see"])
+check("search flow: a missing Glass PNG file fails", sf_evidence(SF_GLASS, lambda f: os.remove(
+    os.path.join(f, "search-sections-glass.png"))), ["a PNG couldn't be read (No such file or directory)"])
+check("search flow: a probe from before the Glass fix fails", sf_evidence(SF_GLASS, sf_events(lambda lines: [
+    re.sub(r" glass=\S+ fill=\S+ own_blur=\S+ reduce=\S+ appearance=\S+", "", l) for l in lines])),
+      ["search-sections-light.png has no glass= field (a probe from before the Glass fix); search-sections-dark.png has no "
+       "glass= field (a probe from before the Glass fix); search-sections-glass.png has no glass= field (a probe from before "
+       "the Glass fix)"])
+check("search flow: a failed Glass capture fails", sf_evidence(SF_GLASS, sf_events(lambda lines: [
+    l.replace("status=ok file=search-sections-glass.png", "status=failed reason=no_render file=search-sections-glass.png")
+    for l in lines])), ["search-sections-glass.png FAILED (no_render)"])
 check("search flow: the focus step's evidence", sf_evidence(SF_FOCUS),
       ["first usable item 1; Down, Up, Esc, the Browser's focus and back, as expected"])
 SF_FOCUS_OFF = edit_file("events-1.tsv", lambda lines: [
@@ -8500,15 +8532,16 @@ with tempfile.TemporaryDirectory() as folder:
                           text=True)
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
-                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_FOCUS, SF_SHOW,
-                                                               SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND,
-                                                               SF_DRAW)))
+                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS,
+                                                               SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG,
+                                                               SF_FIND, SF_DRAW)))
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
     check_true("search flow: a row per pick's sections", "| window | 1 | 60000 | 1 | 1 | 0.00 | 4 | 3 | 3 | 0 | 0 | 1 | 1 "
                "| 9.40 | 1 |" in done.stdout and "| 7 | 1 | 507 | 1 | 1 | 0.00 | 4 | 3 | 2 | 0 | 0 | 1 | 1 | 6.80 | 1 |"
                in done.stdout)
-    check_true("search flow: and the PNGs", "PNGs: search-sections-light.png 1200x1400, window; search-sections-dark.png "
-               "1200x1400, window; search-sections-glass.png 1200x1400, window." in done.stdout)
+    check_true("search flow: and the PNGs", "PNGs: search-sections-light.png 1200x1400, window, Glass off; "
+               "search-sections-dark.png 1200x1400, window, Glass off; search-sections-glass.png 1200x1400, window, Glass on."
+               in done.stdout)
     pf_field("search_flow_step", "ok", "0", "step=fork")(copied)
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
                           text=True)

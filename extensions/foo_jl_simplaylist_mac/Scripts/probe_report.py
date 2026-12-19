@@ -10517,6 +10517,49 @@ def search_flow_check_sections(launch, trial):
     return (what, not problems, evidence)
 
 
+SEARCH_FLOW_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
+
+
+def search_flow_check_glass(launch):
+    """U3-1 P3 review (run17): the PNG lines say Glass was off (glass=0, the results view's own_blur=0) for the light and
+    dark shots and on (glass=1, own_blur=1) for the Glass shot, with Reduce Transparency off; and the Glass PNG isn't the
+    dark one byte for byte (both taken dark). run17's sandbox profile had glass_background 1, so all three were Glass and
+    the Glass shot matched the dark one."""
+    what = SEARCH_FLOW_GLASS
+    pngs = {r.get("file"): r for r in search_records(launch, "search_flow_png")}
+    names = (("search-sections-light.png", "0"), ("search-sections-dark.png", "0"), ("search-sections-glass.png", "1"))
+    problems = []
+    for name, want in names:
+        r = pngs.get(name)
+        if r is None:
+            problems.append("no %s line" % name)
+        elif r.get("status") != "ok":
+            problems.append("%s FAILED (%s)" % (name, r.get("reason", "-")))
+        elif "glass" not in r:
+            problems.append("%s has no glass= field (a probe from before the Glass fix)" % name)
+        elif r.get("reduce") == "1":
+            problems.append("%s with Reduce Transparency on: no Glass to see" % name)
+        elif r.get("glass") != want or r.get("own_blur") != want:
+            problems.append("%s with glass=%s own_blur=%s (want %s)" % (name, r.get("glass", "-"), r.get("own_blur", "-"),
+                                                                         want))
+    written = all(pngs.get(name, {}).get("status") == "ok" for name in ("search-sections-dark.png",
+                                                                        "search-sections-glass.png"))
+    if written:
+        try:
+            with open(os.path.join(launch.folder, "search-sections-dark.png"), "rb") as f:
+                dark = f.read()
+            with open(os.path.join(launch.folder, "search-sections-glass.png"), "rb") as f:
+                glass = f.read()
+            if dark == glass:
+                problems.append("the Glass PNG is the dark one, byte for byte")
+        except OSError as e:
+            problems.append("a PNG couldn't be read (%s)" % e.strerror)
+    evidence = "; ".join(problems) if problems else (
+        "light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
+        "from the dark one")
+    return (what, not problems, evidence)
+
+
 def search_flow_check_focus(launch):
     """U3-1 P3 (M3, D5): Down into the first row (the mark on Local, the cover kept a hop later), Up and Esc back to the
     field, focus in the Browser uncovers, the field covers again, and with the field empty Down goes to the Browser."""
@@ -10712,7 +10755,8 @@ def search_flow_checks(launch):
     if trial.fields.get("mode") == "0":
         return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
                          search_flow_check_first_play(launch)]
-    return checks + [search_flow_check_sections(launch, trial), search_flow_check_focus(launch),
+    return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
+                     search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
                      search_flow_check_empty(launch), search_flow_check_fork(launch), search_flow_check_drag(launch),
                      search_flow_check_find(launch), search_flow_check_draw(launch)]
@@ -10750,7 +10794,9 @@ def search_flow_report(folder):
     pngs = search_records(launch, "search_flow_png")
     if pngs:
         lines += ["", "PNGs: %s." % "; ".join(
-            "%s %s" % (r.get("file", "-"), "%sx%s, %s" % (r.get("w"), r.get("h"), r.get("capture", "-"))
+            "%s %s" % (r.get("file", "-"), "%sx%s, %s%s" % (
+                r.get("w"), r.get("h"), r.get("capture", "-"),
+                ", Glass %s" % ("on" if r.get("own_blur") == "1" else "off") if "own_blur" in r else "")
                        if r.get("status") == "ok" else "FAILED (%s)" % r.get("reason", "-")) for r in pngs)]
     draws = search_flow_draws(launch)
     if draws:
