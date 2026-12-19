@@ -50,11 +50,13 @@
 #import "../UI/SimPlaylistController+HeaderSort.h"
 #import "../UI/SimPlaylistController+Binding.h"
 #import "../UI/SimPlaylistController+Find.h"
+#import "../UI/SimPlaylistController+Status.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistFindBar.h"
 #import "../UI/JLSearchBar.h"
 #import "../UI/JLSearchController.h"
+#import "../UI/JLSearchResultsView.h"
 #import "../UI/JLFileInfoController.h"
 #import "../UI/JLSearchStripView.h"
 #import "../UI/SimPlaylistMenuSearch.h"
@@ -19307,6 +19309,62 @@ constexpr int64_t kHostThrowGapMs = 300;
 
 namespace fake = simplaylist::search::probe_fake;
 
+// --- The main run loop's busy watch: U1-4's, shared by the search_host and search_flow trials since U3-1 P3 ---
+//
+// A run-loop observer on main, in the common modes: each pass from waking to going to sleep. The longest since the last
+// reset, when it woke, and the passes counted. onLonger, when given, runs right after a new longest pass is kept (the
+// host trial notes where its typing was then).
+struct MainBusyWatch {
+    uint64_t wokeNs = 0;
+    double maxMs = 0;
+    uint64_t maxAtNs = 0;
+    size_t passes = 0;
+    void (*onLonger)() = nullptr;
+    void reset() {
+        wokeNs = 0;
+        maxMs = 0;
+        maxAtNs = 0;
+        passes = 0;
+    }
+};
+
+MainBusyWatch g_mainBusy;
+CFRunLoopObserverRef g_mainBusyObserver = nullptr;
+
+void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
+    const uint64_t now = nowNs();
+    if (activity == kCFRunLoopAfterWaiting) {
+        g_mainBusy.wokeNs = now;
+        return;
+    }
+    if (g_mainBusy.wokeNs == 0) return;
+    const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6;
+    if (busy > g_mainBusy.maxMs) {
+        g_mainBusy.maxMs = busy;
+        g_mainBusy.maxAtNs = g_mainBusy.wokeNs;
+        if (g_mainBusy.onLonger) g_mainBusy.onLonger();
+    }
+    g_mainBusy.wokeNs = 0;
+    g_mainBusy.passes++;
+}
+
+void mainBusyStart(void (*onLonger)()) {
+    g_mainBusy.reset();
+    g_mainBusy.onLonger = onLonger;
+    if (g_mainBusyObserver) return;
+    g_mainBusyObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true,
+                                                 0, mainBusyActivity, nullptr);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_mainBusyObserver, kCFRunLoopCommonModes);
+}
+
+void mainBusyStop() {
+    g_mainBusy.onLonger = nullptr;
+    if (!g_mainBusyObserver) return;
+    CFRunLoopObserverInvalidate(g_mainBusyObserver);
+    CFRelease(g_mainBusyObserver);
+    g_mainBusyObserver = nullptr;
+}
+
 struct HostRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
@@ -19316,13 +19374,10 @@ struct HostRun {
     std::vector<std::vector<std::string>> prefixes;  // never logged
     size_t local = SIZE_MAX;                         // Local's source in the session
     size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
-    // The run-loop watch: the step's longest busy pass, wake to sleep.
+    // The step, for the busy watch (g_mainBusy: its longest pass, wake to sleep), and the local step's pick and key at that
+    // pass (U3-1 P2's attribution).
     const char *step = "-";
     uint64_t stepNs = 0;
-    uint64_t wokeNs = 0;
-    double busyMaxMs = 0;
-    size_t passes = 0;
-    uint64_t busyMaxAtNs = 0;  // the longest pass's wake, and the local step's pick and key then (U3-1 P2's attribution)
     size_t busyPick = 0;
     size_t busyKey = 0;
     // The hang step's line watch.
@@ -19344,50 +19399,28 @@ struct HostRun {
 using HostRunPtr = std::shared_ptr<HostRun>;
 
 std::weak_ptr<HostRun> g_hostRun;
-CFRunLoopObserverRef g_hostWatch = nullptr;
 
-void hostWatchActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
-    HostRunPtr run = g_hostRun.lock();
-    if (!run) return;
-    const uint64_t now = nowNs();
-    if (activity == kCFRunLoopAfterWaiting) {
-        run->wokeNs = now;
-        return;
-    }
-    if (run->wokeNs == 0) return;
-    const double busy = (double)(now - run->wokeNs) / 1e6;
-    if (busy > run->busyMaxMs) {
-        run->busyMaxMs = busy;
-        run->busyMaxAtNs = run->wokeNs;
+// The busy watch's new longest pass: where the local step's typing was.
+void hostBusyLonger() {
+    if (HostRunPtr run = g_hostRun.lock()) {
         run->busyPick = run->pick;
         run->busyKey = run->key;
     }
-    run->wokeNs = 0;
-    run->passes++;
 }
 
 void hostWatchStart() {
-    if (g_hostWatch) return;
-    g_hostWatch = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true, 0,
-                                          hostWatchActivity, nullptr);
-    CFRunLoopAddObserver(CFRunLoopGetMain(), g_hostWatch, kCFRunLoopCommonModes);
+    mainBusyStart(hostBusyLonger);
 }
 
 void hostWatchStop() {
-    if (!g_hostWatch) return;
-    CFRunLoopObserverInvalidate(g_hostWatch);
-    CFRelease(g_hostWatch);
-    g_hostWatch = nullptr;
+    mainBusyStop();
 }
 
 // A step begins: its busy maximum from 0, the host's record and the fakes' counts afresh.
 void hostStep(HostRun &run, const char *step) {
     run.step = step;
     run.stepNs = nowNs();
-    run.busyMaxMs = 0;
-    run.busyMaxAtNs = 0;
-    run.passes = 0;
-    run.wokeNs = 0;
+    g_mainBusy.reset();
     simplaylist::search::resetLocalDeliverMax();
     simplaylist::search::hostProbeRecord(true);
     fake::resetStats();
@@ -19402,7 +19435,8 @@ void hostBusyLine(const HostRun &run) {
     note("search_host_busy",
          "index=%lu step=%s busy_max_ms=%.2f passes=%zu busy_at_ms=%.1f busy_pick=%zu busy_key=%zu local_deliver_max_us=%.0f "
          "local_deliver_at_ms=%.1f local_deliver_hop=%d",
-         (unsigned long)run.index, run.step, run.busyMaxMs, run.passes, since(run.busyMaxAtNs), run.busyPick, run.busyKey,
+         (unsigned long)run.index, run.step, g_mainBusy.maxMs, g_mainBusy.passes, since(g_mainBusy.maxAtNs), run.busyPick,
+         run.busyKey,
          stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop);
 }
 
@@ -20040,6 +20074,22 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //            once its index is in (m the Browser's count where Local's rule is the find's: the own engine, plain words);
 //            Return the second match, Cmd+Shift+G the first again; Esc closes it and selects and focuses that match,
 //            the host's focus too, the view first responder; then Cmd+Shift+F's first step focuses the element's field
+// U3-1 P3's result sections:
+//   sections  every launch, with each settled key line ("# search_flow_sections"): whether the results show and cover
+//            the embedded Browser (its alpha), the filled rows by section against the reference's counts (rows_ok:
+//            Tracks min(4, hits); Albums and Artists min(3, the index's) within Local's grouping window, -1 where the
+//            reference can't say), the stale rows and placeholders left, Show all, the longest main-thread pass of the
+//            pick's typing (the run-loop busy watch the search_host trial uses) and whether the Browser panel's status
+//            facts are as before the typing (S21 under alpha 0)
+//   PNGs     mode 1, after the typing: the element as drawn, light, dark and Glass (through the config overlay, as the
+//            panels trial's glass1), "# search_flow_png"
+//   focus    mode 1: Down into the first row (the mark on Local, the cover kept a hop later), Up back to the field, Down
+//            and Esc back too, the text kept; the Browser panel made first responder (a click's stand-in) uncovers;
+//            the field again covers again; the field emptied, Down goes to the embedded Browser
+//   show     each Show also says whether it uncovered (uncovered=)
+//   nomatch  mode 1, after the Shows: a text with no hits, Return, the strip's no-matches notice, and nothing covers
+// The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
+// search-shell.png, then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
 
 constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
@@ -20050,6 +20100,8 @@ constexpr int64_t kFlowQuietMs = 400;  // after a Show, before its checks
 constexpr NSInteger kFlowForkItem = 3;
 constexpr NSUInteger kFlowDragRows = 5;
 constexpr uint64_t kFlowFindWaitNs = 10 * NSEC_PER_SEC;
+constexpr const char *kFlowNoMatchText = "zqxjvkwpfy";  // matches nothing in the fixture's library
+constexpr int64_t kFlowPngWaitMs = 700;                   // an appearance or Glass change drawn, as the status trial waits
 
 struct FlowCandidate {
     std::string text;  // never logged
@@ -20070,6 +20122,8 @@ struct FlowRun {
     std::vector<std::vector<std::string>> prefixes;  // never logged
     size_t pick = 0;
     size_t key = 0;
+    bool shell = false;                    // the shell launch: one pick, its sections and a PNG (U3-1 P3)
+    std::string pillBefore;                // the Browser panel's status facts before the typing (U3-1 P3)
     bool windowPick = false;               // typing the window pick, before pick 0 (U3-1 P2)
     std::vector<std::string> windowTexts;  // its one text
     titleformat_object::ptr groupScript;   // LocalGroups::kScript: the reference's albums and artists
@@ -20231,6 +20285,139 @@ std::optional<spl_probe::FlowCounts> flowStripLocalCounts(const FlowRun &run) {
 std::string flowStripLast(const FlowRun &run) {
     NSString *last = [run.element.strip shownTexts].lastObject;
     return last.UTF8String ?: "";
+}
+
+// The result sections as the element shows them (U3-1 P3).
+struct FlowSections {
+    bool shown = false;   // the results show (the element's cover rule, and the view not hidden)
+    bool covers = false;  // over the embedded Browser: its root at alpha 0, the results a later sibling with its frame
+    double alpha = -1;    // the embedded Browser's root alpha; -1 with none
+    size_t tracks = 0, albums = 0, artists = 0;  // filled rows by section
+    size_t stale = 0;
+    size_t placeholders = 0;  // rows and Show all
+    bool showAll = false;     // Show all with its count
+};
+
+FlowSections flowSections(const FlowRun &run) {
+    FlowSections out;
+    JLSearchController *element = run.element;
+    JLSearchResultsView *results = element.resultsView;
+    NSView *browser = element.browserController.view;
+    out.shown = element.resultsCover && !results.hidden;
+    out.alpha = browser ? browser.alphaValue : -1;
+    if (out.shown && browser && browser.alphaValue == 0 && NSEqualRects(results.frame, browser.frame) &&
+        results.superview == browser.superview) {
+        NSArray<NSView *> *siblings = results.superview.subviews;
+        out.covers = [siblings indexOfObject:results] > [siblings indexOfObject:browser];
+    }
+    for (JLSearchResultItem *item in results.items) {
+        if (item.state == JLSearchResultRowStale) out.stale++;
+        if (item.state == JLSearchResultRowPlaceholder) out.placeholders++;
+        if (item.type == JLSearchResultItemShowAll && item.state == JLSearchResultRowFilled) out.showAll = true;
+        if (item.type != JLSearchResultItemRow || item.state != JLSearchResultRowFilled) continue;
+        if ([item.section isEqualToString:@"Tracks"]) out.tracks++;
+        if ([item.section isEqualToString:@"Albums"]) out.albums++;
+        if ([item.section isEqualToString:@"Artists"]) out.artists++;
+    }
+    return out;
+}
+
+// Nothing covers: the results hidden, the embedded Browser (if any) back at alpha 1.
+bool flowUncovered(const FlowRun &run) {
+    NSView *browser = run.element.browserController.view;
+    return !run.element.resultsCover && run.element.resultsView.hidden && (!browser || browser.alphaValue == 1);
+}
+
+// The Browser panel's facts as the status host reads them (S21: visible, not hidden, under alpha 0 as before), and
+// whether any visible Browser panel exists.
+std::string flowPillFacts(const FlowRun &run) {
+    SimPlaylistController *panel = flowBrowserPanel(run);
+    if (!panel) return "-";
+    const simplaylist::status::PanelFacts facts = [panel statusFactsWithActive:std::nullopt];
+    return formatted("visible=%d chrome_none=%d follows=%d any_browser=%d", facts.visible ? 1 : 0,
+                     facts.chromeNone ? 1 : 0, facts.followsActive ? 1 : 0, SimPlaylistVisibleBrowserPanelExists() ? 1 : 0);
+}
+
+// The first usable result item's index; -1 for none.
+NSInteger flowFirstUsable(const FlowRun &run) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        if (items[i].usable) return (NSInteger)i;
+    }
+    return -1;
+}
+
+// Whether the strip's Local line carries the mark.
+bool flowLocalMarked(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if ([line hasPrefix:@"Local"] && [line hasSuffix:@"\u21B5"]) return true;
+    }
+    return false;
+}
+
+NSEvent *flowKeyEvent(NSView *view, unichar character, unsigned short keyCode) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:0
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:keyCode];
+}
+
+// Down in the field, through its editor, as the key reaches it.
+bool flowDown(const FlowRun &run) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(moveDown:)];
+    return true;
+}
+
+// The element as drawn: cut from its window's own image (no Screen Recording needed for this process's own window), else
+// drawn again from its root (no blur behind glass then, and the drawing of each view as it is now), as the status trial
+// takes the pill's (statusPillPng).
+void flowElementPng(const FlowRun &run, const char *name) {
+    NSView *root = run.element.view;
+    NSWindow *window = root.window;
+    if (!root || !window) {
+        note("search_flow_png", "status=failed reason=no_element file=%s", name);
+        return;
+    }
+    const StatusDisplay display = statusDisplayOf(window);
+    const std::string tail = formatted(" %s shown=%d", statusDisplayText(display).c_str(), run.element.resultsCover ? 1 : 0);
+    CGImageRef image = display.on ? captureWindowImage(window, "search_flow_capture") : nullptr;
+    if (image) {
+        const NSRect frame = [root convertRect:root.bounds toView:nil];
+        const CGFloat scale = (CGFloat)CGImageGetWidth(image) / NSWidth(window.frame);
+        const CGFloat height = NSHeight(window.frame);
+        const CGRect whole = CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image));
+        const CGRect part = CGRectIntersection(whole, CGRectMake(std::floor(NSMinX(frame) * scale),
+                                                                 std::floor((height - NSMaxY(frame)) * scale),
+                                                                 std::ceil(NSWidth(frame) * scale),
+                                                                 std::ceil(NSHeight(frame) * scale)));
+        CGImageRef cut = CGRectIsEmpty(part) ? nullptr : CGImageCreateWithImageInRect(image, part);
+        CGImageRelease(image);
+        if (cut) {
+            writeImagePng(cut, name, "search_flow_png", tail + " capture=window");
+            CGImageRelease(cut);
+            return;
+        }
+    }
+    NSBitmapImageRep *rep = NSIsEmptyRect(root.bounds) ? nil : [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+    if (!rep) {
+        note("search_flow_png", "status=failed reason=no_render file=%s", name);
+        return;
+    }
+    [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    if (!rep.CGImage) {
+        note("search_flow_png", "status=failed reason=no_image file=%s", name);
+        return;
+    }
+    writeImagePng(rep.CGImage, name, "search_flow_png", tail + " capture=root");
 }
 
 // The reference's hits for a typed text, on the trial's worker; then(hits, or none where the reference can't say: a
@@ -20458,6 +20645,11 @@ void flowPickSettled(FlowRunPtr run) {
             const std::optional<spl_probe::FlowCounts> counts = flowStripLocalCounts(*run);
             const double settleMs = (double)(nowNs() - since) / 1e6;
             const long pick = window ? -1 : (long)run->pick;
+            // U3-1 P3: the sections and the pick's longest pass as they are now, before the reference's work.
+            const FlowSections sections = flowSections(*run);
+            const double busyMs = g_mainBusy.maxMs;
+            const size_t passes = g_mainBusy.passes;
+            const bool pillSame = flowPillFacts(*run) == run->pillBefore;
             flowRefCounts(run, typed.back(), pick, ^(FlowRefCounts refCounts) {
                 const std::optional<size_t> ref = refCounts.hits;
                 const bool comparable = ref.has_value();
@@ -20476,6 +20668,23 @@ void flowPickSettled(FlowRunPtr run) {
                      counts ? std::to_string(counts->artists).c_str() : "-", counts && counts->albumsPlus ? 1 : 0,
                      counts && counts->artistsPlus ? 1 : 0, flowCountText(refCounts.albums).c_str(),
                      flowCountText(refCounts.artists).c_str());
+                int rowsOk = -1;
+                if (ref) {
+                    bool rows = sections.tracks == std::min<size_t>(4, *ref);
+                    if (*ref <= spl_probe::kFlowGroupWindow && refCounts.albums && refCounts.artists) {
+                        rows = rows && sections.albums == std::min<size_t>(3, *refCounts.albums) &&
+                               sections.artists == std::min<size_t>(3, *refCounts.artists);
+                    }
+                    rowsOk = rows ? 1 : 0;
+                }
+                note("search_flow_sections",
+                     "index=%lu pick=%ld window=%d settled=%d ref=%s shown=%d covers=%d browser_alpha=%.2f tracks_rows=%zu "
+                     "albums_rows=%zu artists_rows=%zu stale=%zu placeholders=%zu show_all=%d rows_ok=%d busy_max_ms=%.2f "
+                     "passes=%zu pill_same=%d",
+                     (unsigned long)run->index, pick, window ? 1 : 0, settled ? 1 : 0, flowCountText(ref).c_str(),
+                     sections.shown ? 1 : 0, sections.covers ? 1 : 0, sections.alpha, sections.tracks, sections.albums,
+                     sections.artists, sections.stale, sections.placeholders, sections.showAll ? 1 : 0, rowsOk, busyMs,
+                     passes, pillSame ? 1 : 0);
                 if (window) {
                     run->windowPick = false;
                 } else {
@@ -20490,9 +20699,11 @@ void flowPickSettled(FlowRunPtr run) {
     });
 }
 
+void flowPngs(FlowRunPtr run);
+
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
-        const size_t picks = std::min(run->prefixes.size(), spl_probe::kFlowPicks);
+        const size_t picks = std::min(run->prefixes.size(), run->shell ? size_t(1) : spl_probe::kFlowPicks);
         if (run->pick >= picks) {
             const FlowWrites w = flowWritesSince(*run);
             flowStep(run, "typing", w.ok() && run->keyChecked > 0 && run->keyMatches == run->keyChecked,
@@ -20501,7 +20712,7 @@ void flowKeyNext(FlowRunPtr run) {
             if (run->mode == 0) {
                 flowPrompt(run);
             } else {
-                flowCandidates(run);
+                flowPngs(run);
             }
             return;
         }
@@ -20510,6 +20721,7 @@ void flowKeyNext(FlowRunPtr run) {
             flowFinish(run, "no_field");
             return;
         }
+        if (run->key == 0) g_mainBusy.reset();  // the sections line's longest pass: this pick's typing
         const std::string before = run->key == 0 ? std::string() : typed[run->key - 1];
         const std::string &now = typed[run->key];
         // Taken before the key: with the own engine the host can start Local's search inside setText.
@@ -20530,14 +20742,126 @@ void flowKeyNext(FlowRunPtr run) {
     });
 }
 
-// The window pick first, then the picks: the steps after the typing see the last pick's text, as before U3-1 P2.
+// The window pick first, then the picks: the steps after the typing see the last pick's text, as before U3-1 P2. The shell
+// launch types no window pick. The busy watch runs from here to the trial's end.
 void flowKeys(FlowRunPtr run) {
     flowSnapshotBefore(*run);
+    run->pillBefore = flowPillFacts(*run);
+    mainBusyStart(nullptr);
     run->pick = 0;
     run->key = 0;
     run->windowTexts = {spl_probe::kFlowWindowPick};
-    run->windowPick = true;
+    run->windowPick = !run->shell;
     flowKeyNext(run);
+}
+
+void flowFocus(FlowRunPtr run);
+void flowFocusKeys(FlowRunPtr run);
+
+// U3-1 P3, mode 1: the element as drawn with the last pick's sections, light, dark and Glass (the window's appearance, then
+// the config overlay as the panels trial's glass1 sets it); the shell launch's one, then its end.
+void flowPngs(FlowRunPtr run) {
+    NSWindow *window = run->element.view.window;
+    NSAppearance *saved = window.appearance;
+    if (run->shell) {
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        flowAfter(run, kFlowPngWaitMs, ^{
+            flowElementPng(*run, "search-shell.png");
+            window.appearance = saved;
+            flowFinish(run, "ok");
+        });
+        return;
+    }
+    window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+    flowAfter(run, kFlowPngWaitMs, ^{
+        flowElementPng(*run, "search-sections-light.png");
+        window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        flowAfter(run, kFlowPngWaitMs, ^{
+            flowElementPng(*run, "search-sections-dark.png");
+            window.appearance = saved;
+            const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
+            configOverlay().setOn(true);
+            configOverlay().writeInt(simplaylist_config::kGlassBackground, 1);
+            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore;
+            }, ^(bool) {
+                flowAfter(run, kFlowPngWaitMs, ^{
+                    flowElementPng(*run, "search-sections-glass.png");
+                    configOverlay().remove(simplaylist_config::kGlassBackground);
+                    configOverlay().setOn(false);
+                    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification
+                                                                        object:nil];
+                    flowAfter(run, kFlowPngWaitMs, ^{
+                        flowFocus(run);
+                    });
+                });
+            });
+        });
+    });
+}
+
+// U3-1 P3, mode 1: focus and the cover, on the last pick's text (M3, D5, D6), the field focused a hop before. Each move's
+// cover is read a hop later, as the element reads it.
+void flowFocus(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    if (!element.searchBar.hasFocus) [element.searchBar focusKeepingText];
+    flowAfter(run, kFlowHopMs, ^{
+        flowFocusKeys(run);
+    });
+}
+
+void flowFocusKeys(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    JLSearchResultsView *results = element.resultsView;
+    NSWindow *window = element.view.window;
+    NSString *text = [element.searchBar.text copy];
+    const bool coveredBefore = element.resultsCover;
+    const NSInteger first = flowFirstUsable(*run);
+    const bool downSent = flowDown(*run);
+    const bool downRow = downSent && first >= 0 && window.firstResponder == results.rowsView && results.selectedIndex == first;
+    flowAfter(run, kFlowHopMs, ^{
+        const bool markLocal = flowLocalMarked(*run);
+        const bool coverKept = element.resultsCover;
+        [results.rowsView keyDown:flowKeyEvent(results.rowsView, NSUpArrowFunctionKey, 126)];
+        const bool upField = element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];
+        flowDown(*run);
+        const bool downAgain = window.firstResponder == results.rowsView;
+        [results.rowsView keyDown:flowKeyEvent(results.rowsView, 0x1b, 53)];
+        const bool escField = downAgain && element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];
+        flowAfter(run, kFlowHopMs, ^{
+            const bool coverAfterKeys = element.resultsCover;
+            // Focus elsewhere: the Browser panel first responder, as a click in it makes it.
+            SimPlaylistController *panel = flowBrowserPanel(*run);
+            if (panel) [window makeFirstResponder:panel.playlistView];
+            flowAfter(run, kFlowHopMs, ^{
+                const bool uncovered = panel && flowUncovered(*run);
+                // Back to the field: the text wasn't dismissed, so the results cover again.
+                [element.searchBar focusKeepingText];
+                flowAfter(run, kFlowHopMs, ^{
+                    const bool recovered = element.resultsCover;
+                    // The field emptied, then Down: the embedded Browser, as before U3 (S34). With jl_browser=none Down
+                    // there does nothing.
+                    const bool cleared = flowClear(*run);
+                    flowDown(*run);
+                    const bool embedded = element.browserController != nil;
+                    const int emptyDown =
+                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.playlistView ? 1 : 0);
+                    const bool ok = coveredBefore && downRow && markLocal && coverKept && upField && escField &&
+                                    coverAfterKeys && uncovered && recovered && emptyDown != 0;
+                    flowStep(run, "focus", ok,
+                             formatted("covered=%d first=%ld down_row=%d mark_local=%d cover_kept=%d up_field=%d "
+                                       "esc_field=%d cover_after_keys=%d uncovered=%d recovered=%d empty_down=%d",
+                                       coveredBefore ? 1 : 0, (long)first, downRow ? 1 : 0, markLocal ? 1 : 0,
+                                       coverKept ? 1 : 0, upField ? 1 : 0, escField ? 1 : 0, coverAfterKeys ? 1 : 0,
+                                       uncovered ? 1 : 0, recovered ? 1 : 0, emptyDown));
+                    flowAfter(run, kFlowQuietMs, ^{
+                        flowCandidates(run);
+                    });
+                });
+            });
+        });
+    });
 }
 
 void flowTurnOn(FlowRunPtr run);
@@ -20729,6 +21053,7 @@ void flowCandidates(FlowRunPtr run) {
 }
 
 void flowUndo(FlowRunPtr run);
+void flowNoMatch(FlowRunPtr run);
 
 // 4. One Show: the text put in at once, Local settled on it, then Return, and the Browser read once the element's
 // resolve has ended and the Browser has drawn.
@@ -20737,7 +21062,7 @@ void flowShowNext(FlowRunPtr run) {
         if (run->showAt >= run->plan.size()) {
             flowStep(run, "show", run->showsOk == run->plan.size(),
                      formatted("shows=%zu shows_ok=%u", run->plan.size(), run->showsOk));
-            flowUndo(run);
+            flowNoMatch(run);
             return;
         }
         // Taken before the text goes in: with the own engine the host can start Local's search inside setText.
@@ -20783,16 +21108,18 @@ void flowShowNext(FlowRunPtr run) {
                         const bool pair = run->showAt < spl_probe::kFlowPairShows;
                         const bool ok = returned && settled && came && countOk && kindOk && labelOk && genOk && holds && stripOk &&
                                         responder && (!embedded || focus) && browser == browserBefore;
+                        const bool uncovered = flowUncovered(*run);  // U3-1 P3 (D6), its own check
                         noteAt("search_flow_return", returnNs,
                                "index=%lu show=%zu hits=%zu pair=%d warm=%d resolve_ms=%.1f", (unsigned long)run->index,
                                run->showAt, shown.hits, pair ? 1 : 0, warm ? 1 : 0, (double)(cameNs - returnNs) / 1e6);
                         note("search_flow_show",
                              "index=%lu show=%zu ok=%d hits=%zu count=%zu count_ok=%d kind_ok=%d label_ok=%d gen_ok=%d holds=%d "
-                             "strip_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu",
+                             "strip_ok=%d embedded=%d responder=%d focus=%d same_browser=%d settled=%d came=%d qlen=%zu "
+                             "uncovered=%d",
                              (unsigned long)run->index, run->showAt, ok ? 1 : 0, shown.hits, after.count, countOk ? 1 : 0,
                              kindOk ? 1 : 0, labelOk ? 1 : 0, genOk ? 1 : 0, holds ? 1 : 0, stripOk ? 1 : 0,
                              embedded ? 1 : 0, responder ? 1 : 0, focus ? 1 : 0, browser == browserBefore ? 1 : 0,
-                             settled ? 1 : 0, came ? 1 : 0, spl_probe::searchTextLength(shown.text));
+                             settled ? 1 : 0, came ? 1 : 0, spl_probe::searchTextLength(shown.text), uncovered ? 1 : 0);
                         if (ok) run->showsOk++;
                         if (origin) run->lastGen = origin->gen;
                         run->previousShow = run->lastShow;
@@ -20807,6 +21134,37 @@ void flowShowNext(FlowRunPtr run) {
 }
 
 void flowEmpty(FlowRunPtr run);
+
+// U3-1 P3 (D6): a text with no hits, Local settled on it, Return: the strip's no-matches notice, and nothing covers. Writes
+// nothing, so Cmd+Z's step after still sees the Shows.
+void flowNoMatch(FlowRunPtr run) {
+    const uint64_t typedNs = nowNs();
+    if (!flowClear(*run) || !flowType(*run, kFlowNoMatchText)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const bool coveredBefore = run->element.resultsCover;
+            const uint64_t returnNs = nowNs();
+            const bool returned = flowReturn(*run);
+            flowWait(run, returnNs, kFlowBrowserWaitNs, ^bool {
+                return flowStripLast(*run).rfind("No matches", 0) == 0;
+            }, ^(bool notice) {
+                flowAfter(run, kFlowHopMs, ^{
+                    const bool uncovered = flowUncovered(*run);
+                    flowStep(run, "nomatch", returned && settled && notice && uncovered,
+                             formatted("returned=%d settled=%d notice=%d covered_before=%d uncovered=%d qlen=%zu",
+                                       returned ? 1 : 0, settled ? 1 : 0, notice ? 1 : 0, coveredBefore ? 1 : 0,
+                                       uncovered ? 1 : 0, spl_probe::searchTextLength(kFlowNoMatchText)));
+                    flowUndo(run);
+                });
+            });
+        });
+    });
+}
 
 // 5. Cmd+Z in the Browser panel: the Show before the last; Cmd+Shift+Z: the last.
 void flowUndo(FlowRunPtr run) {
@@ -21028,6 +21386,7 @@ void flowFind(FlowRunPtr run) {
 // At on_quit: the trial stops, and the reference's search and build abort, so its worker leaves the gate.
 void flowQuit() {
     if (FlowRunPtr run = g_flowRun.lock()) {
+        mainBusyStop();
         run->finished = true;
         if (run->ref) {
             run->ref->quit.abort();
@@ -21039,6 +21398,7 @@ void flowQuit() {
 void flowFinish(const FlowRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
+    mainBusyStop();
     simplaylist::search::hostProbeRecord(false);
     if (run->element) {
         NSText *editor = run->element.searchBar.field.currentEditor;
@@ -21088,18 +21448,19 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         id f10k = spec[@"f10k"];
         if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
         run->element = flowFindElement();
+        run->shell = [spec[@"shell"] respondsToSelector:@selector(boolValue)] && [spec[@"shell"] boolValue];
         run->mode = simplaylist::browsingModeRead();
         run->engine =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
         SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
-             "f10k=%d",
+             "f10k=%d shell=%d",
              (unsigned long)index, run->element ? 1 : 0,
              run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
                           : "-",
              run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
-             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
+             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0);
         if (!run->element) {
             flowFinish(run, "no_element");
             return;

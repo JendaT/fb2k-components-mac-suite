@@ -8151,6 +8151,10 @@ SF_FORK = "Return in the Browser forks into Now Playing (recorded, nothing plays
 SF_DRAG = "A drag from the Browser carries its rows' entities in order"
 SF_FIND = "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field"
 SF_DRAW = "Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
+SF_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, none "
+               "waiting, longest pass < 16 ms, the pill's facts kept")
+SF_FOCUS = "Cover follows focus: Down, Up and Esc keep it; the Browser's focus uncovers"
+SF_UNCOVER = "Return uncovers: every Show and a no-match Return"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8182,7 +8186,8 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND,
+       SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8371,6 +8376,118 @@ check("search flow: and says what was missing",
 check("search flow: and so with no buttons",
       sf_evidence(SF_PROMPT, pf_field("search_flow_step", "buttons", "0", "step=prompt"), SF_OFF),
       ["prompt shown, its buttons MISSING, resolving no; playlists kept, Browser kept"])
+# U3-1 P3: the result sections at each settled pick, the focus step, and Return uncovering.
+check("search flow: the sections' evidence", sf_evidence(SF_SECTIONS),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms; last pick: 4 tracks, 3 albums, 2 "
+       "artists, Show all shown"])
+check("search flow: a settled pick with nothing shown fails",
+      sf_case(pf_field("search_flow_sections", "shown", "0", "pick=3 ")), "fail: " + SF_SECTIONS)
+check("search flow: and names it", sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "shown", "0", "pick=3 ")),
+      ["not shown at 1 of 9 (first: pick 3)"])
+check("search flow: the Browser drawn under the sections fails",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "browser_alpha", "1.00", "pick=-1 ")),
+      ["not covering at 1 of 9 (first: the window pick)"])
+check("search flow: so does the cover not over the Browser",
+      sf_case(pf_field("search_flow_sections", "covers", "0", "pick=0 ")), "fail: " + SF_SECTIONS)
+check("search flow: with jl_browser=none nothing covers, and passes", sf_evidence(SF_SECTIONS, lambda f: (
+    pf_field("trial_begin", "embedded", "0")(f),
+    sf_events(lambda lines: [l.replace("covers=1 browser_alpha=0.00", "covers=0 browser_alpha=-1.00") for l in lines])(f))),
+      ["9 picks shown, nothing covered, 9 with rows the index's; longest pass 9.40 ms; last pick: 4 tracks, 3 albums, 2 "
+       "artists, Show all shown"])
+check("search flow: and a cover there fails",
+      sf_evidence(SF_SECTIONS, lambda f: (pf_field("trial_begin", "embedded", "0")(f),
+                                          sf_events(lambda lines: [l.replace("covers=1 browser_alpha=0.00",
+                                                                             "covers=0 browser_alpha=-1.00") for l in lines])(f),
+                                          pf_field("search_flow_sections", "covers", "1", "pick=5 ")(f))),
+      ["covering with no embedded Browser at 1 of 9 (first: pick 5)"])
+check("search flow: rows off the index's fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "rows_ok", "0", "pick=6 ")), ["rows off at 1 of 9 (first: pick 6)"])
+check("search flow: placeholders left after the settle fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "placeholders", "3", "pick=7 ")),
+      ["placeholders left at 1 of 9 (first: pick 7)"])
+check("search flow: the pill's facts changed under the cover fail",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "pill_same", "0", "pick=1 ")),
+      ["the pill's facts changed at 1 of 9 (first: pick 1)"])
+check("search flow: a pass of 16 ms or more fails",
+      sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "busy_max_ms", "16.00", "pick=4 ")),
+      ["a pass of 16.00 ms (pick 4)"])
+check("search flow: no pick's rows comparable fails", sf_evidence(SF_SECTIONS, sf_events(
+    lambda lines: [l.replace("rows_ok=1", "rows_ok=-1") for l in lines])), ["no pick's rows comparable with the index's"])
+check("search flow: an unsettled pick isn't judged", sf_case(lambda f: (
+    pf_field("search_flow_sections", "settled", "0", "pick=2 ")(f),
+    pf_field("search_flow_sections", "placeholders", "3", "pick=2 ")(f))), "pass")
+check("search flow: nor a pick with no hits", sf_case(lambda f: (
+    pf_field("search_flow_sections", "ref", "0", "pick=2 ")(f),
+    pf_field("search_flow_sections", "shown", "0", "pick=2 ")(f))), "pass")
+check("search flow: a launch from before U3-1 P3 fails the sections", sf_evidence(SF_SECTIONS, pf_drop(
+    "# search_flow_sections\t")), ["no settled sections line (a probe from before U3-1 P3?)"])
+check("search flow: the focus step's evidence", sf_evidence(SF_FOCUS),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back, as expected"])
+SF_FOCUS_OFF = edit_file("events-1.tsv", lambda lines: [
+    l.replace("step=focus ok=1", "step=focus ok=0").replace("cover_kept=1", "cover_kept=0").replace("uncovered=1", "uncovered=0")
+    if "step=focus" in l else l for l in lines])
+check("search flow: a cover that dropped on Down fails", sf_case(SF_FOCUS_OFF), "fail: " + SF_FOCUS)
+check("search flow: and says what", sf_evidence(SF_FOCUS, SF_FOCUS_OFF),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back; failed: cover kept, the Browser uncovers"])
+check("search flow: with jl_browser=none no empty Down", sf_evidence(SF_FOCUS, pf_field("search_flow_step", "empty_down", "-1",
+                                                                                      "step=focus")),
+      ["first usable item 1; Down, Up, Esc, the Browser's focus and back (no embedded Browser: no empty Down), as expected"])
+check("search flow: a missing focus step fails", sf_case(pf_drop("step=focus")), "fail: " + SF_FOCUS)
+check("search flow: the uncover's evidence", sf_evidence(SF_UNCOVER),
+      ["14 Shows uncovered; the no-match Return showed its notice and uncovered"])
+check("search flow: a Show that left the cover fails", sf_case(pf_field("search_flow_show", "uncovered", "0", "show=4 ")),
+      "fail: " + SF_UNCOVER)
+check("search flow: and says which", sf_evidence(SF_UNCOVER, pf_field("search_flow_show", "uncovered", "0", "show=4 ")),
+      ["1 of 14 Shows left it covered (first: show 4)"])
+check("search flow: a no-match Return that kept it fails", sf_evidence(SF_UNCOVER, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=nomatch")(f),
+    pf_field("search_flow_step", "uncovered", "0", "step=nomatch")(f))),
+      ["the no-match Return: failed: uncovered"])
+check("search flow: so does one with no notice", sf_case(lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=nomatch")(f), pf_field("search_flow_step", "notice", "0", "step=nomatch")(f))),
+      "fail: " + SF_UNCOVER)
+check("search flow: a missing no-match step fails", sf_evidence(SF_UNCOVER, pf_drop("step=nomatch")), ["no nomatch step"])
+check("search flow: Shows from before U3-1 P3 fail it", sf_evidence(SF_UNCOVER, sf_events(
+    lambda lines: [l.replace(" uncovered=1", "") if l.startswith("# search_flow_show\t") else l for l in lines])),
+      ["no uncovered field on the Shows (a probe from before U3-1 P3)"])
+
+
+# The shell launch (plan "shell": 1): one pick, its sections and a PNG; its checks are the trial, the typing and the
+# sections.
+def sf_shell(lines):
+    out, typed = [], False
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" shell=0", " shell=1")
+        if line.startswith("# search_flow_key\t") or line.startswith("# search_flow_sections\t"):
+            if "pick=0 " not in line:
+                continue
+        if line.startswith("# search_flow_step\t") and "step=typing" in line:
+            line = line.replace("keys_checked=8 keys_matched=8", "keys_checked=1 keys_matched=1")
+            typed = True
+            out.append(line)
+            out.append("# search_flow_png\t2181000000\tstatus=ok file=search-shell.png w=1200 h=1400 display=on locked=0 "
+                       "shown=1 capture=window")
+            continue
+        if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
+                and not line.startswith("# search_idle\t"):
+            continue
+        if typed and not line.startswith("#"):
+            continue
+        out.append(line)
+    return out
+
+
+with tempfile.TemporaryDirectory() as folder:
+    shell_launch = report.verdict_launch(sf_copy(folder, sf_events(sf_shell)))
+    shell_checks = report.search_flow_checks(shell_launch)
+    check("search flow: the shell launch's checks", [what for what, _, _ in shell_checks], [SF_RAN, SF_TYPING, SF_SECTIONS])
+    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True, True, True])
+    check("search flow: its sections' evidence", [evidence for what, _, evidence in shell_checks if what == SF_SECTIONS],
+          ["1 pick shown, covering (alpha 0), 1 with rows the index's; longest pass 6.10 ms; last pick: 4 tracks, 3 albums, "
+           "2 artists, Show all shown"])
+check("search flow: the shell launch with no sections fails", sf_case(lambda f: (
+    sf_events(sf_shell)(f), pf_drop("# search_flow_sections\t")(f))), "fail: " + SF_SECTIONS)
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 
@@ -8383,9 +8500,15 @@ with tempfile.TemporaryDirectory() as folder:
                           text=True)
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
-                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SHOW, SF_UNDO, SF_EMPTY, SF_FORK,
-                                                               SF_DRAG, SF_FIND, SF_DRAW)))
+                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_FOCUS, SF_SHOW,
+                                                               SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND,
+                                                               SF_DRAW)))
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
+    check_true("search flow: a row per pick's sections", "| window | 1 | 60000 | 1 | 1 | 0.00 | 4 | 3 | 3 | 0 | 0 | 1 | 1 "
+               "| 9.40 | 1 |" in done.stdout and "| 7 | 1 | 507 | 1 | 1 | 0.00 | 4 | 3 | 2 | 0 | 0 | 1 | 1 | 6.80 | 1 |"
+               in done.stdout)
+    check_true("search flow: and the PNGs", "PNGs: search-sections-light.png 1200x1400, window; search-sections-dark.png "
+               "1200x1400, window; search-sections-glass.png 1200x1400, window." in done.stdout)
     pf_field("search_flow_step", "ok", "0", "step=fork")(copied)
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", copied], stdout=subprocess.PIPE,
                           text=True)

@@ -5129,6 +5129,8 @@ through its own field, as a user's keys reach it. Typing goes through the field 
 
 **The layouts.** `Scripts/layouts/search-browser.txt` is a `jl_search` alone, its embedded Browser below the field.
 `Scripts/layouts/search-split.txt` is `jl_search jl_browser=none` beside a `simplaylist jl_bind=role:browser` panel.
+`Scripts/layouts/search-shell.txt` (U3-1 P3) is `jl_shell mode=tabs pages=jl_search`: the element as a JL Shell page
+(`shell-tabs.txt` has none).
 
 **The reference index.** Before typing, the trial builds its own index over Local's corpus, with the plan's engine. The
 corpus is the library and every playlist, deduplicated, as Local and the search trial's census take it. The own engine's
@@ -5136,7 +5138,7 @@ corpus is the library and every playlist, deduplicated, as Local and the search 
 text's hits there are what the strip should show: the core gets `LocalQuery::build`'s query, the own engine `parse()`'s
 words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
 
-`measure_open_path.sh --search-flow --label <name>` runs three launches. Each is on a fresh run copy owned by the label,
+`measure_open_path.sh --search-flow --label <name>` runs four launches. Each is on a fresh run copy owned by the label,
 with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it:
 
 | Launch | Row | Layout | Browsing |
@@ -5144,15 +5146,18 @@ with the 10k fixture active (its picks are the search trial's), the own engine p
 | 1 | `search_flow` | search-browser.txt | on (`jl.browsing.enabled` 1) |
 | 2 | `search_flow_off` | search-browser.txt | off: the switch absent and unpinned, the old key seeded at 1 (`--seed-legacy-browsing 1`, U2-2) |
 | 3 | `search_flow_split` | search-split.txt | on |
+| 4 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) | on |
 
-Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
+Launch 4 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
+and ends there. Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
 The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
 click) instead of a clean-up option.
 
-A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 8 min, not measured yet. The plan:
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 10 min, not measured yet. The plan:
 
 ```json
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "shell": 1}
 ```
 
 The trial (`search_flow`) starts from the first draw and a settled launch. It finds the layout's element: a view in a
@@ -5164,10 +5169,14 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 |---|---|---|
 | ref | builds the reference index over Local's corpus, a file whose path comes in two Unicode forms once (Local's rule) | `search_flow_ref engine= n= second_forms= ok= ms=` |
 | key | per pick (8): the field cleared, the text typed a character every 80 ms; once Local's search after the last key has ended and the strip has redrawn, its count read off "Local — N tracks". Since U3-1 P2 also the line's album and artist counts and their "+" ("12 albums, 7+ artists"), and the reference's albums and artists: its hits, every one, formatted with Local's script and grouped by Local's keys (`Core/LocalGroups.h`). First, before pick 0, the window pick (`pick=-1 window=1`): the one letter "e", a text past Local's 2,000-hit grouping window, for the album and artist check alone; the typing's counts leave it out | `search_flow_key pick= qlen= keys= settled= strip= ref= match= settle_ms= window= albums= artists= albums_plus= artists_plus= ref_albums= ref_artists=` (`match=-1`: not comparable; `-` unread) |
+| sections | U3-1 P3, every launch, with each settled key line: the result sections as the element shows them. `shown`: the cover rule holds and the results view is up; `covers`: the embedded Browser's root at alpha 0 (`browser_alpha`, -1 with none) and the results a later sibling with its frame. The filled rows by section, the stale ones, the placeholders (rows and Show all) and Show all; `rows_ok` 1 when Tracks is min(4, the reference's hits) and, at 2,000 hits or fewer, Albums and Artists min(3, the reference's), -1 when the reference can't say. `busy_max_ms`: the pick's longest main-thread pass from its first key to the read, by the run-loop busy watch the host trial uses (`MainBusyWatch`); `pill_same`: the Browser panel's status facts (`statusFactsWithActive:`, visible, chrome none, follows active, and whether any visible Browser panel exists) as before the typing | `search_flow_sections pick= window= settled= ref= shown= covers= browser_alpha= tracks_rows= albums_rows= artists_rows= stale= placeholders= show_all= rows_ok= busy_max_ms= passes= pill_same=` |
 | typing | what the typing left: the playlist count, the Browser's list, its undo and redo, the active playlist | `keys_checked= keys_matched= playlists_same= browser_same= undo_same= active_same=` |
+| PNGs | U3-1 P3, Browsing on, after the typing: the element as drawn with the last pick's sections, its window's appearance Aqua, then DarkAqua, then Glass (`glass_background` 1 through the config overlay, as the panels trial's glass1, the settings applied, then removed). Cut from the window's own image (`capture=window`), else the element's root drawn again (`capture=root`, no blur behind Glass). The shell launch: one, Aqua | `search_flow_png status= file= w= h= display= locked= shown= capture=` (`search-sections-light.png`, `-dark.png`, `-glass.png`; `search-shell.png`) |
+| focus | U3-1 P3, Browsing on: on the last pick's text, the field focused, Down through the field editor (`moveDown:`): the rows first responder at the first usable item, the strip's mark on Local, the cover kept a hop later; Up (`keyDown:` on the rows): the field, the text kept; Down, then Esc: the field again; covered after the keys. The Browser panel made first responder (a click's stand-in): nothing covers (`resultsCover` 0, results hidden, the Browser at alpha 1). The field focused again: covered again. The field emptied, then Down: the embedded Browser's view first responder (`empty_down=-1` with `jl_browser=none`) | `covered= first= down_row= mark_local= cover_kept= up_field= esc_field= cover_after_keys= uncovered= recovered= empty_down=` |
 | prompt | Browsing off: Return on the last pick's text, the strip's last line read, its two buttons looked up | `returned= notice= buttons= showing=` and the writes |
 | turn_on | Browsing off: [Turn On Browsing] clicked (`performClick:`); the config writes recorded from the click until the Browser holds a search and the Show has ended (30 s at most), counted as the switch, the router's owner keys for the Browser it makes (`jl.browsing.owner.browser`, `.copies`: its record, D211, expected), a panel's view state for the playlist it shows (`scroll_anchor.*`, no setting) and any other key, whose names `other_keys` gives with every id masked as `#` | `shown= only_switch= writes= switch_writes= owner_writes= view_writes= other_writes= other_keys= stored_before= stored= legacy_before= legacy= browser_before= browser_made= count= np_before= np_now= playlists_before= playlists=` |
-| show | Browsing on: the candidates (each pick's first 1-3 characters, distinct, counted on the reference), then 14 Shows: the two nearest 10k alternating 12 times (the first 2 warm-up), the nearest 50k, the largest. Each: the text put in, Local settled, Return, the element's resolve ended and the Browser's origin a new gen, 400 ms, then the reads | `search_flow_candidates candidates= a_hits= b_hits= large_hits= largest_hits=`; per Show `search_flow_return show= hits= pair= warm= resolve_ms=`, stamped at the Return, and `search_flow_show show= ok= hits= count= count_ok= kind_ok= label_ok= gen_ok= holds= strip_ok= embedded= responder= focus= same_browser= settled= came= qlen=`; the step `shows= shows_ok=` |
+| show | Browsing on: the candidates (each pick's first 1-3 characters, distinct, counted on the reference), then 14 Shows: the two nearest 10k alternating 12 times (the first 2 warm-up), the nearest 50k, the largest. Each: the text put in, Local settled, Return, the element's resolve ended and the Browser's origin a new gen, 400 ms, then the reads | `search_flow_candidates candidates= a_hits= b_hits= large_hits= largest_hits=`; per Show `search_flow_return show= hits= pair= warm= resolve_ms=`, stamped at the Return, and `search_flow_show show= ok= hits= count= count_ok= kind_ok= label_ok= gen_ok= holds= strip_ok= embedded= responder= focus= same_browser= settled= came= qlen= uncovered=` (U3-1 P3: nothing covers after the Show, its own check); the step `shows= shows_ok=` |
+| nomatch | U3-1 P3, Browsing on, after the Shows: a ten-letter text with no hits, Local settled, Return; the strip's last line "No matches…" within 10 s, and nothing covers a hop later. It writes nothing, so the undo step after still sees the Shows | `returned= settled= notice= covered_before= uncovered= qlen=` |
 | undo | Cmd+Z, then Cmd+Shift+Z, through the Browser panel's `performKeyEquivalent:` | `key_undo= back_one_show= key_redo= redo_last=` |
 | empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
 | fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty; with Browsing off, after the turn-on, and the trial ends there | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same= np_made=` (Now Playing made by this Play) |
@@ -5184,15 +5193,19 @@ embedded one, or the layout's role:browser panel with `jl_browser=none`. The tri
 `error`. **Privacy:** as the search trial: counts, times, a text's length and its pick's number, never a typed text.
 
 `probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
-prints the checks with their evidence, the reference index and each Show's hits and times, as markdown; the driver appends
-the three launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks (Browsing off: the first three,
-"Return with Browsing off", "Turn On Browsing" and "The first Play"):
+prints the checks with their evidence, the reference index, each pick's sections, the PNGs and each Show's hits and times,
+as markdown; the driver appends the four launches' to `<label>.search_flow.md`. Both exit 2 on a fail. The checks
+(Browsing off: the first three, "Return with Browsing off", "Turn On Browsing" and "The first Play"; the shell launch:
+"The trial ran", "Typed keys" and "Sections while typing"):
 
 | Check | Pass |
 |---|---|
 | The trial ran | `status=ok`, `element=1`, `browser_panel=1` |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
 | Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
+| Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule). No sections line (a probe from before P3) fails |
+| Cover follows focus | U3-1 P3: the focus step ok |
+| Return uncovers | U3-1 P3 (D6): every Show `uncovered=1` and the nomatch step ok. Shows with no `uncovered=` (before P3) fail |
 | Return with Browsing off | the prompt step ok: Browsing's prompt (design 3.2) shown with [Turn On Browsing] and [Not Now], no resolve, nothing written |
 | Turn On Browsing | the turn_on step ok: the switch the click's one setting written, once (`switch_writes=1 other_writes=0`; the router's owner keys for the Browser it makes, `owner_writes`, are reported, not held), absent before and 1 after in the store, the old key as it was; no Browser before the click and one after, holding the Return's search; no Now Playing yet; one playlist more; nothing playing |
 | The first Play | the fork step ok with `np_made=1`: Now Playing made by that Return in the Browser, recorded, nothing playing |
@@ -5212,10 +5225,14 @@ checks each check's evidence, an old list's grouped draw before the flush not co
 error end, no element, no Browser panel, a strip count off, a write, album and artist counts off, a "+" missing past
 the window, no key past it, zero counts everywhere, a line from before U3-1 P2, a wrong label, focus not judged without the embedded
 Browser, the undo, the empty Return, the fork, the drag, a missing step, the find (a count off, a missing step, a why), no
-flush, slow draws and the prompt. It also covers
+flush, slow draws and the prompt. U3-1 P3's: a pick not shown, not covering, a cover with `jl_browser=none`, rows off,
+placeholders left, the pill changed, a 16 ms pass, nothing comparable, an unsettled pick and one with no hits not judged,
+no sections lines; the focus step failed and missing, `empty_down=-1`; a Show left covered, the no-match Return failed and
+missing, Shows from before P3; and the shell launch's three checks, derived from `flowok`. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
-counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the three plans and layouts, the
-quit-check, the owned copy, the report's sections, and slow draws failing the Browsing-on launches.
+counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the four plans and layouts (the shell launch's
+`--add-component foo_jl_shell` and `"shell": 1`), the quit-check, the owned copy, the report's sections (the P3 rows in
+the Browsing-on launches), and slow draws failing the Browsing-on launches.
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet: the first run's numbers go in the DEVLOG.
 

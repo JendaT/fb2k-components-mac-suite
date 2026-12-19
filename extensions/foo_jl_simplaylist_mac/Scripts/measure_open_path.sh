@@ -529,12 +529,15 @@
 #                  copy is the label's: no --reuse-run runs on it. A label, --engine, --component, --dry-run and
 #                  --no-daily-ok, nothing else. See "Search host trial" in docs/OPEN_PATH_PROBE.md.
 #   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
-#                  2026-11-17-unified-search.md, U2): three launches, each on a fresh copy with the 10k fixture active and
+#                  2026-11-17-unified-search.md, U2): four launches, each on a fresh copy with the 10k fixture active and
 #                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
-#                  pinned on: the strip's counts against the index's, Shows into the Browser, Cmd+Z, an empty Return,
-#                  Return in the Browser (recorded, nothing plays) and a drag. Launch 2, the same layout with Browsing
-#                  pinned off: typing, then Return says Browsing isn't available and writes nothing. Launch 3,
-#                  search-split.txt (jl_browser=none beside a role:browser panel) with Browsing on, the steps of launch 1.
+#                  pinned on: the strip's counts against the index's, the result sections (U3-1 P3) and their PNGs,
+#                  focus and the cover, Shows into the Browser, Cmd+Z, an empty Return, Return in the Browser (recorded,
+#                  nothing plays) and a drag. Launch 2, the same layout with Browsing pinned off: typing, then Return
+#                  says Browsing isn't available and writes nothing. Launch 3, search-split.txt (jl_browser=none beside a
+#                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-shell.txt (jl_search as
+#                  a JL Shell page; prepare-run --add-component foo_jl_shell gives the run copy the daily install's) with
+#                  Browsing on: one pick, its sections and search-shell.png.
 #                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
 #                  its launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component,
 #                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
@@ -1547,15 +1550,15 @@ set_run_owner() {
 # one --shell-trial had (P9-9), JL Shell and the trial's files, and maybe the shell's layout; one --status had (S6), its layout
 # and the settings its glass step tried; one --fields had (P9S-F), the 10k and 50k fixtures' layout files under its header; one
 # --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
-# of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made;
-# one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout.
+# of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made,
+# and after its shell launch (U3-1 P3) JL Shell; one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
-        *.search_flow|*.search_flow_off|*.search_flow_split|*.kinds|*.kinds_search|*.fileinfo) return 0 ;;
+        *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_shell|*.kinds|*.kinds_search|*.fileinfo) return 0 ;;
     esac
     return 1
 }
@@ -3181,15 +3184,19 @@ run_fields() {
 
 # U2-1 (docs/design/2026-11-17-unified-search.md, U2): one launch on a fresh copy, owned at once, with a jl_search layout,
 # the 10k fixture active (the picks come from it), the own engine pinned and Browsing pinned as asked, and a quit-check.
-# $1 the row, $2 the layout file, $3 jl.browsing.enabled.
+# $1 the row, $2 the layout file, $3 jl.browsing.enabled, $4 "shell" for the shell launch (U3-1 P3): JL Shell added to
+# the run copy, and the trial's one pick.
 search_flow_attempt() {
-    local row="$1" layout="$2" browsing="$3" index result
+    local row="$1" layout="$2" browsing="$3" shell="${4:-}" index result
     reset_run || return $?
     index="$(target_index 10k)"
     # Browsing off is U2's first use (U2-2, D497): the switch absent and unpinned, the old key seeded at 1 (it never
     # counts), so the prompt's [Turn On Browsing] writes the real store. The base has no role playlists; the trial's
     # turn_on step checks that rather than a clean-up.
-    if [ "$browsing" = 1 ]; then
+    if [ "$shell" = shell ]; then
+        sandbox prepare-run --add-component foo_jl_shell --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" ||
+            return $?
+    elif [ "$browsing" = 1 ]; then
         sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" || return $?
     else
         sandbox prepare-run --layout "$SCRIPT_DIR/layouts/$layout" --active "${index:-0}" --seed-legacy-browsing 1 ||
@@ -3204,7 +3211,10 @@ search_flow_attempt() {
     fi
     QUIT_CHECK=1
     TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}}"
-    if [ "$browsing" = 1 ]; then
+    if [ "$shell" = shell ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"shell\": 1}"
+        TRIALS_TEXT="search_flow with $layout, JL Shell added, Browsing on: one pick typed at 80 ms a key, its sections and a PNG"
+    elif [ "$browsing" = 1 ]; then
         TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, an empty Return, Return in the Browser, a drag"
     else
         TRIALS_TEXT="search_flow with $layout, Browsing off (the switch absent and unpinned, the old key at 1): 8 picks typed at 80 ms a key against a reference index, Return and the prompt, [Turn On Browsing] and its Show, then Return in the Browser"
@@ -3218,17 +3228,18 @@ search_flow_attempt() {
 search_flow_on() { search_flow_attempt search_flow search-browser.txt 1; }
 search_flow_off() { search_flow_attempt search_flow_off search-browser.txt 0; }
 search_flow_split() { search_flow_attempt search_flow_split search-split.txt 1; }
+search_flow_shell() { search_flow_attempt search_flow_shell search-shell.txt 1 shell; }
 
 run_search_flow() {
     local verdict latest code row failed=0
     preflight
-    LAUNCHES_LEFT=3
+    LAUNCHES_LEFT=4
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "The search flow run: three launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 8 min, not measured yet."
-    for row in search_flow search_flow_off search_flow_split; do
+    say "The search flow run: four launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 10 min, not measured yet."
+    for row in search_flow search_flow_off search_flow_split search_flow_shell; do
         if launch_done "$LABEL.$row.r1.app"; then
             say "$row: nothing to run."
             continue
@@ -3237,15 +3248,16 @@ run_search_flow() {
             search_flow) with_retry search_flow_on ;;
             search_flow_off) with_retry search_flow_off ;;
             search_flow_split) with_retry search_flow_split ;;
+            search_flow_shell) with_retry search_flow_shell ;;
         esac
     done
     run_report
     if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split>.r1.app.a<n>"
+        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_shell>.r1.app.a<n>"
         return 0
     fi
     : > "$OUTS/$LABEL.search_flow.md"
-    for row in search_flow search_flow_off search_flow_split; do
+    for row in search_flow search_flow_off search_flow_split search_flow_shell; do
         latest="$(roles_latest "$LABEL.$row.r1.app")"
         [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
         verdict="$("$REPORT" --search-flow-verdict "$latest")"

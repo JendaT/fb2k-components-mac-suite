@@ -10327,9 +10327,11 @@ def search_host_report(folder):
 # Browser as a search with one undo point each (Cmd+Z goes back one Show); an empty Return leaves the Browser as it was;
 # Return in the Browser is the router's fork (recorded, nothing plays); a drag carries the rows' entities in order;
 # Return to the first grouped draw under 100 ms at p95 near 10k hits, warm. Mode 0: Return says Browsing isn't
-# available and writes nothing.
+# available and writes nothing. U3-1 P3: the result sections while typing, the cover following focus, and Return
+# uncovering; the shell launch (plan "shell": 1) checks the trial ran, its typing and its sections.
 
 SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
+SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule)
 
 
 def search_flow_trial_of(launch):
@@ -10459,6 +10461,105 @@ def search_flow_check_groups(launch):
                                       shown(first_past, "artists"), first_past.get("ref_albums"),
                                       first_past.get("ref_artists")))
     return (SEARCH_FLOW_GROUPS, not problems, evidence)
+
+
+SEARCH_FLOW_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, "
+                        "none waiting, longest pass < %.0f ms, the pill's facts kept" % SEARCH_FLOW_PASS_MS)
+
+
+def search_flow_check_sections(launch, trial):
+    """U3-1 P3: at every settled pick with hits the sections show, and cover the embedded Browser (alpha 0, a later
+    sibling with its frame; with jl_browser=none nothing is covered), each section's filled rows are min(slots, the
+    index's count) where comparable (rows_ok 1, at least one), no placeholder is left, the pick's longest main-thread pass
+    is under SEARCH_FLOW_PASS_MS, and the Browser panel's status facts are as before the typing (S21 under alpha 0)."""
+    embedded = trial.fields.get("embedded") == "1"
+    what = SEARCH_FLOW_SECTIONS
+    lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
+    if not lines:
+        return (what, False, "no settled sections line (a probe from before U3-1 P3?)")
+    lines = [r for r in lines if (to_int(r.get("ref")) or 0) > 0 or r.get("shown") == "1"]
+    if not lines:
+        return (what, False, "no settled pick with hits")
+    problems = []
+
+    def first(label, bad):
+        if bad:
+            r = bad[0]
+            problems.append("%s at %d of %d (first: %s)" % (label, len(bad), len(lines), "the window pick"
+                                                             if r.get("window") == "1" else "pick %s" % r.get("pick")))
+
+    first("not shown", [r for r in lines if r.get("shown") != "1"])
+    if embedded:
+        first("not covering", [r for r in lines if r.get("covers") != "1" or to_float(r.get("browser_alpha")) != 0.0])
+    else:
+        first("covering with no embedded Browser", [r for r in lines if r.get("covers") == "1"])
+    first("rows off", [r for r in lines if r.get("rows_ok") == "0"])
+    first("placeholders left", [r for r in lines if (to_int(r.get("placeholders")) or 0) > 0])
+    first("the pill's facts changed", [r for r in lines if r.get("pill_same") != "1"])
+    compared = sum(1 for r in lines if r.get("rows_ok") == "1")
+    if compared == 0:
+        problems.append("no pick's rows comparable with the index's")
+    passes = [to_float(r.get("busy_max_ms")) for r in lines]
+    passes = [SEARCH_INF if v is None else v for v in passes]
+    longest = max(passes)
+    at = lines[passes.index(longest)]
+    if longest >= SEARCH_FLOW_PASS_MS:
+        problems.append("a pass of %s ms (%s)" % ("-" if longest == SEARCH_INF else "%.2f" % longest,
+                                                  "the window pick" if at.get("window") == "1" else "pick %s" % at.get(
+                                                      "pick")))
+    r = lines[-1]
+    evidence = "; ".join(problems) if problems else (
+        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms; last pick: %s tracks, %s albums, %s artists, "
+        "Show all %s" % (len(lines), "" if len(lines) == 1 else "s", ", covering (alpha 0)" if embedded else ", nothing covered",
+                         compared, longest,
+                         r.get("tracks_rows", "-"), r.get("albums_rows", "-"), r.get("artists_rows", "-"),
+                         "shown" if r.get("show_all") == "1" else "MISSING"))
+    return (what, not problems, evidence)
+
+
+def search_flow_check_focus(launch):
+    """U3-1 P3 (M3, D5): Down into the first row (the mark on Local, the cover kept a hop later), Up and Esc back to the
+    field, focus in the Browser uncovers, the field covers again, and with the field empty Down goes to the Browser."""
+    names = (("covered", "covered before"), ("down_row", "Down to the first row"), ("mark_local", "mark on Local"),
+             ("cover_kept", "cover kept"), ("up_field", "Up to the field"), ("esc_field", "Esc to the field"),
+             ("cover_after_keys", "covered after the keys"), ("uncovered", "the Browser uncovers"),
+             ("recovered", "the field covers again"), ("empty_down", "empty field Down to the Browser"))
+
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        bad = [label for key, label in names if r.get(key) == "0"]
+        text = "first usable item %s; Down, Up, Esc, the Browser's focus and back%s" % (
+            r.get("first", "-"), "" if r.get("empty_down") != "-1" else " (no embedded Browser: no empty Down)")
+        return text + ("; failed: " + ", ".join(bad) if bad else ", as expected")
+
+    return search_flow_step_check(launch, "focus", "Cover follows focus: Down, Up and Esc keep it; the Browser's focus "
+                                  "uncovers", words)
+
+
+def search_flow_check_uncover(launch):
+    """U3-1 P3 (D6): every Show's Return uncovers, and so does a Return with no matches."""
+    what = "Return uncovers: every Show and a no-match Return"
+    shows = search_records(launch, "search_flow_show")
+    if not shows:
+        return (what, False, "no Show")
+    if any("uncovered" not in r for r in shows):
+        return (what, False, "no uncovered field on the Shows (a probe from before U3-1 P3)")
+    covered = [r for r in shows if r.get("uncovered") != "1"]
+    nomatch = search_flow_steps(launch).get("nomatch")
+    problems = []
+    if covered:
+        problems.append("%d of %d Shows left it covered (first: show %s)" % (len(covered), len(shows),
+                                                                           covered[0].get("show")))
+    if nomatch is None:
+        problems.append("no nomatch step")
+    elif nomatch.get("ok") != "1":
+        failed = [label for key, label in (("returned", "Return"), ("settled", "settled"), ("notice", "no-matches notice"),
+                                           ("uncovered", "uncovered")) if nomatch.get(key) == "0"]
+        problems.append("the no-match Return: %s" % (nomatch.get("why") or "failed: " + ", ".join(failed)))
+    evidence = "; ".join(problems) if problems else "%d Shows uncovered; the no-match Return showed its notice and " \
+        "uncovered" % len(shows)
+    return (what, not problems, evidence)
 
 
 def search_flow_check_prompt(launch):
@@ -10604,13 +10705,17 @@ def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
         return [("The trial ran", False, "no search_flow trial in this launch")]
+    if trial.fields.get("shell") == "1":
+        return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
+                search_flow_check_sections(launch, trial)]
     checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
     if trial.fields.get("mode") == "0":
         return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
                          search_flow_check_first_play(launch)]
-    return checks + [search_flow_check_show(launch), search_flow_check_undo(launch), search_flow_check_empty(launch),
-                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_find(launch),
-                     search_flow_check_draw(launch)]
+    return checks + [search_flow_check_sections(launch, trial), search_flow_check_focus(launch),
+                     search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
+                     search_flow_check_empty(launch), search_flow_check_fork(launch), search_flow_check_drag(launch),
+                     search_flow_check_find(launch), search_flow_check_draw(launch)]
 
 
 def search_flow_verdict(folder):
@@ -10632,6 +10737,21 @@ def search_flow_report(folder):
     ref = search_host_one(launch, "search_flow_ref") or {}
     lines += ["", "The reference index: %s engine over %s tracks, built in %s ms." % (
         ref.get("engine", "-"), ref.get("n", "-"), ref.get("ms", "-"))]
+    sections = search_records(launch, "search_flow_sections")
+    if sections:
+        lines += ["", "| Pick | Settled | Index hits | Shown | Covers | Browser alpha | Tracks | Albums | Artists | Stale | "
+                  "Waiting | Show all | Rows ok | Longest pass ms | Pill kept |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in sections:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                "window" if r.get("window") == "1" else r.get("pick", "-"), r.get("settled", "-"), r.get("ref", "-"),
+                r.get("shown", "-"), r.get("covers", "-"), r.get("browser_alpha", "-"), r.get("tracks_rows", "-"),
+                r.get("albums_rows", "-"), r.get("artists_rows", "-"), r.get("stale", "-"), r.get("placeholders", "-"),
+                r.get("show_all", "-"), r.get("rows_ok", "-"), r.get("busy_max_ms", "-"), r.get("pill_same", "-")))
+    pngs = search_records(launch, "search_flow_png")
+    if pngs:
+        lines += ["", "PNGs: %s." % "; ".join(
+            "%s %s" % (r.get("file", "-"), "%sx%s, %s" % (r.get("w"), r.get("h"), r.get("capture", "-"))
+                       if r.get("status") == "ok" else "FAILED (%s)" % r.get("reason", "-")) for r in pngs)]
     draws = search_flow_draws(launch)
     if draws:
         lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]

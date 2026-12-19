@@ -1132,8 +1132,11 @@ def search_host_trial(index, trial):
 
 # U2-1: the search flow trial, as the probe writes it over the run copy's layout: jl_search with its embedded Browser, or
 # jl_browser=none beside a role panel. Browsing and the engine are the pins'. Mode 1: the keys, the Shows (each Return's
-# flush and grouped draw a few ms later), Cmd+Z, the empty Return, the fork and the drag; mode 0: the keys and the prompt.
-# With app_mode flow_slow the Shows' grouped draws come 150 ms after their Return.
+# flush and grouped draw a few ms later), Cmd+Z, the empty Return, the fork, the drag and the find; mode 0: the keys and the
+# prompt.
+# With app_mode flow_slow the Shows' grouped draws come 150 ms after their Return. U3-1 P3: a sections line with each key
+# line, mode 1's PNGs, focus step, uncovered Shows and no-match step; the shell launch (plan "shell": 1) one pick, its
+# sections and its PNG.
 search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
@@ -1150,23 +1153,37 @@ def search_flow_trial(index, trial):
         lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, body))
     def step(name, body):
         note("search_flow_step", "step=%s ok=1 playing=0 guard_stops=0 %s" % (name, body))
+    shell = 1 if trial.get("shell") else 0
+    def sections(pick, window, ref, albums, artists):
+        note("search_flow_sections", "pick=%d window=%d settled=1 ref=%d shown=1 covers=%d browser_alpha=%s tracks_rows=4 "
+             "albums_rows=%d artists_rows=%d stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.20 passes=40 "
+             "pill_same=1" % (pick, window, ref, embedded, "0.00" if embedded else "-1.00", albums, artists))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
     note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
-         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1" % (element, "embedded" if embedded else "none", embedded,
-                                                                     panel, browsing, engine))
+         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d" % (element, "embedded" if embedded else "none",
+                                                                              embedded, panel, browsing, engine, shell))
     if not element:
         note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
     note("search_picks", "picks=12 keyword_skips=0")
     note("search_flow_ref", "engine=%s n=10000 ok=1 ms=20.00" % ("own" if engine == 1 else "core"))
     # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.
-    note("search_flow_key", "pick=-1 qlen=1 keys=1 settled=1 strip=9000 ref=9000 match=1 settle_ms=30.0 window=1 albums=10 "
-         "artists=10 albums_plus=1 artists_plus=1 ref_albums=800 ref_artists=300")
-    for pick in range(8):
+    if not shell:
+        note("search_flow_key", "pick=-1 qlen=1 keys=1 settled=1 strip=9000 ref=9000 match=1 settle_ms=30.0 window=1 "
+             "albums=10 artists=10 albums_plus=1 artists_plus=1 ref_albums=800 ref_artists=300")
+        sections(-1, 1, 9000, 3, 3)
+    for pick in range(1 if shell else 8):
         note("search_flow_key", "pick=%d qlen=5 keys=5 settled=1 strip=40 ref=40 match=1 settle_ms=30.0 window=0 albums=3 "
              "artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2" % pick)
+        sections(pick, 0, 40, 3, 2)
     writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
-    step("typing", "keys_checked=8 keys_matched=8 " + writes)
+    step("typing", "keys_checked=%d keys_matched=%d %s" % (1 if shell else 8, 1 if shell else 8, writes))
+    def png(name):
+        note("search_flow_png", "status=ok file=%s w=800 h=900 display=on locked=0 shown=1 capture=window" % name)
+    if shell:
+        png("search-shell.png")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=3000 steps=1 passed=1 guard_stops=0")
+        return
     if not browsing:
         step("prompt", "returned=1 notice=1 buttons=1 showing=0 " + writes)
         step("turn_on", "shown=1 only_switch=1 writes=4 switch_writes=1 owner_writes=2 view_writes=1 other_writes=0 other_keys=- stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
@@ -1175,6 +1192,10 @@ def search_flow_trial(index, trial):
              "np_same=1 np_made=1")
         note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0")
         return
+    for name in ("search-sections-light.png", "search-sections-dark.png", "search-sections-glass.png"):
+        png(name)
+    step("focus", "covered=1 first=2 down_row=1 mark_local=1 cover_kept=1 up_field=1 esc_field=1 cover_after_keys=1 "
+         "uncovered=1 recovered=1 empty_down=%d" % (1 if embedded else -1))
     note("search_flow_candidates", "candidates=20 a_hits=9000 b_hits=8000 large_hits=10000 largest_hits=10000")
     hits = [9000 if i % 2 == 0 else 8000 for i in range(12)] + [10000]
     for i, h in enumerate(hits):
@@ -1189,14 +1210,19 @@ def search_flow_trial(index, trial):
         ev("draw_r2", 0, 0, 40)
         ev("draw_r3", 0, 2, 0)
         note("search_flow_show", "show=%d ok=1 hits=%d count=%d count_ok=1 kind_ok=1 label_ok=1 gen_ok=1 holds=1 capped=0 "
-             "cap_ok=1 embedded=%d responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2" % (i, h, h, embedded))
+             "cap_ok=1 embedded=%d responder=1 focus=1 same_browser=1 settled=1 came=1 qlen=2 uncovered=1" % (i, h, h, embedded))
     step("show", "shows=13 shows_ok=13")
+    step("nomatch", "returned=1 settled=1 notice=1 covered_before=0 uncovered=1 qlen=10")
     step("undo", "key_undo=1 back_one_show=1 key_redo=1 redo_last=1")
     step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
     step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
          "np_same=1")
     step("drag", "rows=5 captured=5 read=5 same=5 first=item_url local=1")
-    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=6 passed=6 guard_stops=0")
+    # H4 (design S37): Cmd+F in the Browser panel.
+    step("find", "took=1 typed=1 ready=1 comparable=1 count=10000 browser_count=10000 count_ok=1 first_ok=1 marks=1 "
+         "status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 "
+         "host_selected=1 shortcut=1 field_focused=1 qlen=2")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=9 passed=9 guard_stops=0")
 
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
@@ -3720,9 +3746,10 @@ quarantined() { xattr "$1" 2>/dev/null | grep -c '^com.apple.quarantine$'; }
 for name in shell-tabs shell-typed shell-chrome; do
     exists "the template $name" "$LAYOUTS/$name.txt"
 done
-# P9-9's shell-trial-edited.txt is the shell trial's edit, one JL Shell line written over the switch's, not a panels layout.
-same "only the tabs template and the shell trial's edit name the shell" \
-    "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename | tr '\n' ' ')" "shell-tabs.txt shell-trial-edited.txt "
+# P9-9's shell-trial-edited.txt is the shell trial's edit, one JL Shell line written over the switch's, not a panels layout;
+# U3-1 P3's search-shell.txt is the search flow's shell launch, jl_search as the shell's one page.
+same "only the tabs template, the shell trial's edit and the search flow's name the shell" \
+    "$(grep -l jl_shell "$LAYOUTS"/*.txt | xargs -n1 basename | tr '\n' ' ')" "search-shell.txt shell-tabs.txt shell-trial-edited.txt "
 same "each panels shell template is stacked: one splitter, two panels" \
     "$(for f in "$LAYOUTS"/shell-tabs.txt "$LAYOUTS"/shell-typed.txt "$LAYOUTS"/shell-chrome.txt; do printf '%s %s\n' "$(grep -c '^splitter horizontal' "$f")" "$(grep -c '^ [^ ]' "$f")"; done | sort -u)" "1 2"
 # W2's bound templates: placeholders for the fixtures' GUIDs, and never a GUID or a name.
@@ -5971,6 +5998,8 @@ output_has "launch 1" "sfdry.search_flow.r1.app.a1: search_flow with search-brow
 output_has "launch 2" "sfdry.search_flow_off.r1.app.a1: search_flow with search-browser.txt, Browsing off"
 output_has "launch 2's seed: the old key only" "--seed-legacy-browsing 1"
 output_has "launch 3" "sfdry.search_flow_split.r1.app.a1: search_flow with search-split.txt, Browsing on"
+output_has "launch 4's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
+output_has "launch 4" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
 output_has "the quit's check" "probe_sandbox.sh quit-check sfdry.search_flow.r1.app.a1"
 output_has "the verdicts to come" "probe_report.py --search-flow-verdict"
 same "it writes nothing" "$(launch_folders sfdry)" "0"
@@ -5978,16 +6007,22 @@ expect_measure "the launches" 0 -- --search-flow --label sf1
 output_has "launch 1's verdict" "Search flow, search_flow: pass"
 output_has "launch 2's" "Search flow, search_flow_off: pass"
 output_has "launch 3's" "Search flow, search_flow_split: pass"
+output_has "launch 4's" "Search flow, search_flow_shell: pass"
 output_has "where the numbers are" "The numbers: $ROOT/out/sf1.search_flow.md"
 same "launch 1's plan: the trial, its fixture, the own engine and Browsing on" \
     "$(plan_search_flow "$ROOT/out/sf1.search_flow.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1} search_flow app"
 same "launch 2's: Browsing off" "$(plan_search_flow "$ROOT/out/sf1.search_flow_off.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": null, \"search_engine\": 1} search_flow app"
+same "launch 4's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
 same "its quit checked" "$(inflight_status sf1.search_flow.r1.app.a1)" "clean"
-same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_split"
-if grep -q 'jl_browser=none' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-split.txt"; fi
-if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the three launches"; fi
+same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_shell"
+if grep -q 'pages=jl_search' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-shell.txt"; fi
+if [ -d "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell" ]; then ok; else bad "the last run copy has no JL Shell"; fi
+if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 4 ]; then ok; else bad "the numbers don't have the four launches"; fi
+if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
+if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the focus row in launches 1 and 3"; fi
+if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the uncover row in launches 1 and 3"; fi
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
 if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi
 if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
@@ -5995,7 +6030,7 @@ if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass
 if report_of sf1 | grep -q '^- search_flow_split r1 app: pass\.$'; then ok; else bad "the label report has no search flow line"; fi
 same "and no search idle flag for its launches" "$(report_of sf1 | grep -c 'with no jl_search')" "0"
 expect_measure "a rerun has nothing to do" 0 -- --search-flow --label sf1
-output_has "says so" "search_flow_split: nothing to run."
+output_has "says so" "search_flow_shell: nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label sf1x --reuse-run
 output_has "says so" "--search-host or --search-flow): no timing runs on its layout or with its keys"
 echo flow_slow > "$FAKE/app_mode"
