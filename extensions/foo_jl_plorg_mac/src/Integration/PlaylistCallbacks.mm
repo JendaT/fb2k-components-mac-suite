@@ -59,6 +59,20 @@ CachedName rememberPlaylistName(t_size index, const char *name, std::string &pre
     return CachedName::known;
 }
 
+GUID playlistGuidAt(t_size index) {
+    auto pm = playlist_manager_v5::tryGet();
+    if (pm.is_empty() || index >= pm->get_playlist_count()) return pfc::guid_null;
+    return pm->playlist_get_guid(index);
+}
+
+// By GUID, so a playlist renamed in the meantime still counts. False when the
+// GUID is not known (no playlist_manager_v5).
+bool playlistIsGone(const GUID &guid) {
+    if (guid == pfc::guid_null) return false;
+    auto pm = playlist_manager_v5::tryGet();
+    return pm.is_valid() && pm->find_playlist_by_guid(guid) == pfc_infinite;
+}
+
 // Tells the tree which playlist is playing so it can mark that row.
 // No name means nothing is playing.
 void postPlayingPlaylistChanged(bool playing) {
@@ -162,8 +176,11 @@ public:
             std::string unusedPreviousName;
             rememberPlaylistName(p_index, name.UTF8String, unusedPreviousName);
 
+            const GUID guid = playlistGuidAt(p_index);
             NSUInteger generation = [TreeModel shared].migrationGeneration;
             dispatch_async(dispatch_get_main_queue(), ^{
+                // Created and removed before this ran: a row for it would stay for good
+                if (playlistIsGone(guid)) return;
                 if ([TreeModel shared].migrationGeneration != generation) return;
                 [[TreeModel shared] handlePlaylistCreated:name];
                 PlorgPlaceRolePlaylists();
