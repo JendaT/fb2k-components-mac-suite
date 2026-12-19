@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S40 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S41 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S40)
+## Corrections after 2.0.0 (S15-S41)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), and S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S40 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), and S41 the rule for a main-thread pass while typing (D561). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S41 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -322,6 +322,28 @@ U3-1's plan labels its drift-check rows D1-D27. Those are the plan's own labels,
 - **Noted in review, not fixed (D556, D557):** a large container's queue loop runs on main; `act()` throwing inside `on_resolved` leaves the spinner; a location and subsong held twice in a section plays from the first; the drag promise above.
 - **Probe (D550, D559):** the host trial's core gate (`--engine core`, `started=`, `track_ms=`) and `--split-local`; the flow trial's sections, focus, no-match, verb, row-drag, PNG and split steps over five launches. The probe pins `search_split_local` to 0 unless a plan pins it, as it does the engine (S32, S36). See OPEN_PATH_PROBE.md's search sections.
 
+**S41 (2026-12-19, U3-2 P1; D561): a main-thread pass while typing is judged on its CPU and its waits.**
+S41 amends the 16 ms pass rule U3-1's "Sections while typing" took from S33's Hang rule (S40's Numbers bullet) and
+OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the same rule. S33's Hang rule is unchanged.
+- **Why:** the rule judged a pass's wall time against 16 ms. A typical pick's longest pass reads about 13.5 ms by the
+  clock, and load alone failed it: run22's 16.12 ms with 12.48 ms of CPU, and its rerun's 17.07 ms with 3.81 ms of CPU.
+  The main thread can wait on a lock a worker holds, rarely: the shutdown gate's mutex, a task's abort mutex and the
+  core's abort registry. So time off the CPU can't simply be dropped.
+- **The rule:** each pass's CPU time, less the probe's own, plus its waits, under 16 ms. Its waits are the larger of the
+  main thread's blocked time, sampled about every millisecond, and the time off the CPU in the calls that can take such a
+  lock. Time waiting to be scheduled is forgiven; blocked time isn't.
+- **Ceiling:** a pass's wall time under 33 ms, two frames at 60 Hz. Any pass over 16.7 ms drops a frame; the rule accepts
+  that only when the time over is spent waiting to be scheduled, the machine's load.
+- **Guards:** a launch with 5 judged picks or more fails when the median time off the CPU of their longest passes is 4 ms
+  or more (run21-run22's launches read 1.28-1.87 ms). A pick forgiven in both of two runs fails
+  (`--search-flow-recur`).
+- **Fallback:** a pick whose sampler missed a read, and every line from before U3-2 P1, keeps the wall rule.
+- **Unchanged:** U1's exit row "hang → no main-thread block over 16 ms" (U1-4's exit) and
+  section 7's "Host contract" row ("longest main block < 16 ms") mean a pass by the wall clock. The host trial's Hang step
+  keeps that rule, and under the core engine stays the known failure (D551) until its excess is explained.
+- **Numbers (run22, 8b42791a):** the most CPU in a judged launch's pass 13.06 ms. One pass in the Browsing-off launch,
+  which no check judges on passes, read 18.48 ms of CPU (22.97 ms wall).
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -397,6 +419,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D557:** The results' clipping fix and U3-1 P5 accepted (2026-12-19): a file URL, a promise, or entities only for a missing file, Copy only. Left unfixed: the result drag's promise, made with `reads:nil`, isn't withdrawn after the drag; the entities-only item matches the panel (S40).
 - **D558:** U3-1 P6 built (2026-12-19); run20's "Sections while typing" failures sent back as a suspected regression with the split off (S40).
 - **D559:** U3-1 P6 accepted (2026-12-19) with the busy attribution, the split launch's refused-pin check and the reopen's focus fix. run21 interleaved builds: run20's failures were wall-time noise, typical picks about 13.5 ms against 16 (S40).
+- **D561:** The U3-2 plan's questions and its fresh review answered (2026-12-19): a pass while typing is judged on its CPU and waits under 16 ms, with a 33 ms wall ceiling, a median off-CPU guard and a recurrence guard; the host trial's Hang step keeps its wall rule. In the stream trial, rows moving between Return and an Enter-only source's outcome, and a source turning ready or hidden mid-text, are reported, not judged; `--search-stream` is its own mode; draw time is reported; "Sections while streaming" failing on CPU is a product finding that doesn't block U3-2's exit, only the ceiling does; lower-bound counts for remote providers are U3-3's (S41).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
