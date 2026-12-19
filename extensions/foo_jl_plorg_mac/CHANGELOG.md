@@ -12,6 +12,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 - **Linked playlists in SimPlaylist**: plorg marks the playlists it links to Traktor in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked display style; the marks are cleared when links are turned off and kept across a quit.
 - **Browser and Now Playing badges**: While SimPlaylist's Browsing is on, its Browser and Now Playing playlists get a badge in the tree (a link's badge wins), with a tooltip that says what each is for.
 - **Browser and Now Playing at the top**: plorg puts SimPlaylist's Browser, then Now Playing, at the top of the tree the first time it sees each of them (also the two already in the tree); after that they stay where you move them.
+- **Track lists from JL components**: Tracks dragged from SimPlaylist's search results append to a playlist, and hovering over a playlist switches to it; plorg reads the shared track list (location and subsong), so no file on a share is read, and only falls back to the file URL without one.
 
 ### Changed
 - **Preferences page**: Cards in two columns like Waveform Seekbar; Mirror SSD stays hidden behind a checkbox until turned on; Choose... picks the folder on the SSD; the page scrolls when it is taller than the window.

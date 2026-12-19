@@ -24,6 +24,7 @@
 
 // For playlist_manager access
 #include "../fb2k_sdk.h"
+#include "../../../../shared/jl_pasteboard.h"
 
 static const char *kTreeNodeKey = "treeNode";
 
@@ -599,6 +600,7 @@ static NSString *leafNameForNode(TreeNode *node) {
     [self.outlineView registerForDraggedTypes:@[
         PlorgNodePasteboardType,       // Internal drag
         SimPlaylistPasteboardType,     // SimPlaylist tracks
+        jl_pb::kEntities,              // JL components' track lists (SimPlaylist's search results)
         NSPasteboardTypeFileURL        // Finder files (append to a playlist)
     ]];
     self.outlineView.draggingDestinationFeedbackStyle = NSTableViewDraggingDestinationFeedbackStyleSourceList;
@@ -649,9 +651,9 @@ static NSString *leafNameForNode(TreeNode *node) {
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf.treeModel syncWithFoobarPlaylists];
+        PlorgPlaceRolePlaylists();
     });
 
-        PlorgPlaceRolePlaylists();
     // Register for tree changes
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(treeModelDidChange:)
@@ -1940,8 +1942,9 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
         return NSDragOperationNone;
     }
 
-    // Handle file drops from Finder
-    if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
+    // A JL component's track list, or files from Finder: both append to a playlist. Only the types are looked at
+    // here, so no file promise is read while the drag moves.
+    if ([pb.types containsObject:jl_pb::kEntities] || [pb.types containsObject:NSPasteboardTypeFileURL]) {
         // Fallback: set drag flag if draggingEntered wasn't called
         if (!_hasDragSource) {
             _hasDragSource = YES;
@@ -1951,7 +1954,7 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
             [self startHoverTimerForNode:targetNode];
         }
 
-        // Files append to the end of a playlist; folders only hover-expand
+        // Tracks append to the end of a playlist; folders only hover-expand
         if (targetNode && targetNode.nodeType == TreeNodeTypePlaylist) {
             return NSDragOperationCopy;
         }
@@ -1987,11 +1990,79 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
         return [self handleInternalDrop:info targetNode:targetNode index:index];
     }
 
+    // The entities first: they name each track's location and subsong, so no file promise is read. With no
+    // location among them, the drop goes on to the file URL.
+    if ([pb.types containsObject:jl_pb::kEntities]) {
+        const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(pb);
+        if (drop && drop->locations.count > 0) {
+            return [self handleDroppedLocations:drop->locations
+                                       subsongs:drop->subsongs
+                                       allLocal:drop->allLocal
+                                     targetNode:targetNode];
+        }
+    }
+
     if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
         return [self handleFileDrop:info targetNode:targetNode];
     }
 
     return NO;
+}
+
+// A JL component's track list (jl_pasteboard.h), appended to the target playlist in the drag's order. Local tracks
+// are added as they are, location and subsong, so nothing on a share is read; a list with anything else is imported
+// as URLs, as the header says. Share tracks go through the link when that option is on.
+- (BOOL)handleDroppedLocations:(NSArray<NSString *> *)locations
+                      subsongs:(NSArray<NSNumber *> *)subsongs
+                      allLocal:(BOOL)allLocal
+                    targetNode:(TreeNode *)targetNode {
+    if (!targetNode || targetNode.nodeType != TreeNodeTypePlaylist) return NO;
+    if (locations.count == 0 || subsongs.count != locations.count) return NO;
+
+    NSString *targetFoobarName = [self.treeModel foobarNameForNode:targetNode];
+    if (targetFoobarName.length == 0) return NO;
+
+    @try {
+        auto pm = playlist_manager::get();
+        const t_size target = pm->find_playlist([targetFoobarName UTF8String], pfc_infinite);
+        if (target == pfc_infinite) {
+            FB2K_console_formatter() << "[Plorg] Drop target has no foobar2000 playlist: "
+                                      << [targetFoobarName UTF8String];
+            return NO;
+        }
+
+        if (!allLocal) return PlorgImportDroppedPaths(locations, targetFoobarName);
+
+        // A changed location comes back as a POSIX path, and handle_create takes foobar2000 paths
+        NSArray<NSString *> *linked = PlorgLinkPathsTranslate(locations);
+        metadb_handle_list handles;
+        auto mdb = metadb::get();
+        for (NSUInteger i = 0; i < locations.count; i++) {
+            NSString *path = linked[i];
+            NSString *location = [path isEqualToString:locations[i]] ? path : [@"file://" stringByAppendingString:path];
+            const char *utf8 = location.UTF8String;
+            if (!utf8 || !*utf8) continue;
+            metadb_handle_ptr handle;
+            mdb->handle_create(handle, make_playable_location(utf8, subsongs[i].unsignedIntValue));
+            if (handle.is_valid()) handles.add_item(handle);
+        }
+        if (handles.get_count() == 0) return NO;
+
+        // Append to the end, selecting the added tracks, as the other drops do
+        pm->playlist_insert_items(target, pm->playlist_get_item_count(target), handles, pfc::bit_array_true());
+        FB2K_console_formatter() << "[Plorg] Added " << handles.get_count()
+                                  << " dropped tracks to playlist: " << [targetFoobarName UTF8String];
+
+        NSInteger row = [self.outlineView rowForItem:targetNode];
+        if (row >= 0) {
+            [self.outlineView reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row]
+                                        columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.outlineView.numberOfColumns)]];
+        }
+        return YES;
+    } @catch (...) {
+        FB2K_console_formatter() << "[Plorg] Failed to handle a dropped track list";
+        return NO;
+    }
 }
 
 - (BOOL)handleFileDrop:(id<NSDraggingInfo>)info targetNode:(TreeNode *)targetNode {

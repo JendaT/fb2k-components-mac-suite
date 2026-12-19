@@ -333,6 +333,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 - **Linked playlists in SimPlaylist**: plorg marks its Traktor-linked playlists in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked style
 - **Browser and Now Playing badges**: while SimPlaylist's Browsing is on, its two playlists get a badge in the tree
 - **Browser and Now Playing at the top**: SimPlaylist's two playlists go to the top of the tree the first time plorg sees them, then stay where you move them
+- **Track lists from JL components**: tracks dragged from SimPlaylist's search results append to a playlist, read by location and subsong instead of the file URL
 
 #### Changed
 - **Preferences page**: cards like Waveform Seekbar; Mirror SSD hidden behind a checkbox; Choose... for the SSD folder; scrolls when taller than the window
