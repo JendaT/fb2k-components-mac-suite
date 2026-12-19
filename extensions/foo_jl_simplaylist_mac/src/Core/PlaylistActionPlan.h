@@ -22,7 +22,8 @@
 //    by SdkPlaylistHost's queue snapshot, which PlaylistCommands'
 //    -activateIndex:preserveQueue: replays.
 //  - planLocalDrop: the choice the controller's local drop made before any
-//    write. Asked by PlaylistCommands' -receiveCapture:atInsertionIndex:move:
+//    write, and the Browser's rule (S43, K1): nothing is moved out of it or
+//    into it. Asked by PlaylistCommands' -receiveCapture:atInsertionIndex:move:
 //    (a drop of a drag from this process).
 //  - resolveInsertion: the local drop's clamp, for its reorder and its insert,
 //    with nullopt for the view's negative row. Asked by that drop, by the
@@ -79,16 +80,22 @@ bool lockAllows(uint32_t mask, LockFilter filter);
 enum class LocalDropAction {
     Nothing,           // a Move inside a playlist whose lock forbids reordering (D36)
     Reorder,           // a Move inside the playlist: reorder the captured tracks if still in place
-    Insert,            // a copy: insert the captured tracks
+    Insert,            // a copy, or a Move between a protected playlist and another: insert the captured tracks
     InsertThenRemove,  // a Move from another playlist: insert, then remove from the source
 };
 
 // wantsMove: the drag operation is Move, not copy. samePlaylist: the captured
 // tracks came from the destination. destMask: the destination's lock mask.
+// sourceProtected, destinationProtected: that playlist is the router's Browser
+// with Browsing on. A Move between it and another playlist is an Insert, so it
+// takes nothing from either: a removal would empty the Show the Browser holds,
+// and a track moved in would be gone with the next Show. Inside one playlist
+// both are the same and a Move is still a reorder.
 // The add lock, the identity checks and the source's remove lock stay with the
 // command, in today's order: they sit between its host reads and writes, so
 // they are not part of this plan.
-LocalDropAction planLocalDrop(bool wantsMove, bool samePlaylist, uint32_t destMask);
+LocalDropAction planLocalDrop(bool wantsMove, bool samePlaylist, uint32_t destMask, bool sourceProtected,
+                              bool destinationProtected);
 
 // How one saved queue entry goes back after a default action flushed the queue.
 enum class QueueReplay {

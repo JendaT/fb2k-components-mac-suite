@@ -53,11 +53,14 @@
 
     // "Remove" - deletes the selected tracks from the playlist, matching the
     // native playlist UI and foobar2000's "Edit / Selection / Remove" command.
-    NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
-                                                       action:@selector(removeSelectedTracksClicked:)
-                                                keyEquivalent:@""];
-    removeItem.target = source;
-    [menu addItem:removeItem];
+    // Left out of the Browser's, which gives up no track (S43, K1).
+    if ([source trackMenuShowsRemove]) {
+        NSMenuItem *removeItem = [[NSMenuItem alloc] initWithTitle:@"Remove"
+                                                            action:@selector(removeSelectedTracksClicked:)
+                                                     keyEquivalent:@""];
+        removeItem.target = source;
+        [menu addItem:removeItem];
+    }
 
     // Show progress for any active reload operations
     for (NSString *progressText in [source trackMenuReloadProgressTitles]) {

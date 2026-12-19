@@ -982,6 +982,25 @@
     [self styleMenuTrackingDidReturn];
 }
 
+// A Delete key in a panel showing the router's Browser with Browsing on (S43, K1): taken, and nothing is removed. NO
+// anywhere else, with nothing read past the mode in mode 0, and the view goes on to the removal below.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    __block BOOL browser = NO;
+    simplaylist::runGuarded("Delete key", ^{
+        browser = [self->_commands showsBrowser];
+    });
+    return browser;
+}
+
+// A Move from another playlist copies into the Browser (S43, K1): what the drag's cursor says, as the commands do it.
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    __block BOOL browser = NO;
+    simplaylist::runGuarded("Drop target", ^{
+        browser = [self->_commands showsBrowser];
+    });
+    return browser;
+}
+
 // The Delete key: the view's selection removed through the commands, as the context menu's Remove does.
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
     [_commands removeIndices:indices];
@@ -1197,9 +1216,12 @@
 // panel whose playlist isn't active (D220).
 - (nullable SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
     __block SimPlaylistDragCapture *capture = nil;
+    __block BOOL fromBrowser = NO;
     simplaylist::runGuarded("Drag snapshot", ^{
+        fromBrowser = [self->_commands showsBrowser];
         capture = [self->_commands captureIndices:indices];
     });
+    view.dragFromProtected = fromBrowser;  // S43, K1: a drop elsewhere copies, and the cursor there says so
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     NSString *sourceRef = current ? @(current->toString().c_str()) : nil;
     return simplaylist::buildDragSource(indices, capture, _panel.currentPlaylistIndex(), sourceRef,

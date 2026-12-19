@@ -281,8 +281,24 @@ void testLocalDrop() {
         {true, false, kAdd, LocalDropAction::InsertThenRemove, "Move from another, add lock: the insert refuses it later"},
     };
     for (const Row &row : rows) {
-        CHECK_EQ((int)planLocalDrop(row.wantsMove, row.samePlaylist, row.destMask), (int)row.expected, row.what);
+        CHECK_EQ((int)planLocalDrop(row.wantsMove, row.samePlaylist, row.destMask, false, false), (int)row.expected, row.what);
     }
+
+    // S43, K1: the same table with the source, the destination or both the Browser. Only a Move from another playlist
+    // changes, to a copy.
+    g_context = "planLocalDrop, protected";
+    for (const Row &row : rows) {
+        for (int which = 1; which < 4; which++) {
+            const bool source = which & 1, destination = which & 2;
+            if (row.samePlaylist && source != destination) continue;  // one playlist is protected or it isn't
+            const LocalDropAction expected =
+                row.expected == LocalDropAction::InsertThenRemove ? LocalDropAction::Insert : row.expected;
+            CHECK_EQ((int)planLocalDrop(row.wantsMove, row.samePlaylist, row.destMask, source, destination), (int)expected,
+                     row.what);
+        }
+    }
+    CHECK_EQ((int)planLocalDrop(true, true, 0, true, true), (int)LocalDropAction::Reorder,
+             "a Move inside the Browser is still a reorder");
 }
 
 // =============================================================================

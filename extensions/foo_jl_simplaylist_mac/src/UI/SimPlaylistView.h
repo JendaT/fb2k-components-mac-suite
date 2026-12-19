@@ -95,6 +95,10 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // Names the playlist the rows are from, opaque to the view. Changes only on a switch.
 @property (nonatomic, copy, nullable) NSString *playlistToken;
 @property (nonatomic, readonly) BOOL isDragging;  // True during active drag operation
+// Whether the playlist this view's drag is from gives up no track to a Move (S43, K1: the router's Browser): a drop of
+// the drag on a view of another playlist says Copy. The delegate sets it as it gives the drag's source; read only while
+// a drag from this view has a capture.
+@property (nonatomic, assign) BOOL dragFromProtected;
 
 // Appearance settings
 @property (nonatomic, readonly) BOOL showNowPlayingShading;  // Yellow background for playing row
@@ -286,8 +290,20 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, and where in the view.
 - (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point;
 
-// Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it.
+// Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it. Sent once
+// -playlistView:handlesDeleteKey: has answered NO.
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices;
+
+// Delete, Backspace or forward delete with any modifiers, key repeats too, before the view asks for a removal (S43, K1).
+// YES: the delegate took the key, and the view does nothing more (the controller, in a panel showing the router's
+// Browser). NO, with nothing done: -playlistView:removeIndices: follows, as it always did. With Command down it is asked
+// in -performKeyEquivalent: too, while the view is its window's first responder, before the menu bar can take the key.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event;
+
+// Whether a Move from another playlist into the one on screen copies instead (S43, K1: the router's Browser), for what
+// a drag over the view says it will do. Asked once as such a drag comes over the view, and again if the view's
+// playlistToken changes under it.
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view;
 
 // Q, once a press, with something selected: the selection.
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices;

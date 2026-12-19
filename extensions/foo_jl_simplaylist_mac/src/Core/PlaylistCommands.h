@@ -20,7 +20,9 @@
 //
 //  With Browsing on (p7-design W15, D216, D222, D223), Play and Space in the router's Browser play through its fork into
 //  Now Playing, and Q in either role playlist queues the tracks themselves; Show in Browser (W16) fills the Browser from
-//  any other playlist. In mode 0 the host's role reads none, Show doesn't apply, and each makes today's host calls.
+//  any other playlist. Nothing here takes a track out of the Browser (S43, K1): a remove there does nothing, and a Move
+//  between it and another playlist copies. In mode 0 the host's role reads none, Show doesn't apply, and each makes today's
+//  host calls.
 //
 //  Main thread only. One a panel, owned by its controller.
 //
@@ -181,6 +183,10 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
 // In mode 0 NO, with nothing read but the mode.
 - (BOOL)mayShowInBrowser;
 
+// Whether the playlist on screen, past the gate, is the router's Browser (K15: its resolved owner) with Browsing on: the
+// playlist S43's K1 takes no track out of. In mode 0 NO, with nothing read but the mode.
+- (BOOL)showsBrowser;
+
 // Show in Browser: the tracks at these indices of the playlist on screen, in ascending order, put in the router's Browser
 // in place of what it held, after one undo point there (K18), with this playlist's name as the label; the Browser is never
 // made active (K12), so the result shows in a Browser panel's band. Nothing when -mayShowInBrowser says NO, for no indices,
@@ -188,7 +194,8 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
 - (BOOL)showIndices:(nullable NSIndexSet *)indices;
 
 // The Delete key and the context menu's Remove: the tracks at these indices, the view's selection at the time,
-// removed. In order: nothing for nil or no indices (no push, no undo point); the gate; the indices committed to the
+// removed. In order: nothing for nil or no indices (no push, no undo point); the gate; nothing in the router's Browser
+// with Browsing on (S43, K1: no push and no undo point either); the indices committed to the
 // host as its selection first, so the host's own Edit / Selection / Remove targets the same tracks; the gate again;
 // a remove lock logs and stops; an undo point, before it's known whether anything goes (a quirk, kept: a remove that
 // does nothing drops redo); planRemoval (PlaylistActionPlan.h), whose stale-last clamp is kept, and nothing more
@@ -257,14 +264,16 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
 
 // A drop of a capture from a panel in this process, before the track at insertionIndex, or at the end when it's
 // negative or past the end. move: the drag's operation is Move, not copy. In order: nothing for a capture with no
-// tracks; the gate; planLocalDrop (PlaylistActionPlan.h) on the destination's lock, the source compared by ref.
+// tracks; the gate; planLocalDrop (PlaylistActionPlan.h) on the destination's lock and on whether the source or the
+// destination is the router's Browser with Browsing on, the source compared by ref.
 // - Nothing: a Move inside a playlist whose lock forbids reordering does nothing (D36).
 // - Reorder: a Move inside the playlist reorders the captured tracks, if they're still at their captured places by
 //   identity: an undo point, the permutation (ReorderPlanner.h), then the moved tracks focused and the only ones
 //   selected. If they aren't, the indices would move other tracks: that's logged and the tracks are copied instead.
 // - Insert, and before the rest of a Move from another playlist: an add lock on the destination logs and stops; an
 //   undo point there, its selection cleared, the captured tracks inserted, selected, and the first focused. An insert
-//   that fails logs and stops: nothing went in, so nothing may come out.
+//   that fails logs and stops: nothing went in, so nothing may come out. A Move between the Browser and another playlist
+//   ends here, logged as a copy (S43, K1).
 // - Then, for that Move: the inserted tracks read back by identity where the insert said it put them (the
 //   move_readback mark), and the source found by ref again, as the insert's callbacks run other components' code. It
 //   must be another playlist that still holds the tracks at their captured places, and its lock must allow removal.

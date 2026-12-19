@@ -13,7 +13,10 @@
 //  headers or none, where List's 22-point rows page by 13. And the first-responder delegate (D209): sent once each time
 //  -becomeFirstResponder accepts, never by a resign, and with no delegate the view still accepts. And Option+Return
 //  (W16, K14): with the delegate answering NO, as with Browsing off, it activates exactly as Return does; answering YES,
-//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. And
+//  as Show in Browser with it on, the delegate has it and nothing is activated; no other modifier is asked about. And the
+//  Delete keys (S43, K1): Backspace and forward delete, with any modifiers and repeats too, asked about once each; with
+//  the delegate answering NO, as outside the Browser, the removal follows, and with YES nothing does; with Command, in a
+//  window never shown whose first responder is the view, taken as a key equivalent only on YES. And
 //  find's marks and jumps (H4): -setFindMatches:current: keeps a copy and redraws only on a change; -revealPlaylistIndex:
 //  scrolls a track out of view to the middle and leaves one in view, and nothing for an index outside the list;
 //  -selectAndFocusPlaylistIndex: selects that track alone, focuses it, reveals it and tells the delegate once. Run by Scripts/build.sh.
@@ -76,6 +79,8 @@ const unsigned short kKeyCodeUp = 126;
 const unsigned short kKeyCodePageUp = 116;
 const unsigned short kKeyCodeReturn = 36;
 const unsigned short kKeyCodeKeypadEnter = 76;
+const unsigned short kKeyCodeBackspace = 51;
+const unsigned short kKeyCodeForwardDelete = 117;
 
 NSEvent *keyDown(NSString *characters, NSString *ignoringModifiers, NSEventModifierFlags modifiers, BOOL repeat,
                  unsigned short keyCode) {
@@ -316,6 +321,60 @@ void testOptionReturn() {
     CHECK_EQ(alone.next.keyDowns, 0, "and the key goes no further, as Return");
 }
 
+NSEvent *deleteKey(unichar character, NSEventModifierFlags modifiers, BOOL repeat) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    return keyDown(characters, characters, modifiers, repeat,
+                   character == NSDeleteFunctionKey ? kKeyCodeForwardDelete : kKeyCodeBackspace);
+}
+
+void testDeleteKeys() {
+    const unichar keys[] = {NSDeleteCharacter, NSBackspaceCharacter, NSDeleteFunctionKey};
+    const NSEventModifierFlags modifiers[] = {
+        0, NSEventModifierFlagShift, NSEventModifierFlagOption, NSEventModifierFlagCommand, NSEventModifierFlagControl};
+    for (bool taken : {false, true}) {
+        g_context = taken ? "Delete keys, the delegate taking them (the Browser)" : "Delete keys, as anywhere else";
+        KeyView view = keyView();
+        view.host.delegate.handlesDelete = taken;
+        [view.host.view selectRowAtIndex:3];
+        NSInteger sent = 0;
+        for (unichar key : keys) {
+            for (NSEventModifierFlags flags : modifiers) {
+                for (BOOL repeat : {NO, YES}) {
+                    [view.host.view keyDown:deleteKey(key, flags, repeat)];
+                    sent++;
+                }
+            }
+        }
+        CHECK_EQ(view.host.delegate.deleteRequests, sent, "each asked about once, any modifiers, repeats too");
+        CHECK_EQ(view.host.delegate.removals, taken ? 0 : sent, "a removal for each NO, none for a YES");
+        CHECK_EQ(view.next.keyDowns, 0, "and the key goes no further");
+    }
+
+    g_context = "Command with a Delete key, as a key equivalent";
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 400, 300)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:YES];
+    window.releasedWhenClosed = NO;
+    KeyView view = keyView();
+    window.contentView = view.host.scrollView;
+    NSEvent *const backspace = deleteKey(NSDeleteCharacter, NSEventModifierFlagCommand, NO);
+    NSEvent *const forward = deleteKey(NSDeleteFunctionKey, NSEventModifierFlagCommand, NO);
+    view.host.delegate.handlesDelete = YES;
+    CHECK(![view.host.view performKeyEquivalent:backspace], "not the first responder: not the view's");
+    CHECK_EQ(view.host.delegate.deleteRequests, 0, "and nothing asked");
+    CHECK([window makeFirstResponder:view.host.view], "the first responder of a window never shown");
+    CHECK([view.host.view performKeyEquivalent:backspace], "taken, before a menu item can have it");
+    CHECK([view.host.view performKeyEquivalent:forward], "forward delete too");
+    CHECK_EQ(view.host.delegate.deleteRequests, 2, "asked once each");
+    CHECK(![view.host.view performKeyEquivalent:deleteKey(NSDeleteCharacter, 0, NO)], "with no Command: -keyDown:'s");
+    CHECK_EQ(view.host.delegate.deleteRequests, 2, "not asked here");
+    view.host.delegate.handlesDelete = NO;
+    CHECK(![view.host.view performKeyEquivalent:backspace], "a NO: the menu bar's turn, then -keyDown:'s");
+    CHECK_EQ(view.host.delegate.removals, 0, "nothing removed as a key equivalent");
+    window.contentView = [[NSView alloc] init];
+}
+
 }  // namespace
 
 // Find's marks and jumps on the view (H4): 40 tracks in groups of 8, List's 22-point rows under 22-point headers, in a
@@ -370,6 +429,7 @@ int main() {
         testRowsArrowAndPageKeys();
         testBecomeFirstResponder();
         testOptionReturn();
+        testDeleteKeys();
         testFindMarksAndJumps();
     }
     TEST_MAIN_END();

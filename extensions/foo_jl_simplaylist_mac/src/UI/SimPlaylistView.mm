@@ -116,6 +116,9 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
+@property (nonatomic, copy) NSString *currentDragToken;  // The playlistToken the drag began in, for a destination to compare
+// The delegate's -playlistViewTakesMovesAsCopies: for the drag over the view: -1 until asked, then 0 or 1.
+@property (nonatomic, assign) NSInteger movesAsCopies;
 @property (nonatomic, strong) SimPlaylistDragReads *dragPromiseReads;  // This session's pasteboard has URLs a stat hasn't seen, if set
 // Formatted column values, filled lazily during draw. An NSCache, so it drops rows past its count limit or under memory
 // pressure, and the data source may be asked again for a row at any time; -clearFormattedValuesCache drops every row.
@@ -201,6 +204,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _findCurrentIndex = -1;
     _isDragging = NO;
     _dropTargetRow = -1;
+    _movesAsCopies = -1;
 #if SIMPLAYLIST_PROBE
     _probeOptionHeld = -1;
 #endif
@@ -1949,6 +1953,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
         _grid.openStart = -1;  // Grid's open group is the playlist's it was opened in, in any style (p6-design 2.4)
         _grid.openTrack = nil;  // and the track it opened on, one of the host's handles
         _grid.pressedTileStart = _grid.toggledTileStart = -1;  // and its tile press and double-click's tile (Y11)
+        _movesAsCopies = -1;  // a drag over the view is over another playlist now
     }
     _playlistToken = [token copy];
 }
@@ -2204,6 +2209,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     // This avoids putting custom pasteboard types alongside file URLs, which breaks Finder drops
     _currentDragData = start.dragData;
     _currentDragSnapshot = start.snapshot;
+    _currentDragToken = [_playlistToken copy];
     _dragPromiseReads = start.promised ? start.reads : nil;
 }
 
@@ -2287,6 +2293,11 @@ static const CGFloat kAlbumGlowScale = 4.5;
 
 #pragma mark - Keyboard Events
 
+// Backspace, as either character a keyboard gives, or forward delete.
+static BOOL isDeleteKey(unichar key) {
+    return key == NSDeleteCharacter || key == NSBackspaceCharacter || key == NSDeleteFunctionKey;
+}
+
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     // Key equivalents walk the whole view tree, focused or not. Without this
     // gate Cmd+Z in another panel's text field would undo the playlist instead.
@@ -2327,6 +2338,10 @@ static const CGFloat kAlbumGlowScale = 4.5;
         if (!_delegate) return [super performKeyEquivalent:event];
         if ([_delegate playlistView:self requestsFindNextBackward:cmdShift]) return YES;
     }
+
+    // Command with a Delete key: the delegate's when it takes the key (S43, K1), before a menu item bound to it can.
+    // Otherwise the menu bar's, then -keyDown:'s.
+    if (cmd && isDeleteKey(key) && [_delegate playlistView:self handlesDeleteKey:event]) return YES;
     return [super performKeyEquivalent:event];
 }
 
@@ -2409,6 +2424,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
         case NSDeleteCharacter:
         case NSBackspaceCharacter:
         case NSDeleteFunctionKey:  // Forward delete
+            if ([_delegate playlistView:self handlesDeleteKey:event]) break;  // S43, K1: the Browser gives up no track
             [_delegate playlistView:self removeIndices:_selectedIndices];
             break;
 
@@ -2483,6 +2499,17 @@ static const CGFloat kAlbumGlowScale = 4.5;
     return ([NSEvent modifierFlags] & NSEventModifierFlagOption) != 0;
 }
 
+// Whether a Move from source's drag copies here: from another playlist, with either one giving up no track to a Move or
+// taking none by it (S43, K1), as -[PlaylistCommands receiveCapture:atInsertionIndex:move:] decides again at the drop.
+// Inside one playlist a Move reorders. The delegate is asked once while the drag is over the view, not at every move.
+- (BOOL)moveCopiesFrom:(SimPlaylistView *)source {
+    NSString *from = source.currentDragToken;
+    if (from && [from isEqualToString:_playlistToken]) return NO;
+    if (source.dragFromProtected) return YES;
+    if (_movesAsCopies < 0) _movesAsCopies = [_delegate playlistViewTakesMovesAsCopies:self] ? 1 : 0;
+    return _movesAsCopies == 1;
+}
+
 // Shared operation resolution for draggingEntered/draggingUpdated.
 - (NSDragOperation)dragOperationForInfo:(id<NSDraggingInfo>)sender {
     NSPasteboard *pb = [sender draggingPasteboard];
@@ -2490,9 +2517,9 @@ static const CGFloat kAlbumGlowScale = 4.5;
     BOOL isSimPlaylistSource = [source isKindOfClass:[SimPlaylistView class]];
 
     if (isSimPlaylistSource && ((SimPlaylistView *)source).currentDragSnapshot) {
-        // Option key = copy, otherwise move
-        BOOL optionKeyHeld = [self optionKeyHeld];
-        return optionKeyHeld ? NSDragOperationCopy : NSDragOperationMove;
+        // Option key = copy, otherwise move, but for a move that copies (S43, K1)
+        if ([self optionKeyHeld] || [self moveCopiesFrom:(SimPlaylistView *)source]) return NSDragOperationCopy;
+        return NSDragOperationMove;
     } else if (isSimPlaylistSource || [pb.types containsObject:SimPlaylistPasteboardType]) {
         // No snapshot: such a drop can only copy
         return NSDragOperationCopy;
@@ -2517,6 +2544,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    _movesAsCopies = -1;
     return [self dragOperationForInfo:sender];
 }
 

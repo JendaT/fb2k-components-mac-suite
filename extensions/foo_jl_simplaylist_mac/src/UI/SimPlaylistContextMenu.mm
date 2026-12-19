@@ -119,6 +119,11 @@ struct ReloadOperation {
     return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
 }
 
+// S43, K1: Remove anywhere but in the router's Browser with Browsing on.
+- (BOOL)trackMenuShowsRemove {
+    return ![_commands showsBrowser];
+}
+
 // The rows for in-flight reload operations, completed operations compacted out first.
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles {
     _reloadOperations.erase(

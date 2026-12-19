@@ -9,7 +9,8 @@
 //  track or a selection, Sort enabled, disabled or hidden, with and without the Display Style item, with reload progress
 //  rows, Focus Playing Now enabled or not, no host command); the source is read in 7e6fc44's order, each once, Focus
 //  Playing Now after the host's commands. With Browsing on (W16, K14) the same menu under Show in Browser and a
-//  separator, the item showing Option+Return; each item's action reaches the source. Run by Scripts/build.sh.
+//  separator, the item showing Option+Return, and in the Browser's own panel neither Show in Browser nor Remove (S43,
+//  K1); each item's action reaches the source. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistTrackMenu.mm
 // TEST_FRAMEWORKS: AppKit
@@ -23,6 +24,7 @@
 
 @interface FakeTrackMenuSource : NSObject <SimPlaylistTrackMenuSource>
 @property (nonatomic) BOOL showsShowInBrowser;
+@property (nonatomic) BOOL showsRemove;
 @property (nonatomic, copy) NSArray<NSString *> *progress;
 @property (nonatomic) PlaylistSortMenu sortMenu;
 @property (nonatomic) BOOL hasStyleItem;
@@ -39,6 +41,7 @@
     self = [super init];
     if (self) {
         _progress = @[];
+        _showsRemove = YES;
         _sortMenu = PlaylistSortMenuEnabled;
         _hasStyleItem = YES;
         _focusEnabled = YES;
@@ -49,6 +52,11 @@
 - (BOOL)trackMenuShowsShowInBrowser {
     _reads.push_back("show");
     return _showsShowInBrowser;
+}
+
+- (BOOL)trackMenuShowsRemove {
+    _reads.push_back("remove");
+    return _showsRemove;
 }
 
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles {
@@ -201,8 +209,8 @@ void testMode0Snapshot() {
     NSMenu *menu = build(source, 1);
     CHECK_STR(titlesOf(menu), k7e6fc44Menu, "titles, separators and order as 7e6fc44's");
     CHECK(!menu.autoenablesItems, "no autoenabling");
-    CHECK_STR(joined(source->_reads), "show progress sort style host focus",
-              "read in 7e6fc44's order, each once (the Browsing read first, new), Focus Playing Now after the host's commands");
+    CHECK_STR(joined(source->_reads), "show remove progress sort style host focus",
+              "read in 7e6fc44's order, each once (the two Browsing reads first, new), Focus Playing Now after the host's commands");
     NSMenuItem *reload = itemTitled(menu, @"Reload Info");
     NSMenuItem *remove = itemTitled(menu, @"Remove");
     NSMenuItem *focus = itemTitled(menu, @"Focus Playing Now");
@@ -270,7 +278,7 @@ void testMode1() {
         "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
         "Focus Playing Now";
     CHECK_STR(titlesOf(menu), "Show in Browser | - | " + selectionMenu, "Show in Browser and a separator, then the rest");
-    CHECK_STR(joined(source->_reads), "show progress sort style host focus", "read in the same order");
+    CHECK_STR(joined(source->_reads), "show remove progress sort style host focus", "read in the same order");
     NSMenuItem *show = [menu itemAtIndex:0];
     CHECK(show.target == source && show.action == @selector(showInBrowserClicked:), "it reaches the source's Show action");
     CHECK(show.enabled, "enabled");
@@ -278,6 +286,15 @@ void testMode1() {
     CHECK_EQ((long)(show.keyEquivalentModifierMask & NSEventModifierFlagDeviceIndependentFlagsMask),
              (long)NSEventModifierFlagOption, "with Option alone");
     checkSortSubmenu(itemTitled(menu, @"Sort Selection"), source, YES, YES);
+
+    g_context = "Browsing on: the Browser's own panel";
+    FakeTrackMenuSource *browser = [[FakeTrackMenuSource alloc] init];
+    browser.showsRemove = NO;
+    browser.progress = @[@"Reloading: 1 / 4"];
+    CHECK_STR(titlesOf(build(browser, 1)),
+              "Reload Info | Reloading: 1 / 4 | - | Sort | Display Style | - | Host A | - | Host B | Decorator C | - | "
+              "Focus Playing Now",
+              "no Remove and no Show in Browser, the rest as it is");
 }
 
 void testActions() {

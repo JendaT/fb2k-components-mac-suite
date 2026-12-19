@@ -120,6 +120,16 @@ NSString *rangesOf(NSIndexSet *set) {
     [_log addObject:[NSString stringWithFormat:@"remove %@", rangesOf(indices)]];
 }
 
+// Answers NO, as the controller does outside the Browser, so the view goes on to the removal. Not logged, as neither is
+// the next: the recorded checksums are of the calls that do something.
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    return NO;
+}
+
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    return NO;
+}
+
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
     [_log addObject:[NSString stringWithFormat:@"queue %@", rangesOf(indices)]];
 }

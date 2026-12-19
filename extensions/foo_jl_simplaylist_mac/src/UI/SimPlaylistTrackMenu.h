@@ -5,7 +5,8 @@
 //  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
 //  - with Browsing on, outside the Browser, Show in Browser and a separator first (p7-design W16, K14);
-//  - Reload Info, Remove, a disabled row for each reload still running, a separator;
+//  - Reload Info, Remove but for the Browser's panel with Browsing on (S43, K1), a disabled row for each reload still
+//    running, a separator;
 //  - the Sort submenu ("Sort", or "Sort Selection" with two or more tracks selected) and the Display Style item, then a
 //    separator after whichever there is;
 //  - the host's commands and the decorators' actions;
@@ -41,6 +42,8 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 // Each read once a build, in this order.
 // Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
 - (BOOL)trackMenuShowsShowInBrowser;
+// Remove is in the menu: NO in a panel showing the router's Browser with Browsing on, where nothing is removed.
+- (BOOL)trackMenuShowsRemove;
 // The reload operations' progress rows' titles, the completed ones dropped first.
 - (NSArray<NSString *> *)trackMenuReloadProgressTitles;
 // The Sort submenu's state (PlaylistCommands' -sortMenu).

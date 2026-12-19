@@ -102,7 +102,9 @@ inline void startAppKitWithNoWindow() {
 // first responder counted, search saying it took the key, and each new visible width counted with the document's size
 // when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus, answered
 // with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first draw's
-// signal, the one optional method, counted (p9s-design S5); the rest does nothing, and gives no pressed track and no drag.
+// signal, the one optional method, counted (p9s-design S5); a Delete key's asks and the removals counted, the key taken
+// with handlesDelete, and a Move taken as a copy with takesMovesAsCopies, its asks counted (S43, K1: NO unless a test sets
+// it, as the controller answers outside the Browser); the rest does nothing, and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
@@ -110,6 +112,11 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) NSEventModifierFlags lastReturnModifiers;
 @property (nonatomic) NSInteger lastReturnFocus;
 @property (nonatomic) BOOL handlesReturn;
+@property (nonatomic) NSInteger deleteRequests;
+@property (nonatomic) BOOL handlesDelete;
+@property (nonatomic) NSInteger removals;
+@property (nonatomic) NSInteger moveAsCopyRequests;
+@property (nonatomic) BOOL takesMovesAsCopies;
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
@@ -142,6 +149,17 @@ inline void startAppKitWithNoWindow() {
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
+    _removals++;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
+    _deleteRequests++;
+    return _handlesDelete;
+}
+
+- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    _moveAsCopyRequests++;
+    return _takesMovesAsCopies;
 }
 
 - (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
@@ -243,6 +261,7 @@ inline void startAppKitWithNoWindow() {
 @interface FakeDraggingInfo : NSObject <NSDraggingInfo>
 @property (nonatomic) NSPoint location;
 @property (nonatomic, strong) NSPasteboard *pasteboard;
+@property (nonatomic, strong) id source;  // the drag's source, nil for one from another process
 @end
 
 @implementation FakeDraggingInfo
@@ -256,7 +275,7 @@ inline void startAppKitWithNoWindow() {
 - (NSPoint)draggedImageLocation { return _location; }
 - (NSImage *)draggedImage { return nil; }
 - (NSPasteboard *)draggingPasteboard { return _pasteboard; }
-- (id)draggingSource { return nil; }
+- (id)draggingSource { return _source; }
 - (NSInteger)draggingSequenceNumber { return 1; }
 - (void)slideDraggedImageTo:(NSPoint)screenPoint {}
 #pragma clang diagnostic push
