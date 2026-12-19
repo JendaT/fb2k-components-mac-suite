@@ -50,6 +50,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view;
 
+#if SIMPLAYLIST_PROBE
+// The menu -showForHandles:atPoint:inView: pops up, built and not shown.
+- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles;
+#endif
+
 @end
 
 NS_ASSUME_NONNULL_END

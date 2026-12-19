@@ -35,11 +35,13 @@ t_ns	event	thread	a	b	c
 # router_step	3800000000	index=0 step=np_undo ok=1 why=- playing=0 guard_stops=0 panel=1 key_undo=1 undo_first=1 undo_count=10000 key_redo=1 redo_second=1 redo_count=50000
 # router_step	4000000000	index=0 step=browser_undo ok=1 why=- playing=0 guard_stops=0 panel=1 key_undo=1 undo_first=1 label_second=1 holds_after_undo=0 band=plain key_redo=1 redo_second=1 holds_after_redo=1 band_undo_ok=1 band_redo_ok=1
 # router_step	4700000000	index=0 step=key_queue ok=1 why=- playing=0 guard_stops=0 panel=1 queued=5 by_handle=1 map_rows=5 map_first=1 np_queued=2 np_by_handle=1 queue_after=0
-# menu_keys	4800000000	opt_return=0 titles=-
+# menu_keys	4800000000	opt_return=0 titles=- delete_keys=Remove:cmd+backspace edit_enabled=Remove:1,Cut:1,Crop:1 ctx_items=Playback_Statistics,Properties
 4900000000	router_prop	259	1	6	0
 # router_step	5000000000	index=0 step=key_show ok=1 why=- playing=0 guard_stops=0 panel=1 browser_panel=1 show_item=1 selected=3 shows=1 result=0 count=3 same=1 label=1 kind=1 gen_new=1 holds=1 fixture_active=1 browser_active=0 fixture_same=1 undo_ok=1 undo_before=1 redo_ok=1 redo_shown=1 starts_delta=0 menu_keys=0
+# router_step	5000000001	index=0 step=key_delete ok=1 why=- playing=0 guard_stops=0 panel=1 selected=3 remove_item=1 removed=3 rest_ok=1 key_undo=1 restored=1 browser_same=1
+# router_step	5000000002	index=0 step=browser_drop ok=1 why=- playing=0 guard_stops=0 panel=1 removed=0 deletes_kept=1 cmd_taken=1 remove_item=0 out_op=copy out_added=1 browser_same=1 out_undo=1 in_op=copy in_added=1 fixture_same=1 in_undo=1
 # router_step	5300000000	index=0 step=cleanup ok=1 why=- playing=0 guard_stops=0 removed=2 count_back=1 active_back=1 queue=0
-# trial_end	5400000000	index=0 kind=router status=done elapsed_ms=3400 steps=11 passed=11 guard_stops=0
+# trial_end	5400000000	index=0 kind=router status=done elapsed_ms=3400 steps=13 passed=13 guard_stops=0
 # census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0

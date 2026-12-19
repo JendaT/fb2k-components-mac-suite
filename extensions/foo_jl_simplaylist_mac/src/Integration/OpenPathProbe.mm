@@ -65,6 +65,7 @@
 #import "../UI/SimPlaylistPrefsPage.h"
 #import "../UI/SimPlaylistStatusPill.h"
 #import "../UI/SimPlaylistStatusPopover.h"
+#import "../UI/SimPlaylistTrackMenu.h"
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../UI/IconGlyphs.h"
@@ -5307,6 +5308,7 @@ const char *const kBoundScratchName = "spl bound S";
 // Defined with the list-operations trial below.
 NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
 std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
+std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op);
 NSData *listopsInternalData(SimPlaylistDragStart *start);
 
 void boundWaitForStep(PanelsRunPtr run);
@@ -7095,7 +7097,9 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //                 tracks in the Browser at a new generation, its origin of kind playlist labelled with the fixture's name
 //                 (compared, not printed) and holding them; one undo point (K18): undo gives back the list before, redo
 //                 the 3; the fixture still active and the Browser not (K12), the fixture's list as it was, nothing
-//                 recorded or playing
+//                 recorded or playing. S43's K1 adds to "# menu_keys" (routerNoteMenuKeys), reported and not checked
+//   key_delete    S43, K1: the same panel on the fixture, its rows 2-4 selected, Backspace through keyDown:: the fixture
+//                 without those 3, the Browser as it was; Cmd+Z gives them back
 //   finder        finder_open_behavior 1, then 2 with the target named, through the overlay: (a) Now Playing active, a new
 //                 Show and a fork into it; (b) the Browser active and a Show. acts_* is how often the Finder-open policy
 //                 changed a list (finder_exit acted or cleared), skips_* how often a role playlist's clear was kept from
@@ -7135,6 +7139,11 @@ void panelsMenuPreview(PanelsRunPtr run) {
 //   key_queue     the queue flushed; rows 0-4 of the Browser panel clicked and Q: 5 entries, each by handle and holding
 //                 the Browser's tracks 0-4 in order, and the queue column's map there names rows 0-4 as 1-5 (a queue_map
 //                 mark); then rows 0-1 of the Now Playing panel and Q: 2 more, by handle. Then flushed
+//   key_show, key_delete  as above, in the plain panel, the Browser panel in view
+//   browser_drop  S43, K1, with no jl_search: in the Browser panel Backspace, Forward Delete and Cmd+Backspace remove
+//                 nothing, and its track menu has no Remove; its rows 0-1 dropped in the plain panel with no Option held
+//                 copy (the Browser the same, the fixture 2 more), and the plain panel's rows 0-1 dropped in the Browser
+//                 panel copy too (the fixture the same, the Browser 2 more). Cmd+Z in each gives its list back
 //   cleanup       as above (no Finder target)
 
 constexpr int64_t kRouterPollMs = 50;
@@ -7150,6 +7159,7 @@ constexpr NSInteger kRouterQueueLast = 4;  // Q in the Browser panel takes its r
 constexpr NSInteger kRouterNpQueueLast = 1;  // and in the Now Playing panel its rows 0-1
 constexpr NSInteger kRouterShowFirst = 2;    // W16: key_show selects the fixture panel's rows 2-4, near the top
 constexpr NSInteger kRouterShowLast = 4;
+constexpr NSInteger kRouterDropped = 2;      // S43, K1: browser_drop drags rows 0-1 each way
 const char *const kRouterFinderTarget = "spl router finder";
 const char *const kRouterLabel1 = "probe show 1";
 const char *const kRouterLabel2 = "probe show 2";
@@ -7998,9 +8008,24 @@ SimPlaylistController *routerFixturePanelReady(const RouterRun &run) {
     return panel;
 }
 
+// A menu item's title for a note's list: spaces, tabs, '=' and ',' as '_', so the note's fields and the list's entries
+// stay apart.
+std::string menuTitleText(NSMenuItem *item) {
+    std::string title = item.title.UTF8String ?: "";
+    for (char &ch : title) {
+        if (ch == ' ' || ch == '\t' || ch == '=' || ch == ',') ch = '_';
+    }
+    return title.empty() ? "(untitled)" : title;
+}
+
+std::string menuTitleList(const std::vector<std::string> &titles) {
+    std::string list;
+    for (const std::string &title : titles) list += (list.empty() ? "" : ",") + title;
+    return list.empty() ? "-" : list;
+}
+
 // The main menu's items, at any depth, whose key equivalent is Return or keypad Enter with Option alone of the four
-// modifiers (K14): the menu bar would take Option+Return before the view's keyDown: saw it. Their titles, with spaces,
-// tabs, '=' and ',' as '_' so the note's fields and the list's entries stay apart.
+// modifiers (K14): the menu bar would take Option+Return before the view's keyDown: saw it. Their titles (menuTitleText).
 void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
     const NSEventModifierFlags four = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
                                       NSEventModifierFlagControl;
@@ -8011,12 +8036,91 @@ void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
         const unichar c = [key characterAtIndex:0];
         if (c != '\r' && c != '\n' && c != NSEnterCharacter) continue;
         if ((item.keyEquivalentModifierMask & four) != NSEventModifierFlagOption) continue;
-        std::string title = item.title.UTF8String ?: "";
-        for (char &ch : title) {
-            if (ch == ' ' || ch == '\t' || ch == '=' || ch == ',') ch = '_';
-        }
-        titles.push_back(title.empty() ? "(untitled)" : title);
+        titles.push_back(menuTitleText(item));
     }
+}
+
+// S43, K1: the main menu's items, at any depth, bound to Backspace or Forward Delete with any modifiers, each as
+// <title>:<modifiers+key>. The menu bar takes such a key before a view's keyDown: does.
+void routerDeleteKeyItems(NSMenu *menu, std::vector<std::string> &items) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu) routerDeleteKeyItems(item.submenu, items);
+        NSString *key = item.keyEquivalent;
+        if (key.length != 1) continue;
+        const unichar c = [key characterAtIndex:0];
+        const bool backspace = c == NSDeleteCharacter || c == NSBackspaceCharacter;
+        if (!backspace && c != NSDeleteFunctionKey) continue;
+        const NSEventModifierFlags flags = item.keyEquivalentModifierMask;
+        std::string bound = menuTitleText(item) + ":";
+        if (flags & NSEventModifierFlagControl) bound += "ctrl+";
+        if (flags & NSEventModifierFlagOption) bound += "opt+";
+        if (flags & NSEventModifierFlagShift) bound += "shift+";
+        if (flags & NSEventModifierFlagCommand) bound += "cmd+";
+        items.push_back(bound + (backspace ? "backspace" : "delete"));
+    }
+}
+
+// S43, K1: the main menu's items titled Remove, Cut or Crop, at any depth, each as <title>:<0 or 1 enabled>, each menu
+// validated first as the menu bar does on opening it.
+void routerEditItems(NSMenu *menu, std::vector<std::string> &items) {
+    [menu update];
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.submenu) {
+            routerEditItems(item.submenu, items);
+            continue;
+        }
+        if (![@[@"Remove", @"Cut", @"Crop"] containsObject:item.title]) continue;
+        items.push_back(menuTitleText(item) + (item.enabled ? ":1" : ":0"));
+    }
+}
+
+// Whether a panel's track menu has SimPlaylist's own Remove.
+bool trackMenuHasRemove(NSMenu *menu) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action == @selector(removeSelectedTracksClicked:)) return true;
+    }
+    return false;
+}
+
+// A track menu's top-level items that aren't SimPlaylist's own (SimPlaylistTrackMenu.h): the host's commands and the
+// decorators' actions. A submenu's action is AppKit's, so SimPlaylist's two go by their titles.
+std::vector<std::string> trackMenuHostItems(NSMenu *menu) {
+    std::vector<std::string> titles;
+    for (NSMenuItem *item in menu.itemArray) {
+        const SEL action = item.action;
+        if (item.separatorItem || action == @selector(showInBrowserClicked:) || action == @selector(reloadInfoClicked:) ||
+            action == @selector(removeSelectedTracksClicked:) || action == @selector(focusPlayingNowClicked:) ||
+            (item.submenu && [@[@"Sort", @"Sort Selection", @"Display Style"] containsObject:item.title])) {
+            continue;
+        }
+        titles.push_back(menuTitleText(item));
+    }
+    return titles;
+}
+
+// "# menu_keys", before key_show: opt_return and titles (K14, which key_show's record is checked on), returned; and for
+// S43's K1, reported and not checked, with the Browser active and the panel that shows it first responder for the line
+// alone: delete_keys, edit_enabled and ctx_items, that panel's track menu's host items. "none" where no panel shows it.
+size_t routerNoteMenuKeys(RouterRun &run) {
+    NSMenu *mainMenu = [NSApp mainMenu];
+    std::vector<std::string> optionReturn, deleteKeys, edit, context;
+    routerOptionReturnItems(mainMenu, optionReturn);
+    routerDeleteKeyItems(mainMenu, deleteKeys);
+    auto manager = playlist_manager::get();
+    const size_t browser = routerBrowser(run);
+    const size_t active = manager->get_active_playlist();
+    SimPlaylistController *panel = routerBrowserUndoPanel(run);
+    if (panel && browser != SIZE_MAX) {
+        if (active != browser) manager->set_active_playlist(browser);
+        if (routerFirstResponder(run, panel.playlistView)) routerEditItems(mainMenu, edit);
+        context = trackMenuHostItems([panel probeTrackMenu]);
+        routerRestoreResponder(run);
+        if (active != browser && active != SIZE_MAX) manager->set_active_playlist(active);
+    }
+    note("menu_keys", "opt_return=%zu titles=%s delete_keys=%s edit_enabled=%s ctx_items=%s", optionReturn.size(),
+         menuTitleList(optionReturn).c_str(), menuTitleList(deleteKeys).c_str(),
+         panel ? menuTitleList(edit).c_str() : "none", panel ? menuTitleList(context).c_str() : "none");
+    return optionReturn.size();
 }
 
 // W16 (K12, K14, K18): Option+Return through the fixture panel's keyDown:, the panel first responder and its rows 2-4
@@ -8024,19 +8128,16 @@ void routerOptionReturnItems(NSMenu *menu, std::vector<std::string> &titles) {
 // holds those 3 tracks in order, at a new generation, its origin of kind playlist with the fixture's name as its label
 // (compared in process, never printed) and holding the list; one undo point: undo gives back the Browser's list before,
 // redo the 3; the fixture still active, the Browser not, the fixture's own list unchanged; nothing recorded or playing.
-// First "# menu_keys": the main menu's items bound to Option+Return, none expected (the host would take the key first).
+// First "# menu_keys" (routerNoteMenuKeys): the main menu's items bound to Option+Return, none expected (the host would take
+// the key first).
 // S21 (U2-2) splits it by launch. The first has no Browser panel in view (base's layout): the track menu has no Show in
 // Browser, and Option+Return is taken and shows nothing, plays nothing, writes nothing (browser_panel=0 show_item=0). W15's
 // launch has one (browsing-hidden.txt's role panels beside a plain one): the menu offers it and the Show runs as W16 wants.
 void routerStepKeyShow(RouterRunPtr run) {
-    std::vector<std::string> bound;
-    routerOptionReturnItems([NSApp mainMenu], bound);
-    std::string titles;
-    for (const std::string &title : bound) titles += (titles.empty() ? "" : ",") + title;
-    note("menu_keys", "opt_return=%zu titles=%s", bound.size(), titles.empty() ? "-" : titles.c_str());
+    const size_t bound = routerNoteMenuKeys(*run);
     const size_t fixture = playlistByGuid(run->f10k);
     if (fixture == SIZE_MAX) {
-        routerDone(run, "key_show", false, "no_fixture", formatted("panel=0 menu_keys=%zu", bound.size()));
+        routerDone(run, "key_show", false, "no_fixture", formatted("panel=0 menu_keys=%zu", bound));
         return;
     }
     playlist_manager::get()->set_active_playlist(fixture);
@@ -8045,7 +8146,7 @@ void routerStepKeyShow(RouterRunPtr run) {
     }, ^(bool came) {
         SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
         if (!panel) {
-            routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound.size()));
+            routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound));
             return;
         }
         SimPlaylistView *view = panel.playlistView;
@@ -8055,7 +8156,7 @@ void routerStepKeyShow(RouterRunPtr run) {
         if (why.empty() && (NSInteger)view.selectedIndices.count != picked) why = "not_selected";
         if (!why.empty()) {
             routerRestoreResponder(*run);
-            routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound.size()));
+            routerDone(run, "key_show", false, why.c_str(), formatted("panel=1 menu_keys=%zu", bound));
             return;
         }
         const bool wantPanel = run->panels;
@@ -8094,16 +8195,16 @@ void routerStepKeyShow(RouterRunPtr run) {
                                     (originBefore && origin && origin->gen == originBefore->gen);
             routerRestoreResponder(*run);
             const bool ok = !panelInView && !showItem && shows == 0 && sameList(shown, before) && originSame &&
-                            fixtureActive && !browserActive && fixtureSame && starts == 0 && bound.empty() &&
+                            fixtureActive && !browserActive && fixtureSame && starts == 0 && bound == 0 &&
                             !routerPlaying() && g_guardStops == 0;
             const char *why = panelInView ? "browser_panel" : showItem ? "show_item" : shows ? "shown" : starts ? "played"
-                            : !bound.empty() ? "menu_keys" : "";
+                            : bound != 0 ? "menu_keys" : "";
             routerDone(run, "key_show", ok, why,
                        formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u browser_same=%d origin_same=%d "
                                  "fixture_active=%d browser_active=%d fixture_same=%d starts_delta=%u menu_keys=%zu",
                                  panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, sameList(shown, before) ? 1 : 0,
                                  originSame ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0, fixtureSame ? 1 : 0,
-                                 starts, bound.size()));
+                                 starts, bound));
             return;
         }
         const bool undone = browserNow != SIZE_MAX && pm->playlist_undo_restore(browserNow);
@@ -8114,10 +8215,10 @@ void routerStepKeyShow(RouterRunPtr run) {
         const bool ok = panelInView && showItem && shows == 1 && counts.lastShowResult == (int)jl_router::Result::Done &&
                         sameList(shown, want) && label && kind && genNew && holds && fixtureActive && !browserActive &&
                         fixtureSame && undone &&
-                        sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound.empty() &&
+                        sameList(afterUndo, before) && redone && sameList(afterRedo, want) && starts == 0 && bound == 0 &&
                         !routerPlaying() && g_guardStops == 0;
         routerDone(run, "key_show", ok,
-                   !panelInView ? "no_browser_panel" : !showItem ? "no_show_item" : !bound.empty() ? "menu_keys"
+                   !panelInView ? "no_browser_panel" : !showItem ? "no_show_item" : bound != 0 ? "menu_keys"
                    : shows == 0 ? "key_not_taken" : "",
                    formatted("panel=1 browser_panel=%d show_item=%d selected=%ld shows=%u result=%d count=%zu same=%d "
                              "label=%d kind=%d gen_new=%d holds=%d fixture_active=%d browser_active=%d fixture_same=%d "
@@ -8125,7 +8226,149 @@ void routerStepKeyShow(RouterRunPtr run) {
                              panelInView ? 1 : 0, showItem ? 1 : 0, (long)picked, shows, counts.lastShowResult, shown.count, sameList(shown, want) ? 1 : 0, label ? 1 : 0,
                              kind ? 1 : 0, genNew ? 1 : 0, holds ? 1 : 0, fixtureActive ? 1 : 0, browserActive ? 1 : 0,
                              fixtureSame ? 1 : 0, undone ? 1 : 0, sameList(afterUndo, before) ? 1 : 0, redone ? 1 : 0,
-                             sameList(afterRedo, want) ? 1 : 0, starts, bound.size()));
+                             sameList(afterRedo, want) ? 1 : 0, starts, bound));
+    });
+}
+
+// S43, K1: Backspace in a panel showing a plain playlist with Browsing on still removes, through the delegate's
+// -playlistView:handlesDeleteKey:. The fixture's panel as key_show left it, rows 2-4 selected and the key sent to the view's
+// keyDown:: the fixture without those 3, in order, the Browser as it was. Then Cmd+Z in the panel: the fixture as before. A
+// Cmd+Z that didn't is made good through the host, so the steps after have their fixture, and the step fails.
+void routerStepKeyDelete(RouterRunPtr run) {
+    const size_t fixture = playlistByGuid(run->f10k);
+    if (fixture == SIZE_MAX) {
+        routerDone(run, "key_delete", false, "no_fixture", "panel=0");
+        return;
+    }
+    playlist_manager::get()->set_active_playlist(fixture);
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerFixturePanelReady(*run) != nil;
+    }, ^(bool came) {
+        SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
+        if (!panel) {
+            routerDone(run, "key_delete", false, "no_panel", "panel=0");
+            return;
+        }
+        SimPlaylistView *view = panel.playlistView;
+        const size_t picked = (size_t)(kRouterShowLast - kRouterShowFirst + 1);
+        std::string why = routerFocusRow(*run, panel, kRouterShowFirst);
+        if (why.empty()) why = routerClick(*run, view, kRouterShowLast, NSEventModifierFlagShift);
+        if (why.empty() && view.selectedIndices.count != picked) why = "not_selected";
+        if (!why.empty()) {
+            routerRestoreResponder(*run);
+            routerDone(run, "key_delete", false, why.c_str(), "panel=1");
+            return;
+        }
+        const metadb_handle_list items = routerFixtureItems(run->f10k);
+        const RouterList before = routerListOf(items);
+        metadb_handle_list left = routerFirst(items, 0, (size_t)kRouterShowFirst);
+        left.add_items(routerFirst(items, (size_t)kRouterShowLast + 1, SIZE_MAX / 2));
+        const RouterList want = routerListOf(left);
+        const RouterList browserBefore = routerList(routerBrowser(*run));
+        const bool removeItem = trackMenuHasRemove([panel probeTrackMenu]);
+        [view keyDown:listopsKeyEvent(view, [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter], 51, 0)];
+        routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+            const size_t at = playlistByGuid(run->f10k);
+            return at != SIZE_MAX && playlist_manager::get()->playlist_get_item_count(at) != before.count;
+        }, ^(bool) {
+            const RouterList after = routerList(playlistByGuid(run->f10k));
+            const bool rest = sameList(after, want);
+            const bool keyUndo = routerUndoKey(*run, view, false);
+            routerWait(run, nowNs(), kRouterHopWaitNs, ^bool {
+                return sameList(routerList(playlistByGuid(run->f10k)), before);
+            }, ^(bool restored) {
+                routerRestoreResponder(*run);
+                const size_t at = playlistByGuid(run->f10k);
+                if (!restored && at != SIZE_MAX) playlist_manager::get()->playlist_undo_restore(at);
+                const bool browserSame = sameList(routerList(routerBrowser(*run)), browserBefore);
+                const bool ok = removeItem && rest && keyUndo && restored && browserSame && !routerPlaying() && g_guardStops == 0;
+                routerDone(run, "key_delete", ok, !rest ? "not_removed" : !restored ? "not_restored" : "",
+                           formatted("panel=1 selected=%zu remove_item=%d removed=%lld rest_ok=%d key_undo=%d restored=%d "
+                                     "browser_same=%d",
+                                     picked, removeItem ? 1 : 0, (long long)before.count - (long long)after.count,
+                                     rest ? 1 : 0, keyUndo ? 1 : 0, restored ? 1 : 0, browserSame ? 1 : 0));
+            });
+        });
+    });
+}
+
+// S43, K1, in W15's launch: what keeps the Browser's tracks in it, in a Browser panel with no jl_search anywhere. Then a
+// drop each way between it and the plain panel on the fixture, with no Option held: both copy. Each list compared in order,
+// the dropped tracks where they were dropped, and given back by Cmd+Z in its panel.
+void routerDropBothWays(RouterRunPtr run, SimPlaylistController *panel, SimPlaylistController *plain) {
+    if (!panel || !plain) {
+        routerDone(run, "browser_drop", false, !panel ? "no_panel" : "no_plain_panel", "panel=0");
+        return;
+    }
+    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistView *plainView = plain.playlistView;
+    const std::string why = routerFocusRow(*run, panel, 0);
+    metadb_handle_list browserItems;
+    playlist_manager::get()->playlist_get_all_items(routerBrowser(*run), browserItems);
+    const metadb_handle_list fixtureItems = routerFixtureItems(run->f10k);
+    if (!why.empty() || browserItems.get_count() < (size_t)kRouterDropped) {
+        routerRestoreResponder(*run);
+        routerDone(run, "browser_drop", false, !why.empty() ? why.c_str() : "too_short", "panel=1");
+        return;
+    }
+    const RouterList browserBefore = routerListOf(browserItems);
+    const RouterList fixtureBefore = routerListOf(fixtureItems);
+    NSString *backspace = [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter];
+    NSString *forward = [NSString stringWithFormat:@"%C", (unichar)NSDeleteFunctionKey];
+    [view keyDown:listopsKeyEvent(view, backspace, 51, 0)];
+    [view keyDown:listopsKeyEvent(view, forward, 117, 0)];
+    const bool command = [view performKeyEquivalent:listopsKeyEvent(view, backspace, 51, NSEventModifierFlagCommand)];
+    const bool removeItem = trackMenuHasRemove([panel probeTrackMenu]);
+    // Any removal would be in the playlist as the key returns (the commands'); its flush comes later.
+    const RouterList browserKept = routerList(routerBrowser(*run));
+    const bool deletesKept = sameList(browserKept, browserBefore);
+
+    // Before the track at index 0 of the other panel, so the dropped tracks lead its list.
+    NSIndexSet *dragged = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, (NSUInteger)kRouterDropped)];
+    metadb_handle_list wantFixture = routerFirst(browserItems, 0, (size_t)kRouterDropped);
+    wantFixture.add_items(fixtureItems);
+    const char *outOp = "-";
+    const std::string outWhy = dropAcross(view, dragged, plainView, 0, &outOp);
+    const bool outAdded = sameList(routerList(playlistByGuid(run->f10k)), routerListOf(wantFixture));
+    const bool outKept = sameList(routerList(routerBrowser(*run)), browserBefore);
+    const bool outUndo = routerUndoKey(*run, plainView, false) &&
+                         sameList(routerList(playlistByGuid(run->f10k)), fixtureBefore);
+    // The plain panel's rows again once it has flushed both changes, then the drop the other way.
+    routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+        return routerFixturePanelReady(*run) != nil && ![plain probeEditWorkPending];
+    }, ^(bool ready) {
+        metadb_handle_list wantBrowser = routerFirst(fixtureItems, 0, (size_t)kRouterDropped);
+        wantBrowser.add_items(browserItems);
+        const char *inOp = "-";
+        const std::string inWhy = ready ? dropAcross(plainView, dragged, view, 0, &inOp) : std::string("not_ready");
+        const bool inAdded = sameList(routerList(routerBrowser(*run)), routerListOf(wantBrowser));
+        const bool inKept = sameList(routerList(playlistByGuid(run->f10k)), fixtureBefore);
+        const bool inUndo = routerUndoKey(*run, view, false) &&
+                            sameList(routerList(routerBrowser(*run)), browserBefore);
+        routerRestoreResponder(*run);
+        const bool out = outWhy.empty() && strcmp(outOp, "copy") == 0 && outAdded && outKept && outUndo;
+        const bool in = inWhy.empty() && strcmp(inOp, "copy") == 0 && inAdded && inKept && inUndo;
+        const bool ok = deletesKept && command && !removeItem && out && in && !routerPlaying() && g_guardStops == 0;
+        routerDone(run, "browser_drop", ok,
+                   !deletesKept ? "removed" : removeItem ? "remove_item" : !outWhy.empty() ? outWhy.c_str()
+                   : !inWhy.empty() ? inWhy.c_str() : "",
+                   formatted("panel=1 removed=%lld deletes_kept=%d cmd_taken=%d remove_item=%d out_op=%s out_added=%d "
+                             "browser_same=%d out_undo=%d in_op=%s in_added=%d fixture_same=%d in_undo=%d",
+                             (long long)browserBefore.count - (long long)browserKept.count, deletesKept ? 1 : 0,
+                             command ? 1 : 0, removeItem ? 1 : 0, outOp, outAdded ? 1 : 0, outKept ? 1 : 0,
+                             outUndo ? 1 : 0, inOp, inAdded ? 1 : 0, inKept ? 1 : 0, inUndo ? 1 : 0));
+    });
+}
+
+void routerStepBrowserDrop(RouterRunPtr run) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+        // key_delete's Cmd+Z may still be on its way to the plain panel.
+        routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
+            SimPlaylistController *plain = routerFixturePanelReady(*run);
+            return plain != nil && ![plain probeEditWorkPending];
+        }, ^(bool) {
+            routerDropBothWays(run, panel, routerFixturePanelReady(*run));
+        });
     });
 }
 
@@ -8315,8 +8558,8 @@ const std::pair<const char *, void (*)(RouterRunPtr)> kRouterSteps[] = {
     {"start", routerStepStart},         {"census", routerStepCensus},     {"ensure", routerStepEnsure},
     {"show1", routerStepShow1},         {"fork1", routerStepFork1},       {"start_only", routerStepStartOnly},
     {"fork2", routerStepFork2},         {"browser_undo", routerStepBrowserUndo}, {"key_show", routerStepKeyShow},
-    {"finder", routerStepFinder},       {"queue", routerStepQueue},       {"mode_off", routerStepModeOff},
-    {"cleanup", routerStepCleanup},
+    {"key_delete", routerStepKeyDelete}, {"finder", routerStepFinder},    {"queue", routerStepQueue},
+    {"mode_off", routerStepModeOff},    {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterStepCount = sizeof(kRouterSteps) / sizeof(kRouterSteps[0]);
 
@@ -8327,7 +8570,8 @@ const std::pair<const char *, void (*)(RouterRunPtr)> kRouterPanelSteps[] = {
     {"start", routerStepStart},           {"panels", routerStepPanels},         {"show1", routerStepShow1},
     {"key_return", routerStepKeyReturn},  {"key_space", routerStepKeySpace},    {"key_return2", routerStepKeyReturn2},
     {"np_undo", routerStepNpUndo},        {"browser_undo", routerStepBrowserUndo}, {"key_queue", routerStepKeyQueue},
-    {"key_show", routerStepKeyShow},      {"cleanup", routerStepCleanup},
+    {"key_show", routerStepKeyShow},      {"key_delete", routerStepKeyDelete},   {"browser_drop", routerStepBrowserDrop},
+    {"cleanup", routerStepCleanup},
 };
 constexpr size_t kRouterPanelStepCount = sizeof(kRouterPanelSteps) / sizeof(kRouterPanelSteps[0]);
 
@@ -11507,14 +11751,42 @@ const char *listopsOperationName(NSDragOperation operation) {
 }
 
 // A drop as AppKit makes one on the view: entered, updated, prepare, perform and conclude, with a pasteboard of its own,
-// released after.
-BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+// released after. *op is what the view said the drop would do.
+BOOL deliverDrop(SimPlaylistView *view, SplListopsDraggingInfo *info, const char **op) {
     [view draggingEntered:info];
-    run.op = listopsOperationName([view draggingUpdated:info]);
+    *op = listopsOperationName([view draggingUpdated:info]);
     BOOL taken = [view prepareForDragOperation:info] && [view performDragOperation:info];
     if (taken) [view concludeDragOperation:info];
     [info.pasteboard releaseGlobally];
     return taken;
+}
+
+BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+    return deliverDrop(view, info, &run.op);
+}
+
+// A drag of these rows of one panel's view dropped in another's before the track at this index, with no Option held: a
+// Move, unless the views make it a copy. Begun, delivered and ended in one call, as listopsDrop's. Empty once it was taken.
+std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op) {
+    *op = "-";
+    NSPoint inWindow = NSZeroPoint;
+    const std::string why = listopsTrackPoint(target, before, true, &inWindow);
+    if (!why.empty()) return why;
+    SimPlaylistDragStart *start = [source probeBeginDrag:indices];
+    if (!start) return "no_drag_start";
+    SplListopsDraggingInfo *info = [[SplListopsDraggingInfo alloc] init];
+    info.source = source;
+    info.location = inWindow;
+    info.window = target.window;
+    info.pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    [info.pasteboard declareTypes:@[SimPlaylistPasteboardType] owner:nil];
+    NSData *internal = listopsInternalData(start);
+    if (internal) [info.pasteboard setData:internal forType:SimPlaylistPasteboardType];
+    [target probeSetOptionHeld:NO];
+    const BOOL taken = deliverDrop(target, info, op);
+    [source probeEndDrag];
+    [target probeEndDrag];  // gives Option back to the keyboard there
+    return taken ? "" : "drop_not_taken";
 }
 
 // The drag under way dropped before the track at this index of the playlist on screen, with Option held or not, and
@@ -20488,6 +20760,7 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // U3-1 P4's row verbs (at flowVerbs): verbs in mode 1 after the undo step, each verb on one of Local's rows; verb_off in
 // mode 0 after the typing, a row's Return with Browsing off.
 // U3-1 P5's row drag (at flowRowDrag): row_drag in mode 1 after the verbs, Local's track row 0 and album row 0 dragged.
+// S43's Back to the results (at flowBrowserBack): browser_back in mode 1 after the row drag, Backspace in the Browser.
 // The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
 // search-shell.png, then the trial ends.
 // The split launch (plan "split_local": 1, U3-1 P6, at flowSplitSettled): no window pick; each pick's
@@ -20563,6 +20836,10 @@ struct FlowRun {
     // The row verbs (U3-1 P4).
     size_t verbAt = 0;
     unsigned verbsOk = 0;
+    // Back to the results (S43).
+    size_t backAt = 0;
+    unsigned backsOk = 0;
+    std::string f10k;  // the 10k fixture's GUID, "" for none: what the playlist panel's Show in Browser takes from
     unsigned steps = 0;
     unsigned passed = 0;
     RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
@@ -22106,6 +22383,8 @@ void flowVerbNext(FlowRunPtr run) {
 
 const FlowVerb kFlowDragTrack = {"row_drag", "Tracks", 0, 0, 0, 0, FlowVerbThen::Show, nullptr};
 const FlowVerb kFlowDragAlbum = {"row_drag", "Albums", 0, 0, 0, 0, FlowVerbThen::Show, "album"};
+// S43's Back (flowBrowserBack): the row whose Show it goes back from, Local's first track's, and its key.
+const FlowVerb kFlowBackRow = {"browser_back", "Tracks", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, nullptr};
 
 // The host's native path for a location, as the drag's promise asks for it at its read; empty for none.
 std::string flowNativePath(NSString *location) {
@@ -22218,6 +22497,8 @@ std::string flowRowDragFields(const FlowRun &run, bool *ok) {
                      files.urls, files.same ? 1 : 0, statsKnown ? 1 : 0, flowPathHasLink(native) ? 1 : 0);
 }
 
+void flowBrowserBack(FlowRunPtr run);
+
 void flowRowDrag(FlowRunPtr run) {
     flowGuard(run, ^{
         const uint64_t typedNs = nowNs();
@@ -22238,12 +22519,476 @@ void flowRowDrag(FlowRunPtr run) {
                     const std::string fields = flowRowDragFields(*run, &ok);
                     flowStep(run, "row_drag", ok, fields);
                     flowAfter(run, kBetweenTrialsMs, ^{
-                        flowEmpty(run);
+                        flowBrowserBack(run);
                     });
                 });
             });
         });
     });
+}
+
+// --- S43's Back to the results (docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/ShowHold.h, Core/SearchElementPolicy.h) ---
+//
+// browser_back  mode 1, after the row drag: one "# search_flow_back" line a case (kFlowBacks), then the step. Each case
+//               makes its own Show, the last Show's text typed again and Return (row: Option+Return on Local's first track
+//               row), then presses Backspace in the panel showing the Browser, the view first responder, through its
+//               keyDown:. After a Back the results cover again, the field has its text and the focus is where the case
+//               says, the Browser's list and generation as they were (removed=0 kept=1). Then one repeat of the key through
+//               NSApp's sendEvent:, where the element's key monitor is, which must leave the text whole, and the key's
+//               release. again_* is the same Return (or verb) after it: no Show written (again_shows=0), the list kept,
+//               the results uncovered, the embedded Browser first responder.
+//   field        Return's Show: Back to the field, then Return
+//   row          the row verb's: Back to that row, by its id, then Option+Return on it
+//   command      Forward Delete first does nothing (forward_kept); Cmd+Backspace through performKeyEquivalent: goes back;
+//                the Browser's track menu has no Remove
+//   sorted       a click on a header of the Browser panel (by=header; by=commands, the panel's sort command, where no header
+//                shows) sorts it in between: Back works with no set hash read (hashes=0), and Return writes nothing
+//   put_back     one track taken out by a host call: Backspace does nothing (gone=1); put back at its place: Back works,
+//                after one set hash (hashes=1), and Return writes nothing
+//   edited       after the row verb's Show another text is typed and the Browser focused: Back goes to the field, not the
+//                row, that text's results covering, the strip's count the reference's for it
+//   typed_again  after Back and the key's release a fresh Backspace sent as the repeats were deletes in the field
+//                (control=1, so the repeats' way does reach it); the same text typed again is a new search, and Return
+//                writes one Show
+//   other_show   a Show in Browser of the 10k fixture's first tracks, as a playlist panel's: Backspace does nothing
+// Last, the last Show again, for the steps after. No playlist panel is in this trial's layouts, so the drops between the
+// Browser and one are the router trial's (browser_drop). Only flags and counts reach the lines.
+
+constexpr size_t kFlowBackOtherTracks = 3;
+
+struct FlowBackAt {
+    RouterList list;
+    uint64_t gen = 0;
+};
+
+FlowBackAt flowBackNow() {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    FlowBackAt at;
+    at.list = routerList(browser);
+    at.gen = origin ? origin->gen : 0;
+    return at;
+}
+
+bool flowBackSame(const FlowBackAt &a, const FlowBackAt &b) {
+    return a.gen != 0 && a.gen == b.gen && sameList(a.list, b.list);
+}
+
+// What the press and the repeat after it left.
+struct FlowBackSeen {
+    bool uncoveredBefore = false;
+    bool taken = false;  // the Browser view had the focus for the key; for Cmd+Backspace, it took it
+    bool cover = false;
+    std::string focus = "-";  // field, row, browser or other
+    NSInteger selected = -1;
+    bool textWhole = false;
+    bool kept = false;
+    long long removed = 0;
+    unsigned hashes = 0;  // the Browser's set read whole to answer the press
+
+    bool back(const char *where) const { return uncoveredBefore && taken && cover && focus == where && textWhole && kept; }
+    bool nothing() const { return uncoveredBefore && taken && !cover && focus == "browser" && textWhole && kept; }
+};
+
+std::string flowBackFields(const FlowBackSeen &seen) {
+    return formatted("uncovered_before=%d taken=%d cover=%d focus=%s text_whole=%d removed=%lld kept=%d hashes=%u",
+                     seen.uncoveredBefore ? 1 : 0, seen.taken ? 1 : 0, seen.cover ? 1 : 0, seen.focus.c_str(),
+                     seen.textWhole ? 1 : 0, seen.removed, seen.kept ? 1 : 0, seen.hashes);
+}
+
+const char *flowBackFocus(const FlowRun &run) {
+    NSResponder *first = run.element.view.window.firstResponder;
+    if (!first) return "other";
+    if (first == run.element.searchBar.field.currentEditor) return "field";
+    if (first == run.element.resultsView.rowsView) return "row";
+    return first == flowBrowserPanel(run).playlistView ? "browser" : "other";
+}
+
+// The results over the Browser: shown, and with the embedded one over it at alpha 0.
+bool flowBackCovers(const FlowRun &run) {
+    const FlowSections sections = flowSections(run);
+    return sections.shown && (!run.element.browserController || sections.covers);
+}
+
+NSEvent *flowDeleteEvent(NSView *view, NSEventType type, unichar key, NSEventModifierFlags flags, bool repeat) {
+    NSString *characters = [NSString stringWithCharacters:&key length:1];
+    return [NSEvent keyEventWithType:type
+                            location:NSZeroPoint
+                       modifierFlags:flags
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:repeat
+                             keyCode:key == NSDeleteFunctionKey ? 117 : 51];
+}
+
+NSString *flowBackText(const std::string &text) {
+    return [NSString stringWithUTF8String:text.c_str()] ?: @"";
+}
+
+// Backspace (flags Command: Cmd+Backspace) in the panel showing the Browser, its view first responder a hop before. expect:
+// a Back, waited for; otherwise a quiet moment. Then a repeat and the release through NSApp, and what all that left.
+void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModifierFlags flags, bool expect,
+                   void (^then)(FlowBackSeen)) {
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    [view.window makeFirstResponder:view];
+    flowAfter(run, kFlowHopMs, ^{
+        auto seen = std::make_shared<FlowBackSeen>();
+        seen->uncoveredBefore = flowUncovered(*run);
+        const bool focused = view && view.window.firstResponder == view;
+        const unsigned hashes = simplaylist::routerProbeCounts().holdHashes;
+        NSEvent *press = flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteCharacter, flags, false);
+        if (flags & NSEventModifierFlagCommand) {
+            seen->taken = focused && [view performKeyEquivalent:press];
+        } else {
+            seen->taken = focused;
+            [view keyDown:press];
+        }
+        const uint64_t pressedNs = nowNs();
+        flowWait(run, pressedNs, expect ? kFlowBrowserWaitNs : (uint64_t)kFlowQuietMs * NSEC_PER_MSEC, ^bool {
+            return flowBackCovers(*run);
+        }, ^(bool) {
+            flowAfter(run, kFlowHopMs, ^{
+                seen->hashes = simplaylist::routerProbeCounts().holdHashes - hashes;
+                NSView *window = run->element.view;
+                [NSApp sendEvent:flowDeleteEvent(window, NSEventTypeKeyDown, NSDeleteCharacter, flags, true)];
+                flowAfter(run, kFlowHopMs, ^{
+                    const FlowBackAt now = flowBackNow();
+                    seen->cover = flowBackCovers(*run);
+                    seen->focus = flowBackFocus(*run);
+                    seen->selected = run->element.resultsView.selectedIndex;
+                    seen->textWhole = [run->element.searchBar.text isEqualToString:flowBackText(text)];
+                    seen->kept = flowBackSame(now, at);
+                    seen->removed = (long long)at.list.count - (long long)now.list.count;
+                    [NSApp sendEvent:flowDeleteEvent(window, NSEventTypeKeyUp, NSDeleteCharacter, flags, false)];
+                    flowAfter(run, kFlowHopMs, ^{
+                        then(*seen);
+                    });
+                });
+            });
+        });
+    });
+}
+
+// The text typed into the emptied field, Local settled on it and its first track row shown: then(whether all that came).
+void flowBackType(FlowRunPtr run, std::string text, void (^then)(bool)) {
+    const uint64_t typedNs = nowNs();
+    if (!flowClear(*run) || !flowType(*run, text)) {
+        then(false);
+        return;
+    }
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+            return run->element.resultsCover && flowVerbItem(*run, kFlowDragTrack) >= 0;
+        }, ^(bool came) {
+            flowAfter(run, kFlowHopMs, ^{
+                then(settled && came);
+            });
+        });
+    });
+}
+
+// What press starts, as a Show: then(whether the Browser got another generation and the element is done, what it has).
+void flowBackShown(FlowRunPtr run, bool (^press)(void), void (^then)(bool, FlowBackAt)) {
+    const uint64_t genBefore = flowBackNow().gen;
+    const uint64_t pressedNs = nowNs();
+    const bool pressed = press();
+    flowWait(run, pressedNs, pressed ? kFlowShowWaitNs : 0, ^bool {
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        return pressed && ![run->element probeShowing] && origin && origin->gen != genBefore;
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            then(came, flowBackNow());
+        });
+    });
+}
+
+// The last Show's text typed again and shown by Return: then(whether the Browser has every hit of it, ...).
+void flowBackShow(FlowRunPtr run, void (^then)(bool, FlowBackAt)) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    flowBackType(run, last.text, ^(bool typed) {
+        flowBackShown(run, ^bool {
+            return typed && flowReturn(*run);
+        }, ^(bool came, FlowBackAt at) {
+            then(came && at.list.count == last.hits, at);
+        });
+    });
+}
+
+// The last Show's text typed again and Local's first track row shown by Option+Return: then(..., the row's id).
+void flowBackShowRow(FlowRunPtr run, void (^then)(bool, FlowBackAt, std::string)) {
+    flowBackType(run, run->candidates[run->plan.back()].text, ^(bool typed) {
+        const NSInteger index = typed ? flowVerbItem(*run, kFlowBackRow) : -1;
+        const std::string rowId = index < 0 ? std::string() : [run->element probeRowIdAt:index].UTF8String ?: "";
+        flowBackShown(run, ^bool {
+            return index >= 0 && flowVerbPress(*run, index, kFlowBackRow);
+        }, ^(bool came, FlowBackAt at) {
+            then(came && !rowId.empty(), at, rowId);
+        });
+    });
+}
+
+// The same Return, or verb, on the Show the Browser still holds: then(whether nothing was written and the Browser has the
+// focus as after any Show, its fields).
+void flowBackAgain(FlowRunPtr run, FlowBackAt at, bool (^press)(void), void (^then)(bool, std::string)) {
+    const unsigned shows = simplaylist::routerProbeCounts().shows;
+    const uint64_t pressedNs = nowNs();
+    const bool pressed = press();
+    flowWait(run, pressedNs, kFlowShowWaitNs, ^bool {
+        return !pressed || (![run->element probeShowing] && flowUncovered(*run));
+    }, ^(bool) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const unsigned written = simplaylist::routerProbeCounts().shows - shows;
+            const bool kept = flowBackSame(flowBackNow(), at);
+            const bool uncovered = flowUncovered(*run);
+            const bool responder = !run->element.browserController || strcmp(flowBackFocus(*run), "browser") == 0;
+            then(pressed && written == 0 && kept && uncovered && responder,
+                 formatted("again=%d again_shows=%u again_kept=%d again_uncovered=%d again_responder=%d", pressed ? 1 : 0,
+                           written, kept ? 1 : 0, uncovered ? 1 : 0, responder ? 1 : 0));
+        });
+    });
+}
+
+void flowBackReturnAgain(FlowRunPtr run, FlowBackAt at, void (^then)(bool, std::string)) {
+    flowBackAgain(run, at, ^bool {
+        return flowReturn(*run);
+    }, then);
+}
+
+void flowBackNext(FlowRunPtr run);
+
+// A case's line; then the next case.
+void flowBackLine(FlowRunPtr run, const char *name, bool ok, const std::string &fields) {
+    ok = ok && !routerPlaying() && g_guardStops == 0;
+    if (ok) run->backsOk++;
+    note("search_flow_back", "index=%lu case=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, name,
+         ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->backAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowBackNext(run);
+    });
+}
+
+void flowBackField(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+            flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                flowBackLine(run, "field", shown && seen.back("field") && again,
+                             formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) + " " + againFields);
+            });
+        });
+    });
+}
+
+void flowBackRowCase(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShowRow(run, ^(bool shown, FlowBackAt at, std::string rowId) {
+        flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+            const NSInteger index = seen.selected;
+            const bool rowOk = index >= 0 && rowId == std::string([run->element probeRowIdAt:index].UTF8String ?: "");
+            flowBackAgain(run, at, ^bool {
+                return index >= 0 && flowVerbPress(*run, index, kFlowBackRow);
+            }, ^(bool again, std::string againFields) {
+                flowBackLine(run, "row", shown && seen.back("row") && rowOk && again,
+                             formatted("shown=%d row_ok=%d ", shown ? 1 : 0, rowOk ? 1 : 0) + flowBackFields(seen) + " " +
+                                 againFields);
+            });
+        });
+    });
+}
+
+void flowBackCommand(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        SimPlaylistController *panel = flowBrowserPanel(*run);
+        SimPlaylistView *view = panel.playlistView;
+        [view.window makeFirstResponder:view];
+        [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteFunctionKey, 0, false)];
+        NSMenu *menu = [panel probeTrackMenu];
+        const bool removeItem = trackMenuHasRemove(menu);
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool forwardKept = flowUncovered(*run) && flowBackSame(flowBackNow(), at);
+            flowBackPress(run, at, text, NSEventModifierFlagCommand, true, ^(FlowBackSeen seen) {
+                flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                    flowBackLine(run, "command", shown && forwardKept && menu && !removeItem && seen.back("field") && again,
+                                 formatted("shown=%d forward_kept=%d menu=%d remove_item=%d ", shown ? 1 : 0,
+                                           forwardKept ? 1 : 0, menu ? 1 : 0, removeItem ? 1 : 0) +
+                                     flowBackFields(seen) + " " + againFields);
+                });
+            });
+        });
+    });
+}
+
+// One sort of the Browser panel by a column: the header's click, or the panel's sort command where no header shows. A list
+// already in that order is clicked once more, for the other direction. then(whether the order changed, how).
+void flowBackSort(FlowRunPtr run, FlowBackAt at, unsigned triesLeft, void (^then)(bool, const char *)) {
+    SimPlaylistController *panel = flowBrowserPanel(*run);
+    NSString *kind = nil;
+    NSString *pattern = nil;
+    const NSInteger column = [panel probeSortColumnKind:&kind pattern:&pattern];
+    const bool header = column >= 0 && [panel probeClickHeaderColumn:column clickCount:1 travel:0];
+    const char *by = header ? "header" : column >= 0 ? "commands" : "none";
+    if (!header && column >= 0) {
+        if (triesLeft > 0) {
+            [[panel headerSortCommands] sortPattern:pattern selectionOnly:NO];
+        } else {
+            [[panel headerSortCommands] reverseSelectionOnly:NO];
+        }
+    }
+    flowWait(run, nowNs(), column >= 0 ? kFlowBrowserWaitNs : 0, ^bool {
+        return ![panel probeSortRunning] && !sameList(routerList(rolePlaylist(jl_router::Role::Browser)), at.list);
+    }, ^(bool sorted) {
+        if (!sorted && column >= 0 && triesLeft > 0) {
+            flowBackSort(run, at, triesLeft - 1, then);
+            return;
+        }
+        flowAfter(run, kFlowQuietMs, ^{
+            then(sorted, by);
+        });
+    });
+}
+
+void flowBackSorted(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackSort(run, at, 1, ^(bool sorted, const char *by) {
+            const FlowBackAt ordered = flowBackNow();
+            const bool sameShow = ordered.gen == at.gen && ordered.list.count == at.list.count;
+            flowBackPress(run, ordered, text, 0, true, ^(FlowBackSeen seen) {
+                flowBackReturnAgain(run, ordered, ^(bool again, std::string againFields) {
+                    flowBackLine(run, "sorted", shown && sorted && sameShow && seen.back("field") && seen.hashes == 0 && again,
+                                 formatted("shown=%d sorted=%d by=%s ", shown ? 1 : 0, sorted && sameShow ? 1 : 0, by) +
+                                     flowBackFields(seen) + " " + againFields);
+                });
+            });
+        });
+    });
+}
+
+void flowBackPutBack(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        auto manager = playlist_manager::get();
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        metadb_handle_list one;
+        metadb_handle_ptr first;
+        if (browser != SIZE_MAX && manager->playlist_get_item_handle(first, browser, 0)) one.add_item(first);
+        const bool out = one.get_count() == 1 && manager->playlist_remove_items(browser, pfc::bit_array_one(0));
+        const FlowBackAt without = flowBackNow();
+        flowBackPress(run, without, text, 0, false, ^(FlowBackSeen gone) {
+            const size_t now = rolePlaylist(jl_router::Role::Browser);
+            if (out && now != SIZE_MAX) {
+                playlist_manager::get()->playlist_insert_items(now, 0, one, pfc::bit_array_false());
+            }
+            flowAfter(run, kFlowQuietMs, ^{
+                flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+                    flowBackReturnAgain(run, at, ^(bool again, std::string againFields) {
+                        const bool nothing = out && without.list.count + 1 == at.list.count && gone.nothing();
+                        flowBackLine(run, "put_back", shown && nothing && seen.back("field") && seen.hashes == 1 && again,
+                                     formatted("shown=%d gone=%d gone_cover=%d ", shown ? 1 : 0, nothing ? 1 : 0,
+                                               gone.cover ? 1 : 0) +
+                                         flowBackFields(seen) + " " + againFields);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowBackEdited(FlowRunPtr run) {
+    const FlowCandidate other = run->candidates[run->plan.front()];
+    flowBackShowRow(run, ^(bool shown, FlowBackAt at, std::string) {
+        flowBackType(run, other.text, ^(bool typed) {
+            flowBackPress(run, at, other.text, 0, true, ^(FlowBackSeen seen) {
+                const std::optional<size_t> count = flowStripLocal(*run);
+                const bool countOk = count == other.hits;
+                flowBackLine(run, "edited", shown && typed && seen.back("field") && countOk,
+                             formatted("shown=%d typed=%d ", shown ? 1 : 0, typed ? 1 : 0) + flowBackFields(seen) +
+                                 formatted(" count=%s want=%zu count_ok=%d", count ? std::to_string(*count).c_str() : "-",
+                                           other.hits, countOk ? 1 : 0));
+            });
+        });
+    });
+}
+
+void flowBackTypedAgain(FlowRunPtr run) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        flowBackPress(run, at, last.text, 0, true, ^(FlowBackSeen seen) {
+            [NSApp sendEvent:flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false)];
+            flowAfter(run, kFlowHopMs, ^{
+                NSString *whole = flowBackText(last.text);
+                NSString *left = run->element.searchBar.text ?: @"";
+                const bool control = left.length < whole.length && [whole hasPrefix:left];
+                flowBackType(run, last.text, ^(bool typed) {
+                    const unsigned shows = simplaylist::routerProbeCounts().shows;
+                    flowBackShown(run, ^bool {
+                        return typed && flowReturn(*run);
+                    }, ^(bool came, FlowBackAt after) {
+                        const unsigned written = simplaylist::routerProbeCounts().shows - shows;
+                        const bool countOk = after.list.count == last.hits;
+                        const bool uncovered = flowUncovered(*run);
+                        flowBackLine(run, "typed_again",
+                                     shown && seen.back("field") && control && came && written == 1 && countOk && uncovered,
+                                     formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) +
+                                         formatted(" control=%d new_shown=%d new_shows=%u count_ok=%d uncovered=%d", control ? 1 : 0,
+                                                   came ? 1 : 0, written, countOk ? 1 : 0, uncovered ? 1 : 0));
+                    });
+                });
+            });
+        });
+    });
+}
+
+void flowBackOtherShow(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        std::vector<size_t> rows(kFlowBackOtherTracks);
+        for (size_t i = 0; i < rows.size(); i++) rows[i] = i;
+        const size_t fixture = run->f10k.empty() ? SIZE_MAX : playlistIndexOfGuidText(run->f10k);
+        const bool put = fixture != SIZE_MAX && simplaylist::showTracksAt(fixture, rows);
+        flowAfter(run, kFlowQuietMs, ^{
+            const FlowBackAt other = flowBackNow();
+            const bool replaced = put && other.gen != at.gen && other.list.count == kFlowBackOtherTracks;
+            flowBackPress(run, other, text, 0, false, ^(FlowBackSeen seen) {
+                flowBackLine(run, "other_show", shown && replaced && seen.nothing(),
+                             formatted("shown=%d replaced=%d count=%zu ", shown ? 1 : 0, replaced ? 1 : 0, other.list.count) +
+                                 flowBackFields(seen));
+            });
+        });
+    });
+}
+
+void (*const kFlowBacks[])(FlowRunPtr) = {flowBackField,   flowBackRowCase, flowBackCommand,    flowBackSorted,
+                                          flowBackPutBack, flowBackEdited,  flowBackTypedAgain, flowBackOtherShow};
+constexpr size_t kFlowBackCount = sizeof(kFlowBacks) / sizeof(kFlowBacks[0]);
+
+void flowBackNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->backAt < kFlowBackCount) {
+            kFlowBacks[run->backAt](run);
+            return;
+        }
+        flowBackShow(run, ^(bool shown, FlowBackAt) {
+            flowStep(run, "browser_back", run->backsOk == kFlowBackCount && shown,
+                     formatted("cases=%zu cases_ok=%u last_show=%d", kFlowBackCount, run->backsOk, shown ? 1 : 0));
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowEmpty(run);
+            });
+        });
+    });
+}
+
+void flowBrowserBack(FlowRunPtr run) {
+    run->backAt = 0;
+    run->backsOk = 0;
+    flowBackNext(run);
 }
 
 void flowVerbs(FlowRunPtr run) {
@@ -22842,6 +23587,7 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         SearchRun picks;
         id f10k = spec[@"f10k"];
         if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        run->f10k = picks.refs.f10k;
         run->element = flowFindElement();
         run->shell = [spec[@"shell"] respondsToSelector:@selector(boolValue)] && [spec[@"shell"] boolValue];
         run->splitLocal =

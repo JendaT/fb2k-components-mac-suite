@@ -4106,8 +4106,9 @@ check("router: a launch with no router trial", report.router_verdict(os.path.joi
 # W16: Option+Return's Show in Browser, launch 1's key_show, after browser_undo; its record also counts the main-menu items
 # on Option+Return (K14), which must be none whatever the record says.
 ROUTER_KEY_SHOW = report.ROUTER_STEP_CHECKS["key_show"]
-check("router: key_show comes after browser_undo, before the Finder step (W16)",
-      report.ROUTER_STEPS[report.ROUTER_STEPS.index("browser_undo") + 1:report.ROUTER_STEPS.index("finder")], ("key_show",))
+check("router: key_show comes after browser_undo, then key_delete (S43), before the Finder step (W16)",
+      report.ROUTER_STEPS[report.ROUTER_STEPS.index("browser_undo") + 1:report.ROUTER_STEPS.index("finder")],
+      ("key_show", "key_delete"))
 check("router: key_show passes in routerok", router_results[ROUTER_KEY_SHOW], True)
 check("router: a Show that didn't happen", router_case(router_step_field("key_show", "ok", "0")), "fail: " + ROUTER_KEY_SHOW)
 check("router: a main-menu item on Option+Return fails key_show, whatever its record says",
@@ -4259,8 +4260,9 @@ check_true("router panels: both launches in the label's report, the second named
            router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-trio.txt's panels)") == 1)
 # S21 (U2-2): key_show in both launches, judged by whether a Browser panel was in view: none in launch 1, one in launch 2.
 ROUTER_PANEL_KEY_SHOW = report.ROUTER_PANEL_STEP_CHECKS["key_show"]
-check("router panels: key_show after key_queue, before cleanup (S21)",
-      report.ROUTER_PANEL_STEPS[report.ROUTER_PANEL_STEPS.index("key_queue") + 1:], ("key_show", "cleanup"))
+check("router panels: key_show after key_queue (S21), then S43's two, before cleanup",
+      report.ROUTER_PANEL_STEPS[report.ROUTER_PANEL_STEPS.index("key_queue") + 1:],
+      ("key_show", "key_delete", "browser_drop", "cleanup"))
 check("router: launch 1's key_show with a Browser panel in view fails (S21)",
       router_case(router_step_field("key_show", "browser_panel", "1")), "fail: " + ROUTER_KEY_SHOW)
 check("router: a launch 1 key_show record from before S21 fails", router_case(router_events(
@@ -4274,6 +4276,36 @@ check("router panels: a main-menu item on Option+Return fails it too",
       router_panels_case(router_step_field("key_show", "menu_keys", "1")), "fail: " + ROUTER_PANEL_KEY_SHOW)
 check_true("router panels: the Q step with its mark", "| %s | pass | " % report.ROUTER_PANEL_STEP_CHECKS["key_queue"] in router_text
            and "; marks: 1 queue_map with the 5 tracks |" in router_text)
+# S43's K1: Backspace in a plain playlist's panel, the Browser's tracks kept and the drops, and the host's menus.
+ROUTER_KEY_DELETE = report.ROUTER_STEP_CHECKS["key_delete"]
+ROUTER_BROWSER_DROP = report.ROUTER_PANEL_STEP_CHECKS["browser_drop"]
+check("router: a Backspace that removed nothing fails key_delete", router_case(router_step_field("key_delete", "ok", "0")),
+      "fail: " + ROUTER_KEY_DELETE)
+check("router: in the panels' launch too", router_panels_case(router_step_field("key_delete", "ok", "0")),
+      "fail: " + ROUTER_KEY_DELETE)
+check("router: a launch from before S43's K1 has no key_delete", router_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=key_delete " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_KEY_DELETE)
+check("router panels: a drop that moved fails browser_drop", router_panels_case(router_step_field("browser_drop", "ok", "0")),
+      "fail: " + ROUTER_BROWSER_DROP)
+check("router panels: no browser_drop record", router_panels_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=browser_drop " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_BROWSER_DROP)
+check("router: the host's menus, in words", report.router_menu_line(panels_launch),
+      "The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: Remove:cmd+backspace. With "
+      "the Browser active and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): Remove:1, Cut:1, Crop:1; the "
+      "host's items in its track menu: Playback_Statistics, Properties.")
+check("router: the host's menus in each launch's report", router_text.count("The host's menus, not gated (menu_keys, S43)"), 2)
+check("router: an enabled Remove in the main menu is reported, not gated", router_case(router_events(
+    lambda lines: [l.replace("edit_enabled=Remove:1", "edit_enabled=Remove:0") for l in lines])), "pass")
+no_menus = report.verdict_launch(os.path.join(FIXTURES, ROUTER_PANELS_OK))
+no_menus.menu_keys = {"opt_return": "0", "titles": "-"}
+check("router: nothing said of the menus for a launch from before S43's K1", report.router_menu_line(no_menus), "")
+no_menus.menu_keys = {"opt_return": "0", "titles": "-", "delete_keys": "-", "edit_enabled": "none", "ctx_items": "none"}
+check("router: no item on the keys, and no panel that shows the Browser", report.router_menu_line(no_menus),
+      "The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: none. With the Browser active "
+      "and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): not read, no panel shows the Browser; the host's "
+      "items in its track menu: not read, no panel shows the Browser.")
 check_true("router panels: its forks' times", "Forks on main (router_fork): 11.0 ms (result 0, item 3), 2.0 ms (result 0, item 3), "
            "38.0 ms (result 0, item 7)" in router_text)
 
@@ -8257,6 +8289,8 @@ SF_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Opt
 SF_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
 SF_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
 SF_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
+SF_BACK = ("Back to the results: Backspace in the Browser brings a held Show's results back, the Browser as it was, and the same "
+           "Return then writes nothing")
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8289,7 +8323,7 @@ with tempfile.TemporaryDirectory() as folder:
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS,
-       SF_ROW_DRAG, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+       SF_ROW_DRAG, SF_BACK, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8813,6 +8847,56 @@ check("search flow K4: a launch from before it is judged as it was", sf_evidence
        "album row 0 drags nothing"])
 check("search flow: a probe from before U3-1 P5 fails the row drag", sf_evidence(SF_ROW_DRAG, pf_drop("step=row_drag ")),
       ["no row_drag step"])
+# S43's Back to the results.
+def sf_back(case, *edits):
+    """flowok with one case of browser_back failing: its line ok=0, these field=value edits on it."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_back", field, value, "case=%s " % case)(folder)
+    return change
+
+
+check("search flow: the Back's evidence", sf_evidence(SF_BACK),
+      ["to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the header, no hash) and "
+       "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat left the "
+       "text whole, each same Return wrote 0 Shows; the same text typed again wrote 1; nothing after another Show; no Remove in "
+       "the track menu"])
+SF_BACK_REMOVED = sf_back("field", ("cover", "0"), ("focus", "browser"), ("removed", "1"), ("kept", "0"))
+check("search flow: a Backspace that removed a track fails", sf_case(SF_BACK_REMOVED), "fail: " + SF_BACK)
+for named, case, edits, why in (
+        ("and says so", "field", (("cover", "0"), ("focus", "browser"), ("removed", "1"), ("kept", "0")),
+         "after Return's Show: the Browser changed, 1 removed, the results don't cover, the focus in browser, not field"),
+        ("a repeat that deleted in the field", "field", (("text_whole", "0"),),
+         "after Return's Show: the field's text not whole after a repeat"),
+        ("a second Return that wrote", "field", (("again_shows", "1"), ("again_kept", "0")),
+         "after Return's Show: the Browser changed by the second Return, the second Return wrote 1 Shows"),
+        ("a row's Show back to the field", "row", (("focus", "field"), ("row_ok", "0")),
+         "after a row's Show: another row, the focus in field, not row"),
+        ("Cmd+Backspace not taken", "command", (("taken", "0"), ("cover", "0"), ("focus", "browser")),
+         "Cmd+Backspace: the key not taken, the results don't cover, the focus in browser, not field"),
+        ("Remove in the Browser's track menu", "command", (("remove_item", "1"),), "Cmd+Backspace: Remove in the track menu"),
+        ("a hash after a sort", "sorted", (("hashes", "1"),), "after a sort of the Browser: 1 set hashes, not 0"),
+        ("a Back with a track out", "put_back", (("gone", "0"), ("gone_cover", "1")),
+         "a track taken out and put back: not nothing with a track out"),
+        ("no hash after a track was put back", "put_back", (("hashes", "0"),),
+         "a track taken out and put back: 0 set hashes, not 1"),
+        ("an edit that went back to the row", "edited", (("focus", "row"),), "after an edit: the focus in row, not field"),
+        ("the repeats' way not reaching the field", "typed_again", (("control", "0"),),
+         "the same text typed again: a fresh Backspace didn't reach the field"),
+        ("a new search's Return that wrote nothing", "typed_again", (("new_shows", "0"), ("new_shown", "0")),
+         "the same text typed again: the new search's Show didn't come, the new search's Return wrote 0 Shows"),
+        ("a Back over another Show", "other_show", (("cover", "1"), ("focus", "field")),
+         "another Show in the Browser: the results cover, the focus in field, not browser"),
+        ("a guard stop", "row", (("guard_stops", "1"),), "after a row's Show: guard stops 1")):
+    check("search flow Back: " + named, sf_evidence(SF_BACK, sf_back(case, *edits)), [why])
+check("search flow: a missing Back case fails", sf_evidence(SF_BACK, pf_drop("case=put_back ")), ["no put_back line"])
+check("search flow: the last Show not put back", sf_evidence(SF_BACK, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=browser_back")(f),
+    pf_field("search_flow_step", "last_show", "0", "step=browser_back")(f))), ["the last Show wasn't put back"])
+check("search flow: the Back lines without their step", sf_evidence(SF_BACK, pf_drop("step=browser_back ")),
+      ["no browser_back step"])
+check("search flow: a probe from before S43's K1 fails the Back", sf_evidence(SF_BACK, sf_events(lambda lines: [
+    l for l in lines if "# search_flow_back\t" not in l and "step=browser_back " not in l])), ["no browser_back step"])
 check("search flow: the verb with Browsing off's evidence", sf_evidence(SF_VERB_OFF, name=SF_OFF),
       ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown nothing, Now "
        "Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])

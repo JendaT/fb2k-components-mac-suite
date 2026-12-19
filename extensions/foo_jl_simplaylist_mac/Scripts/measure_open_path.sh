@@ -232,7 +232,9 @@
 #                  two role panels and a plain one): its role panels make Browser and Now Playing, then Return and Space
 #                  in the Browser panel play through SimPlaylist's own fork (recorded), Cmd+Z and Cmd+Shift+Z go back and
 #                  forth in each panel, Q queues by handle, and Option+Return in the plain panel shows in the Browser. S21
-#                  splits Option+Return: launch 1 has no Browser panel in view, so there it is taken and shows nothing. The run copy keeps the
+#                  splits Option+Return: launch 1 has no Browser panel in view, so there it is taken and shows nothing.
+#                  From S43's K1 Backspace in the plain panel removes and Cmd+Z gives back, and in launch 2 no key takes a track out of
+#                  the Browser and a drop between the two panels copies either way. The run copy keeps the
 #                  owner keys, so the copy is this label's and no --reuse-run runs on it; its census reads changed. The
 #                  verdict is probe_report.py --router-verdict on each launch, and the driver exits 2 if either fails. A
 #                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Router" in docs/OPEN_PATH_PROBE.md.
@@ -535,9 +537,9 @@
 #                  2026-11-17-unified-search.md, U2): five launches, each on a fresh copy with the 10k fixture active and
 #                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
 #                  pinned on: the strip's counts against the index's, the result sections (U3-1 P3) and their PNGs,
-#                  focus and the cover, Shows into the Browser, Cmd+Z, an empty Return, Return in the Browser (recorded,
-#                  nothing plays) and a drag. Launch 2, the same layout with Browsing pinned off: typing, then Return
-#                  says Browsing isn't available and writes nothing. Launch 3, search-split.txt (jl_browser=none beside a
+#                  focus and the cover, Shows into the Browser, Cmd+Z, Backspace in the Browser back to the results (S43),
+#                  an empty Return, Return in the Browser (recorded, nothing plays) and a drag. Launch 2, the same
+#                  layout with Browsing pinned off: typing, then Return says Browsing isn't available and writes nothing. Launch 3, search-split.txt (jl_browser=none beside a
 #                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-browser.txt with
 #                  Browsing on and search_split_local pinned 1 (U3-1 P6): each pick's Library and Elsewhere lines against
 #                  the index's hits split by Local's rule, each source's Show all, the strip's menu. Launch 5,
@@ -2474,7 +2476,7 @@ router_panels_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON='{"jl.browsing.enabled": 1}'
     TRIALS_JSON="{\"kind\": \"router\", \"panels\": 1, \"f10k\": {$(target_fields 10k)}, \"f50k\": {$(target_fields 50k)}}"
-    TRIALS_TEXT="router with role-trio.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, Option+Return's Show in the plain panel, cleanup"
+    TRIALS_TEXT="router with role-trio.txt: the panels' playlists, Return and Space in the Browser panel, Cmd+Z in both panels, Q by handle, Option+Return's Show in the plain panel, Backspace there and in the Browser panel, a drop each way between them, cleanup"
     run_launch "$LABEL.router.r2.app" router 2 app
 }
 

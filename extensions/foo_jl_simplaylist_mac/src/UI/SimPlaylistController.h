@@ -217,6 +217,9 @@ NS_ASSUME_NONNULL_BEGIN
 // holds the commands; compiled out of normal builds.
 @interface SimPlaylistController (OpenPathProbeCommands)
 - (BOOL)probeShowsShowInBrowser;
+// This panel's track menu for the playlist's first track, as a right-click builds it and not shown (S43, K1); nil with no
+// track or when the host builds none.
+- (nullable NSMenu *)probeTrackMenu;
 @end
 #endif
 

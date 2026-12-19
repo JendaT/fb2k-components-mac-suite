@@ -98,7 +98,10 @@ handle, with the queue column's map naming the rows (queue_map). From W16 a key_
 showing the fixture; its record also holds the count of main-menu items bound to Option+Return ("# menu_keys"), which must be
 0. Since S21 (U2-2) it runs in both launches: in the first, with no Browser panel in view (browser_panel=0), the track menu has
 no Show in Browser and the key is taken and shows nothing; in the second, from role-trio.txt's plain panel (browser_panel=1),
-Show in Browser fills the Browser with the selection, labelled, with one undo point and the Browser not made active.
+Show in Browser fills the Browser with the selection, labelled, with one undo point and the Browser not made active. From
+S43's K1 a key_delete step in both launches: Backspace in a plain playlist's panel still removes, with Cmd+Z; and browser_drop in
+the second: no key removes a track from the Browser, and a drop between it and the plain panel copies either way. "# menu_keys"
+then also names the host's menu items that could remove one, printed under the steps and not gated.
 
 The roles trial (W13, measure_open_path.sh --roles) checks the role playlists across a restart, two launches on one run copy:
 --roles-verdict prints the pair's, pass or fail and which, for the driver, with the census between them; the report's "Roles"
@@ -617,6 +620,7 @@ class Launch:
         self.census_errors = []       # the text of each "# census_error"
         self.art_slots = None         # the fields of "# art_slots", the plan's (G1), None for the build's own
         self.router_steps = []        # the fields of each "# router_step", in order (W12)
+        self.menu_keys = None         # the fields of "# menu_keys" (W16; S43's K1 adds to them), None with none
         self.roles_steps = []         # of each "# roles_step", in order (W13)
         self.roles_lines = []         # of each "# roles", in order (W13)
         self.role_steps = []          # of each "# role_step", in order (W14)
@@ -769,6 +773,8 @@ def read_events(launch):
                     launch.art_slots = key_values(parts[2])
                 elif tag == "router_step" and len(parts) > 2:
                     launch.router_steps.append(key_values(parts[2]))
+                elif tag == "menu_keys" and len(parts) > 2:
+                    launch.menu_keys = key_values(parts[2])
                 elif tag == "roles_step" and len(parts) > 2:
                     launch.roles_steps.append(key_values(parts[2]))
                 elif tag == "roles" and len(parts) > 2:
@@ -6041,8 +6047,8 @@ def style_flags(launches):
 # Show, undo and queue verbs in mode 1, with no playback. Each step's record says ok=0|1 and what it rests on; the checks
 # below are those, plus what the whole launch shows. ROUTER_UNGATED would be shown and left out of the verdict until the
 # step they wait for: none since W13, whose skip gates the Finder step (on W12's archive it fails, the negative control).
-ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show", "finder",
-                "queue", "mode_off", "cleanup")
+ROUTER_STEPS = ("start", "census", "ensure", "show1", "fork1", "start_only", "fork2", "browser_undo", "key_show", "key_delete",
+                "finder", "queue", "mode_off", "cleanup")
 ROUTER_STEP_CHECKS = {
     "start": "The router started at its hop with Browsing on, and said so (K4)",
     "census": "Before: no playlist carried the role or origin property, nor the router's lock",
@@ -6058,6 +6064,8 @@ ROUTER_STEP_CHECKS = {
     "key_show": "Option+Return in a panel showing the fixture, with no Browser panel in view (S21): no Show in Browser in "
                 "the track menu, and the key taken: no Show, no Play, the Browser and its origin as they were; no main-menu "
                 "item bound to Option+Return (W16, K14)",
+    "key_delete": "Backspace in a panel showing the fixture, Browsing on, removed its 3 selected tracks and Cmd+Z gave them "
+                  "back, the Browser as it was; Remove in that panel's track menu (S43, K1)",
     "finder": "The Finder-open policy left the role playlists alone: a role skip in each part, no list changed (W13, D217)",
     "queue": "addToQueue queued 3 by handle; playNext put the new one first and the 3 after",
     "mode_off": "Mode 0 and browsingChanged: an event with on=0, the lock off, the playlists and tags as they were, and no "
@@ -6071,7 +6079,7 @@ ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
 # panels: Return, Space and Q through the view's keyDown:, Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:; from S21
 # Option+Return in the plain panel (key_show), the Browser panel in view.
 ROUTER_PANEL_STEPS = ("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
-                      "key_queue", "key_show", "cleanup")
+                      "key_queue", "key_show", "key_delete", "browser_drop", "cleanup")
 ROUTER_PANEL_STEP_CHECKS = {
     "start": ROUTER_STEP_CHECKS["start"],
     "panels": "The role panels made Browser and Now Playing at their open, each shown by its panel: the two last playlists, "
@@ -6090,6 +6098,10 @@ ROUTER_PANEL_STEP_CHECKS = {
                 "the track menu, and SimPlaylist's own Show put the 3 selected tracks in the Browser, labelled with the "
                 "fixture's name, with one undo point, the Browser not made active; no main-menu item bound to Option+Return "
                 "(W16, K12, K14, K18)",
+    "key_delete": ROUTER_STEP_CHECKS["key_delete"],
+    "browser_drop": "No track leaves the Browser (S43, K1): Backspace, Forward Delete and Cmd+Backspace in its panel removed "
+                    "nothing, its track menu has no Remove, and a drop with no Option held copied each way between it and the "
+                    "plain panel; Cmd+Z gave each list back",
     "cleanup": ROUTER_STEP_CHECKS["cleanup"],
 }
 # key_queue's queue_map mark: the Browser's 5 tracks queued by handle, each found on a row.
@@ -6239,6 +6251,21 @@ def gated_failures_of(checks, ungated):
     return [what for what, passed, _ in checks if not passed and what not in ungated]
 
 
+def router_menu_line(launch):
+    """What S43's K1 asks of the host's menus ("# menu_keys"), reported and not gated; "" for a launch from before it."""
+    keys = launch.menu_keys or {}
+    if "delete_keys" not in keys:
+        return ""
+
+    def listed(field):
+        value = keys.get(field, "-")
+        return "none" if value == "-" else "not read, no panel shows the Browser" if value == "none" else value.replace(",", ", ")
+
+    return ("The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: %s. With the Browser "
+            "active and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): %s; the host's items in its track "
+            "menu: %s." % (listed("delete_keys"), listed("edit_enabled"), listed("ctx_items")))
+
+
 def router_lines(launches):
     """The router trial, launch by launch, or nothing for a label with none."""
     routed = [l for l in launches if router_trial_of(l) is not None]
@@ -6266,6 +6293,9 @@ def router_lines(launches):
             lines.append("Forks on main (router_fork): %s." % ", ".join(
                 "%.1f ms (result %d, item %d)" % fork for fork in forks))
             lines.append("")
+        menus = router_menu_line(launch)
+        if menus:
+            lines.extend([menus, ""])
     return lines
 
 
@@ -11212,6 +11242,83 @@ def search_flow_check_split_menu(launch):
             r.get("menu"), r.get("items"), r.get("title_ok"), r.get("on"), r.get("tooltip_ok"), r.get("off_lines_none"))))
 
 
+# S43's Back to the results, in the probe's order (OpenPathProbe.mm's kFlowBacks), and how the evidence names each.
+SEARCH_FLOW_BACK = ("Back to the results: Backspace in the Browser brings a held Show's results back, the Browser as it was, and "
+                    "the same Return then writes nothing")
+FLOW_BACKS = (("field", "after Return's Show"), ("row", "after a row's Show"), ("command", "Cmd+Backspace"),
+              ("sorted", "after a sort of the Browser"), ("put_back", "a track taken out and put back"),
+              ("edited", "after an edit"), ("typed_again", "the same text typed again"),
+              ("other_show", "another Show in the Browser"))
+# The flags every case's line has, then each case's own, with what a 0 means. cover, focus, hashes, again_shows, new_shows and
+# remove_item aren't flags of that kind: search_flow_back_why reads them.
+FLOW_BACK_FLAGS = (("shown", "the Show didn't come"), ("replaced", "the other Show didn't come"),
+                   ("forward_kept", "Forward Delete did something"), ("menu", "no track menu"),
+                   ("sorted", "the Browser wasn't sorted"), ("gone", "not nothing with a track out"),
+                   ("typed", "the other text didn't settle"), ("uncovered_before", "covered before the key"),
+                   ("taken", "the key not taken"), ("text_whole", "the field's text not whole after a repeat"),
+                   ("row_ok", "another row"), ("count_ok", "a count not the text's"),
+                   ("control", "a fresh Backspace didn't reach the field"),
+                   ("again", "no second Return"), ("again_kept", "the Browser changed by the second Return"),
+                   ("again_uncovered", "still covered after it"), ("again_responder", "the Browser not focused after it"),
+                   ("new_shown", "the new search's Show didn't come"), ("uncovered", "still covered after the new Show"))
+FLOW_BACK_HASHES = {"sorted": "0", "put_back": "1"}  # the cases whose hold reads are counted
+
+
+def search_flow_back_why(case, r):
+    """What failed in one case's line: the flags that say 0, where the focus went, and the counts that aren't the case's."""
+    reasons = [words for key, words in FLOW_BACK_FLAGS if r.get(key) == "0"]
+    if r.get("kept") == "0":
+        reasons.append("the Browser changed, %s removed" % r.get("removed", "-"))
+    cover, focus = ("0", "browser") if case == "other_show" else ("1", "row" if case == "row" else "field")
+    if r.get("cover") != cover:
+        reasons.append("the results %s" % ("cover" if cover == "0" else "don't cover"))
+    if r.get("focus") != focus:
+        reasons.append("the focus in %s, not %s" % (r.get("focus", "-"), focus))
+    if case in FLOW_BACK_HASHES and r.get("hashes") != FLOW_BACK_HASHES[case]:
+        reasons.append("%s set hashes, not %s" % (r.get("hashes", "-"), FLOW_BACK_HASHES[case]))
+    if r.get("again_shows", "0") != "0":
+        reasons.append("the second Return wrote %s Shows" % r.get("again_shows"))
+    if r.get("new_shows", "1") != "1":
+        reasons.append("the new search's Return wrote %s Shows" % r.get("new_shows"))
+    if r.get("remove_item", "0") != "0":
+        reasons.append("Remove in the track menu")
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_browser_back(launch):
+    """S43 (K1): each case's line ok, then the step, which also put the last Show back for the steps after."""
+    what = SEARCH_FLOW_BACK
+    lines = {r.get("case"): r for r in search_records(launch, "search_flow_back")}
+    step = search_flow_steps(launch).get("browser_back")
+    if not lines and step is None:
+        return (what, False, "no browser_back step")
+    problems = []
+    missing = [case for case, _ in FLOW_BACKS if case not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    for case, words in FLOW_BACKS:
+        r = lines.get(case)
+        if r is not None and r.get("ok") != "1":
+            problems.append("%s: %s" % (words, search_flow_back_why(case, r)))
+    if step is None:
+        problems.append("no browser_back step")
+    elif step.get("last_show") != "1":
+        problems.append("the last Show wasn't put back")
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the step failed (%s of %s)" % (step.get("cases_ok", "-"), step.get("cases", "-")))
+    if problems:
+        return (what, False, "; ".join(problems))
+    return (what, True, (
+        "to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the %s, no hash) and "
+        "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat left "
+        "the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1; nothing after another Show; no "
+        "Remove in the track menu") % lines["sorted"].get("by", "-"))
+
+
 def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
@@ -11230,8 +11337,9 @@ def search_flow_checks(launch):
     return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
                      search_flow_check_strip(launch), search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
-                     search_flow_check_verbs(launch), search_flow_check_row_drag(launch), search_flow_check_empty(launch),
-                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_find(launch),
+                     search_flow_check_verbs(launch), search_flow_check_row_drag(launch),
+                     search_flow_check_browser_back(launch), search_flow_check_empty(launch), search_flow_check_fork(launch),
+                     search_flow_check_drag(launch), search_flow_check_find(launch),
                      search_flow_check_draw(launch)]
 
 
@@ -11348,6 +11456,15 @@ def search_flow_report(folder):
                 r.get("queued", r.get("count", "-")), r.get("want", "-") if "queued" not in r else "1",
                 r.get("resolve_ms", "-"), r.get("container_ms", "-"),
                 "%s, %s" % (r.get("undo"), r.get("redo")) if "undo" in r else "-"))
+    backs = search_records(launch, "search_flow_back")
+    if backs:
+        named = dict(FLOW_BACKS)
+        lines += ["", "| Back | Ok | Covers | Focus | Removed | Set hashes | Same Return's Shows |",
+                  "|---|---|---|---|---|---|---|"]
+        for r in backs:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get(r.get("case"), r.get("case", "-")), r.get("ok", "-"), r.get("cover", "-"), r.get("focus", "-"),
+                r.get("removed", "-"), r.get("hashes", "-"), r.get("again_shows", "-")))
     draws = search_flow_draws(launch)
     if draws:
         lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]

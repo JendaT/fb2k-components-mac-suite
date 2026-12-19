@@ -1253,5 +1253,18 @@
     return [_commands mayShowInBrowser] && SimPlaylistVisibleBrowserPanelExists();
 }
 
+- (nullable NSMenu *)probeTrackMenu {
+    __block NSMenu *menu = nil;
+    simplaylist::runGuarded("Context menu build", ^{
+        const NSInteger playlist = self->_panel.currentPlaylistIndex();
+        metadb_handle_ptr first;
+        if (playlist < 0 || !playlist_manager::get()->playlist_get_item_handle(first, (t_size)playlist, 0)) return;
+        metadb_handle_list handles;
+        handles.add_item(first);
+        menu = [self->_contextMenu menuForHandles:handles];
+    });
+    return menu;
+}
+
 @end
 #endif
