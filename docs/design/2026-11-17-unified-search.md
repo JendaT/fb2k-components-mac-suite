@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S41 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S41 and S43 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S41)
+## Corrections after 2.0.0 (S15-S41, S43)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), and S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S41 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from the Browser (D564, D567, D569, D570, D571, D572, D574). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -354,6 +354,326 @@ OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the
   which no check judges on passes, read 18.48 ms of CPU (22.97 ms wall). Run23 (a96cbe03): the split launch's window
   pick 20.19 ms by the clock, 3.81 ms of CPU, 16.61 ms blocked with 4 page-ins (P1b's case).
 
+**S43 (2026-12-19; D564, D565, D567, D569, D570, D571, D572, D574): back to the results, no removal from the Browser, the search mode, and going to an album or artist.**
+The user's hands-on of U3-1 (D564, D569; the hands-on plan's K1, K2, K5 and K6), with its fresh review's answers (D567).
+The user approved it with the plan before K1's code (D574). K6's part, added after that review, had its own (D572). S42 stays reserved for U3-2's exit (D561).
+- **What it amends:** 3.1 ("keystrokes never write the Browser"); section 0 item 2 ("No keystroke ever writes a
+  playlist"); 2.3's cover ("the sections cover the Browser"); 3.2 screen 3's "one undo point" on every Enter; the key
+  table in 3.3; 3.4's "typing" row; 3.5's empty-field text; section 7's rows "Typing writes nothing" and "Enter = one
+  Show"; section 9 item 3; section 10's "A live Browser while typing"; S26's list of the Browser's keys; S34's Return
+  ("the Browser playlist's focus moves to its first item") and strip text; S35's card; S40's cover rule, its Local-split
+  bullet ("It is not on the Preferences card") and its "Unchanged: ... No setting turns the sections off". K6 also
+  amends 3.1's list of what writes the Browser (a navigation, one Show and one undo point), 3.4 (a row below), S40's
+  row verbs (an album or artist Show from outside the results), and the track menu's order (p7-design W16 and K14, and
+  S35's S21 bullet, put Show in Browser first). Where S43 and S26, S34, S35 or S40 differ, S43 wins.
+- **Names:** "Back to the results" is K1's Backspace in the Browser. 3.3's "⌘Z = Back" in the Browser stays what it was,
+  undo through earlier Shows (K18).
+
+**No removal from the Browser (K1).** With Browsing on, no user edit through SimPlaylist removes tracks from the Browser
+playlist (`roleOf == Browser`); the router's Show and undo replace its list as before.
+- The Delete keys in a panel showing it don't remove (below), and its track menu has no Remove.
+- A Move drag between the Browser and a different playlist, in either direction, inserts the tracks and removes none from
+  either playlist; the drop cursor shows Copy. A reorder inside the Browser stays.
+- In mode 0 the former Browser is an ordinary playlist and nothing here applies.
+- **Outside SimPlaylist, accepted:** foobar2000's own Edit-menu commands on the active Browser, and the host's commands
+  in the track menu (`contextmenu_manager::init_context` on the rows' handles, such as File Operations). A lock that
+  refuses removals would also refuse the router's own Show, which returns Locked when the Browser's mask holds add or
+  remove (JLPlayRouterCore.h:886). The probe reports which of them are there.
+
+**The Browser holds a Show** while both are true (amends the plan review's RoleListMemo reading: a sort keeps the hold):
+- its origin's generation is the one the Show wrote. Each Show draws a fresh random one (JLPlayRouterCore.h:888).
+  `showFound` returns it, reading the origin in the same main-thread call, so no hop can come between;
+- it holds the Show's set of tracks. An element's Show includes a K6 navigation. The order doesn't count: a sort or a drag reorder keeps the hold, and so does a
+  tag change. An insert (a paste, a drop), a removal, another Show, or an undo to another list ends it. A redo back to
+  the Show's list restores it.
+
+How (the cheapest exact rule):
+- At the Show, the element keeps a hold: the generation, the Browser's count, a set hash of the tracks, and the
+  Browser's set mark.
+  - The set hash is order-free: a sum of per-track hashes of path and subsong, so it is a multiset's.
+  - It is computed off main, over the handles given to the router, before the hop to main.
+  - The set mark is a per-playlist sequence bumped by the host callback for added, removed and replaced items, and not
+    for reordered or modified ones. It sits beside the layout marks (LayoutCache.h).
+  - If the Browser's count after the write isn't the handles' count, no hold is kept.
+- **A check** reads the origin's generation, a property read as the band's label makes, and compares the set mark.
+  That is constant time.
+- After a set mark it compares the count. Only when the count is equal does it hash the Browser's tracks on main; when
+  the hash is the hold's, it takes the new set mark.
+- **Cost:**
+  - a check, constant time;
+  - per Show, the set hash on the worker: about 0.14 µs a track, so about 4 ms at Instant's 30,000 and 11 ms at 80k
+    (estimated from D545's order hash, unmeasured);
+  - after a set change with an equal count (a redo, a removal and re-add), one hash on main at that key: about 11 ms
+    at 80k.
+- **Why not cheaper:** marks alone would end the hold for good after a redo; the band's order rule would end it at a
+  sort.
+
+**Back to the results (K1).** In a panel showing the Browser:
+- **⌫ (Backspace)** with any modifiers, on a fresh key-down only, goes back while the Browser holds an element's Show.
+  Otherwise nothing happens: no removal, no beep. **⌦ (Forward Delete)** does nothing.
+- **Repeats:** after a Back, the key's auto-repeat is swallowed and never reaches the field or the result rows. The
+  swallowing ends at the key-up or the next fresh key-down.
+- **Which element:**
+  - the embedded Browser's own;
+  - for a Browser panel that isn't embedded, the element in its window whose Show the Browser holds;
+  - when that element is on a hidden shell page, the page is asked for first, as ⌘⇧F does (S37);
+  - with no such element, or when the page doesn't show it, nothing happens.
+- **The order:**
+  1. the dismissal cleared;
+  2. focus to the field, caret at the end;
+  3. the cover applied, now that focus is in the field (`resultsShown` reads it);
+  4. for a row target, the row selected and the rows made first responder.
+- **The target:**
+  - **a row,** after a row's Show (an album or artist Return, a track's ⌥Return), if the results still hold that row
+    (place and row id);
+  - **the field** after Return or Show all, after any edit of the text since the Show, or when the row is gone. An
+    edit since the Show means the current text's results cover, not the Show's.
+  - **Instant** has no preview, so Back goes to the field.
+
+**Forward again without a write.** A Show's key is what makes its hits:
+- for Return and Show all: the normalized text, the marked source and its scope (the split), the engine, and the
+  session's search generation for that source (a new search, a rebuilt corpus or an engine change gives a new one);
+- for a row's Show: the Show it makes, not the verb: the source and scope, the kind and id (a track row's ⌥Return: its
+  section and the text), the engine, and the generation of the search the row came from.
+
+While the Browser holds a Show with the same key, Return in the field, Show all or the same row's Show only dismisses
+the results and focuses the Browser where its focus is, or at its first row when it has none. There is no Show and no
+undo point. A changed key writes as before. This holds in both modes.
+
+**The search mode (K2).** A setting, `search_mode`: 0 Preview, the default and today's behaviour; 1 Instant. It is read
+as 0 when missing or unknown and written only when the user changes it. The probe pins it to 0 unless a plan pins it.
+- **3.1, section 0 item 2, section 9 item 3 and section 10 stand for Preview.**
+  - Instant is the user's new, opt-in answer, recorded in D564 as "a search mode setting, Preview (today, default) or
+    Instant (the Browser fills as you type)".
+  - It writes the Browser while typing, which those sections ruled out: section 10 rejected it because Back history
+    floods and a playlist write lands per key.
+  - Instant writes at most once per pause, and not at all when the Browser already holds that key. A slow typist
+    pausing after every key gets a write per pause.
+  - Undo gets one point per write. That trade-off is part of what the user approves with the plan.
+- **When Instant applies:** the mode is Instant, Browsing is on, a Browser panel is visible, and the marked source is
+  local (Local, or Library or Elsewhere with the split). Otherwise the element behaves as Preview. So with TIDAL or Cloud
+  marked, typing previews and only Return writes.
+  - The conditions are read again at each key, each settle, and each focus change. They are also read when a source
+    is marked (a click on its line or the keys), when the mode or the split changes, and when Browsing turns on or off.
+  - When Instant stops applying, a pending settle is cancelled and the cover is applied as Preview's. When it starts
+    applying with text long enough and no marked text, a settle is scheduled.
+  - A Browser panel shown or hidden has no event of its own; it is read at the next of those.
+- **The ceiling:** a settle writes only when the marked source's exact track total, from the session's count before
+  any resolve, is at most 30,000 (`kInstantMaxHits`). An unknown or "+" total counts as over.
+  - The size: D545 measured the Show call at 43.2 ms and the panel's flush at 10.1 ms for 200k tracks. That is about
+    0.27 µs a track on main, so 30,000 tracks cost about 8 ms. That leaves half of S41's 16 ms for the playlist
+    callbacks of plorg and other components, which the sandbox doesn't load (D241) and nobody has measured.
+  - The probe measures a settle near the ceiling. If it reads over 8 ms, the ceiling comes down in proportion before
+    K2 ships.
+  - Over the ceiling, that query behaves as Preview: the sections cover, nothing is written, and the marked source's
+    line ends in "· ↵ to show" in place of " ↵", for example "Local — 62,104 tracks · ↵ to show". Return shows them as
+    in Preview.
+- **Settle:**
+  - It comes 300 ms after the last edit, from 2 characters of the trimmed text, counted as composed characters (one
+    CJK character counts one).
+  - Each edit restarts the timer and cancels a running resolve.
+  - A settle resolves the marked local source and shows it through `showFound`. It starts nothing else: no Enter-only
+    source, no source made due.
+  - Focus stays in the field, and the results never cover the Browser.
+  - A settle that finds nothing or fails writes nothing and adds no notice, since the source's line already says it.
+    The router refuses an empty list anyway.
+- **IME:** no settle is scheduled or runs while the field has marked text, and a pending one is cancelled when
+  composition starts. The commit's text change schedules it as any edit does, 300 ms later. Return, ↓ and Esc during
+  composition belong to the input method.
+- **The user acting in the Browser:**
+  - A pending settle is cancelled when focus moves to a panel showing the Browser by the user's doing (a click, Tab),
+    or a mouse button goes down in one. The element's own moves (↓, Return) don't count.
+  - A running settle's write is dropped when a panel showing the Browser has had a mouse-down or a key-down since the
+    settle started (a sequence those events bump, read before the write). So a click or a double-click never meets a
+    list that changed under it: writes happen on main, never between two events.
+- **↓ and Return in the field, with a settle pending or running:**
+  - **↓:** a pending settle runs now, and focus moves when it, or a running one, lands: to the Browser at its first row.
+    If it writes nothing (no hits, a failure), focus moves to the Browser with its list. With no embedded Browser
+    (`jl_browser=none`) the field keeps focus.
+  - **Return:**
+    - a pending settle runs now;
+    - a running one with the same key is waited for, not started again;
+    - with none, as in Preview: a Show now, or no write when the Browser holds the key;
+    - Enter-only sources start;
+    - focus goes to the Browser, at its first row after this write, otherwise where its focus is (a settle's Show sets
+      none, so then its first row).
+  - Esc cancels a pending settle.
+  - Focus leaving the field for anything but a Browser panel leaves the settle running.
+  - Browsing turning off, Preview chosen, a remote source marked, the session reopened or the element closing cancel it.
+- **Another panel:** Instant replaces the Browser while the user may be reading it in another panel that isn't
+  focused. That is what Instant is; the user chose it.
+- **Strip:** the empty-field text in Instant is "Type to search. The Browser fills as you type." (amends 3.5).
+
+**Keys (amends 3.3's rows for the field, the result rows and the Browser).** Over the ceiling, or with a remote source
+marked, Instant takes Preview's column.
+
+| Where | Key | Preview (default) | Instant (a local source marked, under the ceiling) |
+|---|---|---|---|
+| field | type | search; strip and sections update; nothing written | search; no sections; 300 ms after the last edit, from 2 characters, the Browser fills |
+| field | IME composition | search on the marked text, as today; Return, ↓, Esc belong to the input method | no settle until the commit; Return, ↓, Esc belong to the input method |
+| field | Return | Show the marked source, results dismissed, the Browser at its first row; with the same key held, no write: dismiss, focus the Browser where its focus is | a pending settle now, a running one waited for, otherwise as Preview; Enter-only sources start; focus the Browser (first row after a write, else where its focus is, else first row) |
+| field | ↓ | as S40: the first usable result row; with none yet the field keeps focus | a pending or running settle lands first, then the Browser at its first row; no write, the Browser with its list; with `jl_browser=none` the field keeps focus |
+| field | Esc | clear the text; if already empty, focus the Browser | cancel a pending settle; then as Preview; the Browser keeps its list |
+| result row | Return (album, artist), ⌥Return, Show all | as S40; with the same key held, no write: dismiss, focus the Browser where its focus is | (no rows) |
+| result row | Esc | back to the field, text kept | (no rows) |
+| result row | ⌫ | as today (nothing; the system beep); after a Back, its repeats swallowed | (no rows) |
+| window | ⌘⇧F | the field, text selected; after a Return the results stay dismissed until an edit | the field, text selected |
+| Browser | ⌫, any modifiers, fresh key-down | while a Show is held: back to the results, at its row or the field; otherwise nothing | while held: back to the field; otherwise nothing |
+| Browser | ⌦, any modifiers | nothing | nothing |
+| Browser | click, Tab into it | as today | as today; cancels a pending settle, drops a running one's write |
+| Browser | plain single click on an Artist or Album link (K6, D570) | selects as today; the double-click interval after its mouse-up with no second click, the album's or artist's tracks Shown; the field's text kept | the same, and it is Browser input |
+| Browser | double-click on an Artist or Album link (K6, D570) | plays, as on the row's other text; no navigation | the same |
+| Browser | in that wait: a mouse-down or a key-down anywhere in the app, a drag, ⌘ ⇧ ⌥ ⌃ down, the Browser's contents changing, the panel losing focus, its links turning off (K6, D570-D572) | the navigation cancelled; the event does what it does today | the same |
+| any panel's track menu | Go to Album "X", Go to Artist "Y" (K6) | as a link click, for the clicked row's track | the same |
+
+**Where the settings are (K5; amends U3-1's strip menu, S35's card and S40's Local-split bullet):**
+- The strip's menu opens on a right-click anywhere on the strip, not only over a line. It holds the mode as two radio
+  items, "Preview while typing" and "Fill the Browser as you type", then a separator and "Split Local Results (Test)".
+  The field keeps its system text menu, and the results view has none.
+- In Preferences, the Browsing and Search card's Search section, under the engine:
+  - a "Search results" pop-up with the same two choices, and the hint "Fill needs Browsing, a Browser panel and a
+    local source; Return always shows";
+  - the split's checkbox, "Split Local Results (Test)", with the hint "Local lists two sources: tracks in your Media
+    Library, and tracks only your playlists hold." and the menu item's tooltip (LocalScope.h, the path caveat D548
+    asks to be said).
+- The card shows for every user, so classic users see the two rows. Neither does anything without a jl_search element:
+  the mode is read only by the element, and the split only by an element's search session. This amends D547's
+  answer 1.
+
+**Go to the album or artist (K6; D569, D570, D571, D572).** From a track in the Browser, the user goes to its whole
+album or to its artist: by clicking the Artist or Album text, or through two items first in the track menu. Only artist
+and album. Each choice marked "(drafter's choice)" fills a gap D569 left. D570 accepted the nine first drafted and
+changed the click rule; D571 accepted the two gaps filled in that rule, marked "(D571)"; D572 answered K6's fresh
+review; the choices made while applying it are marked "(drafter's choice, D572)".
+- **What a navigation does:** the element's container Show, as an album or artist row's (U3-1 P4, S40's row verbs).
+  - It resolves Local's container (LocalSourceProvider's `containerOnQueue`) by the track's album key
+    ("%album artist%|%album%") or artist key (%artist%), as LocalGroups formats them.
+  - It goes over all of Local whatever the split, sorted as that row's Show is. The host resolves through Local's
+    session source (Library's when split) with the scope overridden to All, so the resolve's deadline, one resolve at
+    a time and K1's hold apply as to any Show (D572).
+  - The Browser gets one Show with the album's or the artist's name as the label ("Browser · Chill Out"), so one undo
+    point.
+  - The field keeps its text. The Show's origin records the field's text as its query, as a row's Show does (D572).
+  - The strip's spinner shows for a slow resolve, as for any Show. The outcome doesn't dismiss the results or move the
+    Browser's focus to its first item, as a Return's does (D572).
+  - The navigation is the element's Show for the hold, and its Back target is the field. So ⌫ in the Browser brings
+    back the field's results (K1).
+  - When the Browser holds a navigation with the same kind and key, and the new resolve's count and set hash equal the
+    hold's, nothing is written; only the focus moves (drafter's choice: exact, at the cost of the resolve).
+- **Focus after it:** the Browser's focus and selection go to the track the navigation came from, else to the first
+  item. The track is found among the tracks Shown by its handle, else by its NFC path and subsong (TrackPathKey: the
+  corpus keeps one Unicode form of a path, so a track from a playlist holding the other form has another handle;
+  D572). Panels showing the Browser scroll to it as for any focus change.
+  - For a header, the track is the group's first.
+  - First responder (drafter's choice): a clicked Browser panel keeps it. From a menu elsewhere, the element's embedded
+    Browser takes it if there is one, as after Return; otherwise it stays.
+- **Nothing found:** a resolve that finds no tracks, or fails, writes nothing and beeps (drafter's choice). That
+  happens to a track that is neither in the library nor in any playlist, such as a remote source's.
+- **Which element runs it:** (drafter's choice) the first of these:
+  1. the element embedding the clicked Browser panel;
+  2. the element whose Show the Browser holds, so Back returns to the results that led there;
+  3. the first registered element the user can see in the panel's window (⌘⇧F's pick, S37);
+  4. the first live element.
+  With none, there are no links and no items.
+- **Where links are:** only in a panel showing the Browser playlist (Browsing on, `roleOf == Browser`) while a jl_search
+  element exists. Every other panel, and every panel in mode 0, is unchanged.
+  - "An element exists" is read from the registry when the mouse moves, a click lands or a menu opens, never cached. So
+    an element that registers after the panel was bound counts at once, and links go when the last element does
+    (D572).
+  - **List columns:** the built-in Artist (`builtin.artist`) and Album (`builtin.album`), and a custom column whose
+    pattern, trimmed, is exactly `%artist%`, `[%artist%]`, `%album%` or `[%album%]`. Album Artist, Artist/album and
+    every other pattern don't link.
+  - A cell or line whose key is empty, or whose drawn text is empty or "?", has no link (D572).
+  - **List group headers,** in every header style's drawn heading:
+    - the album when every track of the group has the first track's album key, else the artist when every track has
+      its artist key, else no link;
+    - decided at the first mouse move over the header, from the group's tracks formatted with LocalGroups' script, and
+      kept until the playlist's contents change;
+    - a group of more than 200 tracks has no header link. 200 formats cost about 0.5 ms warm and 11 ms cold on main,
+      from 3.1's formatting numbers (2.6 µs a track warm at 50k, 52-55 µs cold at 10k);
+    - the re-check after a scroll or a reload uses kinds already decided. An undecided one is worked out on a later
+      main-queue turn, coalesced, and the header shows no link until then (D572). So the 11 ms is a pass of its own,
+      never added to a scroll's draw or a Show's flush and draw, and stays under S41's 16 ms.
+  - **Rows:** the artist line, which formats `[%artist%]`, links to the artist. Rows' group headers link by the header
+    rule (drafter's choice: D569 names List's, and Rows draws the same heading). Rows' columns link by the column rule
+    once K3 lands (S44): Album, or a custom column by the rule, since Rows' set has no built-in Artist.
+  - **Rows' album until K3 (D572, Q1):** a Rows track row draws the title, the artist and the length. Its album is
+    reached through a header, where group headers show, or through the menu, until K3 lets the user add an Album
+    column, as the user said support for those items is being added. The cover art doesn't link.
+  - **Grid:** no links, the menu items only.
+- **A link** is the drawn text only: its measured width in the cell or line, placed by its alignment, not the cell's
+  empty part. Draw and hit test share one rect function.
+  - On hover the text is underlined and the cursor is the pointing hand, set whenever the hovered link changes, not
+    only on entering the panel (D572).
+  - Hover is read from mouse moves, through a tracking area only on panels showing the Browser, and read again after a
+    scroll.
+  - Only while the panel is what the mouse hits (D572): under the results' cover the embedded Browser, at alpha 0 but
+    still in the view tree, shows no link and sets no cursor.
+- **Clicks (D570, D571, D572):**
+  - Mouse-down selects as today: a header selects its group, and a drag from a link drags as today.
+  - A plain single click on a link starts a pending navigation at its mouse-up: no drag, no modifier, click count 1,
+    released over the same link. It navigates once the system's double-click interval (`NSEvent.doubleClickInterval`)
+    has passed since that mouse-up with no second click. Timed from the mouse-up, the wait outlasts any press the
+    system counts as a double-click's second.
+  - A double-click on a link's text does what a double-click there does today, so on a track row it plays, as anywhere
+    else in the row: its second mouse-down cancels the pending navigation, and its mouse-up activates as today.
+  - During the wait, each of these cancels the pending navigation, and the event then does what it does today. The
+    events are seen app-wide while a navigation waits, not only in the panel (D572):
+    - a second mouse-down, any button, any click count: in the panel, another panel, the field, or a control that
+      never takes focus (a transport button, the panel's scroller);
+    - a drag past the threshold (the click's own drag starts no navigation, and a later one needs a press, which has
+      already cancelled);
+    - ⌘, ⇧, ⌥ or ⌃ going down; Caps Lock and fn don't count (D571);
+    - a key-down, one a menu's key equivalent takes included;
+    - the Browser's contents changing: an add, a removal, a reorder or a replace in it, or the panel opening a playlist
+      again (another one, or the host's undo, D303);
+    - the panel losing first responder, and the panel's links turning off (D571).
+  - When the wait ends with a mouse button down, or with a mouse-down or a key-down queued and not yet handled, the
+    navigation is cancelled, as that event would cancel it on arrival (D572; cancel rather than wait again: drafter's
+    choice, D572).
+  - A mouse-down or a key-down in a panel showing the Browser while the navigation resolves (K2's Browser-input
+    sequence) drops its write, as for a running settle, with no beep (D572). So the list is never replaced under a
+    click.
+  - A tag edit during the wait doesn't cancel: the key is read when the navigation runs.
+  - The wait comes before the resolve, so a navigation lands the interval (about 0.3-0.5 s) later than at the mouse-up.
+    The menu items don't wait.
+  - With ⌘, ⇧, ⌥ or ⌃ held, a click behaves as today and doesn't navigate. ⌃-click and right-click open the menu.
+- **The menu items,** in every SimPlaylist panel's track menu (List, Rows, Grid):
+  - shown with Browsing on, a jl_search element alive, and a Browser panel visible (S21's condition, as for Show in
+    Browser), so a navigation never lands out of sight;
+  - "Go to Album "X"" and "Go to Artist "Y"" are the first items, then a separator, then Show in Browser where it
+    shows;
+  - X is the clicked track's %album% and Y its %artist%, cut at 50 characters with "…" (drafter's choice). A character
+    is a Unicode code point, never cut inside its UTF-8 bytes; a title that still won't convert is empty, never nil, so
+    the menu always builds (D572);
+  - they act on the clicked row's track, not the selection. On a header or in the group column, the group's first track
+    (drafter's choice); on a Grid tile, its group's first track. The view says which track was clicked, as the selection
+    can't tell: a right-click inside a multi-selection keeps it (D572). A right-click on empty space names no track,
+    and the items are left out;
+  - an item whose key is empty is left out, and with both empty so is the separator.
+- **Instant (K2):** a navigation is input in the Browser. It cancels a pending settle and drops a running one's write.
+  Its resolve is the session's one resolve, so the next keystroke cancels it, as for any Show.
+- **No new key and no setting.**
+- **3.4's new row:** a navigation (link or Go to item) | Browser replaced | Now Playing — | 1 Browser point (0 when the
+  same target is held).
+
+**Probe** (the plan's steps; section 7's two rows then hold for Preview and a changed key):
+- the flow trial's `browser_back` steps;
+- a `search_flow_instant` launch, pinned to 1, with a settle near the ceiling judged by S41's rule and the 8 ms size,
+  and the IME, click and same-key checks;
+- the router trial's `# menu_keys` fields (Delete bindings, the Edit menu's enabled items, the host's items in the
+  Browser's track menu) and a mode-1 delete step in a plain panel;
+- the `prefs` trial's two rows;
+- the flow trial's `browser_link` steps (K6, D570, D572): hover, and none under the results' cover; a plain click on
+  each link kind, Shown only after the double-click interval; a double-click on link text, which plays and doesn't
+  navigate; a key-down and a change of the Browser in the wait, each cancelling; a drag from a link; Back after a
+  navigation; the menu items; the longest main pass across a navigation with the mouse over a header, reported; with
+  Local split (`search_flow_splitlocal`), a navigation's count equal to the All reference; and the router trial's plain
+  panel, which gets no link.
+
+**Unchanged:** the router's Show, lock and undo rule; shared/; the band's held rule (K18: plain after a sort); the
+Browser's own verbs (D222); every playlist but the Browser, and the Browser itself in mode 0.
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -430,6 +750,14 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D558:** U3-1 P6 built (2026-12-19); run20's "Sections while typing" failures sent back as a suspected regression with the split off (S40).
 - **D559:** U3-1 P6 accepted (2026-12-19) with the busy attribution, the split launch's refused-pin check and the reopen's focus fix. run21 interleaved builds: run20's failures were wall-time noise, typical picks about 13.5 ms against 16 (S40).
 - **D561:** The U3-2 plan's questions and its fresh review answered (2026-12-19): a pass while typing is judged on its CPU and waits under 16 ms, with a 33 ms wall ceiling, a median off-CPU guard and a recurrence guard; the host trial's Hang step keeps its wall rule. In the stream trial, rows moving between Return and an Enter-only source's outcome, and a source turning ready or hidden mid-text, are reported, not judged; `--search-stream` is its own mode; draw time is reported; "Sections while streaming" failing on CPU is a product finding that doesn't block U3-2's exit, only the ceiling does; lower-bound counts for remote providers are U3-3's (S41).
+- **D564:** The user's hands-on of U3-1 (2026-12-19, SimPlaylist 764f5afc): five asks for a hands-on plan. K1 Backspace in the Browser goes back to the results preview, and SimPlaylist never removes tracks from the Browser playlist; K2 a search mode setting, Preview (today, default) or Instant (the Browser fills as you type); K3 Rows gets its own column set, fewer by default, edited with the custom column creator and both styles' lists; K4 the result drag into plorg (SimPlaylist's half); K5 the split switch: say where it is, and give it a Preferences entry or not (S43, S44).
+- **D565:** The hands-on plan's fresh review answered (2026-12-19): Back only while the Browser still holds the element's Show, on a fresh key-down, repeats swallowed; no write for an unchanged query in Preview too; Instant is the user's opt-in answer against 9.3 and section 10, local sources only; both settings in Preferences' Search section and the strip's menu on the whole strip; S43 before K1's code; Rows' columns with their own keys and slots (S44); a Move drag into the Browser becomes a copy; foobar2000's Edit-menu commands accepted, as a removal-refusing lock would make every router's Show fail (JLPlayRouterCore.h:886). The same day U3-2 P1b was accepted (S41).
+- **D567:** S43's fresh review answered (2026-12-19): Instant's hit ceiling is a rule, sized so the measured main pass (the Show plus the panel) stays at about 8 ms, half the budget, for others' unmeasured callbacks; above it Instant doesn't write and the strip shows the count with "↵ to show"; the same-key skip's key includes the search generation, the engine and the source; no settle during IME composition; a pending settle is cancelled by focus or a mouse-down in the Browser, and a running one's write is dropped after Browser input; every amended section named; Back moves focus before it covers; the probe pins `search_mode`; Back survives a sort: a reorder keeps the hold, a change of the set ends it (S43).
+- **D569:** Navigation from the Browser (2026-12-19, the user's ask): the Artist and Album text clickable (List columns, List group headers, Rows' artist line, Rows' columns once K3 lands) and "Go to Album" / "Go to Artist" first in the track menu; artist and album only. Decided: the existing container resolve (LocalGroups' keys) over all of Local, the split ignored, Shown as an album or artist row's Show; the field keeps its text, so Back returns to its results; the Browser's focus on the track the navigation came from when the Show holds it, else the first item; links only in a panel showing the Browser while a jl_search exists; the drawn text only, underlined with a pointing hand on hover; mouse-down selects as today, a plain single click navigates on mouse-up, a second click inside the double-click interval after a navigation is swallowed; columns link when built-in Artist or Album, or a custom column of exactly %artist% or %album%; Album Artist doesn't; a header links to the album when all its tracks share the first one's album key, else the artist, else nothing, checked on first hover and cached; the menu items act on the clicked row's track, hidden when the key is empty, shown in every panel when a jl_search exists and Browsing is on, a separator before Show in Browser; Grid gets the items only; no new key, no setting (S43).
+- **D570:** K6 drafted (2026-12-19). Its nine drafter's choices accepted: the element that runs a navigation, the same-target no-write, the 200-track header cap, Rows' headers linking, a header's first track, first responder, the beep, 50-character menu titles, the menu's visible-Browser condition. Reversing D569's click rule: a link click navigates only after the double-click interval passes with no second click, so a double-click on link text plays as anywhere in the row; a second mouse-down, a drag, a modifier, a key press or a change of the Browser's contents during the wait cancels it (S43).
+- **D571:** D570 applied to the plan's K6 and S43 (2026-12-19). The drafter's two gaps in its rule accepted: Caps Lock and fn don't cancel; the panel losing first responder, or its links turning off, cancels (S43).
+- **D572:** K6's fresh review answered (2026-12-19: 0 critical, 6 important, 10 minor, 1 question), all applied: Local's session source resolved with its scope overridden to All, so the deadline, one resolve at a time and K1's hold apply; "an element exists" read at hover, click and menu time, never cached; no hover under the results' cover; header kinds after a scroll or reload from the cache only, an undecided one on a later main-queue turn; menu titles cut by code points, never nil; the view names the right-clicked track (List row, header, Grid tile); the cursor set on each hover change; at the wait's end a held button or a queued press or key cancels; Browser input during the resolve drops the write; an app-wide event monitor while a navigation waits; the source track found by handle, then by NFC path and subsong; no link over an empty key or "?"; the navigation's own outcome path with the strip's spinner; the field's text as the Show's query; 3.4's undo count 0 for the same target; K3's Rows-column link test. Q1: in Rows the album is reached through a header or the menu until K3 adds an Album column; no cover link (S43).
+- **D574:** The user approved the hands-on plan K1-K6 and S43 (2026-12-19). Order: K4 and K1, K2 and K5, K6, U3-2 P2-P5, then S44 and K3 (S43).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
