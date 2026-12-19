@@ -8180,6 +8180,33 @@ check("search host split: one Local source fails the run",
       sh_case(lambda f: (SH_SPLIT(f), pf_field("search_host_enum", "locals", "1")(f))), "fail: " + SH_RAN)
 check("search host: a launch not split that read 1 fails",
       sh_case(pf_field("trial_begin", "f10k", "1 split=1")), "fail: " + SH_RAN)
+# U3-1 P6 review: the plan pins the split and the probe can't (a build from before P6 refuses the key and runs Local as
+# one source, echoing nothing): the plan's word holds, so the launch fails rather than passing as an unsplit one, as
+# run20's u31p6-flowp5ab split launch did on the P5 build. The flow's cases below use these too.
+def split_plan(folder):
+    path = os.path.join(folder, "plan.json")
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["trials"][0]["split_local"] = 1
+    plan.setdefault("pin_settings", {})["search_split_local"] = 1
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+
+
+def split_refused(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t") and not any(l.startswith("# pin_error\t") for l in out):
+            out.append("# pin_error\t2005000000\treason=unknown_key key=search_split_local")
+        out.append(line)
+    return out
+
+
+SH_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
+check("search host split: a split plan on a probe that refused the pin fails", sh_case(SH_SPLIT_REFUSED),
+      "fail: %s; %s; %s" % (SH_RAN, SH_LOCAL_LIBRARY, SH_LOCAL_ELSEWHERE))
+check("search host split: and says why", sh_evidence(SH_RAN, SH_SPLIT_REFUSED),
+      ["the probe refused the split's pin; split pinned, but read - with - Local sources"])
 check("search host: one with split=0 locals=1 passes",
       sh_case(lambda f: (pf_field("trial_begin", "f10k", "1 split=0 split_pinned=-")(f),
                          edit_file("events-1.tsv", lambda lines: [l + " locals=1" if l.startswith("# search_host_enum\t")
@@ -8836,6 +8863,18 @@ with tempfile.TemporaryDirectory() as folder:
                           text=True)
     check_true("search flow: the split launch's table, a row a pick",
                "| 3 | 1 | 12 | 491 | 503 | 12 | 491 | 1 | 1 | 1 | Library,Elsewhere |" in done.stdout)
+
+
+# U3-1 P6 review: the split launch's plan on a probe that refused the pin (split_plan and split_refused, above).
+SF_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
+check("search flow: a split plan on a probe that refused the pin fails", sf_case(SF_SPLIT_REFUSED),
+      "fail: %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+check("search flow: and says why", sf_evidence(SF_RAN, SF_SPLIT_REFUSED),
+      ["the probe refused the split's pin; search_split_local -, not 1 as pinned"])
+check("search flow: its split checks, from the plan", sf_evidence(SF_SPLIT_LINES, SF_SPLIT_REFUSED), ["no split lines"])
+check("search flow: a split plan with the pin taken but Local not split fails", sf_case(lambda f: (
+    split_plan(f), pf_field("trial_begin", "shell", "0 split_plan=1 split_local=0")(f))),
+      "fail: %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 

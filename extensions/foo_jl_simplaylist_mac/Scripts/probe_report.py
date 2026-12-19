@@ -10080,9 +10080,24 @@ def search_host_engine_name(engine):
     return {"1": "own", "0": "core"}.get(engine, engine or "-")
 
 
-def search_host_split(trial):
-    """Whether the launch's plan pinned Local's split (split_pinned=1, U3-1 P6). A line with none: not split."""
-    return trial is not None and trial.fields.get("split_pinned") == "1"
+def search_plan_split(launch, trial):
+    """Whether the launch's plan pinned Local's split (U3-1 P6): its trial's "split_local": 1 in plan.json, or the probe's
+    echo of it (the host's split_pinned=1, the flow's split_plan=1). The plan's word counts when the probe says nothing,
+    as a build from before P6 doesn't: it refuses the pin (pin_error unknown_key) and runs Local as one source, which
+    fails the launch rather than passing as an unsplit one (U3-1 P6 review)."""
+    if trial is None:
+        return False
+    return (plan_trial(launch, trial).get("split_local") == 1 or trial.fields.get("split_pinned") == "1" or
+            trial.fields.get("split_plan") == "1")
+
+
+def search_split_pin_refused(launch):
+    """The probe's refusal of search_split_local, as the launch's flags give it; "" for none."""
+    return next((e for e in launch.errors if "search_split_local" in e and "refused" in e), "")
+
+
+def search_host_split(launch, trial):
+    return search_plan_split(launch, trial)
 
 
 def search_host_storm(launch):
@@ -10121,8 +10136,10 @@ def search_host_check_ran(launch, trial):
     elif begin.get("engine") != engine:
         problems.append("engine %s, not %s as pinned" % (begin.get("engine", "-"), search_host_engine_name(engine)))
     # U3-1 P6: the split as pinned, read by the host as such: two Local sources with it, one without (a line from before
-    # P6 has no split or locals field and reads as not split).
-    split = search_host_split(trial)
+    # P6 has no split or locals field and reads as not split; with the plan pinning it, that fails).
+    split = search_host_split(launch, trial)
+    if split and search_split_pin_refused(launch):
+        problems.append("the probe refused the split's pin")
     if split and (begin.get("split") != "1" or enum.get("locals") != "2"):
         problems.append("split pinned, but read %s with %s Local sources" % (begin.get("split", "-"), enum.get("locals", "-")))
     if not split and (begin.get("split") not in (None, "0") or enum.get("locals") not in (None, "1")):
@@ -10263,7 +10280,7 @@ def search_host_checks(launch):
     if trial is None:
         return [("The trial ran", False, "no search_host trial in this launch")]
     engine = search_host_engine(trial)
-    if search_host_split(trial):
+    if search_host_split(launch, trial):
         local = [search_host_check_local(launch, engine, source) for source in SEARCH_HOST_SPLIT_SOURCES]
     else:
         local = [search_host_check_local(launch, engine)]
@@ -10317,7 +10334,7 @@ def search_host_report(folder):
     warm = search_host_one(launch, "search_host_warm") or {}
     trial = search_host_trial_of(launch)
     lines += ["", "The engine pinned: %s%s." % (search_host_engine_name(search_host_engine(trial)),
-                                                ", Local split into Library and Elsewhere" if search_host_split(trial) else ""),
+                                                ", Local split into Library and Elsewhere" if search_host_split(launch, trial) else ""),
               "", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s "
               "ms, core build %s ms)." % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"),
                                           warm.get("slice_max_ms", "-"), warm.get("own_build_ms", "-"),
@@ -10402,8 +10419,11 @@ def search_flow_check_ran(launch, trial):
         problems.append("no jl_search element")
     if begin.get("browser_panel") != "1":
         problems.append("no Browser panel")
-    # U3-1 P6: search_split_local as the plan pinned it, 1 for the split launch, else 0 (a line from before P6 has none).
-    split = begin.get("split_plan") == "1"
+    # U3-1 P6: search_split_local as the plan pinned it, 1 for the split launch, else 0 (a line from before P6 has none;
+    # with the plan pinning it, that fails, as does the probe refusing the pin).
+    split = search_plan_split(launch, trial)
+    if split and search_split_pin_refused(launch):
+        problems.append("the probe refused the split's pin")
     if split and begin.get("split_local") != "1":
         problems.append("search_split_local %s, not 1 as pinned" % begin.get("split_local", "-"))
     if not split and begin.get("split_local") not in (None, "0"):
@@ -11013,7 +11033,7 @@ def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
         return [("The trial ran", False, "no search_flow trial in this launch")]
-    if trial.fields.get("split_plan") == "1":
+    if search_plan_split(launch, trial):
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
                 search_flow_check_split_menu(launch)]

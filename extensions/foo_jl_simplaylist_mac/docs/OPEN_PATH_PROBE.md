@@ -5103,7 +5103,7 @@ the storm by source, as markdown (the driver writes it to `<label>.search_host.m
 | Flood | one page changed the line (the rest past the limit cost no redraw), the line reads "Fake C — 10+ tracks", the contract's `rows over the limit` caught it, the flood ended |
 | Local through the host (own) | p95 over every key (aborted ones infinite) under 30 ms at N, and scaled to 100k in proportion to N, under 30 ms too (S30) |
 | Local through the host (core) | p95 over each pick's last key under 600 ms at N, the 150 ms debounce included (S30); every key's p95 and the debounced count reported, not judged |
-| Local split (U3-1 P6) | with `split_pinned=1`: the trial ran with `split=1` and `locals=2` (a launch not split must read `split=0` and one Local source, a line from before P6 neither); the Local check above once for each source, its own keys alone, named ", Library (source 0)" and ", Elsewhere (source 1)" |
+| Local split (U3-1 P6) | with the plan's `split_local` 1 (in `plan.json`, or the probe's `split_pinned=1`): the trial ran with `split=1` and `locals=2` and the pin not refused (a launch not split must read `split=0` and one Local source, a line from before P6 neither); the Local check above once for each source, its own keys alone, named ", Library (source 0)" and ", Elsewhere (source 1)". A probe from before P6 refuses the pin and echoes nothing: the plan's word fails it (U3-1 P6 review) |
 
 A key's time is its `track_ms` (the first track page, what the strip first shows) when the line has one and it is 0 or
 more, else its `ms` (lines from before U3-1 P0 have only `ms`). A `started=0` key has no time, except a pick's last key:
@@ -5124,7 +5124,8 @@ per page, wasn't capped or wasn't caught, an aborted key, a slow key, the fit at
 over 10 ms), a debounced key neither a key nor aborted, a pick's last key never started infinite, and a key timed at its
 track page or, with none, its `on_done`. U3-1 P6's split, derived from `hostok` (each key's line for source 0 and 1,
 `split=1 split_pinned=1`, `locals=2`): it passes with a Local check for each source, a slow Elsewhere fails that one alone,
-no Elsewhere lines fail it, the split read as 0 or one Local source fail the run, and a launch not split that read 1 fails.
+no Elsewhere lines fail it, the split read as 0 or one Local source fail the run, a launch not split that read 1 fails,
+and a split plan on a probe that refused the pin fails.
 `hostcore`, a core launch (`engine_pinned=0`): it passes, at 590 and 599.9 ms, and
 fails at 610; its time is the track page's, not the `on_done`'s, which it falls back to with none; a last key never started
 or aborted fails; a slow key before the last isn't judged; a setting other than the pinned engine, or a pinned engine
@@ -5241,7 +5242,7 @@ keys" and the three split checks):
 
 | Check | Pass |
 |---|---|
-| The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` with `split_plan=1`, else 0 (a line from before U3-1 P6 has neither) |
+| The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` when the plan pins the split, else 0 (a line from before U3-1 P6 has neither). The plan's word is its trial's `"split_local": 1` in `plan.json` or the probe's `split_plan=1`: a probe from before P6 refuses the pin (`pin_error reason=unknown_key`) and echoes nothing, and its launch fails here and in the three split checks, which the plan selects (U3-1 P6 review) |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
 | Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
 | Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule). No sections line (a probe from before P3) fails. The evidence gives the longest pass's attribution (U3-1 P6 review), and the report a table of each pick's |
@@ -5290,7 +5291,7 @@ from `flowok`; and U3-1 P6's split launch, derived from `flowok` (each key line 
 hits): its five checks and their evidence, a part off the index's, parts not summing, the mark on Elsewhere, a Local line,
 one header, a pick not comparable counted and not failed, no lines, a Show all short, a Library with no hits and no Show
 all passing, one Show all missing, no split_show step, the menu unchecked, the split read as 0, a launch not split that
-read 1, and the report's table. It also covers
+read 1, the report's table, and a split plan on a probe that refused the pin or didn't split, failing from the plan. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
 counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the five plans and layouts (the shell launch's
 `--add-component foo_jl_shell` and `"shell": 1`, the split launch's `"split_local": 1` and its pin), the quit-check, the owned copy, the report's sections (the P3 rows in
