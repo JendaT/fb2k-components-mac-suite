@@ -11,7 +11,7 @@
 //  subtitle, section"; drags of the refused types get none; the durations' text; the background's fill and glass, the fill
 //  kept inside the bounds; a selection past the bottom scrolls into view. Drags (U3-1 P5): a usable row's dragging item
 //  is the element's writer at its line, none for an inert item (the writer not asked) or a nil writer, Copy in both
-//  contexts; a result track's one item (SimPlaylistDragItem.h's trackDragItem): a mac-volume track's promise keeps its
+//  contexts; a press drags its item once it moves 4 points, nothing after new items; a result track's one item (SimPlaylistDragItem.h's trackDragItem): a mac-volume track's promise keeps its
 //  promised URL, the text URL only behind textIsTheTrack, a local file's a plain file URL, each with the entity list read
 //  back as a drop reads it; a remote track's a plain item with its location, a missing file's the entities alone. Run by
 //  Scripts/build.sh.
@@ -328,6 +328,53 @@ void testDragStart() {
           "Copy in both contexts");
 }
 
+// A drag event at item index's line, dy points below where clickOn presses.
+NSEvent *dragOn(const Host &host, NSInteger index, CGFloat dy) {
+    NSView *rows = host.view.rowsView;
+    const NSRect line = [host.view frameOfItemAtIndex:index];
+    const NSPoint point = [rows convertPoint:NSMakePoint(NSMidX(line), NSMidY(line) + dy) toView:nil];
+    return [NSEvent mouseEventWithType:NSEventTypeLeftMouseDragged
+                              location:point
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:host.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1];
+}
+
+// A press and a drag through the rows view's own mouse methods. The writer gives nil, so no drag session starts: what
+// counts is whether it was asked, and for which item. A move under 4 points asks nothing; past it the pressed item is
+// asked once. New items between the press and the move (Local's next delivery) leave nothing to drag: the item now at
+// that index isn't the one pressed.
+void testDragPress() {
+    g_context = "drag press";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    __block std::vector<NSInteger> asked;
+    host.view.dragWriter = ^id<NSPasteboardWriting>(NSInteger index) {
+        asked.push_back(index);
+        return nil;
+    };
+    NSView *rows = host.view.rowsView;
+    [rows mouseDown:clickOn(host, 2)];
+    [rows mouseDragged:dragOn(host, 2, 2)];
+    CHECK(asked.empty(), "a move under 4 points drags nothing");
+    [rows mouseDragged:dragOn(host, 2, 6)];
+    CHECK(asked == std::vector<NSInteger>({2}), "past it, the pressed item's writer");
+    [rows mouseDragged:dragOn(host, 2, 12)];
+    CHECK(asked.size() == 1, "asked once a press");
+    asked.clear();
+    [rows mouseDown:clickOn(host, 2)];
+    host.view.items = sample();
+    [rows mouseDragged:dragOn(host, 2, 8)];
+    CHECK(asked.empty(), "new items after the press: no writer asked");
+    [rows mouseDown:clickOn(host, 3)];
+    [rows mouseDragged:dragOn(host, 3, 8)];
+    CHECK(asked.empty(), "a press on a stale row drags nothing");
+}
+
 // The entity list on a pasteboard of its own, read back as another component's drop reads it.
 std::optional<jl_pb::OrderedDrop> readBack(id value) {
     NSPasteboardItem *fresh = [[NSPasteboardItem alloc] init];
@@ -497,6 +544,7 @@ int main() {
         testAccessibility();
         testDrops();
         testDragStart();
+        testDragPress();
         testTrackItems();
         testDurations();
         testBackground();

@@ -178,6 +178,9 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
 
 - (void)setItems:(NSArray<JLSearchResultItem *> *)items {
     _items = [items copy] ?: @[];
+    // A press waiting to drag is for the item it landed on: new items (Local's next delivery) may put another one at its
+    // index, so it drags nothing.
+    _dragFrom = -1;
     if (!isUsable(_items, _selectedIndex)) _selectedIndex = -1;
     _elements = nil;
     [self placeToolTips];
