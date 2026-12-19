@@ -35,6 +35,24 @@ static NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simpl
 // Hover delay for drag-expand (matches Finder behavior)
 static const NSTimeInterval kHoverExpandDelay = 1.0;
 
+// [plorg drop log] begin (temporary, revert before merge)
+// What a drag brings, to find out why SimPlaylist's search results don't drop. Types only, no data and no
+// location: reading types runs no file promise. In foobar2000's console and the system log.
+static BOOL g_dropLogValidated = NO;
+static void PlorgDropLog(NSString *line) {
+    FB2K_console_formatter() << "[Plorg drop log] " << line.UTF8String;
+    NSLog(@"[Plorg drop log] %@", line);
+}
+static NSString *PlorgDropLogTypes(id<NSDraggingInfo> info) {
+    NSPasteboard *pb = info.draggingPasteboard;
+    NSMutableArray<NSString *> *items = [NSMutableArray array];
+    for (NSPasteboardItem *item in pb.pasteboardItems) [items addObject:[item.types componentsJoinedByString:@","]];
+    return [NSString stringWithFormat:@"mask=%lu types=[%@] items=%lu [%@]", (unsigned long)info.draggingSourceOperationMask,
+                                      [pb.types componentsJoinedByString:@","], (unsigned long)items.count,
+                                      [items componentsJoinedByString:@" | "]];
+}
+// [plorg drop log] end
+
 #pragma mark - Tree Lines Row View
 
 @interface PlorgTreeLinesRowView : NSTableRowView
@@ -1843,6 +1861,10 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 }
 
 - (void)handleHoverTimeoutForNode:(TreeNode *)node {
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([NSString stringWithFormat:@"hover fired: %@ current=%d", !node ? @"gone" : (node.nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                  node && node == _dragHoveredNode ? 1 : 0]);
+    // [plorg drop log] end
     if (!node || node != _dragHoveredNode) return;
 
     _hoverTimer = nil;  // Clear reference to fired timer
@@ -1886,6 +1908,14 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 - (NSDragOperation)outlineView:(NSOutlineView *)outlineView validateDrop:(id<NSDraggingInfo>)info proposedItem:(id)item proposedChildIndex:(NSInteger)index {
     NSPasteboard *pb = info.draggingPasteboard;
     TreeNode *targetNode = (TreeNode *)item;
+    // [plorg drop log] begin (temporary, revert before merge)
+    if (!g_dropLogValidated) {
+        g_dropLogValidated = YES;
+        PlorgDropLog([NSString stringWithFormat:@"validate first: target=%@ index=%ld %@",
+                      !targetNode ? @"root" : (targetNode.nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                      (long)index, PlorgDropLogTypes(info)]);
+    }
+    // [plorg drop log] end
 
     // Handle external SimPlaylist drops (checked first - highest priority)
     if ([pb.types containsObject:SimPlaylistPasteboardType]) {
@@ -1977,6 +2007,11 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 
 - (BOOL)outlineView:(NSOutlineView *)outlineView acceptDrop:(id<NSDraggingInfo>)info item:(id)item childIndex:(NSInteger)index {
     [self cancelHoverTimer];
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([NSString stringWithFormat:@"accept: target=%@ %@",
+                  !item ? @"root" : (((TreeNode *)item).nodeType == TreeNodeTypePlaylist ? @"playlist" : @"folder"),
+                  PlorgDropLogTypes(info)]);
+    // [plorg drop log] end
     // Note: flushPendingExpansionSave handled by draggingEnded: (called after every drag)
 
     NSPasteboard *pb = info.draggingPasteboard;
@@ -1994,6 +2029,14 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     // location among them, the drop goes on to the file URL.
     if ([pb.types containsObject:jl_pb::kEntities]) {
         const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(pb);
+        // [plorg drop log] begin (temporary, revert before merge)
+        if (drop) {
+            PlorgDropLog([NSString stringWithFormat:@"entities read: locations=%lu allLocal=%d rejected=%lu",
+                          (unsigned long)drop->locations.count, drop->allLocal ? 1 : 0, (unsigned long)drop->rejected]);
+        } else {
+            PlorgDropLog(@"entities read: none declared");
+        }
+        // [plorg drop log] end
         if (drop && drop->locations.count > 0) {
             return [self handleDroppedLocations:drop->locations
                                        subsongs:drop->subsongs
@@ -2073,6 +2116,14 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     NSPasteboard *pasteboard = info.draggingPasteboard;
     NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
                                                        options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+    // [plorg drop log] begin (temporary, revert before merge)
+    {
+        NSUInteger fileURLs = 0;
+        for (NSURL *url in urls) if (url.isFileURL && url.path.length > 0) fileURLs++;
+        PlorgDropLog([NSString stringWithFormat:@"file read: urls=%lu file urls with a path=%lu", (unsigned long)urls.count,
+                      (unsigned long)fileURLs]);
+    }
+    // [plorg drop log] end
     if (urls.count == 0) {
         return NO;
     }
@@ -2251,6 +2302,9 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 - (void)outlineView:(NSOutlineView *)outlineView draggingEntered:(id<NSDraggingInfo>)sender {
     // Set flag to block selection changes via selectionShouldChangeInOutlineView:
     _hasDragSource = YES;
+    // [plorg drop log] begin (temporary, revert before merge)
+    PlorgDropLog([@"entered: " stringByAppendingString:PlorgDropLogTypes(sender)]);
+    // [plorg drop log] end
 }
 
 - (void)outlineView:(NSOutlineView *)outlineView draggingExited:(id<NSDraggingInfo>)sender {
@@ -2279,6 +2333,10 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
 }
 
 - (void)outlineView:(NSOutlineView *)outlineView draggingEnded:(id<NSDraggingInfo>)sender {
+    // [plorg drop log] begin (temporary, revert before merge)
+    if (g_dropLogValidated) PlorgDropLog(@"ended");
+    g_dropLogValidated = NO;
+    // [plorg drop log] end
     [self performDragCleanup];
 }
 
