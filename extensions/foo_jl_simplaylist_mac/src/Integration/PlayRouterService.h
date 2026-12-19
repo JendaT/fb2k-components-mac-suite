@@ -101,14 +101,30 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions);
 // in SimPlaylist's own type (D218, as below) and becomes the router's through Core/SearchSession.h's searchOrigin:
 // source the component's file name, kind "search", the query left out when the origin would pass 4 KiB.
 struct FoundShow {
-    std::string label;   // the text as typed, trimmed and collapsed
+    std::string label;   // the text as typed, trimmed and collapsed; a container row's title for its Show (U3-1 P4)
     std::string query;   // the query the source ran
-    std::string entity;  // the provider's GUID text, or "<guid>/<kind>/<id>" for a container (U3)
+    std::string entity;  // the provider's GUID text
+    // A container row's Show or queue (U3-1 P4): its kind's name ("album", "artist") and id, which the origin's entity
+    // appends as "<guid>/<kind>/<id>"; empty for none.
+    std::string containerKind;
+    std::string containerId;
 };
 
-// Enter's Show: the tracks, in order, into the router's Browser after one undo point there, as showTracksAt does. All of
-// them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the router refuses. Main.
+// Enter's Show, and a result row's (U3-1 P4): the tracks, in order, into the router's Browser after one undo point there,
+// as showTracksAt does. All of them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the
+// router refuses. Main.
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show);
+
+// A track row's Return (U3-1 P4, design 3.3): the tracks, in order, into Now Playing, played from start, through the
+// router's play (an undo point there, Now Playing made if missing); single puts only the track at start in (the
+// provider's natural context). The origin as showFound's. The router_fork span and the probe's fork counts time it, as
+// they do playFromBrowserAt. False in mode 0, for a start past the end, or when the router refuses (Now Playing locked
+// against adds or removes). Main.
+bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single);
+
+// A result row's Q (U3-1 P4): the tracks queued by handle, in order (D223, the router's addToQueue). False in mode 0 or
+// with no track. Main.
+bool queueFound(metadb_handle_list_cref tracks);
 
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
@@ -155,13 +171,15 @@ struct RouterProbeCounts {
     unsigned lockForked = 0;            // of those, how many fork
     unsigned forks = 0;                 // the forks that ran: the lock's hops and SimPlaylist's own Plays (W15)
     unsigned directPlays = 0;           // of those, SimPlaylist's own Plays from the Browser (playFromBrowserAt)
+    unsigned foundPlays = 0;            // of those, a result row's Plays (playFound, U3-1 P4)
+    unsigned foundQueues = 0;           // a result row's queues that reached the router (queueFound, U3-1 P4)
     int lastForkResult = -1;            // jl_router::Result
     uint64_t lastForkNs = 0;            // that fork's forkFromBrowser, on main
     unsigned events = 0;                // Hooks::changed: the start hop and every browsingChanged (K4)
     bool lastEventOn = false;
     unsigned lockInstalls = 0;          // router_lock with a = 1 (installed), whether or not the manager took it
     unsigned propertyWrites = 0;        // router_prop
-    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt)
+    unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt, showFound)
     int lastShowResult = -1;            // that Show's jl_router::Result
     unsigned bandHashes = 0;            // W18b: a band's label checked over every track (heldOriginLabel's order hash)
 };

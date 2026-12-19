@@ -254,11 +254,27 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     bool notReady = false;  // some source wasn't ready at the last read: its state is read again every kStatePollMs
     std::optional<int64_t> timerAt;
     bool closed = false;
-    // The Show: one resolve at a time.
+    // The Show: one resolve at a time, Enter's or a row verb's (U3-1 P4).
     jl_source_task::ptr showTask;
     uint64_t showGeneration = 0;
     std::function<void(ShowOutcome, std::string)> showDone;
     size_t showSource = 0;
+    // What a Show's or verb's tracks are for, resolved or held.
+    struct ResolveUse {
+        enum class Then { Show, Play, Queue } then = Then::Show;
+        FoundShow show;          // Show's and Play's origin
+        size_t start = 0;        // Play: the start among the tracks
+        bool single = false;     // Play: the track at start alone (the provider's natural context)
+        // Play from track refs: the start is where the row's location and subsong come back, since a ref the provider
+        // skips moves it; start serves when nothing was skipped.
+        bool findStart = false;
+        std::string startLocation;
+        uint32_t startSubsong = 0;
+        size_t refs = 0;         // track refs: how many went
+        bool query = false;      // Enter's: a query ref, whose empty result is "No matches in <source>"
+        std::string failText;    // a failure with no message of the provider's
+    };
+    ResolveUse showUse;
     // Each source's rows' handles, beside the rows the session holds: by kind, in delivery order.
     struct Handles {
         uint64_t generation = 0;  // the search they came from; they go when the session's rows are another's
@@ -333,6 +349,81 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }
         const std::vector<metadb_handle_ptr> &byKind = handles[source].byKind[(size_t)ref.kind];
         return ref.index < byKind.size() ? byKind[ref.index] : metadb_handle_ptr();
+    }
+
+    // Whether every held row of the kind has a handle (Local's do): a verb then needs no resolve.
+    bool allHandles(size_t source, SearchSession::EntityKind kind) const {
+        const size_t rows = session.heldRows(source, kind).size();
+        if (rows == 0) return false;
+        for (uint32_t i = 0; i < rows; i++) {
+            if (!handleOf(source, SearchSession::SlotRef{kind, i}).is_valid()) return false;
+        }
+        return true;
+    }
+
+    // A verb on a result item, as things are now (Core/SearchRowVerbs.h). The provider's natural context is read for a
+    // row's kind; one that throws is hidden and the verb does nothing.
+    SearchRowVerbs::Plan planFor(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb) {
+        using namespace SearchRowVerbs;
+        if (closed || registry().quitting || item.source >= providerOf.size()) return Plan{};
+        const bool on = simplaylist::browsingOn();
+        const bool usable = session.stillUsable(item);
+        if (item.type == SearchSession::ItemType::ShowAll) {
+            return rowVerbPlan(Target::ShowAll, SearchSession::EntityKind::Query, 0, verb, Context::List, on, usable,
+                               false);
+        }
+        if (item.type != SearchSession::ItemType::Row || !session.rowOf(item)) return Plan{};
+        Provider &p = provider(item.source);
+        jl_context context = jl_context_list;
+        if (!guarded(p, "natural_context", [&] { context = p.service->natural_context((jl_entity_kind)item.ref.kind); })) {
+            hideBroken(item.source);
+            return Plan{};
+        }
+        return rowVerbPlan(Target::Row, item.ref.kind, item.ref.index, verb,
+                           context == jl_context_single ? Context::Single : Context::List, on, usable,
+                           allHandles(item.source, item.ref.kind));
+    }
+
+    // The tracks a Show or verb resolved or held, acted on through the router service: the outcome and its text. message
+    // is the provider's (what it skipped), passed on with a success.
+    std::pair<ShowOutcome, std::string> act(size_t source, const ResolveUse &use, metadb_handle_list_cref tracks,
+                                            std::string message) {
+        const auto failed = [&] {
+            return std::make_pair(ShowOutcome::Failed, message.empty() ? use.failText : std::move(message));
+        };
+        if (tracks.get_count() == 0) {
+            if (use.query) return {ShowOutcome::NoMatches, session.noMatchesText(source)};
+            return failed();
+        }
+        switch (use.then) {
+            case ResolveUse::Then::Show:
+                if (!simplaylist::showFound(tracks, use.show)) return {ShowOutcome::Refused, std::string()};
+                return {ShowOutcome::Shown, std::move(message)};
+            case ResolveUse::Then::Play: {
+                size_t start = use.start;
+                if (use.findStart) {
+                    start = SIZE_MAX;
+                    for (size_t i = 0; i < tracks.get_count(); i++) {
+                        const playable_location &location = tracks[i]->get_location();
+                        if (location.get_subsong() == use.startSubsong &&
+                            use.startLocation == (location.get_path() ? location.get_path() : "")) {
+                            start = i;
+                            break;
+                        }
+                    }
+                    if (start == SIZE_MAX && tracks.get_count() == use.refs) start = use.start;
+                    if (start == SIZE_MAX) return failed();
+                }
+                if (!simplaylist::playFound(tracks, start, use.show, use.single)) {
+                    return {ShowOutcome::Refused, std::string("Now Playing couldn't take the tracks")};
+                }
+                return {ShowOutcome::Played, std::move(message)};
+            }
+            case ResolveUse::Then::Queue:
+                if (!simplaylist::queueFound(tracks)) return {ShowOutcome::Refused, std::string("The tracks couldn't be queued")};
+                return {ShowOutcome::Queued, std::move(message)};
+        }
+        return failed();
     }
 
     void hideBroken(size_t source) {
@@ -434,6 +525,11 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     }
 
     void startSearch(const SearchSession::Start &start);
+    // A resolve for a Show or verb: the running one cancelled, then the provider's resolve(refs) (the refs borrowed for
+    // the call), its deadline armed: resolve_deadline_ms, past it the task is cancelled and done gets Failed, "<name>
+    // isn't answering". done gets the outcome on main, a hop later at the soonest.
+    void startResolve(size_t source, const jl_entity_ref *refs, size_t count, ResolveUse use,
+                      std::function<void(ShowOutcome, std::string)> done);
 };
 
 namespace {
@@ -513,29 +609,15 @@ public:
         std::shared_ptr<HostSession::Impl> impl = m_impl.lock();
         if (!impl || impl->closed || impl->showGeneration != m_generation || !impl->showDone) return;
         const std::string name = impl->provider(impl->showSource).name;
+        std::string text = message && *message ? std::string(message) : std::string();
         if (status != jl_source_ok) {
-            std::string text = message && *message ? std::string(message) : std::string();
-            if (text.empty()) {
-                text = status == jl_source_timeout ? name + " isn't answering" : name + " couldn't show its results";
-            }
+            if (text.empty()) text = status == jl_source_timeout ? name + " isn't answering" : impl->showUse.failText;
             impl->finishShow(ShowOutcome::Failed, std::move(text));
             return;
         }
-        const size_t hits = tracks.get_count();
-        if (hits == 0) {
-            impl->finishShow(ShowOutcome::NoMatches, impl->session.noMatchesText(impl->showSource));
-            return;
-        }
         // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
-        FoundShow show;
-        show.label = impl->label;
-        show.query = impl->text;
-        show.entity = impl->provider(impl->showSource).guid;
-        if (!simplaylist::showFound(tracks, show)) {
-            impl->finishShow(ShowOutcome::Refused, std::string());
-            return;
-        }
-        impl->finishShow(ShowOutcome::Shown, std::string());
+        auto [outcome, said] = impl->act(impl->showSource, impl->showUse, tracks, std::move(text));
+        impl->finishShow(outcome, std::move(said));
     }
 
 private:
@@ -641,9 +723,44 @@ void HostSession::setText(const std::string &typed) {
     impl.pump();
 }
 
+void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, size_t count, ResolveUse use,
+                                     std::function<void(ShowOutcome, std::string)> done) {
+    Provider &p = provider(source);
+    cancelShow();
+    showSource = source;
+    showDone = std::move(done);
+    showUse = std::move(use);
+    const uint64_t generation = showGeneration;
+    jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), generation);
+    jl_source_task::ptr task;
+    if (!guarded(p, "resolve", [&] { task = p.service->resolve(refs, count, notify); })) {
+        hideBroken(source);
+        auto finish = std::move(showDone);
+        showDone = nullptr;
+        showGeneration++;
+        showLater(std::move(finish), ShowOutcome::Failed, showUse.failText);
+        return;
+    }
+    showTask = task;
+    // The resolve's deadline: past it the task is cancelled and the Show fails.
+    std::weak_ptr<Impl> weak = weak_from_this();
+    const int64_t deadline = SearchSession::resolveDeadlineMs(p.resolveDeadline);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, deadline * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        std::shared_ptr<Impl> live = weak.lock();
+        if (!live || live->closed || registry().quitting) return;
+        if (live->showGeneration != generation || !live->showDone) return;
+        const std::string name = live->provider(live->showSource).name;
+        jl_source_task::ptr running = std::move(live->showTask);
+        live->showTask.release();
+        if (running.is_valid()) guarded(live->provider(live->showSource), "cancel", [&] { running->cancel(); });
+        live->finishShow(ShowOutcome::Failed, name + " isn't answering");
+    });
+}
+
 void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> done) {
     Impl &impl = *m_impl;
     if (impl.closed || registry().quitting) return;
+    impl.cancelShow();  // one resolve at a time: a running Show's or verb's gives way (U3-1 P4)
     const int64_t now = nowMs();
     const std::optional<size_t> target = impl.session.returnPressed(now);
     impl.enterFlag = true;
@@ -663,39 +780,128 @@ void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> do
         impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
         return;
     }
-    impl.cancelShow();
-    impl.showSource = *target;
-    impl.showDone = std::move(done);
-    const uint64_t generation = impl.showGeneration;
+    Impl::ResolveUse use;
+    use.show.label = impl.label;
+    use.show.query = impl.text;
+    use.show.entity = p.guid;
+    use.query = true;
+    use.failText = p.name + " couldn't show its results";
+    const std::string text = impl.text;  // the ref's id, borrowed for the call
     jl_entity_ref ref;
     ref.kind = jl_kind_query;
-    ref.id = impl.text.c_str();
+    ref.id = text.c_str();
     ref.location = "";
     ref.subsong = 0;
-    jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(impl.weak_from_this(), generation);
-    jl_source_task::ptr task;
-    if (!guarded(p, "resolve", [&] { task = p.service->resolve(&ref, 1, notify); })) {
-        impl.hideBroken(*target);
-        auto finish = std::move(impl.showDone);
-        impl.showDone = nullptr;
-        impl.showGeneration++;
-        impl.showLater(std::move(finish), ShowOutcome::Failed, p.name + " couldn't show its results");
+    impl.startResolve(*target, &ref, 1, std::move(use), std::move(done));
+}
+
+SearchRowVerbs::Plan HostSession::verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb) {
+    return m_impl->planFor(item, verb);
+}
+
+void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb,
+                          std::function<void(ShowOutcome, std::string)> done) {
+    using namespace SearchRowVerbs;
+    using Then = Impl::ResolveUse::Then;
+    Impl &impl = *m_impl;
+    if (impl.closed || registry().quitting) return;
+    const Plan plan = impl.planFor(item, verb);
+    switch (plan.action) {
+        case Action::None:
+            impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
+            return;
+        case Action::Prompt:
+            impl.showLater(std::move(done), ShowOutcome::Refused, std::string());
+            return;
+        case Action::ShowAll:
+            impl.session.markSource(item.source);
+            returnPressed(std::move(done));
+            return;
+        default:
+            break;
+    }
+    impl.cancelShow();  // one resolve at a time: the next verb, Return or keystroke cancels it
+    const size_t source = item.source;
+    Provider &p = impl.provider(source);
+    const SearchSession::RowData row = *impl.session.rowOf(item);  // planFor found it
+    const SearchSession::EntityKind kind = item.ref.kind;
+    const std::string noun = SearchSession::kindNoun(kind, false);
+    Impl::ResolveUse use;
+    use.show.label = impl.label;
+    use.show.query = impl.text;
+    use.show.entity = p.guid;
+    // The held rows the verb takes: the section's of the row's kind, or the row alone.
+    std::vector<uint32_t> taken;
+    switch (plan.action) {
+        case Action::PlayList:
+        case Action::ShowTracks: {
+            const size_t held = impl.session.heldRows(source, kind).size();
+            for (uint32_t i = 0; i < held; i++) taken.push_back(i);
+            break;
+        }
+        default:
+            taken.push_back(item.ref.index);
+            break;
+    }
+    switch (plan.action) {
+        case Action::PlayList:
+        case Action::PlaySingle:
+            use.then = Then::Play;
+            use.single = plan.action == Action::PlaySingle;
+            use.start = use.single ? 0 : plan.start;
+            use.failText = p.name + " couldn't play this track";
+            break;
+        case Action::ShowTracks:
+            use.then = Then::Show;
+            use.failText = p.name + " couldn't show these tracks";
+            break;
+        case Action::ShowContainer:
+            use.then = Then::Show;
+            use.show.label = row.title;  // "Browser · A Love Supreme" (U3-1 P4, decided)
+            use.show.containerKind = jl_kind_name((jl_entity_kind)kind);
+            use.show.containerId = row.id;
+            use.failText = p.name + " couldn't show this " + noun;
+            break;
+        case Action::Queue:
+            use.then = Then::Queue;
+            use.failText = p.name + " couldn't queue this " + noun;
+            break;
+        default:
+            break;
+    }
+    if (plan.resolve == Resolve::None) {
+        metadb_handle_list tracks;
+        for (uint32_t i : taken) tracks.add_item(impl.handleOf(source, SearchSession::SlotRef{kind, i}));
+        auto [outcome, text] = impl.act(source, use, tracks, std::string());
+        impl.showLater(std::move(done), outcome, std::move(text));
         return;
     }
-    impl.showTask = task;
-    // The resolve's deadline: past it the task is cancelled and the Show fails.
-    std::weak_ptr<Impl> weak = impl.weak_from_this();
-    const int64_t deadline = SearchSession::resolveDeadlineMs(p.resolveDeadline);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, deadline * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        std::shared_ptr<Impl> live = weak.lock();
-        if (!live || live->closed || registry().quitting) return;
-        if (live->showGeneration != generation || !live->showDone) return;
-        const std::string name = live->provider(live->showSource).name;
-        jl_source_task::ptr running = std::move(live->showTask);
-        live->showTask.release();
-        if (running.is_valid()) guarded(live->provider(live->showSource), "cancel", [&] { running->cancel(); });
-        live->finishShow(ShowOutcome::Failed, name + " isn't answering");
-    });
+    if ((p.caps & jl_cap_resolve) == 0 || p.broken || impl.states[source] != jl_state_ready) {
+        impl.showLater(std::move(done), ShowOutcome::Failed, use.failText);
+        return;
+    }
+    // The refs' strings, held for the call.
+    std::vector<SearchSession::RowData> rows;
+    std::vector<jl_entity_ref> refs;
+    if (plan.resolve == Resolve::Container) {
+        rows.push_back(row);
+        refs.push_back(jl_entity_ref{(jl_entity_kind)kind, rows[0].id.c_str(), "", 0});
+    } else {
+        const std::vector<SearchSession::RowData> &held = impl.session.heldRows(source, kind);
+        for (uint32_t i : taken) {
+            if (i < held.size()) rows.push_back(held[i]);
+        }
+        for (const SearchSession::RowData &r : rows) {
+            refs.push_back(jl_entity_ref{jl_kind_track, r.id.c_str(), r.location.c_str(), r.subsong});
+        }
+        use.refs = refs.size();
+        if (use.then == Then::Play) {
+            use.findStart = true;
+            use.startLocation = row.location;
+            use.startSubsong = row.subsong;
+        }
+    }
+    impl.startResolve(source, refs.data(), refs.size(), std::move(use), std::move(done));
 }
 
 bool HostSession::showing() const { return (bool)m_impl->showDone; }
@@ -729,6 +935,10 @@ std::optional<SearchSession::RowData> HostSession::rowAt(const SearchSession::La
 }
 
 bool HostSession::hasSomethingToShow() const { return m_impl->session.hasSomethingToShow(); }
+
+size_t HostSession::heldRows(size_t source, SearchSession::EntityKind kind) const {
+    return m_impl->session.heldRows(source, kind).size();
+}
 
 bool HostSession::stillUsable(const SearchSession::LayoutItem &focused) const {
     return m_impl->session.stillUsable(focused);

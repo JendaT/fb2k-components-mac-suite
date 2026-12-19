@@ -25,6 +25,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Query syntax**: With SimPlaylist's engine, a query in foobar2000's syntax searches 150 ms after the last key instead of at every key.
 - **Search counts**: Typing also counts Local's albums and artists ("12 albums, 7+ artists"), grouped from the first 2,000 matches; "+" means there may be more.
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
+- **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.

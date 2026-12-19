@@ -24,6 +24,7 @@
 #include "../Core/PanelHostParams.h"
 #include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchHostParams.h"
+#include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SearchPageShortcut.h"
@@ -49,6 +50,26 @@ constexpr int64_t kSpinnerDelayMs = 150;  // design 3.2: the spinner shows when 
 
 NSString *const kNoBrowserPanelText = @"Results went to the Browser playlist. This layout has no Browser panel.";
 NSString *const kShowRefusedText = @"The Browser playlist couldn't take the results";
+
+// What a [Turn On Browsing] replays once Browsing is on (U2-2's Return, U3-1 P4's row verbs): the field's text when it
+// asked, and for a result item its place, its row's id and the verb. Replayed only while the text is the same, and for an
+// item, while the same place holds a usable item with that id.
+struct PendingAction {
+    std::string text;
+    bool item = false;  // a verb on a result item; else Return in the field
+    SearchSession::LayoutItem at;
+    std::string rowId;  // the row's; "" for Show all
+    SearchRowVerbs::Verb verb = SearchRowVerbs::Verb::Return;
+};
+
+SearchRowVerbs::Verb rowVerbOf(JLSearchResultVerb verb) {
+    switch (verb) {
+        case JLSearchResultVerbShow: return SearchRowVerbs::Verb::Show;
+        case JLSearchResultVerbQueue: return SearchRowVerbs::Verb::Queue;
+        case JLSearchResultVerbReturn: break;
+    }
+    return SearchRowVerbs::Verb::Return;
+}
 
 NSString *stringOf(const std::string &text) {
     return [NSString stringWithUTF8String:text.c_str()] ?: @"";
@@ -166,7 +187,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     SimPlaylistController *_browser;
     std::shared_ptr<HostSession> _session;  // opened at the first character typed
     JLSearchStripLine *_notice;             // what the last Return came to, or the prompt; cleared by the next change
-    NSString *_pendingReturn;               // the text a [Turn On Browsing] waits to show, nil for none
+    std::optional<PendingAction> _pending;  // what a [Turn On Browsing] replays; none when nothing waits
     uint64_t _showToken;                    // the Return whose outcome is awaited; any change moves it on
     uint64_t _edits;                        // text changes so far; a Show moves the focus only if none came after its Return
     uint64_t _editsAtReturn;
@@ -290,8 +311,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf markSource:source];
     };
     _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
-        // U3-1 P4 acts on them; until then they do nothing.
-        NSBeep();
+        [weakSelf resultVerb:rowVerbOf(verb) index:index];
     };
     // H6: hidden when the layout pins jl_style, which the embedded Browser takes over any stored style.
     _strip.styleIconsShown = !_params.panel.style.has_value();
@@ -517,7 +537,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 - (void)textChanged:(NSString *)text {
     [self setNotice:nil action:nil tag:kNoticeTag];
-    _pendingReturn = nil;
+    _pending.reset();
     _edits++;
     const std::string typed = text.UTF8String ?: "";
     _dismissedText = dismissedAfterEdit(_dismissedText, LocalQuery::normalize(typed));
@@ -563,6 +583,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (trimmed.length == 0) return;  // an empty Return writes nothing
     if (!simplaylist::browsingOn()) {
         // Nothing is resolved or written while Browsing is off: the prompt asks first (design 3.2, 4.2).
+        PendingAction pending;
+        pending.text = _bar.text.UTF8String ?: "";
+        _pending = std::move(pending);
         [self showBrowsingPrompt];
         [self refreshStrip];
         return;
@@ -576,13 +599,87 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self session].returnPressed([weakSelf, token](ShowOutcome outcome, std::string message) {
         [weakSelf showEnded:outcome message:message token:token];
     });
+    [self armSpinner:token];
+    [self refreshStrip];
+}
+
+// The strip's spinner, if the outcome token waits for hasn't come within kSpinnerDelayMs.
+- (void)armSpinner:(uint64_t)token {
+    __weak JLSearchController *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kSpinnerDelayMs * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         JLSearchController *strongSelf = weakSelf;
         if (!strongSelf || strongSelf->_showToken != token) return;
         strongSelf->_spinnerDue = YES;
         [strongSelf refreshStrip];
     });
+}
+
+// A verb on a usable result item (design 3.3, U3-1 P4): Core/SearchRowVerbs.h's plan through the session. Nothing to do
+// beeps; Browsing off shows its prompt, the verb kept for [Turn On Browsing]; Show all is Return in the field for its
+// source; the rest the session does.
+- (void)resultVerb:(SearchRowVerbs::Verb)verb index:(NSInteger)index {
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return;
+    const SearchSession::LayoutItem item = _layout[(size_t)index];
+    const SearchRowVerbs::Plan plan = _session->verbPlan(item, verb);
+    switch (plan.action) {
+        case SearchRowVerbs::Action::None:
+            NSBeep();
+            return;
+        case SearchRowVerbs::Action::Prompt: {
+            PendingAction pending;
+            pending.text = _bar.text.UTF8String ?: "";
+            pending.item = true;
+            pending.at = item;
+            if (const std::optional<SearchSession::RowData> row = _session->rowAt(item)) pending.rowId = row->id;
+            pending.verb = verb;
+            _pending = std::move(pending);
+            [self showBrowsingPrompt];
+            [self refreshStrip];
+            return;
+        }
+        case SearchRowVerbs::Action::ShowAll:
+            [self markSource:(NSInteger)item.source];
+            [self returnPressed];
+            return;
+        default:
+            break;
+    }
+    [self setNotice:nil action:nil tag:kNoticeTag];
+    const BOOL shows = SearchRowVerbs::shows(plan.action);
+    _returnText = [self normalizedText];
+    _editsAtReturn = _edits;
+    const uint64_t token = ++_showToken;
+    _spinnerDue = NO;
+    __weak JLSearchController *weakSelf = self;
+    _session->rowVerb(item, verb, [weakSelf, token, shows](ShowOutcome outcome, std::string message) {
+        [weakSelf verbEnded:outcome message:message token:token shows:shows];
+    });
+    [self armSpinner:token];
     [self refreshStrip];
+}
+
+// A verb's outcome. A Show's is Return's (showEnded:): the results uncover and the Browser takes focus at its first item,
+// or S34's notice when no panel shows the Browser (D23). Play and Queue leave the focus and the cover as they are; a
+// failure, or what was skipped, goes to the notice.
+- (void)verbEnded:(ShowOutcome)outcome message:(const std::string &)message token:(uint64_t)token shows:(BOOL)shows {
+    if (token != _showToken) return;
+    if (shows) {
+        [self showEnded:outcome message:message token:token];
+        return;
+    }
+    _showToken++;
+    _spinnerDue = NO;
+    NSString *text = stringOf(message);
+    if (outcome == ShowOutcome::Refused) {
+        if (simplaylist::browsingOn()) {
+            [self setNotice:(text.length > 0 ? text : kShowRefusedText) action:nil tag:kNoticeTag];
+        } else {
+            [self showBrowsingPrompt];
+        }
+    } else if (outcome != ShowOutcome::Nothing) {
+        [self setNotice:text action:nil tag:kNoticeTag];  // Played and Queued: empty, or what the source skipped
+    }
+    [self refresh];
 }
 
 - (void)showEnded:(ShowOutcome)outcome message:(const std::string &)message token:(uint64_t)token {
@@ -625,14 +722,18 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)stripAction:(NSInteger)tag {
     if (tag == kTurnOnTag) {
         // The Preferences card's own write (design 4.2): the key alone, then the router's hop applies it, which makes the
-        // embedded Browser's playlist (D211); browsingModeApplied: shows this text then.
-        _pendingReturn = [_bar.text copy];
+        // embedded Browser's playlist (D211); browsingModeApplied: replays what asked then, Return's Show or a row's verb.
+        if (!_pending) {
+            PendingAction pending;
+            pending.text = _bar.text.UTF8String ?: "";
+            _pending = std::move(pending);
+        }
         simplaylist::storeBrowsingMode(1);
         return;
     }
     if (tag == kNotNowTag) {
         [self setNotice:nil action:nil tag:kNoticeTag];
-        _pendingReturn = nil;
+        _pending.reset();
         [self refreshStrip];
         return;
     }
@@ -646,18 +747,36 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (tag >= 0 && _session) _session->openSettings((size_t)tag);
 }
 
-// Browsing's switch as the router applied it: the Return a [Turn On Browsing] was for, if the field still holds its text.
-// A hop later, so every observer of the same event has run first: the embedded Browser's makes its playlist (D211).
+// Browsing's switch as the router applied it: what a [Turn On Browsing] was for, if the field still holds its text: the
+// Return, or the row verb on the item at the same place with the same row id (U3-1 P4). A hop later, so every observer of
+// the same event has run first: the embedded Browser's makes its playlist (D211).
 - (void)browsingModeApplied:(NSNotification *)notification {
-    if (!_pendingReturn || !simplaylist::browsingOn()) return;
-    NSString *pending = _pendingReturn;
-    _pendingReturn = nil;
+    if (!_pending || !simplaylist::browsingOn()) return;
+    auto pending = std::make_shared<PendingAction>(std::move(*_pending));
+    _pending.reset();
     __weak JLSearchController *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         JLSearchController *strongSelf = weakSelf;
-        if (!strongSelf || !simplaylist::browsingOn() || ![pending isEqualToString:strongSelf->_bar.text]) return;
-        [strongSelf returnPressed];
+        if (!strongSelf || !simplaylist::browsingOn() || pending->text != (strongSelf->_bar.text.UTF8String ?: "")) return;
+        if (!pending->item) {
+            [strongSelf returnPressed];
+            return;
+        }
+        [strongSelf replayVerb:*pending];
     });
+}
+
+- (void)replayVerb:(const PendingAction &)pending {
+    if (!_session) return;
+    [self refreshResults];
+    for (size_t i = 0; i < _layout.size(); i++) {
+        const SearchSession::LayoutItem &item = _layout[i];
+        if (!sameItem(item, pending.at) || !SearchSession::usable(item)) continue;
+        const std::optional<SearchSession::RowData> row = _session->rowAt(item);
+        if ((row ? row->id : std::string()) != pending.rowId) return;
+        [self resultVerb:pending.verb index:(NSInteger)i];
+        return;
+    }
 }
 
 // The embedded Browser takes focus; after a Show, at its first item.
@@ -684,6 +803,19 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 - (BOOL)probeShowing {
     return _session && _session->showing();
+}
+
+- (NSString *)probeRowIdAt:(NSInteger)index {
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return @"";
+    const std::optional<SearchSession::RowData> row = _session->rowAt(_layout[(size_t)index]);
+    return row ? stringOf(row->id) : @"";
+}
+
+- (NSInteger)probeHeldRowsAt:(NSInteger)index {
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return 0;
+    const SearchSession::LayoutItem &item = _layout[(size_t)index];
+    if (item.type != SearchSession::ItemType::Row) return 0;
+    return (NSInteger)_session->heldRows(item.source, item.ref.kind);
 }
 #endif
 

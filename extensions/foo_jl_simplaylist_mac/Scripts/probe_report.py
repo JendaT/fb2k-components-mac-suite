@@ -10642,6 +10642,101 @@ def search_flow_check_undo(launch):
             "yes" if r.get(k) == "1" else "NO" for k in ("key_undo", "back_one_show", "key_redo", "redo_last")))
 
 
+# U3-1 P4's row verbs, in the probe's order (OpenPathProbe.mm's kFlowVerbs), and how the evidence names each.
+SEARCH_FLOW_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Option+Return shows them, an album's "
+                     "and an artist's Return shows its tracks, Q queues, Show all shows every hit")
+SEARCH_FLOW_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
+FLOW_VERBS = (("return_track", "Return on the second track"), ("shift_return_track", "Shift+Return on the second track"),
+              ("option_return_track", "Option+Return on the first track"), ("return_album", "Return on the first album"),
+              ("option_return_album", "Option+Return on the first album"), ("return_artist", "Return on the first artist"),
+              ("q_track", "Q on the first track"), ("show_all", "Show all"))
+FLOW_VERB_FLAGS = (("pressed", "not pressed"), ("came", "no outcome"), ("count_ok", "count"), ("kind_ok", "kind"),
+                   ("label_ok", "label"), ("entity_ok", "entity"), ("gen_ok", "generation"), ("holds", "list not held"),
+                   ("panel_ok", "the panel doesn't show it"), ("uncovered", "still covered"), ("responder", "not focused"),
+                   ("focus", "not at its first item"), ("item_ok", "not the row's track"), ("via_ok", "via"),
+                   ("cover_kept", "uncovered"), ("undo", "undo"), ("redo", "redo"))
+
+
+def search_flow_verb_why(r):
+    """What failed in one verb line: its why, the flags that say 0, and the counts that aren't one."""
+    if r.get("why"):
+        return r.get("why")
+    reasons = [words for key, words in FLOW_VERB_FLAGS if r.get(key) == "0"]
+    if r.get("count_ok") == "0":
+        reasons[reasons.index("count")] = "count %s, want %s" % (r.get("count", "-"), r.get("want", "-"))
+    for key, words in (("starts_delta", "starts"), ("plays_delta", "plays"), ("queues_delta", "queues")):
+        if key in r and r.get(key) != "1":
+            reasons.append("%s %s" % (words, r.get(key)))
+    if r.get("result") not in (None, "0"):
+        reasons.append("the router's result %s" % r.get("result"))
+    if r.get("lock_reached") not in (None, "0"):
+        reasons.append("the lock reached")
+    if r.get("container") not in (None, "-") and r.get("container_resolves") != "1":
+        reasons.append("Local's container resolves %s" % r.get("container_resolves", "-"))
+    if r.get("start_ok") == "0":
+        reasons.append("start %s" % r.get("start", "-"))
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_verbs(launch):
+    """U3-1 P4 (design 3.3): each verb on one of Local's rows did what its line says, the step ok."""
+    what = SEARCH_FLOW_VERBS
+    lines = {r.get("verb"): r for r in search_records(launch, "search_flow_verb")}
+    if not lines:
+        return (what, False, "no verb lines (a probe from before U3-1 P4)")
+    problems = []
+    missing = [verb for verb, _ in FLOW_VERBS if verb not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    for verb, words in FLOW_VERBS:
+        r = lines.get(verb)
+        if r is not None and r.get("ok") != "1":
+            problems.append("%s: %s" % (words, search_flow_verb_why(r)))
+    step = search_flow_steps(launch).get("verbs")
+    if step is None:
+        problems.append("no verbs step")
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the verbs step failed (%s of %s)" % (step.get("verbs_ok", "-"), step.get("verbs", "-")))
+    if problems:
+        return (what, False, "; ".join(problems))
+
+    def g(verb, key):
+        return lines[verb].get(key, "-")
+
+    def ms(text):
+        value = to_float(text)
+        return "-" if value is None else "%.1f" % value
+
+    fork = to_int(g("return_track", "fork_us"))
+    evidence = ("%s: Now Playing %s tracks from row %s (fork %s ms), Shift+Return the same; %s: the Browser %s tracks; the "
+                "first album: %s tracks in %s ms (Local's pass %s ms), Option+Return %s; the first artist: %s tracks in %s "
+                "ms; Q: %s queued; Show all: %s. Each Show uncovered, with one undo point") % (
+        FLOW_VERBS[0][1], g("return_track", "count"), g("return_track", "start").partition(":")[2],
+        "-" if fork is None else "%.2f" % (fork / 1000.0), FLOW_VERBS[2][1], g("option_return_track", "count"),
+        g("return_album", "count"), ms(g("return_album", "resolve_ms")), ms(g("return_album", "container_ms")),
+        g("option_return_album", "count"), g("return_artist", "count"), ms(g("return_artist", "resolve_ms")),
+        g("q_track", "queued"), "{:,}".format(to_int(g("show_all", "count"), 0)))
+    return (what, True, evidence)
+
+
+def search_flow_check_verb_off(launch):
+    """U3-1 P4, mode 0: a row's Return with Browsing off shows the prompt; nothing resolved, written, played, queued or
+    shown, no Now Playing; [Not Now] clears it."""
+    return search_flow_step_check(
+        launch, "verb_off", SEARCH_FLOW_VERB_OFF,
+        lambda r: r.get("why") or ("Return on the first track: prompt %s, its buttons %s, resolving %s, played, queued or "
+                                   "shown %s, Now Playing %s; playlists %s, Browser %s; [Not Now] cleared it: %s") % (
+            "shown" if r.get("notice") == "1" else "MISSING" if r.get("pressed") == "1" else "MISSING (no row pressed)",
+            "shown" if r.get("buttons") == "1" else "MISSING", "no" if r.get("showing") == "0" else "YES",
+            "nothing" if r.get("nothing") == "1" else "SOMETHING", "none" if r.get("no_np") == "1" else "MADE",
+            "kept" if r.get("playlists_same") == "1" else "CHANGED", "kept" if r.get("browser_same") == "1" else "CHANGED",
+            "yes" if r.get("dismissed") == "1" else "NO"))
+
+
 def search_flow_check_empty(launch):
     return search_flow_step_check(
         launch, "empty", "Empty Return leaves the Browser as it was",
@@ -10753,13 +10848,13 @@ def search_flow_checks(launch):
                 search_flow_check_sections(launch, trial)]
     checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
     if trial.fields.get("mode") == "0":
-        return checks + [search_flow_check_prompt(launch), search_flow_check_turn_on(launch),
-                         search_flow_check_first_play(launch)]
+        return checks + [search_flow_check_verb_off(launch), search_flow_check_prompt(launch),
+                         search_flow_check_turn_on(launch), search_flow_check_first_play(launch)]
     return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
                      search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
-                     search_flow_check_empty(launch), search_flow_check_fork(launch), search_flow_check_drag(launch),
-                     search_flow_check_find(launch), search_flow_check_draw(launch)]
+                     search_flow_check_verbs(launch), search_flow_check_empty(launch), search_flow_check_fork(launch),
+                     search_flow_check_drag(launch), search_flow_check_find(launch), search_flow_check_draw(launch)]
 
 
 def search_flow_verdict(folder):
@@ -10798,6 +10893,17 @@ def search_flow_report(folder):
                 r.get("w"), r.get("h"), r.get("capture", "-"),
                 ", Glass %s" % ("on" if r.get("own_blur") == "1" else "off") if "own_blur" in r else "")
                        if r.get("status") == "ok" else "FAILED (%s)" % r.get("reason", "-")) for r in pngs)]
+    verbs = search_records(launch, "search_flow_verb")
+    if verbs:
+        named = dict(FLOW_VERBS)
+        lines += ["", "| Verb | Ok | Result item | Count | Want | To outcome ms | Local's pass ms | Undo, redo |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in verbs:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get(r.get("verb"), r.get("verb", "-")), r.get("ok", "-"), r.get("item", "-"),
+                r.get("queued", r.get("count", "-")), r.get("want", "-") if "queued" not in r else "1",
+                r.get("resolve_ms", "-"), r.get("container_ms", "-"),
+                "%s, %s" % (r.get("undo"), r.get("redo")) if "undo" in r else "-"))
     draws = search_flow_draws(launch)
     if draws:
         lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]

@@ -64,6 +64,10 @@ struct LocalSearchStats {
     double deliverMaxUs = 0;
     uint64_t deliverMaxAtNs = 0;
     int deliverMaxHop = 0;  // 1: the track page (or the only hop), 2: the albums, artists and completion
+    // Album and artist resolves (U3-1 P4) that completed ok, and the last one's pass over the Build on the search queue,
+    // its sort included.
+    size_t containerResolves = 0;
+    double lastContainerResolveMs = 0;
 };
 LocalSearchStats localSearchStats();
 void resetLocalDeliverMax();

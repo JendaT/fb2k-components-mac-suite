@@ -15,6 +15,10 @@
 //    stay here beside them, until the source's next text, and a stale row has none.
 //  - Enter: the marked source's resolve of a query ref for the text, every handle it gives shown through
 //    PlayRouterService::showFound (no cap since W18b, D455). The next keystroke cancels it.
+//  - Row verbs (U3-1 P4, Core/SearchRowVerbs.h): a track row's rows played (playFound), shown or queued (queueFound) by
+//    their handles, or through resolve() as track refs when a row has none; a container row's tracks through resolve()
+//    of {kind, id}, shown with the row's title as the label, or queued. One resolve at a time, Enter's or a verb's: the
+//    next of either, or a keystroke that changes the text, cancels the running one.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -24,6 +28,7 @@
 
 #pragma once
 
+#include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
 
 #include <cstddef>
@@ -48,8 +53,10 @@ enum class ShowOutcome {
     Shown,      // the Browser holds the result, all of it; the text is empty
     NoMatches,  // nothing found: nothing was written; the text is "No matches in <source>"
     Failed,     // the source failed or timed out; the text says so
-    Refused,    // Browsing is off, or the router refused the Show
-    Nothing,    // no text, or no source to show from
+    Refused,    // Browsing is off, or the router refused; the text says which list, or is empty for the Browser
+    Nothing,    // no text, or no source to show from; a verb with nothing to do
+    Played,     // a row verb (U3-1 P4): Now Playing holds the tracks and plays; the text is empty or what was skipped
+    Queued,     // a row verb: the tracks are queued; the text as Played's
 };
 
 class HostSession {
@@ -67,8 +74,17 @@ public:
     // main, always a hop later, unless the next keystroke (a resolve's Show), the session's end or the quit comes
     // first.
     void returnPressed(std::function<void(ShowOutcome, std::string)> done);
-    // Whether a Show's resolve is running (the strip's spinner after 150 ms).
+    // Whether a Show's resolve is running, Enter's or a row verb's (the strip's spinner after 150 ms).
     bool showing() const;
+    // A verb on a result item (U3-1 P4): what it would do now (Core/SearchRowVerbs.h), Browsing's mode, the item's
+    // usability and the provider's natural context read; Prompt and None are the element's to show.
+    SearchRowVerbs::Plan verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb);
+    // Does it. done as returnPressed's: once, on main, always a hop later, unless the next keystroke that changes the
+    // text, the next verb or Return, the session's end or the quit comes first. Show all marks its source and is
+    // returnPressed. Shown, Played or Queued; Failed, NoMatches or Refused with their text; Nothing for None; Refused with
+    // no text for Prompt.
+    void rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb,
+                 std::function<void(ShowOutcome, std::string)> done);
     void moveMark(int delta);
     // The Enter target set directly (U3-1): a click on a source's line, or focus on one of its rows.
     void markSource(size_t source);
@@ -84,6 +100,9 @@ public:
     // SearchSession's: whether the results have anything to show, and whether a focused item is still usable (U3-1).
     bool hasSomethingToShow() const;
     bool stillUsable(const SearchSession::LayoutItem &focused) const;
+
+    // How many rows of a kind a source holds now (SearchSession's heldRows).
+    size_t heldRows(size_t source, SearchSession::EntityKind kind) const;
 
 #if SIMPLAYLIST_PROBE
     // The provider (providerName's index) behind a source of this session.

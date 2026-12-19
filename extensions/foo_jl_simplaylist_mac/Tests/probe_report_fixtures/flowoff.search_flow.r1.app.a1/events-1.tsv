@@ -31,10 +31,11 @@ t_ns	event	thread	a	b	c
 # search_flow_key	2170000000	index=0 pick=7 qlen=6 keys=6 settled=1 strip=507 ref=507 match=1 settle_ms=40.0 window=0 albums=3 artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2
 # search_flow_sections	2171000000	index=0 pick=7 window=0 settled=1 ref=507 shown=1 covers=1 browser_alpha=0.00 tracks_rows=4 albums_rows=3 artists_rows=2 stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.80 passes=54 pill_same=1
 # search_flow_step	2180000000	index=0 step=typing ok=1 playing=0 guard_stops=0 keys_checked=8 keys_matched=8 playlists_same=1 browser_same=1 undo_same=1 active_same=1
+# search_flow_step	2180000000	index=0 step=verb_off ok=1 playing=0 guard_stops=0 item=2 pressed=1 notice=1 buttons=1 showing=0 nothing=1 no_np=1 dismissed=1 playlists_same=1 browser_same=1 undo_same=1 active_same=1
 # search_flow_step	2180000001	index=0 step=prompt ok=1 playing=0 guard_stops=0 returned=1 notice=1 buttons=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
 # search_flow_step	2180000001	index=0 step=turn_on ok=1 playing=0 guard_stops=0 shown=1 only_switch=1 writes=4 switch_writes=1 owner_writes=2 view_writes=1 other_writes=0 other_keys=- stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5
 # search_flow_step	2180000001	index=0 step=fork ok=1 playing=0 guard_stops=0 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 np_same=1 np_made=1
-# trial_end	2180000002	index=0 kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0
+# trial_end	2180000002	index=0 kind=search_flow status=ok elapsed_ms=5000 steps=5 passed=5 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 # search_idle	2180000003	enumerated=1 providers=1 builds=1 engine=1
 2180000004	quit_wait_b	259	0	0	0

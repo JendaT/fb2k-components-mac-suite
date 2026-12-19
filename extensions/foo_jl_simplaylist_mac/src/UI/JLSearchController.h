@@ -25,8 +25,14 @@
 //    session's changes are coalesced into one refresh a main-queue pass.
 //  - Down in the field: into the first usable row while the results show (none yet: the field keeps focus), else the
 //    embedded Browser. In the rows, Up on the first and Esc go back to the field, text kept; selecting a row marks its
-//    source, as does a click on a source's line in the strip or its header in the results. The rows' verbs (Return,
-//    Option+Return, Q, a double-click) beep until U3-1 P4.
+//    source, as does a click on a source's line in the strip or its header in the results.
+//  - The rows' verbs (U3-1 P4, Core/SearchRowVerbs.h, through the session's verbPlan and rowVerb): Return, Shift+Return
+//    and a double-click on a track play its section's loaded rows from it into Now Playing, Option+Return shows them in
+//    the Browser, Q queues the track; on an album or artist Return and Option+Return show its tracks in the Browser, Q
+//    queues them; Show all is Return in the field for its source. A Show ends as Return's does (focus to the Browser at
+//    its first row, the results uncovered, or the notice when no panel shows the Browser); Play and Queue leave focus
+//    and the cover as they are. Nothing to do beeps. With Browsing off any verb shows the prompt, and [Turn On Browsing]
+//    replays it once Browsing is on, if the text and the row are the same.
 //  - Cmd+Shift+F anywhere in its window while it shows there focuses the field with the text selected (design S37, H5;
 //    SimPlaylistMenuSearch.h's registry, Integration/SearchPageShortcut.h). Cmd+F in the field or the result rows
 //    selects the field's text (U3-1 D15); in the embedded Browser it finds in that playlist, as in any panel (H4).
@@ -72,6 +78,10 @@ NS_ASSUME_NONNULL_BEGIN
 // The probe's view of the element: its parameters' describe line, whether a Show's resolve is running.
 - (NSString *)probeHostParams;
 - (BOOL)probeShowing;
+// U3-1 P4: the row at a results index: its id ("" for none; never logged), and how many rows of its kind its source
+// holds (the rows a track's Play or Show takes; 0 for none).
+- (NSString *)probeRowIdAt:(NSInteger)index;
+- (NSInteger)probeHeldRowsAt:(NSInteger)index;
 #endif
 
 @end

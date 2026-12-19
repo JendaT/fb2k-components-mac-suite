@@ -11,6 +11,7 @@
 # shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
 # src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), Local's corpus rule,
 # src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, src/Core/LocalGroups.h (U3-1),
+# the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4),
 # and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
@@ -97,6 +98,7 @@ SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
 SEARCH_ELEMENT=build/tests/check_sdk_free_search_element.cpp
 CORPUS_DEDUP=build/tests/check_sdk_free_corpus_dedup.cpp
 LOCAL_GROUPS=build/tests/check_sdk_free_local_groups.cpp
+ROW_VERBS=build/tests/check_sdk_free_row_verbs.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
@@ -152,6 +154,7 @@ CXX_FILES=(
     "$SEARCH_ELEMENT"
     "$CORPUS_DEDUP"
     "$LOCAL_GROUPS"
+    "$ROW_VERBS"
     src/Core/PlaylistFind.cpp
     src/Core/FileInfoModel.cpp
 )
@@ -183,6 +186,7 @@ printf '#include "../../src/Core/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SES
 printf '#include "../../src/Core/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
 printf '#include "../../src/Core/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
 printf '#include "../../src/Core/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS"
+printf '#include "../../src/Core/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"

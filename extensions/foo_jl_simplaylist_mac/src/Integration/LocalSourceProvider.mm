@@ -32,8 +32,11 @@
 //  checked every kAbortStride hits, and a second hop delivers the album page, the artist page and the completion (hop 2,
 //  D25); otherwise hop 1 carries the completion. A count past the window is unknown, which the host prints as "N+"
 //  (D24). A resolve of the text the last search ran takes its hits, otherwise it searches again; either way the hits are
-//  sorted by the library selection's sort pattern (sort_by_format_v2), or by the query's own SORT BY on the core. Every
-//  job holds a place in the shutdown gate and its own abort; on_quit aborts them and no sink is called after it.
+//  sorted by the library selection's sort pattern (sort_by_format_v2), or by the query's own SORT BY on the core. A
+//  resolve of an album or artist row (U3-1 P4) goes over the current Build's tracks on the search queue: each formatted
+//  with the script the rows were grouped with, those whose key is the row's id kept, sorted by the same pattern, the
+//  abort checked every kContainerAbortStride tracks. Every job holds a place in the shutdown gate and its own abort;
+//  on_quit aborts them and no sink is called after it.
 //
 
 #include "LocalSearch.h"
@@ -75,6 +78,7 @@ enum class Engine { Core, Own };
 
 constexpr size_t kAddChunk = 4096;                             // add_tracks per step off main (S30)
 constexpr size_t kFoldAbortStride = 4096;                      // the own build's abort checks
+constexpr size_t kContainerAbortStride = 4096;                 // a container resolve's abort checks (U3-1 P4)
 constexpr uint64_t kRebuildGapNs = 2000ull * 1000 * 1000;      // 5.5's rule
 
 // {0732080C-3AC9-4082-8CA7-0A7C7109481F}
@@ -201,6 +205,11 @@ struct Job {
     bool wantAlbums = false;   // search: the kinds grouped after the tracks (D25)
     bool wantArtists = false;
     bool resolve = false;
+    // resolve: an album's or artist's tracks (U3-1 P4), its key LocalGroups' as the row's id.
+    bool container = false;
+    jl_entity_kind containerKind = jl_kind_album;
+    std::string containerKey;
+    double containerMs = 0;  // its pass over the Build, on the search queue
     jl_search_sink::ptr sink;
     jl_resolve_notify::ptr notify;
     metadb_handle_list refold;
@@ -930,6 +939,47 @@ void groupOnQueue(Job &job) {
     job.groupUs = (double)(nowNs() - start) / 1e3;
 }
 
+// A container's resolve (U3-1 P4), on the search queue: every track of the Build whose album or artist key, formatted with
+// LocalGroups::kScript as the rows were grouped, equals the row's id, in the Build's order; then sorted as a Show's hits
+// are, by the library selection's pattern (for an album its disc and track order, for an artist album artist, date and
+// album). Never throws.
+void containerOnQueue(Job &job) {
+    const uint64_t start = nowNs();
+    const Build &build = *job.build;
+    abort_callback &abort = job.task->abort();
+    try {
+        job.hits.remove_all();
+        const size_t count = job.containerKey.empty() ? 0 : build.tracks.get_count();
+        pfc::string8 text;
+        for (size_t i = 0; i < count; i++) {
+            if (i % kContainerAbortStride == 0) abort.check();
+            text.reset();
+            if (job.groupScript.is_valid()) build.tracks[i]->format_title(nullptr, text, job.groupScript, nullptr);
+            const LocalGroups::Fields fields = LocalGroups::split(std::string_view(text.c_str(), text.length()));
+            const bool match = job.containerKind == jl_kind_album ? LocalGroups::albumKey(fields) == job.containerKey
+                                                                  : LocalGroups::artistKey(fields) == job.containerKey;
+            if (match) job.hits.add_item(build.tracks[i]);
+        }
+        abort.check();
+        job.total = job.hits.get_count();
+        if (job.sortScript.is_valid() && job.hits.get_count() > 1) {
+            metadb_handle_list_helper::sort_by_format_v2(job.hits, job.sortScript, nullptr, 1, abort);
+        }
+    } catch (const exception_aborted &) {
+        job.status = jl_source_cancelled;
+        job.hits.remove_all();
+    } catch (const std::exception &e) {
+        job.status = jl_source_failed;
+        job.message = e.what();
+        job.hits.remove_all();
+    } catch (...) {
+        job.status = jl_source_failed;
+        job.message = "Local search failed";
+        job.hits.remove_all();
+    }
+    job.containerMs = msSince(start);
+}
+
 void deliverGroups(const JobPtr &job);
 
 void runJob(const JobPtr &job) {
@@ -945,6 +995,8 @@ void runJob(const JobPtr &job) {
         applyRefold(*j);
         if (j->task->aborted()) {
             j->status = jl_source_cancelled;
+        } else if (j->container) {
+            containerOnQueue(*j);
         } else {
             searchOnQueue(*j);
         }
@@ -1002,6 +1054,12 @@ void deliverNow(const JobPtr &job) {
         job->doneSent = true;
         s.live.erase(std::remove(s.live.begin(), s.live.end(), job->task), s.live.end());
     }
+#if SIMPLAYLIST_PROBE
+    if (job->container && job->status == jl_source_ok) {
+        s.stats.containerResolves++;
+        s.stats.lastContainerResolveMs = job->containerMs;
+    }
+#endif
     if (g_quitting) return;
     try {
         if (job->resolve) {
@@ -1229,11 +1287,15 @@ public:
         job->resolve = true;
         job->notify = notify;
         const jl_entity_ref *query = nullptr;
+        const jl_entity_ref *container = nullptr;  // an album or artist row's (U3-1 P4)
         metadb_handle_list tracks;
         size_t skipped = 0;
         for (size_t i = 0; i < count; i++) {
             if (refs[i].kind == jl_kind_query && !query) {
                 query = &refs[i];
+            } else if ((refs[i].kind == jl_kind_album || refs[i].kind == jl_kind_artist) && !container && refs[i].id &&
+                       *refs[i].id) {
+                container = &refs[i];
             } else if (refs[i].kind == jl_kind_track && refs[i].location && *refs[i].location) {
                 try {
                     const make_playable_location location(refs[i].location, refs[i].subsong);
@@ -1248,6 +1310,13 @@ public:
         if (query) {
             job->parsed = LocalQuery::parse(query->id ? query->id : "");
             if (job->parsed.kind != LocalQuery::Kind::Empty) return submit(job);
+        }
+        // One container a resolve: its tracks over the Build, any other refs with it left out.
+        if (container) {
+            job->container = true;
+            job->containerKind = container->kind;
+            job->containerKey = container->id;
+            return submit(job);
         }
         // Track refs alone: their own handles, in order, one hop later.
         auto task = fb2k::service_new<LocalTask>();

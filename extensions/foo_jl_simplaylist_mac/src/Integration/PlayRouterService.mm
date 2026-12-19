@@ -370,15 +370,46 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) {
     return result == jl_router::Result::Done;
 }
 
+namespace {
+
+jl_router::Origin foundOrigin(const FoundShow &show) {
+    return SearchSession::searchOrigin(JL_COMPONENT_FILE, show.label, show.query, show.entity, show.containerKind,
+                                       show.containerId);
+}
+
+}  // namespace
+
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
     metadb_handle_list items(tracks);
-    const jl_router::Origin origin =
-        SearchSession::searchOrigin(JL_COMPONENT_FILE, show.label, show.query, show.entity);
-    const jl_router::Result result = instance().router().show(items, origin);
+    const jl_router::Result result = instance().router().show(items, foundOrigin(show));
 #if SIMPLAYLIST_PROBE
     g_probeCounts.shows++;
     g_probeCounts.lastShowResult = (int)result;
+#endif
+    return result == jl_router::Result::Done;
+}
+
+bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single) {
+    if (!browsingOn() || start >= tracks.get_count()) return false;
+    metadb_handle_list items(tracks);
+    const jl_router::Origin origin = foundOrigin(show);
+    routerMark(jl_router::Mark::ForkBegin, (int64_t)start, 0);
+    const jl_router::Result result =
+        instance().router().play(items, start, origin, single ? jl_router::Context::Single : jl_router::Context::List);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.foundPlays++;
+#endif
+    routerMark(jl_router::Mark::ForkEnd, (int64_t)result, (int64_t)start);
+    return result == jl_router::Result::Done;
+}
+
+bool queueFound(metadb_handle_list_cref tracks) {
+    if (!browsingOn() || tracks.get_count() == 0) return false;
+    metadb_handle_list items(tracks);
+    const jl_router::Result result = instance().router().addToQueue(items);
+#if SIMPLAYLIST_PROBE
+    if (result == jl_router::Result::Done) g_probeCounts.foundQueues++;
 #endif
     return result == jl_router::Result::Done;
 }

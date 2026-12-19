@@ -8156,6 +8156,9 @@ SF_SECTIONS = ("Sections while typing: shown at every settled pick, over an embe
 SF_FOCUS = "Cover follows focus: Down, Up and Esc keep it; the Browser's focus uncovers"
 SF_UNCOVER = "Return uncovers: every Show and a no-match Return"
 SF_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
+SF_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Option+Return shows them, an album's and an "
+            "artist's Return shows its tracks, Q queues, Show all shows every hit")
+SF_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8187,10 +8190,10 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG,
-       SF_FIND, SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY,
+       SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
-      [SF_RAN, SF_TYPING, SF_GROUPS, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
       ["writes 4: the switch 1, the router's owner keys 2, view state 1, others 0 (the switch alone: yes); the switch - -> 1, the old key "
        "1 -> 1; the Browser made at the click, 40 tracks; Now Playing not yet; playlists 4 -> 5"])
@@ -8422,6 +8425,68 @@ check("search flow: nor a pick with no hits", sf_case(lambda f: (
     pf_field("search_flow_sections", "shown", "0", "pick=2 ")(f))), "pass")
 check("search flow: a launch from before U3-1 P3 fails the sections", sf_evidence(SF_SECTIONS, pf_drop(
     "# search_flow_sections\t")), ["no settled sections line (a probe from before U3-1 P3?)"])
+# U3-1 P4's row verbs (mode 1) and a row verb with Browsing off (mode 0).
+def sf_verb(verb, *edits):
+    """flowok with these field=value edits on one verb's line, its ok 0."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_verb", field, value, "verb=%s " % verb)(folder)
+    return change
+
+
+check("search flow: the verbs' evidence", sf_evidence(SF_VERBS),
+      ["Return on the second track: Now Playing 10 tracks from row 1 (fork 0.52 ms), Shift+Return the same; Option+Return on "
+       "the first track: the Browser 10 tracks; the first album: 14 tracks in 33.1 ms (Local's pass 12.0 ms), Option+Return "
+       "14; the first artist: 52 tracks in 40.2 ms; Q: 1 queued; Show all: 61,000. Each Show uncovered, with one undo point"])
+check("search flow: a container Show's count off fails", sf_case(sf_verb("return_album", ("count", "13"), ("count_ok", "0"))),
+      "fail: " + SF_VERBS)
+check("search flow: and says which", sf_evidence(SF_VERBS, sf_verb("return_album", ("count", "13"), ("count_ok", "0"))),
+      ["Return on the first album: count 13, want 14"])
+check("search flow: a Play from another row", sf_evidence(SF_VERBS, sf_verb(
+    "shift_return_track", ("start", "nowplaying:0"), ("start_ok", "0"), ("item_ok", "0"))),
+      ["Shift+Return on the second track: not the row's track, start nowplaying:0"])
+check("search flow: a Play that plays", sf_evidence(SF_VERBS, sf_verb("return_track", ("playing", "1"))),
+      ["Return on the second track: playing"])
+check("search flow: a Play the router refused", sf_evidence(SF_VERBS, sf_verb(
+    "return_track", ("result", "3"), ("starts_delta", "0"), ("count_ok", "0"), ("count", "0"))),
+      ["Return on the second track: count 0, want 10, starts 0, the router's result 3"])
+check("search flow: a Show left covered", sf_evidence(SF_VERBS, sf_verb("option_return_track", ("uncovered", "0"))),
+      ["Option+Return on the first track: still covered"])
+check("search flow: a container Show Local didn't resolve", sf_evidence(SF_VERBS, sf_verb(
+    "return_artist", ("container_resolves", "0"), ("entity_ok", "0"))),
+      ["Return on the first artist: entity, Local's container resolves 0"])
+check("search flow: a Show with no undo point", sf_evidence(SF_VERBS, sf_verb("option_return_album", ("undo", "0"))),
+      ["Option+Return on the first album: undo"])
+check("search flow: a queue of two", sf_evidence(SF_VERBS, sf_verb("q_track", ("queued", "2"), ("item_ok", "0"))),
+      ["Q on the first track: not the row's track"])
+check("search flow: a Play that took the cover away", sf_evidence(SF_VERBS, sf_verb("return_track", ("cover_kept", "0"))),
+      ["Return on the second track: uncovered"])
+check("search flow: a row not found", sf_evidence(SF_VERBS, sf_events(lambda lines: [
+    re.sub(r"(verb=return_artist ok=)1 item=13 (settled=1 playing=0 guard_stops=0) .*", r"\g<1>0 item=-1 \2 why=no_row", l)
+    for l in lines])), ["Return on the first artist: no_row"])
+check("search flow: a missing verb fails", sf_case(pf_drop("verb=q_track ")), "fail: " + SF_VERBS)
+check("search flow: and names it", sf_evidence(SF_VERBS, pf_drop("verb=q_track ")), ["no q_track line"])
+check("search flow: no verbs step", sf_evidence(SF_VERBS, pf_drop("step=verbs ")), ["no verbs step"])
+check("search flow: a probe from before U3-1 P4 fails the verbs", sf_evidence(SF_VERBS, pf_drop("# search_flow_verb\t")),
+      ["no verb lines (a probe from before U3-1 P4)"])
+check("search flow: the verb with Browsing off's evidence", sf_evidence(SF_VERB_OFF, name=SF_OFF),
+      ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown nothing, Now "
+       "Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+SF_VERB_PLAYED = lambda f: (pf_field("search_flow_step", "ok", "0", "step=verb_off")(f),
+                            pf_field("search_flow_step", "nothing", "0", "step=verb_off")(f),
+                            pf_field("search_flow_step", "no_np", "0", "step=verb_off")(f))
+check("search flow: a row verb with Browsing off that played fails", sf_case(SF_VERB_PLAYED, SF_OFF), "fail: " + SF_VERB_OFF)
+check("search flow: and says so", sf_evidence(SF_VERB_OFF, SF_VERB_PLAYED, SF_OFF),
+      ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown SOMETHING, Now "
+       "Playing MADE; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+check("search flow: no row to press", sf_evidence(SF_VERB_OFF, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=verb_off")(f), pf_field("search_flow_step", "pressed", "0", "step=verb_off")(f),
+    pf_field("search_flow_step", "notice", "0", "step=verb_off")(f)), SF_OFF),
+      ["Return on the first track: prompt MISSING (no row pressed), its buttons shown, resolving no, played, queued or "
+       "shown nothing, Now Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])
+check("search flow: a launch from before U3-1 P4 fails it", sf_case(pf_drop("step=verb_off "), SF_OFF), "fail: " + SF_VERB_OFF)
+
+
 # The U3-1 P3 review's Glass shot (run17: every shot was Glass, the Glass one the dark one's bytes).
 check("search flow: the Glass shot's evidence", sf_evidence(SF_GLASS),
       ["light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
@@ -8533,8 +8598,10 @@ with tempfile.TemporaryDirectory() as folder:
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
                                                               (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS,
-                                                               SF_SHOW, SF_UNCOVER, SF_UNDO, SF_EMPTY, SF_FORK, SF_DRAG,
-                                                               SF_FIND, SF_DRAW)))
+                                                               SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY, SF_FORK,
+                                                               SF_DRAG, SF_FIND, SF_DRAW)))
+    check_true("search flow: a row per verb", "| Return on the first album | 1 | 9 | 14 | 14 | 33.10 | 12.00 | 1, 1 |" in
+               done.stdout and "| Q on the first track | 1 | 3 | 1 | 1 | 0.70 | - | - |" in done.stdout)
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)
     check_true("search flow: a row per pick's sections", "| window | 1 | 60000 | 1 | 1 | 0.00 | 4 | 3 | 3 | 0 | 0 | 1 | 1 "
                "| 9.40 | 1 |" in done.stdout and "| 7 | 1 | 507 | 1 | 1 | 0.00 | 4 | 3 | 2 | 0 | 0 | 1 | 1 | 6.80 | 1 |"

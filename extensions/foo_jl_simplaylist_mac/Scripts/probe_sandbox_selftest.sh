@@ -1188,12 +1188,14 @@ def search_flow_trial(index, trial):
         note("trial_end", "kind=search_flow status=ok elapsed_ms=3000 steps=1 passed=1 guard_stops=0")
         return
     if not browsing:
+        # U3-1 P4: a row's Return with Browsing off, before the prompt step.
+        step("verb_off", "item=2 pressed=1 notice=1 buttons=1 showing=0 nothing=1 no_np=1 dismissed=1 " + writes)
         step("prompt", "returned=1 notice=1 buttons=1 showing=0 " + writes)
         step("turn_on", "shown=1 only_switch=1 writes=4 switch_writes=1 owner_writes=2 view_writes=1 other_writes=0 other_keys=- stored_before=- stored=1 legacy_before=1 legacy=1 browser_before=0 "
              "browser_made=1 count=40 np_before=0 np_now=0 playlists_before=4 playlists=5")
         step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=40 "
              "np_same=1 np_made=1")
-        note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=4 passed=4 guard_stops=0")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=5000 steps=5 passed=5 guard_stops=0")
         return
     png("search-sections-light.png", 200)
     png("search-sections-dark.png", 30, dark=1)
@@ -1218,6 +1220,23 @@ def search_flow_trial(index, trial):
     step("show", "shows=13 shows_ok=13")
     step("nomatch", "returned=1 settled=1 notice=1 covered_before=0 uncovered=1 qlen=10")
     step("undo", "key_undo=1 back_one_show=1 key_redo=1 redo_last=1")
+    # U3-1 P4's row verbs, each on one of Local's rows; Show all last, the last Show's hits.
+    play = ("pressed=1 came=1 resolve_ms=0.80 start=nowplaying:1 start_ok=1 starts_delta=1 plays_delta=1 lock_reached=0 "
+            "result=0 fork_us=500 count=10 want=10 count_ok=1 kind_ok=1 label_ok=1 entity_ok=1 via_ok=1 item_ok=1 "
+            "cover_kept=1")
+    def shown(count, container, ms):
+        return ("pressed=1 came=1 resolve_ms=%s count=%d want=%d count_ok=1 kind_ok=1 label_ok=1 entity_ok=1 gen_ok=1 "
+                "holds=1 panel_ok=1 uncovered=1 embedded=%d responder=1 focus=1 item_ok=1 container=%s container_resolves=%d "
+                "container_ms=%s undo=1 redo=1" % (ms, count, count, embedded, container, 0 if container == "-" else 1,
+                                                   "-" if container == "-" else "5.00"))
+    for verb, item, body in (("return_track", 4, play), ("shift_return_track", 4, play),
+                             ("option_return_track", 3, shown(10, "-", "1.00")), ("return_album", 9, shown(12, "album", "20.00")),
+                             ("option_return_album", 9, shown(12, "album", "20.00")),
+                             ("return_artist", 13, shown(40, "artist", "25.00")),
+                             ("q_track", 3, "pressed=1 came=1 resolve_ms=0.70 queued=1 queues_delta=1 item_ok=1 cover_kept=1"),
+                             ("show_all", 16, shown(10000, "-", "60.00"))):
+        note("search_flow_verb", "verb=%s ok=1 item=%d settled=1 playing=0 guard_stops=0 %s" % (verb, item, body))
+    step("verbs", "verbs=8 verbs_ok=8")
     step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
     step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
          "np_same=1")
@@ -1226,7 +1245,7 @@ def search_flow_trial(index, trial):
     step("find", "took=1 typed=1 ready=1 comparable=1 count=10000 browser_count=10000 count_ok=1 first_ok=1 marks=1 "
          "status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 "
          "host_selected=1 shortcut=1 field_focused=1 qlen=2")
-    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=9 passed=9 guard_stops=0")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=10 passed=10 guard_stops=0")
 
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
@@ -6029,6 +6048,8 @@ if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow
 if [ "$(grep -c '^| Glass shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the Glass row in launches 1 and 3"; fi
 if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the uncover row in launches 1 and 3"; fi
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
+if [ "$(grep -c '^| Row verbs: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row verbs in launches 1 and 3"; fi
+if grep -q '^| Row verb with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no row verb with Browsing off"; fi
 if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi
 if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
 if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no first-play row"; fi

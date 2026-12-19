@@ -20089,6 +20089,8 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //            the field again covers again; the field emptied, Down goes to the embedded Browser
 //   show     each Show also says whether it uncovered (uncovered=)
 //   nomatch  mode 1, after the Shows: a text with no hits, Return, the strip's no-matches notice, and nothing covers
+// U3-1 P4's row verbs (at flowVerbs): verbs in mode 1 after the undo step, each verb on one of Local's rows; verb_off in
+// mode 0 after the typing, a row's Return with Browsing off.
 // The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
 // search-shell.png, then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
@@ -20147,6 +20149,9 @@ struct FlowRun {
     RouterList previousShow;
     RouterList lastShow;
     unsigned showsOk = 0;
+    // The row verbs (U3-1 P4).
+    size_t verbAt = 0;
+    unsigned verbsOk = 0;
     unsigned steps = 0;
     unsigned passed = 0;
     RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
@@ -20714,6 +20719,7 @@ void flowPickSettled(FlowRunPtr run) {
 }
 
 void flowPngs(FlowRunPtr run);
+void flowVerbOff(FlowRunPtr run);
 
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -20724,7 +20730,7 @@ void flowKeyNext(FlowRunPtr run) {
                      formatted("keys_checked=%u keys_matched=%u %s", run->keyChecked, run->keyMatches,
                                flowWritesFields(w).c_str()));
             if (run->mode == 0) {
-                flowPrompt(run);
+                flowVerbOff(run);
             } else {
                 flowPngs(run);
             }
@@ -21080,6 +21086,7 @@ void flowCandidates(FlowRunPtr run) {
 
 void flowUndo(FlowRunPtr run);
 void flowNoMatch(FlowRunPtr run);
+void flowVerbs(FlowRunPtr run);
 
 // 4. One Show: the text put in at once, Local settled on it, then Return, and the Browser read once the element's
 // resolve has ended and the Browser has drawn.
@@ -21198,7 +21205,7 @@ void flowUndo(FlowRunPtr run) {
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!panel || browser == SIZE_MAX || !run->previousShow.found) {
         flowStep(run, "undo", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "one_show"));
-        flowEmpty(run);
+        flowVerbs(run);
         return;
     }
     const bool keyUndo = routerUndoKey(*run->router, panel.playlistView, false);
@@ -21212,7 +21219,411 @@ void flowUndo(FlowRunPtr run) {
              formatted("key_undo=%d back_one_show=%d key_redo=%d redo_last=%d", keyUndo ? 1 : 0, back ? 1 : 0,
                        keyRedo ? 1 : 0, again ? 1 : 0));
     flowAfter(run, kBetweenTrialsMs, ^{
-        flowEmpty(run);
+        flowVerbs(run);
+    });
+}
+
+// --- U3-1 P4's row verbs (design 3.3, Core/SearchRowVerbs.h) ---
+//
+// verbs     mode 1, after Cmd+Z's step: one "# search_flow_verb" line a verb, each on one of Local's rows in the results
+//           as the element shows them: the row selected and its key sent to the rows view's keyDown:, as a key press
+//           reaches it. Before each, the last Show's text typed again (the field cleared first, so no Return's dismissal
+//           holds) and Local settled on it. Return and Shift+Return on track row 1 play the held track rows from it (the
+//           recorder's start at Now Playing's row 1, nothing playing); Option+Return on track row 0 shows the held tracks;
+//           Return and Option+Return on album row 0 and Return on artist row 0 show the container (its count the
+//           reference's own scan for the row's key, Local's script); Q on track row 0 queues it; Show all shows every hit.
+//           Each Show also: the Browser panel shows it, the results uncover, one undo point. Show all goes last, so the
+//           Browser then holds the last Show's hits, as the find step wants them
+// verb_off  mode 0, before the prompt step: Return on Local's first track row shows Browsing's prompt and writes nothing;
+//           [Not Now] then clears it
+// Only counts, times, flags and the result item's place reach the lines: never a row's text or id.
+
+enum class FlowVerbThen { Play, Show, Queue };
+
+struct FlowVerb {
+    const char *name;
+    const char *section;  // the row's section; nullptr for Show all
+    NSInteger row;        // its place in the section
+    unichar key;
+    unsigned short keyCode;
+    NSEventModifierFlags flags;
+    FlowVerbThen then;
+    const char *container;  // a container Show's kind word, "album" or "artist"; nullptr otherwise
+};
+
+const FlowVerb kFlowVerbs[] = {
+    {"return_track", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr},
+    {"shift_return_track", "Tracks", 1, '\r', 36, NSEventModifierFlagShift, FlowVerbThen::Play, nullptr},
+    {"option_return_track", "Tracks", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, nullptr},
+    {"return_album", "Albums", 0, '\r', 36, 0, FlowVerbThen::Show, "album"},
+    {"option_return_album", "Albums", 0, '\r', 36, NSEventModifierFlagOption, FlowVerbThen::Show, "album"},
+    {"return_artist", "Artists", 0, '\r', 36, 0, FlowVerbThen::Show, "artist"},
+    {"q_track", "Tracks", 0, 'q', 12, 0, FlowVerbThen::Queue, nullptr},
+    {"show_all", nullptr, 0, '\r', 36, 0, FlowVerbThen::Show, nullptr},
+};
+constexpr size_t kFlowVerbCount = sizeof(kFlowVerbs) / sizeof(kFlowVerbs[0]);
+const FlowVerb kFlowVerbOff = {"return_track", "Tracks", 0, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+
+// The result item a verb acts on, as the element shows it now: Local's (the header named Local's source; with one source
+// there are no headers, and Local is the first source), usable, its section's row'th row, or its Show all. -1 for none.
+NSInteger flowVerbItem(const FlowRun &run, const FlowVerb &verb) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger local = 0;
+    for (JLSearchResultItem *item in items) {
+        if (item.type == JLSearchResultItemSourceHeader) {
+            local = [item.title isEqualToString:@"Local"] ? item.source : -1;
+            if (local >= 0) break;
+        }
+    }
+    if (local < 0) return -1;
+    NSInteger seen = 0;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        JLSearchResultItem *item = items[i];
+        if (item.source != local || !item.usable) continue;
+        if (!verb.section) {
+            if (item.type == JLSearchResultItemShowAll) return (NSInteger)i;
+            continue;
+        }
+        if (item.type != JLSearchResultItemRow || ![item.section isEqualToString:@(verb.section)]) continue;
+        if (seen++ == verb.row) return (NSInteger)i;
+    }
+    return -1;
+}
+
+NSEvent *flowVerbKey(NSView *view, const FlowVerb &verb) {
+    NSString *characters = [NSString stringWithCharacters:&verb.key length:1];
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown
+                            location:NSZeroPoint
+                       modifierFlags:verb.flags
+                           timestamp:NSProcessInfo.processInfo.systemUptime
+                        windowNumber:view.window.windowNumber
+                             context:nil
+                          characters:characters
+         charactersIgnoringModifiers:characters
+                           isARepeat:NO
+                             keyCode:verb.keyCode];
+}
+
+// The verb's key on the item, selected first.
+bool flowVerbPress(const FlowRun &run, NSInteger index, const FlowVerb &verb) {
+    JLSearchResultsView *results = run.element.resultsView;
+    results.selectedIndex = index;
+    if (results.selectedIndex != index) return false;
+    [results.rowsView keyDown:flowVerbKey(results.rowsView, verb)];
+    return true;
+}
+
+// A track's id as Local gives its rows: the path, "#<subsong>" after it for a subsong.
+std::string flowTrackId(const metadb_handle_ptr &track) {
+    if (!track.is_valid()) return std::string();
+    const playable_location &location = track->get_location();
+    std::string id = location.get_path() ? location.get_path() : "";
+    if (location.get_subsong()) id += "#" + std::to_string(location.get_subsong());
+    return id;
+}
+
+// The reference corpus's tracks whose album or artist key, by Local's script, is the row's id: what its container's Show
+// must hold. On the reference's worker; none if the script didn't compile or the scan stopped.
+void flowContainerCount(FlowRunPtr run, bool album, std::string id, void (^then)(std::optional<size_t>)) {
+    titleformat_object::ptr script = run->groupScript;
+    auto count = std::make_shared<std::optional<size_t>>();
+    searchWork(run->ref, ^(SearchRun &r) {
+        if (script.is_empty()) return;
+        size_t n = 0;
+        pfc::string8 formatted;
+        for (size_t i = 0; i < r.unionList.get_count(); i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            formatted.reset();
+            r.unionList[i]->format_title(nullptr, formatted, script, nullptr);
+            const LocalGroups::Fields fields = LocalGroups::split(std::string_view(formatted.c_str(), formatted.length()));
+            if (album ? LocalGroups::albumKey(fields) == id : LocalGroups::artistKey(fields) == id) n++;
+        }
+        *count = n;
+    }, ^{
+        flowGuard(run, ^{
+            then(*count);
+        });
+    });
+}
+
+// After a verb's Show: Cmd+Z in the Browser panel gives the list before it, Cmd+Shift+Z the Show again (one undo point).
+std::pair<bool, std::string> flowVerbUndo(FlowRun &run, const RouterList &before, const RouterList &after) {
+    SimPlaylistController *panel = flowBrowserPanel(run);
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (!panel || browser == SIZE_MAX) return {false, "undo=0 redo=0"};
+    const bool keyUndo = routerUndoKey(*run.router, panel.playlistView, false);
+    const bool back = sameList(routerList(browser), before);
+    const bool keyRedo = routerUndoKey(*run.router, panel.playlistView, true);
+    const bool again = sameList(routerList(browser), after);
+    routerRestoreResponder(*run.router);
+    return {keyUndo && back && keyRedo && again, formatted("undo=%d redo=%d", keyUndo && back ? 1 : 0, keyRedo && again ? 1 : 0)};
+}
+
+void flowVerbNext(FlowRunPtr run);
+
+void flowVerbLine(FlowRunPtr run, const FlowVerb &verb, bool ok, NSInteger item, bool settled, const std::string &fields) {
+    note("search_flow_verb", "index=%lu verb=%s ok=%d item=%ld settled=%d playing=%d guard_stops=%u %s",
+         (unsigned long)run->index, verb.name, ok ? 1 : 0, (long)item, settled ? 1 : 0, routerPlaying() ? 1 : 0,
+         g_guardStops, fields.c_str());
+    if (ok) run->verbsOk++;
+    run->verbAt++;
+    flowAfter(run, kFlowQuietMs, ^{
+        flowVerbNext(run);
+    });
+}
+
+// A Play's outcome: the recorder's start at Now Playing's row, Now Playing the held track rows as a search with the typed
+// text's label, the start's track the row's, the results still covering, nothing playing.
+std::string flowVerbPlayed(FlowRun &run, const FlowVerb &verb, const simplaylist::RouterProbeCounts &at, const std::string &rowId,
+                           std::optional<size_t> want, const std::string &text, bool *ok) {
+    RouterRun &router = *run.router;
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const std::string start = routerStartText(router, counts);
+    const unsigned starts = counts.starts - at.starts;
+    const unsigned plays = counts.foundPlays - at.foundPlays;
+    const unsigned lock = counts.lockReached - at.lockReached;
+    const RouterList np = routerList(nowPlaying);
+    const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+    const bool startOk = start == formatted("nowplaying:%ld", (long)verb.row);
+    const bool countOk = want && *want > 0 && np.found && np.count == *want;
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && origin->label == LocalQuery::searchLabel(text);
+    const bool entityOk = origin && origin->entity == simplaylist::search::localSourceGuidText();
+    const bool viaOk = origin && origin->via.empty();
+    metadb_handle_ptr track;
+    const bool itemOk = nowPlaying != SIZE_MAX && counts.lastStartItem != SIZE_MAX &&
+                        playlist_manager::get()->playlist_get_item_handle(track, nowPlaying, counts.lastStartItem) &&
+                        flowTrackId(track) == rowId;
+    const bool coverKept = run.element.resultsCover;
+    *ok = starts == 1 && plays == 1 && lock == 0 && counts.lastForkResult == (int)jl_router::Result::Done && startOk && countOk &&
+          kindOk && labelOk && entityOk && viaOk && itemOk && coverKept && !routerPlaying() && g_guardStops == 0;
+    return formatted("start=%s start_ok=%d starts_delta=%u plays_delta=%u lock_reached=%u result=%d fork_us=%llu count=%zu "
+                     "want=%s count_ok=%d kind_ok=%d label_ok=%d entity_ok=%d via_ok=%d item_ok=%d cover_kept=%d",
+                     start.c_str(), startOk ? 1 : 0, starts, plays, lock, counts.lastForkResult,
+                     (unsigned long long)(counts.lastForkNs / NSEC_PER_USEC), np.count,
+                     want ? std::to_string(*want).c_str() : "-", countOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0,
+                     entityOk ? 1 : 0, viaOk ? 1 : 0, itemOk ? 1 : 0, coverKept ? 1 : 0);
+}
+
+// A Queue's outcome: the queue (flushed before) holds the row's track alone, by handle; the results still cover.
+std::string flowVerbQueued(FlowRun &run, const simplaylist::RouterProbeCounts &at, const std::string &rowId, bool *ok) {
+    auto manager = playlist_manager::get();
+    pfc::list_t<t_playback_queue_item> queue;
+    manager->queue_get_contents(queue);
+    const unsigned queues = simplaylist::routerProbeCounts().foundQueues - at.foundQueues;
+    const bool itemOk = queue.get_count() == 1 && flowTrackId(queue[0].m_handle) == rowId;
+    const bool coverKept = run.element.resultsCover;
+    *ok = queues == 1 && itemOk && coverKept && !routerPlaying() && g_guardStops == 0;
+    return formatted("queued=%zu queues_delta=%u item_ok=%d cover_kept=%d", queue.get_count(), queues, itemOk ? 1 : 0,
+                     coverKept ? 1 : 0);
+}
+
+// The verb on the item once found (and for a container, counted): pressed, its outcome awaited, then checked a quiet
+// moment later.
+void flowVerbAct(FlowRunPtr run, FlowVerb verb, NSInteger index, std::string rowId, std::string title,
+                 std::optional<size_t> want, bool settled) {
+    flowGuard(run, ^{
+        JLSearchController *element = run->element;
+        auto manager = playlist_manager::get();
+        if (verb.then == FlowVerbThen::Queue) manager->queue_flush();
+        const std::string text = run->candidates[run->plan.back()].text;
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        const RouterList before = routerList(browser);
+        const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+        const uint64_t genBefore = originBefore ? originBefore->gen : 0;
+        const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+        const size_t containersBefore = simplaylist::search::localSearchStats().containerResolves;
+        // The same row at the same place as when it was found (a container's count ran meanwhile).
+        const bool same = rowId == std::string([element probeRowIdAt:index].UTF8String ?: "");
+        const uint64_t actNs = nowNs();
+        const bool pressed = same && flowVerbPress(*run, index, verb);
+        flowWait(run, actNs, kFlowShowWaitNs, ^bool {
+            if (!pressed) return true;
+            if ([element probeShowing]) return false;
+            const simplaylist::RouterProbeCounts now = simplaylist::routerProbeCounts();
+            switch (verb.then) {
+                case FlowVerbThen::Play: return now.foundPlays != at.foundPlays;
+                case FlowVerbThen::Queue: return now.foundQueues != at.foundQueues;
+                case FlowVerbThen::Show: {
+                    const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+                    return origin && origin->gen != genBefore;
+                }
+            }
+            return true;
+        }, ^(bool came) {
+            const double resolveMs = (double)(nowNs() - actNs) / 1e6;
+            flowAfter(run, kFlowQuietMs, ^{
+                const std::string head = formatted("pressed=%d came=%d resolve_ms=%.2f", pressed ? 1 : 0, pressed && came ? 1 : 0,
+                                                   resolveMs);
+                bool ok = false;
+                if (verb.then == FlowVerbThen::Play) {
+                    const std::string fields = flowVerbPlayed(*run, verb, at, rowId, want, text, &ok);
+                    flowVerbLine(run, verb, ok && pressed && came, index, settled, head + " " + fields);
+                    return;
+                }
+                if (verb.then == FlowVerbThen::Queue) {
+                    const std::string fields = flowVerbQueued(*run, at, rowId, &ok);
+                    manager->queue_flush();
+                    flowVerbLine(run, verb, ok && pressed && came, index, settled, head + " " + fields);
+                    return;
+                }
+                // A Show: the Browser holds want tracks as a search, labelled with the typed text (a container's with
+                // its title), its entity Local's GUID (a container's with "/<kind>/<id>"), a new generation; the panel
+                // that shows the Browser shows it; the results uncovered and, with the embedded Browser, it first
+                // responder at its first item; one undo point.
+                const size_t browserNow = rolePlaylist(jl_router::Role::Browser);
+                const RouterList after = routerList(browserNow);
+                const std::optional<jl_router::Origin> origin = routerOrigin(browserNow);
+                const std::string wantLabel = verb.container ? title : LocalQuery::searchLabel(text);
+                std::string wantEntity = simplaylist::search::localSourceGuidText();
+                if (verb.container) wantEntity += std::string("/") + verb.container + "/" + rowId;
+                const bool countOk = want && *want > 0 && after.found && after.count == *want;
+                const bool kindOk = origin && origin->kind == "search";
+                const bool labelOk = origin && origin->label == wantLabel;
+                const bool entityOk = origin && origin->entity == wantEntity;
+                const bool genOk = origin && origin->gen != 0 && origin->gen != genBefore;
+                const bool holds = routerHolds(origin, after);
+                SimPlaylistController *panel = flowBrowserPanel(*run);
+                const bool panelOk = panel && panel.playlistView.itemCount == (NSInteger)after.count;
+                const bool uncovered = flowUncovered(*run);
+                const bool embedded = element.browserController != nil;
+                NSWindow *window = panel.playlistView.window;
+                const bool responder = !embedded || (window && window.firstResponder == panel.playlistView);
+                const bool focus = !embedded || (browserNow != SIZE_MAX && after.count > 0 &&
+                                                 manager->playlist_get_focus_item(browserNow) == 0);
+                // Option+Return on track row 0: the Browser's first track is the row's.
+                metadb_handle_ptr first;
+                const bool itemOk = verb.then != FlowVerbThen::Show || verb.container || !verb.section ||
+                                    (browserNow != SIZE_MAX && manager->playlist_get_item_handle(first, browserNow, 0) &&
+                                     flowTrackId(first) == rowId);
+                const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+                const size_t containers = stats.containerResolves - containersBefore;
+                const bool containerOk = !verb.container || containers == 1;
+                const auto [undoOk, undoFields] = flowVerbUndo(*run, before, after);
+                ok = pressed && came && countOk && kindOk && labelOk && entityOk && genOk && holds && panelOk && uncovered &&
+                     responder && focus && itemOk && containerOk && undoOk && !routerPlaying() && g_guardStops == 0;
+                flowVerbLine(run, verb, ok, index, settled,
+                             head + formatted(" count=%zu want=%s count_ok=%d kind_ok=%d label_ok=%d entity_ok=%d gen_ok=%d "
+                                              "holds=%d panel_ok=%d uncovered=%d embedded=%d responder=%d focus=%d item_ok=%d "
+                                              "container=%s container_resolves=%zu container_ms=%s %s",
+                                              after.count, want ? std::to_string(*want).c_str() : "-", countOk ? 1 : 0,
+                                              kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                                              holds ? 1 : 0, panelOk ? 1 : 0, uncovered ? 1 : 0, embedded ? 1 : 0,
+                                              responder ? 1 : 0, focus ? 1 : 0, itemOk ? 1 : 0,
+                                              verb.container ? verb.container : "-", containers,
+                                              verb.container ? formatted("%.2f", stats.lastContainerResolveMs).c_str() : "-",
+                                              undoFields.c_str()));
+            });
+        });
+    });
+}
+
+// The verb's row, once the element shows it: its id and held rows read, a container's tracks counted on the reference.
+void flowVerbRow(FlowRunPtr run, FlowVerb verb, bool settled) {
+    JLSearchController *element = run->element;
+    const NSInteger index = flowVerbItem(*run, verb);
+    if (index < 0) {
+        flowVerbLine(run, verb, false, -1, settled, "why=no_row");
+        return;
+    }
+    const std::string rowId = [element probeRowIdAt:index].UTF8String ?: "";
+    const std::string title = element.resultsView.items[(NSUInteger)index].title.UTF8String ?: "";
+    if (verb.container) {
+        flowContainerCount(run, std::strcmp(verb.container, "album") == 0, rowId, ^(std::optional<size_t> want) {
+            flowVerbAct(run, verb, index, rowId, title, want, settled);
+        });
+        return;
+    }
+    std::optional<size_t> want;
+    if (!verb.section) {
+        want = run->candidates[run->plan.back()].hits;  // Show all: every hit, as Return's Show
+    } else if (verb.then == FlowVerbThen::Queue) {
+        want = 1;
+    } else {
+        const NSInteger held = [element probeHeldRowsAt:index];  // a track's Play or Show: the held track rows
+        if (held > 0) want = (size_t)held;
+    }
+    flowVerbAct(run, verb, index, rowId, title, want, settled);
+}
+
+void flowVerbNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->verbAt >= kFlowVerbCount) {
+            flowStep(run, "verbs", run->verbsOk == kFlowVerbCount,
+                     formatted("verbs=%zu verbs_ok=%u", kFlowVerbCount, run->verbsOk));
+            flowAfter(run, kBetweenTrialsMs, ^{
+                flowEmpty(run);
+            });
+            return;
+        }
+        const FlowVerb verb = kFlowVerbs[run->verbAt];
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan.back()].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool settled) {
+            // The row once the results show it: Local's albums and artists come a hop after its tracks.
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return run->element.resultsCover && flowVerbItem(*run, verb) >= 0;
+            }, ^(bool) {
+                flowAfter(run, kFlowHopMs, ^{
+                    flowVerbRow(run, verb, settled);
+                });
+            });
+        });
+    });
+}
+
+void flowVerbs(FlowRunPtr run) {
+    run->verbAt = 0;
+    run->verbsOk = 0;
+    flowVerbNext(run);
+}
+
+// Mode 0, after the typing: Return on Local's first track row with Browsing off. Browsing's prompt with its two buttons;
+// nothing resolved, written, played, queued or shown, no Now Playing. Then [Not Now], so the prompt step starts from none.
+void flowVerbOff(FlowRunPtr run) {
+    JLSearchController *element = run->element;
+    const NSInteger index = flowVerbItem(*run, kFlowVerbOff);
+    const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+    const uint64_t actNs = nowNs();
+    const bool pressed = index >= 0 && flowVerbPress(*run, index, kFlowVerbOff);
+    flowWait(run, actNs, kFlowBrowserWaitNs, ^bool {
+        return !pressed || flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
+    }, ^(bool) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool notice = flowStripLast(*run) == simplaylist::kSearchBrowsingPrompt;
+            const FlowWrites w = flowWritesSince(*run);
+            const bool showing = [element probeShowing];
+            JLSearchStripView *strip = element.strip;
+            NSButton *notNow = [strip buttonTitled:@(simplaylist::kNotNowTitle)];
+            const bool buttons = [strip buttonTitled:@(simplaylist::kTurnOnBrowsingTitle)] != nil && notNow != nil;
+            const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+            const bool nothing = counts.foundPlays == at.foundPlays && counts.foundQueues == at.foundQueues &&
+                                 counts.starts == at.starts && counts.shows == at.shows;
+            const bool noNowPlaying = rolePlaylist(jl_router::Role::NowPlaying) == SIZE_MAX;
+            [notNow performClick:nil];
+            flowAfter(run, kFlowHopMs, ^{
+                const bool dismissed = flowStripLast(*run) != simplaylist::kSearchBrowsingPrompt;
+                const bool ok = pressed && notice && buttons && !showing && w.ok() && nothing && noNowPlaying && dismissed &&
+                                !routerPlaying() && g_guardStops == 0;
+                flowStep(run, "verb_off", ok,
+                         formatted("item=%ld pressed=%d notice=%d buttons=%d showing=%d nothing=%d no_np=%d dismissed=%d %s",
+                                   (long)index, pressed ? 1 : 0, notice ? 1 : 0, buttons ? 1 : 0, showing ? 1 : 0,
+                                   nothing ? 1 : 0, noNowPlaying ? 1 : 0, dismissed ? 1 : 0, flowWritesFields(w).c_str()));
+                flowAfter(run, kFlowQuietMs, ^{
+                    flowPrompt(run);
+                });
+            });
+        });
     });
 }
 
