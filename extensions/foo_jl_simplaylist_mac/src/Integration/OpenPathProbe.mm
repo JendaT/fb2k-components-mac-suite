@@ -22533,9 +22533,9 @@ void flowRowDrag(FlowRunPtr run) {
 //               makes its own Show, the last Show's text typed again and Return (row: Option+Return on Local's first track
 //               row), then presses Backspace in the panel showing the Browser, the view first responder, through its
 //               keyDown:. After a Back the results cover again, the field has its text and the focus is where the case
-//               says, the Browser's list and generation as they were (removed=0 kept=1). Then one repeat of the key through
-//               NSApp's sendEvent:, where the element's key monitor is, which must leave the text whole, and the key's
-//               release. again_* is the same Return (or verb) after it: no Show written (again_shows=0), the list kept,
+//               says, the Browser's list and generation as they were (removed=0 kept=1). Then one repeat of the key as the
+//               app would give it (flowSendKey), which the element's key monitor must swallow (swallowed=1) and which
+//               must leave the text whole, and the key's release. again_* is the same Return (or verb) after it: no Show written (again_shows=0), the list kept,
 //               the results uncovered, the embedded Browser first responder.
 //   field        Return's Show: Back to the field, then Return
 //   row          the row verb's: Back to that row, by its id, then Option+Return on it
@@ -22550,6 +22550,8 @@ void flowRowDrag(FlowRunPtr run) {
 //   typed_again  after Back and the key's release a fresh Backspace sent as the repeats were deletes in the field
 //                (control=1, so the repeats' way does reach it); the same text typed again is a new search, and Return
 //                writes one Show
+//   rebuilt      Local's corpus rebuilt after the Show, with no new search (rebuilt=1: it took over): Back works, and
+//                Return, with the same text and search, writes one Show
 //   other_show   a Show in Browser of the 10k fixture's first tracks, as a playlist panel's: Backspace does nothing
 // Last, the last Show again, for the steps after. No playlist panel is in this trial's layouts, so the drops between the
 // Browser and one are the router trial's (browser_drop). Only flags and counts reach the lines.
@@ -22582,18 +22584,21 @@ struct FlowBackSeen {
     std::string focus = "-";  // field, row, browser or other
     NSInteger selected = -1;
     bool textWhole = false;
+    bool swallowed = false;  // the repeat, by the element's key monitor
     bool kept = false;
     long long removed = 0;
     unsigned hashes = 0;  // the Browser's set read whole to answer the press
 
-    bool back(const char *where) const { return uncoveredBefore && taken && cover && focus == where && textWhole && kept; }
+    bool back(const char *where) const {
+        return uncoveredBefore && taken && cover && focus == where && textWhole && swallowed && kept;
+    }
     bool nothing() const { return uncoveredBefore && taken && !cover && focus == "browser" && textWhole && kept; }
 };
 
 std::string flowBackFields(const FlowBackSeen &seen) {
-    return formatted("uncovered_before=%d taken=%d cover=%d focus=%s text_whole=%d removed=%lld kept=%d hashes=%u",
+    return formatted("uncovered_before=%d taken=%d cover=%d focus=%s text_whole=%d swallowed=%d removed=%lld kept=%d hashes=%u",
                      seen.uncoveredBefore ? 1 : 0, seen.taken ? 1 : 0, seen.cover ? 1 : 0, seen.focus.c_str(),
-                     seen.textWhole ? 1 : 0, seen.removed, seen.kept ? 1 : 0, seen.hashes);
+                     seen.textWhole ? 1 : 0, seen.swallowed ? 1 : 0, seen.removed, seen.kept ? 1 : 0, seen.hashes);
 }
 
 const char *flowBackFocus(const FlowRun &run) {
@@ -22624,12 +22629,25 @@ NSEvent *flowDeleteEvent(NSView *view, NSEventType type, unichar key, NSEventMod
                              keyCode:key == NSDeleteFunctionKey ? 117 : 51];
 }
 
+// A key event given to the element's window as the running app gives one: through NSApp, where the element's key monitor
+// reads it, then to the window's first responder unless the monitor swallowed it. NSApp gives a key to its key window
+// alone, and the sandbox's app, never active, has none, so the second half is done here. Whether it was swallowed.
+bool flowSendKey(const FlowRun &run, NSEvent *event) {
+    NSWindow *window = run.element.view.window;
+    const NSUInteger before = [run.element probeDeleteRepeatsSwallowed];
+    const bool keyed = NSApp.keyWindow == window;
+    [NSApp sendEvent:event];
+    const bool swallowed = [run.element probeDeleteRepeatsSwallowed] != before;
+    if (!swallowed && !keyed) [window sendEvent:event];
+    return swallowed;
+}
+
 NSString *flowBackText(const std::string &text) {
     return [NSString stringWithUTF8String:text.c_str()] ?: @"";
 }
 
 // Backspace (flags Command: Cmd+Backspace) in the panel showing the Browser, its view first responder a hop before. expect:
-// a Back, waited for; otherwise a quiet moment. Then a repeat and the release through NSApp, and what all that left.
+// a Back, waited for; otherwise a quiet moment. Then a repeat and the release (flowSendKey), and what all that left.
 void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModifierFlags flags, bool expect,
                    void (^then)(FlowBackSeen)) {
     SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
@@ -22653,7 +22671,8 @@ void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModif
             flowAfter(run, kFlowHopMs, ^{
                 seen->hashes = simplaylist::routerProbeCounts().holdHashes - hashes;
                 NSView *window = run->element.view;
-                [NSApp sendEvent:flowDeleteEvent(window, NSEventTypeKeyDown, NSDeleteCharacter, flags, true)];
+                seen->swallowed =
+                    flowSendKey(*run, flowDeleteEvent(window, NSEventTypeKeyDown, NSDeleteCharacter, flags, true));
                 flowAfter(run, kFlowHopMs, ^{
                     const FlowBackAt now = flowBackNow();
                     seen->cover = flowBackCovers(*run);
@@ -22662,7 +22681,7 @@ void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModif
                     seen->textWhole = [run->element.searchBar.text isEqualToString:flowBackText(text)];
                     seen->kept = flowBackSame(now, at);
                     seen->removed = (long long)at.list.count - (long long)now.list.count;
-                    [NSApp sendEvent:flowDeleteEvent(window, NSEventTypeKeyUp, NSDeleteCharacter, flags, false)];
+                    flowSendKey(*run, flowDeleteEvent(window, NSEventTypeKeyUp, NSDeleteCharacter, flags, false));
                     flowAfter(run, kFlowHopMs, ^{
                         then(*seen);
                     });
@@ -22917,29 +22936,57 @@ void flowBackEdited(FlowRunPtr run) {
     });
 }
 
+// Return on the last Show's text once more, which must write: then(whether one Show came with every hit of it, its fields).
+void flowBackReturnWrites(FlowRunPtr run, bool ready, void (^then)(bool, std::string)) {
+    const FlowCandidate last = run->candidates[run->plan.back()];
+    const unsigned shows = simplaylist::routerProbeCounts().shows;
+    flowBackShown(run, ^bool {
+        return ready && flowReturn(*run);
+    }, ^(bool came, FlowBackAt after) {
+        const unsigned written = simplaylist::routerProbeCounts().shows - shows;
+        const bool countOk = after.list.count == last.hits;
+        const bool uncovered = flowUncovered(*run);
+        then(came && written == 1 && countOk && uncovered,
+             formatted("new_shown=%d new_shows=%u count_ok=%d uncovered=%d", came ? 1 : 0, written, countOk ? 1 : 0,
+                       uncovered ? 1 : 0));
+    });
+}
+
 void flowBackTypedAgain(FlowRunPtr run) {
     const FlowCandidate last = run->candidates[run->plan.back()];
     flowBackShow(run, ^(bool shown, FlowBackAt at) {
         flowBackPress(run, at, last.text, 0, true, ^(FlowBackSeen seen) {
-            [NSApp sendEvent:flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false)];
+            const bool swallowed = flowSendKey(
+                *run, flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false));
             flowAfter(run, kFlowHopMs, ^{
                 NSString *whole = flowBackText(last.text);
                 NSString *left = run->element.searchBar.text ?: @"";
-                const bool control = left.length < whole.length && [whole hasPrefix:left];
+                const bool control = !swallowed && left.length < whole.length && [whole hasPrefix:left];
                 flowBackType(run, last.text, ^(bool typed) {
-                    const unsigned shows = simplaylist::routerProbeCounts().shows;
-                    flowBackShown(run, ^bool {
-                        return typed && flowReturn(*run);
-                    }, ^(bool came, FlowBackAt after) {
-                        const unsigned written = simplaylist::routerProbeCounts().shows - shows;
-                        const bool countOk = after.list.count == last.hits;
-                        const bool uncovered = flowUncovered(*run);
-                        flowBackLine(run, "typed_again",
-                                     shown && seen.back("field") && control && came && written == 1 && countOk && uncovered,
+                    flowBackReturnWrites(run, typed, ^(bool wrote, std::string fields) {
+                        flowBackLine(run, "typed_again", shown && seen.back("field") && control && wrote,
                                      formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) +
-                                         formatted(" control=%d new_shown=%d new_shows=%u count_ok=%d uncovered=%d", control ? 1 : 0,
-                                                   came ? 1 : 0, written, countOk ? 1 : 0, uncovered ? 1 : 0));
+                                         formatted(" control=%d ", control ? 1 : 0) + fields);
                     });
+                });
+            });
+        });
+    });
+}
+
+void flowBackRebuilt(FlowRunPtr run) {
+    const std::string text = run->candidates[run->plan.back()].text;
+    flowBackShow(run, ^(bool shown, FlowBackAt at) {
+        const uint64_t corpus = simplaylist::search::localCorpusId();
+        simplaylist::search::probeRebuildLocalCorpus();
+        flowWait(run, nowNs(), kFlowSettleWaitNs, ^bool {
+            return simplaylist::search::localCorpusId() != corpus;
+        }, ^(bool rebuilt) {
+            flowBackPress(run, at, text, 0, true, ^(FlowBackSeen seen) {
+                flowBackReturnWrites(run, true, ^(bool wrote, std::string fields) {
+                    flowBackLine(run, "rebuilt", shown && rebuilt && seen.back("field") && wrote,
+                                 formatted("shown=%d rebuilt=%d ", shown ? 1 : 0, rebuilt ? 1 : 0) + flowBackFields(seen) +
+                                     " " + fields);
                 });
             });
         });
@@ -22966,7 +23013,8 @@ void flowBackOtherShow(FlowRunPtr run) {
 }
 
 void (*const kFlowBacks[])(FlowRunPtr) = {flowBackField,   flowBackRowCase, flowBackCommand,    flowBackSorted,
-                                          flowBackPutBack, flowBackEdited,  flowBackTypedAgain, flowBackOtherShow};
+                                          flowBackPutBack, flowBackEdited,  flowBackTypedAgain, flowBackRebuilt,
+                                          flowBackOtherShow};
 constexpr size_t kFlowBackCount = sizeof(kFlowBacks) / sizeof(kFlowBacks[0]);
 
 void flowBackNext(FlowRunPtr run) {

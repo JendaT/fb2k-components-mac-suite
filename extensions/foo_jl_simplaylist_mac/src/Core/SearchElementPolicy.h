@@ -86,12 +86,18 @@ struct ShowKey {
     int engine = 0;           // search_engine
     uint64_t generation = 0;  // the source's search: the current text's, or for a row the one it came from; 0 for none
     uint32_t kind = 0;        // Rows, Container: the row's kind
+    size_t count = 0;         // Rows: how many are held; a later page of the same search adds to them
     std::string id;           // Container: the row's id
     std::string text;         // Results, Rows: normalized
+    // Results, Container, of Local's alone: what its resolve reads past the search. The corpus's id, as a rebuild a search
+    // started takes over only after that search; and the library selection's sort pattern.
+    uint64_t corpus = 0;
+    std::string sort;
 
     bool operator==(const ShowKey &other) const {
         return what == other.what && source == other.source && scope == other.scope && engine == other.engine &&
-               generation == other.generation && kind == other.kind && id == other.id && text == other.text;
+               generation == other.generation && kind == other.kind && count == other.count && id == other.id &&
+               text == other.text && corpus == other.corpus && sort == other.sort;
     }
 };
 

@@ -93,6 +93,9 @@ void testShowKey() {
     other("a row's Show", [](ShowKey &k) { k.what = ShowKey::What::Rows; });
     other("another kind", [](ShowKey &k) { k.kind = 1; });
     other("another id", [](ShowKey &k) { k.id = "x"; });
+    other("more rows held", [](ShowKey &k) { k.count = 6; });
+    other("a rebuilt corpus", [](ShowKey &k) { k.corpus = 2; });
+    other("another sort pattern", [](ShowKey &k) { k.sort = "%date%"; });
     ShowKey unsearched = results;
     unsearched.generation = 0;
     CHECK(!sameShow(unsearched, unsearched), "a source not searched yet: never the same");

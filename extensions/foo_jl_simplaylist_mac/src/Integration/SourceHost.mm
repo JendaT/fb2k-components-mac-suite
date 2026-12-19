@@ -400,7 +400,8 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
                            allHandles(item.source, item.ref.kind));
     }
 
-    // A Show's key (S43) but for what it shows: the source, its scope, the engine as stored now, and the search.
+    // A Show's key (S43) but for what it shows: the source, its scope, the engine as stored now, the search, and for a
+    // resolve of Local's its corpus as it is now and its sort pattern. Held rows are the search's own.
     ShowKey showKey(ShowKey::What what, size_t source, uint64_t generation) const {
         ShowKey key;
         key.what = what;
@@ -409,6 +410,10 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         key.engine = (int)simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine,
                                                            simplaylist_config::kDefaultSearchEngine);
         key.generation = generation;
+        if (what != ShowKey::What::Rows && registry().providers[providerOf[source]].guid == localSourceGuidText()) {
+            key.corpus = localCorpusId();
+            key.sort = localSortPattern();
+        }
         return key;
     }
 
@@ -428,7 +433,8 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         switch (use.then) {
             case ResolveUse::Then::Show:
                 if (!simplaylist::showFound(tracks, use.show, set, hold)) return {ShowOutcome::Refused, std::string()};
-                shownKey = use.key;
+                // A Show that left tracks out leaves no key, so asking again tries them again.
+                shownKey = message.empty() ? std::optional<ShowKey>(use.key) : std::nullopt;
                 return {ShowOutcome::Shown, std::move(message)};
             case ResolveUse::Then::Play: {
                 size_t start = use.start;
@@ -652,6 +658,8 @@ public:
             impl->finishShow(ShowOutcome::Failed, std::move(text));
             return;
         }
+        // The corpus the resolve read, not the one at the ask: the first Return may come before there is one.
+        if (const uint64_t corpus = localResolvedCorpus()) impl->showUse.key.corpus = corpus;
         // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
         auto [outcome, said] = impl->act(impl->showSource, impl->showUse, tracks, std::move(text), localResolvedSet());
         impl->finishShow(outcome, std::move(said));
@@ -919,6 +927,7 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
             use.then = Then::Show;
             use.key = impl.showKey(ShowKey::What::Rows, source, impl.session.rowsGeneration(source));
             use.key.kind = (uint32_t)kind;
+            use.key.count = taken.size();
             use.key.text = impl.text;
             use.failText = p.name + " couldn't show these tracks";
             break;

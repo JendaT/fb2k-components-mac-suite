@@ -1133,13 +1133,20 @@ struct DeliverTimer {
 };
 #endif
 
-// localResolvedSet's answer while an on_resolved runs.
-const simplaylist::TrackSet *g_resolvedSet = nullptr;  // main's
-struct ResolvedSetScope {
-    explicit ResolvedSetScope(const simplaylist::TrackSet *set) { g_resolvedSet = set; }
-    ~ResolvedSetScope() { g_resolvedSet = nullptr; }
-    ResolvedSetScope(const ResolvedSetScope &) = delete;
-    ResolvedSetScope &operator=(const ResolvedSetScope &) = delete;
+// localResolvedSet's and localResolvedCorpus's answers while an on_resolved runs. Main's.
+const simplaylist::TrackSet *g_resolvedSet = nullptr;
+uint64_t g_resolvedCorpus = 0;
+struct ResolvedScope {
+    explicit ResolvedScope(const Job &job) {
+        g_resolvedSet = job.set ? &*job.set : nullptr;
+        g_resolvedCorpus = job.build ? job.build->id : 0;
+    }
+    ~ResolvedScope() {
+        g_resolvedSet = nullptr;
+        g_resolvedCorpus = 0;
+    }
+    ResolvedScope(const ResolvedScope &) = delete;
+    ResolvedScope &operator=(const ResolvedScope &) = delete;
 };
 
 // The job's completion, on main, or for a search that groups its hop 1: the track page alone, hop 2 completing it. Nothing
@@ -1169,7 +1176,7 @@ void deliverNow(const JobPtr &job) {
     try {
         if (job->resolve) {
             metadb_handle_list none;
-            const ResolvedSetScope set(job->set ? &*job->set : nullptr);
+            const ResolvedScope resolved(*job);
             job->notify->on_resolved(job->status, job->status == jl_source_ok ? job->hits : none, job->message.c_str());
             return;
         }
@@ -1297,8 +1304,7 @@ LocalTaskPtr submit(JobPtr job) {
     job->albumScript = s.albumScript;
     job->groupScript = s.groupScript;
     if (job->resolve) {
-        const std::string pattern = simplaylist_config::getConfigString(
-            simplaylist_config::kLibrarySelectionSortPattern, simplaylist_config::kDefaultLibrarySelectionSortPattern);
+        const std::string pattern = simplaylist::search::localSortPattern();
         if (!pattern.empty()) job->sortScript = TitleFormatHelper::compileWithFallback(pattern.c_str(), "");
     }
     // A dirty corpus is rebuilt at a search start, at least kRebuildGapNs after the last build began, with the engines
@@ -1460,6 +1466,18 @@ FB2K_SERVICE_FACTORY(LocalSourceProvider);
 namespace simplaylist::search {
 
 const TrackSet *localResolvedSet() { return g_resolvedSet; }
+uint64_t localResolvedCorpus() { return g_resolvedCorpus; }
+
+// With no corpus, or one the next submit drops for another engine, the next resolve's is a new one.
+uint64_t localCorpusId() {
+    const State &s = state();
+    return s.current ? s.current->id : 0;
+}
+
+std::string localSortPattern() {
+    return simplaylist_config::getConfigString(simplaylist_config::kLibrarySelectionSortPattern,
+                                               simplaylist_config::kDefaultLibrarySelectionSortPattern);
+}
 
 const char *localSourceGuidText() { return kLocalGuidText; }
 
@@ -1516,6 +1534,12 @@ void resetLocalDeliverMax() {
 }
 
 uint64_t localDeliverTotalNs() { return state().deliverTotalNs; }
+
+void probeRebuildLocalCorpus() {
+    const State &s = state();
+    if (g_quitting || !s.current || s.snapshot || s.next) return;
+    startSnapshot(s.current->coreReady, s.current->ownReady);
+}
 #endif
 
 }  // namespace simplaylist::search

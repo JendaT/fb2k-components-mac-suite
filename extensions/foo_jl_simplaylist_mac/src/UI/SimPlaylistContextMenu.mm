@@ -33,6 +33,8 @@ struct ReloadOperation {
     // Context menu manager - must be stored for execute_by_id to work
     contextmenu_manager_v2::ptr _contextMenuManager;
     contextmenu_manager::ptr _contextMenuManagerV1;
+    // The v2 manager's tree, kept while its menu is up: the SDK doesn't say whether a pick needs it
+    menu_tree_item::ptr _contextMenuRoot;
     // Store handles for custom menu actions (Reload Info)
     metadb_handle_list _contextMenuHandles;
     // Active reload operations for progress tracking
@@ -59,12 +61,14 @@ struct ReloadOperation {
         // Show menu
         NSPoint screenPoint = [view.window convertPointToScreen:[view convertPoint:point toView:nil]];
         [menu popUpMenuPositioningItem:nil atLocation:screenPoint inView:nil];
+        _contextMenuRoot.release();
     });
 }
 
 // The track menu for these tracks, its manager and handles kept for the click handlers; nil when the host builds none.
 - (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles {
     // Clear previous managers
+    _contextMenuRoot.release();
     _contextMenuManager.release();
     _contextMenuManagerV1.release();
 
@@ -86,6 +90,7 @@ struct ReloadOperation {
     menu_tree_item::ptr root = _contextMenuManager->build_menu();
 
     if (!root.is_valid()) return nil;
+    _contextMenuRoot = root;
 
     // Build NSMenu: SimPlaylist's own items around the host's, from menu_tree_item (SimPlaylistTrackMenu.h)
     return [SimPlaylistTrackMenu menuWithSource:self

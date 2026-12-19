@@ -1270,7 +1270,8 @@ def search_flow_trial(index, trial):
          "mask_copy=1 album_item=9 album_drag=0 types_file_url=1 urls_only=1 url_same=1 stats_known=1 via_link=1")
     # S43's Back to the results: a line a case, then the step.
     def seen(focus="field", cover=1, hashes=0):
-        return ("uncovered_before=1 taken=1 cover=%d focus=%s text_whole=1 removed=0 kept=1 hashes=%d" % (cover, focus, hashes))
+        return ("uncovered_before=1 taken=1 cover=%d focus=%s text_whole=1 swallowed=%d removed=0 kept=1 hashes=%d" % (
+            cover, focus, cover, hashes))
     again = " again=1 again_shows=0 again_kept=1 again_uncovered=1 again_responder=1"
     for case, body in (("field", seen() + again), ("row", "row_ok=1 " + seen("row") + again),
                        ("command", "forward_kept=1 menu=1 remove_item=0 " + seen() + again),
@@ -1278,9 +1279,10 @@ def search_flow_trial(index, trial):
                        ("put_back", "gone=1 gone_cover=0 " + seen(hashes=1) + again),
                        ("edited", "typed=1 " + seen() + " count=9000 want=9000 count_ok=1"),
                        ("typed_again", seen() + " control=1 new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
+                       ("rebuilt", "rebuilt=1 " + seen() + " new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
                        ("other_show", "replaced=1 count=3 " + seen("browser", 0))):
         note("search_flow_back", "case=%s ok=1 playing=0 guard_stops=0 shown=1 %s" % (case, body))
-    step("browser_back", "cases=8 cases_ok=8 last_show=1")
+    step("browser_back", "cases=9 cases_ok=9 last_show=1")
     step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
     step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
          "np_same=1")

@@ -402,7 +402,8 @@ How (the cheapest exact rule):
   the hash is the hold's, it takes the new set mark.
 - **Cost:**
   - a check, constant time;
-  - per Show, the set hash on the worker: about 0.14 µs a track, so about 4 ms at Instant's 30,000 and 11 ms at 80k
+  - per Show, the set hash on the worker (another provider's tracks: on main up to 10,000, about 1.4 ms, and above that
+    none, so a set change ends the hold): about 0.14 µs a track, so about 4 ms at Instant's 30,000 and 11 ms at 80k
     (estimated from D545's order hash, unmeasured);
   - after a set change with an equal count (a redo, a removal and re-add), one hash on main at that key: about 11 ms
     at 80k.
@@ -433,9 +434,16 @@ How (the cheapest exact rule):
 
 **Forward again without a write.** A Show's key is what makes its hits:
 - for Return and Show all: the normalized text, the marked source and its scope (the split), the engine, and the
-  session's search generation for that source (a new search, a rebuilt corpus or an engine change gives a new one);
+  session's search generation for that source (each search start makes a new one);
 - for a row's Show: the Show it makes, not the verb: the source and scope, the kind and id (a track row's ⌥Return: its
-  section and the text), the engine, and the generation of the search the row came from.
+  section, how many rows it holds, and the text), the engine, and the generation of the search the row came from;
+- for both but a track row's ⌥Return, with Local: the id of the corpus the resolve read and the library selection's sort
+  pattern. A search of a changed library starts the rebuild and is still served by the old corpus, so the corpus can
+  change with no new search (K1's review, D578).
+
+A library change with no search after it changes nothing here: only a search or a resolve starts a rebuild, a held Show
+asks for neither, and until then the results on screen and the Show are of the same corpus. A Show that left tracks out ("3 tracks couldn't be found") has no key, so
+asking again tries them again.
 
 While the Browser holds a Show with the same key, Return in the field, Show all or the same row's Show only dismisses
 the results and focuses the Browser where its focus is, or at its first row when it has none. There is no Show and no

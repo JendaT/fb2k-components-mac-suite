@@ -8858,9 +8858,9 @@ def sf_back(case, *edits):
 
 check("search flow: the Back's evidence", sf_evidence(SF_BACK),
       ["to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the header, no hash) and "
-       "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat left the "
-       "text whole, each same Return wrote 0 Shows; the same text typed again wrote 1; nothing after another Show; no Remove in "
-       "the track menu"])
+       "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat swallowed "
+       "and the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1, and so did the same Return after "
+       "Local's index was rebuilt; nothing after another Show; no Remove in the track menu"])
 SF_BACK_REMOVED = sf_back("field", ("cover", "0"), ("focus", "browser"), ("removed", "1"), ("kept", "0"))
 check("search flow: a Backspace that removed a track fails", sf_case(SF_BACK_REMOVED), "fail: " + SF_BACK)
 for named, case, edits, why in (
@@ -8868,6 +8868,7 @@ for named, case, edits, why in (
          "after Return's Show: the Browser changed, 1 removed, the results don't cover, the focus in browser, not field"),
         ("a repeat that deleted in the field", "field", (("text_whole", "0"),),
          "after Return's Show: the field's text not whole after a repeat"),
+        ("a repeat nothing swallowed", "field", (("swallowed", "0"),), "after Return's Show: a repeat not swallowed"),
         ("a second Return that wrote", "field", (("again_shows", "1"), ("again_kept", "0")),
          "after Return's Show: the Browser changed by the second Return, the second Return wrote 1 Shows"),
         ("a row's Show back to the field", "row", (("focus", "field"), ("row_ok", "0")),
@@ -8884,7 +8885,10 @@ for named, case, edits, why in (
         ("the repeats' way not reaching the field", "typed_again", (("control", "0"),),
          "the same text typed again: a fresh Backspace didn't reach the field"),
         ("a new search's Return that wrote nothing", "typed_again", (("new_shows", "0"), ("new_shown", "0")),
-         "the same text typed again: the new search's Show didn't come, the new search's Return wrote 0 Shows"),
+         "the same text typed again: the new Show didn't come, that Return wrote 0 Shows"),
+        ("a Return refused after the index was rebuilt", "rebuilt", (("new_shows", "0"), ("new_shown", "0")),
+         "Local's index rebuilt: the new Show didn't come, that Return wrote 0 Shows"),
+        ("an index that wasn't rebuilt", "rebuilt", (("rebuilt", "0"),), "Local's index rebuilt: the index didn't change"),
         ("a Back over another Show", "other_show", (("cover", "1"), ("focus", "field")),
          "another Show in the Browser: the results cover, the focus in field, not browser"),
         ("a guard stop", "row", (("guard_stops", "1"),), "after a row's Show: guard stops 1")):

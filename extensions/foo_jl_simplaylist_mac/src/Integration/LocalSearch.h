@@ -49,6 +49,13 @@ jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_res
 // Inside an on_resolved of Local's, the set of the tracks it delivers (Core/ShowHold.h, S43), hashed on the search queue
 // with the resolve; null for track refs alone, which no queue resolves, and outside one. Main.
 const TrackSet *localResolvedSet();
+// Inside the same, the id of the corpus the resolve read; 0 for track refs alone, and outside one. Main.
+uint64_t localResolvedCorpus();
+// The id of the corpus a resolve started now would read, 0 before the first. A search of a changed library starts the
+// rebuild and is still served by the old corpus, so the id can change with no new search (S43's Show key). Main.
+uint64_t localCorpusId();
+// The library selection's sort pattern, which every query and container resolve of Local's sorts by. Main.
+std::string localSortPattern();
 
 // The host's last session closed: the corpus, both engines' indexes and the corpus's callbacks go, and any running
 // build is aborted. Searches already queued still complete (cancelled). Main.
@@ -93,6 +100,9 @@ void resetLocalDeliverMax();
 // Every delivery's time on main since launch, as the longest one is timed (U3-1 P6 review: the busy watch's attribution
 // takes it at each pass's start and end). Main.
 uint64_t localDeliverTotalNs();
+// A rebuild of the corpus begun now, as a search of a changed library begins one (S43's rebuilt case): the current one
+// serves until it takes over, under a new localCorpusId. Nothing with no corpus, or with a rebuild running. Main.
+void probeRebuildLocalCorpus();
 #endif
 
 }  // namespace simplaylist::search

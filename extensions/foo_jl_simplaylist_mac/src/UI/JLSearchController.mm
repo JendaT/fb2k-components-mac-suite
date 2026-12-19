@@ -212,6 +212,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ShowOrigin _shownFrom;         // the Show the session's hold is for
     DeleteRepeats _deleteRepeats;  // the held Backspace's repeats after a Back
     id _repeatMonitor;             // the key monitor that swallows them, while they may come
+#if SIMPLAYLIST_PROBE
+    NSUInteger _probeRepeatsSwallowed;
+#endif
     // U3-1 P3: the results and their cover.
     std::vector<SearchSession::LayoutItem> _layout;          // what the results view shows, item for item
     std::optional<SearchSession::LayoutItem> _focusedItem;  // the selected row's, while it is
@@ -956,6 +959,9 @@ uint64_t g_probeRefreshNs = 0;
         if (!strongSelf || !strongSelf->_deleteRepeats.swallowing()) return event;
         if (strongSelf->_deleteRepeats.swallows(event.type == NSEventTypeKeyDown,
                                                 simplaylist::isDeleteKeyEvent(event, true), event.isARepeat)) {
+#if SIMPLAYLIST_PROBE
+            strongSelf->_probeRepeatsSwallowed++;
+#endif
             return nil;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1037,6 +1043,10 @@ uint64_t g_probeRefreshNs = 0;
     if (!_session || index < 0 || (size_t)index >= _layout.size()) return NO;
     const std::optional<HostDragTrack> track = _session->dragTrack(_layout[(size_t)index]);
     return track && track->stats.known();
+}
+
+- (NSUInteger)probeDeleteRepeatsSwallowed {
+    return _probeRepeatsSwallowed;
 }
 #endif
 

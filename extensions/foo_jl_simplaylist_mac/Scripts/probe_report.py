@@ -11248,19 +11248,21 @@ SEARCH_FLOW_BACK = ("Back to the results: Backspace in the Browser brings a held
 FLOW_BACKS = (("field", "after Return's Show"), ("row", "after a row's Show"), ("command", "Cmd+Backspace"),
               ("sorted", "after a sort of the Browser"), ("put_back", "a track taken out and put back"),
               ("edited", "after an edit"), ("typed_again", "the same text typed again"),
+              ("rebuilt", "Local's index rebuilt"),
               ("other_show", "another Show in the Browser"))
-# The flags every case's line has, then each case's own, with what a 0 means. cover, focus, hashes, again_shows, new_shows and
-# remove_item aren't flags of that kind: search_flow_back_why reads them.
+# The flags every case's line has, then each case's own, with what a 0 means. cover, focus, swallowed, hashes, again_shows,
+# new_shows and remove_item aren't flags of that kind: search_flow_back_why reads them.
 FLOW_BACK_FLAGS = (("shown", "the Show didn't come"), ("replaced", "the other Show didn't come"),
                    ("forward_kept", "Forward Delete did something"), ("menu", "no track menu"),
                    ("sorted", "the Browser wasn't sorted"), ("gone", "not nothing with a track out"),
-                   ("typed", "the other text didn't settle"), ("uncovered_before", "covered before the key"),
+                   ("typed", "the other text didn't settle"), ("rebuilt", "the index didn't change"),
+                   ("uncovered_before", "covered before the key"),
                    ("taken", "the key not taken"), ("text_whole", "the field's text not whole after a repeat"),
                    ("row_ok", "another row"), ("count_ok", "a count not the text's"),
                    ("control", "a fresh Backspace didn't reach the field"),
                    ("again", "no second Return"), ("again_kept", "the Browser changed by the second Return"),
                    ("again_uncovered", "still covered after it"), ("again_responder", "the Browser not focused after it"),
-                   ("new_shown", "the new search's Show didn't come"), ("uncovered", "still covered after the new Show"))
+                   ("new_shown", "the new Show didn't come"), ("uncovered", "still covered after the new Show"))
 FLOW_BACK_HASHES = {"sorted": "0", "put_back": "1"}  # the cases whose hold reads are counted
 
 
@@ -11274,12 +11276,14 @@ def search_flow_back_why(case, r):
         reasons.append("the results %s" % ("cover" if cover == "0" else "don't cover"))
     if r.get("focus") != focus:
         reasons.append("the focus in %s, not %s" % (r.get("focus", "-"), focus))
+    if cover == "1" and r.get("swallowed") != "1":
+        reasons.append("a repeat not swallowed")
     if case in FLOW_BACK_HASHES and r.get("hashes") != FLOW_BACK_HASHES[case]:
         reasons.append("%s set hashes, not %s" % (r.get("hashes", "-"), FLOW_BACK_HASHES[case]))
     if r.get("again_shows", "0") != "0":
         reasons.append("the second Return wrote %s Shows" % r.get("again_shows"))
     if r.get("new_shows", "1") != "1":
-        reasons.append("the new search's Return wrote %s Shows" % r.get("new_shows"))
+        reasons.append("that Return wrote %s Shows" % r.get("new_shows"))
     if r.get("remove_item", "0") != "0":
         reasons.append("Remove in the track menu")
     if r.get("playing") == "1":
@@ -11314,9 +11318,9 @@ def search_flow_check_browser_back(launch):
         return (what, False, "; ".join(problems))
     return (what, True, (
         "to the field after Return's Show, to its row after a row's, by Cmd+Backspace, after a sort (by the %s, no hash) and "
-        "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat left "
-        "the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1; nothing after another Show; no "
-        "Remove in the track menu") % lines["sorted"].get("by", "-"))
+        "after a track was taken out (nothing then) and put back (1 hash), to the field after an edit; 0 removed, a repeat "
+        "swallowed and the text whole, each same Return wrote 0 Shows; the same text typed again wrote 1, and so did the same "
+        "Return after Local's index was rebuilt; nothing after another Show; no Remove in the track menu") % lines["sorted"].get("by", "-"))
 
 
 def search_flow_checks(launch):
