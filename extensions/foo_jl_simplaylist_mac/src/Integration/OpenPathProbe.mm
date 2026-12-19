@@ -22971,7 +22971,9 @@ void flowBackTypedAgain(FlowRunPtr run) {
             flowAfter(run, kFlowHopMs, ^{
                 NSString *left = run->element.searchBar.text ?: @"";
                 const long fewer = (long)whole.length - (long)left.length;
-                const bool control = !swallowed && caretEnd && fewer == 1 && [whole hasPrefix:left];
+                // Compared whole: a text of one character leaves "", which hasPrefix: never finds.
+                const bool control = !swallowed && caretEnd && fewer == 1 &&
+                                     [left isEqualToString:[whole substringToIndex:whole.length - 1]];
                 flowBackType(run, last.text, ^(bool typed) {
                     flowBackReturnWrites(run, typed, ^(bool wrote, std::string fields) {
                         flowBackLine(run, "typed_again", shown && seen.back("field") && control && wrote,
