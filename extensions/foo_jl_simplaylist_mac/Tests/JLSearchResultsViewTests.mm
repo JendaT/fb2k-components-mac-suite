@@ -13,8 +13,11 @@
 //  is the element's writer at its line, none for an inert item (the writer not asked) or a nil writer, Copy in both
 //  contexts; a press drags its item once it moves 4 points, nothing after new items; a result track's one item (SimPlaylistDragItem.h's trackDragItem): a mac-volume track's promise keeps its
 //  promised URL, the text URL only behind textIsTheTrack, a local file's a plain file URL, each with the entity list read
-//  back as a drop reads it; a remote track's a plain item with its location, a missing file's the entities alone. Run by
-//  Scripts/build.sh.
+//  back as a drop reads it; a remote track's a plain item with its location, a missing file's the entities alone. A
+//  promise written to a pasteboard (K4): public.file-url and the entities among its types before any read, then read with
+//  FileURLsOnly, as Playlist Organizer's drop reads it: the path the host answers, through a symlink too; with no answer
+//  the text path where the host's stats are the file's; with no answer and no stats no file, the entities still there.
+//  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchResultsView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
@@ -24,6 +27,8 @@
 #import "../src/UI/SimPlaylistDragItem.h"
 #import "TestHarness.h"
 #include "../../../shared/jl_pasteboard.h"
+
+#include <sys/stat.h>
 
 #include <cmath>
 #include <optional>
@@ -461,6 +466,88 @@ void testTrackItems() {
     [board releaseGlobally];
 }
 
+// A result track's promise (DragNativePath.h's dragPromise, with the host's answer given here) as trackDragItem wraps it,
+// written to board: whether it was.
+bool writePromise(NSPasteboard *board, NSString *location, NSString *textPath, NSString *_Nullable answer,
+                  const simplaylist::HostFileStats &stats, int *asked) {
+    SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
+    promise.fileURL = [NSURL fileURLWithPath:textPath isDirectory:NO];
+    promise.promisesFileURL = YES;
+    promise.pathAtRead = ^NSString * {
+        (*asked)++;
+        return answer;
+    };
+    promise.textIsTheTrack = simplaylist::textIsTheTrackByStats(stats);
+    [board clearContents];
+    return [board writeObjects:@[simplaylist::trackDragItem(location, promise, oneTrack(location, 0))]];
+}
+
+// What a reader that takes file URLs alone gets, the entries that name a file.
+NSArray<NSURL *> *filesRead(NSPasteboard *board) {
+    NSArray *read = [board readObjectsForClasses:@[[NSURL class]]
+                                         options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    NSMutableArray<NSURL *> *files = [NSMutableArray array];
+    for (NSURL *url in read) {
+        if (url.isFileURL && url.path.length > 0) [files addObject:url];
+    }
+    return files;
+}
+
+// K4: a track row's promise on a pasteboard, for a reader that looks for public.file-url while the drag hovers and reads
+// with FileURLsOnly at the drop.
+void testTrackItemFileRead() {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSString *dir = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *share = [dir stringByAppendingPathComponent:@"share"];
+    NSString *link = [dir stringByAppendingPathComponent:@"link"];
+    NSString *name = @"one.flac";
+    g_context = "track item file read";
+    const bool made = [manager createDirectoryAtPath:share withIntermediateDirectories:YES attributes:nil error:nil] &&
+                      [manager createSymbolicLinkAtPath:link withDestinationPath:share error:nil] &&
+                      [[@"abc" dataUsingEncoding:NSUTF8StringEncoding]
+                          writeToFile:[share stringByAppendingPathComponent:name]
+                           atomically:NO];
+    CHECK(made, "a file in a folder, and a link to the folder");
+    NSString *path = [share stringByAppendingPathComponent:name];
+    NSString *linked = [link stringByAppendingPathComponent:name];
+    struct stat info = {};
+    CHECK(stat(path.fileSystemRepresentation, &info) == 0, "the file's own stats");
+    const simplaylist::HostFileStats known{
+        (uint64_t)info.st_size, (uint64_t)info.st_mtimespec.tv_sec * simplaylist::kHostTimeSecond +
+                                    (uint64_t)info.st_mtimespec.tv_nsec / 100 + simplaylist::kHostTimeAtUnixEpoch};
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    NSString *location = @"mac-volume://share/one.flac";
+
+    g_context = "track item file read: the host's answer, through a link";
+    int asked = 0;
+    CHECK(writePromise(board, location, path, linked, simplaylist::HostFileStats{}, &asked), "written");
+    CHECK([board.types containsObject:NSPasteboardTypeFileURL] && [board.types containsObject:jl_pb::kEntities],
+          "public.file-url and the entities among its types");
+    CHECK_EQ(asked, 0, "the types ask nothing");
+    NSArray<NSURL *> *files = filesRead(board);
+    CHECK(files.count == 1 && [files.firstObject.path isEqualToString:linked], "one file, the host's path, the link kept");
+    CHECK_EQ(asked, 1, "asked once");
+
+    g_context = "track item file read: no answer, the file's stats the host's";
+    asked = 0;
+    CHECK(writePromise(board, location, path, nil, known, &asked), "written");
+    CHECK([board.types containsObject:NSPasteboardTypeFileURL], "public.file-url among its types");
+    files = filesRead(board);
+    CHECK(files.count == 1 && [files.firstObject.path isEqualToString:path], "one file, the text path");
+    CHECK_EQ(asked, 1, "asked once");
+
+    g_context = "track item file read: no answer, no stats";
+    asked = 0;
+    CHECK(writePromise(board, location, path, nil, simplaylist::HostFileStats{}, &asked), "written");
+    CHECK([board.types containsObject:NSPasteboardTypeFileURL], "public.file-url among its types, though no read gets one");
+    CHECK_EQ((int)filesRead(board).count, 0, "no file");
+    const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+    CHECK(drop && drop->locations.count == 1 && [drop->locations[0] isEqualToString:location], "the entities still read");
+
+    [board releaseGlobally];
+    [manager removeItemAtPath:dir error:nil];
+}
+
 void testDurations() {
     g_context = "durations";
     CHECK([[JLSearchResultsView durationText:0] isEqualToString:@""], "unknown: none");
@@ -546,6 +633,7 @@ int main() {
         testDragStart();
         testDragPress();
         testTrackItems();
+        testTrackItemFileRead();
         testDurations();
         testBackground();
         testFillInBounds();

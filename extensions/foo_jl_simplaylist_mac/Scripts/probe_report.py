@@ -11070,7 +11070,9 @@ SEARCH_FLOW_ROW_DRAG = "A result-row drag: a track row's one item, Local's entit
 def search_flow_check_row_drag(launch):
     """U3-1 P5 (D26): Local's track row 0's dragging item, written and read back: one entity, Local's src, the row's
     location and subsong, public.file-url the track's file, the plain text (if any) the location, Copy in both contexts;
-    album row 0 drags nothing."""
+    album row 0 drags nothing. K4: public.file-url among the board's types and one file from a FileURLsOnly read, the
+    track's. Whether the drag has the host's stats and the path goes through a link is said, not judged. A launch from
+    before K4 has none of the five, and is judged as it was."""
     def words(r):
         if r.get("why"):
             return r.get("why")
@@ -11081,12 +11083,23 @@ def search_flow_check_row_drag(launch):
             bad.insert(0, "%s entities read" % r.get("read", "-"))
         if r.get("text") == "other":
             bad.append("plain text not the location")
+        read_back = "urls_only" in r
+        if read_back:
+            if r.get("types_file_url") != "1":
+                bad.append("no public.file-url among the types")
+            if r.get("urls_only") != "1":
+                bad.append("%s files from a file-URL read" % r.get("urls_only"))
+            elif r.get("url_same") != "1":
+                bad.append("a file-URL read gives another file")
         if r.get("album_drag") != "0" or r.get("album_item", "-1") == "-1":
             bad.append("no album row" if r.get("album_item", "-1") == "-1" else "an album row drags")
         text = "track row 0: %s, text %s" % (r.get("kind", "-"), r.get("text", "-"))
+        if read_back:
+            text += ", the host's stats %s, %s" % ("known" if r.get("stats_known") == "1" else "unknown",
+                                                   "through a link" if r.get("via_link") == "1" else "no link")
         return text + ("; failed: " + ", ".join(bad) if bad else
-                       "; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; album row 0 "
-                       "drags nothing")
+                       "; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy%s; album row 0 "
+                       "drags nothing" % (", the same file from a file-URL read" if read_back else ""))
     return search_flow_step_check(launch, "row_drag", SEARCH_FLOW_ROW_DRAG, words)
 
 

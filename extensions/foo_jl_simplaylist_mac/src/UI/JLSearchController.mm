@@ -938,6 +938,12 @@ uint64_t g_probeRefreshNs = 0;
     *subsong = row->subsong;
     return stringOf(row->location);
 }
+
+- (BOOL)probeDragStatsKnownAt:(NSInteger)index {
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return NO;
+    const std::optional<HostDragTrack> track = _session->dragTrack(_layout[(size_t)index]);
+    return track && track->stats.known();
+}
 #endif
 
 @end

@@ -88,6 +88,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)probeHeldRowsAt:(NSInteger)index;
 // U3-1 P5: a row's playable location and its subsong ("" and 0 for a container or none; never logged).
 - (NSString *)probeRowLocationAt:(NSInteger)index subsong:(uint32_t *)subsong;
+// K4: whether a row's drag carries the host's stats of the track's file (HostFileStats::known); NO for none.
+- (BOOL)probeDragStatsKnownAt:(NSInteger)index;
 // U3-1 P6 review: every element's refreshes since launch, their count and time on main (the busy watch's attribution).
 + (uint64_t)probeRefreshCount;
 + (uint64_t)probeRefreshTotalNs;

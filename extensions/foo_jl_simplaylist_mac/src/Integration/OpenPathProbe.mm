@@ -22098,9 +22098,62 @@ void flowVerbNext(FlowRunPtr run) {
 //           native path for the location; a promise is read as a drop would read it); the plain text, when there is
 //           any, is the location (NSURL writes none for a file URL: text=-); the drag's mask Copy in both contexts. Then
 //           Local's album row 0: no dragging item. Only flags and the item's kind reach the line: never a location.
+//           K4, a second dragging item of the row on a pasteboard of its own, read as Playlist Organizer's drop reads one:
+//           public.file-url among the types before any read (types_file_url), then the FileURLsOnly read: how many name a
+//           file (urls_only) and whether the first is the host's native path (url_same). Beside them, reported alone:
+//           whether the drag carries the host's stats of the file (stats_known), and whether the native path goes
+//           through a symlink (via_link).
 
 const FlowVerb kFlowDragTrack = {"row_drag", "Tracks", 0, 0, 0, 0, FlowVerbThen::Show, nullptr};
 const FlowVerb kFlowDragAlbum = {"row_drag", "Albums", 0, 0, 0, 0, FlowVerbThen::Show, "album"};
+
+// The host's native path for a location, as the drag's promise asks for it at its read; empty for none.
+std::string flowNativePath(NSString *location) {
+    if (location.length == 0) return std::string();
+    pfc::string8 native;
+    try {
+        if (!filesystem::g_get_native_path(location.UTF8String, native)) return std::string();
+    } catch (...) {
+        return std::string();
+    }
+    return native.c_str();
+}
+
+// Whether an absolute path goes through a symlink, the file itself counted.
+bool flowPathHasLink(const std::string &path) {
+    for (size_t at = path.find('/', 1); !path.empty(); at = path.find('/', at + 1)) {
+        struct stat info;
+        if (lstat(path.substr(0, at).c_str(), &info) != 0) return false;
+        if (S_ISLNK(info.st_mode)) return true;
+        if (at == std::string::npos) return false;
+    }
+    return false;
+}
+
+// K4: an item as a reader of file URLs alone gets it.
+struct FlowFileRead {
+    bool typesFileUrl = false;
+    size_t urls = 0;
+    bool same = false;
+};
+
+FlowFileRead flowFileRead(id<NSPasteboardWriting> writer, const std::string &native) {
+    FlowFileRead out;
+    if (!writer) return out;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    if ([board writeObjects:@[writer]]) {
+        out.typesFileUrl = [board.types containsObject:NSPasteboardTypeFileURL];
+        NSArray *read = [board readObjectsForClasses:@[[NSURL class]]
+                                             options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+        for (NSURL *url in read) {
+            if (!url.isFileURL || url.path.length == 0) continue;
+            if (out.urls++ == 0) out.same = !native.empty() && native == (url.path.UTF8String ?: "");
+        }
+    }
+    [board releaseGlobally];
+    return out;
+}
 
 // The step's line, from the results as they are now.
 std::string flowRowDragFields(const FlowRun &run, bool *ok) {
@@ -22124,6 +22177,7 @@ std::string flowRowDragFields(const FlowRun &run, bool *ok) {
     size_t read = 0;
     bool srcLocal = false, locSame = false, subSame = false, fileUrl = false, fileSame = false;
     const char *text = "-";
+    const std::string native = flowNativePath(location);  // never logged
     if (writer) {
         NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
         [board clearContents];
@@ -22143,26 +22197,25 @@ std::string flowRowDragFields(const FlowRun &run, bool *ok) {
             NSString *fileText = [item stringForType:NSPasteboardTypeFileURL];
             NSURL *file = fileText ? [NSURL URLWithString:fileText] : nil;
             fileUrl = file.isFileURL;
-            pfc::string8 native;
-            bool resolved = false;
-            try {
-                resolved = location.length > 0 && filesystem::g_get_native_path(location.UTF8String, native);
-            } catch (...) {
-                resolved = false;
-            }
-            fileSame = fileUrl && resolved && file.path && std::string(file.path.UTF8String ?: "") == native.c_str();
+            fileSame = fileUrl && !native.empty() && file.path && native == (file.path.UTF8String ?: "");
             NSString *plain = [item stringForType:NSPasteboardTypeString];
             if (plain) text = [plain isEqualToString:location] ? "location" : "other";
         }
         [board releaseGlobally];
     }
     const bool textOk = std::strcmp(text, "other") != 0;
+    NSDraggingItem *again = index >= 0 ? [results draggingItemAtIndex:index] : nil;
+    const FlowFileRead files = flowFileRead(again.item, native);
+    const bool filesOk = files.typesFileUrl && files.urls == 1 && files.same;
+    const bool statsKnown = index >= 0 && [element probeDragStatsKnownAt:index];
     *ok = index >= 0 && writer && read == 1 && srcLocal && locSame && subSame && fileUrl && fileSame && textOk && maskCopy &&
-          album >= 0 && !albumDrags && g_guardStops == 0;
+          filesOk && album >= 0 && !albumDrags && g_guardStops == 0;
     return formatted("item=%ld kind=%s read=%zu src_local=%d loc_same=%d sub_same=%d file_url=%d file_same=%d text=%s "
-                     "mask_copy=%d album_item=%ld album_drag=%d",
+                     "mask_copy=%d album_item=%ld album_drag=%d types_file_url=%d urls_only=%zu url_same=%d stats_known=%d "
+                     "via_link=%d",
                      (long)index, kind, read, srcLocal ? 1 : 0, locSame ? 1 : 0, subSame ? 1 : 0, fileUrl ? 1 : 0,
-                     fileSame ? 1 : 0, text, maskCopy ? 1 : 0, (long)album, albumDrags ? 1 : 0);
+                     fileSame ? 1 : 0, text, maskCopy ? 1 : 0, (long)album, albumDrags ? 1 : 0, files.typesFileUrl ? 1 : 0,
+                     files.urls, files.same ? 1 : 0, statsKnown ? 1 : 0, flowPathHasLink(native) ? 1 : 0);
 }
 
 void flowRowDrag(FlowRunPtr run) {

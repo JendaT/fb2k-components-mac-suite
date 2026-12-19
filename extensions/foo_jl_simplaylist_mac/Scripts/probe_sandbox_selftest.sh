@@ -1267,7 +1267,7 @@ def search_flow_trial(index, trial):
     step("verbs", "verbs=8 verbs_ok=8")
     # U3-1 P5: Local's track row 0 dragged, album row 0 not.
     step("row_drag", "item=3 kind=item_promise read=1 src_local=1 loc_same=1 sub_same=1 file_url=1 file_same=1 text=- "
-         "mask_copy=1 album_item=9 album_drag=0")
+         "mask_copy=1 album_item=9 album_drag=0 types_file_url=1 urls_only=1 url_same=1 stats_known=1 via_link=1")
     step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
     step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
          "np_same=1")

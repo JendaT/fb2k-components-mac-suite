@@ -8770,24 +8770,47 @@ check("search flow: a probe from before U3-1 P4 fails the verbs", sf_evidence(SF
       ["no verb lines (a probe from before U3-1 P4)"])
 # U3-1 P5's row drag.
 check("search flow: the row drag's evidence", sf_evidence(SF_ROW_DRAG),
-      ["track row 0: item_url, text -; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; "
-       "album row 0 drags nothing"])
+      ["track row 0: item_url, text -, the host's stats known, through a link; 1 entity, Local's src, the row's location "
+       "and subsong, the track's file URL, Copy, the same file from a file-URL read; album row 0 drags nothing"])
 SF_ROW_DRAG_BAD = lambda f: (pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
                              pf_field("search_flow_step", "file_same", "0", "step=row_drag")(f),
                              pf_field("search_flow_step", "mask_copy", "0", "step=row_drag")(f))
 check("search flow: a row drag with another file and a move fails", sf_case(SF_ROW_DRAG_BAD), "fail: " + SF_ROW_DRAG)
 check("search flow: and says which", sf_evidence(SF_ROW_DRAG, SF_ROW_DRAG_BAD),
-      ["track row 0: item_url, text -; failed: the track's file, Copy"])
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: the track's file, Copy"])
 check("search flow: an album row that drags", sf_evidence(SF_ROW_DRAG, lambda f: (
     pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
     pf_field("search_flow_step", "album_drag", "1", "step=row_drag")(f))),
-      ["track row 0: item_url, text -; failed: an album row drags"])
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: an album row drags"])
 check("search flow: no entity read and other text", sf_evidence(SF_ROW_DRAG, lambda f: (
     pf_field("search_flow_step", "read", "0", "step=row_drag")(f),
     pf_field("search_flow_step", "text", "other", "step=row_drag")(f))),
-      ["track row 0: item_url, text other; failed: 0 entities read, plain text not the location"])
+      ["track row 0: item_url, text other, the host's stats known, through a link; failed: 0 entities read, plain text not the location"])
 check("search flow: a promise passes", sf_case(pf_field("search_flow_step", "kind", "item_promise", "step=row_drag")),
       "pass")
+# K4: the file-URL read, as a drop that takes files alone makes it.
+def sf_row_drag(*edits):
+    """flowok with these field=value edits on the row drag's line."""
+    def change(folder):
+        for field, value in edits:
+            pf_field("search_flow_step", field, value, "step=row_drag")(folder)
+    return change
+
+
+check("search flow K4: no public.file-url among the types fails", sf_case(sf_row_drag(
+    ("ok", "0"), ("types_file_url", "0"), ("urls_only", "0"), ("url_same", "0"))), "fail: " + SF_ROW_DRAG)
+check("search flow K4: and says so", sf_evidence(SF_ROW_DRAG, sf_row_drag(
+    ("ok", "0"), ("types_file_url", "0"), ("urls_only", "0"), ("url_same", "0"), ("stats_known", "0"), ("via_link", "0"))),
+      ["track row 0: item_url, text -, the host's stats unknown, no link; failed: no public.file-url among the types, "
+       "0 files from a file-URL read"])
+check("search flow K4: another file from the read", sf_evidence(SF_ROW_DRAG, sf_row_drag(("ok", "0"), ("url_same", "0"))),
+      ["track row 0: item_url, text -, the host's stats known, through a link; failed: a file-URL read gives another file"])
+check("search flow K4: unknown stats and no link alone pass", sf_case(sf_row_drag(
+    ("stats_known", "0"), ("via_link", "0"))), "pass")
+check("search flow K4: a launch from before it is judged as it was", sf_evidence(SF_ROW_DRAG, sf_events(lambda lines: [
+    re.sub(r" types_file_url=.*", "", l) for l in lines])),
+      ["track row 0: item_url, text -; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; "
+       "album row 0 drags nothing"])
 check("search flow: a probe from before U3-1 P5 fails the row drag", sf_evidence(SF_ROW_DRAG, pf_drop("step=row_drag ")),
       ["no row_drag step"])
 check("search flow: the verb with Browsing off's evidence", sf_evidence(SF_VERB_OFF, name=SF_OFF),
