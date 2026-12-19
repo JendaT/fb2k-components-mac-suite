@@ -20131,6 +20131,7 @@ struct FlowRun {
     std::vector<std::string> windowTexts;  // its one text
     titleformat_object::ptr groupScript;   // LocalGroups::kScript: the reference's albums and artists
     uint64_t lastChangeNs = 0;  // the last key that changed the query: a trailing space starts no search
+    std::string fieldText;      // what the typing left in the field, the PNGs' field checked against it (never logged)
     unsigned keyMatches = 0;
     unsigned keyChecked = 0;
     // Before the typing.
@@ -20383,6 +20384,74 @@ bool flowDown(const FlowRun &run) {
     return true;
 }
 
+// The largest spread of a colour channel (0-255) over the image's pixels in rect (pixels, from the top left); -1 for none.
+// A field or a strip as drawn has a bezel, a glyph and text in it; one painted over is a single flat colour.
+int flowImageSpread(CGImageRef image, CGRect rect) {
+    rect = CGRectIntegral(CGRectIntersection(rect, CGRectMake(0, 0, CGImageGetWidth(image), CGImageGetHeight(image))));
+    if (CGRectIsEmpty(rect)) return -1;
+    CGImageRef part = CGImageCreateWithImageInRect(image, rect);
+    if (!part) return -1;
+    const size_t w = CGImageGetWidth(part), h = CGImageGetHeight(part);
+    std::vector<uint8_t> pixels(w * h * 4);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels.data(), w, h, 8, w * 4, space,
+                                                 (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) {
+        CGImageRelease(part);
+        return -1;
+    }
+    CGContextDrawImage(context, CGRectMake(0, 0, w, h), part);
+    CGContextRelease(context);
+    CGImageRelease(part);
+    int low[3] = {255, 255, 255}, high[3] = {0, 0, 0};
+    for (size_t i = 0; i < w * h; i++) {
+        for (int c = 0; c < 3; c++) {
+            low[c] = std::min<int>(low[c], pixels[i * 4 + c]);
+            high[c] = std::max<int>(high[c], pixels[i * 4 + c]);
+        }
+    }
+    return std::max({high[0] - low[0], high[1] - low[1], high[2] - low[2]});
+}
+
+constexpr int kFlowDrawnSpread = 32;      // a channel's spread a drawn field or strip shows at least
+constexpr CGFloat kFlowSpreadInsetX = 12;  // points kept off each side: the window's corners and edge
+constexpr CGFloat kFlowSpreadInsetY = 4;   // and off the top and bottom: the window's top line, the strip's border
+
+// Whether a view of the element shows: not hidden (nor an ancestor), alpha 1, the root's own subview, its frame not empty
+// and inside the root's bounds.
+bool flowViewShows(NSView *view, NSView *root) {
+    return view && !view.isHiddenOrHasHiddenAncestor && view.alphaValue == 1 && view.superview == root &&
+           !NSIsEmptyRect(view.frame) && NSContainsRect(root.bounds, view.frame);
+}
+
+// The field and the strip in the element's image (U3-1 P4, run18: with Glass off the results' fill, unclipped, painted
+// over both): each view's state, the field's text against what the typing left, and each one's pixels, inset from its
+// edges, not one flat colour. The image is the root's area, rows from its top, as the root (flipped) has its subviews.
+std::string flowStripFacts(const FlowRun &run, CGImageRef image) {
+    JLSearchController *element = run.element;
+    NSView *root = element.view;
+    NSView *bar = element.searchBar;
+    NSView *strip = element.strip;
+    const CGFloat scale = NSWidth(root.bounds) > 0 ? (CGFloat)CGImageGetWidth(image) / NSWidth(root.bounds) : 0;
+    auto spread = [&](NSView *view) {
+        if (!view || scale <= 0) return -1;
+        const NSRect frame = NSInsetRect([view convertRect:view.bounds toView:root], kFlowSpreadInsetX, kFlowSpreadInsetY);
+        if (NSIsEmptyRect(frame)) return -1;
+        return flowImageSpread(image, CGRectMake(NSMinX(frame) * scale, NSMinY(frame) * scale, NSWidth(frame) * scale,
+                                                 NSHeight(frame) * scale));
+    };
+    const int barSpread = spread(bar);
+    const int stripSpread = spread(strip);
+    const bool textOk = std::string(element.searchBar.text.UTF8String ?: "") == run.fieldText && !run.fieldText.empty();
+    return formatted(" bar_view=%d strip_view=%d strip_lines=%lu field_text_ok=%d bar_spread=%d strip_spread=%d "
+                     "bar_drawn=%d strip_drawn=%d results_clips=%d",
+                     flowViewShows(bar, root) ? 1 : 0, flowViewShows(strip, root) ? 1 : 0,
+                     (unsigned long)[element.strip shownTexts].count, textOk ? 1 : 0, barSpread, stripSpread,
+                     barSpread >= kFlowDrawnSpread ? 1 : 0, stripSpread >= kFlowDrawnSpread ? 1 : 0,
+                     element.resultsView.clipsToBounds ? 1 : 0);
+}
+
 // The element as drawn: cut from its window's own image (no Screen Recording needed for this process's own window), else
 // drawn again from its root (no blur behind glass then, and the drawing of each view as it is now), as the status trial
 // takes the pill's (statusPillPng).
@@ -20421,7 +20490,7 @@ void flowElementPng(const FlowRun &run, const char *name) {
         CGImageRef cut = CGRectIsEmpty(part) ? nullptr : CGImageCreateWithImageInRect(image, part);
         CGImageRelease(image);
         if (cut) {
-            writeImagePng(cut, name, "search_flow_png", tail + " capture=window");
+            writeImagePng(cut, name, "search_flow_png", tail + flowStripFacts(run, cut) + " capture=window");
             CGImageRelease(cut);
             return;
         }
@@ -20436,7 +20505,7 @@ void flowElementPng(const FlowRun &run, const char *name) {
         note("search_flow_png", "status=failed reason=no_image file=%s", name);
         return;
     }
-    writeImagePng(rep.CGImage, name, "search_flow_png", tail + " capture=root");
+    writeImagePng(rep.CGImage, name, "search_flow_png", tail + flowStripFacts(run, rep.CGImage) + " capture=root");
 }
 
 // The reference's hits for a typed text, on the trial's worker; then(hits, or none where the reference can't say: a
@@ -20751,6 +20820,7 @@ void flowKeyNext(FlowRunPtr run) {
             flowFinish(run, "no_field");
             return;
         }
+        run->fieldText = now;
         run->key++;
         if (run->key >= typed.size()) {
             flowPickSettled(run);

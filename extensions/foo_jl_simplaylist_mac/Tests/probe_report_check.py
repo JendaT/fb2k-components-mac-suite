@@ -8159,6 +8159,7 @@ SF_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass
 SF_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Option+Return shows them, an album's and an "
             "artist's Return shows its tracks, Q queues, Show all shows every hit")
 SF_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
+SF_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8190,8 +8191,8 @@ with tempfile.TemporaryDirectory() as folder:
     checked = report.search_flow_checks(report.verdict_launch(sf_copy(folder)))
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
-      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY,
-       SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+      [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS,
+       SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8487,6 +8488,31 @@ check("search flow: no row to press", sf_evidence(SF_VERB_OFF, lambda f: (
 check("search flow: a launch from before U3-1 P4 fails it", sf_case(pf_drop("step=verb_off "), SF_OFF), "fail: " + SF_VERB_OFF)
 
 
+# run18's Glass-off shots: the results' fill, unclipped, painted over the field and the strip.
+check("search flow: the field and strip's evidence", sf_evidence(SF_STRIP),
+      ["3 shots: the field (spread 183 at the least) and the strip (170) drawn, the field's text the typed text"])
+SF_PAINTED_OVER = lambda f: (pf_field("search_flow_png", "bar_drawn", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "bar_spread", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "strip_drawn", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "strip_spread", "0", "search-sections-light.png")(f),
+                             pf_field("search_flow_png", "results_clips", "0", "search-sections-light.png")(f))
+check("search flow: a field and strip painted over fail", sf_case(SF_PAINTED_OVER), "fail: " + SF_STRIP)
+check("search flow: and say how", sf_evidence(SF_STRIP, SF_PAINTED_OVER),
+      ["search-sections-light.png: the field not drawn (spread 0), the strip not drawn (spread 0); the results don't clip"])
+check("search flow: another text in the field fails", sf_evidence(SF_STRIP, pf_field(
+    "search_flow_png", "field_text_ok", "0", "search-sections-dark.png")),
+      ["search-sections-dark.png: the field's text isn't the typed text"])
+check("search flow: a hidden strip fails", sf_evidence(SF_STRIP, pf_field(
+    "search_flow_png", "strip_view", "0", "search-sections-glass.png")),
+      ["search-sections-glass.png: the strip's view hidden or out of place"])
+check("search flow: shots from before the strip check fail", sf_evidence(SF_STRIP, sf_events(lambda lines: [
+    re.sub(r" bar_view=.* results_clips=\S+", "", l) for l in lines])),
+      ["search-sections-light.png: no strip facts (a probe from before the strip check); search-sections-dark.png: no strip "
+       "facts (a probe from before the strip check); search-sections-glass.png: no strip facts (a probe from before the strip "
+       "check)"])
+check("search flow: no PNG fails it", sf_evidence(SF_STRIP, pf_drop("# search_flow_png\t")), ["no PNG"])
+
+
 # The U3-1 P3 review's Glass shot (run17: every shot was Glass, the Glass one the dark one's bytes).
 check("search flow: the Glass shot's evidence", sf_evidence(SF_GLASS),
       ["light and dark with Glass off, the Glass shot with it on (the results view's own glass); the Glass PNG differs "
@@ -8564,7 +8590,9 @@ def sf_shell(lines):
             typed = True
             out.append(line)
             out.append("# search_flow_png\t2181000000\tstatus=ok file=search-shell.png w=1200 h=1400 display=on locked=0 "
-                       "shown=1 capture=window")
+                       "shown=1 glass=1 fill=0 own_blur=0 reduce=0 appearance=light bar_view=1 strip_view=1 strip_lines=1 "
+                       "field_text_ok=1 bar_spread=218 strip_spread=222 bar_drawn=1 strip_drawn=1 results_clips=1 "
+                       "capture=window")
             continue
         if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
                 and not line.startswith("# search_idle\t"):
@@ -8578,8 +8606,9 @@ def sf_shell(lines):
 with tempfile.TemporaryDirectory() as folder:
     shell_launch = report.verdict_launch(sf_copy(folder, sf_events(sf_shell)))
     shell_checks = report.search_flow_checks(shell_launch)
-    check("search flow: the shell launch's checks", [what for what, _, _ in shell_checks], [SF_RAN, SF_TYPING, SF_SECTIONS])
-    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True, True, True])
+    check("search flow: the shell launch's checks", [what for what, _, _ in shell_checks],
+          [SF_RAN, SF_TYPING, SF_SECTIONS, SF_STRIP])
+    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True, True, True, True])
     check("search flow: its sections' evidence", [evidence for what, _, evidence in shell_checks if what == SF_SECTIONS],
           ["1 pick shown, covering (alpha 0), 1 with rows the index's; longest pass 6.10 ms; last pick: 4 tracks, 3 albums, "
            "2 artists, Show all shown"])
@@ -8597,9 +8626,9 @@ with tempfile.TemporaryDirectory() as folder:
                           text=True)
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
-                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_FOCUS,
-                                                               SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY, SF_FORK,
-                                                               SF_DRAG, SF_FIND, SF_DRAW)))
+                                                              (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP,
+                                                               SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY,
+                                                               SF_FORK, SF_DRAG, SF_FIND, SF_DRAW)))
     check_true("search flow: a row per verb", "| Return on the first album | 1 | 9 | 14 | 14 | 33.10 | 12.00 | 1, 1 |" in
                done.stdout and "| Q on the first track | 1 | 3 | 1 | 1 | 0.70 | - | - |" in done.stdout)
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)

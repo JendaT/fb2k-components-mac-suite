@@ -10560,6 +10560,40 @@ def search_flow_check_glass(launch):
     return (what, not problems, evidence)
 
 
+SEARCH_FLOW_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
+
+
+def search_flow_check_strip(launch):
+    """U3-1 P4 (run18): in every PNG the field and the strip show (each view not hidden, alpha 1, in the root) and are
+    drawn: their pixels, inset from the edges, not one flat colour (bar_drawn, strip_drawn); and the field holds the typed
+    text. run18's Glass-off shots had neither: the results' fill, unclipped since macOS 14, painted over them."""
+    what = SEARCH_FLOW_STRIP
+    pngs = [r for r in search_records(launch, "search_flow_png") if r.get("status") == "ok"]
+    if not pngs:
+        return (what, False, "no PNG")
+    problems = []
+    for r in pngs:
+        name = r.get("file", "-")
+        if "bar_drawn" not in r:
+            problems.append("%s: no strip facts (a probe from before the strip check)" % name)
+            continue
+        said = [words for key, words in (("bar_view", "the field's view hidden or out of place"),
+                                         ("strip_view", "the strip's view hidden or out of place"),
+                                         ("field_text_ok", "the field's text isn't the typed text")) if r.get(key) != "1"]
+        if r.get("bar_drawn") != "1":
+            said.append("the field not drawn (spread %s)" % r.get("bar_spread", "-"))
+        if r.get("strip_drawn") != "1":
+            said.append("the strip not drawn (spread %s)" % r.get("strip_spread", "-"))
+        if said:
+            problems.append("%s: %s%s" % (name, ", ".join(said),
+                                          "; the results don't clip" if r.get("results_clips") == "0" else ""))
+    if problems:
+        return (what, False, "; ".join(problems))
+    least = lambda key: min(to_int(r.get(key), 0) for r in pngs)
+    return (what, True, "%d shots: the field (spread %d at the least) and the strip (%d) drawn, the field's text the typed "
+            "text" % (len(pngs), least("bar_spread"), least("strip_spread")))
+
+
 def search_flow_check_focus(launch):
     """U3-1 P3 (M3, D5): Down into the first row (the mark on Local, the cover kept a hop later), Up and Esc back to the
     field, focus in the Browser uncovers, the field covers again, and with the field empty Down goes to the Browser."""
@@ -10845,13 +10879,13 @@ def search_flow_checks(launch):
         return [("The trial ran", False, "no search_flow trial in this launch")]
     if trial.fields.get("shell") == "1":
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
-                search_flow_check_sections(launch, trial)]
+                search_flow_check_sections(launch, trial), search_flow_check_strip(launch)]
     checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
     if trial.fields.get("mode") == "0":
         return checks + [search_flow_check_verb_off(launch), search_flow_check_prompt(launch),
                          search_flow_check_turn_on(launch), search_flow_check_first_play(launch)]
     return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
-                     search_flow_check_focus(launch),
+                     search_flow_check_strip(launch), search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
                      search_flow_check_verbs(launch), search_flow_check_empty(launch), search_flow_check_fork(launch),
                      search_flow_check_drag(launch), search_flow_check_find(launch), search_flow_check_draw(launch)]

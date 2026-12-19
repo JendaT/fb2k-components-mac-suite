@@ -554,6 +554,10 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     self = [super initWithFrame:frameRect];
     if (self) {
         _fill = YES;
+        // Nothing past its bounds (run18: the Glass-off shots had no field or strip). From macOS 14 a view doesn't clip
+        // unless told, AppKit backs it with a content layer wider than the view, and drawRect:'s dirty rect reaches past
+        // the bounds: the fill painted over the field and the strip, earlier siblings above it. As the status pill's.
+        self.clipsToBounds = YES;
         _rows = [[JLSearchResultsRows alloc] initWithFrame:NSZeroRect];
         _rows.owner = self;
         _scroll = [[NSScrollView alloc] initWithFrame:self.bounds];
@@ -659,10 +663,11 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     }
 }
 
+// The bounds' part of the dirty rect alone, which can reach past them (above).
 - (void)drawRect:(NSRect)dirtyRect {
     if (!_fill) return;
     [fb2k_ui::backgroundColor() setFill];
-    NSRectFill(dirtyRect);
+    NSRectFill(NSIntersectionRect(dirtyRect, self.bounds));
 }
 
 - (void)refuseDragTypes:(NSArray<NSPasteboardType> *)types {

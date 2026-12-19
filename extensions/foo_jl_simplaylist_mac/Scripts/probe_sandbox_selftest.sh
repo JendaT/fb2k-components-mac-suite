@@ -1182,7 +1182,9 @@ def search_flow_trial(index, trial):
     def png(name, red, glass=0, dark=0):
         write_png(os.path.join(os.path.dirname(plan_path), name), red)
         note("search_flow_png", "status=ok file=%s w=800 h=900 display=on locked=0 shown=1 glass=%d fill=%d own_blur=%d "
-             "reduce=0 appearance=%s capture=window" % (name, glass, 0 if glass else 1, glass, "dark" if dark else "light"))
+             "reduce=0 appearance=%s bar_view=1 strip_view=1 strip_lines=1 field_text_ok=1 bar_spread=200 strip_spread=180 "
+             "bar_drawn=1 strip_drawn=1 results_clips=1 capture=window"
+             % (name, glass, 0 if glass else 1, glass, "dark" if dark else "light"))
     if shell:
         png("search-shell.png", 120)
         note("trial_end", "kind=search_flow status=ok elapsed_ms=3000 steps=1 passed=1 guard_stops=0")
@@ -6046,6 +6048,7 @@ if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 4 ]
 if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
 if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the focus row in launches 1 and 3"; fi
 if [ "$(grep -c '^| Glass shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the Glass row in launches 1 and 3"; fi
+if [ "$(grep -c '^| Field and strip drawn in every shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the field and strip row in launches 1, 3 and 4"; fi
 if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the uncover row in launches 1 and 3"; fi
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
 if [ "$(grep -c '^| Row verbs: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row verbs in launches 1 and 3"; fi

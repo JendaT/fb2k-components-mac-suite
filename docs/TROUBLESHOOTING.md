@@ -141,6 +141,21 @@ again. `renderInContext:` doesn't show it (it has each view draw again); the win
 SimPlaylist's status pill (P9S-G); `extensions/foo_jl_simplaylist_mac/Tests/SimPlaylistStatusPillTests.mm` composites a
 window's layers with `CARenderer` to check it.
 
+### A View's Background Fill Covers Its Siblings
+
+**Symptoms:** Views beside a view that fills its background (`NSRectFill(dirtyRect)`) go blank, showing only that fill,
+after a relayout or a redraw of their superview. Sibling views added earlier are covered. With no fill (a glass mode, say)
+everything shows.
+
+**Cause:** The same macOS 14 default. An unclipped view's `dirtyRect` can reach past its bounds, up to the whole of its
+superview (`{{0, -74}, {200, 200}}` for a view at y 74 after a move and a redraw of its root), and what it draws there
+isn't masked.
+
+**Solution:** `self.clipsToBounds = YES`, and fill `NSIntersectionRect(dirtyRect, self.bounds)`. Found on SimPlaylist's
+search results, which covered the search field and strip with Glass off (U3-1 P4, run18);
+`extensions/foo_jl_simplaylist_mac/Tests/JLSearchResultsViewTests.mm` (`testFillInBounds`) renders that layout with
+`cacheDisplayInRect:`, which shows it too.
+
 ### Inline Code Backgrounds Touch Between Lines in a Text View
 
 **Symptoms:** Text with `NSBackgroundColorAttributeName` on short runs (inline code) shows square tints that touch the ones

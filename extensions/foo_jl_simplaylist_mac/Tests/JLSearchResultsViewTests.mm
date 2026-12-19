@@ -8,8 +8,8 @@
 //  Esc go to the field; Return, Enter and Shift+Return are Return, Option+Return Show, Q Queue, none without a selection;
 //  a click selects a usable item and takes focus, a double-click is Return, a click on a header marks its source, a
 //  click on a stale row does nothing; the rows are a list whose children are the usable items, labelled "title,
-//  subtitle, section"; drags of the refused types get none; the durations' text; the background's fill and glass; a
-//  selection past the bottom scrolls into view. Run by Scripts/build.sh.
+//  subtitle, section"; drags of the refused types get none; the durations' text; the background's fill and glass, the fill
+//  kept inside the bounds; a selection past the bottom scrolls into view. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchResultsView.mm
 // TEST_FRAMEWORKS: AppKit
@@ -21,6 +21,27 @@
 #include <cmath>
 #include <utility>
 #include <vector>
+
+@interface JLTestFlippedView : NSView
+@end
+
+@implementation JLTestFlippedView
+- (BOOL)isFlipped {
+    return YES;
+}
+@end
+
+// Draws its bounds red: what the field shows in testFillInBounds.
+@interface JLTestRedView : NSView
+@end
+
+@implementation JLTestRedView
+- (void)drawRect:(NSRect)dirtyRect {
+    (void)dirtyRect;
+    [[NSColor redColor] setFill];
+    NSRectFill(self.bounds);
+}
+@end
 
 namespace {
 
@@ -296,6 +317,39 @@ void testBackground() {
     CHECK(!glass, "and gone again");
 }
 
+// run18: with Glass off the fill painted over the element's field and strip. From macOS 14 a view doesn't clip unless told,
+// and an unclipped view's dirty rect reaches past its bounds: after a move and a redraw of its root it was the whole root
+// (origin y -74 here as there), and the results, above the field and strip, filled it all. As the element lays them out:
+// a flipped root, a red view in the top 70 points for the field, the results below; drawn again after the results move.
+void testFillInBounds() {
+    g_context = "fill in bounds";
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 200, 200)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    window.releasedWhenClosed = NO;
+    JLTestFlippedView *root = [[JLTestFlippedView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+    window.contentView = root;
+    JLTestRedView *field = [[JLTestRedView alloc] initWithFrame:NSMakeRect(0, 0, 200, 70)];
+    JLSearchResultsView *results = [[JLSearchResultsView alloc] initWithFrame:NSMakeRect(0, 70, 200, 130)];
+    [root addSubview:field];
+    [root addSubview:results];
+    CHECK(results.fill && results.clipsToBounds, "filled, and clips to its bounds");
+    [window displayIfNeeded];
+    results.frame = NSMakeRect(0, 74, 200, 126);
+    [root setNeedsDisplay:YES];
+    [window displayIfNeeded];
+    NSBitmapImageRep *rep = [root bitmapImageRepForCachingDisplayInRect:root.bounds];
+    [root cacheDisplayInRect:root.bounds toBitmapImageRep:rep];
+    // A pixel 20 points down, in the field's area: red, not the results' background.
+    const CGFloat scale = (CGFloat)rep.pixelsWide / 200;
+    NSColor *pixel = [[rep colorAtX:(NSInteger)(100 * scale) y:(NSInteger)(20 * scale)]
+        colorUsingColorSpace:NSColorSpace.deviceRGBColorSpace];
+    CHECK(pixel && pixel.redComponent > 0.5 && pixel.greenComponent < 0.5 && pixel.blueComponent < 0.5,
+          "the field above the results still drawn");
+    [window close];
+}
+
 void testScroll() {
     g_context = "scrolling";
     Recorder recorder;
@@ -323,6 +377,7 @@ int main() {
         testDrops();
         testDurations();
         testBackground();
+        testFillInBounds();
         testScroll();
     }
     TEST_MAIN_END();
