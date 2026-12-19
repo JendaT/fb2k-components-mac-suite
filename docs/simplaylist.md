@@ -248,6 +248,40 @@ splitter horizontal
 
 The File Info panel is untested in the app.
 
+## Search
+
+A line `jl_search` adds a Search panel: a search field, a line per source under it ("Local — 1,204 tracks, 12 albums, 7 artists"), and a Browser below them. Local searches your Media Library and every playlist. Typing only reads; nothing is written until you act on a result. To add it, click **Copy Search Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist** and paste the line in **View → Layout → Edit Layout...**, as for the File Info panel.
+
+**Results while you type.** The first matches show over the Browser in three sections, then a **Show all (N)** row:
+- **Tracks**: up to 4.
+- **Albums**: up to 3.
+- **Artists**: up to 3, grouped by Artist, not Album Artist, so a compilation adds no "Various Artists" row.
+
+Track counts and tracks come first; albums and artists follow a moment later. Grey bars hold the places until results arrive, and a row never moves once drawn. Rows from the previous text stay dimmed until the new ones replace them, and can't be used. Albums and artists are grouped from the first 2,000 matches, so past that their counts read "10+ albums". The results go away when Return's results land, when you leave the field and the results, or when the field is empty.
+
+In the field:
+- **Return** - Show every match in the Browser, from the source marked ↵
+- **Down** - Move into the results while they show; otherwise go to the Browser
+- **Esc** - Clear the text; when it is already empty, go to the Browser
+
+In the results:
+- **Up/Down** - Move between rows; Up on the first row goes back to the field
+- **Esc** - Back to the field, text kept
+- **Return or double-click** - On a track: play that section's tracks (up to 10) in Now Playing, starting with this one. On an album or artist: show all its tracks in the Browser
+- **Shift+Return** - Same as Return; Play Next isn't offered here yet
+- **Option+Return** - On a track: show the section's tracks in the Browser. On an album or artist: show it, as Return does
+- **Q** - Add the track, or the album's or artist's tracks, to the playback queue
+- **Cmd+F** - Back to the field, text selected
+- On **Show all (N)**, Return or a double-click shows every match, as Return in the field does
+
+The ↵ mark follows the source of the row you are on; click a source's line to mark it. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
+
+**Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
+
+**Split Local Results (Test).** Right-click a source's line and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track.
+
+The results, row actions, drags and the split are untested in the app.
+
 ## Try JL Shell (Experimental)
 
 JL Shell is a full-window layout from this suite with SimPlaylist at its centre: a sidebar, pages, an inspector and a transport bar. It is an early test version and may change or break. The **Try JL Shell** card at the bottom of SimPlaylist's Preferences page installs it and switches the window to it and back. A small drawing on the card shows JL Shell's default layout; click it for a larger version with the panels named, where panels whose components aren't installed are dashed, as the shell leaves them out.

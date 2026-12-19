@@ -6010,3 +6010,69 @@ hit testing and rendered captions. The other 78 cases are unchanged.
 - **Not covered**: Shows by TIDAL or Cloud Streamer through their own router instances (D218) aren't heard, so the band's
   first read after one still hashes once. The first read after a launch hashes once too.
 - **Untested in the app**: `--browser` and `--router` runs are pending.
+
+## 2026-12-19: Result sections, row verbs, drags and the Local split (U3-1)
+
+Design S40 records U3-1 as built. Parts P0-P6, each gated by the coordinator's sandbox runs (run14 the baseline on
+67a348aa's product code, run15-run21 after each part). Numbers below are from those runs' reports.
+
+- **P0, the core gate through the host**: `--search-host --engine core`; a key the 150 ms debounce swallowed is
+  `started=0` (no time, not aborted); a key is timed at Local's first track page (`track_ms`). Baseline: own p95 6.96 ms
+  (8.68 scaled to 100k), core last keys p95 456.51 ms against 600.
+- **P1, rows and the layout rule**: `Core/CorpusDedup.h` (Local's dedup, used by Local and both probe references); the
+  session keeps up to 10 rows per kind and source; the no-reflow layout; stale rows; the 150 ms syntax debounce under
+  the own engine. run15: flow 3/3.
+- **P2, Local's albums and artists**: a second hop after the track page, grouped from the first 2,000 hits; "N+" past
+  that window. run16: 78,098 hits read "10+ albums, 10+ artists" (the index's 22,192 and 13,576). Grouping over 109
+  keys: p50 about 0.3 ms, p95 5.6-6.4 ms, max 6.8-7.8 ms (run16-run20); `on_done` p95 13.9-16.7 ms against the track
+  page's 9.2-10.0 ms.
+- **The Hang edge (P2 follow-up)**: u31p2's own run read "isn't answering" at 14999.77 ms. The host's clock is whole
+  milliseconds, floored, so a search expired up to 1 ms early. It now expires past the deadline (6c65c0af).
+- **The own local step's longest pass** (19.10 ms baseline, 1.66 P1, 24.86 P2, 20.00-28.29 since; not gated): it holds
+  none of Local's deliveries (each under 0.1 ms, at other times, since d7938138 logs them). Still not attributed.
+- **P3, the sections over the Browser**: `JLSearchResultsView`, the alpha-0 cover, keys, focus, accessibility, the
+  strip's left-click, a fifth flow launch inside JL Shell. run17: flow 4/4 with the shell; listops 33/33 steps and 6/6
+  checks; refshots classic 29/29, styles 19/19, roles 13/14 (the known band, D515); benchmark 4419639474.
+- **A spinning timer (P3 review)**: `nextWake` offered a "still searching" time already past, so with a deadline over
+  15 s (TIDAL's 30 s) the main queue spun from 15 s to the deadline. From U1; fixed with a 30 s deadline test
+  (7c741379).
+- **P4, row verbs**: `playFound`, `queueFound`, Local's container resolve. run18: flow 4/4, router pass, refshots and
+  benchmark as run17. In run21 a track row plays in 1.3-1.9 ms; an album (60 tracks) and an artist (162) show in about
+  105 ms, Local's pass over the 80k corpus 43 ms (the plan guessed 100-250 ms); Show all (75,336) in 524 ms.
+- **Glass off (P4 review)**: run18's Glass-off shots had no field or strip. From macOS 14 a view doesn't clip unless told,
+  and the results' fill drew over them. The results view now clips (b74ae7ca); "Field and strip drawn" checks every PNG.
+- **P5, track-row drags**: one item as a panel's one-track drag, Copy only; mac-volume tracks as promises. run19: flow
+  4/4 with the drag; the sandbox's row is a promise. A press then a refresh no longer drags another row (267549bb).
+- **P6, the Local split (H7)**: Library and Elsewhere from the strip's menu, off by default. run20: host own and split
+  pass; core and core split fail only the known Hang row; router, listops, refshots and benchmark as before; flow's split
+  launch passes. The sandbox's 15-file library matched none of the picks, so Library ran with 0 hits there.
+- **The "regression" that was noise**: run20 failed "Sections while typing" at 21.36 ms, its rerun at 20.98 and 16.25 ms,
+  while a P5 build passed beside it. The sections line gained the busy attribution (2244a18b). run21 ran the builds
+  interleaved on a calm machine: P6 5/5 twice, pick medians 13.55 and 13.13 ms, none at 16; P5 medians 13.67 and 13.56
+  ms, one run with two picks over 16 (max 18.28). The check is wall time near its line; see OPEN_PATH_PROBE.md.
+- **Two P6 review fixes**: a split launch fails when its probe refused the pin or didn't split (149563c5; P5's builds now
+  fail it, as they should); a split change drops the focused row and selection and moves focus from the rows to the
+  field (764f5afc).
+
+| Part | Own p95 ms (at 100k) | Core last keys p95 ms | Flow Return p95 ms (flow / split) | Picks' longest pass, median ms |
+|---|---|---|---|---|
+| Baseline | 6.96 (8.68) | 456.51 | 88.5 / 64.0 | - |
+| P1 | 9.80 (12.22) | 451.58 | 68.0 / 59.9 | - |
+| P2 | 9.95 (12.41) | 465.13 | 88.0 / 85.6 | - |
+| P3 | 9.37 (11.69) | 453.91 | 67.6 / 64.0 | 10.14 |
+| P4 | 9.53 (11.89) | 464.88 | 88.3 / 82.6 | 12.74 |
+| P5 | 10.01 (12.48) | 457.38 | 89.3 / 86.6 | 12.91 |
+| P6 | 9.22 (11.50) | 454.69 | 89.9 / 83.7 | 13.41 |
+| P6, run21 | - | - | 86.6 / 85.4, 87.4 / 85.5 | 13.55, 13.13 |
+
+- **Targets**: own under 30 ms, core under 600, Return under 100 at 10k warm, a pick's longest pass under 16: all met
+  in every part's run but the wall-time outliers above. The own p95's rise from the baseline (about 7 to 9-10 ms) isn't
+  attributed.
+- **The split's host numbers**: Library p95 9.12 and 10.42 ms, Elsewhere 13.86 and 14.35 ms (run20, run21; 17.90 at most
+  scaled to 100k); under core 458.39 and 458.42 ms.
+- **Core's Hang row** fails as on the baseline in every run: the hang step's longest main pass 20.28 ms on the baseline,
+  21.78-29.74 ms after.
+- **Noted in review, not fixed**: a large container's queue loop on main; `act()` throwing inside `on_resolved` leaves
+  the spinner; a duplicate location and subsong in a section plays from the first; the drag promise isn't withdrawn
+  after the drag.
+- **In the app**: the coordinator installed 764f5afc; the hands-on check is pending. The U3-1 exit run follows.

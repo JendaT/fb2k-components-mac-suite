@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S37 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S40 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,9 +34,9 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S39)
+## Corrections after 2.0.0 (S15-S40)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), and S39 the 50k Show cap's removal (D545). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S39 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), and S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S40 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -251,6 +251,71 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
 - **Amended:** S22's second and third bullets, section 9 item 10's cap and where the cap sits (D455, D458); section 9 item 10 itself (now: no cap); and S34's "a capped Show's text is the notice" (its Return bullet). S22's other bullets stand as history.
 - **Probe:** the search flow's Show expects the Browser's count to equal the hits and the strip's line to be Local's (`strip_ok`, in place of `capped` and `cap_ok`).
 
+**S40 (2026-12-19, U3-1 as built; D524): result sections, row verbs, track-row drags and the Local split.**
+U3-1's plan labels its choices D1-D27. Those are the plan's own labels, not v2's decision numbers, and the plan isn't in the repo, so each choice is stated here in full and cited as "plan D5". S40 amends 2.3's layout, 3.2's U3 additions, 3.3's U3 rows, 5.5's Local kinds, ids and grouping, and U3-1's step. The U3-1 exit run is the orchestrator's, after this entry.
+- **Sections (2.3; plan D7):** a new SDK-free view, `JLSearchResultsView`, lies over the embedded Browser's frame as a later sibling. The strip keeps its lines above it. One `drawRect:` draws the session's layout, with no subview per row. A row shows title, subtitle · detail, the duration at the right, and a badge with its note as tooltip (S23); no artwork.
+- **Layout rule (3.2, `SearchSession::layout`):**
+  - Per visible source: Tracks (4 slots, mixes too), Albums (3), Artists (3), then "Show all (N)". Playlists have no section. A source header line shows only when more than one source does (the split below).
+  - While a source waits or searches, every slot shows: filled, stale or a grey placeholder.
+  - Once it ends, only its filled slots show and an empty section goes. If a later source has drawn rows for this text by then, every slot stays, unfilled ones blank, so no drawn row moves.
+  - The session keeps a copy of each source's rows, at most 10 per kind (`RowData`); the host keeps their handles.
+- **Cover (2.3; plan D6, D8):**
+  - The results show while the text is not empty, differs from the last dismissed text, the focus is in the field or the rows, and something is to show (`resultsShown`, `SearchElementPolicy.h`).
+  - While they show, the embedded Browser's root has `alphaValue` 0, never hidden, so S21, the status pill and the kind styles read as before. The results view fills by the panel's own background rule: nothing under Glass or the shell.
+  - With `jl_browser=none` the results take the element's space under the strip and cover nothing.
+  - Every Return outcome dismisses the text: Shown, no matches or failed. Browsing's prompt is not an outcome. Esc clears the text, which uncovers. ↓ no longer uncovers. With every source done and nothing to show, nothing covers.
+  - Focus is followed through the field's editing begin and end and the rows' first-responder changes, then read again one main-queue hop later, so a move from the field to the rows doesn't uncover for a frame.
+  - The session's change calls (up to three in the second hop) are coalesced into one refresh per main-queue pass.
+- **Clipping (found on the way, run18):** the results view sets `clipsToBounds`. From macOS 14 a view doesn't clip unless told, and with Glass off its fill drew over the field and the strip. The flow trial's "Field and strip drawn" check now holds it.
+- **Accessibility and drops:** the rows are a list, each usable row an element labelled "title, subtitle, section". While covered, the element's root leaves the Browser's subtree out of its `accessibilityChildren`. The results view registers the panel's drag types and refuses them, so nothing drops into the hidden Browser. VoiceOver is checked in hands-on only.
+- **Keys (3.3; plan D5, D9, D15, D22):**
+  - Field ↓: the first usable row while the results show; otherwise the Browser, as S34. No ↑/↓ mark-moving in the field.
+  - In the rows, ↑/↓ move over usable rows. ↑ on the first row and Esc go back to the field, text kept.
+  - The ↵ mark follows the focused row's source. A click on a source's strip line, or on its header in the results, marks it.
+  - Cmd+F in the rows focuses the field, text selected. Cmd+Shift+F is unchanged.
+  - Return and double-click: a track row plays its section's loaded rows (at most 10) from that row, in the provider's natural context (Single: that row alone). An album or artist row shows its tracks in the Browser.
+  - ⌥Return: a track row shows its section's loaded tracks in the Browser. An album or artist row shows the container, as Return does (plan D22).
+  - Q queues the track, or the container's tracks.
+  - ⇧Return acts as Return, as Shift does in the Browser (plan D9). This replaces 3.3's "⇧Return Play Next" for rows.
+  - Show all (N): Return or a double-click is Return in the field for its source.
+- **Play Next is not built (plan D9; amends 6's U1-3 list and S26 for rows):** no `playNextFound`. Play Next for result rows and Browser panels together is a later item.
+- **Verbs (`Core/SearchRowVerbs.h`, `rowVerbPlan`):**
+  - The router service gains `playFound(tracks, start, show, single)` and `queueFound(tracks)`, in SimPlaylist types (D218). `playFound` sets the fork marks, as a Browser play does.
+  - Rows with handles (Local's) use them; others go through `resolve()` as track refs, in order. A session runs one resolve at a time: the next verb, Return or key cancels a running one.
+  - After a row Show, focus goes to the Browser's first item and the results uncover. After Play or Queue, focus stays.
+  - With Browsing off any verb shows Browsing's prompt, and nothing is resolved or written. [Turn On Browsing] replays that verb if the text and the row's id are unchanged.
+  - A row Show with no visible Browser panel shows S34's notice with [Copy Browser Panel Line] (plan D23).
+- **Container label (5.5's origin):** a container Show's `entity` is `"{guid}/album/<id>"` (or `/artist/`), its `query` the typed text and its `label` the row's title, so the band reads "Browser · A Love Supreme".
+- **Stale rows (3.2; plan D21, a departure from "placeholders hold the slots"):** a new text keeps each source's rows, dimmed in their slots, until that source's first page or end for the new text, so no placeholders flash at each key. Stale rows are inert: no focus, selection, verb or drag; ↓ skips them; a click does nothing. Their handles are gone, which is why inert is safe. A focused row that turns stale sends focus to the field.
+- **Local albums and artists (5.5; plan D2, D3, D24, D25):**
+  - Kinds: track, album, artist. The strip reads "Local — 1,204 tracks, 12 albums, 7 artists".
+  - Two hops: the track page (exact total, up to 10 rows) first. Then the search queue groups the first 2,000 hits, and a second hop delivers the album page, the artist page and `on_done`. With no hits, hop 1 carries `on_done`. S30's targets are judged at the track page. Album and artist slots stay placeholders until hop 2.
+  - One script per hit, `[%album artist%]$char(31)[%album%]$char(31)[%artist%]$char(31)[$year(%date%)]`, the abort checked every 256 hits. An album's key is `%album artist%|%album%`.
+  - The artist key is `%artist%`, not `%album artist%`, so a compilation hit makes no "Various Artists" row. A track with no album joins no album row, one with no artist no artist row.
+  - Groups are ordered by hit count, ties by first appearance.
+  - Ids are the formatted keys (S30), not `LocalQuery::albumQuery` or `artistQuery` strings. A container resolve formats the current Build's tracks with the same script on the search queue, keeps the equal keys, sorts by the library selection pattern, and checks the abort every 4,096 tracks.
+  - Counts are exact when the window held every hit. Otherwise they are unknown, and a host-side `Source::unknownIsPartial` (Local only, not in `jl_source_api.h`) prints the rows with "+" at any count: "10,000 tracks, 7+ albums, 10+ artists". Other providers keep S31.
+  - Known limits, accepted for v1: a `|` inside a field can merge two albums; a multi-value artist is one row ("A, B").
+- **Syntax debounce (S36's leftover; plan D11):** while syntax is typed, the session waits a source's `syntaxDebounceMs`. Local's is 150 ms, so the own engine no longer starts a core search at every key.
+- **Source order (3.2; plan D10):** no table of known GUIDs yet: Local first, then by name. The table comes when an adopter mints its GUID.
+- **Track-row drags (U3-1's step; plan D26):**
+  - One item, as a one-track panel drag: the location through `dragNativePath` and `dragOfferForTrack`. A mac-volume track is a promise (`dragPromise(…, nil)`), a local file a file URL with NSURL's own types. The item adds `jl_pb::kEntities` with one entity whose `src` is the provider's GUID. A remote location the panel allows gets `kEntities`, `public.url` and plain text.
+  - Copy only, in and outside the app, whatever `drag_to_finder_move` says. Album, artist and stale rows don't drag.
+  - The promise made with `reads:nil` is not withdrawn after the drag (found in review; it matches the panel, left as is).
+  - Playlist Organizer is untested: the sandbox never loads it.
+- **Local split, H7 (plan D12, D17, D27; D524):**
+  - A test setting, `search_split_local`, 0 by default, in Release builds. Its switch is "Split Local Results (Test)" in the strip's new right-click menu, in `jl_search` only. It is not on the Preferences card, which classic users see.
+  - With it on, the host lists Local as two sources, "Library" then "Elsewhere" (host labels; `get_name` stays "Local"), each with its own count, sections, Show all and Return.
+  - The key is read when a session opens. On a change the element opens a new session and sets its text before the old one closes, so the corpus stays. The focused row and the selection are dropped, and focus in the rows goes to the field.
+  - Scope rule (`Core/LocalScope.h`): the corpus is the library first, then the playlists, deduplicated by `CorpusDedup` (the first place wins; two Unicode forms of a path are one track). Rows before the library's end are Library, the rest Elsewhere.
+  - Scope entry points in `LocalSearch.h`: `localSearch(query, sink, scope)` and `localResolve(refs, count, notify, scope)`. The service's own `search` and `resolve` use All. No `jl_source_api.h` change.
+  - The scope filters after the search: the own engine by row, the core through a handle-to-row map the first scoped search on a Build makes on the search queue (no cost with the split off). The last hits stay unscoped, so the other scope's search of the same text reuses them. A container resolves within its scope.
+  - Path aliases (plan D27): a library file reached through another path (a link, `/Volumes/...` against `mac-volume://`, another letter case) counts as Elsewhere. The menu item's tooltip says so: "Splits Local into Library and Elsewhere (tracks only playlists hold). A library file reached through another path, such as a link or a /Volumes path, counts as Elsewhere."
+- **Also fixed on the way:** `SearchSession::nextWake` takes `now` and no longer offers a "still searching" time already past. With a deadline over 15 s it spun the main queue from 15 s to the deadline (from U1; a 30 s deadline test holds it). A search now expires past its deadline, not at it: the host's clock is whole milliseconds, floored, so "isn't answering" came up to 1 ms early (14999.77 ms in u31p2's host run). The Hang check keeps its strict edge.
+- **Unchanged:** classic users (no `jl_search`), `jl_source_api.h`, S26's keys in the Browser, S37's Cmd+F and Cmd+Shift+F, no Show cap (S39). No setting turns the sections off (plan D16).
+- **Noted in review, not fixed:** a large container's queue loop runs on main; `act()` throwing inside `on_resolved` leaves the spinner; a location and subsong held twice in a section plays from the first.
+- **Probe:** the host trial's core gate (`--engine core`, `started=`, `track_ms=`) and `--split-local`; the flow trial's sections, focus, no-match, verb, row-drag, PNG and split steps over five launches. See OPEN_PATH_PROBE.md's search sections.
+
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.
 - Adopter state (TIDAL, Cloud, plorg) is unknown since the 2.0 notes expired undelivered (D451).
@@ -309,6 +374,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D503:** The shell plan's fresh review (2026-12-17): Search goes after the Playlist page, as the shell opens on its first page at every launch; a line's `titles=` keeps its labels (S36).
 - **D512:** The first host runs of `turn_on` (2026-12-18) counted 3 writes: the switch, the router's owner key for the Browser it made, and the panel's `scroll_anchor.*` for the playlist it now shows (named on the second run, which records other keys with ids masked). The trial counts owner keys and view state apart; the check is that no other setting is written.
 - **D522:** The user approved H4 (Cmd+F finds in the panel's playlist, find and jump, not a filter) and H5 (Cmd+Shift+F goes to the search field) on 2026-12-18 (S37).
+- **D524:** The user's answer on H7 (2026-12-18): Local split into Library and Elsewhere first, as a test setting, off by default (S40).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.

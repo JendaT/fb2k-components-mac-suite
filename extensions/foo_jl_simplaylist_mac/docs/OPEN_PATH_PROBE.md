@@ -5041,8 +5041,8 @@ afresh at each step. The record is the probe's only: the session behaves the sam
 copy owned by the label, the 10k fixture active (its picks are the search trial's, seed and prefixes), the engine pinned
 (`{"search_engine": 1}`, own, unless `--engine core` pins `{"search_engine": 0}`) and named in the trial's plan,
 `--fake-source` to the launch, a quit-check after it. A label, `--engine`, `--split-local`, `--component`, `--dry-run` and
-`--no-daily-ok`, nothing else; `--engine` or `--split-local` with any other mode is refused. About 3 min, not measured yet
-(the hang step alone is 15 s). The plan (`"engine": 0` under core):
+`--no-daily-ok`, nothing else; `--engine` or `--split-local` with any other mode is refused. About 1 min (U3-1's runs: 51-58 s; the hang
+step alone is 15 s). The plan (`"engine": 0` under core):
 
 ```json
 {"kind": "search_host", "engine": 1, "f10k": {"name": "probe 10k"}}
@@ -5139,8 +5139,8 @@ refused without `--search-host`, its dry run, its plan (`"split_local": 1` and `
 1}`), a Local row for each source, `split=1 split_pinned=1` in its events. `Tests/SearchSessionTests.cpp`
 holds the session's side of the flood: rows past the limit are dropped and a page that changes nothing says so.
 
-**Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Not run yet: the first run's
-numbers go in the DEVLOG.
+**Before it runs:** it needs a probe build with the fake sources (`./Scripts/build_probe.sh`). Its runs' numbers are in
+the DEVLOG (U1-4 on; U3-1's under 2026-12-19).
 
 ## Search flow trial
 
@@ -5176,7 +5176,7 @@ are below ("Local split"). Launch 2 is U2's first use (D497): with the switch un
 The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
 click) instead of a clean-up option.
 
-A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 12 min, not measured yet. The plan:
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s). The plan:
 
 ```json
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}}
@@ -5245,7 +5245,7 @@ keys" and the three split checks):
 | The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` when the plan pins the split, else 0 (a line from before U3-1 P6 has neither). The plan's word is its trial's `"split_local": 1` in `plan.json` or the probe's `split_plan=1`: a probe from before P6 refuses the pin (`pin_error reason=unknown_key`) and echoes nothing, and its launch fails here and in the three split checks, which the plan selects (U3-1 P6 review) |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
 | Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
-| Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule). No sections line (a probe from before P3) fails. The evidence gives the longest pass's attribution (U3-1 P6 review), and the report a table of each pick's |
+| Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule). No sections line (a probe from before P3) fails. The evidence gives the longest pass's attribution (U3-1 P6 review), and the report a table of each pick's longest pass and what ran in it. **The 16 ms rule is wall time.** A typical pick reads about 13.5 ms (run21's medians 13.13-13.67 ms on the P5 and P6 builds), so load alone can put one pass over the line: run20's 21.36 ms and its rerun's 20.98 and 16.25 ms on P6, and run21's 18.28 ms on P5 came and went between runs of the same build. Read an outlier through `busy_cpu_ms` and `cpu_max_ms` before blaming code: wall time well over the CPU time was spent off the CPU. A real cost shows in the CPU fields on every run; to compare builds, run them interleaved on a calm machine (run21) |
 | Glass shot | U3-1 P3 review: the light and dark PNG lines `glass=0 own_blur=0`, the Glass one `glass=1 own_blur=1`, none `reduce=1`, and `search-sections-glass.png` not `search-sections-dark.png` byte for byte (both dark). Lines with no `glass=` (before the fix) fail; so does a PNG that can't be read |
 | Field and strip drawn | U3-1 P4 (run18), the Browsing-on launches and the shell launch: in every PNG `bar_view`, `strip_view`, `field_text_ok`, `bar_drawn` and `strip_drawn` all 1. A line without them (before the check) fails, as does a launch with no PNG |
 | Cover follows focus | U3-1 P3: the focus step ok |
@@ -5299,7 +5299,8 @@ the Browsing-on launches, the Glass and row verb rows in launches 1 and 3, whose
 field and strip row in launches 1, 3 and 4, the row drag in launches 1 and 3, and the row verb with Browsing off in
 launch 2, the split rows in launch 4), and slow draws failing the Browsing-on launches.
 
-**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Not run yet: the first run's numbers go in the DEVLOG.
+**Before it runs:** a probe build (`./Scripts/build_probe.sh`). Its runs' numbers are in the DEVLOG (U2-1 on; U3-1's
+under 2026-12-19).
 
 ## Kinds trial
 
