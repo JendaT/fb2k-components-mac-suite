@@ -22,6 +22,7 @@ constexpr CGFloat kBadgeHeight = 14;
 constexpr CGFloat kBarHeight = 8;  // a placeholder's grey bars
 constexpr CGFloat kSelectionInset = 4;
 constexpr CGFloat kStaleAlpha = 0.4;
+constexpr CGFloat kDragDistance = 4;  // how far a press on a row moves before it drags the row (U3-1 P5)
 
 NSFont *rowFont() {
     return [NSFont systemFontOfSize:[NSFont systemFontSize]];
@@ -90,7 +91,7 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
 @end
 
 // The rows: drawn in one drawRect:, first responder for the keys, the accessibility list.
-@interface JLSearchResultsRows : NSView <NSViewToolTipOwner>
+@interface JLSearchResultsRows : NSView <NSViewToolTipOwner, NSDraggingSource>
 @property (nonatomic, weak) JLSearchResultsView *owner;
 @property (nonatomic, copy) NSArray<JLSearchResultItem *> *items;
 @property (nonatomic) NSInteger selectedIndex;
@@ -127,6 +128,8 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     NSArray<JLSearchResultItem *> *_items;
     NSInteger _selectedIndex;
     NSArray<JLSearchResultsRowElement *> *_elements;  // built when the accessibility tree asks; nil after a change
+    NSInteger _dragFrom;  // the usable item a press landed on, until it moves far enough to drag it; -1 for none
+    NSPoint _pressedAt;   // where, in this view
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -134,6 +137,7 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     if (self) {
         _items = @[];
         _selectedIndex = -1;
+        _dragFrom = -1;
     }
     return self;
 }
@@ -456,7 +460,9 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
 }
 
 - (void)mouseDown:(NSEvent *)event {
-    const NSInteger index = [self itemIndexAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+    _dragFrom = -1;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const NSInteger index = [self itemIndexAtPoint:point];
     if (index < 0) return;
     JLSearchResultItem *item = _items[(NSUInteger)index];
     if (item.type == JLSearchResultItemSourceHeader) {
@@ -467,7 +473,46 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     if (!item.usable) return;  // stale rows, placeholders, titles and blanks do nothing (D21)
     [self.window makeFirstResponder:self];
     [self selectIndex:index notify:YES];
-    if (event.clickCount >= 2) [self performVerb:JLSearchResultVerbReturn index:index];
+    if (event.clickCount >= 2) {
+        [self performVerb:JLSearchResultVerbReturn index:index];
+        return;
+    }
+    _dragFrom = index;
+    _pressedAt = point;
+}
+
+// A press on a usable row that moves kDragDistance or more drags it (U3-1 P5), once: the owner's writer, or no drag.
+- (void)mouseDragged:(NSEvent *)event {
+    if (_dragFrom < 0) return;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    if (std::hypot(point.x - _pressedAt.x, point.y - _pressedAt.y) < kDragDistance) return;
+    const NSInteger index = _dragFrom;
+    _dragFrom = -1;
+    NSDraggingItem *item = [self.owner draggingItemAtIndex:index];
+    if (!item) return;
+    NSDraggingSession *session = [self beginDraggingSessionWithItems:@[item] event:event source:self];
+    session.animatesToStartingPositionsOnCancelOrFail = YES;
+}
+
+- (void)mouseUp:(NSEvent *)event {
+    _dragFrom = -1;
+    [super mouseUp:event];
+}
+
+// Copy only, in the app and out of it, whatever "Drag to Finder moves files" says for a panel (D26).
+- (NSDragOperation)draggingSession:(NSDraggingSession *)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    return NSDragOperationCopy;
+}
+
+// The line as drawn: a drag's image.
+- (NSImage *)imageOfLine:(NSRect)line {
+    NSBitmapImageRep *rep = NSIsEmptyRect(line) ? nil : [self bitmapImageRepForCachingDisplayInRect:line];
+    if (!rep) return nil;
+    [self cacheDisplayInRect:line toBitmapImageRep:rep];
+    NSImage *image = [[NSImage alloc] initWithSize:line.size];
+    [image addRepresentation:rep];
+    return image;
 }
 
 #pragma mark - Drops
@@ -668,6 +713,21 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     if (!_fill) return;
     [fb2k_ui::backgroundColor() setFill];
     NSRectFill(NSIntersectionRect(dirtyRect, self.bounds));
+}
+
+- (NSDraggingItem *)draggingItemAtIndex:(NSInteger)index {
+    if (!isUsable(_rows.items, index) || !_dragWriter) return nil;
+    id<NSPasteboardWriting> writer = _dragWriter(index);
+    if (!writer) return nil;
+    NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
+    const NSRect line = [_rows frameOfItemAtIndex:index];
+    [item setDraggingFrame:line contents:[_rows imageOfLine:line]];
+    return item;
+}
+
+- (NSDragOperation)dragOperationMaskForContext:(NSDraggingContext)context {
+    NSDraggingSession *none = nil;
+    return [_rows draggingSession:none sourceOperationMaskForDraggingContext:context];
 }
 
 - (void)refuseDragTypes:(NSArray<NSPasteboardType> *)types {

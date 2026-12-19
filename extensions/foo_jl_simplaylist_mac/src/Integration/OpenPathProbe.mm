@@ -20091,6 +20091,7 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //   nomatch  mode 1, after the Shows: a text with no hits, Return, the strip's no-matches notice, and nothing covers
 // U3-1 P4's row verbs (at flowVerbs): verbs in mode 1 after the undo step, each verb on one of Local's rows; verb_off in
 // mode 0 after the typing, a row's Return with Browsing off.
+// U3-1 P5's row drag (at flowRowDrag): row_drag in mode 1 after the verbs, Local's track row 0 and album row 0 dragged.
 // The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
 // search-shell.png, then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
@@ -21157,6 +21158,7 @@ void flowCandidates(FlowRunPtr run) {
 void flowUndo(FlowRunPtr run);
 void flowNoMatch(FlowRunPtr run);
 void flowVerbs(FlowRunPtr run);
+void flowRowDrag(FlowRunPtr run);
 
 // 4. One Show: the text put in at once, Local settled on it, then Return, and the Browser read once the element's
 // resolve has ended and the Browser has drawn.
@@ -21627,7 +21629,7 @@ void flowVerbNext(FlowRunPtr run) {
             flowStep(run, "verbs", run->verbsOk == kFlowVerbCount,
                      formatted("verbs=%zu verbs_ok=%u", kFlowVerbCount, run->verbsOk));
             flowAfter(run, kBetweenTrialsMs, ^{
-                flowEmpty(run);
+                flowRowDrag(run);
             });
             return;
         }
@@ -21646,6 +21648,110 @@ void flowVerbNext(FlowRunPtr run) {
             }, ^(bool) {
                 flowAfter(run, kFlowHopMs, ^{
                     flowVerbRow(run, verb, settled);
+                });
+            });
+        });
+    });
+}
+
+// --- U3-1 P5's row drag (design 3.3, D26) ---
+//
+// row_drag  mode 1, after the verbs: the last Show's text typed again and Local settled, as before a verb. Local's track
+//           row 0's dragging item (-[JLSearchResultsView draggingItemAtIndex:], what a drag of the row starts with)
+//           written to a pasteboard of its own and read back: jl_pb::readEntities gives one location, the row's, with its
+//           subsong; the entity's src is Local's GUID; public.file-url is there and names the track's file (the host's
+//           native path for the location; a promise is read as a drop would read it); the plain text, when there is
+//           any, is the location (NSURL writes none for a file URL: text=-); the drag's mask Copy in both contexts. Then
+//           Local's album row 0: no dragging item. Only flags and the item's kind reach the line: never a location.
+
+const FlowVerb kFlowDragTrack = {"row_drag", "Tracks", 0, 0, 0, 0, FlowVerbThen::Show, nullptr};
+const FlowVerb kFlowDragAlbum = {"row_drag", "Albums", 0, 0, 0, 0, FlowVerbThen::Show, "album"};
+
+// The step's line, from the results as they are now.
+std::string flowRowDragFields(const FlowRun &run, bool *ok) {
+    JLSearchController *element = run.element;
+    JLSearchResultsView *results = element.resultsView;
+    const NSInteger index = flowVerbItem(run, kFlowDragTrack);
+    const NSInteger album = flowVerbItem(run, kFlowDragAlbum);
+    const bool albumDrags = album >= 0 && [results draggingItemAtIndex:album] != nil;
+    const bool maskCopy = [results dragOperationMaskForContext:NSDraggingContextOutsideApplication] == NSDragOperationCopy &&
+                          [results dragOperationMaskForContext:NSDraggingContextWithinApplication] == NSDragOperationCopy;
+    uint32_t subsong = 0;
+    NSString *location = index >= 0 ? [element probeRowLocationAt:index subsong:&subsong] : @"";
+    NSDraggingItem *dragging = index >= 0 ? [results draggingItemAtIndex:index] : nil;
+    id writer = dragging.item;
+    const char *kind = "none";
+    if ([writer isKindOfClass:[SimPlaylistDragItem class]]) {
+        kind = ((SimPlaylistDragItem *)writer).promisesFileURL ? "item_promise" : "item_url";
+    } else if ([writer isKindOfClass:[NSPasteboardItem class]]) {
+        kind = "pasteboard_item";
+    }
+    size_t read = 0;
+    bool srcLocal = false, locSame = false, subSame = false, fileUrl = false, fileSame = false;
+    const char *text = "-";
+    if (writer) {
+        NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+        [board clearContents];
+        if ([board writeObjects:@[writer]]) {
+            const std::optional<jl_pb::OrderedDrop> drop = jl_pb::readEntities(board);
+            if (drop) {
+                read = drop->locations.count;
+                locSame = read == 1 && location.length > 0 && [drop->locations[0] isEqualToString:location];
+                subSame = read == 1 && drop->subsongs[0].unsignedIntValue == subsong;
+            }
+            NSPasteboardItem *item = board.pasteboardItems.firstObject;
+            id entities = [item propertyListForType:jl_pb::kEntities];
+            NSDictionary *first = [entities isKindOfClass:[NSArray class]] && [(NSArray *)entities count] == 1
+                                      ? [(NSArray *)entities firstObject] : nil;
+            srcLocal = [first isKindOfClass:[NSDictionary class]] &&
+                       [first[@"src"] isEqual:@(simplaylist::search::localSourceGuidText())];
+            NSString *fileText = [item stringForType:NSPasteboardTypeFileURL];
+            NSURL *file = fileText ? [NSURL URLWithString:fileText] : nil;
+            fileUrl = file.isFileURL;
+            pfc::string8 native;
+            bool resolved = false;
+            try {
+                resolved = location.length > 0 && filesystem::g_get_native_path(location.UTF8String, native);
+            } catch (...) {
+                resolved = false;
+            }
+            fileSame = fileUrl && resolved && file.path && std::string(file.path.UTF8String ?: "") == native.c_str();
+            NSString *plain = [item stringForType:NSPasteboardTypeString];
+            if (plain) text = [plain isEqualToString:location] ? "location" : "other";
+        }
+        [board releaseGlobally];
+    }
+    const bool textOk = std::strcmp(text, "other") != 0;
+    *ok = index >= 0 && writer && read == 1 && srcLocal && locSame && subSame && fileUrl && fileSame && textOk && maskCopy &&
+          album >= 0 && !albumDrags && g_guardStops == 0;
+    return formatted("item=%ld kind=%s read=%zu src_local=%d loc_same=%d sub_same=%d file_url=%d file_same=%d text=%s "
+                     "mask_copy=%d album_item=%ld album_drag=%d",
+                     (long)index, kind, read, srcLocal ? 1 : 0, locSame ? 1 : 0, subSame ? 1 : 0, fileUrl ? 1 : 0,
+                     fileSame ? 1 : 0, text, maskCopy ? 1 : 0, (long)album, albumDrags ? 1 : 0);
+}
+
+void flowRowDrag(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const uint64_t typedNs = nowNs();
+        if (!flowClear(*run) || !flowType(*run, run->candidates[run->plan.back()].text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSettled(typedNs);
+        }, ^(bool) {
+            // Both rows once the results show them: Local's albums come a hop after its tracks.
+            flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return run->element.resultsCover && flowVerbItem(*run, kFlowDragTrack) >= 0 &&
+                       flowVerbItem(*run, kFlowDragAlbum) >= 0;
+            }, ^(bool) {
+                flowAfter(run, kFlowHopMs, ^{
+                    bool ok = false;
+                    const std::string fields = flowRowDragFields(*run, &ok);
+                    flowStep(run, "row_drag", ok, fields);
+                    flowAfter(run, kBetweenTrialsMs, ^{
+                        flowEmpty(run);
+                    });
                 });
             });
         });

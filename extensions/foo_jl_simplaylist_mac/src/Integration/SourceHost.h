@@ -19,6 +19,8 @@
 //    their handles, or through resolve() as track refs when a row has none; a container row's tracks through resolve()
 //    of {kind, id}, shown with the row's title as the label, or queued. One resolve at a time, Enter's or a verb's: the
 //    next of either, or a keystroke that changes the text, cancels the running one.
+//  - Drags (U3-1 P5): a usable track row's location, subsong and id, its provider's GUID, and its handle's file stats
+//    (dragTrack), for the element's drag item. A container, a stale row or Show all has none.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -30,6 +32,7 @@
 
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
+#include "../Core/VolumeLocality.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +50,17 @@ struct HostLine {
     std::string text;    // the marked source's ends in " ↵"
     std::string action;  // a button after the text ("Sign In…", "Set Up…"), which openSettings answers; empty for none
     bool marked = false;
+};
+
+// What a track row's drag carries (U3-1 P5, D26): the row's playable location and subsong, the provider's id for it, the
+// provider's GUID as text (the entity's src), and what the host keeps for the track's file, from its handle's
+// get_filestats (memory, no file read; none for a row with no handle).
+struct HostDragTrack {
+    std::string location;
+    uint32_t subsong = 0;
+    std::string id;
+    std::string providerGuid;
+    HostFileStats stats;
 };
 
 enum class ShowOutcome {
@@ -103,6 +117,9 @@ public:
 
     // How many rows of a kind a source holds now (SearchSession's heldRows).
     size_t heldRows(size_t source, SearchSession::EntityKind kind) const;
+    // A usable track row's drag; nothing for a container, a stale or placeholder row, Show all, or a row with no
+    // location.
+    std::optional<HostDragTrack> dragTrack(const SearchSession::LayoutItem &item) const;
 
 #if SIMPLAYLIST_PROBE
     // The provider (providerName's index) behind a source of this session.

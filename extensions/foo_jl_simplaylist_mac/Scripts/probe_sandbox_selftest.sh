@@ -1239,6 +1239,9 @@ def search_flow_trial(index, trial):
                              ("show_all", 16, shown(10000, "-", "60.00"))):
         note("search_flow_verb", "verb=%s ok=1 item=%d settled=1 playing=0 guard_stops=0 %s" % (verb, item, body))
     step("verbs", "verbs=8 verbs_ok=8")
+    # U3-1 P5: Local's track row 0 dragged, album row 0 not.
+    step("row_drag", "item=3 kind=item_promise read=1 src_local=1 loc_same=1 sub_same=1 file_url=1 file_same=1 text=- "
+         "mask_copy=1 album_item=9 album_drag=0")
     step("empty", "returned=1 gen_same=1 no_notice=1 showing=0 " + writes)
     step("fork", "focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_count=10000 "
          "np_same=1")
@@ -1247,7 +1250,7 @@ def search_flow_trial(index, trial):
     step("find", "took=1 typed=1 ready=1 comparable=1 count=10000 browser_count=10000 count_ok=1 first_ok=1 marks=1 "
          "status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 "
          "host_selected=1 shortcut=1 field_focused=1 qlen=2")
-    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=10 passed=10 guard_stops=0")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=20000 steps=11 passed=11 guard_stops=0")
 
 # P9S-F: the fields trial, as the probe writes it for a host whose headers follow every refresh: a line per planned round
 # and storm round, each updated, nothing off main, C10's switch back validated and updated, the put back. The provider is the
@@ -6053,6 +6056,7 @@ if [ "$(grep -c '^| Return uncovers: every Show and a no-match Return | pass |' 
 if grep -q '^| Return with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no prompt row"; fi
 if [ "$(grep -c '^| Row verbs: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row verbs in launches 1 and 3"; fi
 if grep -q '^| Row verb with Browsing off shows the prompt and writes nothing | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no row verb with Browsing off"; fi
+if [ "$(grep -c '^| A result-row drag: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the row drag in launches 1 and 3"; fi
 if [ "$(grep -c '^| Album and artist counts: the index.s within Local.s 2,000-hit window, "+" past it | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the album and artist row in each launch"; fi
 if grep -q '^| Turn On Browsing writes the switch alone; the Browser appears and the Return shows | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no turn-on row"; fi
 if grep -q '^| The first Play makes Now Playing (recorded, nothing plays) | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers have no first-play row"; fi

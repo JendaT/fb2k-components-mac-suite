@@ -193,3 +193,26 @@
 }
 
 @end
+
+id<NSPasteboardWriting> simplaylist::trackDragItem(NSString *location, id<NSPasteboardWriting> fileWriter,
+                                                   NSArray *entitiesPlist) {
+    if ([(NSObject *)fileWriter isKindOfClass:[SimPlaylistDragItem class]]) {
+        SimPlaylistDragItem *promise = (SimPlaylistDragItem *)fileWriter;
+        promise.entitiesPlist = entitiesPlist;
+        return promise;
+    }
+    if ([(NSObject *)fileWriter isKindOfClass:[NSURL class]]) {
+        SimPlaylistDragItem *item = [[SimPlaylistDragItem alloc] init];
+        item.fileURL = (NSURL *)fileWriter;
+        item.entitiesPlist = entitiesPlist;
+        return item;
+    }
+    if (!entitiesPlist) return nil;
+    NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
+    [item setPropertyList:entitiesPlist forType:jl_pb::kEntities];
+    if (jl_pb::isAllowedLocation(location) && !jl_pb::isLocalLocation(location)) {
+        [item setString:location forType:NSPasteboardTypeURL];
+        [item setString:location forType:NSPasteboardTypeString];
+    }
+    return item;
+}

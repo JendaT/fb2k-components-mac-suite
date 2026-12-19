@@ -940,6 +940,27 @@ size_t HostSession::heldRows(size_t source, SearchSession::EntityKind kind) cons
     return m_impl->session.heldRows(source, kind).size();
 }
 
+std::optional<HostDragTrack> HostSession::dragTrack(const SearchSession::LayoutItem &item) const {
+    const Impl &impl = *m_impl;
+    if (impl.closed || item.type != SearchSession::ItemType::Row || !SearchSession::usable(item) ||
+        item.source >= impl.providerOf.size()) {
+        return std::nullopt;
+    }
+    const SearchSession::RowData *row = impl.session.rowOf(item);
+    if (!row || row->kind != SearchSession::EntityKind::Track || row->location.empty()) return std::nullopt;
+    HostDragTrack out;
+    out.location = row->location;
+    out.subsong = row->subsong;
+    out.id = row->id;
+    out.providerGuid = registry().providers[impl.providerOf[item.source]].guid;
+    const metadb_handle_ptr handle = impl.handleOf(item.source, item.ref);
+    if (handle.is_valid()) {
+        const t_filestats seen = handle->get_filestats();
+        out.stats = HostFileStats{seen.m_size, seen.m_timestamp};
+    }
+    return out;
+}
+
 bool HostSession::stillUsable(const SearchSession::LayoutItem &focused) const {
     return m_impl->session.stillUsable(focused);
 }

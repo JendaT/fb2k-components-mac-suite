@@ -10828,6 +10828,32 @@ def search_flow_check_drag(launch):
                                                                                  r.get("read", "-")))
 
 
+SEARCH_FLOW_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
+
+
+def search_flow_check_row_drag(launch):
+    """U3-1 P5 (D26): Local's track row 0's dragging item, written and read back: one entity, Local's src, the row's
+    location and subsong, public.file-url the track's file, the plain text (if any) the location, Copy in both contexts;
+    album row 0 drags nothing."""
+    def words(r):
+        if r.get("why"):
+            return r.get("why")
+        names = (("src_local", "Local's src"), ("loc_same", "the row's location"), ("sub_same", "its subsong"),
+                 ("file_url", "a file URL"), ("file_same", "the track's file"), ("mask_copy", "Copy"))
+        bad = [label for key, label in names if r.get(key) != "1"]
+        if r.get("read") != "1":
+            bad.insert(0, "%s entities read" % r.get("read", "-"))
+        if r.get("text") == "other":
+            bad.append("plain text not the location")
+        if r.get("album_drag") != "0" or r.get("album_item", "-1") == "-1":
+            bad.append("no album row" if r.get("album_item", "-1") == "-1" else "an album row drags")
+        text = "track row 0: %s, text %s" % (r.get("kind", "-"), r.get("text", "-"))
+        return text + ("; failed: " + ", ".join(bad) if bad else
+                       "; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; album row 0 "
+                       "drags nothing")
+    return search_flow_step_check(launch, "row_drag", SEARCH_FLOW_ROW_DRAG, words)
+
+
 def search_flow_check_find(launch):
     """H4 (design S37): Cmd+F in the Browser panel finds the last Show's text: n of m (m the Browser's count when the
     own engine's rule is the find's), Return and Cmd+Shift+G step, Esc selects and focuses the current match; then
@@ -10887,8 +10913,9 @@ def search_flow_checks(launch):
     return checks + [search_flow_check_sections(launch, trial), search_flow_check_glass(launch),
                      search_flow_check_strip(launch), search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
-                     search_flow_check_verbs(launch), search_flow_check_empty(launch), search_flow_check_fork(launch),
-                     search_flow_check_drag(launch), search_flow_check_find(launch), search_flow_check_draw(launch)]
+                     search_flow_check_verbs(launch), search_flow_check_row_drag(launch), search_flow_check_empty(launch),
+                     search_flow_check_fork(launch), search_flow_check_drag(launch), search_flow_check_find(launch),
+                     search_flow_check_draw(launch)]
 
 
 def search_flow_verdict(folder):

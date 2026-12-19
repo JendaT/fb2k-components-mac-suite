@@ -9,16 +9,24 @@
 //  a click selects a usable item and takes focus, a double-click is Return, a click on a header marks its source, a
 //  click on a stale row does nothing; the rows are a list whose children are the usable items, labelled "title,
 //  subtitle, section"; drags of the refused types get none; the durations' text; the background's fill and glass, the fill
-//  kept inside the bounds; a selection past the bottom scrolls into view. Run by Scripts/build.sh.
+//  kept inside the bounds; a selection past the bottom scrolls into view. Drags (U3-1 P5): a usable row's dragging item
+//  is the element's writer at its line, none for an inert item (the writer not asked) or a nil writer, Copy in both
+//  contexts; a result track's one item (SimPlaylistDragItem.h's trackDragItem): a mac-volume track's promise keeps its
+//  promised URL, the text URL only behind textIsTheTrack, a local file's a plain file URL, each with the entity list read
+//  back as a drop reads it; a remote track's a plain item with its location, a missing file's the entities alone. Run by
+//  Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/JLSearchResultsView.mm
+// TEST_DEPS: src/UI/JLSearchResultsView.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/JLSearchResultsView.h"
+#import "../src/UI/SimPlaylistDragItem.h"
 #import "TestHarness.h"
+#include "../../../shared/jl_pasteboard.h"
 
 #include <cmath>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -293,6 +301,119 @@ void testDrops() {
           "and refused");
 }
 
+// U3-1 P5: a usable row's dragging item is the writer at the row's line; an inert item asks no writer; a nil writer starts
+// no drag; Copy in both contexts.
+void testDragStart() {
+    g_context = "drag start";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    CHECK([host.view draggingItemAtIndex:2] == nil, "no writer block, no drag");
+    __block std::vector<NSInteger> asked;
+    NSURL *file = [NSURL fileURLWithPath:@"/tmp/one.flac" isDirectory:NO];
+    host.view.dragWriter = ^id<NSPasteboardWriting>(NSInteger index) {
+        asked.push_back(index);
+        return index == 2 ? file : nil;
+    };
+    NSDraggingItem *item = [host.view draggingItemAtIndex:2];
+    CHECK(item && item.item == (id)file, "a row's item is its writer");
+    CHECK(item && NSEqualRects(item.draggingFrame, [host.view frameOfItemAtIndex:2]), "at its line");
+    for (NSInteger inert : {0, 1, 3, 4, 7, 8, -1, 99}) {
+        CHECK([host.view draggingItemAtIndex:inert] == nil, "an inert item drags nothing");
+    }
+    CHECK(asked == std::vector<NSInteger>({2}), "and asks no writer");
+    CHECK([host.view draggingItemAtIndex:5] == nil, "a nil writer (a container row) drags nothing");
+    CHECK(asked.size() == 2 && asked[1] == 5, "having asked");
+    CHECK([host.view dragOperationMaskForContext:NSDraggingContextOutsideApplication] == NSDragOperationCopy &&
+              [host.view dragOperationMaskForContext:NSDraggingContextWithinApplication] == NSDragOperationCopy,
+          "Copy in both contexts");
+}
+
+// The entity list on a pasteboard of its own, read back as another component's drop reads it.
+std::optional<jl_pb::OrderedDrop> readBack(id value) {
+    NSPasteboardItem *fresh = [[NSPasteboardItem alloc] init];
+    if (!value || ![fresh setPropertyList:value forType:jl_pb::kEntities]) return std::nullopt;
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    [board clearContents];
+    std::optional<jl_pb::OrderedDrop> drop;
+    if ([board writeObjects:@[fresh]]) drop = jl_pb::readEntities(board);
+    [board releaseGlobally];
+    return drop;
+}
+
+NSArray *oneTrack(NSString *location, uint32_t subsong) {
+    jl_pb::Entity entity;
+    entity.source = @"{0732080C-0000-0000-0000-000000000000}";
+    entity.kind = @"track";
+    entity.identifier = location;
+    entity.location = location;
+    entity.subsong = subsong;
+    return jl_pb::entitiesPlist(jl_pb::newDragId(), {entity});
+}
+
+// U3-1 P5 (D26): a result track's one item for each offer a panel's drag makes.
+void testTrackItems() {
+    g_context = "track items";
+    NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    // A mac-volume track: dragPromise's promise, the text URL its file only where textIsTheTrack says so.
+    NSString *volume = @"mac-volume://disk/Music/one.flac";
+    NSURL *text = [NSURL fileURLWithPath:@"/Volumes/disk/Music/one.flac" isDirectory:NO];
+    SimPlaylistDragItem *promise = [[SimPlaylistDragItem alloc] init];
+    promise.fileURL = text;
+    promise.promisesFileURL = YES;
+    __block int asked = 0;
+    promise.textIsTheTrack = ^BOOL(NSURL *) {
+        asked++;
+        return NO;
+    };
+    id<NSPasteboardWriting> item = simplaylist::trackDragItem(volume, promise, oneTrack(volume, 2));
+    CHECK(item == promise && promise.promisesFileURL, "a mac-volume track's item is its promise");
+    NSArray<NSPasteboardType> *types = [item writableTypesForPasteboard:board];
+    CHECK([types containsObject:NSPasteboardTypeFileURL] && [types containsObject:jl_pb::kEntities] &&
+              ![types containsObject:SimPlaylistPasteboardType],
+          "its file URL and the entities, no playlist payload");
+    CHECK([item writingOptionsForType:NSPasteboardTypeFileURL pasteboard:board] == NSPasteboardWritingPromised &&
+              [item writingOptionsForType:jl_pb::kEntities pasteboard:board] == 0,
+          "the URL promised, the entities not");
+    std::optional<jl_pb::OrderedDrop> drop = readBack([item pasteboardPropertyListForType:jl_pb::kEntities]);
+    CHECK(drop && drop->locations.count == 1 && [drop->locations[0] isEqualToString:volume] &&
+              drop->subsongs[0].unsignedIntValue == 2 && drop->allLocal,
+          "the entities read back: its location and subsong");
+    CHECK(asked == 0, "reading the entities reads no URL");
+    CHECK([item pasteboardPropertyListForType:NSPasteboardTypeFileURL] == nil && asked == 1,
+          "the text URL not the track's: no URL");
+
+    // A file on a local volume that is there: a plain file URL.
+    NSString *local = @"file:///tmp/two.flac";
+    NSURL *file = [NSURL fileURLWithPath:@"/tmp/two.flac" isDirectory:NO];
+    item = simplaylist::trackDragItem(local, file, oneTrack(local, 0));
+    SimPlaylistDragItem *plain = [(NSObject *)item isKindOfClass:[SimPlaylistDragItem class]] ? (SimPlaylistDragItem *)item : nil;
+    CHECK(plain && !plain.promisesFileURL && [plain.fileURL isEqual:file], "a local file's item is its URL");
+    CHECK(plain && [item writingOptionsForType:NSPasteboardTypeFileURL pasteboard:board] == 0 &&
+              [[item pasteboardPropertyListForType:NSPasteboardTypeFileURL] isEqual:[file pasteboardPropertyListForType:
+                                                                                              NSPasteboardTypeFileURL]],
+          "written as it is");
+    drop = readBack([item pasteboardPropertyListForType:jl_pb::kEntities]);
+    CHECK(drop && drop->locations.count == 1 && [drop->locations[0] isEqualToString:local], "with its entities");
+
+    // A remote track: its location as public.url and plain text beside the entities.
+    NSString *remote = @"tidal://track/123";
+    item = simplaylist::trackDragItem(remote, nil, oneTrack(remote, 0));
+    NSPasteboardItem *bare = [(NSObject *)item isKindOfClass:[NSPasteboardItem class]] ? (NSPasteboardItem *)item : nil;
+    CHECK(bare && [[bare stringForType:NSPasteboardTypeURL] isEqualToString:remote] &&
+              [[bare stringForType:NSPasteboardTypeString] isEqualToString:remote] &&
+              [bare.types containsObject:jl_pb::kEntities],
+          "a remote track's item: its location and the entities");
+    drop = readBack([bare propertyListForType:jl_pb::kEntities]);
+    CHECK(drop && drop->locations.count == 1 && !drop->allLocal, "read back");
+
+    // A missing file (leaveOut): the entities alone, no URL of any kind.
+    item = simplaylist::trackDragItem(local, nil, oneTrack(local, 0));
+    bare = [(NSObject *)item isKindOfClass:[NSPasteboardItem class]] ? (NSPasteboardItem *)item : nil;
+    CHECK(bare && [bare.types isEqualToArray:@[jl_pb::kEntities]], "a missing file's item: the entities alone");
+    CHECK(simplaylist::trackDragItem(local, nil, nil) == nil, "nothing at all: no item");
+    [board releaseGlobally];
+}
+
 void testDurations() {
     g_context = "durations";
     CHECK([[JLSearchResultsView durationText:0] isEqualToString:@""], "unknown: none");
@@ -375,6 +496,8 @@ int main() {
         testMouse();
         testAccessibility();
         testDrops();
+        testDragStart();
+        testTrackItems();
         testDurations();
         testBackground();
         testFillInBounds();

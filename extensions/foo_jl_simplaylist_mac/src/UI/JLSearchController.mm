@@ -26,6 +26,8 @@
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
+#include "../Integration/DragNativePath.h"
+#include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
@@ -36,6 +38,7 @@
 #include <string>
 #include <vector>
 
+using simplaylist::search::HostDragTrack;
 using simplaylist::search::HostLine;
 using simplaylist::search::HostSession;
 using simplaylist::search::ShowOutcome;
@@ -312,6 +315,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     };
     _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
         [weakSelf resultVerb:rowVerbOf(verb) index:index];
+    };
+    _results.dragWriter = ^id<NSPasteboardWriting>(NSInteger index) {
+        return [weakSelf dragWriterAt:index];
     };
     // H6: hidden when the layout pins jl_style, which the embedded Browser takes over any stored style.
     _strip.styleIconsShown = !_params.panel.style.has_value();
@@ -658,6 +664,38 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self refreshStrip];
 }
 
+// A result row's drag (U3-1 P5, D26): one pasteboard item, as a one-track panel drag. The track's file as a panel's drag
+// offers it (DragNativePath.h, as DragSourceBuilder.mm does): a URL for a file on a local volume that is there, a promise
+// for every mac-volume track (its handle's stats from the session) and for one off the local volumes, nothing for a missing
+// file; beside it the JL entity list of the one track, its provider's GUID as src (SimPlaylistDragItem.h's
+// trackDragItem). nil for a container, a stale row or Show all: no drag.
+- (nullable id<NSPasteboardWriting>)dragWriterAt:(NSInteger)index {
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return nil;
+    const std::optional<HostDragTrack> track = _session->dragTrack(_layout[(size_t)index]);
+    NSString *location = track ? [NSString stringWithUTF8String:track->location.c_str()] : nil;
+    if (!location) return nil;
+    NSArray *entities = simplaylist::dragTrackEntities(stringOf(track->providerGuid), @[location], {track->subsong},
+                                                       @[stringOf(track->id)]);
+    const std::string hostPath = track->location;
+    const simplaylist::HostFileStats stats = track->stats;
+    __block id<NSPasteboardWriting> fileWriter = nil;
+    simplaylist::runGuarded("Search result drag", ^{
+        pfc::string8 nativePath;
+        filesystem::ptr reuse;
+        if (!simplaylist::dragNativePath(hostPath.c_str(), nativePath, reuse)) return;
+        const simplaylist::DragOffer offer =
+            simplaylist::dragOfferForTrack(hostPath.c_str(), nativePath.c_str(), simplaylist::mountedVolumes());
+        if (offer == simplaylist::DragOffer::leaveOut) return;
+        NSString *posix = [NSString stringWithUTF8String:nativePath.c_str()];
+        // Without isDirectory:, NSURL stats the path to find out.
+        NSURL *url = posix ? [NSURL fileURLWithPath:posix isDirectory:NO] : nil;
+        if (!url) return;
+        fileWriter = offer == simplaylist::DragOffer::url ? (id<NSPasteboardWriting>)url
+                                                          : simplaylist::dragPromise(location, url, stats, nil);
+    });
+    return simplaylist::trackDragItem(location, fileWriter, entities);
+}
+
 // A verb's outcome. A Show's is Return's (showEnded:): the results uncover and the Browser takes focus at its first item,
 // or S34's notice when no panel shows the Browser (D23). Play and Queue leave the focus and the cover as they are; a
 // failure, or what was skipped, goes to the notice.
@@ -816,6 +854,15 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     const SearchSession::LayoutItem &item = _layout[(size_t)index];
     if (item.type != SearchSession::ItemType::Row) return 0;
     return (NSInteger)_session->heldRows(item.source, item.ref.kind);
+}
+
+- (NSString *)probeRowLocationAt:(NSInteger)index subsong:(uint32_t *)subsong {
+    *subsong = 0;
+    if (!_session || index < 0 || (size_t)index >= _layout.size()) return @"";
+    const std::optional<SearchSession::RowData> row = _session->rowAt(_layout[(size_t)index]);
+    if (!row) return @"";
+    *subsong = row->subsong;
+    return stringOf(row->location);
 }
 #endif
 

@@ -8160,6 +8160,7 @@ SF_VERBS = ("Row verbs: Return and Shift+Return play a track's rows from it, Opt
             "artist's Return shows its tracks, Q queues, Show all shows every hit")
 SF_VERB_OFF = "Row verb with Browsing off shows the prompt and writes nothing"
 SF_STRIP = "Field and strip drawn in every shot: the typed text in the field, the strip's line, nothing over them"
+SF_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8192,7 +8193,7 @@ with tempfile.TemporaryDirectory() as folder:
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS,
-       SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+       SF_ROW_DRAG, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -8470,6 +8471,28 @@ check("search flow: and names it", sf_evidence(SF_VERBS, pf_drop("verb=q_track "
 check("search flow: no verbs step", sf_evidence(SF_VERBS, pf_drop("step=verbs ")), ["no verbs step"])
 check("search flow: a probe from before U3-1 P4 fails the verbs", sf_evidence(SF_VERBS, pf_drop("# search_flow_verb\t")),
       ["no verb lines (a probe from before U3-1 P4)"])
+# U3-1 P5's row drag.
+check("search flow: the row drag's evidence", sf_evidence(SF_ROW_DRAG),
+      ["track row 0: item_url, text -; 1 entity, Local's src, the row's location and subsong, the track's file URL, Copy; "
+       "album row 0 drags nothing"])
+SF_ROW_DRAG_BAD = lambda f: (pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
+                             pf_field("search_flow_step", "file_same", "0", "step=row_drag")(f),
+                             pf_field("search_flow_step", "mask_copy", "0", "step=row_drag")(f))
+check("search flow: a row drag with another file and a move fails", sf_case(SF_ROW_DRAG_BAD), "fail: " + SF_ROW_DRAG)
+check("search flow: and says which", sf_evidence(SF_ROW_DRAG, SF_ROW_DRAG_BAD),
+      ["track row 0: item_url, text -; failed: the track's file, Copy"])
+check("search flow: an album row that drags", sf_evidence(SF_ROW_DRAG, lambda f: (
+    pf_field("search_flow_step", "ok", "0", "step=row_drag")(f),
+    pf_field("search_flow_step", "album_drag", "1", "step=row_drag")(f))),
+      ["track row 0: item_url, text -; failed: an album row drags"])
+check("search flow: no entity read and other text", sf_evidence(SF_ROW_DRAG, lambda f: (
+    pf_field("search_flow_step", "read", "0", "step=row_drag")(f),
+    pf_field("search_flow_step", "text", "other", "step=row_drag")(f))),
+      ["track row 0: item_url, text other; failed: 0 entities read, plain text not the location"])
+check("search flow: a promise passes", sf_case(pf_field("search_flow_step", "kind", "item_promise", "step=row_drag")),
+      "pass")
+check("search flow: a probe from before U3-1 P5 fails the row drag", sf_evidence(SF_ROW_DRAG, pf_drop("step=row_drag ")),
+      ["no row_drag step"])
 check("search flow: the verb with Browsing off's evidence", sf_evidence(SF_VERB_OFF, name=SF_OFF),
       ["Return on the first track: prompt shown, its buttons shown, resolving no, played, queued or shown nothing, Now "
        "Playing none; playlists kept, Browser kept; [Not Now] cleared it: yes"])
@@ -8627,8 +8650,8 @@ with tempfile.TemporaryDirectory() as folder:
     check("search flow: the report exits 0", done.returncode, 0)
     check_true("search flow: its table has every check", all("| %s | pass |" % what in done.stdout for what in
                                                               (SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP,
-                                                               SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_EMPTY,
-                                                               SF_FORK, SF_DRAG, SF_FIND, SF_DRAW)))
+                                                               SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS, SF_ROW_DRAG,
+                                                               SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW)))
     check_true("search flow: a row per verb", "| Return on the first album | 1 | 9 | 14 | 14 | 33.10 | 12.00 | 1, 1 |" in
                done.stdout and "| Q on the first track | 1 | 3 | 1 | 1 | 0.70 | - | - |" in done.stdout)
     check_true("search flow: and a row per Show", done.stdout.count("\n| 1") >= 5 and "| 13 | 61,000 |" in done.stdout)

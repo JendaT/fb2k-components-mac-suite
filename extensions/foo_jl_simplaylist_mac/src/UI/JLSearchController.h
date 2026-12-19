@@ -82,6 +82,8 @@ NS_ASSUME_NONNULL_BEGIN
 // holds (the rows a track's Play or Show takes; 0 for none).
 - (NSString *)probeRowIdAt:(NSInteger)index;
 - (NSInteger)probeHeldRowsAt:(NSInteger)index;
+// U3-1 P5: a row's playable location and its subsong ("" and 0 for a container or none; never logged).
+- (NSString *)probeRowLocationAt:(NSInteger)index subsong:(uint32_t *)subsong;
 #endif
 
 @end

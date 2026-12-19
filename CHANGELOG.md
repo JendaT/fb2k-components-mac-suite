@@ -48,6 +48,7 @@ Unified search, first cut; untested in the app.
 - **Search counts**: Typing also counts Local's albums and artists ("12 albums, 7+ artists"), grouped from the first 2,000 matches; "+" means there may be more.
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
 - **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
+- **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
 
 #### Fixed
 - **Search duplicates**: Accented paths in two Unicode forms show once.

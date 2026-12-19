@@ -22,6 +22,9 @@
 //    and selected-children changes.
 //  - Drops (I5): the types refuseDragTypes: names (the covered Browser's) are registered and refused, so nothing passing
 //    over the cover lands in the Browser below it.
+//  - Drags (U3-1 P5): a usable row dragged past a few points starts a drag of one item, the element's writer for it
+//    (dragWriter, so the view stays SDK-free); none when that is nil (a container row, Show all). Copy only, inside the
+//    app and out of it.
 //  - Background: fill draws SimPlaylist's background, ownBlur adds the panels' glass behind the rows, both as the
 //    element's panelBackground says (Core/PanelHostParams.h); neither, under the shell or with the window's own glass.
 //
@@ -96,6 +99,14 @@ typedef NS_ENUM(NSInteger, JLSearchResultVerb) {
 
 // Registers these drag types and refuses every drag of them (NSDragOperationNone).
 - (void)refuseDragTypes:(NSArray<NSPasteboardType> *)types;
+
+// A usable item's drag writer (U3-1 P5); nil starts no drag. Asked when a drag starts, not before.
+@property (nonatomic, copy, nullable) id<NSPasteboardWriting> _Nullable (^dragWriter)(NSInteger index);
+// What a drag of item index starts with: its writer at the item's line, the line as drawn its image. nil for an item that
+// isn't usable, without asking dragWriter, or whose writer is nil.
+- (nullable NSDraggingItem *)draggingItemAtIndex:(NSInteger)index;
+// What a drag from the rows allows in a context: Copy, in both.
+- (NSDragOperation)dragOperationMaskForContext:(NSDraggingContext)context;
 
 @property (nonatomic, copy, nullable) void (^onMoveToField)(void);
 @property (nonatomic, copy, nullable) void (^onSelect)(NSInteger index);
