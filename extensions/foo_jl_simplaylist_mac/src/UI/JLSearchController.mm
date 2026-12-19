@@ -393,7 +393,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 // A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never
-// reach none in between, so Local's corpus stays (SourceHost.h). The old session's Show, notice and replay go with it.
+// reach none in between, so Local's corpus stays (SourceHost.h). The old session's Show, notice and replay go with it, and
+// so do its focused row and the selection: the new session's generations start again, so a kept focus could match another
+// row. Focus in the rows goes to the field, its text kept, as Up on the first row takes it.
 - (void)reopenSession {
     __weak JLSearchController *weakSelf = self;
     std::shared_ptr<HostSession> next = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
@@ -404,6 +406,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _pending.reset();
     _showToken++;
     _spinnerDue = NO;
+    _focusedItem.reset();
+    _results.selectedIndex = -1;
+    if (_results.hasFocus) [_bar focusKeepingText];
     [self refresh];
 }
 
