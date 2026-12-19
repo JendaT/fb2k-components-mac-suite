@@ -6076,3 +6076,23 @@ Design S40 records U3-1 as built. Parts P0-P6, each gated by the coordinator's s
   the spinner; a duplicate location and subsong in a section plays from the first; the drag promise isn't withdrawn
   after the drag.
 - **In the app**: the coordinator installed 764f5afc; the hands-on check is pending. The U3-1 exit run follows.
+
+## 2026-12-19: Back to the results, and a result's drop on a file target (S43 K1, K4)
+
+Design S43. Commits c3318556 (K4) and 635975b1-e8fa551a (K1, its review's fixes in cec685ac). Sandbox runs k1-*, k1b-*,
+k1c-* and k1d-*; the last two passes of the search flow (k1d) pass all five rows, and the recur check four of four
+(search_flow_splitlocal has no sections line, so it isn't one of them).
+
+- **K4**: a drop that takes file URLs alone reads the right file from a result row (`url_same=1 stats_known=1 via_link=1`),
+  so nothing in SimPlaylist's drag changed. What a plorg drop does with it is plorg's.
+- **K1**: the router trial's `key_delete` and `browser_drop` and the flow's `browser_back` (nine cases) pass. With
+  Browsing off, the list operations are field for field those of U3-1's exit.
+- **foobar2000's own commands in the Browser**: the main menu has no Remove or Crop item and Cut is disabled there, and
+  nothing in it is bound to Backspace or Forward Delete.
+- **A rebuild changes the corpus with no new search** (the review): a search of a changed library starts the rebuild and is
+  served by the old corpus, so the same Return after the rebuild was taken for a held Show. The Show key now has the id
+  of the corpus its resolve read.
+- **A key sent through `[NSApp sendEvent:]` alone goes nowhere in the sandbox**: the app is never active and has no key
+  window. Local key monitors do see it, but no first responder does, so the first version of the repeat check passed with
+  nothing proven; its control caught that. `flowSendKey` now gives the event to the window too.
+- **`hasPrefix:@""` is NO**: the control's text can be one character long, and what a Backspace leaves of it is empty.

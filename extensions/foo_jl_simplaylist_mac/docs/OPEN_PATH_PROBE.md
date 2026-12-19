@@ -5337,8 +5337,7 @@ the Browsing-on launches, the Glass and row verb rows in launches 1 and 3, whose
 field and strip row in launches 1, 3 and 4, the row drag and Back to the results in launches 1 and 3, and the row verb with Browsing off in
 launch 2, the split rows in launch 4), and slow draws failing the Browsing-on launches.
 
-**Not verified in the host** until `--search-flow` runs on an archive from S43's K1 on: browser_back, and a held Backspace as
-the window server repeats it (the step makes its own repeat).
+**Not verified in the host**: a held Backspace as the window server repeats it (browser_back makes its own repeat).
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Its runs' numbers are in the DEVLOG (U2-1 on; U3-1's
 under 2026-12-19).
