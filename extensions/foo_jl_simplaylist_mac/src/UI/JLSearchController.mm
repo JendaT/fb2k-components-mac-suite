@@ -20,6 +20,7 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/KindStyle.h"
 #include "../Core/LocalQuery.h"
+#include "../Core/LocalScope.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/SearchElementPolicy.h"
@@ -324,6 +325,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _strip.onStyleClick = ^(NSInteger style) {
         [weakSelf styleIconClicked:style];
     };
+    // U3-1 P6 (H7, D17): the strip's right-click menu, its one item Local's split, a test setting off by default.
+    _strip.menuItemTitle = @(simplaylist::kSplitLocalTitle);
+    _strip.menuItemToolTip = @(simplaylist::kSplitLocalToolTip);
+    _strip.onMenuItem = ^{
+        [weakSelf splitLocalChosen];
+    };
     root.onLayout = ^{
         [weakSelf placeSubviews];
     };
@@ -337,6 +344,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     simplaylist::registerSearchFieldOwner(self);
     simplaylist::installSearchPageShortcut();
     [self refreshStyleIcons];
+    [self refreshSplitLocal];
     [self applyResultsLook];
     [self refresh];
 }
@@ -363,7 +371,40 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 - (void)settingsChanged:(NSNotification *)notification {
     [self refreshStyleIcons];
+    [self refreshSplitLocal];
     [self applyResultsLook];
+}
+
+// search_split_local as stored (U3-1 P6): the menu item's check mark, and a session opened with the other value reopened.
+- (void)refreshSplitLocal {
+    if (!self.isViewLoaded) return;
+    const bool split = simplaylist_config::getConfigBool(simplaylist_config::kSearchSplitLocal,
+                                                         simplaylist_config::kDefaultSearchSplitLocal != 0);
+    _strip.menuItemOn = split;
+    if (_session && _session->splitLocal() != split) [self reopenSession];
+}
+
+// The menu's item: the split stored the other way and SettingsChanged posted, so every jl_search element folds it.
+- (void)splitLocalChosen {
+    const bool split = simplaylist_config::getConfigBool(simplaylist_config::kSearchSplitLocal,
+                                                         simplaylist_config::kDefaultSearchSplitLocal != 0);
+    simplaylist_config::setConfigBool(simplaylist_config::kSearchSplitLocal, !split);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+// A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never
+// reach none in between, so Local's corpus stays (SourceHost.h). The old session's Show, notice and replay go with it.
+- (void)reopenSession {
+    __weak JLSearchController *weakSelf = self;
+    std::shared_ptr<HostSession> next = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
+    const std::string typed = _bar.text.UTF8String ?: "";
+    if (!typed.empty()) next->setText(typed);
+    _session = std::move(next);
+    [self setNotice:nil action:nil tag:kNoticeTag];
+    _pending.reset();
+    _showToken++;
+    _spinnerDue = NO;
+    [self refresh];
 }
 
 // A click stores the style in search_display_style, unless it is the one lit (searchStripKeyWrite), and posts

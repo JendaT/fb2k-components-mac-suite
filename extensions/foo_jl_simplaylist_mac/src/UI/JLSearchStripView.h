@@ -18,6 +18,9 @@
 //  A left-click on a line that isn't a prompt and whose tag is a source's (0 or more) hands that tag to onLineClick
 //  (U3-1 M4: the element marks that source); a click on a button or the icons is theirs, anywhere else nothing.
 //
+//  A right-click on any line opens the strip's menu (U3-1 P6, D17): one item, menuItemTitle, with its tooltip and a check
+//  mark while menuItemOn; choosing it calls onMenuItem. No menu while menuItemTitle is nil, nor off the lines.
+//
 //  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
 //  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.
 //
@@ -73,6 +76,17 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The buttons shown, by title, for the probe: nil for none with that title.
 - (nullable NSButton *)buttonTitled:(NSString *)title;
+
+// The right-click menu's item (U3-1 P6): its title (nil for no menu), its tooltip, its check mark, and what choosing it
+// does. The element sets them; the menu is made at each right-click from what they are then.
+@property (nonatomic, copy, nullable) NSString *menuItemTitle;
+@property (nonatomic, copy, nullable) NSString *menuItemToolTip;
+@property (nonatomic) BOOL menuItemOn;
+@property (nonatomic, copy, nullable) void (^onMenuItem)(void);
+
+// The menu a right-click at a point in the strip's coordinates opens: nil off the lines or with no item. For
+// menuForEvent:, the probe and the tests.
+- (nullable NSMenu *)menuAtPoint:(NSPoint)point;
 
 @end
 

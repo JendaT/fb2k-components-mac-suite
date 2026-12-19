@@ -39,6 +39,7 @@ static const bool kDefaultSortLibrarySelection = true;        // Default: each a
 static const char* const kDefaultLibrarySelectionSortPattern =
     "%album artist% - %date% - %album% - %discnumber% - %tracknumber%";
 static const int64_t kDefaultSearchEngine = 1;  // SimPlaylist's own index: both met their targets, the user chose (S30, D499)
+static const int64_t kDefaultSearchSplitLocal = 0;  // Local as one source: the split is a test setting, off (U3-1 D17)
 static const bool kDefaultShowGroupDuration = false;  // Default: don't show duration in group header
 static const int64_t kDefaultDisplayStyle = 0;      // 0=List, 1=Rows, 2=Grid (DisplayStyle.h)
 static const int64_t kDefaultRowsGroupHeaders = 1;  // Rows: 1=light, 0=none

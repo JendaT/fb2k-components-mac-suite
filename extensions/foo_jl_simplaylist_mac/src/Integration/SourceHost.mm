@@ -9,7 +9,10 @@
 #include "SourceHost.h"
 
 #include "../../../../shared/jl_source_api.h"
+#include "../Core/ConfigDefaults.h"
+#include "../Core/ConfigHelper.h"
 #include "../Core/LocalQuery.h"
+#include "../Core/LocalScope.h"
 #include "../Core/SearchSession.h"
 #include "LocalSearch.h"
 #include "PlayRouterService.h"
@@ -245,6 +248,8 @@ void probeCancel(uint32_t id) {
 struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     std::function<void()> changed;
     std::vector<size_t> providerOf;  // session source -> registry provider
+    std::vector<LocalScope> scopes;  // session source -> its scope: All but for Local split (U3-1 P6)
+    bool split = false;              // search_split_local as open() read it
     SearchSession::Session session;
     std::vector<jl_source_task::ptr> tasks;
     std::vector<jl_source_state> states;  // as last read
@@ -286,9 +291,11 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     std::vector<uint32_t> probeTask;  // each source's running search's record (ProbeLog), 0 for none
 #endif
 
-    Impl(std::function<void()> c, std::vector<size_t> providers, std::vector<SearchSession::Source> sources)
-        : changed(std::move(c)), providerOf(std::move(providers)), session(std::move(sources)),
-          tasks(providerOf.size()), states(providerOf.size(), jl_state_ready), handles(providerOf.size()) {
+    Impl(std::function<void()> c, std::vector<size_t> providers, std::vector<LocalScope> scoped,
+         std::vector<SearchSession::Source> sources, bool splitLocal)
+        : changed(std::move(c)), providerOf(std::move(providers)), scopes(std::move(scoped)), split(splitLocal),
+          session(std::move(sources)), tasks(providerOf.size()), states(providerOf.size(), jl_state_ready),
+          handles(providerOf.size()) {
 #if SIMPLAYLIST_PROBE
         probeTask.assign(providerOf.size(), 0);
 #endif
@@ -642,7 +649,10 @@ void HostSession::Impl::startSearch(const SearchSession::Start &start) {
 #endif
     jl_search_sink::ptr sink = made;
     jl_source_task::ptr task;
-    const bool ok = guarded(p, "search", [&] { task = p.service->search(query, sink); });
+    const LocalScope scope = scopes[start.source];
+    const bool ok = guarded(p, "search", [&] {
+        task = scope == LocalScope::All ? p.service->search(query, sink) : localSearch(query, sink, scope);
+    });
 #if SIMPLAYLIST_PROBE
     probeLog().inside = 0;
 #endif
@@ -659,27 +669,37 @@ void HostSession::Impl::startSearch(const SearchSession::Start &start) {
 std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
     Registry &r = registry();
     enumerateProviders();
+    // Local as one source, or as Library and Elsewhere (U3-1 P6, H7): read once, here; the element opens a new session
+    // when the value changes.
+    const bool split = simplaylist_config::getConfigBool(simplaylist_config::kSearchSplitLocal,
+                                                         simplaylist_config::kDefaultSearchSplitLocal != 0);
     std::vector<size_t> providers;
+    std::vector<LocalScope> scopes;
     std::vector<SearchSession::Source> sources;
     for (size_t i = 0; i < r.providers.size(); i++) {
         const Provider &p = r.providers[i];
         if (p.broken) continue;
-        SearchSession::Source source;
-        source.name = p.name;
-        source.enterOnly = (p.caps & jl_cap_enter_only) != 0;
-        source.takesSyntax = (p.caps & jl_cap_query_syntax) != 0;
-        source.searchDeadlineMs = p.searchDeadline;
-        source.kinds = p.kinds;  // jl_kind_bit()s, as SearchSession::kindBit()s
-        // Syntax always runs on Local's core: under the own engine too it waits the core's debounce (S36).
-        // Local's albums and artists are grouped from its first hits: an unknown total there means more (D24).
-        if (p.guid == localSourceGuidText()) {
-            source.syntaxDebounceMs = kLocalCoreDebounceMs;
-            source.unknownIsPartial = true;
+        const bool local = p.guid == localSourceGuidText();
+        for (LocalScope scope : local ? localScopes(split) : std::vector<LocalScope>{LocalScope::All}) {
+            SearchSession::Source source;
+            source.name = localScopeName(scope, p.name);
+            source.enterOnly = (p.caps & jl_cap_enter_only) != 0;
+            source.takesSyntax = (p.caps & jl_cap_query_syntax) != 0;
+            source.searchDeadlineMs = p.searchDeadline;
+            source.kinds = p.kinds;  // jl_kind_bit()s, as SearchSession::kindBit()s
+            // Syntax always runs on Local's core: under the own engine too it waits the core's debounce (S36).
+            // Local's albums and artists are grouped from its first hits: an unknown total there means more (D24).
+            if (local) {
+                source.syntaxDebounceMs = kLocalCoreDebounceMs;
+                source.unknownIsPartial = true;
+            }
+            providers.push_back(i);
+            scopes.push_back(scope);
+            sources.push_back(std::move(source));
         }
-        providers.push_back(i);
-        sources.push_back(std::move(source));
     }
-    auto impl = std::make_shared<Impl>(std::move(changed), std::move(providers), std::move(sources));
+    auto impl = std::make_shared<Impl>(std::move(changed), std::move(providers), std::move(scopes), std::move(sources),
+                                       split);
     r.sessions++;
     r.live.push_back(impl);
     return std::shared_ptr<HostSession>(new HostSession(impl));
@@ -733,7 +753,11 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
     const uint64_t generation = showGeneration;
     jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), generation);
     jl_source_task::ptr task;
-    if (!guarded(p, "resolve", [&] { task = p.service->resolve(refs, count, notify); })) {
+    const LocalScope scope = scopes[source];
+    if (!guarded(p, "resolve", [&] {
+            task = scope == LocalScope::All ? p.service->resolve(refs, count, notify)
+                                            : localResolve(refs, count, notify, scope);
+        })) {
         hideBroken(source);
         auto finish = std::move(showDone);
         showDone = nullptr;
@@ -919,6 +943,8 @@ void HostSession::openSettings(size_t source) {
 }
 
 size_t HostSession::sourceCount() const { return m_impl->providerOf.size(); }
+
+bool HostSession::splitLocal() const { return m_impl->split; }
 
 #if SIMPLAYLIST_PROBE
 size_t HostSession::probeProvider(size_t source) const {

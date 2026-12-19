@@ -9997,7 +9997,9 @@ def search_offmain_launches(launches):
 # pass over 16 ms; a throw is isolated and logged once; a flood is capped at the limit; Local through the host, under the
 # own engine, is under 30 ms at p95, at N and scaled to 100k, and under the core engine (U3-1 P0) each pick's last key is
 # under 600 ms at p95 at N, its 150 ms debounce included (S30). Local's abort latency is reported against its proposed
-# 10 ms, not judged.
+# 10 ms, not judged. With search_split_local pinned 1 (--split-local, U3-1 P6) Local is two sources, Library (source 0)
+# and Elsewhere (source 1): the trial ran with the split read as pinned and two Local sources, and each one's keys are
+# judged by the engine's rule.
 
 SEARCH_HOST_TARGET_MS = 30.0      # Local through the host, the own engine (S30)
 SEARCH_HOST_CORE_MS = SEARCH_CORE_MS  # the core engine: each pick's last key, the debounce included (S30)
@@ -10005,6 +10007,7 @@ SEARCH_HOST_SCALE_N = 100000
 SEARCH_HOST_RAN = "The trial ran: Local first, three fakes, the pinned engine"
 SEARCH_HOST_LOCAL_OWN = "Local through the host: p95 < 30 ms at N and at 100k (own)"
 SEARCH_HOST_LOCAL_CORE = "Local through the host: each pick's last key p95 < 600 ms at N (core)"
+SEARCH_HOST_SPLIT_SOURCES = (("0", "Library"), ("1", "Elsewhere"))  # Local's sources with the split on (U3-1 P6)
 SEARCH_HOST_BUSY_MS = 16.0        # the hang step's longest main-thread pass
 SEARCH_HOST_LATE_MS = 500.0       # "isn't answering" no later than this past the deadline
 SEARCH_HOST_ABORT_MS = 10.0       # Local's cancelled searches end within this (target, proposed; not judged)
@@ -10042,10 +10045,11 @@ def search_host_key_ms(record):
     return to_float(record.get("ms"))
 
 
-def search_host_keys(launch):
+def search_host_keys(launch, source=None):
     """Every typed key's time, each pick's last key's, and how many keys the debounce swallowed. A pick's last key with no
-    search started is infinite in both lists, not swallowed: no key came after it, so its search was owed."""
-    keys = search_records(launch, "search_host_key")
+    search started is infinite in both lists, not swallowed: no key came after it, so its search was owed. With a source
+    (U3-1 P6's split), that source's key lines alone."""
+    keys = [r for r in search_records(launch, "search_host_key") if source is None or r.get("source") == source]
     last = {}
     for index, r in enumerate(keys):
         pick, qlen = r.get("pick"), to_int(r.get("qlen"), 0) or 0
@@ -10074,6 +10078,11 @@ def search_host_engine(trial):
 
 def search_host_engine_name(engine):
     return {"1": "own", "0": "core"}.get(engine, engine or "-")
+
+
+def search_host_split(trial):
+    """Whether the launch's plan pinned Local's split (split_pinned=1, U3-1 P6). A line with none: not split."""
+    return trial is not None and trial.fields.get("split_pinned") == "1"
 
 
 def search_host_storm(launch):
@@ -10111,8 +10120,15 @@ def search_host_check_ran(launch, trial):
         problems.append("pinned engine %s, neither own nor core" % engine)
     elif begin.get("engine") != engine:
         problems.append("engine %s, not %s as pinned" % (begin.get("engine", "-"), search_host_engine_name(engine)))
-    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine %s" % (
-        enum.get("order", "-"), search_host_engine_name(engine))
+    # U3-1 P6: the split as pinned, read by the host as such: two Local sources with it, one without (a line from before
+    # P6 has no split or locals field and reads as not split).
+    split = search_host_split(trial)
+    if split and (begin.get("split") != "1" or enum.get("locals") != "2"):
+        problems.append("split pinned, but read %s with %s Local sources" % (begin.get("split", "-"), enum.get("locals", "-")))
+    if not split and (begin.get("split") not in (None, "0") or enum.get("locals") not in (None, "1")):
+        problems.append("not split, but read %s with %s Local sources" % (begin.get("split", "-"), enum.get("locals", "-")))
+    evidence = "; ".join(problems) if problems else "ended ok; sources %s; engine %s%s" % (
+        enum.get("order", "-"), search_host_engine_name(engine), "; Local split into Library and Elsewhere" if split else "")
     return (SEARCH_HOST_RAN, not problems, evidence)
 
 
@@ -10211,14 +10227,17 @@ def search_host_check_flood(launch):
     return ("Flood: capped at the limit", not problems, evidence)
 
 
-def search_host_check_local(launch, engine="1"):
+def search_host_check_local(launch, engine="1", source=None):
     """Local through the host by the pinned engine's rule (S30). Own: every key's p95 under 30 ms at N and scaled to 100k.
-    Core: each pick's last key's p95 under 600 ms at N, the debounce included; the keys before it are reported."""
+    Core: each pick's last key's p95 under 600 ms at N, the debounce included; the keys before it are reported. With a
+    source, (source, name) of the split's (U3-1 P6), that source's keys, its name in the check's."""
     warm = search_host_one(launch, "search_host_warm") or {}
-    values, last, debounced = search_host_keys(launch)
+    values, last, debounced = search_host_keys(launch, source[0] if source else None)
     n = to_int(warm.get("tracks"), 0) or 0
     core = engine == "0"
     what = SEARCH_HOST_LOCAL_CORE if core else SEARCH_HOST_LOCAL_OWN
+    if source:
+        what = "%s, %s (source %s)" % (what, source[1], source[0])
     judged = last if core else values
     if not judged or n <= 0:
         return (what, False, "no keys" if not judged else "no corpus (tracks=%s)" % warm.get("tracks", "-"))
@@ -10243,9 +10262,13 @@ def search_host_checks(launch):
     trial = search_host_trial_of(launch)
     if trial is None:
         return [("The trial ran", False, "no search_host trial in this launch")]
+    engine = search_host_engine(trial)
+    if search_host_split(trial):
+        local = [search_host_check_local(launch, engine, source) for source in SEARCH_HOST_SPLIT_SOURCES]
+    else:
+        local = [search_host_check_local(launch, engine)]
     return [search_host_check_ran(launch, trial), search_host_check_storm(launch), search_host_check_hang(launch),
-            search_host_check_throw(launch), search_host_check_flood(launch),
-            search_host_check_local(launch, search_host_engine(trial))]
+            search_host_check_throw(launch), search_host_check_flood(launch)] + local
 
 
 def search_host_abort_text(launch):
@@ -10292,7 +10315,9 @@ def search_host_report(folder):
     for what, passed, evidence in search_host_checks(launch):
         lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
     warm = search_host_one(launch, "search_host_warm") or {}
-    lines += ["", "The engine pinned: %s." % search_host_engine_name(search_host_engine(search_host_trial_of(launch))),
+    trial = search_host_trial_of(launch)
+    lines += ["", "The engine pinned: %s%s." % (search_host_engine_name(search_host_engine(trial)),
+                                                ", Local split into Library and Elsewhere" if search_host_split(trial) else ""),
               "", "Local's corpus: %s tracks, first search %s ms (snapshot %s ms on main, longest slice %s ms, own build %s "
               "ms, core build %s ms)." % (warm.get("tracks", "-"), warm.get("ms", "-"), warm.get("snap_ms", "-"),
                                           warm.get("slice_max_ms", "-"), warm.get("own_build_ms", "-"),
@@ -10328,7 +10353,9 @@ def search_host_report(folder):
 # Return in the Browser is the router's fork (recorded, nothing plays); a drag carries the rows' entities in order;
 # Return to the first grouped draw under 100 ms at p95 near 10k hits, warm. Mode 0: Return says Browsing isn't
 # available and writes nothing. U3-1 P3: the result sections while typing, the cover following focus, and Return
-# uncovering; the shell launch (plan "shell": 1) checks the trial ran, its typing and its sections.
+# uncovering; the shell launch (plan "shell": 1) checks the trial ran, its typing and its sections. U3-1 P6: the split
+# launch (plan "split_local": 1) checks the trial ran with the split read as pinned, its typing, the Library and Elsewhere
+# lines against the reference split by Local's rule, each source's Show all and the strip's menu.
 
 SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
 SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule)
@@ -10375,10 +10402,16 @@ def search_flow_check_ran(launch, trial):
         problems.append("no jl_search element")
     if begin.get("browser_panel") != "1":
         problems.append("no Browser panel")
+    # U3-1 P6: search_split_local as the plan pinned it, 1 for the split launch, else 0 (a line from before P6 has none).
+    split = begin.get("split_plan") == "1"
+    if split and begin.get("split_local") != "1":
+        problems.append("search_split_local %s, not 1 as pinned" % begin.get("split_local", "-"))
+    if not split and begin.get("split_local") not in (None, "0"):
+        problems.append("search_split_local %s, not 0 as pinned" % begin.get("split_local"))
     mode, engine = begin.get("mode", "-"), begin.get("engine", "-")
     layout = "embedded Browser" if begin.get("embedded") == "1" else "jl_browser=none beside a Browser panel"
-    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s" % (
-        layout, mode, {"0": "core", "1": "own"}.get(engine, engine))
+    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s%s" % (
+        layout, mode, {"0": "core", "1": "own"}.get(engine, engine), "; Local split" if split else "")
     return ("The trial ran: the element, its Browser panel, the plan's mode", not problems, evidence)
 
 
@@ -10899,10 +10932,78 @@ def nearest_rank_value(values, share):
     return ordered[min(rank, len(ordered)) - 1]
 
 
+SEARCH_FLOW_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's "
+                           "rule, together its hits; the mark on Library, no Local line, two headers")
+SEARCH_FLOW_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
+SEARCH_FLOW_SPLIT_MENU = "The strip's menu: Split Local Results (Test), checked, its tooltip; none off the lines"
+
+
+def search_flow_check_split_lines(launch):
+    """U3-1 P6: each pick's two lines once both sources ended: each count the reference's part (its hits kept before the
+    library's end are Library's), the two summing to its hits, the mark on Library, no "Local" line, and the results
+    under a Library and an Elsewhere header, every item under its own source's. Whether any pick hit the library is
+    reported, not judged: the sandbox library is 15 files."""
+    records = search_records(launch, "search_flow_split_lines")
+    if not records:
+        return (SEARCH_FLOW_SPLIT_LINES, False, "no split lines")
+    problems = []
+    for r in records:
+        # match=-1: the reference can't say (core syntax under the own engine), as the typing check counts it.
+        comparable = r.get("match") != "-1"
+        wrong = [what for what, bad in (
+            ("not settled", r.get("settled") != "1"), ("counts %s and %s against the index's %s and %s" % (
+                r.get("lib"), r.get("else"), r.get("ref_lib"), r.get("ref_else")), comparable and r.get("match") != "1"),
+            ("not summing to %s" % r.get("ref"), comparable and r.get("sum_ok") != "1"),
+            ("the mark not on Library", r.get("marked_lib") != "1" or r.get("marked_else") != "0"),
+            ("a Local line", r.get("local_line") != "0"),
+            ("headers %s" % r.get("headers"), r.get("headers_ok") != "1")) if bad]
+        if wrong:
+            problems.append("pick %s: %s" % (r.get("pick"), ", ".join(wrong)))
+    hit = [r for r in records if (to_int(r.get("ref_lib"), 0) or 0) > 0]
+    unknown = sum(1 for r in records if r.get("match") == "-1")
+    if unknown == len(records):
+        problems.append("no pick comparable")
+    evidence = "; ".join(problems) if problems else (
+        "%d picks: each part the index's, summing to its hits%s; the mark on Library; headers Library, Elsewhere; "
+        "Library hits in %d of them" % (len(records), " (%d not comparable)" % unknown if unknown else "", len(hit)))
+    return (SEARCH_FLOW_SPLIT_LINES, not problems, evidence)
+
+
+def search_flow_check_split_show(launch):
+    """U3-1 P6: each source's Show all for the pick with the most Library hits: the Browser holds the count its line
+    says, as a search from Local. A source whose line counts no hits has no Show all, which is right; one must have
+    been pressed."""
+    step = search_flow_steps(launch).get("split_show")
+    shows = search_records(launch, "search_flow_split_show")
+    if step is None:
+        return (SEARCH_FLOW_SPLIT_SHOW, False, "no split_show step")
+    words = []
+    for r in shows:
+        if r.get("pressed") == "1":
+            words.append("%s %s of %s%s" % (r.get("source"), r.get("count"), r.get("want"),
+                                            "" if r.get("ok") == "1" else " (NOT ok: came %s, entity %s, gen %s)" % (
+                                                r.get("came"), r.get("entity_ok"), r.get("gen_ok"))))
+        else:
+            words.append("%s no Show all (%s hits)%s" % (r.get("source"), r.get("want"),
+                                                          "" if r.get("ok") == "1" else ", NOT ok"))
+    passed = step.get("ok") == "1" and len(shows) == 2 and all(r.get("ok") == "1" for r in shows)
+    return (SEARCH_FLOW_SPLIT_SHOW, passed, "; ".join(words) if words else "no Show all")
+
+
+def search_flow_check_split_menu(launch):
+    return search_flow_step_check(launch, "split_menu", SEARCH_FLOW_SPLIT_MENU, lambda r: (
+        "menu %s, %s item; title %s, checked %s, tooltip %s; off the lines none %s" % (
+            r.get("menu"), r.get("items"), r.get("title_ok"), r.get("on"), r.get("tooltip_ok"), r.get("off_lines_none"))))
+
+
 def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
         return [("The trial ran", False, "no search_flow trial in this launch")]
+    if trial.fields.get("split_plan") == "1":
+        return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
+                search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
+                search_flow_check_split_menu(launch)]
     if trial.fields.get("shell") == "1":
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_sections(launch, trial), search_flow_check_strip(launch)]
@@ -10947,6 +11048,15 @@ def search_flow_report(folder):
                 r.get("shown", "-"), r.get("covers", "-"), r.get("browser_alpha", "-"), r.get("tracks_rows", "-"),
                 r.get("albums_rows", "-"), r.get("artists_rows", "-"), r.get("stale", "-"), r.get("placeholders", "-"),
                 r.get("show_all", "-"), r.get("rows_ok", "-"), r.get("busy_max_ms", "-"), r.get("pill_same", "-")))
+    split = search_records(launch, "search_flow_split_lines")
+    if split:
+        lines += ["", "| Pick | Settled | Library | Elsewhere | Index hits | Index Library | Index Elsewhere | Sum ok | Match "
+                  "| Mark on Library | Headers |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r in split:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r.get("pick", "-"), r.get("settled", "-"), r.get("lib", "-"), r.get("else", "-"), r.get("ref", "-"),
+                r.get("ref_lib", "-"), r.get("ref_else", "-"), r.get("sum_ok", "-"), r.get("match", "-"),
+                r.get("marked_lib", "-"), r.get("headers", "-")))
     pngs = search_records(launch, "search_flow_png")
     if pngs:
         lines += ["", "PNGs: %s." % "; ".join(

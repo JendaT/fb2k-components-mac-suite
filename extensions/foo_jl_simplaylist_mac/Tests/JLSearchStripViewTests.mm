@@ -7,8 +7,9 @@
 //  of it with nothing overlapping; hidden, the line takes the room back; the lit segment follows litStyle, none for a
 //  value that is no style; a click hands the clicked style to onStyleClick once; a prompt on the first line wraps short of
 //  the icons; the strip's height is the same with them shown. U3-1 P3: a point finds its line; a left-click on a source's
-//  line, its text included, hands its tag over once, and one on a notice, a prompt or a button doesn't. Run by
-//  Scripts/build.sh.
+//  line, its text included, hands its tag over once, and one on a notice, a prompt or a button doesn't. U3-1 P6: a
+//  right-click on any line, a notice's included, gives the menu's one item with its title, tooltip and check mark, which
+//  calls onMenuItem once; off the lines, or with no title, no menu. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchStripView.mm
 // TEST_FRAMEWORKS: AppKit
@@ -169,6 +170,57 @@ void testLineClick() {
     CHECK(clicks.size() == 2, "on a prompt: nothing");
 }
 
+// A right click at a point in the strip, in its window's coordinates.
+NSEvent *rightClickAt(NSView *strip, NSPoint point) {
+    return [NSEvent mouseEventWithType:NSEventTypeRightMouseDown
+                              location:[strip convertPoint:point toView:nil]
+                         modifierFlags:0
+                             timestamp:0
+                          windowNumber:strip.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1];
+}
+
+void testMenu() {
+    g_context = "the right-click menu";
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 420, 120)
+                                                   styleMask:NSWindowStyleMaskBorderless
+                                                     backing:NSBackingStoreBuffered
+                                                       defer:NO];
+    window.releasedWhenClosed = NO;
+    JLSearchStripView *strip = [[JLSearchStripView alloc] initWithFrame:NSMakeRect(0, 0, 420, 120)];
+    window.contentView = strip;
+    strip.lines = @[[JLSearchStripLine lineWithText:@"Library: 12 tracks" action:nil tag:0],
+                    [JLSearchStripLine lineWithText:@"Elsewhere: 40 tracks" action:nil tag:1],
+                    [JLSearchStripLine lineWithText:@"A notice" action:nil tag:-1]];
+    CHECK([strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))] == nil, "no title: no menu");
+    __block int chosen = 0;
+    strip.menuItemTitle = @"Split Local Results (Test)";
+    strip.menuItemToolTip = @"Splits Local into Library and Elsewhere.";
+    strip.onMenuItem = ^{
+        chosen++;
+    };
+    NSMenu *menu = [strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))];
+    CHECK(menu != nil && menu.numberOfItems == 1, "on the first line: the menu, one item");
+    NSMenuItem *item = menu.itemArray.firstObject;
+    CHECK([item.title isEqualToString:@"Split Local Results (Test)"], "its title");
+    CHECK([item.toolTip isEqualToString:@"Splits Local into Library and Elsewhere."], "its tooltip");
+    CHECK(item.state == NSControlStateValueOff && item.enabled, "unchecked while off, enabled");
+    [menu performActionForItemAtIndex:0];
+    CHECK(chosen == 1, "choosing it calls onMenuItem once");
+    strip.menuItemOn = YES;
+    NSMenu *on = [strip menuForEvent:rightClickAt(strip, NSMakePoint(300, 4 + 20 + 10))];
+    CHECK(on != nil && on.itemArray.firstObject.state == NSControlStateValueOn, "on the second line past its text: checked");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 40 + 10)] != nil, "on a notice too: any line");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 2)] == nil, "the padding above: none");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 60 + 10)] == nil, "below the last line: none");
+    CHECK(chosen == 1, "made menus call nothing by themselves");
+    strip.lines = @[];
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 10)] == nil, "no lines: none");
+}
+
 }  // namespace
 
 int main() {
@@ -177,6 +229,7 @@ int main() {
         testIcons();
         testPromptFirst();
         testLineClick();
+        testMenu();
     }
     TEST_MAIN_END();
 }

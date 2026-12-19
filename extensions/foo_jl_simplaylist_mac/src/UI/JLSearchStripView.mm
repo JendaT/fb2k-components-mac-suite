@@ -343,6 +343,28 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     if (self.onLineClick) self.onLineClick(line.tag);
 }
 
+- (NSMenu *)menuAtPoint:(NSPoint)point {
+    if (self.menuItemTitle.length == 0 || [self lineIndexAtPoint:point] < 0) return nil;
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
+    menu.autoenablesItems = NO;
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:self.menuItemTitle
+                                                  action:@selector(menuItemChosen:)
+                                           keyEquivalent:@""];
+    item.target = self;
+    item.toolTip = self.menuItemToolTip;
+    item.state = self.menuItemOn ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItem:item];
+    return menu;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return [self menuAtPoint:[self convertPoint:event.locationInWindow fromView:nil]];
+}
+
+- (void)menuItemChosen:(NSMenuItem *)sender {
+    if (self.onMenuItem) self.onMenuItem();
+}
+
 - (void)drawRect:(NSRect)dirtyRect {
     if (!_showsBorder || _lines.count == 0) return;
     const NSRect bounds = self.bounds;

@@ -41,8 +41,8 @@
 #   ./Scripts/measure_open_path.sh --decorated --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fields --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --search-host [--engine own|core] --label <name> [--component <archived .component>]
-#       [--dry-run] [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-host [--engine own|core] [--split-local] --label <name>
+#       [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search-flow --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --kinds --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
@@ -525,19 +525,24 @@
 #                  apart, one fake a racy provider), a flood past the limit, a hang to the 15 s deadline and two throws
 #                  (C++ and Objective-C). Nothing is written to the profile. The verdict is probe_report.py
 #                  --search-host-verdict over the launch's folder, Local judged by the pinned engine's rule (own: every
-#                  key's p95 under 30 ms; core: each pick's last key's p95 under 600 ms, the debounce included). The
-#                  copy is the label's: no --reuse-run runs on it. A label, --engine, --component, --dry-run and
-#                  --no-daily-ok, nothing else. See "Search host trial" in docs/OPEN_PATH_PROBE.md.
+#                  key's p95 under 30 ms; core: each pick's last key's p95 under 600 ms, the debounce included). With
+#                  --split-local (U3-1 P6) search_split_local is pinned 1 too, in the overlay and the trial's plan:
+#                  Local is two sources, Library and Elsewhere, and each one's keys are judged by that rule, told apart
+#                  by source=. The copy is the label's: no --reuse-run runs on it. A label, --engine, --split-local,
+#                  --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial" in
+#                  docs/OPEN_PATH_PROBE.md.
 #   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
-#                  2026-11-17-unified-search.md, U2): four launches, each on a fresh copy with the 10k fixture active and
+#                  2026-11-17-unified-search.md, U2): five launches, each on a fresh copy with the 10k fixture active and
 #                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
 #                  pinned on: the strip's counts against the index's, the result sections (U3-1 P3) and their PNGs,
 #                  focus and the cover, Shows into the Browser, Cmd+Z, an empty Return, Return in the Browser (recorded,
 #                  nothing plays) and a drag. Launch 2, the same layout with Browsing pinned off: typing, then Return
 #                  says Browsing isn't available and writes nothing. Launch 3, search-split.txt (jl_browser=none beside a
-#                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-shell.txt (jl_search as
-#                  a JL Shell page; prepare-run --add-component foo_jl_shell gives the run copy the daily install's) with
-#                  Browsing on: one pick, its sections and search-shell.png.
+#                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-browser.txt with
+#                  Browsing on and search_split_local pinned 1 (U3-1 P6): each pick's Library and Elsewhere lines against
+#                  the index's hits split by Local's rule, each source's Show all, the strip's menu. Launch 5,
+#                  search-shell.txt (jl_search as a JL Shell page; prepare-run --add-component foo_jl_shell gives the run
+#                  copy the daily install's) with Browsing on: one pick, its sections and search-shell.png.
 #                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
 #                  its launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component,
 #                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
@@ -766,10 +771,11 @@ FIELDS=0
 FIELDS_PROVIDER=()
 # --search (U1-0).
 SEARCH=0
-# --search-host (U1-4), its --engine (U3-1 P0: own or core, own when not given), and what the next launch takes for its
-# fake sources.
+# --search-host (U1-4), its --engine (U3-1 P0: own or core, own when not given), its --split-local (U3-1 P6), and what
+# the next launch takes for its fake sources.
 SEARCH_HOST=0
 SEARCH_HOST_ENGINE=""
+SEARCH_HOST_SPLIT=0
 FAKE_SOURCE_PROVIDER=()
 # --search-flow (U2-1).
 SEARCH_FLOW=0
@@ -1558,7 +1564,8 @@ run_holds_panels_layout() {
     case "${owner%% *}" in
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
-        *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_shell|*.kinds|*.kinds_search|*.fileinfo) return 0 ;;
+        *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_splitlocal|*.search_flow_shell) return 0 ;;
+        *.kinds|*.kinds_search|*.fileinfo) return 0 ;;
     esac
     return 1
 }
@@ -3185,7 +3192,8 @@ run_fields() {
 # U2-1 (docs/design/2026-11-17-unified-search.md, U2): one launch on a fresh copy, owned at once, with a jl_search layout,
 # the 10k fixture active (the picks come from it), the own engine pinned and Browsing pinned as asked, and a quit-check.
 # $1 the row, $2 the layout file, $3 jl.browsing.enabled, $4 "shell" for the shell launch (U3-1 P3): JL Shell added to
-# the run copy, and the trial's one pick.
+# the run copy, and the trial's one pick; or "splitlocal" for the split launch (U3-1 P6): search_split_local pinned 1,
+# in the overlay and the trial's plan.
 search_flow_attempt() {
     local row="$1" layout="$2" browsing="$3" shell="${4:-}" index result
     reset_run || return $?
@@ -3204,7 +3212,9 @@ search_flow_attempt() {
     fi
     set_run_owner "$LABEL.$row"
     ART_EXPECT=any
-    if [ "$browsing" = 1 ]; then
+    if [ "$shell" = splitlocal ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_split_local\": 1}"
+    elif [ "$browsing" = 1 ]; then
         STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1}"
     else
         STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": null}"
@@ -3214,6 +3224,9 @@ search_flow_attempt() {
     if [ "$shell" = shell ]; then
         TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"shell\": 1}"
         TRIALS_TEXT="search_flow with $layout, JL Shell added, Browsing on: one pick typed at 80 ms a key, its sections and a PNG"
+    elif [ "$shell" = splitlocal ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"split_local\": 1}"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, Local split: 8 picks typed at 80 ms a key, Library and Elsewhere against a reference index split by Local's rule, each one's Show all, the strip's menu"
     elif [ "$browsing" = 1 ]; then
         TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, an empty Return, Return in the Browser, a drag"
     else
@@ -3228,18 +3241,19 @@ search_flow_attempt() {
 search_flow_on() { search_flow_attempt search_flow search-browser.txt 1; }
 search_flow_off() { search_flow_attempt search_flow_off search-browser.txt 0; }
 search_flow_split() { search_flow_attempt search_flow_split search-split.txt 1; }
+search_flow_splitlocal() { search_flow_attempt search_flow_splitlocal search-browser.txt 1 splitlocal; }
 search_flow_shell() { search_flow_attempt search_flow_shell search-shell.txt 1 shell; }
 
 run_search_flow() {
     local verdict latest code row failed=0
     preflight
-    LAUNCHES_LEFT=4
+    LAUNCHES_LEFT=5
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "The search flow run: four launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 10 min, not measured yet."
-    for row in search_flow search_flow_off search_flow_split search_flow_shell; do
+    say "The search flow run: five launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 12 min, not measured yet."
+    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_shell; do
         if launch_done "$LABEL.$row.r1.app"; then
             say "$row: nothing to run."
             continue
@@ -3248,16 +3262,17 @@ run_search_flow() {
             search_flow) with_retry search_flow_on ;;
             search_flow_off) with_retry search_flow_off ;;
             search_flow_split) with_retry search_flow_split ;;
+            search_flow_splitlocal) with_retry search_flow_splitlocal ;;
             search_flow_shell) with_retry search_flow_shell ;;
         esac
     done
     run_report
     if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_shell>.r1.app.a<n>"
+        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_splitlocal|search_flow_shell>.r1.app.a<n>"
         return 0
     fi
     : > "$OUTS/$LABEL.search_flow.md"
-    for row in search_flow search_flow_off search_flow_split search_flow_shell; do
+    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_shell; do
         latest="$(roles_latest "$LABEL.$row.r1.app")"
         [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
         verdict="$("$REPORT" --search-flow-verdict "$latest")"
@@ -3410,11 +3425,17 @@ search_host_attempt() {
     set_run_owner "$LABEL.search_host"
     ART_EXPECT=any
     engine="$(search_host_engine_value)"
-    STYLE_PIN_JSON="{\"search_engine\": $engine}"
     QUIT_CHECK=1
     FAKE_SOURCE_PROVIDER=(--fake-source)
-    TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"f10k\": {$(target_fields 10k)}}"
-    TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    if [ "$SEARCH_HOST_SPLIT" = 1 ]; then
+        STYLE_PIN_JSON="{\"search_engine\": $engine, \"search_split_local\": 1}"
+        TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"split_local\": 1, \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine, split into Library and Elsewhere) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    else
+        STYLE_PIN_JSON="{\"search_engine\": $engine}"
+        TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"f10k\": {$(target_fields 10k)}}"
+        TRIALS_TEXT="search_host: one host session over Local ($(search_host_engine) engine) and the three fake sources; Local's corpus, the search trial's 12 picks typed through the host at 80 ms a key, a storm of 300 keys 2 ms apart, a flood of 500 pages, a hang to the 15 s deadline, a C++ and an Objective-C throw"
+    fi
     run_launch "$LABEL.search_host.r1.app" search_host 1 app
     result=$?
     FAKE_SOURCE_PROVIDER=()
@@ -3433,7 +3454,7 @@ run_search_host() {
     if launch_done "$LABEL.search_host.r1.app"; then
         say "Nothing to run."
     else
-        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the $(search_host_engine) engine pinned and the probe's fake sources. Estimate: about 3 min, not measured yet."
+        say "The search host run: one launch on a fresh run copy with the 10k fixture active, the $(search_host_engine) engine pinned$([ "$SEARCH_HOST_SPLIT" = 1 ] && printf ', Local split') and the probe's fake sources. Estimate: about 3 min, not measured yet."
         with_retry search_host_attempt
     fi
     run_report
@@ -4288,6 +4309,7 @@ main() {
             --search) SEARCH=1 ;;
             --search-host) SEARCH_HOST=1 ;;
             --engine) [ $# -ge 2 ] || die "--engine needs own or core"; SEARCH_HOST_ENGINE="$2"; shift ;;
+            --split-local) SEARCH_HOST_SPLIT=1 ;;
             --search-flow) SEARCH_FLOW=1 ;;
             --kinds) KINDS=1 ;;
             --fileinfo) FILEINFO=1 ;;
@@ -4340,6 +4362,7 @@ main() {
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
     [ -z "$SEARCH_HOST_ENGINE" ] || [ "$SEARCH_HOST" = 1 ] || die "--engine goes with --search-host"
+    [ "$SEARCH_HOST_SPLIT" = 0 ] || [ "$SEARCH_HOST" = 1 ] || die "--split-local goes with --search-host"
     case "$SEARCH_HOST_ENGINE" in
         ""|own|core) ;;
         *) die "--engine takes own or core: '$SEARCH_HOST_ENGINE'" ;;
@@ -4422,7 +4445,7 @@ main() {
             [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
             [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
-            die "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
+            die "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac

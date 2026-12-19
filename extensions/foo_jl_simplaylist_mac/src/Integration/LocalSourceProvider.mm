@@ -38,6 +38,12 @@
 //  abort checked every kContainerAbortStride tracks. Every job holds a place in the shutdown gate and its own abort;
 //  on_quit aborts them and no sink is called after it.
 //
+//  Scopes (U3-1 P6, H7; Core/LocalScope.h): the dedup marks where the library's tracks end, and the Build keeps how many
+//  it kept (libraryRows), its first rows. A scoped search searches as any other, then keeps its scope's hits: the own
+//  engine's by their rows, the core's through a handle-to-row map the first scoped search on a Build makes on the search
+//  queue and the Build keeps (no cost with the split off). The last hits stay unscoped, so the other scope's search of
+//  the same text reuses them. A container's resolve goes over its scope's rows alone.
+//
 
 #include "LocalSearch.h"
 
@@ -47,6 +53,7 @@
 #include "../Core/CorpusDedup.h"
 #include "../Core/LocalGroups.h"
 #include "../Core/LocalQuery.h"
+#include "../Core/LocalScope.h"
 #include "../Core/PlaylistEditHost.h"
 #include "../Core/SearchFold.h"
 #include "../Core/ShutdownGate.h"
@@ -111,6 +118,10 @@ struct Build {
     search_index::ptr core;     // made on main, filled on the build queue, searched on the search queue
     TextIndex own;              // filled on the build queue, then the search queue's alone
     std::unordered_map<const metadb_handle *, TextIndex::Row> rowOf;  // with own
+    size_t libraryRows = 0;  // the first tracks, the library's (CorpusDedup::libraryKept); fixed with tracks (U3-1 P6)
+    // The search queue's alone: every track's row, made by the first scoped core search (scopeHits), then kept.
+    std::unordered_map<const metadb_handle *, size_t> scopeRowOf;
+    bool scopeRowOfMade = false;
     // Main's.
     bool coreReady = false;
     bool coreBuilding = false;
@@ -204,6 +215,7 @@ struct Job {
     bool page = true;  // search: deliver an on_page (not for a kind the host didn't ask for)
     bool wantAlbums = false;   // search: the kinds grouped after the tracks (D25)
     bool wantArtists = false;
+    simplaylist::LocalScope scope = simplaylist::LocalScope::All;  // U3-1 P6: the hits or tracks kept
     bool resolve = false;
     // resolve: an album's or artist's tracks (U3-1 P4), its key LocalGroups' as the row's id.
     bool container = false;
@@ -511,17 +523,20 @@ void finishSnapshot(const SnapshotPtr &snap) {
             simplaylist::CorpusDedup dedup;  // by handle, and a non-ASCII path by its NFC form (CorpusDedup.h)
             dedup.reserve(count);
             build.tracks.prealloc(count);
+            const size_t libraryItems = w.snap->libraryItems;
             for (size_t i = 0; i < count; i++) {
                 if ((i % kAddChunk) == 0 && w.snap->build->abort->is_aborting()) {
                     ok = false;
                     break;
                 }
+                if (i == libraryItems) dedup.markLibraryEnd();  // the playlists' tracks from here (U3-1 P6)
                 const metadb_handle_ptr &track = w.snap->items[i];
                 if (!track.is_valid() || !dedup.keep(track.get_ptr(), track->get_path(), track->get_subsong_index())) {
                     continue;  // a later place, or the same file through another Unicode form of its path
                 }
                 build.tracks.add_item(track);
             }
+            build.libraryRows = dedup.libraryKept();
             w.snap->items.remove_all();
         } catch (...) {
             ok = false;
@@ -779,6 +794,42 @@ void applyRefold(Job &job) {
     job.refold.remove_all();
 }
 
+// A scoped job's hits (U3-1 P6): its scope's, in their order. The own engine's by the rows its search gave, one a hit; the
+// core's by each hit's row in the Build, through the map the first scoped core search on the Build makes and the Build
+// keeps. Search queue; throws exception_aborted.
+void scopeHits(Job &job, Build &build, const std::vector<TextIndex::Row> *rows, abort_callback &abort) {
+    const size_t count = job.hits.get_count();
+    if (job.scope == simplaylist::LocalScope::All || count == 0) return;  // no hits: no map made for none
+    metadb_handle_list kept;
+    if (rows && rows->size() == count) {
+        for (size_t i = 0; i < count; i++) {
+            if ((i % kFoldAbortStride) == 0) abort.check();
+            if (simplaylist::inScope(job.scope, (*rows)[i], build.libraryRows)) kept.add_item(job.hits[i]);
+        }
+    } else {
+        if (!build.scopeRowOfMade) {
+            std::unordered_map<const metadb_handle *, size_t> made;
+            const size_t tracks = build.tracks.get_count();
+            made.reserve(tracks);
+            for (size_t i = 0; i < tracks; i++) {
+                if ((i % kFoldAbortStride) == 0) abort.check();
+                made.emplace(build.tracks[i].get_ptr(), i);
+            }
+            build.scopeRowOf = std::move(made);
+            build.scopeRowOfMade = true;
+        }
+        for (size_t i = 0; i < count; i++) {
+            if ((i % kFoldAbortStride) == 0) abort.check();
+            const auto found = build.scopeRowOf.find(job.hits[i].get_ptr());
+            // The index holds the Build's tracks alone: a hit it has no row for is left out.
+            if (found != build.scopeRowOf.end() && simplaylist::inScope(job.scope, found->second, build.libraryRows)) {
+                kept.add_item(job.hits[i]);
+            }
+        }
+    }
+    job.hits = kept;
+}
+
 // The search queue's part of a job: the search, then the rows or the sort. Never throws.
 void searchOnQueue(Job &job) {
     Build &build = *job.build;
@@ -786,6 +837,7 @@ void searchOnQueue(Job &job) {
     try {
         abort.check();
         bool sortedByQuery = false;
+        const std::vector<TextIndex::Row> *rowsOfHits = nullptr;  // own: the rows the hits are, one a hit
         if (job.engine == Engine::Core) {
             const std::string &key = job.query;
             // The last hits serve unless a resolve needs the query's own SORT BY order and they came without it.
@@ -841,6 +893,7 @@ void searchOnQueue(Job &job) {
                 job.hits.remove_all();  // nothing left to match once folded: no rows, never every row
             } else if (sameBuild && g_last.key == key) {
                 job.hits = g_last.hits;
+                rowsOfHits = &g_last.rows;
             } else {
                 const bool narrow = sameBuild && LocalQuery::narrows(g_last.words, words);
                 std::vector<TextIndex::Row> rows;
@@ -858,8 +911,10 @@ void searchOnQueue(Job &job) {
                 g_last.hits = job.hits;
                 g_last.sorted = false;
                 g_last.valid = true;
+                rowsOfHits = &g_last.rows;
             }
         }
+        scopeHits(job, build, rowsOfHits, abort);  // the last hits stay unscoped: the other scope's search reuses them
         job.total = job.hits.get_count();
         if (job.resolve) {
             if (!sortedByQuery && job.sortScript.is_valid() && job.hits.get_count() > 1) {
@@ -942,7 +997,7 @@ void groupOnQueue(Job &job) {
 // A container's resolve (U3-1 P4), on the search queue: every track of the Build whose album or artist key, formatted with
 // LocalGroups::kScript as the rows were grouped, equals the row's id, in the Build's order; then sorted as a Show's hits
 // are, by the library selection's pattern (for an album its disc and track order, for an artist album artist, date and
-// album). Never throws.
+// album). A scoped job's goes over its scope's rows alone (U3-1 P6). Never throws.
 void containerOnQueue(Job &job) {
     const uint64_t start = nowNs();
     const Build &build = *job.build;
@@ -953,6 +1008,7 @@ void containerOnQueue(Job &job) {
         pfc::string8 text;
         for (size_t i = 0; i < count; i++) {
             if (i % kContainerAbortStride == 0) abort.check();
+            if (!simplaylist::inScope(job.scope, i, build.libraryRows)) continue;  // U3-1 P6: its scope's rows alone
             text.reset();
             if (job.groupScript.is_valid()) build.tracks[i]->format_title(nullptr, text, job.groupScript, nullptr);
             const LocalGroups::Fields fields = LocalGroups::split(std::string_view(text.c_str(), text.length()));
@@ -1214,6 +1270,79 @@ LocalTaskPtr submit(JobPtr job) {
     return task;
 }
 
+// The service's search() and resolve(), in a scope (U3-1 P6): All for the service's own, Library or Elsewhere for the
+// host's split (LocalSearch.h's localSearch and localResolve). Main.
+jl_source_task::ptr searchIn(const jl_search_query &query, jl_search_sink::ptr sink, simplaylist::LocalScope scope) {
+    auto job = std::make_shared<Job>();
+    job->scope = scope;
+    job->parsed = LocalQuery::parse(query.text ? query.text : "");
+    job->limit = query.limit;
+    job->sink = sink;
+    const bool tracks = (query.kinds & jl_kind_bit(jl_kind_track)) != 0;
+    job->wantAlbums = (query.kinds & jl_kind_bit(jl_kind_album)) != 0;
+    job->wantArtists = (query.kinds & jl_kind_bit(jl_kind_artist)) != 0;
+    if (job->parsed.kind == LocalQuery::Kind::Empty || !(tracks || job->wantAlbums || job->wantArtists)) {
+        auto task = fb2k::service_new<LocalTask>();
+        job->task = task;
+        job->page = job->parsed.kind == LocalQuery::Kind::Empty && tracks;
+        state().live.push_back(task);
+        deliver(job);  // nothing to search: ok, no rows
+        return task;
+    }
+    job->page = tracks;
+    return submit(job);
+}
+
+jl_source_task::ptr resolveIn(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
+                              simplaylist::LocalScope scope) {
+    auto job = std::make_shared<Job>();
+    job->scope = scope;  // a query's hits and a container's tracks; track refs are taken as they are
+    job->resolve = true;
+    job->notify = notify;
+    const jl_entity_ref *query = nullptr;
+    const jl_entity_ref *container = nullptr;  // an album or artist row's (U3-1 P4)
+    metadb_handle_list tracks;
+    size_t skipped = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (refs[i].kind == jl_kind_query && !query) {
+            query = &refs[i];
+        } else if ((refs[i].kind == jl_kind_album || refs[i].kind == jl_kind_artist) && !container && refs[i].id &&
+                   *refs[i].id) {
+            container = &refs[i];
+        } else if (refs[i].kind == jl_kind_track && refs[i].location && *refs[i].location) {
+            try {
+                const make_playable_location location(refs[i].location, refs[i].subsong);
+                tracks.add_item(metadb::get()->handle_create(location));
+            } catch (...) {
+                skipped++;
+            }
+        } else {
+            skipped++;
+        }
+    }
+    if (query) {
+        job->parsed = LocalQuery::parse(query->id ? query->id : "");
+        if (job->parsed.kind != LocalQuery::Kind::Empty) return submit(job);
+    }
+    // One container a resolve: its tracks over the Build, any other refs with it left out.
+    if (container) {
+        job->container = true;
+        job->containerKind = container->kind;
+        job->containerKey = container->id;
+        return submit(job);
+    }
+    // Track refs alone: their own handles, in order, one hop later.
+    auto task = fb2k::service_new<LocalTask>();
+    job->task = task;
+    job->hits = tracks;
+    if (skipped) {
+        job->message = std::to_string(skipped) + (skipped == 1 ? " track" : " tracks") + " couldn't be found";
+    }
+    state().live.push_back(task);
+    deliver(job);
+    return task;
+}
+
 class LocalSourceProvider : public jl_source_provider {
 public:
     GUID get_guid() override { return kLocalGuid; }
@@ -1263,71 +1392,11 @@ public:
     }
 
     jl_source_task::ptr search(const jl_search_query &query, jl_search_sink::ptr sink) override {
-        auto job = std::make_shared<Job>();
-        job->parsed = LocalQuery::parse(query.text ? query.text : "");
-        job->limit = query.limit;
-        job->sink = sink;
-        const bool tracks = (query.kinds & jl_kind_bit(jl_kind_track)) != 0;
-        job->wantAlbums = (query.kinds & jl_kind_bit(jl_kind_album)) != 0;
-        job->wantArtists = (query.kinds & jl_kind_bit(jl_kind_artist)) != 0;
-        if (job->parsed.kind == LocalQuery::Kind::Empty || !(tracks || job->wantAlbums || job->wantArtists)) {
-            auto task = fb2k::service_new<LocalTask>();
-            job->task = task;
-            job->page = job->parsed.kind == LocalQuery::Kind::Empty && tracks;
-            state().live.push_back(task);
-            deliver(job);  // nothing to search: ok, no rows
-            return task;
-        }
-        job->page = tracks;
-        return submit(job);
+        return searchIn(query, std::move(sink), simplaylist::LocalScope::All);
     }
 
     jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) override {
-        auto job = std::make_shared<Job>();
-        job->resolve = true;
-        job->notify = notify;
-        const jl_entity_ref *query = nullptr;
-        const jl_entity_ref *container = nullptr;  // an album or artist row's (U3-1 P4)
-        metadb_handle_list tracks;
-        size_t skipped = 0;
-        for (size_t i = 0; i < count; i++) {
-            if (refs[i].kind == jl_kind_query && !query) {
-                query = &refs[i];
-            } else if ((refs[i].kind == jl_kind_album || refs[i].kind == jl_kind_artist) && !container && refs[i].id &&
-                       *refs[i].id) {
-                container = &refs[i];
-            } else if (refs[i].kind == jl_kind_track && refs[i].location && *refs[i].location) {
-                try {
-                    const make_playable_location location(refs[i].location, refs[i].subsong);
-                    tracks.add_item(metadb::get()->handle_create(location));
-                } catch (...) {
-                    skipped++;
-                }
-            } else {
-                skipped++;
-            }
-        }
-        if (query) {
-            job->parsed = LocalQuery::parse(query->id ? query->id : "");
-            if (job->parsed.kind != LocalQuery::Kind::Empty) return submit(job);
-        }
-        // One container a resolve: its tracks over the Build, any other refs with it left out.
-        if (container) {
-            job->container = true;
-            job->containerKind = container->kind;
-            job->containerKey = container->id;
-            return submit(job);
-        }
-        // Track refs alone: their own handles, in order, one hop later.
-        auto task = fb2k::service_new<LocalTask>();
-        job->task = task;
-        job->hits = tracks;
-        if (skipped) {
-            job->message = std::to_string(skipped) + (skipped == 1 ? " track" : " tracks") + " couldn't be found";
-        }
-        state().live.push_back(task);
-        deliver(job);
-        return task;
+        return resolveIn(refs, count, std::move(notify), simplaylist::LocalScope::All);
     }
 };
 
@@ -1338,6 +1407,15 @@ FB2K_SERVICE_FACTORY(LocalSourceProvider);
 namespace simplaylist::search {
 
 const char *localSourceGuidText() { return kLocalGuidText; }
+
+jl_source_task::ptr localSearch(const jl_search_query &query, jl_search_sink::ptr sink, LocalScope scope) {
+    return searchIn(query, std::move(sink), scope);
+}
+
+jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
+                                 LocalScope scope) {
+    return resolveIn(refs, count, std::move(notify), scope);
+}
 
 void releaseLocalCorpus() {
     State &s = state();

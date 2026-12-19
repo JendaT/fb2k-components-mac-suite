@@ -41,6 +41,10 @@
 //  - The strip's List, Rows and Grid icons (display-profiles design A.5, H6) light the search view's style and a click
 //    stores another in search_display_style; they follow SettingsChanged. Hidden when the layout pins jl_style. Shown with
 //    jl_browser=none too: the style is the search view's wherever it shows.
+//  - The strip's right-click menu (U3-1 P6, H7, D17): "Split Local Results (Test)", checked while search_split_local is
+//    1, a test setting off by default; choosing it stores the other value and posts SettingsChanged. On a change the
+//    element opens a new session with the value and gives it the field's text before the old one closes, so Local's
+//    corpus stays; Local then lists as Library and Elsewhere, or as Local again.
 //
 //  The embedded panel gets its own instantiate mark, so the probe counts it as a panel. SDK-free header; the .mm is the
 //  SDK side.

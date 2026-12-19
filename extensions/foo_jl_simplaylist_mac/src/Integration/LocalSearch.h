@@ -4,7 +4,8 @@
 //
 //  The Local search source's hooks for SimPlaylist's own source host (unified-search design 5.5, S30, U1-3). The
 //  provider itself is a jl_source_provider service (LocalSourceProvider.mm); these are what the host, the quit and the
-//  probe need beyond that interface.
+//  probe need beyond that interface: among them its search and resolve in a scope (U3-1 P6, H7), which the host calls
+//  for Library and Elsewhere while search_split_local is on. Other hosts see the service's, All, unchanged.
 //
 //  SimPlaylist's own types only: no jl_router type in a signature (D218).
 //
@@ -12,6 +13,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "../../../../shared/jl_source_api.h"
+#include "../Core/LocalScope.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +36,14 @@ std::string ownSearchText(const metadb_handle_ptr &track);
 
 // Local's provider GUID as text, "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}": the host's section order puts it first.
 const char *localSourceGuidText();
+
+// Local's search() and resolve() in a scope (Core/LocalScope.h): what the service's own do with All. A search keeps the
+// scope's hits, in their order, its total, albums and artists theirs; the other scope's search of the same text reuses
+// the index's hits (the search queue's last). A resolve of a query ref shows the scope's hits, of an album or artist ref
+// the container's tracks in the scope; track refs are taken as they are. Main.
+jl_source_task::ptr localSearch(const jl_search_query &query, jl_search_sink::ptr sink, LocalScope scope);
+jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
+                                 LocalScope scope);
 
 // The host's last session closed: the corpus, both engines' indexes and the corpus's callbacks go, and any running
 // build is aborted. Searches already queued still complete (cancelled). Main.

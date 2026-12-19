@@ -1065,7 +1065,8 @@ def search_offmain_trial(index, trial):
 # storm (Fake B's racy late pages dropped), the flood, the hang read at its deadline, the two throws, each step's longest
 # main pass. Under the core engine (search_engine 0) Local's debounce swallows each pick's first key (started=0) and every
 # storm key but the last. With none registered it ends at once, status=no_fake. With app_mode host_late a late page of
-# Local's reached the session, as a host that missed a cancel would.
+# Local's reached the session, as a host that missed a cancel would. With search_split_local pinned 1 (U3-1 P6, the plan's
+# split_local echoed as split_pinned) Local is two sources, Library and Elsewhere, each key's line for each.
 search_host_plan = any(t.get("kind") == "search_host" for t in plan["trials"])
 def search_host_trial(index, trial):
     global now
@@ -1074,34 +1075,40 @@ def search_host_trial(index, trial):
         f.write(os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset"))
     engine = pinned.get("search_engine", 1) if pin else 1
     engine_pinned = trial.get("engine", "-")
+    split = pinned.get("search_split_local", 0) or 0
+    split_pinned = trial.get("split_local", "-")
+    local_sources = (0, 1) if split else (0,)
     core = engine == 0
     def note(tag, text):
         global now
         now += 1000000
         lines.append("# %s\t%d\tindex=%d %s" % (tag, now, index, text))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
-    note("trial_begin", "kind=search_host fake=%d engine=%d engine_pinned=%s playlists=4 f10k=1" % (
-        1 if registered else 0, engine, engine_pinned))
+    note("trial_begin", "kind=search_host fake=%d engine=%d engine_pinned=%s split=%d split_pinned=%s playlists=4 f10k=1" % (
+        1 if registered else 0, engine, engine_pinned, split, split_pinned))
     if not registered:
         note("trial_end", "kind=search_host status=no_fake elapsed_ms=0 keys=0 key_aborted=0 keys_same=0 keys_unstarted=0")
         return
     note("search_picks", "picks=2 keys=4 keyword_skips=0")
-    note("search_host_enum", "providers=4 sources=4 order=Local,Fake_A,Fake_B,Fake_C local_first=1 fakes=1")
+    note("search_host_enum", "providers=4 sources=%d order=%sFake_A,Fake_B,Fake_C local_first=1 fakes=1 locals=%d" % (
+        3 + len(local_sources), "Local," * len(local_sources), len(local_sources)))
     note("search_host_warm", "ms=300.00 timed_out=0 tracks=10000 engine=%d snap_ms=40.00 slice_max_ms=8.00 lib_items_ms=0.10 "
          "own_build_ms=20.00 core_build_ms=0.00" % engine)
     note("search_host_busy", "step=warm busy_max_ms=8.00 passes=20")
     for pick in range(2):
         for qlen in (1, 2):
-            if core and qlen == 1:
-                note("search_host_key", "pick=%d qlen=1 engine=0 source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
-                     "started=0 same=0" % pick)
-                continue
-            ms = 300.0 if core else 2.0
-            note("search_host_key", "pick=%d qlen=%d engine=%d source=0 ms=%.2f track_ms=%.2f hits=40 status=0 aborted=0 "
-                 "started=1 same=0" % (pick, qlen, engine, ms + 1.0, ms))
+            for source in local_sources:
+                if core and qlen == 1:
+                    note("search_host_key", "pick=%d qlen=1 engine=0 source=%d ms=-1.00 track_ms=-1.00 hits=- status=0 "
+                         "aborted=0 started=0 same=0" % (pick, source))
+                    continue
+                ms = 300.0 if core else 2.0
+                note("search_host_key", "pick=%d qlen=%d engine=%d source=%d ms=%.2f track_ms=%.2f hits=40 status=0 "
+                     "aborted=0 started=1 same=0" % (pick, qlen, engine, source, ms + 1.0, ms))
     # A space after a word: the query as it was, so no search (same=1), which the verdict leaves out.
-    note("search_host_key", "pick=1 qlen=3 engine=%d source=0 ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 started=0 "
-         "same=1" % engine)
+    for source in local_sources:
+        note("search_host_key", "pick=1 qlen=3 engine=%d source=%d ms=-1.00 track_ms=-1.00 hits=- status=0 aborted=0 "
+             "started=0 same=1" % (engine, source))
     note("search_host_busy", "step=local busy_max_ms=3.00 passes=40")
     note("search_host_busy", "step=storm busy_max_ms=5.00 passes=300")
     late = 1 if mode == "host_late" else 0
@@ -1127,8 +1134,8 @@ def search_host_trial(index, trial):
     note("search_host_throw", "source=Fake_B kind=cpp hidden=1 searches=1 logs=1 line_visible=0")
     note("search_host_throw", "source=Fake_C kind=objc hidden=1 searches=1 logs=1 line_visible=0")
     note("search_host_isolated", "local=1 fake_a=1 fake_a_line_ok=1 second_sources=2 second_fakes=1")
-    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=%d key_aborted=0 keys_same=1 keys_unstarted=%d" % (
-        2 if core else 4, 2 if core else 0))
+    note("trial_end", "kind=search_host status=ok elapsed_ms=16000 keys=%d key_aborted=0 keys_same=%d keys_unstarted=%d" % (
+        (2 if core else 4) * len(local_sources), len(local_sources), (2 if core else 0) * len(local_sources)))
 
 # U2-1: the search flow trial, as the probe writes it over the run copy's layout: jl_search with its embedded Browser, or
 # jl_browser=none beside a role panel. Browsing and the engine are the pins'. Mode 1: the keys, the Shows (each Return's
@@ -1136,7 +1143,8 @@ def search_host_trial(index, trial):
 # prompt.
 # With app_mode flow_slow the Shows' grouped draws come 150 ms after their Return. U3-1 P3: a sections line with each key
 # line, mode 1's PNGs, focus step, uncovered Shows and no-match step; the shell launch (plan "shell": 1) one pick, its
-# sections and its PNG.
+# sections and its PNG. U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) each pick's
+# Library and Elsewhere lines, then each source's Show all and the strip's menu.
 search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
@@ -1154,19 +1162,38 @@ def search_flow_trial(index, trial):
     def step(name, body):
         note("search_flow_step", "step=%s ok=1 playing=0 guard_stops=0 %s" % (name, body))
     shell = 1 if trial.get("shell") else 0
+    split_plan = 1 if trial.get("split_local") else 0
+    split = pinned.get("search_split_local", 0) or 0
     def sections(pick, window, ref, albums, artists):
         note("search_flow_sections", "pick=%d window=%d settled=1 ref=%d shown=1 covers=%d browser_alpha=%s tracks_rows=4 "
              "albums_rows=%d artists_rows=%d stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.20 passes=40 "
              "pill_same=1" % (pick, window, ref, embedded, "0.00" if embedded else "-1.00", albums, artists))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
     note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
-         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d" % (element, "embedded" if embedded else "none",
-                                                                              embedded, panel, browsing, engine, shell))
+         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d" % (
+             element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell, split_plan, split))
     if not element:
         note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
     note("search_picks", "picks=12 keyword_skips=0")
     note("search_flow_ref", "engine=%s n=10000 ok=1 ms=20.00" % ("own" if engine == 1 else "core"))
+    writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
+    if split_plan:
+        note("search_flow_split_ref", "library_items=15 library_kept=15 kept=10000")
+        for pick in range(8):
+            lib = 2 if pick == 3 else 0
+            note("search_flow_split_lines", "pick=%d qlen=5 settled=1 lib=%d else=%d ref=40 ref_lib=%d ref_else=%d sum_ok=1 "
+                 "match=1 marked_lib=1 marked_else=0 local_line=0 headers=Library,Elsewhere headers_ok=1 lib_show_all=%d "
+                 "else_show_all=1" % (pick, lib, 40 - lib, lib, 40 - lib, 1 if lib else 0))
+        step("typing", "keys_checked=8 keys_matched=8 " + writes)
+        note("search_flow_split_show", "source=Library settled=1 item=9 want=2 pressed=1 came=1 count=2 count_ok=1 "
+             "entity_ok=1 gen_ok=1 ok=1")
+        note("search_flow_split_show", "source=Elsewhere settled=1 item=21 want=38 pressed=1 came=1 count=38 count_ok=1 "
+             "entity_ok=1 gen_ok=1 ok=1")
+        step("split_show", "shows=2 shows_ok=2 best_pick=3 best_lib=2")
+        step("split_menu", "menu=1 items=1 title_ok=1 on=%d tooltip_ok=1 off_lines_none=1" % split)
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=8000 steps=3 passed=3 guard_stops=0")
+        return
     # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.
     if not shell:
         note("search_flow_key", "pick=-1 qlen=1 keys=1 settled=1 strip=9000 ref=9000 match=1 settle_ms=30.0 window=1 "
@@ -1176,7 +1203,6 @@ def search_flow_trial(index, trial):
         note("search_flow_key", "pick=%d qlen=5 keys=5 settled=1 strip=40 ref=40 match=1 settle_ms=30.0 window=0 albums=3 "
              "artists=2 albums_plus=0 artists_plus=0 ref_albums=3 ref_artists=2" % pick)
         sections(pick, 0, 40, 3, 2)
-    writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
     step("typing", "keys_checked=%d keys_matched=%d %s" % (1 if shell else 8, 1 if shell else 8, writes))
     # The PNGs as files too (the Glass check compares the dark and Glass ones' bytes), each line with Glass as it was.
     def png(name, red, glass=0, dark=0):
@@ -5958,9 +5984,9 @@ section "measure_open_path.sh: search host (U1-4)"
 plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), t.get("engine"), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
 expect_measure "it needs a label" 1 -- --search-host
 expect_measure "not with the search census" 1 -- --search-host --search --label sh0
-output_has "says so" "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
 expect_measure "nor the fields trial" 1 -- --search-host --fields --label sh0
-output_has "says so" "--search-host takes a label, --engine, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--search-host takes a label, --engine, --split-local, --component, --dry-run and --no-daily-ok, and nothing else"
 expect_measure "--engine goes with it alone" 1 -- --search-flow --engine core --label sh0
 output_has "says so" "--engine goes with --search-host"
 expect_measure "own or core, nothing else" 1 -- --search-host --engine fast --label sh0
@@ -6004,6 +6030,21 @@ same "the plan: the core engine pinned, in the overlay and the trial" \
     "['search_host'] ['engine', 'f10k', 'kind'] 0 {'search_engine': 0} search_host app"
 if grep -q "^| Local through the host: each pick's last key p95 < 600 ms at N (core) | pass |" "$ROOT/out/sh3.search_host.md"; then ok; else bad "the core launch's numbers have no core row"; fi
 if cat "$ROOT/out/sh3.search_host.r1.app.a1"/events-*.tsv | grep -q "engine_pinned=0"; then ok; else bad "the core launch's trial didn't echo its engine"; fi
+# U3-1 P6: Local's split, pinned in the overlay and the trial's plan; each of Library's and Elsewhere's keys judged.
+expect_measure "--split-local goes with --search-host alone" 1 -- --search-flow --split-local --label sh0
+output_has "says so" "--split-local goes with --search-host"
+expect_measure "a split dry run" 0 -- --search-host --split-local --label shsdry --dry-run
+output_has "the split pinned" "the own engine pinned, Local split and the probe's fake sources"
+output_has "the launch" "shsdry.search_host.r1.app.a1: search_host: one host session over Local (own engine, split into Library and Elsewhere) and the three fake sources"
+same "it writes nothing" "$(launch_folders shsdry)" "0"
+expect_measure "the split launch" 0 -- --search-host --split-local --label sh4
+output_has "its verdict" "Search host: pass"
+same "the plan: the split pinned, in the overlay and the trial" \
+    "$(plan_search_host "$ROOT/out/sh4.search_host.r1.app.a1/plan.json")" \
+    "['search_host'] ['engine', 'f10k', 'kind', 'split_local'] 1 {'search_engine': 1, 'search_split_local': 1} search_host app"
+if grep -q "^| Local through the host: p95 < 30 ms at N and at 100k (own), Library (source 0) | pass |" "$ROOT/out/sh4.search_host.md" &&
+    grep -q "^| Local through the host: p95 < 30 ms at N and at 100k (own), Elsewhere (source 1) | pass |" "$ROOT/out/sh4.search_host.md"; then ok; else bad "the split launch's numbers don't have a Local row for each source"; fi
+if cat "$ROOT/out/sh4.search_host.r1.app.a1"/events-*.tsv | grep -q "split=1 split_pinned=1"; then ok; else bad "the split launch's trial didn't echo its split"; fi
 echo host_late > "$FAKE/app_mode"
 expect_measure "a late page the session took fails it" 2 -- --search-host --label sh2
 output_has "says which" "Search host: fail: Cancel storm: 0 late pages, one on_done per task"
@@ -6026,8 +6067,9 @@ output_has "launch 1" "sfdry.search_flow.r1.app.a1: search_flow with search-brow
 output_has "launch 2" "sfdry.search_flow_off.r1.app.a1: search_flow with search-browser.txt, Browsing off"
 output_has "launch 2's seed: the old key only" "--seed-legacy-browsing 1"
 output_has "launch 3" "sfdry.search_flow_split.r1.app.a1: search_flow with search-split.txt, Browsing on"
-output_has "launch 4's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
-output_has "launch 4" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
+output_has "launch 4" "sfdry.search_flow_splitlocal.r1.app.a1: search_flow with search-browser.txt, Browsing on, Local split"
+output_has "launch 5's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
+output_has "launch 5" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
 output_has "the quit's check" "probe_sandbox.sh quit-check sfdry.search_flow.r1.app.a1"
 output_has "the verdicts to come" "probe_report.py --search-flow-verdict"
 same "it writes nothing" "$(launch_folders sfdry)" "0"
@@ -6035,19 +6077,24 @@ expect_measure "the launches" 0 -- --search-flow --label sf1
 output_has "launch 1's verdict" "Search flow, search_flow: pass"
 output_has "launch 2's" "Search flow, search_flow_off: pass"
 output_has "launch 3's" "Search flow, search_flow_split: pass"
-output_has "launch 4's" "Search flow, search_flow_shell: pass"
+output_has "launch 4's" "Search flow, search_flow_splitlocal: pass"
+output_has "launch 5's" "Search flow, search_flow_shell: pass"
 output_has "where the numbers are" "The numbers: $ROOT/out/sf1.search_flow.md"
 same "launch 1's plan: the trial, its fixture, the own engine and Browsing on" \
     "$(plan_search_flow "$ROOT/out/sf1.search_flow.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1} search_flow app"
 same "launch 2's: Browsing off" "$(plan_search_flow "$ROOT/out/sf1.search_flow_off.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": null, \"search_engine\": 1} search_flow app"
-same "launch 4's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
+same "launch 4's: Local split, pinned in the overlay and the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_splitlocal.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind', 'split_local'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_split_local\": 1} search_flow app"
+same "launch 5's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
 same "its quit checked" "$(inflight_status sf1.search_flow.r1.app.a1)" "clean"
 same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_shell"
 if grep -q 'pages=jl_search' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-shell.txt"; fi
 if [ -d "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell" ]; then ok; else bad "the last run copy has no JL Shell"; fi
-if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 4 ]; then ok; else bad "the numbers don't have the four launches"; fi
+if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 5 ]; then ok; else bad "the numbers don't have the five launches"; fi
+if grep -q '^| Split lines: .* | pass |' "$ROOT/out/sf1.search_flow.md" && grep -q '^| Show all under Library and Elsewhere: .* | pass |' "$ROOT/out/sf1.search_flow.md" &&
+    grep -q '^| The strip.s menu: .* | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the split launch's rows"; fi
 if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
 if [ "$(grep -c '^| Cover follows focus: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the focus row in launches 1 and 3"; fi
 if [ "$(grep -c '^| Glass shot: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 2 ]; then ok; else bad "the numbers don't have the Glass row in launches 1 and 3"; fi

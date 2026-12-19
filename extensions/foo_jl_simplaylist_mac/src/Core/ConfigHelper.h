@@ -143,6 +143,10 @@ static const char* const kLibrarySelectionSortPattern = "library_selection_sort_
 // text index. Query syntax runs on foobar2000's whatever this says.
 static const char* const kSearchEngine = "search_engine";
 
+// The jl_search element's split of Local (U3-1 P6, H7; a test setting): 1 shows Local as two sources, Library and
+// Elsewhere (Core/LocalScope.h); 0 as one. Written by the search strip's right-click menu only.
+static const char* const kSearchSplitLocal = "search_split_local";
+
 // Show total album duration appended to group header text
 static const char* const kShowGroupDuration = "show_group_duration";
 

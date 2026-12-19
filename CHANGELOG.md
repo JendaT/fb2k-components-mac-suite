@@ -49,6 +49,7 @@ Unified search, first cut; untested in the app.
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
 - **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
 - **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
+- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Elsewhere (tracks only playlists hold), each with its own count and Return; off by default.
 
 #### Fixed
 - **Search duplicates**: Accented paths in two Unicode forms show once.

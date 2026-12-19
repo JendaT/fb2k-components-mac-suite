@@ -8,6 +8,10 @@
 //
 //  - Discovery: the providers are enumerated on main when the first session opens (components can't appear later), and
 //    kept by GUID. Local first, the others by name.
+//  - Local split (U3-1 P6, H7; search_split_local, a test setting, off by default): read when a session opens. On, Local
+//    is two sources, Library then Elsewhere (Core/LocalScope.h), each searched and resolved in its scope through
+//    LocalSearch.h's localSearch and localResolve; off, one, the service's own calls. The element opens a new session
+//    when the value changes.
 //  - Guarding: every provider call is in a catch (...), which here catches an Objective-C exception too. One that
 //    throws hides that source for the process, logged once.
 //  - One task per source: a keystroke cancels the running search; a delivery for any other generation is dropped.
@@ -106,6 +110,8 @@ public:
     void openSettings(size_t source);
 
     size_t sourceCount() const;
+    // Whether this session lists Local as Library and Elsewhere: search_split_local as open() read it.
+    bool splitLocal() const;
     HostLine line(size_t source) const;
     // The results, line by line (SearchSession::Session::layout).
     std::vector<SearchSession::LayoutItem> layout() const;

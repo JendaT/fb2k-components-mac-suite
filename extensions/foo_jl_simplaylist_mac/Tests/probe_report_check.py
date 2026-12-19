@@ -8135,6 +8135,56 @@ with tempfile.TemporaryDirectory() as folder:
     check("search host: the label report says so", report.search_host_lines(launches_here)[-2],
           "- search_host r1 app: FAIL: " + SH_FLOOD + ".")
 
+# U3-1 P6: a launch with Local's split pinned (--split-local): hostok as the split writes it, Local two sources, Library
+# (source 0) and Elsewhere (source 1), each key's line for each. Each source's keys are judged alone.
+SH_LOCAL_LIBRARY = SH_LOCAL + ", Library (source 0)"
+SH_LOCAL_ELSEWHERE = SH_LOCAL + ", Elsewhere (source 1)"
+
+
+def sh_split(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" playlists=", " split=1 split_pinned=1 playlists=")
+        elif line.startswith("# search_host_enum\t"):
+            line = line.replace("sources=4 order=Local,Fake_A", "sources=5 order=Local,Local,Fake_A") + " locals=2"
+        elif line.startswith("# search_host_key\t"):
+            out.append(line + " source=0")
+            line += " source=1"
+        out.append(line)
+    return out
+
+
+SH_SPLIT = edit_file("events-1.tsv", sh_split)
+check("search host split: passes", sh_case(SH_SPLIT), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    checked = report.search_host_checks(report.verdict_launch(sh_copy(folder, SH_SPLIT)))
+check("search host split: a Local check a source", [what for what, _, _ in checked],
+      [SH_RAN, SH_STORM, SH_HANG, SH_THROW, SH_FLOOD, SH_LOCAL_LIBRARY, SH_LOCAL_ELSEWHERE])
+check("search host split: the run says so", sh_evidence(SH_RAN, SH_SPLIT),
+      ["ended ok; sources Local,Local,Fake_A,Fake_B,Fake_C; engine own; Local split into Library and Elsewhere"])
+check("search host split: each source's keys alone", sh_evidence(SH_LOCAL_ELSEWHERE, SH_SPLIT),
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+SH_SPLIT_SLOW = lambda f: (SH_SPLIT(f), sh_edit(" qlen=2 engine=1 ms=5.20 hits=700 status=0 aborted=0 source=1",
+                                                " qlen=2 engine=1 ms=45.00 hits=700 status=0 aborted=0 source=1")(f))
+check("search host split: a slow Elsewhere fails it alone", sh_case(SH_SPLIT_SLOW), "fail: " + SH_LOCAL_ELSEWHERE)
+check("search host split: Library's keys pass", sh_evidence(SH_LOCAL_LIBRARY, SH_SPLIT_SLOW),
+      ["p95 7.10 ms over 6 keys (0 aborted, 0 debounced) at 80240 tracks, 8.85 ms scaled to 100k; last keys' p95 4.30 ms"])
+check("search host split: no Elsewhere lines fail it", sh_case(lambda f: (SH_SPLIT(f), pf_drop(" source=1")(f))),
+      "fail: " + SH_LOCAL_ELSEWHERE)
+check("search host split: read as 0 fails the run", sh_case(lambda f: (SH_SPLIT(f), pf_field("trial_begin", "split", "0")(f))),
+      "fail: " + SH_RAN)
+check("search host split: and says so", sh_evidence(SH_RAN, lambda f: (SH_SPLIT(f), pf_field("trial_begin", "split", "0")(f))),
+      ["split pinned, but read 0 with 2 Local sources"])
+check("search host split: one Local source fails the run",
+      sh_case(lambda f: (SH_SPLIT(f), pf_field("search_host_enum", "locals", "1")(f))), "fail: " + SH_RAN)
+check("search host: a launch not split that read 1 fails",
+      sh_case(pf_field("trial_begin", "f10k", "1 split=1")), "fail: " + SH_RAN)
+check("search host: one with split=0 locals=1 passes",
+      sh_case(lambda f: (pf_field("trial_begin", "f10k", "1 split=0 split_pinned=-")(f),
+                         edit_file("events-1.tsv", lambda lines: [l + " locals=1" if l.startswith("# search_host_enum\t")
+                                                                  else l for l in lines])(f))), "pass")
+
 # The search flow trial (U2-1): flowok (mode 1) and flowoff (mode 0) pass; each failing case is a copy with one thing broken.
 SF_OK = "flowok.search_flow.r1.app.a1"
 SF_OFF = "flowoff.search_flow.r1.app.a1"
@@ -8637,6 +8687,130 @@ with tempfile.TemporaryDirectory() as folder:
            "2 artists, Show all shown"])
 check("search flow: the shell launch with no sections fails", sf_case(lambda f: (
     sf_events(sf_shell)(f), pf_drop("# search_flow_sections\t")(f))), "fail: " + SF_SECTIONS)
+# U3-1 P6: the split launch (plan "split_local": 1): flowok's picks as the split writes them, each pick's two lines in
+# place of its key and sections lines (Library holds 12 of pick 3's hits, none of the others'), then each source's Show
+# all and the strip's menu. Its checks are the trial, the typing, the lines, the Show alls and the menu.
+SF_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's rule, "
+                  "together its hits; the mark on Library, no Local line, two headers")
+SF_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
+SF_SPLIT_MENU = "The strip's menu: Split Local Results (Test), checked, its tooltip; none off the lines"
+check("search flow: the split check names the report holds", (report.SEARCH_FLOW_SPLIT_LINES, report.SEARCH_FLOW_SPLIT_SHOW,
+                                                              report.SEARCH_FLOW_SPLIT_MENU),
+      (SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+
+
+def sf_splitlocal(lines):
+    out, typed = [], False
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            line = line.replace(" shell=0", " shell=0 split_plan=1 split_local=1")
+        if line.startswith("# search_flow_sections\t") or (line.startswith("# search_flow_key\t") and "window=1" in line):
+            continue
+        if line.startswith("# search_flow_key\t"):
+            fields = dict(word.split("=", 1) for word in line.split("\t")[2].split(" "))
+            ref = int(fields["ref"])
+            lib = 12 if fields["pick"] == "3" else 0
+            out.append("# search_flow_split_lines\t%s\tindex=0 pick=%s qlen=6 settled=1 lib=%d else=%d ref=%d ref_lib=%d "
+                       "ref_else=%d sum_ok=1 match=1 marked_lib=1 marked_else=0 local_line=0 headers=Library,Elsewhere "
+                       "headers_ok=1 lib_show_all=%d else_show_all=1" % (line.split("\t")[1], fields["pick"], lib, ref - lib,
+                                                                       ref, lib, ref - lib, 1 if lib else 0))
+            continue
+        if line.startswith("# search_flow_step\t") and "step=typing" in line:
+            typed = True
+            out.append(line)
+            out.append("# search_flow_split_show\t2190000000\tindex=0 source=Library settled=1 item=9 want=12 pressed=1 "
+                       "came=1 count=12 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
+            out.append("# search_flow_split_show\t2200000000\tindex=0 source=Elsewhere settled=1 item=21 want=491 pressed=1 "
+                       "came=1 count=491 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
+            out.append("# search_flow_step\t2210000000\tindex=0 step=split_show ok=1 playing=0 guard_stops=0 shows=2 "
+                       "shows_ok=2 best_pick=3 best_lib=12")
+            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=1 "
+                       "title_ok=1 on=1 tooltip_ok=1 off_lines_none=1")
+            continue
+        if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
+                and not line.startswith("# search_idle\t"):
+            continue
+        if typed and not line.startswith("#"):
+            continue
+        out.append(line)
+    return out
+
+
+SF_SPLITLOCAL = sf_events(sf_splitlocal)
+with tempfile.TemporaryDirectory() as folder:
+    split_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_SPLITLOCAL)))
+    check("search flow: the split launch's checks", [what for what, _, _ in split_checks],
+          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU])
+    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 5)
+check("search flow: the split launch passes", sf_case(SF_SPLITLOCAL), "pass")
+check("search flow: its run says so", sf_evidence(SF_RAN, SF_SPLITLOCAL),
+      ["ended ok; embedded Browser; mode 1, engine own; Local split"])
+check("search flow: its lines' evidence", sf_evidence(SF_SPLIT_LINES, SF_SPLITLOCAL),
+      ["8 picks: each part the index's, summing to its hits; the mark on Library; headers Library, Elsewhere; Library hits "
+       "in 1 of them"])
+check("search flow: its Show alls' evidence", sf_evidence(SF_SPLIT_SHOW, SF_SPLITLOCAL),
+      ["Library 12 of 12; Elsewhere 491 of 491"])
+check("search flow: its menu's evidence", sf_evidence(SF_SPLIT_MENU, SF_SPLITLOCAL),
+      ["menu 1, 1 item; title 1, checked 1, tooltip 1; off the lines none 1"])
+
+
+def sf_split(*edits):
+    return lambda f: (SF_SPLITLOCAL(f), [edit(f) for edit in edits])
+
+
+check("search flow: a part off the index's fails the lines", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "match", "0", "pick=3 "), pf_field("search_flow_split_lines", "lib", "11", "pick=3 "))),
+      "fail: " + SF_SPLIT_LINES)
+check("search flow: and says which", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "match", "0", "pick=3 "), pf_field("search_flow_split_lines", "lib", "11", "pick=3 "))),
+      ["pick 3: counts 11 and 491 against the index's 12 and 491"])
+check("search flow: parts not summing to the hits fail", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "sum_ok", "0", "pick=5 "))), "fail: " + SF_SPLIT_LINES)
+check("search flow: the mark on Elsewhere fails", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "marked_lib", "0", "pick=0 "),
+    pf_field("search_flow_split_lines", "marked_else", "1", "pick=0 "))), ["pick 0: the mark not on Library"])
+check("search flow: a Local line beside them fails", sf_case(sf_split(
+    pf_field("search_flow_split_lines", "local_line", "1", "pick=1 "))), "fail: " + SF_SPLIT_LINES)
+check("search flow: one header fails", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "headers", "Library", "pick=2 "),
+    pf_field("search_flow_split_lines", "headers_ok", "0", "pick=2 "))), ["pick 2: headers Library"])
+check("search flow: a pick the index can't say is counted, not failed", sf_evidence(SF_SPLIT_LINES, sf_split(
+    pf_field("search_flow_split_lines", "match", "-1", "pick=4 "), pf_field("search_flow_split_lines", "sum_ok", "0", "pick=4 "))),
+      ["8 picks: each part the index's, summing to its hits (1 not comparable); the mark on Library; headers Library, "
+       "Elsewhere; Library hits in 1 of them"])
+check("search flow: no split lines fail", sf_case(sf_split(pf_drop("# search_flow_split_lines\t"))), "fail: " + SF_SPLIT_LINES)
+check("search flow: a Show all short of its count fails", sf_case(sf_split(
+    pf_field("search_flow_split_show", "count", "480", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_step", "ok", "0", "step=split_show"))), "fail: " + SF_SPLIT_SHOW)
+check("search flow: and says which", sf_evidence(SF_SPLIT_SHOW, sf_split(
+    pf_field("search_flow_split_show", "count", "480", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "count_ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_split_show", "ok", "0", "source=Elsewhere"),
+    pf_field("search_flow_step", "ok", "0", "step=split_show"))),
+      ["Library 12 of 12; Elsewhere 480 of 491 (NOT ok: came 1, entity 1, gen 1)"])
+SF_SPLIT_NO_LIBRARY = edit_file("events-1.tsv", lambda lines: [
+    l.replace("source=Library settled=1 item=9 want=12 pressed=1 came=1 count=12 count_ok=1",
+              "source=Library settled=1 item=-1 want=0 pressed=0 came=0 count=491 count_ok=0") for l in lines])
+check("search flow: a Library with no hits has no Show all, which passes", sf_evidence(SF_SPLIT_SHOW, sf_split(
+    SF_SPLIT_NO_LIBRARY)), ["Library no Show all (0 hits); Elsewhere 491 of 491"])
+check("search flow: one Show all missing fails", sf_case(sf_split(pf_drop("source=Elsewhere settled="))),
+      "fail: " + SF_SPLIT_SHOW)
+check("search flow: no split_show step fails", sf_case(sf_split(pf_drop("step=split_show "))), "fail: " + SF_SPLIT_SHOW)
+check("search flow: the menu unchecked fails", sf_case(sf_split(pf_field("search_flow_step", "ok", "0", "step=split_menu"),
+                                                               pf_field("search_flow_step", "on", "0", "step=split_menu"))),
+      "fail: " + SF_SPLIT_MENU)
+check("search flow: the split read as 0 fails the run", sf_evidence(SF_RAN, sf_split(
+    pf_field("trial_begin", "split_local", "0"))), ["search_split_local 0, not 1 as pinned"])
+check("search flow: a launch not split that read 1 fails the run", sf_evidence(SF_RAN, pf_field("trial_begin", "shell", "0 split_plan=0 split_local=1")),
+      ["search_split_local 1, not 0 as pinned"])
+check("search flow: one that read 0 passes", sf_case(pf_field("trial_begin", "shell", "0 split_plan=0 split_local=0")), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_SPLITLOCAL)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the split launch's table, a row a pick",
+               "| 3 | 1 | 12 | 491 | 503 | 12 | 491 | 1 | 1 | 1 | Library,Elsewhere |" in done.stdout)
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 

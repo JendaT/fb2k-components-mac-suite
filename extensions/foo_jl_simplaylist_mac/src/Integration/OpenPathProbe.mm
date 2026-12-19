@@ -86,6 +86,7 @@
 #include "../Core/CorpusDedup.h"
 #include "../Core/LocalGroups.h"
 #include "../Core/LocalQuery.h"
+#include "../Core/LocalScope.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/SearchFold.h"
 #include "../Core/SearchSession.h"
@@ -19294,6 +19295,8 @@ void runSearchOffmainTrial(NSUInteger index, NSDictionary * /*spec*/, dispatch_b
 //           and never asked again, while Local and Fake A go on answering, and a second session lists neither.
 // The longest main-thread busy pass of each step comes from two run-loop observers (wake to sleep), installed for the
 // trial only. Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
+// With search_split_local pinned 1 (--split-local, U3-1 P6) Local is two sources, Library and Elsewhere: the steps wait for
+// both, and step 2 writes each key's line for each, told apart by source=; the other steps take Library's as Local's.
 
 constexpr int64_t kHostKeyMs = 80;            // as the search trial's typing
 constexpr int64_t kHostPickGapMs = 200;
@@ -19373,7 +19376,8 @@ struct HostRun {
     uint64_t startNs = 0;
     std::shared_ptr<simplaylist::search::HostSession> session;
     std::vector<std::vector<std::string>> prefixes;  // never logged
-    size_t local = SIZE_MAX;                         // Local's source in the session
+    size_t local = SIZE_MAX;                         // Local's (first) source in the session
+    std::vector<size_t> locals;                      // every source of Local's: two with the split on (U3-1 P6)
     size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
     // The step, for the busy watch (g_mainBusy: its longest pass, wake to sleep), and the local step's pick and key at that
     // pass (U3-1 P2's attribution).
@@ -19523,11 +19527,16 @@ bool hostAllDone() {
 
 // Waits until every recorded search has its on_done, or limitMs from sinceNs; then runs then. With a source (not
 // SIZE_MAX), until that source has also started a search at or after startedNs: under a debounce (Local's 150 ms with the
-// core engine) a key starts none at once, so every recorded search being done says nothing yet about the key's own.
+// core engine) a key starts none at once, so every recorded search being done says nothing yet about the key's own. With
+// Local's source, every source of Local's (Library and Elsewhere with the split on, U3-1 P6).
 void hostWaitFor(HostRunPtr run, size_t source, uint64_t startedNs, uint64_t sinceNs, int64_t limitMs,
                  void (^then)(bool timedOut)) {
     hostGuard(run, ^{
-        if (hostAllDone() && (source == SIZE_MAX || hostStartedSince(source, startedNs))) {
+        bool started = source == SIZE_MAX || hostStartedSince(source, startedNs);
+        if (source == run->local) {
+            for (size_t other : run->locals) started = started && hostStartedSince(other, startedNs);
+        }
+        if (hostAllDone() && started) {
             then(false);
             return;
         }
@@ -19605,9 +19614,18 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         const std::string enginePinned = [pinnedEngine isKindOfClass:[NSNumber class]]
                                              ? std::to_string([(NSNumber *)pinnedEngine longLongValue])
                                              : std::string("-");
-        note("trial_begin", "index=%lu kind=search_host fake=%d engine=%lld engine_pinned=%s playlists=%zu f10k=%d",
-             (unsigned long)index, fake::registered() ? 1 : 0, (long long)engine, enginePinned.c_str(),
-             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
+        // Local's split as the host reads it at open, and as the plan pinned it (U3-1 P6, --split-local): "-" for none.
+        const int64_t split =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal);
+        id pinnedSplit = spec[@"split_local"];
+        const std::string splitPinned = [pinnedSplit isKindOfClass:[NSNumber class]]
+                                            ? std::to_string([(NSNumber *)pinnedSplit longLongValue])
+                                            : std::string("-");
+        note("trial_begin",
+             "index=%lu kind=search_host fake=%d engine=%lld engine_pinned=%s split=%lld split_pinned=%s playlists=%zu "
+             "f10k=%d",
+             (unsigned long)index, fake::registered() ? 1 : 0, (long long)engine, enginePinned.c_str(), (long long)split,
+             splitPinned.c_str(), playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1);
         if (!fake::registered()) {
             hostFinish(run, "no_fake");
             return;
@@ -19630,7 +19648,10 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             const size_t provider = hostProviderOf(*run, source);
             const std::string name = simplaylist::search::providerName(provider);
             order += (order.empty() ? "" : ",") + name;
-            if (name == "Local") run->local = source;
+            if (name == "Local") {
+                if (run->local == SIZE_MAX) run->local = source;
+                run->locals.push_back(source);
+            }
             for (size_t slot = 0; slot < fake::kSlots; slot++) {
                 if (name == fake::name(slot)) run->fakes[slot] = source;
             }
@@ -19640,9 +19661,9 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         }
         bool fakesFound = true;
         for (size_t slot = 0; slot < fake::kSlots; slot++) fakesFound = fakesFound && run->fakes[slot] != SIZE_MAX;
-        note("search_host_enum", "index=%lu providers=%zu sources=%zu order=%s local_first=%d fakes=%d",
+        note("search_host_enum", "index=%lu providers=%zu sources=%zu order=%s local_first=%d fakes=%d locals=%zu",
              (unsigned long)index, simplaylist::search::providerCount(), run->session->sourceCount(), order.c_str(),
-             run->local == 0 ? 1 : 0, fakesFound ? 1 : 0);
+             run->local == 0 ? 1 : 0, fakesFound ? 1 : 0, run->locals.size());
         if (run->local == SIZE_MAX || !fakesFound) {
             hostFinish(run, "no_sources");
             return;
@@ -19677,18 +19698,19 @@ void startSearchHost(NSUInteger index, NSDictionary *spec, dispatch_block_t next
 // query as it was (a space after a word) starts no search (SourceHost's setText), so it has no time: same=1, and it counts
 // neither as a key nor as aborted. Nor does one whose search hadn't started when the next key came (started=0: Local's
 // debounce under the core engine swallowed it; U3-1 P0). The key's search is the first the host started for Local's source
-// at or after the key; ms runs to its on_done, track_ms to its first track page (what the strip first shows).
-void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, bool same) {
+// at or after the key; ms runs to its on_done, track_ms to its first track page (what the strip first shows). One line a
+// source of Local's, told apart by source=: Library's and Elsewhere's with the split on (U3-1 P6).
+void hostLocalKeyLineOf(HostRun &run, size_t source, size_t pick, size_t key, uint64_t keyNs, bool same) {
     const size_t qlen = spl_probe::searchTextLength(run.prefixes[pick][key]);
     if (same) {
         run.keysSame++;
         note("search_host_key",
              "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=-1.00 track_ms=-1.00 group_us=-1 hits=- status=0 "
              "aborted=0 started=0 same=1",
-             (unsigned long)run.index, pick, qlen, simplaylist::search::localSearchStats().engine, run.local);
+             (unsigned long)run.index, pick, qlen, simplaylist::search::localSearchStats().engine, source);
         return;
     }
-    const auto tasks = hostSourceTasks(run.local);
+    const auto tasks = hostSourceTasks(source);
     const simplaylist::search::HostProbeTask *task = nullptr;
     for (const auto &candidate : tasks) {
         if (candidate.startNs >= keyNs) {
@@ -19715,10 +19737,14 @@ void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, boo
     note("search_host_key",
          "index=%lu pick=%zu qlen=%zu engine=%d source=%zu ms=%.2f track_ms=%.2f group_us=%.0f hits=%s status=%u aborted=%d "
          "started=%d same=0",
-         (unsigned long)run.index, pick, qlen, stats.engine, run.local, ms, trackMs, groupUs,
+         (unsigned long)run.index, pick, qlen, stats.engine, source, ms, trackMs, groupUs,
          task && task->totals[jl_kind_track] != jl_total_unknown ? std::to_string(task->totals[jl_kind_track]).c_str()
                                                                  : "-",
          task ? task->doneStatus : 0u, aborted ? 1 : 0, started ? 1 : 0);
+}
+
+void hostLocalKeyLine(HostRun &run, size_t pick, size_t key, uint64_t keyNs, bool same) {
+    for (size_t source : run.locals) hostLocalKeyLineOf(run, source, pick, key, keyNs, same);
 }
 
 void hostLocalStep(HostRunPtr run) {
@@ -20094,6 +20120,9 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // U3-1 P5's row drag (at flowRowDrag): row_drag in mode 1 after the verbs, Local's track row 0 and album row 0 dragged.
 // The shell launch (plan "shell": 1, the element as a JL Shell page): no window pick, one pick, its sections line and
 // search-shell.png, then the trial ends.
+// The split launch (plan "split_local": 1, U3-1 P6, at flowSplitSettled): no window pick; each pick's
+// "# search_flow_split_lines" in place of its key and sections lines; then split_show, each source's Show all, and
+// split_menu, the strip's menu read back; then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
 
 constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
@@ -20127,6 +20156,16 @@ struct FlowRun {
     size_t pick = 0;
     size_t key = 0;
     bool shell = false;                    // the shell launch: one pick, its sections and a PNG (U3-1 P3)
+    // The split launch (plan "split_local": 1, U3-1 P6): Local as Library and Elsewhere, each pick's two lines against
+    // the reference split by Local's rule, then each source's Show all and the strip's menu.
+    bool splitLocal = false;
+    int64_t splitSetting = 0;  // search_split_local as read at the trial's start
+    std::shared_ptr<std::unordered_set<const metadb_handle *>> refLibrary;  // the reference's library tracks
+    long splitBestPick = -1;   // the pick whose reference had the most Library hits; -1 none yet
+    size_t splitBestLib = 0;
+    size_t splitShowAt = 0;    // the Show all step's source: 0 Library, 1 Elsewhere
+    unsigned splitShowsOk = 0;
+    unsigned splitShows = 0;
     std::string pillBefore;                // the Browser panel's status facts before the typing (U3-1 P3)
     bool windowPick = false;               // typing the window pick, before pick 0 (U3-1 P2)
     std::vector<std::string> windowTexts;  // its one text
@@ -20597,6 +20636,7 @@ void flowRef(FlowRunPtr run) {
     search_index_manager::tryGet(ref->sim);
     library_manager_v4::ptr library;
     if (library_manager_v4::tryGet(library) && library->is_initialized()) library->get_all_items(ref->unionList);
+    const size_t libraryItems = ref->unionList.get_count();
     auto manager = playlist_manager::get();
     metadb_handle_list items;
     for (size_t p = 0; p < manager->get_playlist_count(); p++) {
@@ -20604,22 +20644,31 @@ void flowRef(FlowRunPtr run) {
         ref->unionList.add_items(items);
     }
     // Local's rule, Core/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
-    // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle.
+    // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle. The tracks
+    // kept before the library's end are the reference's Library (Core/LocalScope.h, U3-1 P6).
     simplaylist::CorpusDedup dedup;
+    auto refLibrary = std::make_shared<std::unordered_set<const metadb_handle *>>();
     {
         metadb_handle_list kept;
         kept.prealloc(ref->unionList.get_count());
         dedup.reserve(ref->unionList.get_count());
         for (size_t i = 0; i < ref->unionList.get_count(); i++) {
+            if (i == libraryItems) dedup.markLibraryEnd();
             const metadb_handle_ptr &track = ref->unionList[i];
             if (track.is_valid() && dedup.keep(track.get_ptr(), track->get_path(), track->get_subsong_index())) {
                 kept.add_item(track);
+                if (i < libraryItems) refLibrary->insert(track.get_ptr());
             }
         }
         metadb_handle_list_helper::sort_by_pointer(kept);
         ref->unionList = kept;
     }
     const size_t secondFormCount = dedup.secondForms();
+    run->refLibrary = refLibrary;
+    if (run->splitLocal) {
+        note("search_flow_split_ref", "index=%lu library_items=%zu library_kept=%zu kept=%zu", (unsigned long)run->index,
+             libraryItems, dedup.libraryKept(), dedup.kept());
+    }
     run->ref = ref;
     run->refCore = run->engine == 0;
     const size_t count = ref->unionList.get_count();
@@ -20790,6 +20839,8 @@ void flowPickSettled(FlowRunPtr run) {
 
 void flowPngs(FlowRunPtr run);
 void flowVerbOff(FlowRunPtr run);
+void flowSplitSettled(FlowRunPtr run);
+void flowSplitShowAll(FlowRunPtr run);
 
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -20799,7 +20850,9 @@ void flowKeyNext(FlowRunPtr run) {
             flowStep(run, "typing", w.ok() && run->keyChecked > 0 && run->keyMatches == run->keyChecked,
                      formatted("keys_checked=%u keys_matched=%u %s", run->keyChecked, run->keyMatches,
                                flowWritesFields(w).c_str()));
-            if (run->mode == 0) {
+            if (run->splitLocal) {
+                flowSplitShowAll(run);
+            } else if (run->mode == 0) {
                 flowVerbOff(run);
             } else {
                 flowPngs(run);
@@ -20824,7 +20877,11 @@ void flowKeyNext(FlowRunPtr run) {
         run->fieldText = now;
         run->key++;
         if (run->key >= typed.size()) {
-            flowPickSettled(run);
+            if (run->splitLocal) {
+                flowSplitSettled(run);
+            } else {
+                flowPickSettled(run);
+            }
             return;
         }
         flowAfter(run, spl_probe::kFlowKeyMs, ^{
@@ -20842,7 +20899,7 @@ void flowKeys(FlowRunPtr run) {
     run->pick = 0;
     run->key = 0;
     run->windowTexts = {spl_probe::kFlowWindowPick};
-    run->windowPick = !run->shell;
+    run->windowPick = !run->shell && !run->splitLocal;
     flowKeyNext(run);
 }
 
@@ -22008,6 +22065,300 @@ void flowQuit() {
     }
 }
 
+// --- U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) ---
+//
+// Local as two sources, Library and Elsewhere (Core/LocalScope.h). Each pick typed as launch 1's, then its two lines
+// against the reference's hits split by Local's rule (the tracks kept before the library's end are Library's,
+// flowRef), the mark on Library, no Local line, and the results under two headers. After the picks, the pick with the
+// most Library hits is typed again for each source in turn and its Show all pressed: the Browser holds that source's
+// count. Last, the strip's menu: its one item, checked, its tooltip.
+
+// Every Local source's last search since sinceNs ended, and at least sources of them searched: Library and Elsewhere.
+bool flowLocalSourcesSettled(uint64_t sinceNs, size_t sources) {
+    std::unordered_map<size_t, const simplaylist::search::HostProbeTask *> last;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.startNs < sinceNs || simplaylist::search::providerName(task.provider) != "Local") continue;
+        const simplaylist::search::HostProbeTask *&at = last[task.source];
+        if (!at || task.startNs >= at->startNs) at = &task;
+    }
+    if (last.size() < sources) return false;
+    for (const auto &entry : last) {
+        if (entry.second->doneNs == 0) return false;
+    }
+    return true;
+}
+
+// A source's strip line as shown: its track count when settled ("<name> — N tracks…", none while it searches), and the
+// mark.
+struct FlowSplitLine {
+    bool shown = false;
+    std::optional<size_t> count;
+    bool marked = false;
+};
+
+FlowSplitLine flowSplitLine(const FlowRun &run, const char *name) {
+    FlowSplitLine out;
+    NSString *head = [NSString stringWithFormat:@"%s \u2014 ", name];
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if (![line hasPrefix:head]) continue;
+        out.shown = true;
+        out.count = spl_probe::flowStripCount(line.UTF8String ?: "", name);
+        out.marked = [line hasSuffix:@"\u21B5"];
+        break;
+    }
+    return out;
+}
+
+// The results' source headers in order; whether they are Library then Elsewhere with every other item under its own
+// source's header; each one's filled Show all.
+struct FlowSplitHeaders {
+    std::string names;
+    bool ok = false;
+    size_t showAll[2] = {0, 0};
+};
+
+FlowSplitHeaders flowSplitHeaders(const FlowRun &run) {
+    FlowSplitHeaders out;
+    std::vector<std::string> names;
+    NSInteger sources[2] = {-1, -1};
+    NSInteger current = -1;
+    bool grouped = true;
+    for (JLSearchResultItem *item in run.element.resultsView.items) {
+        if (item.type == JLSearchResultItemSourceHeader) {
+            names.push_back(item.title.UTF8String ?: "");
+            if (names.size() <= 2) sources[names.size() - 1] = item.source;
+            current = item.source;
+            continue;
+        }
+        if (current < 0 || item.source != current) grouped = false;
+        if (item.type != JLSearchResultItemShowAll || item.state != JLSearchResultRowFilled) continue;
+        for (size_t k = 0; k < 2; k++) {
+            if (sources[k] == item.source) out.showAll[k]++;
+        }
+    }
+    for (size_t i = 0; i < names.size(); i++) out.names += (i ? "," : "") + names[i];
+    out.ok = grouped && names == std::vector<std::string>{"Library", "Elsewhere"};
+    return out;
+}
+
+// The reference's hits for a typed key and how many are Library's; none where it can't say.
+struct FlowRefSplit {
+    std::optional<size_t> hits;
+    std::optional<size_t> library;
+};
+
+void flowRefSplit(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefSplit)) {
+    const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
+    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+        then(FlowRefSplit{});
+        return;
+    }
+    const std::string text = run->refCore ? LocalQuery::build(parsed) : typed;
+    SearchTaskPtr task = searchTask(0, text, "full", "typed", pick);
+    task->keepHits = true;
+    std::shared_ptr<std::unordered_set<const metadb_handle *>> library = run->refLibrary;
+    searchRunTask(run->ref, task, ^(SearchTaskPtr done) {
+        flowGuard(run, ^{
+            if (done->aborted || done->error || !library) {
+                then(FlowRefSplit{});
+                return;
+            }
+            auto split = std::make_shared<FlowRefSplit>();
+            split->hits = done->hits;
+            searchWork(run->ref, ^(SearchRun &r) {
+                size_t n = 0;
+                for (size_t i = 0; i < done->hitList.get_count(); i++) {
+                    if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+                    if (library->count(done->hitList[i].get_ptr())) n++;
+                }
+                split->library = n;
+                done->hitList.remove_all();
+            }, ^{
+                flowGuard(run, ^{
+                    then(*split);
+                });
+            });
+        });
+    });
+}
+
+std::string flowSizeText(const std::optional<size_t> &value) {
+    return value ? std::to_string(*value) : std::string("-");
+}
+
+// A pick typed: once both sources' searches ended, the two lines, the headers and the reference's split.
+void flowSplitSettled(FlowRunPtr run) {
+    const std::vector<std::string> typed = run->prefixes[run->pick];
+    const uint64_t since = run->lastChangeNs;
+    const long pick = (long)run->pick;
+    flowWait(run, since, kFlowSettleWaitNs, ^bool {
+        return flowLocalSourcesSettled(since, 2);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            const FlowSplitLine library = flowSplitLine(*run, "Library");
+            const FlowSplitLine elsewhere = flowSplitLine(*run, "Elsewhere");
+            const FlowSplitHeaders headers = flowSplitHeaders(*run);
+            const bool localLine = flowSplitLine(*run, "Local").shown;
+            flowRefSplit(run, typed.back(), pick, ^(FlowRefSplit ref) {
+                const bool comparable = ref.hits && ref.library;
+                const std::optional<size_t> refElse =
+                    comparable ? std::optional<size_t>(*ref.hits - *ref.library) : std::nullopt;
+                const bool sum = settled && library.count && elsewhere.count && ref.hits &&
+                                 *library.count + *elsewhere.count == *ref.hits;
+                const bool match = settled && comparable && library.count == ref.library && elsewhere.count == refElse;
+                if (comparable) {
+                    run->keyChecked++;
+                    if (match) run->keyMatches++;
+                }
+                if (run->splitBestPick < 0 || (ref.library && *ref.library > run->splitBestLib)) {
+                    run->splitBestPick = pick;
+                    run->splitBestLib = ref.library.value_or(0);
+                }
+                note("search_flow_split_lines",
+                     "index=%lu pick=%ld qlen=%zu settled=%d lib=%s else=%s ref=%s ref_lib=%s ref_else=%s sum_ok=%d "
+                     "match=%d marked_lib=%d marked_else=%d local_line=%d headers=%s headers_ok=%d lib_show_all=%zu "
+                     "else_show_all=%zu",
+                     (unsigned long)run->index, pick, spl_probe::searchTextLength(typed.back()), settled ? 1 : 0,
+                     flowSizeText(library.count).c_str(), flowSizeText(elsewhere.count).c_str(),
+                     flowSizeText(ref.hits).c_str(), flowSizeText(ref.library).c_str(), flowSizeText(refElse).c_str(),
+                     sum ? 1 : 0, comparable ? (match ? 1 : 0) : -1, library.marked ? 1 : 0, elsewhere.marked ? 1 : 0,
+                     localLine ? 1 : 0, headers.names.empty() ? "-" : headers.names.c_str(), headers.ok ? 1 : 0,
+                     headers.showAll[0], headers.showAll[1]);
+                run->pick++;
+                run->key = 0;
+                flowAfter(run, kSearchPickGapMs, ^{
+                    flowKeyNext(run);
+                });
+            });
+        });
+    });
+}
+
+const FlowVerb kFlowSplitShowAll = {"show_all", nullptr, 0, '\r', 36, 0, FlowVerbThen::Show, nullptr};
+
+// The usable Show all of the source whose header is name: its result item's index, or -1.
+NSInteger flowShowAllOf(const FlowRun &run, const char *name) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger source = -1;
+    for (JLSearchResultItem *item in items) {
+        if (item.type == JLSearchResultItemSourceHeader && [item.title isEqualToString:@(name)]) source = item.source;
+    }
+    if (source < 0) return -1;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        if (items[i].source == source && items[i].usable && items[i].type == JLSearchResultItemShowAll) return (NSInteger)i;
+    }
+    return -1;
+}
+
+void flowSplitMenu(FlowRunPtr run);
+
+// One source's Show all, the field holding the text: the Browser shows that source's count, as a search from Local.
+void flowSplitShowOne(FlowRunPtr run, const char *name, bool settled) {
+    JLSearchController *element = run->element;
+    const FlowSplitLine line = flowSplitLine(*run, name);
+    const NSInteger index = flowShowAllOf(*run, name);
+    const size_t want = line.count.value_or(0);
+    const std::optional<jl_router::Origin> before = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+    const uint64_t genBefore = before ? before->gen : 0;
+    const uint64_t pressNs = nowNs();
+    const bool pressed = index >= 0 && want > 0 && flowVerbPress(*run, index, kFlowSplitShowAll);
+    flowWait(run, pressNs, kFlowShowWaitNs, ^bool {
+        if (!pressed) return true;
+        if ([element probeShowing]) return false;
+        const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+        return origin && origin->gen != genBefore;
+    }, ^(bool came) {
+        flowAfter(run, pressed ? kFlowQuietMs : 0, ^{
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const RouterList after = routerList(browser);
+            const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+            const bool countOk = pressed && after.found && after.count == want;
+            const bool entityOk = origin && origin->entity == simplaylist::search::localSourceGuidText();
+            const bool genOk = origin && origin->gen != genBefore;
+            // A line with no hits has no Show all: nothing to press, which is right. One with hits must show them.
+            const bool ok = pressed ? came && countOk && entityOk && genOk : settled && line.count && want == 0 && index < 0;
+            if (want > 0) {
+                run->splitShows++;
+                if (ok) run->splitShowsOk++;
+            }
+            note("search_flow_split_show",
+                 "index=%lu source=%s settled=%d item=%ld want=%s pressed=%d came=%d count=%zu count_ok=%d entity_ok=%d "
+                 "gen_ok=%d ok=%d",
+                 (unsigned long)run->index, name, settled ? 1 : 0, (long)index, flowSizeText(line.count).c_str(),
+                 pressed ? 1 : 0, pressed && came ? 1 : 0, after.count, countOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                 ok ? 1 : 0);
+            run->splitShowAt++;
+            flowAfter(run, kSearchPickGapMs, ^{
+                flowSplitShowAll(run);
+            });
+        });
+    });
+}
+
+// The pick with the most Library hits typed again for each source, Library then Elsewhere, and its Show all pressed.
+void flowSplitShowAll(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->splitShowAt >= 2) {
+            flowStep(run, "split_show", run->splitShows > 0 && run->splitShowsOk == run->splitShows,
+                     formatted("shows=%u shows_ok=%u best_pick=%ld best_lib=%zu", run->splitShows, run->splitShowsOk,
+                               run->splitBestPick, run->splitBestLib));
+            flowSplitMenu(run);
+            return;
+        }
+        const char *name = run->splitShowAt == 0 ? "Library" : "Elsewhere";
+        const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
+        if (at >= run->prefixes.size() || run->prefixes[at].empty()) {
+            flowFinish(run, "no_picks");
+            return;
+        }
+        const std::string text = run->prefixes[at].back();
+        if (!flowClear(*run)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        // Taken before the text: with the own engine the host can start Local's search inside setText.
+        const uint64_t typedNs = nowNs();
+        if (!flowType(*run, text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = text;
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSourcesSettled(typedNs, 2);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                flowSplitShowOne(run, name, settled);
+            });
+        });
+    });
+}
+
+// The strip's menu, read where a right-click on its first line would open it: the one item, its title and tooltip,
+// checked while the split is on; none below the lines. Then the trial's end.
+void flowSplitMenu(FlowRunPtr run) {
+    flowGuard(run, ^{
+        JLSearchStripView *strip = run->element.strip;
+        const CGFloat height = strip.bounds.size.height;
+        NSPoint at = NSMakePoint(8, -1);
+        for (CGFloat y = 0; y < height; y += 1) {
+            if ([strip lineIndexAtPoint:NSMakePoint(8, y)] == 0) {
+                at.y = y;
+                break;
+            }
+        }
+        NSMenu *menu = at.y >= 0 ? [strip menuAtPoint:at] : nil;
+        NSMenuItem *item = menu.numberOfItems == 1 ? menu.itemArray.firstObject : nil;
+        const bool titleOk = item && [item.title isEqualToString:@(simplaylist::kSplitLocalTitle)];
+        const bool on = item && item.state == NSControlStateValueOn;
+        const bool tipOk = item && [item.toolTip isEqualToString:@(simplaylist::kSplitLocalToolTip)];
+        const bool offLines = [strip menuAtPoint:NSMakePoint(8, height + 10)] == nil;
+        flowStep(run, "split_menu", titleOk && on && tipOk && offLines,
+                 formatted("menu=%d items=%ld title_ok=%d on=%d tooltip_ok=%d off_lines_none=%d", menu ? 1 : 0,
+                           (long)menu.numberOfItems, titleOk ? 1 : 0, on ? 1 : 0, tipOk ? 1 : 0, offLines ? 1 : 0));
+        flowFinish(run, "ok");
+    });
+}
+
 void flowFinish(const FlowRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
@@ -22062,18 +22413,23 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
         run->element = flowFindElement();
         run->shell = [spec[@"shell"] respondsToSelector:@selector(boolValue)] && [spec[@"shell"] boolValue];
+        run->splitLocal =
+            [spec[@"split_local"] respondsToSelector:@selector(boolValue)] && [spec[@"split_local"] boolValue];
+        run->splitSetting = simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal,
+                                                             simplaylist_config::kDefaultSearchSplitLocal);
         run->mode = simplaylist::browsingModeRead();
         run->engine =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
         SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
-             "f10k=%d shell=%d",
+             "f10k=%d shell=%d split_plan=%d split_local=%lld",
              (unsigned long)index, run->element ? 1 : 0,
              run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
                           : "-",
              run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
-             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0);
+             playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0,
+             run->splitLocal ? 1 : 0, (long long)run->splitSetting);
         if (!run->element) {
             flowFinish(run, "no_element");
             return;
@@ -23664,6 +24020,7 @@ void runNextTrial() {
 // A2a (display-profiles design A.9, I4): linked_display_style and search_display_style too, their defaults (1, Rows; -1,
 // "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
 // jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
+// U3-1 P6: search_split_local too, 0 (Local as one source) unless the plan pins it.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -23678,6 +24035,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
         {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
         {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
+        {simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");
