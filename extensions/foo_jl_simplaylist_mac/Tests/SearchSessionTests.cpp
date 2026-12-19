@@ -193,13 +193,13 @@ void testGenerations() {
 void testExpireAndWake() {
     g_context = "expire and wake";
     Session s = threeSources();
-    CHECK(!s.nextWake(), "nothing waiting");
+    CHECK(!s.nextWake(0), "nothing waiting");
     s.typed(0, "a", false);
-    CHECK(s.nextWake() == 0, "Local due now");
+    CHECK(s.nextWake(0) == 0, "Local due now");
     const uint64_t local = s.due(0)[0].generation;
-    CHECK(s.nextWake() == 400, "TIDAL's debounce next");
+    CHECK(s.nextWake(0) == 400, "TIDAL's debounce next");
     const uint64_t tidal = s.due(400)[0].generation;
-    CHECK(s.nextWake() == 15001, "Local's deadline next, the first millisecond past it");
+    CHECK(s.nextWake(400) == 15001, "Local's deadline next, the first millisecond past it");
     CHECK_STR(s.line(kLocal, 14999).text, "Local — searching… ↵", "searching");
     CHECK_STR(s.line(kLocal, 15000).text, "Local — still searching… ↵", "still searching at 15 s");
     CHECK(s.expire(14999).empty(), "nothing expired before 15 s");
@@ -209,11 +209,57 @@ void testExpireAndWake() {
     CHECK(s.expire(15001) == std::vector<size_t>({kLocal}), "Local's default deadline is 15 s");
     CHECK_STR(s.line(kLocal, 15001).text, "Local isn't answering ↵", "timed out");
     CHECK(!pageOf(s, kLocal, local, EntityKind::Track, 1, 1), "a late page dropped");
-    CHECK(s.nextWake() == 15400, "TIDAL's still-searching time");
+    CHECK(s.nextWake(15001) == 15400, "TIDAL's still-searching time");
     CHECK(s.expire(30400).empty(), "TIDAL declared 30 s");
     CHECK(s.expire(30401) == std::vector<size_t>({kTidal}), "and expires then");
     CHECK(!s.done(kTidal, tidal, Status::Cancelled), "its cancelled completion dropped");
-    CHECK(!s.nextWake(), "nothing left");
+    CHECK(!s.nextWake(30401), "nothing left");
+}
+
+// The host's timer: never a time already passed (U3-1 P3 review). A past "still searching…" moment armed a 0 ms timer
+// that re-armed itself on every pass from 15 s to a later deadline.
+void testWakeNeverPast() {
+    g_context = "wake never past";
+    // A 30 s deadline: its still-searching moment, 15 s, comes before it.
+    Session s({Source{"TIDAL", 0, false, false, 30000}});
+    s.typed(0, "a", false);
+    CHECK(s.due(0).size() == 1, "TIDAL starts at 0");
+    CHECK(s.nextWake(0) == 15000, "the still-searching moment first");
+    CHECK(s.nextWake(14999) == 15000, "while it is ahead");
+    CHECK(s.nextWake(15000) == 30001, "at it: the deadline's first millisecond past");
+    CHECK(s.nextWake(15400) == 30001, "at 15.4 s: the deadline, not a past time");
+    CHECK_STR(s.line(0, 15400).text, "TIDAL — still searching… ↵", "the line reads so on its own");
+    CHECK(s.nextWake(30005) == 30005, "a deadline passed before expire() ran: now, not before");
+    CHECK(s.expire(30005).size() == 1, "expire() takes it then");
+    CHECK(!s.nextWake(30005), "nothing after");
+
+    // A Waiting run's due time passed before due() took it: now, never earlier; due() then takes it.
+    Session w = threeSources();
+    w.typed(0, "a", false);
+    CHECK(w.nextWake(1000) == 1000, "Local's due 0 and TIDAL's 400, read at 1000: now");
+    CHECK(w.due(1000).size() == 2, "due() takes both");
+    CHECK(w.nextWake(1000) == 16000, "then TIDAL's still-searching moment, 15 s after it started");
+
+    // The host's passes, each expire(), due() and nextWake() at the time its timer fired, late by 0 and by 400 ms: every
+    // wake is after the pass that set it, and the passes are few.
+    for (int64_t late : {int64_t(0), int64_t(400)}) {
+        Session h = threeSources();
+        h.typed(0, "a", false);
+        int64_t now = 0;
+        int passes = 0;
+        bool ahead = true;
+        for (std::optional<int64_t> wake = 0; wake && passes < 50; passes++) {
+            now = std::max(now, *wake + late);
+            h.expire(now);
+            h.due(now);
+            wake = h.nextWake(now);
+            if (wake && *wake <= now) ahead = false;
+        }
+        CHECK(ahead, late ? "late timers: every wake ahead of its pass" : "every wake ahead of its pass");
+        CHECK(passes <= 6, late ? "late timers: a handful of passes, no spin" : "a handful of passes, no spin");
+        CHECK(h.line(kTidal, now).text == "TIDAL isn't answering ↵" || h.line(kTidal, now).text == "TIDAL isn't answering",
+              "the passes reach TIDAL's deadline");
+    }
 }
 
 void testSlots() {
@@ -781,6 +827,7 @@ int main() {
     testStatesAndSyntax();
     testGenerations();
     testExpireAndWake();
+    testWakeNeverPast();
     testSlots();
     testFlood();
     testEnterTarget();

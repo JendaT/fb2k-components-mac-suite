@@ -344,10 +344,14 @@ public:
         return expired;
     }
 
-    // When due(), expire() or a line's text next changes on its own, for the host's timer; nothing when none will.
-    std::optional<int64_t> nextWake() const {
+    // When due(), expire() or a line's text next changes on its own, for the host's timer; nothing when none will. Never
+    // before now: the "still searching…" moment only while it is ahead (once passed, the line reads so and nothing more
+    // comes of it), and a due or deadline time already passed is now, for the due() or expire() the host's next pass makes
+    // (U3-1 P3 review: a past time armed a 0 ms timer that re-armed itself until the deadline).
+    std::optional<int64_t> nextWake(int64_t now) const {
         std::optional<int64_t> wake;
-        const auto consider = [&wake](int64_t at) {
+        const auto consider = [&wake, now](int64_t at) {
+            at = std::max(at, now);
             if (!wake || at < *wake) wake = at;
         };
         for (size_t i = 0; i < m_runs.size(); i++) {
@@ -357,7 +361,7 @@ public:
             if (run.phase == Phase::Searching) {
                 const int64_t deadline = run.startedAt + (int64_t)searchDeadlineMs(m_sources[i].searchDeadlineMs);
                 const int64_t still = run.startedAt + kStillSearchingMs;
-                if (still < deadline) consider(still);
+                if (still < deadline && still > now) consider(still);
                 consider(deadline + 1);  // expire()'s first millisecond past it
             }
         }

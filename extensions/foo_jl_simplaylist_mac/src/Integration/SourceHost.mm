@@ -407,7 +407,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         const int64_t now = nowMs();
         for (size_t source : session.expire(now)) cancelTask(source);
         for (const SearchSession::Start &start : session.due(now)) startSearch(start);
-        std::optional<int64_t> wake = session.nextWake();
+        std::optional<int64_t> wake = session.nextWake(now);
         if (!text.empty() && notReady && (!wake || *wake > now + kStatePollMs)) wake = now + kStatePollMs;
         if (wake) setTimer(*wake);
     }
