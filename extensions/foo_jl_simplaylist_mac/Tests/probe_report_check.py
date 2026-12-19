@@ -8467,6 +8467,31 @@ check("search flow: the pill's facts changed under the cover fail",
 check("search flow: a pass of 16 ms or more fails",
       sf_evidence(SF_SECTIONS, pf_field("search_flow_sections", "busy_max_ms", "16.00", "pick=4 ")),
       ["a pass of 16.00 ms (pick 4)"])
+# U3-1 P6 review: a sections line with the longest pass's attribution (CPU time, the element's refreshes, Local's
+# deliveries, the typing): the evidence names it, pass or fail, and the report has a table of it.
+SF_BUSY = (" busy_at_ms=640.0 busy_key=5 busy_keys=1 busy_cpu_ms=12.10 busy_refreshes=2 busy_refresh_ms=3.20 "
+           "busy_deliver_ms=1.10 busy_type_ms=2.40 cpu_max_ms=12.30")
+SF_BUSY_LINE = edit_file("events-1.tsv", lambda lines: [
+    l.replace("busy_max_ms=6.50 passes=", "busy_max_ms=20.98 passes=") + SF_BUSY
+    if l.startswith("# search_flow_sections\t") and "pick=4 " in l else l for l in lines])
+check("search flow: a long pass's attribution in the evidence", sf_evidence(SF_SECTIONS, SF_BUSY_LINE),
+      ["a pass of 20.98 ms (pick 4: at 640.0 ms after 5 keys, CPU 12.10 ms, 2 refreshes 3.20 ms, Local's deliveries 1.10 "
+       "ms, 1 keys typed 2.40 ms; the pick's most CPU in a pass 12.30 ms)"])
+check("search flow: and in a pass's", sf_evidence(SF_SECTIONS, edit_file("events-1.tsv", lambda lines: [
+    l + SF_BUSY if l.startswith("# search_flow_sections\t") and "pick=-1 " in l else l for l in lines])),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms: at 640.0 ms after 5 keys, CPU "
+       "12.10 ms, 2 refreshes 3.20 ms, Local's deliveries 1.10 ms, 1 keys typed 2.40 ms; the pick's most CPU in a pass "
+       "12.30 ms; last pick: 4 tracks, 3 albums, 2 artists, Show all shown"])
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_BUSY_LINE)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the report's attribution table, a row a pick",
+               "| 4 | 20.98 | 640.0 | 5 | 12.10 | 2 | 3.20 | 1.10 | 1 | 2.40 | 12.30 |" in done.stdout and
+               "| 3 | 6.40 | - | - | - | - | - | - | - | - | - |" in done.stdout)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", sf_copy(folder + "/old")],
+                          stdout=subprocess.PIPE, text=True)
+    check_true("search flow: none for lines from before", "| Pick | Longest pass ms | At ms |" not in done.stdout)
 check("search flow: no pick's rows comparable fails", sf_evidence(SF_SECTIONS, sf_events(
     lambda lines: [l.replace("rows_ok=1", "rows_ok=-1") for l in lines])), ["no pick's rows comparable with the index's"])
 check("search flow: an unsettled pick isn't judged", sf_case(lambda f: (

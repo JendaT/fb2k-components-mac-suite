@@ -300,6 +300,7 @@ struct State {
     titleformat_object::ptr titleScript, artistScript, albumScript, groupScript;
 #if SIMPLAYLIST_PROBE
     simplaylist::search::LocalSearchStats stats;
+    uint64_t deliverTotalNs = 0;  // localDeliverTotalNs
 #endif
 };
 
@@ -1086,7 +1087,9 @@ struct DeliverTimer {
     const uint64_t start = nowNs();
     explicit DeliverTimer(int hop) : hop(hop) {}
     ~DeliverTimer() {
-        const double us = (double)(nowNs() - start) / 1e3;
+        const uint64_t ns = nowNs() - start;
+        const double us = (double)ns / 1e3;
+        state().deliverTotalNs += ns;
         simplaylist::search::LocalSearchStats &stats = state().stats;
         if (us > stats.deliverMaxUs) {
             stats.deliverMaxUs = us;
@@ -1459,6 +1462,8 @@ void resetLocalDeliverMax() {
     s.stats.deliverMaxAtNs = 0;
     s.stats.deliverMaxHop = 0;
 }
+
+uint64_t localDeliverTotalNs() { return state().deliverTotalNs; }
 #endif
 
 }  // namespace simplaylist::search

@@ -82,6 +82,9 @@ struct LocalSearchStats {
 };
 LocalSearchStats localSearchStats();
 void resetLocalDeliverMax();
+// Every delivery's time on main since launch, as the longest one is timed (U3-1 P6 review: the busy watch's attribution
+// takes it at each pass's start and end). Main.
+uint64_t localDeliverTotalNs();
 #endif
 
 }  // namespace simplaylist::search

@@ -597,12 +597,26 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self refresh];
 }
 
+#if SIMPLAYLIST_PROBE
+namespace {
+uint64_t g_probeRefreshCount = 0;  // main's
+uint64_t g_probeRefreshNs = 0;
+}  // namespace
+#endif
+
 // Everything the session says, at once: the strip's lines, the results, the cover, the frames.
 - (void)refresh {
     if (!self.isViewLoaded) return;
+#if SIMPLAYLIST_PROBE
+    const uint64_t probeStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
     [self refreshResults];
     [self applyCover];
     [self refreshStrip];
+#if SIMPLAYLIST_PROBE
+    g_probeRefreshCount++;
+    g_probeRefreshNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - probeStart;
+#endif
 }
 
 - (void)refreshStrip {
@@ -882,6 +896,14 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 - (BOOL)probeShowing {
     return _session && _session->showing();
+}
+
++ (uint64_t)probeRefreshCount {
+    return g_probeRefreshCount;
+}
+
++ (uint64_t)probeRefreshTotalNs {
+    return g_probeRefreshNs;
 }
 
 - (NSString *)probeRowIdAt:(NSInteger)index {

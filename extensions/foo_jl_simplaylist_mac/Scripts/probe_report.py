@@ -10537,17 +10537,30 @@ def search_flow_check_sections(launch, trial):
     longest = max(passes)
     at = lines[passes.index(longest)]
     if longest >= SEARCH_FLOW_PASS_MS:
-        problems.append("a pass of %s ms (%s)" % ("-" if longest == SEARCH_INF else "%.2f" % longest,
-                                                  "the window pick" if at.get("window") == "1" else "pick %s" % at.get(
-                                                      "pick")))
+        problems.append("a pass of %s ms (%s%s)" % ("-" if longest == SEARCH_INF else "%.2f" % longest,
+                                                    "the window pick" if at.get("window") == "1" else "pick %s" % at.get(
+                                                        "pick"), search_flow_busy_text(at)))
     r = lines[-1]
     evidence = "; ".join(problems) if problems else (
-        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms; last pick: %s tracks, %s albums, %s artists, "
+        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms%s; last pick: %s tracks, %s albums, %s artists, "
         "Show all %s" % (len(lines), "" if len(lines) == 1 else "s", ", covering (alpha 0)" if embedded else ", nothing covered",
-                         compared, longest,
+                         compared, longest, search_flow_busy_text(at),
                          r.get("tracks_rows", "-"), r.get("albums_rows", "-"), r.get("artists_rows", "-"),
                          "shown" if r.get("show_all") == "1" else "MISSING"))
     return (what, not problems, evidence)
+
+
+def search_flow_busy_text(r):
+    """U3-1 P6 review: what ran in a pick's longest pass, from its sections line: when it began from the pick's first key
+    and after how many keys, its CPU time (the rest off the CPU), and its share of the element's refreshes, Local's
+    deliveries and the trial's typing (a key's insertText, its refresh inside it). Empty for a line from before."""
+    if r.get("busy_cpu_ms") is None:
+        return ""
+    return (": at %s ms after %s keys, CPU %s ms, %s refreshes %s ms, Local's deliveries %s ms, %s keys typed %s ms; the "
+            "pick's most CPU in a pass %s ms" % (r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
+                                                 r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"),
+                                                 r.get("busy_deliver_ms", "-"), r.get("busy_keys", "-"),
+                                                 r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
 
 
 SEARCH_FLOW_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
@@ -11048,6 +11061,16 @@ def search_flow_report(folder):
                 r.get("shown", "-"), r.get("covers", "-"), r.get("browser_alpha", "-"), r.get("tracks_rows", "-"),
                 r.get("albums_rows", "-"), r.get("artists_rows", "-"), r.get("stale", "-"), r.get("placeholders", "-"),
                 r.get("show_all", "-"), r.get("rows_ok", "-"), r.get("busy_max_ms", "-"), r.get("pill_same", "-")))
+        # U3-1 P6 review: each pick's longest pass, what ran in it.
+        if any(r.get("busy_cpu_ms") is not None for r in sections):
+            lines += ["", "| Pick | Longest pass ms | At ms | After keys | CPU ms | Refreshes | Refresh ms | Local's deliveries ms "
+                      "| Keys typed | Typing ms | Most CPU in a pass ms |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+            for r in sections:
+                lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                    "window" if r.get("window") == "1" else r.get("pick", "-"), r.get("busy_max_ms", "-"),
+                    r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
+                    r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"), r.get("busy_deliver_ms", "-"),
+                    r.get("busy_keys", "-"), r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
     split = search_records(launch, "search_flow_split_lines")
     if split:
         lines += ["", "| Pick | Settled | Library | Elsewhere | Index hits | Index Library | Index Elsewhere | Sum ok | Match "

@@ -19317,18 +19317,68 @@ namespace fake = simplaylist::search::probe_fake;
 //
 // A run-loop observer on main, in the common modes: each pass from waking to going to sleep. The longest since the last
 // reset, when it woke, and the passes counted. onLonger, when given, runs right after a new longest pass is kept (the
-// host trial notes where its typing was then).
+// host trial notes where its typing was then). The observer's order is 0, so a pass ends before AppKit's display and Core
+// Animation's commit at the same BeforeWaiting: their time is in no pass.
+//
+// U3-1 P6 review: what ran in the longest pass. Its counters are totals since launch, taken as a pass wakes and as it ends:
+// the main thread's CPU time (the rest of the pass's wall time it was off the CPU, preempted or waiting), the jl_search
+// elements' refreshes (JLSearchController), Local's deliveries (LocalSearch.h) and the flow trial's keys typed through
+// the field editor (flowType: insertText, the element's textChanged and its refresh inside it). Also the most CPU time any
+// one pass took since the reset.
+uint64_t g_flowKeysTyped = 0;  // flowType's calls and their time, main's
+uint64_t g_flowTypeNs = 0;
+
+struct MainBusyCounters {
+    uint64_t cpuNs = 0;
+    uint64_t refreshes = 0;
+    uint64_t refreshNs = 0;
+    uint64_t deliverNs = 0;
+    uint64_t keys = 0;
+    uint64_t typeNs = 0;
+    static MainBusyCounters now() {
+        MainBusyCounters c;
+        c.cpuNs = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+        c.refreshes = [JLSearchController probeRefreshCount];
+        c.refreshNs = [JLSearchController probeRefreshTotalNs];
+        c.deliverNs = simplaylist::search::localDeliverTotalNs();
+        c.keys = g_flowKeysTyped;
+        c.typeNs = g_flowTypeNs;
+        return c;
+    }
+    MainBusyCounters since(const MainBusyCounters &start) const {
+        MainBusyCounters d;
+        d.cpuNs = cpuNs - start.cpuNs;
+        d.refreshes = refreshes - start.refreshes;
+        d.refreshNs = refreshNs - start.refreshNs;
+        d.deliverNs = deliverNs - start.deliverNs;
+        d.keys = keys - start.keys;
+        d.typeNs = typeNs - start.typeNs;
+        return d;
+    }
+};
+
 struct MainBusyWatch {
     uint64_t wokeNs = 0;
     double maxMs = 0;
     uint64_t maxAtNs = 0;
     size_t passes = 0;
     void (*onLonger)() = nullptr;
+    uint64_t resetNs = 0;            // the reset's time: busy_at_ms is from here
+    uint64_t resetKeys = 0;          // flowType's keys at the reset
+    MainBusyCounters woke;           // the counters as the current pass woke
+    MainBusyCounters max;            // the longest pass's share of them
+    uint64_t maxKeysBefore = 0;      // the keys typed since the reset when the longest pass woke
+    double cpuMaxMs = 0;             // the most CPU time of any pass
     void reset() {
         wokeNs = 0;
         maxMs = 0;
         maxAtNs = 0;
         passes = 0;
+        resetNs = nowNs();
+        resetKeys = g_flowKeysTyped;
+        max = MainBusyCounters();
+        maxKeysBefore = 0;
+        cpuMaxMs = 0;
     }
 };
 
@@ -19339,17 +19389,33 @@ void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) 
     const uint64_t now = nowNs();
     if (activity == kCFRunLoopAfterWaiting) {
         g_mainBusy.wokeNs = now;
+        g_mainBusy.woke = MainBusyCounters::now();
         return;
     }
     if (g_mainBusy.wokeNs == 0) return;
     const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6;
+    const MainBusyCounters pass = MainBusyCounters::now().since(g_mainBusy.woke);
+    g_mainBusy.cpuMaxMs = std::max(g_mainBusy.cpuMaxMs, (double)pass.cpuNs / 1e6);
     if (busy > g_mainBusy.maxMs) {
         g_mainBusy.maxMs = busy;
         g_mainBusy.maxAtNs = g_mainBusy.wokeNs;
+        g_mainBusy.max = pass;
+        g_mainBusy.maxKeysBefore = g_mainBusy.woke.keys - g_mainBusy.resetKeys;
         if (g_mainBusy.onLonger) g_mainBusy.onLonger();
     }
     g_mainBusy.wokeNs = 0;
     g_mainBusy.passes++;
+}
+
+// The longest pass's attribution, as the flow trial's sections line gives it (U3-1 P6 review).
+std::string mainBusyFields() {
+    const MainBusyWatch &w = g_mainBusy;
+    const double at = w.maxAtNs > w.resetNs ? (double)(w.maxAtNs - w.resetNs) / 1e6 : -1.0;
+    return formatted("busy_at_ms=%.1f busy_key=%llu busy_keys=%llu busy_cpu_ms=%.2f busy_refreshes=%llu "
+                     "busy_refresh_ms=%.2f busy_deliver_ms=%.2f busy_type_ms=%.2f cpu_max_ms=%.2f",
+                     at, (unsigned long long)w.maxKeysBefore, (unsigned long long)w.max.keys, (double)w.max.cpuNs / 1e6,
+                     (unsigned long long)w.max.refreshes, (double)w.max.refreshNs / 1e6, (double)w.max.deliverNs / 1e6,
+                     (double)w.max.typeNs / 1e6, w.cpuMaxMs);
 }
 
 void mainBusyStart(void (*onLonger)()) {
@@ -20289,7 +20355,10 @@ bool flowType(const FlowRun &run, const std::string &text) {
     if (![editor isKindOfClass:[NSTextView class]]) return false;
     NSString *typed = [NSString stringWithUTF8String:text.c_str()];
     if (!typed) return false;
+    const uint64_t start = nowNs();
     [(NSTextView *)editor insertText:typed replacementRange:NSMakeRange(NSNotFound, 0)];
+    g_flowKeysTyped++;
+    g_flowTypeNs += nowNs() - start;
     return true;
 }
 
@@ -20787,6 +20856,7 @@ void flowPickSettled(FlowRunPtr run) {
             const FlowSections sections = flowSections(*run);
             const double busyMs = g_mainBusy.maxMs;
             const size_t passes = g_mainBusy.passes;
+            const std::string busyFields = mainBusyFields();
             const bool pillSame = flowPillFacts(*run) == run->pillBefore;
             flowRefCounts(run, typed.back(), pick, ^(FlowRefCounts refCounts) {
                 const std::optional<size_t> ref = refCounts.hits;
@@ -20818,11 +20888,11 @@ void flowPickSettled(FlowRunPtr run) {
                 note("search_flow_sections",
                      "index=%lu pick=%ld window=%d settled=%d ref=%s shown=%d covers=%d browser_alpha=%.2f tracks_rows=%zu "
                      "albums_rows=%zu artists_rows=%zu stale=%zu placeholders=%zu show_all=%d rows_ok=%d busy_max_ms=%.2f "
-                     "passes=%zu pill_same=%d",
+                     "passes=%zu pill_same=%d %s",
                      (unsigned long)run->index, pick, window ? 1 : 0, settled ? 1 : 0, flowCountText(ref).c_str(),
                      sections.shown ? 1 : 0, sections.covers ? 1 : 0, sections.alpha, sections.tracks, sections.albums,
                      sections.artists, sections.stale, sections.placeholders, sections.showAll ? 1 : 0, rowsOk, busyMs,
-                     passes, pillSame ? 1 : 0);
+                     passes, pillSame ? 1 : 0, busyFields.c_str());
                 if (window) {
                     run->windowPick = false;
                 } else {
