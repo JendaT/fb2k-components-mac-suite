@@ -11259,7 +11259,8 @@ FLOW_BACK_FLAGS = (("shown", "the Show didn't come"), ("replaced", "the other Sh
                    ("uncovered_before", "covered before the key"),
                    ("taken", "the key not taken"), ("text_whole", "the field's text not whole after a repeat"),
                    ("row_ok", "another row"), ("count_ok", "a count not the text's"),
-                   ("control", "a fresh Backspace didn't reach the field"),
+                   ("control", "a fresh Backspace didn't delete one character in the field"),
+                   ("caret_end", "the caret not at the text's end"),
                    ("again", "no second Return"), ("again_kept", "the Browser changed by the second Return"),
                    ("again_uncovered", "still covered after it"), ("again_responder", "the Browser not focused after it"),
                    ("new_shown", "the new Show didn't come"), ("uncovered", "still covered after the new Show"))

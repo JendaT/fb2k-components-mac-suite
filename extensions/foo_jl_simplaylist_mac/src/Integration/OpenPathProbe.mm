@@ -22547,8 +22547,9 @@ void flowRowDrag(FlowRunPtr run) {
 //                after one set hash (hashes=1), and Return writes nothing
 //   edited       after the row verb's Show another text is typed and the Browser focused: Back goes to the field, not the
 //                row, that text's results covering, the strip's count the reference's for it
-//   typed_again  after Back and the key's release a fresh Backspace sent as the repeats were deletes in the field
-//                (control=1, so the repeats' way does reach it); the same text typed again is a new search, and Return
+//   typed_again  after Back and the key's release the caret is at the text's end (caret_end=1), and a fresh Backspace sent
+//                as the repeats were isn't swallowed and deletes one character (control=1 fewer=1; way: app, or editor
+//                where the app and the window gave the field nothing); the same text typed again is a new search, and Return
 //                writes one Show
 //   rebuilt      Local's corpus rebuilt after the Show, with no new search (rebuilt=1: it took over): Back works, and
 //                Return, with the same text and search, writes one Show
@@ -22956,17 +22957,29 @@ void flowBackTypedAgain(FlowRunPtr run) {
     const FlowCandidate last = run->candidates[run->plan.back()];
     flowBackShow(run, ^(bool shown, FlowBackAt at) {
         flowBackPress(run, at, last.text, 0, true, ^(FlowBackSeen seen) {
-            const bool swallowed = flowSendKey(
-                *run, flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false));
+            NSString *whole = run->element.searchBar.text ?: @"";
+            NSText *editor = run->element.searchBar.field.currentEditor;
+            const bool caretEnd = editor && NSEqualRanges(editor.selectedRange, NSMakeRange(whole.length, 0));
+            NSEvent *fresh = flowDeleteEvent(run->element.view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false);
+            const bool swallowed = flowSendKey(*run, fresh);
+            // The key's way in: the app and the window, or where those gave the field nothing, its editor itself.
+            const char *way = "app";
+            if (!swallowed && editor && [run->element.searchBar.text isEqualToString:whole]) {
+                way = "editor";
+                [editor keyDown:fresh];
+            }
             flowAfter(run, kFlowHopMs, ^{
-                NSString *whole = flowBackText(last.text);
                 NSString *left = run->element.searchBar.text ?: @"";
-                const bool control = !swallowed && left.length < whole.length && [whole hasPrefix:left];
+                const long fewer = (long)whole.length - (long)left.length;
+                const bool control = !swallowed && caretEnd && fewer == 1 && [whole hasPrefix:left];
                 flowBackType(run, last.text, ^(bool typed) {
                     flowBackReturnWrites(run, typed, ^(bool wrote, std::string fields) {
                         flowBackLine(run, "typed_again", shown && seen.back("field") && control && wrote,
                                      formatted("shown=%d ", shown ? 1 : 0) + flowBackFields(seen) +
-                                         formatted(" control=%d ", control ? 1 : 0) + fields);
+                                         formatted(" control=%d caret_end=%d fewer=%ld way=%s keyed=%d ", control ? 1 : 0,
+                                                   caretEnd ? 1 : 0, fewer, way,
+                                                   NSApp.keyWindow == run->element.view.window ? 1 : 0) +
+                                         fields);
                     });
                 });
             });

@@ -8883,7 +8883,10 @@ for named, case, edits, why in (
          "a track taken out and put back: 0 set hashes, not 1"),
         ("an edit that went back to the row", "edited", (("focus", "row"),), "after an edit: the focus in row, not field"),
         ("the repeats' way not reaching the field", "typed_again", (("control", "0"),),
-         "the same text typed again: a fresh Backspace didn't reach the field"),
+         "the same text typed again: a fresh Backspace didn't delete one character in the field"),
+        ("the caret elsewhere after a Back", "typed_again", (("control", "0"), ("caret_end", "0")),
+         "the same text typed again: a fresh Backspace didn't delete one character in the field, the caret not at the text's "
+         "end"),
         ("a new search's Return that wrote nothing", "typed_again", (("new_shows", "0"), ("new_shown", "0")),
          "the same text typed again: the new Show didn't come, that Return wrote 0 Shows"),
         ("a Return refused after the index was rebuilt", "rebuilt", (("new_shows", "0"), ("new_shown", "0")),

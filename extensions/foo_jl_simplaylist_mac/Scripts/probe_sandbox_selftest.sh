@@ -1278,7 +1278,7 @@ def search_flow_trial(index, trial):
                        ("sorted", "sorted=1 by=header " + seen() + again),
                        ("put_back", "gone=1 gone_cover=0 " + seen(hashes=1) + again),
                        ("edited", "typed=1 " + seen() + " count=9000 want=9000 count_ok=1"),
-                       ("typed_again", seen() + " control=1 new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
+                       ("typed_again", seen() + " control=1 caret_end=1 fewer=1 way=app keyed=0 new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
                        ("rebuilt", "rebuilt=1 " + seen() + " new_shown=1 new_shows=1 count_ok=1 uncovered=1"),
                        ("other_show", "replaced=1 count=3 " + seen("browser", 0))):
         note("search_flow_back", "case=%s ok=1 playing=0 guard_stops=0 shown=1 %s" % (case, body))
