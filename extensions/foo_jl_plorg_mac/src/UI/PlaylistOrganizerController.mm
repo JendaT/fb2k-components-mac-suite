@@ -726,16 +726,6 @@ static NSString *leafNameForNode(TreeNode *node) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf selectActivePlaylist];
     });
-
-    // [plorg roles selftest] begin (temporary, revert before merge)
-    NSString *rolesRun = [@"~/Library/Logs/foobar2000/jl_plorg_roles_selftest.run" stringByExpandingTildeInPath];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:rolesRun]) {
-        [[NSFileManager defaultManager] removeItemAtPath:rolesRun error:nil];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [weakSelf rolesSelfTest];
-        });
-    }
-    // [plorg roles selftest] end
 }
 
 - (void)activePlaylistDidChange:(NSNotification *)notification {
@@ -902,52 +892,6 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     }
     return _roles;
 }
-
-// [plorg roles selftest] begin (temporary, revert before merge)
-- (void)rolesSelfTest {
-    NSString *path = [@"~/Library/Logs/foobar2000/jl_plorg_roles_selftest.log" stringByExpandingTildeInPath];
-    NSMutableString *log = [NSMutableString stringWithFormat:@"=== roles selftest %@\n", [NSDate date]];
-    NSDictionary<NSString *, NSNumber *> *roles = PlorgPlaylistRolesByName();
-    for (NSString *name in roles) [log appendFormat:@"role map: %@ -> %@\n", name, roles[name]];
-    NSInteger rows = self.outlineView.numberOfRows;
-    if (rows > 0) [self.outlineView scrollRowToVisible:rows - 1];
-    __weak PlaylistOrganizerController *weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC / 2)), dispatch_get_main_queue(), ^{
-        PlaylistOrganizerController *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        __block NSInteger shown = 0, wrong = 0, links = 0;
-        NSInteger column = [strongSelf.outlineView columnWithIdentifier:@"NameColumn"];
-        [strongSelf.outlineView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
-            TreeNode *node = [strongSelf.outlineView itemAtRow:row];
-            PlorgNameCellView *cell = [rowView viewAtColumn:column];
-            if (!node || node.isFolder || ![cell isKindOfClass:[PlorgNameCellView class]]) return;
-            NSString *name = [strongSelf.treeModel foobarNameForNode:node];
-            NSImageView *badge = [cell valueForKey:@"_badge"];
-            if (cell.link) links++;
-            const PlorgPlaylistRole want = (PlorgPlaylistRole)[roles[name] integerValue];
-            if (cell.role != want) wrong++;
-            if (cell.role == PlorgPlaylistRoleNone) return;
-            const BOOL visible = badge && !badge.hidden && badge.image;
-            if (visible) shown++;
-            [log appendFormat:@"row %ld '%@' role=%ld badge=%@ tip=%@\n", (long)row, name, (long)cell.role,
-                              visible ? @"visible" : @"MISSING", badge.toolTip];
-        }];
-        [log appendFormat:@"visible rows with a link badge: %ld\n", (long)links];
-        [log appendFormat:@"SHOT win=%ld\n", (long)strongSelf.view.window.windowNumber];
-        const BOOL pass = roles.count == 2 && shown == 2 && wrong == 0;
-        [log appendFormat:@"RESULT: %@ (roles %lu, shown %ld, wrong %ld)\n", pass ? @"PASS" : @"FAIL",
-                          (unsigned long)roles.count, (long)shown, (long)wrong];
-        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
-        if (!fh) {
-            [log writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        } else {
-            [fh seekToEndOfFile];
-            [fh writeData:[log dataUsingEncoding:NSUTF8StringEncoding]];
-            [fh closeFile];
-        }
-    });
-}
-// [plorg roles selftest] end
 
 // Changes only the badges, as linksDidChange: does.
 - (void)rolesDidChange:(NSNotification *)notification {
