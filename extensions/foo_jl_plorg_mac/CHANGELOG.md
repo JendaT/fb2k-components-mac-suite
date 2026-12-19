@@ -10,6 +10,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 - **Mirror status field**: `%plorg_mirror_status%` shows per track whether its file is on a mirror SSD (`on SSD`, `not on SSD`, `SSD not connected`, `SSD indexing`); turn it on and set it up under Preferences > Mirror SSD, rescans on connect, every 15 min and on "Rescan now".
 - **Store share tracks through the link**: New option under Preferences > Adding files (off by default); Finder drops, the Strawberry / DeaDBeeF / Vox imports and Import from Old foo_plorg store share files through the link folder instead of under a volume ID; can sync with other JL components.
 - **Linked playlists in SimPlaylist**: plorg marks the playlists it links to Traktor in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked display style; the marks are cleared when links are turned off and kept across a quit.
+- **Browser and Now Playing badges**: While SimPlaylist's Browsing is on, its Browser and Now Playing playlists get a badge in the tree (a link's badge wins), with a tooltip that says what each is for.
 
 ### Changed
 - **Preferences page**: Cards in two columns like Waveform Seekbar; Mirror SSD stays hidden behind a checkbox until turned on; Choose... picks the folder on the SSD; the page scrolls when it is taller than the window.

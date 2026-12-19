@@ -527,6 +527,11 @@ static NSString* makeUniquePlaylistName(NSString* baseName) {
     // The linked playlists, by foobar2000's name; nil when there are none.
     NSDictionary<NSString *, PlorgLinkInfo *> *_links;
 
+    // SimPlaylist's Browser and Now Playing, by foobar2000's name (nil = none).
+    // Read again at most once per main-queue turn: names change in many places.
+    NSDictionary<NSString *, NSNumber *> *_roles;
+    BOOL _rolesFresh;
+
     // Context menu items for playlist links, and the row the menu is for (nil = empty area)
     NSMenuItem *_newFromTraktorItem, *_linkItem, *_linkSeparator, *_pickTraktorItem;
     __weak TreeNode *_menuNode;
@@ -687,6 +692,12 @@ static NSString *leafNameForNode(TreeNode *node) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(linksDidChange:)
                                                  name:PlorgLinksChangedNotification
+                                               object:nil];
+
+    // Badges of SimPlaylist's Browser and Now Playing
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(rolesDidChange:)
+                                                 name:PlorgPlaylistRolesChangedNotification
                                                object:nil];
 
     // Check for corrupted playlists on startup if enabled
@@ -866,6 +877,37 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
         if (!name || sameBadge(before[name], self->_links[name])) return;
         PlorgNameCellView *cell = [rowView viewAtColumn:column];
         if ([cell isKindOfClass:[PlorgNameCellView class]]) cell.link = self->_links[name];
+    }];
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)playlistRoles {
+    if (!_rolesFresh) {
+        _roles = PlorgPlaylistRolesByName();
+        _rolesFresh = YES;
+        __weak PlaylistOrganizerController *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PlaylistOrganizerController *strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_rolesFresh = NO;
+        });
+    }
+    return _roles;
+}
+
+// Changes only the badges, as linksDidChange: does.
+- (void)rolesDidChange:(NSNotification *)notification {
+    NSDictionary<NSString *, NSNumber *> *before = _roles;
+    _rolesFresh = NO;
+    NSDictionary<NSString *, NSNumber *> *roles = [self playlistRoles];
+    if ((!before && !roles) || [before isEqualToDictionary:roles] || self.isImporting) return;
+
+    NSInteger column = [self.outlineView columnWithIdentifier:@"NameColumn"];
+    [self.outlineView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView *rowView, NSInteger row) {
+        TreeNode *node = row >= 0 ? [self.outlineView itemAtRow:row] : nil;
+        if (!node || node.isFolder) return;
+        NSString *name = [self.treeModel foobarNameForNode:node];
+        if (!name) return;
+        PlorgNameCellView *cell = [rowView viewAtColumn:column];
+        if ([cell isKindOfClass:[PlorgNameCellView class]]) cell.role = (PlorgPlaylistRole)[roles[name] integerValue];
     }];
 }
 
@@ -1601,6 +1643,9 @@ static BOOL sameBadge(PlorgLinkInfo *a, PlorgLinkInfo *b) {
     }
 
     cellView.link = _links && !node.isFolder ? _links[[self.treeModel foobarNameForNode:node] ?: @""] : nil;
+    NSDictionary<NSString *, NSNumber *> *roles = node.isFolder ? nil : [self playlistRoles];
+    cellView.role = roles ? (PlorgPlaylistRole)[roles[[self.treeModel foobarNameForNode:node] ?: @""] integerValue]
+                          : PlorgPlaylistRoleNone;
 
     return cellView;
 }

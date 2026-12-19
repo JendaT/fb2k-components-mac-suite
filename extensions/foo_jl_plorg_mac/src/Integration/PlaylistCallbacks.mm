@@ -6,6 +6,7 @@
 #include "PlaylistCallbacks.h"
 #import "../Core/TreeModel.h"
 #import "LinkService.h"
+#import "PlorgPlaylistRoles.h"
 #import "../UI/LinkReviewController.h"
 // [plorg traktor selftest] begin (temporary, revert before merge)
 void PlorgTraktorSelfTestStart();
@@ -265,6 +266,7 @@ public:
         rebuildPlaylistNameCache();
         [PlorgLinkReviewController start];
         [[PlorgLinkService shared] start];
+        PlorgPlaylistRolesStart();
         // [plorg traktor selftest] begin (temporary, revert before merge)
         PlorgTraktorSelfTestStart();
         // [plorg traktor selftest] end
@@ -273,6 +275,7 @@ public:
 
     void on_quit() override {
         [[PlorgLinkService shared] stop];
+        PlorgPlaylistRolesStop();
         [[TreeModel shared] saveToConfig];
     }
 };

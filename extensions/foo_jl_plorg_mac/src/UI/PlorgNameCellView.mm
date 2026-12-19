@@ -16,12 +16,40 @@ static const CGFloat kBadgeGap = 4;
 
 - (void)setLink:(PlorgLinkInfo *)link {
     _link = link;
-    if (!link && !_badge) return;
-    if (!_badge) [self addBadge];
-    _badge.hidden = link == nil;
-    self.textTrailing.constant = link ? -(kBadgeSize + kBadgeGap) : 0;
-    if (!link) return;
+    [self updateBadge];
+}
 
+- (void)setRole:(PlorgPlaylistRole)role {
+    _role = role;
+    [self updateBadge];
+}
+
+- (void)updateBadge {
+    const BOOL show = _link != nil || _role != PlorgPlaylistRoleNone;
+    if (!show && !_badge) return;
+    if (!_badge) [self addBadge];
+    _badge.hidden = !show;
+    self.textTrailing.constant = show ? -(kBadgeSize + kBadgeGap) : 0;
+    if (!show) return;
+    if (_link) {
+        [self showLink:_link];
+    } else {
+        [self showRole:_role];
+    }
+    [self tintBadge];
+}
+
+- (void)showRole:(PlorgPlaylistRole)role {
+    const BOOL browser = role == PlorgPlaylistRoleBrowser;
+    _badge.image = [NSImage imageWithSystemSymbolName:browser ? @"books.vertical" : @"speaker.wave.2"
+                             accessibilityDescription:nil];
+    _badge.toolTip = browser
+        ? @"SimPlaylist's Browser: what you browse shows here. Playing from it continues in Now Playing."
+        : @"SimPlaylist's Now Playing: what you play from the Browser is copied here and plays here.";
+    _badge.accessibilityLabel = _badge.toolTip;
+}
+
+- (void)showLink:(PlorgLinkInfo *)link {
     NSString *symbol = @"link";
     if (link.state == PlorgLinkStateSuggested) symbol = @"arrow.triangle.2.circlepath";
     if (link.state == PlorgLinkStateBroken) symbol = @"exclamationmark.triangle.fill";
@@ -29,12 +57,11 @@ static const CGFloat kBadgeGap = 4;
     _badge.toolTip = [NSString stringWithFormat:@"%@: %@\n%@", link.remoteName, link.remotePath, link.sentence];
     _badge.accessibilityLabel = [NSString stringWithFormat:@"Linked to %@: %@. %@", link.remoteName, link.remotePath,
                                  link.sentence];
-    [self tintBadge];
 }
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
     [super setBackgroundStyle:backgroundStyle];
-    if (_link) [self tintBadge];
+    if (_link || _role != PlorgPlaylistRoleNone) [self tintBadge];
 }
 
 - (void)tintBadge {
