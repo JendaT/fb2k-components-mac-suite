@@ -11,7 +11,7 @@
 //  U3-1 P1: rows copied and capped; stale rows until the first page or end, inert, and dropped by a source that won't
 //  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
-//  markSource; the syntax debounce.
+//  markSource; the syntax debounce. S43 (K2): a source's track total as the search goes, and the marked line's "↵ to show".
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -809,6 +809,65 @@ void testMarkSource() {
     CHECK(s.marked() == kCloud, "a hidden source is ignored");
 }
 
+// S43's ceiling reads these: what a source says of its tracks, pending until it does.
+void testTrackTotal() {
+    g_context = "the track total";
+    const auto is = [](const TrackTotal &total, bool pending, std::optional<uint64_t> exact) {
+        return total.pending == pending && total.exact == exact;
+    };
+    Session s = threeSources();
+    CHECK(is(s.trackTotal(kLocal), false, std::nullopt), "no text: nothing said, nothing awaited");
+    CHECK(is(s.trackTotal(9), false, std::nullopt), "no such source");
+    s.typed(0, "ab", false);
+    CHECK(is(s.trackTotal(kTidal), true, std::nullopt), "waiting out its debounce: pending");
+    uint64_t g = s.due(0)[0].generation;
+    CHECK(is(s.trackTotal(kLocal), true, std::nullopt), "searching, no page yet: pending");
+    pageOf(s, kLocal, g, EntityKind::Track, 10, 1204);
+    CHECK(is(s.trackTotal(kLocal), false, 1204), "a page's total, before the end");
+    s.done(kLocal, g, Status::Ok);
+    CHECK(is(s.trackTotal(kLocal), false, 1204), "and after it");
+    s.typed(1, "abc", false);
+    g = s.due(1)[0].generation;
+    CHECK(is(s.trackTotal(kLocal), true, std::nullopt), "the next text: pending again, not the last one's");
+    pageOf(s, kLocal, g, EntityKind::Track, 0, 0);
+    CHECK(is(s.trackTotal(kLocal), true, std::nullopt), "0 while it runs: pending");
+    s.done(kLocal, g, Status::Ok);
+    CHECK(is(s.trackTotal(kLocal), false, 0), "no matches: exactly 0");
+    s.typed(2, "abcd", false);
+    g = s.due(2)[0].generation;
+    pageOf(s, kLocal, g, EntityKind::Track, 10, kTotalUnknown);
+    CHECK(is(s.trackTotal(kLocal), true, std::nullopt), "an unknown total while it runs: pending");
+    s.done(kLocal, g, Status::Ok);
+    CHECK(is(s.trackTotal(kLocal), false, std::nullopt), "an unknown one at the end: no exact total");
+    s.typed(3, "abcde", false);
+    g = s.due(3)[0].generation;
+    s.done(kLocal, g, Status::Failed, "boom");
+    CHECK(is(s.trackTotal(kLocal), false, std::nullopt), "a failure: none");
+    s.setState(4, kLocal, SourceState::Loading);
+    s.typed(4, "x", false);
+    CHECK(is(s.trackTotal(kLocal), true, std::nullopt), "a source still loading: pending, its search comes when it's ready");
+    s.hide(kTidal);
+    CHECK(is(s.trackTotal(kTidal), false, std::nullopt), "a hidden source");
+}
+
+void testToShow() {
+    g_context = "the line over the ceiling";
+    CHECK_STR(emptyFieldText(true), "Type to search. The Browser fills as you type.", "the empty field's text in Instant");
+    Session s = threeSources();
+    s.typed(0, "e", false);
+    const uint64_t g = s.due(0)[0].generation;
+    pageOf(s, kLocal, g, EntityKind::Track, 10, 62104);
+    s.done(kLocal, g, Status::Ok);
+    CHECK_STR(s.line(kLocal, 0, true).text, "Local — 62,104 tracks · ↵ to show", "the design's example");
+    CHECK_STR(s.line(kLocal, 0).text, "Local — 62,104 tracks ↵", "as ever without it");
+    CHECK_STR(s.line(kTidal, 0, true).text, "TIDAL — searching…", "only the marked source's");
+    s.typed(1, "zz", false);
+    const uint64_t none = s.due(1)[0].generation;
+    pageOf(s, kLocal, none, EntityKind::Track, 0, 0);
+    s.done(kLocal, none, Status::Ok);
+    CHECK_STR(s.line(kLocal, 0, true).text, "Local — no matches ↵", "nothing to show");
+}
+
 // S36: syntax under the own engine (debounce 0) waits the syntax debounce, 150 ms for Local; the larger one wins.
 void testSyntaxDebounce() {
     g_context = "syntax debounce";
@@ -878,6 +937,8 @@ int main() {
     testSomethingToShow();
     testUsable();
     testMarkSource();
+    testTrackTotal();
+    testToShow();
     testSyntaxDebounce();
     testOrigin();
     TEST_MAIN_END();

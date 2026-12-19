@@ -5,7 +5,8 @@
 //  src/Core/SearchElementPolicy.h (unified-search design 2.1, U1-2): searchElementMatches takes jl_search exactly, and
 //  no other case, alias, prefix or SimPlaylist name. U3-1: resultsShown, each input alone turning it off, and the
 //  dismissed text kept or cleared by an edit. S43: Back's target, the Delete repeats after it, and the Show key, each
-//  part of it alone making another Show.
+//  part of it alone making another Show. The search mode (S43, K2): the setting's values, what a count says to a settle,
+//  when Instant applies with each condition alone turning it off, the cover between two counts, and the settle's state.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -101,6 +102,105 @@ void testShowKey() {
     CHECK(!sameShow(unsearched, unsearched), "a source not searched yet: never the same");
 }
 
+void testSearchMode() {
+    g_context = "search_mode";
+    CHECK(searchModeOf(0) == SearchMode::Preview, "0: Preview");
+    CHECK(searchModeOf(1) == SearchMode::Instant, "1: Instant");
+    for (int64_t other : {int64_t(-1), int64_t(2), INT64_MAX, INT64_MIN}) {
+        CHECK(searchModeOf(other) == SearchMode::Preview, "any other value: Preview");
+    }
+    CHECK(kInstantMaxHits == 30000, "the ceiling");
+    CHECK(kInstantShowDelayMs == 300, "the pause");
+    CHECK(kInstantMinChars == 2, "the shortest text");
+}
+
+void testInstantApplies() {
+    g_context = "instantHits";
+    CHECK(instantHits(true, std::nullopt) == InstantHits::Pending, "not said yet");
+    CHECK(instantHits(false, std::nullopt) == InstantHits::Over, "ended with no exact total: over");
+    CHECK(instantHits(false, 0) == InstantHits::Under, "no tracks");
+    CHECK(instantHits(false, 30000) == InstantHits::Under, "at the ceiling");
+    CHECK(instantHits(false, 30001) == InstantHits::Over, "one more");
+    CHECK(instantHits(true, 30000) == InstantHits::Under, "an exact total counts while the search runs");
+
+    g_context = "instantApplies";
+    InstantConditions now;
+    now.mode = SearchMode::Instant;
+    now.browsingOn = now.browserVisible = now.localMarked = true;
+    now.hits = InstantHits::Under;
+    CHECK(instantApplies(now) && !instantOverCeiling(now), "every condition met");
+    const auto without = [&](const char *what, auto change) {
+        InstantConditions other = now;
+        change(other);
+        CHECK(!instantPossible(other) && !instantApplies(other) && !instantOverCeiling(other) &&
+                  !instantUncovered(other, InstantHits::Under),
+              what);
+    };
+    without("Preview", [](InstantConditions &c) { c.mode = SearchMode::Preview; });
+    without("Browsing off", [](InstantConditions &c) { c.browsingOn = false; });
+    without("no Browser panel to see", [](InstantConditions &c) { c.browserVisible = false; });
+    without("a remote source marked", [](InstantConditions &c) { c.localMarked = false; });
+    CHECK(!instantApplies(InstantConditions()), "nothing read yet");
+
+    InstantConditions over = now;
+    over.hits = InstantHits::Over;
+    CHECK(instantPossible(over) && !instantApplies(over) && instantOverCeiling(over), "over the ceiling: Preview, and said so");
+    InstantConditions pending = now;
+    pending.hits = InstantHits::Pending;
+    CHECK(instantApplies(pending) && !instantOverCeiling(pending), "until the count is in it applies");
+
+    g_context = "instantUncovered";
+    CHECK(instantUncovered(now, InstantHits::Over), "under the ceiling, whatever came before");
+    CHECK(!instantUncovered(over, InstantHits::Under), "over it, whatever came before");
+    CHECK(instantUncovered(pending, InstantHits::Pending), "the first count awaited: not covered");
+    CHECK(instantUncovered(pending, InstantHits::Under), "the last one under: still not covered");
+    CHECK(!instantUncovered(pending, InstantHits::Over), "the last one over: still covered");
+}
+
+void testInstantSettle() {
+    using Phase = InstantSettle::Phase;
+    g_context = "the settle";
+    InstantSettle settle;
+    CHECK(settle.phase() == Phase::None && !settle.pending(), "none at first");
+    CHECK(!settle.down(), "Down with none waits for nothing");
+    const uint64_t first = settle.schedule(7);
+    CHECK(settle.phase() == Phase::Scheduled && settle.pending() && settle.input() == 7, "scheduled, with the input so far");
+    const uint64_t second = settle.schedule(8);
+    CHECK(!settle.timer(first), "the next edit restarts it: the first timer does nothing");
+    CHECK(settle.phase() == Phase::Scheduled, "still waiting");
+    CHECK(settle.timer(second) && settle.phase() == Phase::Due && settle.pending(), "its own timer makes it due");
+    CHECK(!settle.timer(second), "once");
+    const uint64_t running = settle.run();
+    CHECK(settle.phase() == Phase::Running && !settle.pending() && settle.input() == 8, "running");
+    CHECK(settle.landed(running) == std::optional<bool>(false), "landed, the focus left alone");
+    CHECK(settle.phase() == Phase::None && !settle.landed(running), "over, and lands once");
+
+    g_context = "the settle: Down";
+    const uint64_t timer = settle.schedule(0);
+    CHECK(settle.down() && settle.phase() == Phase::Due && settle.toBrowser(), "a pending one is due now");
+    CHECK(!settle.timer(timer), "its timer, still to come, does nothing");
+    CHECK(settle.landed(settle.run()) == std::optional<bool>(true), "the focus goes to the Browser as it lands");
+    settle.schedule(0);
+    const uint64_t late = settle.run();
+    CHECK(settle.down() && settle.phase() == Phase::Running, "a running one is waited for, not started again");
+    CHECK(settle.landed(late) == std::optional<bool>(true), "and takes the focus along");
+    settle.schedule(0);
+    CHECK(!settle.toBrowser(), "the next one doesn't");
+
+    g_context = "the settle: cancelled";
+    const uint64_t pending = settle.schedule(0);
+    settle.cancel();
+    CHECK(settle.phase() == Phase::None && !settle.timer(pending), "a pending one: its timer does nothing");
+    settle.schedule(0);
+    const uint64_t dropped = settle.run();
+    settle.cancel();
+    CHECK(!settle.landed(dropped), "a running one: its outcome is nobody's");
+    settle.schedule(0);
+    const uint64_t next = settle.run();
+    CHECK(!settle.landed(dropped) && settle.phase() == Phase::Running, "nor the next settle's");
+    CHECK(settle.landed(next).has_value(), "which lands by its own");
+}
+
 }  // namespace
 
 int main() {
@@ -109,6 +209,9 @@ int main() {
     testBackTarget();
     testDeleteRepeats();
     testShowKey();
+    testSearchMode();
+    testInstantApplies();
+    testInstantSettle();
     g_context = "searchElementMatches";
     CHECK(searchElementMatches("jl_search"), "the name");
     CHECK(!searchElementMatches("JL_SEARCH"), "another case");

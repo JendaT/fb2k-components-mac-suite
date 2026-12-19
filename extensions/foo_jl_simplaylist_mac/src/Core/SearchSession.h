@@ -114,7 +114,11 @@ inline const char *sectionTitle(Section section) {
     return "";
 }
 
-inline const char *emptyFieldText() { return "Type to search. Return shows the results in the Browser."; }
+// instant: the search mode fills the Browser while typing (S43).
+inline const char *emptyFieldText(bool instant = false) {
+    return instant ? "Type to search. The Browser fills as you type."
+                   : "Type to search. Return shows the results in the Browser.";
+}
 
 // "1,204": digits grouped by threes with commas.
 inline std::string groupDigits(uint64_t value) {
@@ -230,9 +234,15 @@ inline std::optional<size_t> nextUsable(const std::vector<LayoutItem> &items, si
     return std::nullopt;
 }
 
+// What a source says of its tracks for the current text (trackTotal()).
+struct TrackTotal {
+    bool pending = false;           // not said yet: its search waits or runs, or it starts once the source is ready
+    std::optional<uint64_t> exact;  // none while pending, or when the search ended without an exact total
+};
+
 struct Line {
     bool visible = false;
-    std::string text;    // the marked source's ends in " ↵"
+    std::string text;    // the marked source's ends in " ↵", or in " · ↵ to show"
     std::string action;  // a button after the text: "Sign In…", "Set Up…"; empty for none
     bool marked = false;
 };
@@ -522,7 +532,38 @@ public:
         }
     }
 
-    Line line(size_t source, int64_t now) const {
+    // The source's track total for the current text (S43's ceiling). Exact as soon as a page says it, and 0 for a search
+    // that ended well with none. A total of 0 while it runs may be no page yet, so it is pending, as is an unknown one,
+    // which a later page may still settle. A search that failed before a page said it has none.
+    TrackTotal trackTotal(size_t source) const {
+        TrackTotal out;
+        if (source >= m_runs.size() || !visible(source)) return out;
+        const Run &run = m_runs[source];
+        const size_t k = (size_t)EntityKind::Track;
+        const bool known = run.totals[k] != kTotalUnknown;
+        switch (run.phase) {
+            case Phase::Waiting:
+                out.pending = true;
+                break;
+            case Phase::Searching:
+                if (known && run.totals[k] > 0) {
+                    out.exact = run.totals[k];
+                } else {
+                    out.pending = true;
+                }
+                break;
+            case Phase::Done:
+                if (known && (run.totals[k] > 0 || run.status == Status::Ok)) out.exact = run.totals[k];
+                break;
+            case Phase::Idle:
+                out.pending = run.state != SourceState::Ready;
+                break;
+        }
+        return out;
+    }
+
+    // toShow: the marked source's line says Return shows its tracks, when it has any (S43: Instant, over its ceiling).
+    Line line(size_t source, int64_t now, bool toShow = false) const {
         Line out;
         if (source >= m_runs.size() || !visible(source)) return out;
         const Run &run = m_runs[source];
@@ -549,7 +590,7 @@ public:
             out.text = name;
         }
         out.marked = marked() == source;
-        if (out.marked) out.text += " ↵";
+        if (out.marked) out.text += toShow && run.totals[(size_t)EntityKind::Track] != 0 ? " · ↵ to show" : " ↵";
         return out;
     }
 

@@ -9,6 +9,8 @@
 //  - When the results show, covering the Browser (U3-1 D6, D8): resultsShown, and the dismissed text it reads.
 //  - Back to the results (S43): where Backspace in the Browser goes (backTarget), which Delete repeats are swallowed after
 //    it (DeleteRepeats), and what makes a Show the one the Browser already holds (ShowKey).
+//  - The search mode (S43, K2): Preview, or Instant, which fills the Browser as the user types. When Instant applies
+//    (instantApplies, with the hit ceiling), and its settle's state (InstantSettle).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/SearchElementPolicyTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
@@ -105,3 +107,109 @@ struct ShowKey {
 inline bool sameShow(const std::optional<ShowKey> &shown, const ShowKey &asked) {
     return asked.generation != 0 && shown && *shown == asked;
 }
+
+// search_mode (S43, K2): Preview shows the results over the Browser and only Return writes; Instant fills the Browser a
+// short pause after the last edit. Any value but 1 is Preview.
+enum class SearchMode { Preview = 0, Instant = 1 };
+
+inline SearchMode searchModeOf(int64_t value) { return value == 1 ? SearchMode::Instant : SearchMode::Preview; }
+
+// The most tracks a settle writes. A Show and its panel's flush take about 0.27 us a track on main (D545, at 200k), so
+// this many take about 8 ms, half of a pass's 16 ms: the rest is for other components' playlist callbacks.
+inline constexpr uint64_t kInstantMaxHits = 30000;
+inline constexpr int64_t kInstantShowDelayMs = 300;  // from the last edit to the settle
+inline constexpr size_t kInstantMinChars = 2;        // of the trimmed text, as composed characters
+
+// What the marked source's track total says to a settle. Over: more than the ceiling, or the search ended with no exact
+// total. Pending: the search hasn't said yet.
+enum class InstantHits { Pending, Under, Over };
+
+inline InstantHits instantHits(bool pending, std::optional<uint64_t> exactTotal) {
+    if (exactTotal) return *exactTotal <= kInstantMaxHits ? InstantHits::Under : InstantHits::Over;
+    return pending ? InstantHits::Pending : InstantHits::Over;
+}
+
+struct InstantConditions {
+    SearchMode mode = SearchMode::Preview;
+    bool browsingOn = false;
+    bool browserVisible = false;  // a Browser panel the user can see, the embedded one included
+    bool localMarked = false;     // the Enter target is Local, or with the split Library or Elsewhere
+    InstantHits hits = InstantHits::Pending;
+};
+
+// Whether the element could fill the Browser for this source, its hits aside.
+inline bool instantPossible(const InstantConditions &now) {
+    return now.mode == SearchMode::Instant && now.browsingOn && now.browserVisible && now.localMarked;
+}
+// Whether it does: the results never cover, and an edit schedules a settle. Otherwise the element behaves as Preview.
+inline bool instantApplies(const InstantConditions &now) {
+    return instantPossible(now) && now.hits != InstantHits::Over;
+}
+// Whether only the ceiling keeps it from doing so: Preview for this text, and the marked line says Return shows it.
+inline bool instantOverCeiling(const InstantConditions &now) {
+    return instantPossible(now) && now.hits == InstantHits::Over;
+}
+// Whether the results stay off the Browser. While a search hasn't said its count, the last one that did decides (last,
+// Pending for none), so typing on over or under the ceiling doesn't cover and uncover at each key.
+inline bool instantUncovered(const InstantConditions &now, InstantHits last) {
+    return instantPossible(now) && (now.hits == InstantHits::Pending ? last : now.hits) != InstantHits::Over;
+}
+
+// The settle: an edit schedules it, its timer makes it due, due it waits for the marked source's count, then it runs (a
+// resolve) and lands. One at a time: scheduling replaces it, and cancel() ends it in any phase, after which its timer and
+// its outcome find their token old. It keeps the Browser-input sequence it was scheduled at: an input since then cancels a
+// pending settle, and drops a running one's write.
+class InstantSettle {
+public:
+    enum class Phase { None, Scheduled, Due, Running };
+
+    Phase phase() const { return m_phase; }
+    bool pending() const { return m_phase == Phase::Scheduled || m_phase == Phase::Due; }
+    uint64_t input() const { return m_input; }
+    // Whether Down waits for it: the focus goes to the Browser when it lands.
+    bool toBrowser() const { return m_toBrowser; }
+
+    // The token its timer brings back.
+    uint64_t schedule(uint64_t inputNow) {
+        m_phase = Phase::Scheduled;
+        m_input = inputNow;
+        m_toBrowser = false;
+        return ++m_token;
+    }
+    // The timer: whether this settle is now due.
+    bool timer(uint64_t token) {
+        if (m_phase != Phase::Scheduled || token != m_token) return false;
+        m_phase = Phase::Due;
+        return true;
+    }
+    // Down in the field: a scheduled one is due now, and the focus waits for it or for a running one. False with none.
+    bool down() {
+        if (m_phase == Phase::None) return false;
+        if (m_phase == Phase::Scheduled) m_phase = Phase::Due;
+        m_toBrowser = true;
+        return true;
+    }
+    // The resolve starts: the token its outcome brings back.
+    uint64_t run() {
+        m_phase = Phase::Running;
+        return m_token;
+    }
+    // Its outcome: nothing for one cancelled meanwhile, else whether the focus goes to the Browser. It is over then.
+    std::optional<bool> landed(uint64_t token) {
+        if (m_phase != Phase::Running || token != m_token) return std::nullopt;
+        const bool toBrowser = m_toBrowser;
+        cancel();
+        return toBrowser;
+    }
+    void cancel() {
+        m_phase = Phase::None;
+        m_toBrowser = false;
+        ++m_token;
+    }
+
+private:
+    Phase m_phase = Phase::None;
+    uint64_t m_token = 0;
+    uint64_t m_input = 0;
+    bool m_toBrowser = false;
+};
