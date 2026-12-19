@@ -7956,6 +7956,25 @@ check("search host: a late one says so", sh_evidence(SH_HANG, pf_field("search_h
       ["at 15600.00 ms, over 500 ms past the deadline"])
 check("search host: never answering fails", sh_evidence(SH_HANG, pf_field("search_host_hang", "answering_ms", "-1.00")),
       ["the line never read \"isn't answering\""])
+# U3-2 P1: the host's busy lines carry the attribution, reported; the Hang step keeps its wall rule (D561).
+SH_P1 = (" busy_cpu_ms=2.00 busy_probe_ms=0.00 busy_blocked_ms=0.00 busy_probe_blocked_ms=0.00 busy_samples=3 "
+         "busy_lock_calls=0 busy_lock_ms=0.00 busy_lock_wait_ms=0.00 busy_gate_waits=0 busy_host_ms=0.10 busy_local_ms=0.00 "
+         "busy_cover_ms=0.00 busy_pageins=0 busy_ref=0 judged_max_ms=2.00 judged_wall_ms=3.10 judged_at_ms=10.0 "
+         "judged_cpu_ms=2.00 judged_probe_ms=0.00 judged_wait_ms=0.00 draw_max_ms=0.80 load1=2.00 sampler=1")
+SH_P1_LINES = edit_file("events-1.tsv", lambda lines: [l + SH_P1 if l.startswith("# search_host_busy\t") else l
+                                                       for l in lines])
+check("search host: P1's fields on the busy lines pass", sh_case(SH_P1_LINES), "pass")
+check("search host: the Hang step's 16 ms by the clock fails with them, its CPU 2 ms", sh_case(lambda f: (
+    SH_P1_LINES(f), pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")(f))), "fail: " + SH_HANG)
+with tempfile.TemporaryDirectory() as folder:
+    copied = os.path.join(folder, SH_OK)
+    shutil.copytree(os.path.join(FIXTURES, SH_OK), copied)
+    SH_P1_LINES(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-host-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search host: the report's P1 table, a row a step",
+               "| Step | CPU ms | Blocked ms |" in done.stdout and
+               "| hang | 2.00 | 0.00 | 3 | 0 | 0.00 | 0 | 0.10 | 0.00 | 0 | 2.00 | 0.80 | 1 |" in done.stdout)
 check("search host: a long main pass in the hang fails", sh_case(pf_field("search_host_busy", "busy_max_ms", "16.00", "step=hang ")),
       "fail: " + SH_HANG)
 check("search host: a long pass elsewhere is reported, not judged",
@@ -8229,7 +8248,7 @@ SF_DRAG = "A drag from the Browser carries its rows' entities in order"
 SF_FIND = "Cmd+F finds in the Browser panel, Esc selects the match; Cmd+Shift+F goes to the field"
 SF_DRAW = "Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
 SF_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, none "
-               "waiting, longest pass < 16 ms, the pill's facts kept")
+               "waiting, each pass's CPU and waits < 16 ms and wall < 33 ms (S41), the pill's facts kept")
 SF_FOCUS = "Cover follows focus: Down, Up and Esc keep it; the Browser's focus uncovers"
 SF_UNCOVER = "Return uncovers: every Show and a no-match Return"
 SF_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
@@ -8519,6 +8538,117 @@ with tempfile.TemporaryDirectory() as folder:
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", sf_copy(folder + "/old")],
                           stdout=subprocess.PIPE, text=True)
     check_true("search flow: none for lines from before", "| Pick | Longest pass ms | At ms |" not in done.stdout)
+# U3-2 P1 (design S41): sections lines with the judged pass's fields. Each pick's longest pass gets its CPU off ms under
+# its wall time, the probe's own 0.20 ms and no waits, so its judged time is the CPU less 0.20; sf_p1 then sets fields
+# on one pick's line.
+def sf_p1_fields(wall, off=1.5):
+    cpu = max(0.0, wall - off)
+    return (" busy_at_ms=100.0 busy_key=2 busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=1.00 "
+            "busy_deliver_ms=0.05 busy_type_ms=2.00 cpu_max_ms=%.2f busy_probe_ms=0.20 busy_blocked_ms=0.00 "
+            "busy_probe_blocked_ms=0.00 busy_samples=6 busy_lock_calls=3 busy_lock_ms=0.02 busy_lock_wait_ms=0.00 "
+            "busy_gate_waits=0 busy_host_ms=0.30 busy_local_ms=0.40 busy_cover_ms=0.00 busy_pageins=0 busy_ref=0 "
+            "judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=100.0 judged_cpu_ms=%.2f judged_probe_ms=0.20 "
+            "judged_wait_ms=0.00 draw_max_ms=1.50 load1=2.10 sampler=1" % (cpu, cpu, max(0.0, cpu - 0.2), wall, cpu))
+
+
+def sf_p1_lines(lines, off=1.5):
+    return [line + sf_p1_fields(float(re.search(r"busy_max_ms=([0-9.]+)", line).group(1)), off)
+            if line.startswith("# search_flow_sections\t") else line for line in lines]
+
+
+SF_P1 = sf_events(sf_p1_lines)
+
+
+def sf_p1(pick, base=SF_P1, **fields):
+    """base (SF_P1), then on pick's line (-1: the window pick) each field set."""
+    def change(folder):
+        base(folder)
+        for field, value in fields.items():
+            pf_field("search_flow_sections", field, value, "pick=%d " % pick)(folder)
+    return change
+
+
+# run22's two failures under the rule: pick 3's 16.12 ms with 12.48 of CPU and no waits; the window pick's 17.07 ms with
+# 3.81 of CPU, preempted (passes) or 13 ms of it blocked (fails).
+SF_RUN22_PICK3 = sf_p1(3, busy_max_ms="16.12", busy_cpu_ms="12.48", cpu_max_ms="12.48", judged_max_ms="12.28",
+                       judged_wall_ms="16.12", judged_cpu_ms="12.48")
+SF_RUN22_WINDOW = dict(busy_max_ms="17.07", busy_cpu_ms="3.81", judged_max_ms="3.61", judged_wall_ms="17.07",
+                       judged_cpu_ms="3.81")
+SF_P1_BUSY = ("at 100.0 ms after 2 keys, CPU 7.90 ms, 1 refreshes 1.00 ms, Local's deliveries 0.05 ms, 1 keys typed 2.00 "
+              "ms; the pick's most CPU in a pass 7.90 ms, the probe's own 0.20 ms, blocked 0.00 ms (the probe's 0.00, 6 "
+              "samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 gate waits), host 0.30 ms, Local 0.40 ms, cover 0.00 "
+              "ms, 0 page-ins, a trial worker idle; draw after a pass at most 1.50 ms; load 2.10")
+check("search flow: P1's lines pass, the evidence names the judged pass and the median", sf_evidence(SF_SECTIONS, SF_P1),
+      ["9 picks shown, covering (alpha 0), 9 with rows the index's; longest pass 9.40 ms: " + SF_P1_BUSY + "; most CPU and "
+       "waits in a pass 7.70 ms (the window pick: wall 9.40 ms at 100.0 ms, CPU 7.90 ms, the probe's own 0.20 ms, waits "
+       "0.00 ms); median off the CPU 1.50 ms; last pick: 4 tracks, 3 albums, 2 artists, Show all shown"])
+check("search flow: run22's pick 3, 16.12 ms by the clock with 12.48 of CPU and no waits, passes", sf_case(SF_RUN22_PICK3),
+      "pass")
+check_true("search flow: and is named as forgiven", "; forgiven, waiting to be scheduled: pick 3 16.12 ms by the clock, "
+           "3.64 off the CPU (blocked 0.00, lock waits 0.00, page-ins 0); last pick" in sf_evidence(SF_SECTIONS,
+                                                                                                  SF_RUN22_PICK3)[0])
+check("search flow: run22's window pick, 17.07 ms with 3.81 of CPU, not blocked, passes",
+      sf_case(sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
+check("search flow: with 13 ms of it blocked it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN22_WINDOW, busy_blocked_ms="13.00", judged_max_ms="16.61",
+                                                judged_wait_ms="13.00"))),
+      ["a pass of 16.61 ms of CPU and waits (the window pick: wall 17.07 ms at 100.0 ms, CPU 3.81 ms, the probe's own 0.20 "
+       "ms, waits 13.00 ms)"])
+check("search flow: judged 16.20 fails", sf_case(sf_p1(4, judged_max_ms="16.20")), "fail: " + SF_SECTIONS)
+check("search flow: CPU 12 and lock waits 5 (judged 16.80) fail",
+      sf_evidence(SF_SECTIONS, sf_p1(5, busy_lock_wait_ms="5.00", judged_max_ms="16.80", judged_wall_ms="17.00",
+                                     judged_cpu_ms="12.00", judged_wait_ms="5.00")),
+      ["a pass of 16.80 ms of CPU and waits (pick 5: wall 17.00 ms at 100.0 ms, CPU 12.00 ms, the probe's own 0.20 ms, "
+       "waits 5.00 ms)"])
+check("search flow: CPU 17 of which the probe's own 2 (judged 15) passes",
+      sf_case(sf_p1(6, busy_max_ms="18.00", busy_cpu_ms="17.00", busy_probe_ms="2.00", judged_max_ms="15.00",
+                    judged_wall_ms="18.00", judged_cpu_ms="17.00", judged_probe_ms="2.00")), "pass")
+check("search flow: 33.50 ms by the clock with judged 10 fails the ceiling",
+      sf_evidence(SF_SECTIONS, sf_p1(4, busy_max_ms="33.50", busy_cpu_ms="10.20", judged_max_ms="10.00")),
+      ["a pass of 33.50 ms by the clock, over 33 (pick 4: at 100.0 ms after 2 keys, CPU 10.20 ms, 1 refreshes 1.00 ms, "
+       "Local's deliveries 0.05 ms, 1 keys typed 2.00 ms; the pick's most CPU in a pass 5.00 ms, the probe's own 0.20 ms, "
+       "blocked 0.00 ms (the probe's 0.00, 6 samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 gate waits), host "
+       "0.30 ms, Local 0.40 ms, cover 0.00 ms, 0 page-ins, a trial worker idle; draw after a pass at most 1.50 ms; load "
+       "2.10)", ])
+check("search flow: a median of 4.10 ms off the CPU fails",
+      sf_evidence(SF_SECTIONS, sf_events(lambda lines: sf_p1_lines(lines, 4.1))),
+      ["the picks' longest passes a median 4.10 ms off the CPU, over 4"])
+check("search flow: 3.90 passes", sf_case(sf_events(lambda lines: sf_p1_lines(lines, 3.9))), "pass")
+check("search flow: a pick whose sampler missed a read is judged by the clock",
+      sf_evidence(SF_SECTIONS, sf_p1(4, sampler="0", busy_max_ms="16.50", busy_cpu_ms="10.00", judged_max_ms="9.80")),
+      ["a pass of 16.50 ms with no sampled waits, by the clock (pick 4: at 100.0 ms after 2 keys, CPU 10.00 ms, 1 "
+       "refreshes 1.00 ms, Local's deliveries 0.05 ms, 1 keys typed 2.00 ms; the pick's most CPU in a pass 5.00 ms, the "
+       "probe's own 0.20 ms, blocked 0.00 ms (the probe's 0.00, 6 samples), 3 lock calls 0.02 ms with 0.00 off the CPU (0 "
+       "gate waits), host 0.30 ms, Local 0.40 ms, cover 0.00 ms, 0 page-ins, a trial worker idle; draw after a pass at "
+       "most 1.50 ms; load 2.10)"])
+check_true("search flow: and passes under 16 ms by the clock, named as such", "; 1 pick judged by the clock (no sampler)" in
+           sf_evidence(SF_SECTIONS, sf_p1(4, sampler="0"))[0])
+
+
+def sf_recur(change_a, change_b):
+    with tempfile.TemporaryDirectory() as folder:
+        return report.search_flow_recur(sf_copy(folder + "/a", change_a), sf_copy(folder + "/b", change_b))
+
+
+check("search flow recur: the same pick forgiven in both runs fails", sf_recur(SF_RUN22_PICK3, SF_RUN22_PICK3),
+      "fail: pick 3 forgiven in both runs (16.12 and 16.12 ms by the clock)")
+check("search flow recur: different picks pass", sf_recur(SF_RUN22_PICK3, sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
+check("search flow recur: one run's alone passes", sf_recur(SF_RUN22_PICK3, SF_P1), "pass")
+check("search flow recur: a launch from before P1 can't be compared, and fails", sf_recur(SF_P1, None),
+      "fail: no sections line with U3-2 P1's judged fields in flowok.search_flow.r1.app.a1")
+with tempfile.TemporaryDirectory() as folder:
+    a = sf_copy(folder + "/a", SF_RUN22_PICK3)
+    b = sf_copy(folder + "/b", SF_RUN22_PICK3)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-recur", a, b], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow recur: the command line prints it and exits 2",
+               done.returncode == 2 and done.stdout.startswith("fail: pick 3 forgiven in both runs"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", a], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the report's P1 table, a row a pick",
+               "| Pick | Probe's own ms | Blocked ms |" in done.stdout and
+               "| 3 | 0.20 | 0.00 | 0.00 | 6 | 3 | 0.02 | 0.00 | 0 | 0.30 | 0.40 | 0.00 | 0 | 0 | 12.28 | 16.12 | 100.0 | 12.48 "
+               "| 0.20 | 0.00 | 1.50 | 2.10 | 1 |" in done.stdout)
 check("search flow: no pick's rows comparable fails", sf_evidence(SF_SECTIONS, sf_events(
     lambda lines: [l.replace("rows_ok=1", "rows_ok=-1") for l in lines])), ["no pick's rows comparable with the index's"])
 check("search flow: an unsettled pick isn't judged", sf_case(lambda f: (
@@ -8739,6 +8869,10 @@ with tempfile.TemporaryDirectory() as folder:
            "2 artists, Show all shown"])
 check("search flow: the shell launch with no sections fails", sf_case(lambda f: (
     sf_events(sf_shell)(f), pf_drop("# search_flow_sections\t")(f))), "fail: " + SF_SECTIONS)
+# U3-2 P1: the median guard needs 5 picks; the shell launch has one.
+check("search flow: the shell launch's one pick 9.45 ms off the CPU (u31x-flow's) passes: one pick makes no median",
+      sf_case(sf_p1(0, sf_events(lambda lines: sf_p1_lines(sf_shell(lines))), busy_max_ms="13.16", busy_cpu_ms="3.71")),
+      "pass")
 # U3-1 P6: the split launch (plan "split_local": 1): flowok's picks as the split writes them, each pick's two lines in
 # place of its key and sections lines (Library holds 12 of pick 3's hits, none of the others'), then each source's Show
 # all and the strip's menu. Its checks are the trial, the typing, the lines, the Show alls and the menu.

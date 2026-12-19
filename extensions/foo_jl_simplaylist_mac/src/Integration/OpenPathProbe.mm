@@ -88,6 +88,7 @@
 #include "../Core/LocalQuery.h"
 #include "../Core/LocalScope.h"
 #include "../Core/OpenPathProbeCore.h"
+#include "../Core/ProbeMainTime.h"
 #include "../Core/SearchFold.h"
 #include "../Core/SearchSession.h"
 #include "../Core/TextIndex.h"
@@ -148,6 +149,7 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mach/mach.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <pthread.h>
@@ -17778,6 +17780,87 @@ double searchUs(uint64_t ns) {
     return (double)ns / 1e3;
 }
 
+// --- The probe's own work on main, apart from the product's (unified-search U3-2 P1) ---
+//
+// A trial's guard bodies (flowGuard) and its workers' hops to main are the probe's own work. Its thread CPU is counted,
+// the outermost span only, less the product calls a body makes (ProbeProductCall: the field's typing, clearing and
+// Return), so the busy watch can leave it out of the judged figure. While a span is open, the sampler counts the main
+// thread's blocked time as the probe's. Main's alone, but the flag, which the sampler reads.
+struct ProbeOwnState {
+    int depth = 0;
+    uint64_t since = 0;  // the thread's CPU time when the outermost span opened, or a product call ended
+    uint64_t cpuNs = 0;  // totals since launch
+};
+ProbeOwnState g_probeOwn;
+std::atomic<bool> g_probeOwnOpen{false};
+
+uint64_t threadCpuNs() {
+    return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+}
+
+void probeOwnOpen() {
+    g_probeOwn.since = threadCpuNs();
+    g_probeOwnOpen.store(true, std::memory_order_relaxed);
+}
+
+void probeOwnClose() {
+    g_probeOwn.cpuNs += threadCpuNs() - g_probeOwn.since;
+    g_probeOwnOpen.store(false, std::memory_order_relaxed);
+}
+
+// The total so far, a span still open included (a nested run loop's pass can end inside one).
+uint64_t probeOwnCpuNow() {
+    return g_probeOwn.cpuNs + (g_probeOwn.depth > 0 ? threadCpuNs() - g_probeOwn.since : 0);
+}
+
+class ProbeOwn {
+public:
+    ProbeOwn() {
+        if (g_probeOwn.depth++ == 0) probeOwnOpen();
+    }
+    ~ProbeOwn() {
+        if (--g_probeOwn.depth == 0) probeOwnClose();
+    }
+    ProbeOwn(const ProbeOwn &) = delete;
+    ProbeOwn &operator=(const ProbeOwn &) = delete;
+};
+
+// A product call inside the probe's own work: its time is the product's. A probe span inside it opens afresh.
+class ProbeProductCall {
+public:
+    ProbeProductCall() : m_depth(g_probeOwn.depth) {
+        if (m_depth == 0) return;
+        probeOwnClose();
+        g_probeOwn.depth = 0;
+    }
+    ~ProbeProductCall() {
+        if (m_depth == 0) return;
+        g_probeOwn.depth = m_depth;
+        probeOwnOpen();
+    }
+    ProbeProductCall(const ProbeProductCall &) = delete;
+    ProbeProductCall &operator=(const ProbeProductCall &) = delete;
+
+private:
+    const int m_depth;
+};
+
+// The trial's workers (searchWork, searchRunTask): how many are running and how many have started, so the busy watch can
+// say whether one ran during a pass (busy_ref).
+std::atomic<int> g_probeWorkersRunning{0};
+std::atomic<uint64_t> g_probeWorkersStarted{0};
+
+class ProbeWorkerRunning {
+public:
+    ProbeWorkerRunning() {
+        g_probeWorkersStarted.fetch_add(1, std::memory_order_relaxed);
+        g_probeWorkersRunning.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~ProbeWorkerRunning() { g_probeWorkersRunning.fetch_sub(1, std::memory_order_relaxed); }
+    ProbeWorkerRunning(const ProbeWorkerRunning &) = delete;
+    ProbeWorkerRunning &operator=(const ProbeWorkerRunning &) = delete;
+};
+
 // What a worker hands back to main: the run, and the next step or a search's done with its task. Main owns it from the
 // handover and lets it all go there, so the worker never drops the run's last reference, and with it an index the run still
 // holds (see SearchRun). A block that captured a copy would race: main can run and let go of it before the worker's own
@@ -17804,6 +17887,7 @@ void searchHopToMain(SearchRunPtr &run, dispatch_block_t __strong &then, SearchT
         *done = nil;
     }
     dispatch_async_f(dispatch_get_main_queue(), hop, [](void *context) {
+        ProbeOwn own;  // U3-2 P1: declared first, so the hop's task and run go inside it
         std::unique_ptr<SearchHop> owned(static_cast<SearchHop *>(context));
         if (owned->done) {
             if (!owned->run->finished) owned->done(owned->task);
@@ -17827,6 +17911,7 @@ struct SearchJob {
 void searchWork(const SearchRunPtr &run, void (^work)(SearchRun &), dispatch_block_t then) {
     auto ticket = std::make_shared<simplaylist::GateHeld<SearchJob>>(simplaylist::hostShutdownGate(), SearchJob{run, work, then});
     dispatch_async(run->queue, ^{
+        ProbeWorkerRunning running;
         SearchJob &job = ticket->value();
         if (job.work) {
             job.run->workFailed = !*ticket;
@@ -18058,6 +18143,7 @@ void searchRunTask(const SearchRunPtr &run, const SearchTaskPtr &task, SearchDon
     auto ticket = std::make_shared<simplaylist::GateHeld<SearchTaskJob>>(simplaylist::hostShutdownGate(),
                                                                            SearchTaskJob{run, task, done});
     dispatch_async(run->queue, ^{
+        ProbeWorkerRunning running;
         SearchTaskJob &job = ticket->value();
         searchOnWorker(*job.run, *job.task, bool(*ticket));
         dispatch_block_t none = nil;
@@ -19324,9 +19410,91 @@ namespace fake = simplaylist::search::probe_fake;
 // the main thread's CPU time (the rest of the pass's wall time it was off the CPU, preempted or waiting), the jl_search
 // elements' refreshes (JLSearchController), Local's deliveries (LocalSearch.h) and the flow trial's keys typed through
 // the field editor (flowType: insertText, the element's textChanged and its refresh inside it). Also the most CPU time any
-// one pass took since the reset.
+// one pass took since the reset. Those three times are wall time.
+//
+// U3-2 P1 (design S41): what else ran in it, and the judged figure. The probe's own CPU (ProbeOwn); the main thread's
+// blocked time, sampled (MainSampler), the product's and the probe's; main's time in the calls that can take a lock a
+// worker takes (a LocalTask's abort made, cancelled and destroyed; the shutdown gate's mutex when it was held:
+// Core/ProbeMainTime.h) and the time off the CPU in them; the CPU of SourceHost's blocks, Local's submit and snapshot
+// steps and the element's cover hop; the process's page-ins; whether a trial worker ran. Per pass, its waits are the
+// larger of its blocked time and those timed waits, and its judged time is its CPU less the probe's own, plus its waits:
+// the pass with the most is kept with its parts. A second observer, after Core Animation's commit, times the display and
+// commit after each pass (draw, reported).
 uint64_t g_flowKeysTyped = 0;  // flowType's calls and their time, main's
 uint64_t g_flowTypeNs = 0;
+
+// The main thread's blocked time, sampled: a probe thread, while the busy watch runs, reads the main thread's run state
+// about every millisecond during a pass (thread_info, THREAD_BASIC_INFO). Waiting or uninterruptible credits the time
+// since its last sample, from the pass's wake at the earliest, as blocked: the probe's while its own work is open, else
+// the product's. A thread that is runnable but not on a CPU reads as running, so time spent waiting to be scheduled is
+// never counted. A sample whose pass ended while it was read is dropped. Totals since launch.
+struct MainSampler {
+    std::atomic<bool> running{false};
+    std::atomic<uint64_t> passWokeNs{0};  // the current pass's wake; 0 between passes
+    std::atomic<uint64_t> blockedNs{0};
+    std::atomic<uint64_t> probeBlockedNs{0};
+    std::atomic<uint64_t> samples{0};
+    std::atomic<uint64_t> failures{0};
+    mach_port_t mainThread = MACH_PORT_NULL;
+    pthread_t thread{};
+    bool started = false;  // main's
+};
+MainSampler g_sampler;
+
+void *mainSamplerRun(void *) {
+    pthread_setname_np("jl.probe.main-sampler");
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+    uint64_t last = nowNs();
+    while (g_sampler.running.load(std::memory_order_acquire)) {
+        usleep(1000);
+        const uint64_t now = nowNs();
+        const uint64_t woke = g_sampler.passWokeNs.load(std::memory_order_acquire);
+        if (woke != 0) {
+            thread_basic_info_data_t info;
+            mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+            const kern_return_t kr = thread_info(g_sampler.mainThread, THREAD_BASIC_INFO, (thread_info_t)&info, &count);
+            if (kr != KERN_SUCCESS) {
+                g_sampler.failures.fetch_add(1, std::memory_order_relaxed);
+            } else if (g_sampler.passWokeNs.load(std::memory_order_acquire) == woke) {
+                g_sampler.samples.fetch_add(1, std::memory_order_relaxed);
+                const uint64_t from = std::max(last, woke);
+                if ((info.run_state == TH_STATE_WAITING || info.run_state == TH_STATE_UNINTERRUPTIBLE) && now > from) {
+                    std::atomic<uint64_t> &to =
+                        g_probeOwnOpen.load(std::memory_order_relaxed) ? g_sampler.probeBlockedNs : g_sampler.blockedNs;
+                    to.fetch_add(now - from, std::memory_order_relaxed);
+                }
+            }
+        }
+        last = now;
+    }
+    return nullptr;
+}
+
+void mainSamplerStart() {
+    if (g_sampler.started) return;
+    g_sampler.mainThread = pthread_mach_thread_np(pthread_self());
+    g_sampler.running.store(true, std::memory_order_release);
+    g_sampler.started = pthread_create(&g_sampler.thread, nullptr, mainSamplerRun, nullptr) == 0;
+    if (!g_sampler.started) {
+        g_sampler.running.store(false, std::memory_order_release);
+        g_sampler.failures.fetch_add(1, std::memory_order_relaxed);
+    }
+}
+
+void mainSamplerStop() {
+    g_sampler.passWokeNs.store(0, std::memory_order_release);
+    if (!g_sampler.started) return;
+    g_sampler.running.store(false, std::memory_order_release);
+    pthread_join(g_sampler.thread, nullptr);
+    g_sampler.started = false;
+}
+
+uint64_t taskPageins() {
+    task_events_info_data_t info;
+    mach_msg_type_number_t count = TASK_EVENTS_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_EVENTS_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+    return (uint64_t)(uint32_t)info.pageins;
+}
 
 struct MainBusyCounters {
     uint64_t cpuNs = 0;
@@ -19335,6 +19503,17 @@ struct MainBusyCounters {
     uint64_t deliverNs = 0;
     uint64_t keys = 0;
     uint64_t typeNs = 0;
+    // U3-2 P1
+    uint64_t probeNs = 0;         // the probe's own CPU
+    uint64_t blockedNs = 0;       // sampled: the product's
+    uint64_t probeBlockedNs = 0;  // sampled: the probe's
+    uint64_t samples = 0;
+    uint64_t sampleFailures = 0;
+    simplaylist::probe_time::Totals spans[simplaylist::probe_time::kKinds];
+    simplaylist::probe_time::LockWaits gate;
+    uint64_t pageins = 0;
+    uint64_t workersStarted = 0;
+    int workersRunning = 0;  // as taken; in a difference, whether a worker ran at any time in the pass (0 or 1)
     static MainBusyCounters now() {
         MainBusyCounters c;
         c.cpuNs = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
@@ -19343,6 +19522,17 @@ struct MainBusyCounters {
         c.deliverNs = simplaylist::search::localDeliverTotalNs();
         c.keys = g_flowKeysTyped;
         c.typeNs = g_flowTypeNs;
+        c.probeNs = probeOwnCpuNow();
+        c.blockedNs = g_sampler.blockedNs.load(std::memory_order_relaxed);
+        c.probeBlockedNs = g_sampler.probeBlockedNs.load(std::memory_order_relaxed);
+        c.samples = g_sampler.samples.load(std::memory_order_relaxed);
+        c.sampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+        const simplaylist::probe_time::State &spans = simplaylist::probe_time::state();
+        for (int k = 0; k < simplaylist::probe_time::kKinds; k++) c.spans[k] = spans.totals[k];
+        c.gate = spans.gate;
+        c.pageins = taskPageins();
+        c.workersStarted = g_probeWorkersStarted.load(std::memory_order_relaxed);
+        c.workersRunning = g_probeWorkersRunning.load(std::memory_order_relaxed);
         return c;
     }
     MainBusyCounters since(const MainBusyCounters &start) const {
@@ -19353,8 +19543,28 @@ struct MainBusyCounters {
         d.deliverNs = deliverNs - start.deliverNs;
         d.keys = keys - start.keys;
         d.typeNs = typeNs - start.typeNs;
+        d.probeNs = probeNs - start.probeNs;
+        d.blockedNs = blockedNs - start.blockedNs;
+        d.probeBlockedNs = probeBlockedNs - start.probeBlockedNs;
+        d.samples = samples - start.samples;
+        d.sampleFailures = sampleFailures - start.sampleFailures;
+        for (int k = 0; k < simplaylist::probe_time::kKinds; k++) {
+            d.spans[k].calls = spans[k].calls - start.spans[k].calls;
+            d.spans[k].wallNs = spans[k].wallNs - start.spans[k].wallNs;
+            d.spans[k].cpuNs = spans[k].cpuNs - start.spans[k].cpuNs;
+            d.spans[k].offNs = spans[k].offNs - start.spans[k].offNs;
+        }
+        d.gate.count = gate.count - start.gate.count;
+        d.gate.ns = gate.ns - start.gate.ns;
+        d.pageins = pageins >= start.pageins ? pageins - start.pageins : 0;
+        d.workersStarted = workersStarted - start.workersStarted;
+        d.workersRunning = (d.workersStarted > 0 || workersRunning > 0 || start.workersRunning > 0) ? 1 : 0;
         return d;
     }
+    // Off the CPU inside the timed lock calls: the aborts' and the gate's waits.
+    uint64_t lockWaitNs() const { return spans[simplaylist::probe_time::kAbort].offNs + gate.ns; }
+    uint64_t waitNs() const { return std::max(blockedNs, lockWaitNs()); }
+    uint64_t judgedNs() const { return (cpuNs > probeNs ? cpuNs - probeNs : 0) + waitNs(); }
 };
 
 struct MainBusyWatch {
@@ -19369,6 +19579,15 @@ struct MainBusyWatch {
     MainBusyCounters max;            // the longest pass's share of them
     uint64_t maxKeysBefore = 0;      // the keys typed since the reset when the longest pass woke
     double cpuMaxMs = 0;             // the most CPU time of any pass
+    // U3-2 P1: the pass with the most judged time, and its parts; the longest draw after a pass; the sampler's failures
+    // since the reset.
+    double judgedMaxMs = -1;
+    double judgedWallMs = 0;
+    uint64_t judgedAtNs = 0;
+    MainBusyCounters judged;
+    uint64_t endedNs = 0;            // the last pass's end, for the draw observer
+    double drawMaxMs = 0;
+    uint64_t resetSampleFailures = 0;
     void reset() {
         wokeNs = 0;
         maxMs = 0;
@@ -19379,23 +19598,43 @@ struct MainBusyWatch {
         max = MainBusyCounters();
         maxKeysBefore = 0;
         cpuMaxMs = 0;
+        judgedMaxMs = -1;
+        judgedWallMs = 0;
+        judgedAtNs = 0;
+        judged = MainBusyCounters();
+        endedNs = 0;
+        drawMaxMs = 0;
+        resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
     }
 };
 
 MainBusyWatch g_mainBusy;
 CFRunLoopObserverRef g_mainBusyObserver = nullptr;
+CFRunLoopObserverRef g_mainDrawObserver = nullptr;
+
+// After Core Animation's commit observer (order 2,000,000) and before the autorelease pool's (the largest order).
+constexpr CFIndex kMainDrawObserverOrder = 2100000;
 
 void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) {
     const uint64_t now = nowNs();
     if (activity == kCFRunLoopAfterWaiting) {
         g_mainBusy.wokeNs = now;
         g_mainBusy.woke = MainBusyCounters::now();
+        g_sampler.passWokeNs.store(now, std::memory_order_release);
         return;
     }
+    g_sampler.passWokeNs.store(0, std::memory_order_release);
     if (g_mainBusy.wokeNs == 0) return;
     const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6;
     const MainBusyCounters pass = MainBusyCounters::now().since(g_mainBusy.woke);
     g_mainBusy.cpuMaxMs = std::max(g_mainBusy.cpuMaxMs, (double)pass.cpuNs / 1e6);
+    const double judged = (double)pass.judgedNs() / 1e6;
+    if (judged > g_mainBusy.judgedMaxMs) {
+        g_mainBusy.judgedMaxMs = judged;
+        g_mainBusy.judgedWallMs = busy;
+        g_mainBusy.judgedAtNs = g_mainBusy.wokeNs;
+        g_mainBusy.judged = pass;
+    }
     if (busy > g_mainBusy.maxMs) {
         g_mainBusy.maxMs = busy;
         g_mainBusy.maxAtNs = g_mainBusy.wokeNs;
@@ -19404,7 +19643,15 @@ void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) 
         if (g_mainBusy.onLonger) g_mainBusy.onLonger();
     }
     g_mainBusy.wokeNs = 0;
+    g_mainBusy.endedNs = nowNs();
     g_mainBusy.passes++;
+}
+
+// U3-2 P1: the display and commit after a pass, from its end to here.
+void mainDrawActivity(CFRunLoopObserverRef, CFRunLoopActivity, void *) {
+    if (g_mainBusy.endedNs == 0) return;
+    g_mainBusy.drawMaxMs = std::max(g_mainBusy.drawMaxMs, (double)(nowNs() - g_mainBusy.endedNs) / 1e6);
+    g_mainBusy.endedNs = 0;
 }
 
 // The longest pass's attribution, as the flow trial's sections line gives it (U3-1 P6 review).
@@ -19418,17 +19665,52 @@ std::string mainBusyFields() {
                      (double)w.max.typeNs / 1e6, w.cpuMaxMs);
 }
 
+// U3-2 P1: the rest of the longest pass's attribution, the judged pass and its parts, the longest draw, the load, and
+// whether the sampler read every sample since the reset.
+std::string mainBusyMoreFields() {
+    namespace pt = simplaylist::probe_time;
+    const MainBusyWatch &w = g_mainBusy;
+    const MainBusyCounters &m = w.max;
+    const MainBusyCounters &j = w.judged;
+    const auto ms = [](uint64_t ns) { return (double)ns / 1e6; };
+    const double judgedAt = w.judgedAtNs > w.resetNs ? (double)(w.judgedAtNs - w.resetNs) / 1e6 : -1.0;
+    double load[3] = {};
+    getloadavg(load, 3);
+    const bool sampler = g_sampler.started && g_sampler.failures.load(std::memory_order_relaxed) == w.resetSampleFailures;
+    return formatted(
+        "busy_probe_ms=%.2f busy_blocked_ms=%.2f busy_probe_blocked_ms=%.2f busy_samples=%llu busy_lock_calls=%llu "
+        "busy_lock_ms=%.2f busy_lock_wait_ms=%.2f busy_gate_waits=%llu busy_host_ms=%.2f busy_local_ms=%.2f "
+        "busy_cover_ms=%.2f busy_pageins=%llu busy_ref=%d judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=%.1f "
+        "judged_cpu_ms=%.2f judged_probe_ms=%.2f judged_wait_ms=%.2f draw_max_ms=%.2f load1=%.2f sampler=%d",
+        ms(m.probeNs), ms(m.blockedNs), ms(m.probeBlockedNs), (unsigned long long)m.samples,
+        (unsigned long long)m.spans[pt::kAbort].calls, ms(m.spans[pt::kAbort].wallNs + m.gate.ns), ms(m.lockWaitNs()),
+        (unsigned long long)m.gate.count, ms(m.spans[pt::kHost].cpuNs), ms(m.spans[pt::kLocal].cpuNs),
+        ms(m.spans[pt::kCover].cpuNs), (unsigned long long)m.pageins, m.workersRunning, std::max(0.0, w.judgedMaxMs),
+        w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), w.drawMaxMs, load[0], sampler ? 1 : 0);
+}
+
 void mainBusyStart(void (*onLonger)()) {
     g_mainBusy.reset();
     g_mainBusy.onLonger = onLonger;
+    mainSamplerStart();
+    g_mainBusy.resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
     if (g_mainBusyObserver) return;
     g_mainBusyObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true,
                                                  0, mainBusyActivity, nullptr);
     CFRunLoopAddObserver(CFRunLoopGetMain(), g_mainBusyObserver, kCFRunLoopCommonModes);
+    g_mainDrawObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopBeforeWaiting, true,
+                                                 kMainDrawObserverOrder, mainDrawActivity, nullptr);
+    CFRunLoopAddObserver(CFRunLoopGetMain(), g_mainDrawObserver, kCFRunLoopCommonModes);
 }
 
 void mainBusyStop() {
     g_mainBusy.onLonger = nullptr;
+    mainSamplerStop();
+    if (g_mainDrawObserver) {
+        CFRunLoopObserverInvalidate(g_mainDrawObserver);
+        CFRelease(g_mainDrawObserver);
+        g_mainDrawObserver = nullptr;
+    }
     if (!g_mainBusyObserver) return;
     CFRunLoopObserverInvalidate(g_mainBusyObserver);
     CFRelease(g_mainBusyObserver);
@@ -19505,10 +19787,11 @@ void hostBusyLine(const HostRun &run) {
     const auto since = [&run](uint64_t ns) { return ns > run.stepNs ? (double)(ns - run.stepNs) / 1e6 : -1.0; };
     note("search_host_busy",
          "index=%lu step=%s busy_max_ms=%.2f passes=%zu busy_at_ms=%.1f busy_pick=%zu busy_key=%zu local_deliver_max_us=%.0f "
-         "local_deliver_at_ms=%.1f local_deliver_hop=%d",
+         "local_deliver_at_ms=%.1f local_deliver_hop=%d busy_cpu_ms=%.2f %s",
          (unsigned long)run.index, run.step, g_mainBusy.maxMs, g_mainBusy.passes, since(g_mainBusy.maxAtNs), run.busyPick,
          run.busyKey,
-         stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop);
+         stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop, (double)g_mainBusy.max.cpuNs / 1e6,
+         mainBusyMoreFields().c_str());
 }
 
 void hostFinish(const HostRunPtr &run, const char *status) {
@@ -20271,6 +20554,7 @@ void flowFinish(const FlowRunPtr &run, const char *status);
 
 void flowGuard(const FlowRunPtr &run, void (^body)(void)) {
     if (run->finished) return;
+    ProbeOwn own;  // U3-2 P1: the trial's own work
     try {
         body();
     } catch (const std::exception &e) {
@@ -20340,6 +20624,7 @@ NSTextView *flowEditor(const FlowRun &run) {
 }
 
 bool flowClear(const FlowRun &run) {
+    ProbeProductCall product;  // U3-2 P1
     NSTextView *editor = flowEditor(run);
     if (!editor) return false;
     if (editor.string.length > 0) {
@@ -20351,6 +20636,7 @@ bool flowClear(const FlowRun &run) {
 
 // Text typed at the caret, as a key press inserts it.
 bool flowType(const FlowRun &run, const std::string &text) {
+    ProbeProductCall product;  // U3-2 P1
     NSText *editor = run.element.searchBar.field.currentEditor;
     if (![editor isKindOfClass:[NSTextView class]]) return false;
     NSString *typed = [NSString stringWithUTF8String:text.c_str()];
@@ -20363,6 +20649,7 @@ bool flowType(const FlowRun &run, const std::string &text) {
 }
 
 bool flowReturn(const FlowRun &run) {
+    ProbeProductCall product;  // U3-2 P1
     NSText *editor = run.element.searchBar.field.currentEditor;
     if (![editor isKindOfClass:[NSTextView class]]) editor = flowEditor(run);
     if (![editor isKindOfClass:[NSTextView class]]) return false;
@@ -20856,7 +21143,7 @@ void flowPickSettled(FlowRunPtr run) {
             const FlowSections sections = flowSections(*run);
             const double busyMs = g_mainBusy.maxMs;
             const size_t passes = g_mainBusy.passes;
-            const std::string busyFields = mainBusyFields();
+            const std::string busyFields = mainBusyFields() + " " + mainBusyMoreFields();
             const bool pillSame = flowPillFacts(*run) == run->pillBefore;
             flowRefCounts(run, typed.back(), pick, ^(FlowRefCounts refCounts) {
                 const std::optional<size_t> ref = refCounts.hits;

@@ -13,6 +13,9 @@
 #include "../Core/ConfigHelper.h"
 #include "../Core/LocalQuery.h"
 #include "../Core/LocalScope.h"
+#if SIMPLAYLIST_PROBE
+#include "../Core/ProbeMainTime.h"
+#endif
 #include "../Core/SearchSession.h"
 #include "LocalSearch.h"
 #include "PlayRouterService.h"
@@ -457,6 +460,9 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
             if (done) done(outcome, text);
         });
         dispatch_async(dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+            simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kHost);  // U3-2 P1
+#endif
             std::shared_ptr<Impl> live = weak.lock();
             if (!live || live->closed || registry().quitting) return;
             (*call)();
@@ -516,6 +522,9 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         std::weak_ptr<Impl> weak = weak_from_this();
         const int64_t delay = std::max<int64_t>(0, at - nowMs());
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+            simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kHost);  // U3-2 P1
+#endif
             std::shared_ptr<Impl> impl = weak.lock();
             if (!impl || impl->closed || registry().quitting) return;
             if (impl->timerAt && *impl->timerAt == at) impl->timerAt.reset();
@@ -770,6 +779,9 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
     std::weak_ptr<Impl> weak = weak_from_this();
     const int64_t deadline = SearchSession::resolveDeadlineMs(p.resolveDeadline);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, deadline * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+        simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kHost);  // U3-2 P1
+#endif
         std::shared_ptr<Impl> live = weak.lock();
         if (!live || live->closed || registry().quitting) return;
         if (live->showGeneration != generation || !live->showDone) return;

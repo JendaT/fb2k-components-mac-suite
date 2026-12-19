@@ -14,6 +14,9 @@
 #import "SimPlaylistView.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/PlaylistCallbacks.h"
+#if SIMPLAYLIST_PROBE
+#include "../Core/ProbeMainTime.h"
+#endif
 #import "../../../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 #include "../Core/BrowsingPrefs.h"
@@ -475,6 +478,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _coverQueued = YES;
     __weak JLSearchController *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+        simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kCover);  // U3-2 P1
+#endif
         JLSearchController *strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf->_coverQueued = NO;

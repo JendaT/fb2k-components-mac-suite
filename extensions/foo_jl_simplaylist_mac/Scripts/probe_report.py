@@ -30,6 +30,7 @@ Usage:
     probe_report.py --search-host-report <a launch's folder>
     probe_report.py --search-flow-verdict <a launch's folder>
     probe_report.py --search-flow-report <a launch's folder>
+    probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>
     probe_report.py --notify-check <a launch's folder>
     probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
     probe_report.py --fileinfo-verdict <a launch's folder>
@@ -10352,6 +10353,16 @@ def search_host_report(folder):
                                                                r.get("passes", "-"), r.get("local_deliver_max_us", "-"),
                                                                r.get("local_deliver_at_ms", "-"),
                                                                r.get("local_deliver_hop", "-")))
+    # U3-2 P1: what else ran in each step's longest pass, reported (the Hang step keeps its wall rule, D561).
+    if any((busy.get(step) or {}).get("busy_probe_ms") is not None for step in SEARCH_HOST_STEPS):
+        lines += ["", "| Step | CPU ms | Blocked ms | Samples | Lock calls | Lock waits ms | Gate waits | Host ms | Local ms | "
+                  "Page-ins | Most CPU and waits in a pass ms | Draw max ms | Sampler |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for step in SEARCH_HOST_STEPS:
+            r = busy.get(step) or {}
+            lines.append("| %s |" % step + " %s |" * 12 % tuple(r.get(field, "-") for field in (
+                "busy_cpu_ms", "busy_blocked_ms", "busy_samples", "busy_lock_calls", "busy_lock_wait_ms", "busy_gate_waits",
+                "busy_host_ms", "busy_local_ms", "busy_pageins", "judged_max_ms", "draw_max_ms", "sampler")))
     lines += ["", "| Source | Tasks | Cancelled | One on_done | Pages | Late sent | Late taken | Violations |",
               "|---|---|---|---|---|---|---|---|"]
     for source, r in sorted(search_host_storm(launch).items()):
@@ -10375,7 +10386,11 @@ def search_host_report(folder):
 # lines against the reference split by Local's rule, each source's Show all and the strip's menu.
 
 SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
-SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule)
+SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule);
+#                              since U3-2 P1 (S41) a pass's product CPU plus its waits, by wall time on a line from before
+SEARCH_FLOW_WALL_MS = 33.0   # U3-2 P1 (S41): the ceiling on a pass's wall time, two frames at 60 Hz
+SEARCH_FLOW_OFFCPU_MEDIAN_MS = 4.0  # U3-2 P1: the bound on a launch's median time off the CPU in its picks' longest passes
+SEARCH_FLOW_MEDIAN_PICKS = 5        # the picks a launch needs for that median to count
 
 
 def search_flow_trial_of(launch):
@@ -10517,14 +10532,16 @@ def search_flow_check_groups(launch):
 
 
 SEARCH_FLOW_SECTIONS = ("Sections while typing: shown at every settled pick, over an embedded Browser, rows as the index's, "
-                        "none waiting, longest pass < %.0f ms, the pill's facts kept" % SEARCH_FLOW_PASS_MS)
+                        "none waiting, each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41), the pill's facts kept" % (
+                            SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
 
 
 def search_flow_check_sections(launch, trial):
     """U3-1 P3: at every settled pick with hits the sections show, and cover the embedded Browser (alpha 0, a later
     sibling with its frame; with jl_browser=none nothing is covered), each section's filled rows are min(slots, the
-    index's count) where comparable (rows_ok 1, at least one), no placeholder is left, the pick's longest main-thread pass
-    is under SEARCH_FLOW_PASS_MS, and the Browser panel's status facts are as before the typing (S21 under alpha 0)."""
+    index's count) where comparable (rows_ok 1, at least one), no placeholder is left, the pick's passes are within the
+    rule (U3-2 P1, design S41: search_flow_pass_problems; on lines from before P1 the longest pass by the clock is under
+    SEARCH_FLOW_PASS_MS), and the Browser panel's status facts are as before the typing (S21 under alpha 0)."""
     embedded = trial.fields.get("embedded") == "1"
     what = SEARCH_FLOW_SECTIONS
     lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
@@ -10556,18 +10573,106 @@ def search_flow_check_sections(launch, trial):
     passes = [SEARCH_INF if v is None else v for v in passes]
     longest = max(passes)
     at = lines[passes.index(longest)]
-    if longest >= SEARCH_FLOW_PASS_MS:
+    judged_text = ""
+    if any(search_flow_judges(r) for r in lines):
+        judged_text = search_flow_pass_problems(lines, problems)
+    elif longest >= SEARCH_FLOW_PASS_MS:
         problems.append("a pass of %s ms (%s%s)" % ("-" if longest == SEARCH_INF else "%.2f" % longest,
-                                                    "the window pick" if at.get("window") == "1" else "pick %s" % at.get(
-                                                        "pick"), search_flow_busy_text(at)))
+                                                    search_flow_pick_name(at), search_flow_busy_text(at)))
     r = lines[-1]
     evidence = "; ".join(problems) if problems else (
-        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms%s; last pick: %s tracks, %s albums, %s artists, "
+        "%d pick%s shown%s, %d with rows the index's; longest pass %.2f ms%s%s; last pick: %s tracks, %s albums, %s artists, "
         "Show all %s" % (len(lines), "" if len(lines) == 1 else "s", ", covering (alpha 0)" if embedded else ", nothing covered",
-                         compared, longest, search_flow_busy_text(at),
+                         compared, longest, search_flow_busy_text(at), judged_text,
                          r.get("tracks_rows", "-"), r.get("albums_rows", "-"), r.get("artists_rows", "-"),
                          "shown" if r.get("show_all") == "1" else "MISSING"))
     return (what, not problems, evidence)
+
+
+def search_flow_pick_name(r):
+    return "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick")
+
+
+def search_flow_judges(r):
+    """U3-2 P1 (S41): whether a sections line is judged on its passes' product CPU plus waits: it has the judged pass's
+    fields (a probe from P1 on) and its sampler read every sample. Otherwise the wall rule judges it, as before."""
+    return r.get("judged_max_ms") is not None and r.get("sampler") == "1"
+
+
+def search_flow_forgiven(r):
+    """U3-2 P1: a judged pick whose longest pass was SEARCH_FLOW_PASS_MS or more by the clock, but under the ceiling, and
+    whose most judged time in a pass was under SEARCH_FLOW_PASS_MS: the rest was time waiting to be scheduled."""
+    wall = to_float(r.get("busy_max_ms"))
+    judged = to_float(r.get("judged_max_ms"))
+    return (search_flow_judges(r) and wall is not None and judged is not None and
+            SEARCH_FLOW_PASS_MS <= wall < SEARCH_FLOW_WALL_MS and judged < SEARCH_FLOW_PASS_MS)
+
+
+def search_flow_off_cpu(r):
+    """The pick's longest pass's time off the CPU (wall minus CPU), or None."""
+    wall = to_float(r.get("busy_max_ms"))
+    cpu = to_float(r.get("busy_cpu_ms"))
+    return None if wall is None or cpu is None else max(0.0, wall - cpu)
+
+
+def search_flow_pass_problems(lines, problems):
+    """U3-2 P1 (design S41): the passes of a launch whose lines carry the judged fields. A judged pick fails when a pass's
+    product CPU plus its waits (judged_max_ms) is SEARCH_FLOW_PASS_MS or more, or its longest pass by the clock is
+    SEARCH_FLOW_WALL_MS or more; a pick whose sampler didn't read every sample, by the wall rule. With
+    SEARCH_FLOW_MEDIAN_PICKS judged picks or more, the launch fails when the median time off the CPU of their longest
+    passes is SEARCH_FLOW_OFFCPU_MEDIAN_MS or more. Appends the problems; returns the passing evidence's words."""
+    judged = [r for r in lines if search_flow_judges(r)]
+    unsampled = [r for r in lines if not search_flow_judges(r)]
+
+    def worst(rows, field):
+        values = [to_float(r.get(field)) for r in rows]
+        values = [SEARCH_INF if v is None else v for v in values]
+        top = max(values)
+        return top, rows[values.index(top)]
+
+    if judged:
+        most, at = worst(judged, "judged_max_ms")
+        if most >= SEARCH_FLOW_PASS_MS:
+            problems.append("a pass of %s ms of CPU and waits (%s%s)" % (
+                "-" if most == SEARCH_INF else "%.2f" % most, search_flow_pick_name(at), search_flow_judged_text(at)))
+        wall, at = worst(judged, "busy_max_ms")
+        if wall >= SEARCH_FLOW_WALL_MS:
+            problems.append("a pass of %s ms by the clock, over %.0f (%s%s)" % (
+                "-" if wall == SEARCH_INF else "%.2f" % wall, SEARCH_FLOW_WALL_MS, search_flow_pick_name(at),
+                search_flow_busy_text(at)))
+    if unsampled:
+        wall, at = worst(unsampled, "busy_max_ms")
+        if wall >= SEARCH_FLOW_PASS_MS:
+            problems.append("a pass of %s ms with no sampled waits, by the clock (%s%s)" % (
+                "-" if wall == SEARCH_INF else "%.2f" % wall, search_flow_pick_name(at), search_flow_busy_text(at)))
+    offs = [v for v in (search_flow_off_cpu(r) for r in judged) if v is not None]
+    median = statistics.median(offs) if offs else None
+    if median is not None and len(offs) >= SEARCH_FLOW_MEDIAN_PICKS and median >= SEARCH_FLOW_OFFCPU_MEDIAN_MS:
+        problems.append("the picks' longest passes a median %.2f ms off the CPU, over %.0f" % (
+            median, SEARCH_FLOW_OFFCPU_MEDIAN_MS))
+    if not judged:
+        return ""
+    most, at = worst(judged, "judged_max_ms")
+    text = "; most CPU and waits in a pass %.2f ms (%s%s)" % (most, search_flow_pick_name(at), search_flow_judged_text(at))
+    if median is not None:
+        text += "; median off the CPU %.2f ms" % median
+    forgiven = [r for r in judged if search_flow_forgiven(r)]
+    if forgiven:
+        text += "; forgiven, waiting to be scheduled: " + ", ".join(
+            "%s %s ms by the clock, %.2f off the CPU (blocked %s, lock waits %s, page-ins %s)" % (
+                search_flow_pick_name(r), r.get("busy_max_ms"), search_flow_off_cpu(r) or 0.0, r.get("busy_blocked_ms", "-"),
+                r.get("busy_lock_wait_ms", "-"), r.get("busy_pageins", "-")) for r in forgiven)
+    if unsampled:
+        text += "; %d pick%s judged by the clock (no sampler)" % (len(unsampled), "" if len(unsampled) == 1 else "s")
+    return text
+
+
+def search_flow_judged_text(r):
+    """U3-2 P1: the judged pass's parts: its wall time, when it began from the pick's first key, its CPU, the probe's own
+    CPU in it (left out) and its waits."""
+    return (": wall %s ms at %s ms, CPU %s ms, the probe's own %s ms, waits %s ms" % (
+        r.get("judged_wall_ms", "-"), r.get("judged_at_ms", "-"), r.get("judged_cpu_ms", "-"), r.get("judged_probe_ms", "-"),
+        r.get("judged_wait_ms", "-")))
 
 
 def search_flow_busy_text(r):
@@ -10576,11 +10681,22 @@ def search_flow_busy_text(r):
     deliveries and the trial's typing (a key's insertText, its refresh inside it). Empty for a line from before."""
     if r.get("busy_cpu_ms") is None:
         return ""
-    return (": at %s ms after %s keys, CPU %s ms, %s refreshes %s ms, Local's deliveries %s ms, %s keys typed %s ms; the "
+    text = (": at %s ms after %s keys, CPU %s ms, %s refreshes %s ms, Local's deliveries %s ms, %s keys typed %s ms; the "
             "pick's most CPU in a pass %s ms" % (r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
                                                  r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"),
                                                  r.get("busy_deliver_ms", "-"), r.get("busy_keys", "-"),
                                                  r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
+    if r.get("busy_probe_ms") is None:
+        return text
+    # U3-2 P1: the rest of it, CPU but where named.
+    return text + (", the probe's own %s ms, blocked %s ms (the probe's %s, %s samples), %s lock calls %s ms with %s off "
+                   "the CPU (%s gate waits), host %s ms, Local %s ms, cover %s ms, %s page-ins, a trial worker %s; draw "
+                   "after a pass at most %s ms; load %s" % (
+                       r.get("busy_probe_ms"), r.get("busy_blocked_ms", "-"), r.get("busy_probe_blocked_ms", "-"),
+                       r.get("busy_samples", "-"), r.get("busy_lock_calls", "-"), r.get("busy_lock_ms", "-"),
+                       r.get("busy_lock_wait_ms", "-"), r.get("busy_gate_waits", "-"), r.get("busy_host_ms", "-"),
+                       r.get("busy_local_ms", "-"), r.get("busy_cover_ms", "-"), r.get("busy_pageins", "-"),
+                       "running" if r.get("busy_ref") == "1" else "idle", r.get("draw_max_ms", "-"), r.get("load1", "-")))
 
 
 SEARCH_FLOW_GLASS = "Glass shot: Glass off for the light and dark shots, on for the Glass shot, which differs from the dark one"
@@ -11060,6 +11176,25 @@ def search_flow_verdict(folder):
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
 
+def search_flow_recur(folder_a, folder_b):
+    """U3-2 P1 (design S41): two runs' launches of the same row. A pick the per-pass rule forgave in both (its longest
+    pass SEARCH_FLOW_PASS_MS or more by the clock, its judged time under it) fails: load moves between runs, and a stall
+    that comes back at the same text is the product's or the probe's. A launch with no judged sections line can't be
+    compared, and fails."""
+    picks = []
+    for folder in (folder_a, folder_b):
+        launch = verdict_launch(folder)
+        lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
+        if not any(search_flow_judges(r) for r in lines):
+            return "fail: no sections line with U3-2 P1's judged fields in %s" % os.path.basename(os.path.normpath(folder))
+        picks.append({search_flow_pick_name(r): r for r in lines if search_flow_forgiven(r)})
+    both = [name for name in picks[0] if name in picks[1]]
+    if not both:
+        return "pass"
+    return "fail: " + "; ".join("%s forgiven in both runs (%s and %s ms by the clock)" % (
+        name, picks[0][name].get("busy_max_ms"), picks[1][name].get("busy_max_ms")) for name in both)
+
+
 def search_flow_report(folder):
     """The launch's checks, each Show's hits and times, and the reference index, as markdown."""
     launch = verdict_launch(folder)
@@ -11091,6 +11226,19 @@ def search_flow_report(folder):
                     r.get("busy_at_ms", "-"), r.get("busy_key", "-"), r.get("busy_cpu_ms", "-"),
                     r.get("busy_refreshes", "-"), r.get("busy_refresh_ms", "-"), r.get("busy_deliver_ms", "-"),
                     r.get("busy_keys", "-"), r.get("busy_type_ms", "-"), r.get("cpu_max_ms", "-")))
+        # U3-2 P1: the rest of the longest pass, and the judged pass.
+        if any(r.get("judged_max_ms") is not None for r in sections):
+            lines += ["", "| Pick | Probe's own ms | Blocked ms | Probe blocked ms | Samples | Lock calls | Lock ms | Lock "
+                      "waits ms | Gate waits | Host ms | Local ms | Cover ms | Page-ins | Worker | Judged max ms | Its wall ms "
+                      "| At ms | Its CPU ms | Its probe ms | Its waits ms | Draw max ms | Load | Sampler |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+            for r in sections:
+                lines.append("| %s |" % ("window" if r.get("window") == "1" else r.get("pick", "-")) + " %s |" * 22 % tuple(
+                    r.get(field, "-") for field in (
+                        "busy_probe_ms", "busy_blocked_ms", "busy_probe_blocked_ms", "busy_samples", "busy_lock_calls",
+                        "busy_lock_ms", "busy_lock_wait_ms", "busy_gate_waits", "busy_host_ms", "busy_local_ms",
+                        "busy_cover_ms", "busy_pageins", "busy_ref", "judged_max_ms", "judged_wall_ms", "judged_at_ms",
+                        "judged_cpu_ms", "judged_probe_ms", "judged_wait_ms", "draw_max_ms", "load1", "sampler")))
     split = search_records(launch, "search_flow_split_lines")
     if split:
         lines += ["", "| Pick | Settled | Library | Elsewhere | Index hits | Index Library | Index Elsewhere | Sum ok | Match "
@@ -13778,6 +13926,9 @@ def main():
                         "(U2-1): pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-flow-report", metavar="FOLDER", help="prints one --search-flow launch's checks and "
                         "numbers (U2-1) as markdown; exits 2 if a check failed")
+    parser.add_argument("--search-flow-recur", metavar="FOLDER", nargs=2, help="prints whether a pick the sections rule "
+                        "forgave (over 16 ms by the clock, under it in CPU and waits) was forgiven in both of two runs' "
+                        "launches of the same row (U3-2 P1): pass, or fail and which picks; exits 2 on a fail")
     parser.add_argument("--notify-check", metavar="FOLDER", help="prints what one notify_check launch found (A0): whether "
                         "an in-process configStore write fires addNotify, by write, and on which thread; exits 2 if the "
                         "check didn't finish clean")
@@ -13875,6 +14026,15 @@ def main():
             sys.stdout.write(search_flow_report(folder))
         else:
             print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.search_flow_recur:
+        for folder in args.search_flow_recur:
+            if not os.path.isdir(folder):
+                sys.exit("no such folder: " + folder)
+        verdict = search_flow_recur(*args.search_flow_recur)
+        print(verdict)
         if verdict != "pass":
             sys.exit(2)
         return

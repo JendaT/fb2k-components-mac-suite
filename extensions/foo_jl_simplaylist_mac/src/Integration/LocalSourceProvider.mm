@@ -55,6 +55,9 @@
 #include "../Core/LocalQuery.h"
 #include "../Core/LocalScope.h"
 #include "../Core/PlaylistEditHost.h"
+#if SIMPLAYLIST_PROBE
+#include "../Core/ProbeMainTime.h"
+#endif
 #include "../Core/SearchFold.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TextIndex.h"
@@ -176,11 +179,26 @@ namespace {
 
 class LocalTask : public jl_source_task {
 public:
+#if SIMPLAYLIST_PROBE
+    // Unified-search U3-2 P1: main's time in the abort's making, cancel and destruction, where the core's abort registry
+    // and the task's mutex are taken, is timed (ProbeMainTime.h). Its span is built before the abort and destroyed after
+    // it, so a release in a hop block's disposal is timed too.
+    LocalTask() { m_probeSpan.built(); }
+    ~LocalTask() { m_probeSpan.dying(); }
+    void cancel() override {
+        simplaylist::probe_time::Span span(simplaylist::probe_time::kAbort);
+        m_abort.abort();
+    }
+#else
     void cancel() override { m_abort.abort(); }
+#endif
     abort_callback_impl &abort() { return m_abort; }
     bool aborted() const { return m_abort.is_aborting(); }
 
 private:
+#if SIMPLAYLIST_PROBE
+    simplaylist::probe_time::MemberSpan m_probeSpan{simplaylist::probe_time::kAbort};
+#endif
     abort_callback_impl m_abort;
 };
 using LocalTaskPtr = service_ptr_t<LocalTask>;
@@ -417,6 +435,9 @@ void finishSnapshot(const SnapshotPtr &snap);
 
 // One run-loop turn's slice: the library first, whole, then playlists in ranges of at most kLocalSliceTracks.
 void snapshotStep(SnapshotPtr snap) {
+#if SIMPLAYLIST_PROBE
+    simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kLocal);  // U3-2 P1
+#endif
     State &s = state();
     if (g_quitting || s.snapshot != snap || snap->build->abort->is_aborting()) return;
     const uint64_t start = nowNs();
@@ -1212,6 +1233,9 @@ void deliverGroups(const JobPtr &job) {
 
 // Every search and resolve comes through here. Main.
 LocalTaskPtr submit(JobPtr job) {
+#if SIMPLAYLIST_PROBE
+    simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kLocal);  // U3-2 P1
+#endif
     State &s = state();
     auto task = fb2k::service_new<LocalTask>();
     job->task = task;
