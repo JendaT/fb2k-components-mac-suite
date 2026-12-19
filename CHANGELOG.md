@@ -330,6 +330,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 - **Shadow link migration tool**: moves a profile from volume-ID paths to a fixed link path, with backup and rollback
 - **Mirror status field**: `%plorg_mirror_status%` shows whether a track is on a mirror SSD; off until turned on in the preferences
 - **Store share tracks through the link**: new option (off by default); plorg's drops and imports store share files through the link folder instead of under a volume ID
+- **Linked playlists in SimPlaylist**: plorg marks its Traktor-linked playlists in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked style
 
 #### Changed
 - **Preferences page**: cards like Waveform Seekbar; Mirror SSD hidden behind a checkbox; Choose... for the SSD folder; scrolls when taller than the window

@@ -19,6 +19,7 @@
 #import "../Core/PlorgTreeOps.h"
 #import "../Core/TreeModel.h"
 #include "../Core/TraktorSync.h"
+#include "../../../../shared/jl_playlist_kinds.h"
 
 #include <atomic>
 #include <functional>
@@ -51,6 +52,22 @@ NSString *nsString(const std::string &s) {
 std::string utf8(NSString *s) {
     const char *c = s.UTF8String;
     return c ? c : "";
+}
+
+// The "linked" marks in jl.playlist.kinds (shared/jl_playlist_kinds.h), which
+// SimPlaylist reads to show linked playlists in their own style. plorg is the
+// family's only writer. The key has no "foo_plorg." prefix, so it doesn't go
+// through plorg_config. Writes only when the text changes; "" clears the key.
+void writeLinkedKinds(const std::vector<jl_kinds::Mark> &marks) {
+    try {
+        auto store = fb2k::configStore::get();
+        fb2k::stringRef value = store->getConfigString(jl_kinds::kKindsKey, nullptr);
+        const std::string current = value.is_valid() ? value->c_str() : "";
+        const std::string next = jl_kinds::replaceFamily(current, jl_kinds::kLinkedFamily, marks);
+        if (next != current) store->setConfigString(jl_kinds::kKindsKey, next.c_str());
+    } catch (...) {
+        FB2K_console_formatter() << "[Plorg] Can't write the linked playlist marks";
+    }
 }
 
 StringList stringList(NSArray<NSString *> *list) {
@@ -421,7 +438,10 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         [_traktor settingsChanged];
         if (!_store.links.empty()) [self requestRun:YES suggest:Suggest::No];
     }
-    if (!on) _problem = nil;
+    if (!on) {
+        _problem = nil;
+        writeLinkedKinds({});
+    }
     [self changed];
 }
 
@@ -429,6 +449,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     _problem = nil;
     if (playlist_manager_v5::tryGet().is_empty()) {
         _problem = @"This version of foobar2000 is too old for linked playlists.";
+        writeLinkedKinds({});
         return;
     }
     // What was saved when links were switched off must be there first.
@@ -440,10 +461,12 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
             break;
         case LinkLoad::OtherProfile:
             _problem = @"Links are off: plorg_links.json belongs to another foobar2000 profile.";
+            writeLinkedKinds({});
             return;
         case LinkLoad::Damaged:
             _problem = [NSString stringWithFormat:@"Links are off: %@.", nsString(err)];
             FB2K_console_formatter() << "[Plorg] Playlist links are off: " << err.c_str();
+            writeLinkedKinds({});
             return;
     }
     _active = YES;
@@ -488,6 +511,9 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     _runForced = NO;
     _runSuggest = Suggest::No;
     g_linkedPlaylists.clear();
+    // The linked marks stay: -stop comes here at quit, and the next launch
+    // should show linked playlists from the first draw. -settingsChanged
+    // clears them when the user turns links off.
 }
 
 #pragma mark Storing
@@ -526,10 +552,14 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
 // The set of links changed.
 - (void)linksChanged {
     g_linkedPlaylists.clear();
+    std::vector<jl_kinds::Mark> marks;
     for (const LinkRecord &link : _store.links) {
         const GUID guid = pfc::GUID_from_text(link.hubGuid.c_str());
-        if (guid != pfc::guid_null) g_linkedPlaylists.insert(guid);
+        if (guid == pfc::guid_null) continue;
+        g_linkedPlaylists.insert(guid);
+        marks.push_back({pfc::print_guid(guid).c_str(), "linked:" + link.kind});
     }
+    writeLinkedKinds(marks);
     [self changed];
 }
 
