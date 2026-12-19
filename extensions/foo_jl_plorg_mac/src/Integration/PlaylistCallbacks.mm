@@ -166,6 +166,7 @@ public:
             dispatch_async(dispatch_get_main_queue(), ^{
                 if ([TreeModel shared].migrationGeneration != generation) return;
                 [[TreeModel shared] handlePlaylistCreated:name];
+                PlorgPlaceRolePlaylists();
             });
         } @catch (...) {
             FB2K_console_formatter() << "[Plorg] Exception in on_playlist_created";

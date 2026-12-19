@@ -48,6 +48,10 @@ static const char* const kTraktorWrite = "traktor_write";              // plorg 
 static const char* const kTraktorSuggest = "traktor_suggest";          // open the review when Traktor was closed
 static const char* const kTraktorRules = "traktor_rules";              // JSON, see rulesToJSON(); "" = suggested ones
 
+// SimPlaylist's Browser and Now Playing (PlorgPlaylistRoles): GUIDs, space-separated, of the playlists plorg has put
+// at the top of the tree once. A playlist on the list stays where the user puts it.
+static const char* const kRolesPlaced = "roles_placed";
+
 // Default values.
 //
 // The Network Volumes group defaults to OFF: automatic volume-UUID repair

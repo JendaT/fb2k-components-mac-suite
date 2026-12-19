@@ -332,6 +332,7 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 - **Store share tracks through the link**: new option (off by default); plorg's drops and imports store share files through the link folder instead of under a volume ID
 - **Linked playlists in SimPlaylist**: plorg marks its Traktor-linked playlists in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked style
 - **Browser and Now Playing badges**: while SimPlaylist's Browsing is on, its two playlists get a badge in the tree
+- **Browser and Now Playing at the top**: SimPlaylist's two playlists go to the top of the tree the first time plorg sees them, then stay where you move them
 
 #### Changed
 - **Preferences page**: cards like Waveform Seekbar; Mirror SSD hidden behind a checkbox; Choose... for the SSD folder; scrolls when taller than the window

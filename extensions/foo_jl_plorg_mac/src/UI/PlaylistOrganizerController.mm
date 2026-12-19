@@ -651,6 +651,7 @@ static NSString *leafNameForNode(TreeNode *node) {
         [weakSelf.treeModel syncWithFoobarPlaylists];
     });
 
+        PlorgPlaceRolePlaylists();
     // Register for tree changes
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(treeModelDidChange:)

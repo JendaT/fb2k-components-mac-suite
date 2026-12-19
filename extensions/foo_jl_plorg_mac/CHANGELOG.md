@@ -11,6 +11,7 @@ All notable changes to Playlist Organizer will be documented in this file.
 - **Store share tracks through the link**: New option under Preferences > Adding files (off by default); Finder drops, the Strawberry / DeaDBeeF / Vox imports and Import from Old foo_plorg store share files through the link folder instead of under a volume ID; can sync with other JL components.
 - **Linked playlists in SimPlaylist**: plorg marks the playlists it links to Traktor in the shared `jl.playlist.kinds` key, so SimPlaylist can show them in its Linked display style; the marks are cleared when links are turned off and kept across a quit.
 - **Browser and Now Playing badges**: While SimPlaylist's Browsing is on, its Browser and Now Playing playlists get a badge in the tree (a link's badge wins), with a tooltip that says what each is for.
+- **Browser and Now Playing at the top**: plorg puts SimPlaylist's Browser, then Now Playing, at the top of the tree the first time it sees each of them (also the two already in the tree); after that they stay where you move them.
 
 ### Changed
 - **Preferences page**: Cards in two columns like Waveform Seekbar; Mirror SSD stays hidden behind a checkbox until turned on; Choose... picks the folder on the SSD; the page scrolls when it is taller than the window.
