@@ -409,7 +409,7 @@ static simplaylist_metadb_callback* g_metadb_callback = nullptr;
 // validation lands leaves what's stored from before the change, and so does a flush that is also a switch
 // (S20). The same events the panels' own callback notes, with on_items_removing left out, as
 // on_items_removed follows it. on_items_modified_fromplayback isn't one: it's a stream's dynamic info,
-// which detection doesn't read.
+// which detection doesn't read. Added, removed and replaced items move the playlist's set mark too (S43).
 class simplaylist_playlist_set_callback : public playlist_callback_impl_base {
 public:
     simplaylist_playlist_set_callback() : playlist_callback_impl_base(
@@ -424,7 +424,7 @@ public:
     ) {}
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {
@@ -432,7 +432,7 @@ public:
     }
 
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {
@@ -440,7 +440,7 @@ public:
     }
 
     void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
-        simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::markPlaylistItems(p_playlist);
     }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {

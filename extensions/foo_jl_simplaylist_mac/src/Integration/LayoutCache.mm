@@ -34,6 +34,7 @@ const int64_t kSweepDelaySeconds = 30;
 GroupCacheStore *g_store = nullptr;
 art::ArtStore *g_artStore = nullptr;
 uint64_t g_metadbEpoch = 1;  // main thread
+SetMarks g_setMarks;         // main thread
 
 // The profile path is a file:// URL. Anything else can't be written to, which the store handles
 // by staying in memory, with one line in the console.
@@ -118,6 +119,20 @@ void runOrphanSweep() {
     [AlbumArtCache sweepArtStore];
 }
 
+// The playlist an item event is about, by GUID; none with no GUIDs, so nothing's held by one.
+std::optional<PlaylistRef> eventRef(size_t playlist) {
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return std::nullopt;
+    return PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
+}
+
+// With a store.
+void markRefDirty(const PlaylistRef &ref) {
+    g_store->markDirty(ref);
+    // A build of it reads the list as it was, so it stops, and is tried again later.
+    backgroundBuilderNoteEdited(ref);
+}
+
 }  // namespace
 
 GroupCacheStore &layoutCacheStore() {
@@ -172,12 +187,18 @@ uint64_t CacheLayoutStore::metadbEpoch() {
 
 void markLayoutDirty(size_t playlist) {
     if (!g_store) return;  // and the builder, which writes through it, hasn't started
-    playlist_manager_v5::ptr manager;
-    if (!playlist_manager_v5::tryGet(manager)) return;  // no GUIDs, so nothing's held by one
-    const PlaylistRef ref = PlaylistRef::fromGuid(manager->playlist_get_guid(playlist));
-    g_store->markDirty(ref);
-    // A build of it reads the list as it was, so it stops, and is tried again later.
-    backgroundBuilderNoteEdited(ref);
+    if (const std::optional<PlaylistRef> ref = eventRef(playlist)) markRefDirty(*ref);
+}
+
+void markPlaylistItems(size_t playlist) {
+    const std::optional<PlaylistRef> ref = eventRef(playlist);
+    if (!ref) return;
+    g_setMarks.changed(*ref);
+    if (g_store) markRefDirty(*ref);
+}
+
+uint64_t playlistSetMark(const PlaylistRef &ref) {
+    return g_setMarks.of(ref);
 }
 
 std::optional<uint64_t> layoutMarkSequenceIfStore() {

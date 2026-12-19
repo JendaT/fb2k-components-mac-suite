@@ -25,6 +25,9 @@
 //    next of either, or a keystroke that changes the text, cancels the running one.
 //  - Drags (U3-1 P5): a usable track row's location, subsong and id, its provider's GUID, and its handle's file stats
 //    (dragTrack), for the element's drag item. A container, a stale row or Show all has none.
+//  - The last Show (S43): its key (Core/SearchElementPolicy.h's ShowKey) and its hold (Core/ShowHold.h). While the Browser
+//    holds it, Return, Show all or a row's Show with the same key writes nothing (Held). A session that replaces this one
+//    takes the hold over and not the key, which names this session's searches.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -69,6 +72,7 @@ struct HostDragTrack {
 
 enum class ShowOutcome {
     Shown,      // the Browser holds the result, all of it; the text is empty
+    Held,       // the Browser held it already (S43): nothing was written; the text is empty
     NoMatches,  // nothing found: nothing was written; the text is "No matches in <source>"
     Failed,     // the source failed or timed out; the text says so
     Refused,    // Browsing is off, or the router refused; the text says which list, or is empty for the Browser
@@ -88,7 +92,8 @@ public:
 
     // The field's text as typed.
     void setText(const std::string &typed);
-    // Return in the field: enter-only sources start, and the marked source's full result is shown. done runs once on
+    // Return in the field: enter-only sources start, and the marked source's full result is shown, unless the Browser holds
+    // it already (Held). done runs once on
     // main, always a hop later, unless the next keystroke (a resolve's Show), the session's end or the quit comes
     // first.
     void returnPressed(std::function<void(ShowOutcome, std::string)> done);
@@ -99,10 +104,15 @@ public:
     SearchRowVerbs::Plan verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb);
     // Does it. done as returnPressed's: once, on main, always a hop later, unless the next keystroke that changes the
     // text, the next verb or Return, the session's end or the quit comes first. Show all marks its source and is
-    // returnPressed. Shown, Played or Queued; Failed, NoMatches or Refused with their text; Nothing for None; Refused with
+    // returnPressed. Shown, Held, Played or Queued; Failed, NoMatches or Refused with their text; Nothing for None; Refused with
     // no text for Prompt.
     void rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb,
                  std::function<void(ShowOutcome, std::string)> done);
+    // Whether the Browser still holds this session's last Show, or the one it took over (S43; PlayRouterService.h's
+    // browserHoldsShow). False before one, and in mode 0.
+    bool browserHoldsShow();
+    // The hold of a session this one replaces, which has none from here on.
+    void takeHold(HostSession &from);
     void moveMark(int delta);
     // The Enter target set directly (U3-1): a click on a source's line, or focus on one of its rows.
     void markSource(size_t source);

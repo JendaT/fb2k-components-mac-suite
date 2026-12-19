@@ -35,7 +35,8 @@
 //  sorted by the library selection's sort pattern (sort_by_format_v2), or by the query's own SORT BY on the core. A
 //  resolve of an album or artist row (U3-1 P4) goes over the current Build's tracks on the search queue: each formatted
 //  with the script the rows were grouped with, those whose key is the row's id kept, sorted by the same pattern, the
-//  abort checked every kContainerAbortStride tracks. Every job holds a place in the shutdown gate and its own abort;
+//  abort checked every kContainerAbortStride tracks. Either resolve's tracks are then hashed there as a set (S43,
+//  Core/ShowHold.h), which the host reads inside on_resolved (localResolvedSet). Every job holds a place in the shutdown gate and its own abort;
 //  on_quit aborts them and no sink is called after it.
 //
 //  Scopes (U3-1 P6, H7; Core/LocalScope.h): the dedup marks where the library's tracks end, and the Build keeps how many
@@ -69,6 +70,7 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -250,6 +252,8 @@ struct Job {
     size_t total = 0;
     std::vector<Row> rows;
     metadb_handle_list hits;  // resolve: sorted
+    std::optional<simplaylist::TrackSet> set;  // resolve: the hits' (S43)
+    double setHashUs = 0;
     // Set on the search queue before hop 1: a hop 2 follows with the groups.
     bool grouping = false;
     // The grouping's answer, written on the search queue after hop 1 and read on main at hop 2. Hop 1 reads none of it,
@@ -1060,6 +1064,13 @@ void containerOnQueue(Job &job) {
 
 void deliverGroups(const JobPtr &job);
 
+// A resolve's hits as a set (S43), on the search queue: what a Show of them leaves in the Browser is checked against it.
+void hashOnQueue(Job &job) {
+    const uint64_t start = nowNs();
+    job.set = simplaylist::trackSetOf(job.hits);
+    job.setHashUs = (double)(nowNs() - start) / 1e3;
+}
+
 void runJob(const JobPtr &job) {
     State &s = state();
     if (job->engine == Engine::Own) {
@@ -1078,6 +1089,7 @@ void runJob(const JobPtr &job) {
         } else {
             searchOnQueue(*j);
         }
+        if (j->resolve && j->status == jl_source_ok && !j->task->aborted()) hashOnQueue(*j);
         j->grouping = !j->resolve && j->status == jl_source_ok && (j->wantAlbums || j->wantArtists) &&
                       j->hits.get_count() > 0 && !j->task->aborted();
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1121,6 +1133,15 @@ struct DeliverTimer {
 };
 #endif
 
+// localResolvedSet's answer while an on_resolved runs.
+const simplaylist::TrackSet *g_resolvedSet = nullptr;  // main's
+struct ResolvedSetScope {
+    explicit ResolvedSetScope(const simplaylist::TrackSet *set) { g_resolvedSet = set; }
+    ~ResolvedSetScope() { g_resolvedSet = nullptr; }
+    ResolvedSetScope(const ResolvedSetScope &) = delete;
+    ResolvedSetScope &operator=(const ResolvedSetScope &) = delete;
+};
+
 // The job's completion, on main, or for a search that groups its hop 1: the track page alone, hop 2 completing it. Nothing
 // after on_quit; a task cancelled meanwhile ends cancelled, at once, and its hop 2 then sends nothing.
 void deliverNow(const JobPtr &job) {
@@ -1139,11 +1160,16 @@ void deliverNow(const JobPtr &job) {
         s.stats.containerResolves++;
         s.stats.lastContainerResolveMs = job->containerMs;
     }
+    if (job->set && job->status == jl_source_ok) {
+        s.stats.lastSetHashUs = job->setHashUs;
+        s.stats.lastSetHashTracks = job->set->count;
+    }
 #endif
     if (g_quitting) return;
     try {
         if (job->resolve) {
             metadb_handle_list none;
+            const ResolvedSetScope set(job->set ? &*job->set : nullptr);
             job->notify->on_resolved(job->status, job->status == jl_source_ok ? job->hits : none, job->message.c_str());
             return;
         }
@@ -1432,6 +1458,8 @@ FB2K_SERVICE_FACTORY(LocalSourceProvider);
 }  // namespace
 
 namespace simplaylist::search {
+
+const TrackSet *localResolvedSet() { return g_resolvedSet; }
 
 const char *localSourceGuidText() { return kLocalGuidText; }
 

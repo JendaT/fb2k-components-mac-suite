@@ -14,7 +14,9 @@
 //    router has applied it the same Return goes on, if the field still holds its text; [Not Now] clears the prompt.
 //    Otherwise the host resolves the marked source's full result and shows it in the Browser (PlayRouterService's
 //    showFound), every match (no cap since W18b, D455), and focus moves to the embedded Browser at its first row. No
-//    matches or a failure are said on the strip. Return on an empty field does nothing.
+//    matches or a failure are said on the strip. Return on an empty field does nothing. While the Browser still holds that
+//    Show (S43), Return, Show all or the same row's Show again writes nothing: the results are dismissed and the Browser
+//    takes focus where its focus is, or at its first row when it has none.
 //  - Esc clears the text; on an empty field it focuses the embedded Browser.
 //  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
 //    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown), they

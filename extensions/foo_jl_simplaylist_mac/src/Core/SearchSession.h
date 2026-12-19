@@ -320,7 +320,7 @@ public:
             }
             run.phase = Phase::Searching;
             run.startedAt = now;
-            run.generation = ++m_lastGeneration;
+            run.generation = run.searchGeneration = ++m_lastGeneration;
             starts.push_back(Start{i, run.generation});
         }
         return starts;
@@ -441,6 +441,11 @@ public:
     // while this is theirs.
     uint64_t rowsGeneration(size_t source) const {
         return source < m_runs.size() ? m_runs[source].rowsGeneration : 0;
+    }
+    // The source's search of the current text, running or ended; 0 before it starts. A new text, a source turned ready and
+    // the same text typed again each search anew, under a new generation (S43's Show key).
+    uint64_t searchGeneration(size_t source) const {
+        return source < m_runs.size() ? m_runs[source].searchGeneration : 0;
     }
     // A filled or stale item's row: the current text's, or the previous text's it stands for. Null for anything else,
     // and for a filled item of an earlier layout whose search has since been replaced.
@@ -664,7 +669,8 @@ private:
         bool awaitingReturn = false;
         int64_t dueAt = 0;
         int64_t startedAt = 0;
-        uint64_t generation = 0;
+        uint64_t generation = 0;        // the running search's; 0 while none runs
+        uint64_t searchGeneration = 0;  // the current text's search, kept past its end
         Status status = Status::Ok;
         std::string message;
         std::array<std::vector<RowData>, kKindCount> held;  // the current text's rows by kind, in delivery order
@@ -682,6 +688,7 @@ private:
 
         void resetResults() {
             generation = 0;
+            searchGeneration = 0;
             status = Status::Ok;
             message.clear();
             held = {};

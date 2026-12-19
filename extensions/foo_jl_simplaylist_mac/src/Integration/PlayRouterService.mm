@@ -379,7 +379,51 @@ jl_router::Origin foundOrigin(const FoundShow &show) {
 
 }  // namespace
 
-bool showFound(metadb_handle_list_cref tracks, const FoundShow &show) {
+TrackSet trackSetOf(metadb_handle_list_cref tracks) {
+    TrackSet set;
+    for (size_t i = 0; i < tracks.get_count(); i++) {
+        const playable_location &location = tracks[i]->get_location();
+        const char *path = location.get_path();
+        set.add(jl_router::trackKey(path ? std::string_view(path) : std::string_view(), location.get_subsong()));
+    }
+    return set;
+}
+
+namespace {
+
+// What holdsShow reads, of the Browser the router finds. In the anonymous namespace, so its instantiation stays here (D218).
+struct SdkHoldReads {
+    const std::optional<size_t> browser = instance().router().find(jl_router::Role::Browser);
+
+    std::optional<uint64_t> generation() {
+        const std::optional<jl_router::Origin> origin = browser ? instance().router().origin(*browser) : std::nullopt;
+        return origin ? std::optional<uint64_t>(origin->gen) : std::nullopt;
+    }
+    uint64_t setMark() {
+        const std::optional<PlaylistRef> ref = playlistRefAt(*browser);
+        return ref ? playlistSetMark(*ref) : 0;
+    }
+    uint64_t count() { return playlist_manager::get()->playlist_get_item_count(*browser); }
+    uint64_t setHash() {
+#if SIMPLAYLIST_PROBE
+        g_probeCounts.holdHashes++;
+#endif
+        metadb_handle_list items;
+        playlist_manager::get()->playlist_get_all_items(*browser, items);
+        return trackSetOf(items).hash;
+    }
+};
+
+}  // namespace
+
+bool browserHoldsShow(ShowHold &hold) {
+    if (!browsingOn()) return false;
+    SdkHoldReads reads;
+    return holdsShow(hold, reads);
+}
+
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+               std::optional<ShowHold> &hold) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
     metadb_handle_list items(tracks);
     const jl_router::Result result = instance().router().show(items, foundOrigin(show));
@@ -387,7 +431,18 @@ bool showFound(metadb_handle_list_cref tracks, const FoundShow &show) {
     g_probeCounts.shows++;
     g_probeCounts.lastShowResult = (int)result;
 #endif
-    return result == jl_router::Result::Done;
+    if (result != jl_router::Result::Done) return false;
+    std::optional<uint64_t> setHash;
+    if (set) {
+        setHash = set->hash;
+    } else if (tracks.get_count() <= kInlineSetTracks) {
+        setHash = trackSetOf(tracks).hash;
+    }
+    SdkHoldReads reads;
+    const std::optional<uint64_t> generation = reads.generation();
+    hold = generation ? showHoldOf(*generation, reads.count(), tracks.get_count(), setHash, reads.setMark())
+                      : std::nullopt;
+    return true;
 }
 
 bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single) {

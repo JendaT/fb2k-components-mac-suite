@@ -190,6 +190,41 @@ void testGenerations() {
     CHECK(g4 != g3, "TIDAL's generation differs from Local's");
 }
 
+// The current text's search, which S43's Show key names: kept when the search ends, gone with the text.
+void testSearchGeneration() {
+    g_context = "search generation";
+    Session s = threeSources();
+    CHECK_EQ(s.searchGeneration(kLocal), 0, "no text");
+    s.typed(0, "a", false);
+    CHECK_EQ(s.searchGeneration(kLocal), 0, "not started yet");
+    const uint64_t g1 = s.due(0)[0].generation;
+    CHECK_EQ(s.searchGeneration(kLocal), g1, "searching");
+    CHECK_EQ(s.searchGeneration(kTidal), 0, "a source still in its debounce");
+    CHECK(s.done(kLocal, g1, Status::Ok), "ended");
+    CHECK_EQ(s.searchGeneration(kLocal), g1, "kept past its end");
+    s.typed(10, "a", false);
+    CHECK_EQ(s.searchGeneration(kLocal), g1, "the same text again searches nothing");
+    s.typed(20, "ab", false);
+    CHECK_EQ(s.searchGeneration(kLocal), 0, "a new text, before its search");
+    s.typed(30, "a", false);
+    const uint64_t g2 = s.due(30)[0].generation;
+    CHECK(g2 != g1, "the same text typed again is a new search");
+    CHECK_EQ(s.searchGeneration(kLocal), g2, "and the one named");
+    CHECK(s.expire(30 + 15001) == std::vector<size_t>({kLocal}), "expired");
+    CHECK_EQ(s.searchGeneration(kLocal), g2, "kept past a timeout too");
+    s.setState(40000, kLocal, SourceState::Loading);
+    s.setState(50000, kLocal, SourceState::Ready);
+    CHECK_EQ(s.searchGeneration(kLocal), 0, "turned ready: to be searched anew");
+    CHECK_EQ(s.searchGeneration(kCloud), 0, "an enter-only source, before Return");
+    s.returnPressed(50001);
+    const std::vector<Start> starts = s.due(50001);
+    CHECK_EQ(s.searchGeneration(kCloud), starts.back().generation, "which Return starts");
+    s.returnPressed(50002);
+    CHECK(s.due(50002).empty(), "a second Return starts nothing");
+    CHECK_EQ(s.searchGeneration(kCloud), starts.back().generation, "and keeps it");
+    CHECK_EQ(s.searchGeneration(9), 0, "a source out of range");
+}
+
 void testExpireAndWake() {
     g_context = "expire and wake";
     Session s = threeSources();
@@ -826,6 +861,7 @@ int main() {
     testSchedule();
     testStatesAndSyntax();
     testGenerations();
+    testSearchGeneration();
     testExpireAndWake();
     testWakeNeverPast();
     testSlots();

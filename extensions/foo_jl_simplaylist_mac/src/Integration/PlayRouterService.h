@@ -22,6 +22,7 @@
 #include "../../../../shared/JLPlayRouterCore.h"
 #include "../Core/PlaylistEditHost.h"
 #include "../Core/RolePanelPlan.h"
+#include "../Core/ShowHold.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -113,7 +114,22 @@ struct FoundShow {
 // Enter's Show, and a result row's (U3-1 P4): the tracks, in order, into the router's Browser after one undo point there,
 // as showTracksAt does. All of them: the 50k cap is gone since W18b (D455). False in mode 0, with no track, or when the
 // router refuses. Main.
-bool showFound(metadb_handle_list_cref tracks, const FoundShow &show);
+// set: the tracks' set (trackSetOf), hashed off main by whoever resolved them; null, they are hashed here, unless there are
+// too many for main (kInlineSetTracks), and the hold then ends at the first set change. hold gets what the Show left in the
+// Browser (S43, Core/ShowHold.h), the generation read in this same call; none when the Browser's count isn't the tracks'.
+// Left as it was when nothing was shown.
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+               std::optional<ShowHold> &hold);
+
+// The tracks' count and order-free hash (Core/ShowHold.h), by the router's trackKey. Any thread.
+TrackSet trackSetOf(metadb_handle_list_cref tracks);
+// What showFound hashes on main at most: 10,000 tracks take about 1.4 ms (estimated from D545's order hash).
+inline constexpr size_t kInlineSetTracks = 10000;
+
+// Whether the Browser still holds that Show (Core/ShowHold.h's holdsShow, which takes the mark it was answered for): two
+// property reads' worth, and after a set change that left the count equal a hash over the Browser, once. False in mode 0
+// with nothing read. Main.
+bool browserHoldsShow(ShowHold &hold);
 
 // A track row's Return (U3-1 P4, design 3.3): the tracks, in order, into Now Playing, played from start, through the
 // router's play (an undo point there, Now Playing made if missing); single puts only the track at start in (the
@@ -182,6 +198,7 @@ struct RouterProbeCounts {
     unsigned shows = 0;                 // W16: SimPlaylist's own Shows that reached the router (showTracksAt, showFound)
     int lastShowResult = -1;            // that Show's jl_router::Result
     unsigned bandHashes = 0;            // W18b: a band's label checked over every track (heldOriginLabel's order hash)
+    unsigned holdHashes = 0;            // S43: a hold checked over every track of the Browser (browserHoldsShow)
 };
 RouterProbeCounts routerProbeCounts();
 

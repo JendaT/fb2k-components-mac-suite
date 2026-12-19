@@ -799,11 +799,13 @@ uint64_t g_probeRefreshNs = 0;
         _results.selectedIndex = -1;
         [self applyCover];
     }
-    if (outcome == ShowOutcome::Shown) {
+    if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
         if (_browser) {
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
-            // would play and Q queue.
-            if (_edits == _editsAtReturn) [self focusBrowserAtFirstItem:YES];
+            // would play and Q queue. A Show the Browser held already leaves its focus where it is (S43).
+            if (_edits == _editsAtReturn) {
+                [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
+            }
             [self setNotice:text action:nil tag:kNoticeTag];  // empty: the strip's own lines again
         } else if (!SimPlaylistVisibleBrowserPanelExists()) {
             [self setNotice:kNoBrowserPanelText action:@(simplaylist::kCopyBrowserLineTitle) tag:kCopyLineTag];
@@ -881,6 +883,11 @@ uint64_t g_probeRefreshNs = 0;
         [self resultVerb:pending.verb index:(NSInteger)i];
         return;
     }
+}
+
+- (BOOL)browserHasFocusItem {
+    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
+    return browser && playlist_manager::get()->playlist_get_focus_item(*browser) != SIZE_MAX;
 }
 
 // The embedded Browser takes focus; after a Show, at its first item.

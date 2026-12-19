@@ -16,7 +16,9 @@
 #if SIMPLAYLIST_PROBE
 #include "../Core/ProbeMainTime.h"
 #endif
+#include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchSession.h"
+#include "../Core/ShowHold.h"
 #include "LocalSearch.h"
 #include "PlayRouterService.h"
 
@@ -280,9 +282,13 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         uint32_t startSubsong = 0;
         size_t refs = 0;         // track refs: how many went
         bool query = false;      // Enter's: a query ref, whose empty result is "No matches in <source>"
+        ShowKey key;             // Show's (S43)
         std::string failText;    // a failure with no message of the provider's
     };
     ResolveUse showUse;
+    // The last Show that reached the Browser (S43): its key, and what it left there. A key with no hold is nothing's.
+    std::optional<ShowKey> shownKey;
+    std::optional<simplaylist::ShowHold> hold;
     // Each source's rows' handles, beside the rows the session holds: by kind, in delivery order.
     struct Handles {
         uint64_t generation = 0;  // the search they came from; they go when the session's rows are another's
@@ -394,10 +400,24 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
                            allHandles(item.source, item.ref.kind));
     }
 
+    // A Show's key (S43) but for what it shows: the source, its scope, the engine as stored now, and the search.
+    ShowKey showKey(ShowKey::What what, size_t source, uint64_t generation) const {
+        ShowKey key;
+        key.what = what;
+        key.source = source;
+        key.scope = (int)scopes[source];
+        key.engine = (int)simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine,
+                                                           simplaylist_config::kDefaultSearchEngine);
+        key.generation = generation;
+        return key;
+    }
+
+    bool holdsLastShow() { return hold && simplaylist::browserHoldsShow(*hold); }
+
     // The tracks a Show or verb resolved or held, acted on through the router service: the outcome and its text. message
-    // is the provider's (what it skipped), passed on with a success.
+    // is the provider's (what it skipped), passed on with a success; set the tracks', when the resolve hashed them.
     std::pair<ShowOutcome, std::string> act(size_t source, const ResolveUse &use, metadb_handle_list_cref tracks,
-                                            std::string message) {
+                                            std::string message, const simplaylist::TrackSet *set) {
         const auto failed = [&] {
             return std::make_pair(ShowOutcome::Failed, message.empty() ? use.failText : std::move(message));
         };
@@ -407,7 +427,8 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }
         switch (use.then) {
             case ResolveUse::Then::Show:
-                if (!simplaylist::showFound(tracks, use.show)) return {ShowOutcome::Refused, std::string()};
+                if (!simplaylist::showFound(tracks, use.show, set, hold)) return {ShowOutcome::Refused, std::string()};
+                shownKey = use.key;
                 return {ShowOutcome::Shown, std::move(message)};
             case ResolveUse::Then::Play: {
                 size_t start = use.start;
@@ -632,7 +653,7 @@ public:
             return;
         }
         // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
-        auto [outcome, said] = impl->act(impl->showSource, impl->showUse, tracks, std::move(text));
+        auto [outcome, said] = impl->act(impl->showSource, impl->showUse, tracks, std::move(text), localResolvedSet());
         impl->finishShow(outcome, std::move(said));
     }
 
@@ -806,6 +827,12 @@ void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> do
         impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
         return;
     }
+    ShowKey key = impl.showKey(ShowKey::What::Results, *target, impl.session.searchGeneration(*target));
+    key.text = impl.text;
+    if (sameShow(impl.shownKey, key) && impl.holdsLastShow()) {
+        impl.showLater(std::move(done), ShowOutcome::Held, std::string());
+        return;
+    }
     if (impl.session.knownEmpty(*target)) {
         impl.showLater(std::move(done), ShowOutcome::NoMatches, impl.session.noMatchesText(*target));
         return;
@@ -821,6 +848,7 @@ void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> do
     use.show.query = impl.text;
     use.show.entity = p.guid;
     use.query = true;
+    use.key = std::move(key);
     use.failText = p.name + " couldn't show its results";
     const std::string text = impl.text;  // the ref's id, borrowed for the call
     jl_entity_ref ref;
@@ -889,10 +917,16 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
             break;
         case Action::ShowTracks:
             use.then = Then::Show;
+            use.key = impl.showKey(ShowKey::What::Rows, source, impl.session.rowsGeneration(source));
+            use.key.kind = (uint32_t)kind;
+            use.key.text = impl.text;
             use.failText = p.name + " couldn't show these tracks";
             break;
         case Action::ShowContainer:
             use.then = Then::Show;
+            use.key = impl.showKey(ShowKey::What::Container, source, impl.session.rowsGeneration(source));
+            use.key.kind = (uint32_t)kind;
+            use.key.id = row.id;
             use.show.label = row.title;  // "Browser · A Love Supreme" (U3-1 P4, decided)
             use.show.containerKind = jl_kind_name((jl_entity_kind)kind);
             use.show.containerId = row.id;
@@ -905,10 +939,14 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
         default:
             break;
     }
+    if (use.then == Then::Show && sameShow(impl.shownKey, use.key) && impl.holdsLastShow()) {
+        impl.showLater(std::move(done), ShowOutcome::Held, std::string());
+        return;
+    }
     if (plan.resolve == Resolve::None) {
         metadb_handle_list tracks;
         for (uint32_t i : taken) tracks.add_item(impl.handleOf(source, SearchSession::SlotRef{kind, i}));
-        auto [outcome, text] = impl.act(source, use, tracks, std::string());
+        auto [outcome, text] = impl.act(source, use, tracks, std::string(), nullptr);
         impl.showLater(std::move(done), outcome, std::move(text));
         return;
     }
@@ -941,6 +979,13 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
 }
 
 bool HostSession::showing() const { return (bool)m_impl->showDone; }
+
+bool HostSession::browserHoldsShow() { return !m_impl->closed && !registry().quitting && m_impl->holdsLastShow(); }
+
+void HostSession::takeHold(HostSession &from) {
+    m_impl->hold = std::exchange(from.m_impl->hold, std::nullopt);
+    m_impl->shownKey.reset();
+}
 
 void HostSession::moveMark(int delta) { m_impl->session.moveMark(delta); }
 
