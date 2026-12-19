@@ -61,6 +61,7 @@
 #include "../src/Core/ConfigDefaults.h"
 #include "../src/Core/DisplayStyle.h"
 #include "../src/Core/HelpMarkup.h"
+#include "../src/Core/LocalScope.h"
 #include "../src/Core/PatternWarnings.h"
 #include "../src/Core/PrefsControls.h"
 #include "../src/Core/PrefsText.h"
@@ -123,6 +124,8 @@ RECORD(debugRenderingChanged)
 RECORD(copyLayoutLine)
 RECORD(browsingChanged)
 RECORD(searchEngineChanged)
+RECORD(searchModeChanged)
+RECORD(searchSplitLocalChanged)
 RECORD(copySearchPanelLine)
 RECORD(copyBrowserPanelLine)
 RECORD(copyNowPlayingPanelLine)
@@ -544,8 +547,8 @@ void checkMainPage() {
     CHECK(cardOf(c.cards, c.layoutLineCopyButton) == cardTitled(page, c.cards, prefs_text::kLayoutLinesCard),
           "Copy Line in Layout Lines");
     {
-        // Browsing and Search (S20, U2-2): the switch, the engine and the four panel lines (File Info's, display-profiles
-        // B.5) in one card, each control with its id and its action, the buttons at the inner right edge, one width, and in
+        // Browsing and Search (S20, U2-2): the switch, the engine, the search mode and the split under it (S43), shown as
+        // the engine is, and the four panel lines (File Info's, display-profiles B.5) in one card, each control with its id and its action, the buttons at the inner right edge, one width, and in
         // this order top to bottom.
         g_context = "Browsing and Search";
         NSBox *card = cardTitled(page, c.cards, simplaylist::kBrowsingSearchCardTitle);
@@ -562,7 +565,34 @@ void checkMainPage() {
                   [engine.itemTitles[1] isEqualToString:@"SimPlaylist (fast)"] &&
                   engine.action == @selector(searchEngineChanged:),
               "the engine pop-up: foobar2000, SimPlaylist (fast)");
-        CHECK(findLabel(page, ns(simplaylist::kSearchEngineHint)) != nil, "the engine's hint");
+        NSTextField *engineHint = findLabel(page, ns(simplaylist::kSearchEngineHint));
+        CHECK(engineHint != nil, "the engine's hint");
+        NSPopUpButton *mode = c.searchModePopup;
+        CHECK(mode != nil && cardOf(c.cards, mode) == card && mode.numberOfItems == 2 &&
+                  [mode.itemTitles[0] isEqualToString:ns(simplaylist::kSearchModeItems[0])] &&
+                  [mode.itemTitles[1] isEqualToString:ns(simplaylist::kSearchModeItems[1])] &&
+                  [mode.identifier isEqualToString:@"search_mode"] && mode.action == @selector(searchModeChanged:),
+              "the search mode's pop-up, its id and action");
+        NSTextField *modeHeading = findLabel(page, ns(simplaylist::kSearchModeHeading));
+        NSTextField *modeHint = findLabel(page, ns(simplaylist::kSearchModeHint));
+        NSButton *split = c.searchSplitLocalCheckbox;
+        CHECK(split != nil && cardOf(c.cards, split) == card &&
+                  [split.title isEqualToString:ns(simplaylist::kSplitLocalTitle)] &&
+                  [split.toolTip isEqualToString:ns(simplaylist::kSplitLocalToolTip)] &&
+                  [split.identifier isEqualToString:@"search_split_local"] &&
+                  split.action == @selector(searchSplitLocalChanged:),
+              "the split's checkbox, its tooltip, id and action");
+        NSTextField *splitHint = findLabel(page, ns(simplaylist::kSplitLocalHint));
+        NSTextField *linesHeading = findLabel(page, ns(simplaylist::kPanelLinesHeading));
+        const NSArray<NSView *> *order = @[engine, engineHint ?: page, modeHeading ?: page, mode, modeHint ?: page, split,
+                                           splitHint ?: page, linesHeading ?: page];
+        for (NSUInteger i = 1; i < order.count; i++) {
+            CHECK(order[i] != page && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001,
+                  "under the engine, top to bottom: the mode, its hint, the split, its hint, then the panel lines");
+        }
+        for (NSView *view in order) CHECK(view.hidden == engine.hidden, "shown exactly when the engine's pop-up is");
+        CHECK_EQ([NSApp sendAction:mode.action to:mode.target from:mode] ? 1 : 0, 1, "the mode's action reaches the target");
+        CHECK_EQ([NSApp sendAction:split.action to:split.target from:split] ? 1 : 0, 1, "and the split's");
         struct Expected {
             NSButton *button;
             const char *title;
@@ -580,7 +610,7 @@ void checkMainPage() {
              @selector(copyFileInfoPanelLine:)},
         };
         CHECK_EQ(std::size(lines), 4u, "four panel lines");
-        CGFloat above = NSMaxY(engine.frame);
+        CGFloat above = NSMaxY(splitHint ? splitHint.frame : split.frame);
         for (const Expected &line : lines) {
             NSButton *button = line.button;
             CHECK(button != nil && cardOf(c.cards, button) == card && [button.title isEqualToString:ns(line.title)] &&

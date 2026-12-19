@@ -165,6 +165,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 // Browsing and Search (U2-2)
 - (void)browsingChanged:(id)sender;
 - (void)searchEngineChanged:(id)sender;
+- (void)searchModeChanged:(id)sender;
+- (void)searchSplitLocalChanged:(id)sender;
 - (void)copySearchPanelLine:(id)sender;
 - (void)copyBrowserPanelLine:(id)sender;
 - (void)copyNowPlayingPanelLine:(id)sender;
@@ -296,6 +298,8 @@ typedef struct {
 // Browsing and Search (S20, U2-2)
 @property (nonatomic, readonly) NSButton *browsingCheckbox;  // writes jl.browsing.enabled, not one of the rows
 @property (nonatomic, readonly) NSPopUpButton *searchEnginePopup;
+@property (nonatomic, readonly) NSPopUpButton *searchModePopup;         // search_mode (S43, K2)
+@property (nonatomic, readonly) NSButton *searchSplitLocalCheckbox;  // search_split_local (K5)
 @property (nonatomic, readonly) NSButton *searchLineCopyButton;
 @property (nonatomic, readonly) NSButton *browserLineCopyButton;
 @property (nonatomic, readonly) NSButton *nowPlayingLineCopyButton;

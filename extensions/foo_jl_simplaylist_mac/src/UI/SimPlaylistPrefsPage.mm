@@ -12,6 +12,7 @@
 #import "../../../../shared/PreferencesCommon.h"
 
 #include "../Core/BrowsingPrefs.h"
+#include "../Core/LocalScope.h"
 #include "../Core/ConfigDefaults.h"
 #include "../Core/DisplayStyleOptions.h"
 #include "../Core/KindStyle.h"
@@ -565,6 +566,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSButton *layoutLineCopyButton;
 @property (nonatomic, readwrite) NSButton *browsingCheckbox;
 @property (nonatomic, readwrite) NSPopUpButton *searchEnginePopup;
+@property (nonatomic, readwrite) NSPopUpButton *searchModePopup;
+@property (nonatomic, readwrite) NSButton *searchSplitLocalCheckbox;
 @property (nonatomic, readwrite) NSButton *searchLineCopyButton;
 @property (nonatomic, readwrite) NSButton *browserLineCopyButton;
 @property (nonatomic, readwrite) NSButton *nowPlayingLineCopyButton;
@@ -1400,8 +1403,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note), the search engine, and the four panel
-// lines (File Info's since display-profiles B.5), each on its own row with its button at the right.
+// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the search engine, and under it the
+// search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the four panel lines (File Info's since
+// display-profiles B.5), each on its own row with its button at the right.
 - (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1423,6 +1427,24 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.searchEnginePopup.identifier = @"search_engine";
     [_cards addHint:ns(simplaylist::kSearchEngineHint) x:x y:&y width:w lines:1];
     y += kRowGap;
+
+    [self addHeading:simplaylist::kSearchModeHeading x:x y:&y width:w];
+    _c.searchModePopup = [_cards addPopup:itemsOf(simplaylist::kSearchModeItems)
+                                   action:@selector(searchModeChanged:)
+                                        x:x
+                                        y:&y
+                                    width:w];
+    _c.searchModePopup.identifier = @"search_mode";
+    [_cards addHint:ns(simplaylist::kSearchModeHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
+
+    _c.searchSplitLocalCheckbox = [self addCheckbox:simplaylist::kSplitLocalTitle
+                                               hint:simplaylist::kSplitLocalHint
+                                                  x:x
+                                                  y:&y
+                                             action:@selector(searchSplitLocalChanged:)
+                                         identifier:@"search_split_local"];
+    _c.searchSplitLocalCheckbox.toolTip = ns(simplaylist::kSplitLocalToolTip);
 
     NSTextField *linesHeading = [self addHeading:simplaylist::kPanelLinesHeading x:x y:&y width:w];
     [self addHelpAfter:linesHeading text:simplaylist::kPanelLinesHelp topic:simplaylist::kPanelLinesTopic];

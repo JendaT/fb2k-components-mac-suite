@@ -3,9 +3,10 @@
 //  foo_simplaylist_mac
 //
 //  Every pop-up, checkbox and slider of the Preferences page that stores one setting (p9-design P9-3, P9-D7; N14 adds
-//  album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b linked_display_style and search_display_style): the control's id, which P9-4's page sets as its identifier so the probe can find it, the key it
-//  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, and what
-//  the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
+//  album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b linked_display_style and search_display_style, S43
+//  search_mode and search_split_local): the control's id, which P9-4's page sets as its identifier so the probe can find
+//  it, the key it writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h,
+//  and what the page's handler tells the panels after the write. The handlers keep their own logic; this table names the
 //  controls for the page, the tests and the probe.
 //
 //  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers, grid_tile_size and the two
@@ -106,6 +107,12 @@ inline constexpr PrefsControl kPrefsControls[] = {
     // U2-2: the "Browsing and Search" card's engine. Local reads it at each search, and drops the other engine's index.
     {"search_engine", "search_engine", simplaylist_config::kDefaultSearchEngine, PrefsControl::Kind::Popup,
      PrefsControl::Notify::None},
+    // S43 (K2, K5): under the engine, the search mode and Local's split, which the search strip's right-click menu changes
+    // too. Only a jl_search element reads them.
+    {"search_mode", "search_mode", simplaylist_config::kDefaultSearchMode, PrefsControl::Kind::Popup,
+     PrefsControl::Notify::Settings},
+    {"search_split_local", "search_split_local", simplaylist_config::kDefaultSearchSplitLocal,
+     PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);
 

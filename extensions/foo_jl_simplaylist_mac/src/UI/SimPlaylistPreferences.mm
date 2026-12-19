@@ -98,6 +98,8 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
 @property (nonatomic, strong) NSButton *browsingCheckbox;         // jl.browsing.enabled (S20, Core/BrowsingPrefs.h)
 @property (nonatomic, strong) NSPopUpButton *searchEnginePopup;  // search_engine
+@property (nonatomic, strong) NSPopUpButton *searchModePopup;         // search_mode (S43, K2)
+@property (nonatomic, strong) NSButton *searchSplitLocalCheckbox;  // search_split_local (S43, K5)
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
@@ -220,6 +222,8 @@ static std::string shellDateText(int64_t seconds) {
     _layoutLineCopyButton = c.layoutLineCopyButton;
     _browsingCheckbox = c.browsingCheckbox;
     _searchEnginePopup = c.searchEnginePopup;
+    _searchModePopup = c.searchModePopup;
+    _searchSplitLocalCheckbox = c.searchSplitLocalCheckbox;
 
     _headerPatternField.delegate = self;
     _subgroupPatternField.delegate = self;
@@ -247,6 +251,10 @@ static std::string shellDateText(int64_t seconds) {
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(browsingModeApplied:)
                                                  name:SimPlaylistBrowsingChangedNotification
+                                               object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(settingsChanged:)
+                                                 name:SimPlaylistSettingsChangedNotification
                                                object:nil];
 }
 
@@ -374,6 +382,7 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     selectClampedItem(_searchEnginePopup,
                       simplaylist::searchEngineItem(simplaylist_config::getConfigInt(
                           simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine)));
+    [self refreshSearchControls];
 
     // Load debug rendering
     bool debugRendering = simplaylist_config::getConfigBool(
@@ -522,6 +531,25 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
 // The engine's key alone; Local reads it at its next search and drops the other engine's index then (S30).
 - (void)searchEngineChanged:(id)sender {
     simplaylist_config::setConfigInt(simplaylist_config::kSearchEngine, _searchEnginePopup.indexOfSelectedItem == 1 ? 1 : 0);
+}
+
+// The search mode and Local's split (S43, K2 and K5) as a jl_search element reads them. Reads; writes nothing.
+- (void)refreshSearchControls {
+    selectClampedItem(_searchModePopup, (int64_t)simplaylist::loadSearchMode());
+    _searchSplitLocalCheckbox.state = simplaylist::loadSearchSplitLocal() ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+// The search strip's menu changes the same two while the page is open.
+- (void)settingsChanged:(NSNotification *)notification {
+    [self refreshSearchControls];
+}
+
+- (void)searchModeChanged:(id)sender {
+    simplaylist::storeSearchMode(searchModeOf(_searchModePopup.indexOfSelectedItem));
+}
+
+- (void)searchSplitLocalChanged:(id)sender {
+    simplaylist::storeSearchSplitLocal(_searchSplitLocalCheckbox.state == NSControlStateValueOn);
 }
 
 - (void)copyPanelLine:(const std::string &)line {

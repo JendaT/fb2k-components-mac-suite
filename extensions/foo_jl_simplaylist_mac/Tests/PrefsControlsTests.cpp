@@ -63,6 +63,8 @@ const Expected kExpected[] = {
     {"album_art_size", simplaylist_config::kDefaultAlbumArtSize, Kind::Slider, Notify::Settings},
     {"album_colors", simplaylist_config::kDefaultAlbumColors, Kind::Checkbox, Notify::Settings},
     {"search_engine", simplaylist_config::kDefaultSearchEngine, Kind::Popup, Notify::None},
+    {"search_mode", simplaylist_config::kDefaultSearchMode, Kind::Popup, Notify::Settings},
+    {"search_split_local", simplaylist_config::kDefaultSearchSplitLocal, Kind::Checkbox, Notify::Settings},
 };
 
 }  // namespace
@@ -70,9 +72,9 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 27,
-             "27 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
-             "linked_display_style and search_display_style (A2b)");
+    CHECK_EQ(kPrefsControlCount, 29,
+             "29 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
+             "linked_display_style and search_display_style (A2b), search_mode and search_split_local (S43)");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
