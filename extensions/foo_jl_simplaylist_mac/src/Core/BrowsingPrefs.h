@@ -7,9 +7,10 @@
 //  D250 (p9-design P9-1) hid Browsing in 2.0: with kBrowsingOffered (Core/BrowsingOffered.h) false, effectiveBrowsingMode
 //  makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a probe's value when there
 //  is one and as 0 otherwise. Unified search brings it back (U2-2, design 4.2): kBrowsingOffered is true, so the stored
-//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine and the panel
-//  lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5). Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome
-//  Sheet button's title (p8-design Z7, 4.6) is the page's.
+//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine, the search mode
+//  and Local's split (S43), and the panel lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5).
+//  Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome Sheet button's
+//  title (p8-design Z7, 4.6) is the page's.
 //
 //  The router reads the switch as on only at 1, and any other value as off (jl_router::Router::browsingOn), so the box
 //  was checked exactly then, and a click wrote 1 or 0 and nothing else.
@@ -47,6 +48,15 @@ inline constexpr const char *kSearchEngineHeading = "Search engine";
 inline constexpr const char *kSearchEngineItems[] = {"foobar2000", "SimPlaylist (fast)"};
 inline constexpr const char *kSearchEngineHint =
     "A search with field syntax, such as artist HAS bach, always uses foobar2000's.";
+// The search mode (S43, K2): the config key search_mode, 0 Preview, 1 Instant. The pop-up's items, in the key's order, are
+// the search strip's two radio items too.
+inline constexpr const char *kSearchModeHeading = "Search results";
+inline constexpr const char *kSearchModeItems[] = {"Preview while typing", "Fill the Browser as you type"};
+inline constexpr const char *kSearchModeHint =
+    "Fill needs Browsing, a Browser panel and a local source; Return always shows.";
+// Under it the split's checkbox (K5): search_split_local, with the strip's own title and tooltip (Core/LocalScope.h).
+inline constexpr const char *kSplitLocalHint =
+    "Local lists two sources: tracks in your Media Library, and tracks only your playlists hold.";
 inline constexpr const char *kPanelLinesHeading = "Panel lines";
 inline constexpr const char *kPanelLinesHint = "Copies a line to paste into the layout editor or a JL Shell layout.";
 // The heading's (?): what each of the four panels is, then how to place one.

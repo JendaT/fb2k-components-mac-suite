@@ -35,6 +35,34 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 
 }  // namespace
 
+@implementation JLSearchStripMenuItem
+
+- (instancetype)initWithTitle:(NSString *)title
+                      toolTip:(NSString *)toolTip
+                          tag:(NSInteger)tag
+                           on:(BOOL)on
+                    separator:(BOOL)separator {
+    self = [super init];
+    if (self) {
+        _title = [title copy];
+        _toolTip = [toolTip copy];
+        _tag = tag;
+        _on = on;
+        _separator = separator;
+    }
+    return self;
+}
+
++ (instancetype)itemWithTitle:(NSString *)title toolTip:(NSString *)toolTip tag:(NSInteger)tag on:(BOOL)on {
+    return [[self alloc] initWithTitle:title toolTip:toolTip tag:tag on:on separator:NO];
+}
+
++ (instancetype)separatorItem {
+    return [[self alloc] initWithTitle:@"" toolTip:nil tag:0 on:NO separator:YES];
+}
+
+@end
+
 @implementation JLSearchStripLine
 
 + (instancetype)lineWithText:(NSString *)text action:(NSString *)actionTitle tag:(NSInteger)tag {
@@ -344,16 +372,23 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (NSMenu *)menuAtPoint:(NSPoint)point {
-    if (self.menuItemTitle.length == 0 || [self lineIndexAtPoint:point] < 0) return nil;
+    if (_menuItems.count == 0 || !NSPointInRect(point, self.bounds)) return nil;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     menu.autoenablesItems = NO;
-    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:self.menuItemTitle
-                                                  action:@selector(menuItemChosen:)
-                                           keyEquivalent:@""];
-    item.target = self;
-    item.toolTip = self.menuItemToolTip;
-    item.state = self.menuItemOn ? NSControlStateValueOn : NSControlStateValueOff;
-    [menu addItem:item];
+    for (JLSearchStripMenuItem *each in _menuItems) {
+        if (each.separator) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:each.title
+                                                      action:@selector(menuItemChosen:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = each.tag;
+        item.toolTip = each.toolTip;
+        item.state = each.on ? NSControlStateValueOn : NSControlStateValueOff;
+        [menu addItem:item];
+    }
     return menu;
 }
 
@@ -362,7 +397,7 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
 }
 
 - (void)menuItemChosen:(NSMenuItem *)sender {
-    if (self.onMenuItem) self.onMenuItem();
+    if (self.onMenuItem) self.onMenuItem(sender.tag);
 }
 
 - (void)drawRect:(NSRect)dirtyRect {

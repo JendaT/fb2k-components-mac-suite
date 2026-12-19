@@ -283,6 +283,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         size_t refs = 0;         // track refs: how many went
         bool query = false;      // Enter's: a query ref, whose empty result is "No matches in <source>"
         ShowKey key;             // Show's (S43)
+        std::function<bool()> mayWrite;  // a settle's (S43), asked right before its write; none for what was asked for
         std::string failText;    // a failure with no message of the provider's
     };
     ResolveUse showUse;
@@ -410,7 +411,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         key.engine = (int)simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine,
                                                            simplaylist_config::kDefaultSearchEngine);
         key.generation = generation;
-        if (what != ShowKey::What::Rows && registry().providers[providerOf[source]].guid == localSourceGuidText()) {
+        if (what != ShowKey::What::Rows && isLocal(source)) {
             key.corpus = localCorpusId();
             key.sort = localSortPattern();
         }
@@ -471,6 +472,24 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         probeTask[source] = 0;
 #endif
     }
+
+    // Whether the running resolve is a settle's.
+    bool settling() const { return showDone && showUse.mayWrite; }
+
+    bool isLocal(size_t source) const {
+        return registry().providers[providerOf[source]].guid == localSourceGuidText();
+    }
+
+    // The marked source's track total as a settle reads it.
+    InstantHits hitsOf(size_t source) const {
+        const SearchSession::TrackTotal total = session.trackTotal(source);
+        return instantHits(total.pending, total.exact);
+    }
+
+    // A source's full result for the text, shown: Return's, or with mayWrite a settle's. Held when the Browser holds the
+    // same key's Show.
+    void showResults(size_t target, ShowKey key, std::function<bool()> mayWrite,
+                     std::function<void(ShowOutcome, std::string)> done);
 
     void cancelShow() {
         showGeneration++;
@@ -658,6 +677,11 @@ public:
             impl->finishShow(ShowOutcome::Failed, std::move(text));
             return;
         }
+        // A settle whose moment passed, or that found more than its search counted, writes nothing (S43).
+        if (impl->showUse.mayWrite && (tracks.get_count() > kInstantMaxHits || !impl->showUse.mayWrite())) {
+            impl->finishShow(ShowOutcome::Nothing, std::string());
+            return;
+        }
         // The corpus the resolve read, not the one at the ask: the first Return may come before there is one.
         if (const uint64_t corpus = localResolvedCorpus()) impl->showUse.key.corpus = corpus;
         // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
@@ -825,46 +849,92 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
 void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> done) {
     Impl &impl = *m_impl;
     if (impl.closed || registry().quitting) return;
-    impl.cancelShow();  // one resolve at a time: a running Show's or verb's gives way (U3-1 P4)
+    // One resolve at a time: a running Show's or verb's gives way (U3-1 P4). A settle's may be this Return's own.
+    if (!impl.settling()) impl.cancelShow();
     const int64_t now = nowMs();
     const std::optional<size_t> target = impl.session.returnPressed(now);
     impl.enterFlag = true;
     impl.pump();
     impl.enterFlag = false;
     if (!target) {
+        impl.cancelShow();
         impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
         return;
     }
     ShowKey key = impl.showKey(ShowKey::What::Results, *target, impl.session.searchGeneration(*target));
     key.text = impl.text;
-    if (sameShow(impl.shownKey, key) && impl.holdsLastShow()) {
-        impl.showLater(std::move(done), ShowOutcome::Held, std::string());
+    if (impl.settling()) {
+        if (sameShow(impl.showUse.key, key)) {
+            // The settle running is this Show: it is Return's from here on, so nothing drops its write (S43).
+            impl.showUse.mayWrite = nullptr;
+            impl.showDone = std::move(done);
+            return;
+        }
+        impl.cancelShow();
+    }
+    impl.showResults(*target, std::move(key), nullptr, std::move(done));
+}
+
+void HostSession::Impl::showResults(size_t target, ShowKey key, std::function<bool()> mayWrite,
+                                    std::function<void(ShowOutcome, std::string)> done) {
+    if (sameShow(shownKey, key) && holdsLastShow()) {
+        showLater(std::move(done), ShowOutcome::Held, std::string());
         return;
     }
-    if (impl.session.knownEmpty(*target)) {
-        impl.showLater(std::move(done), ShowOutcome::NoMatches, impl.session.noMatchesText(*target));
+    if (session.knownEmpty(target)) {
+        showLater(std::move(done), ShowOutcome::NoMatches, session.noMatchesText(target));
         return;
     }
-    Provider &p = impl.provider(*target);
+    Provider &p = provider(target);
     // A source that can't resolve, or isn't ready (its line says why: Local's library still loading), shows nothing.
-    if ((p.caps & jl_cap_resolve) == 0 || p.broken || impl.states[*target] != jl_state_ready) {
-        impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
+    if ((p.caps & jl_cap_resolve) == 0 || p.broken || states[target] != jl_state_ready) {
+        showLater(std::move(done), ShowOutcome::Nothing, std::string());
         return;
     }
-    Impl::ResolveUse use;
-    use.show.label = impl.label;
-    use.show.query = impl.text;
+    ResolveUse use;
+    use.show.label = label;
+    use.show.query = text;
     use.show.entity = p.guid;
     use.query = true;
     use.key = std::move(key);
+    use.mayWrite = std::move(mayWrite);
     use.failText = p.name + " couldn't show its results";
-    const std::string text = impl.text;  // the ref's id, borrowed for the call
+    const std::string query = text;  // the ref's id, borrowed for the call
     jl_entity_ref ref;
     ref.kind = jl_kind_query;
-    ref.id = text.c_str();
+    ref.id = query.c_str();
     ref.location = "";
     ref.subsong = 0;
-    impl.startResolve(*target, &ref, 1, std::move(use), std::move(done));
+    startResolve(target, &ref, 1, std::move(use), std::move(done));
+}
+
+void HostSession::settle(std::function<bool()> mayWrite, std::function<void(ShowOutcome, std::string)> done) {
+    Impl &impl = *m_impl;
+    if (impl.closed || registry().quitting) return;
+    const std::optional<size_t> target = impl.session.marked();
+    if (impl.showDone || !target || !impl.isLocal(*target) || impl.hitsOf(*target) != InstantHits::Under) {
+        impl.showLater(std::move(done), ShowOutcome::Nothing, std::string());
+        return;
+    }
+    ShowKey key = impl.showKey(ShowKey::What::Results, *target, impl.session.searchGeneration(*target));
+    key.text = impl.text;
+    impl.showResults(*target, std::move(key), std::move(mayWrite), std::move(done));
+}
+
+void HostSession::cancelSettle() {
+    if (m_impl->settling()) m_impl->cancelShow();
+}
+
+std::optional<size_t> HostSession::markedSource() const { return m_impl->session.marked(); }
+
+bool HostSession::localMarked() const {
+    const std::optional<size_t> marked = m_impl->session.marked();
+    return marked && m_impl->isLocal(*marked);
+}
+
+InstantHits HostSession::markedHits() const {
+    const std::optional<size_t> marked = m_impl->session.marked();
+    return marked ? m_impl->hitsOf(*marked) : InstantHits::Pending;
 }
 
 SearchRowVerbs::Plan HostSession::verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb) {
@@ -1057,8 +1127,8 @@ bool HostSession::stillUsable(const SearchSession::LayoutItem &focused) const {
     return m_impl->session.stillUsable(focused);
 }
 
-HostLine HostSession::line(size_t source) const {
-    const SearchSession::Line line = m_impl->session.line(source, nowMs());
+HostLine HostSession::line(size_t source, bool toShow) const {
+    const SearchSession::Line line = m_impl->session.line(source, nowMs(), toShow);
     HostLine out;
     out.visible = line.visible;
     out.text = line.text;

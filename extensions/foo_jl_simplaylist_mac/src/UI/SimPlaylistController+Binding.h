@@ -63,4 +63,8 @@ NS_ASSUME_NONNULL_BEGIN
 // jl_search with jl_browser=none has no panel of its own, so it doesn't count. Main thread.
 BOOL SimPlaylistVisibleBrowserPanelExists(void);
 
+// Whether a view is in a panel that shows the Browser playlist, its header, band and scrollers included: where a click, a
+// key or the focus is the user acting in the Browser (S43, K2). Main thread.
+BOOL SimPlaylistViewIsInBrowserPanel(NSView *_Nullable view);
+
 NS_ASSUME_NONNULL_END

@@ -1002,8 +1002,12 @@
 
 // A Move from another playlist copies into the Browser (S43, K1): what the drag's cursor says, as the commands do it.
 - (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
+    return [self showsBrowserPlaylist];
+}
+
+- (BOOL)showsBrowserPlaylist {
     __block BOOL browser = NO;
-    simplaylist::runGuarded("Drop target", ^{
+    simplaylist::runGuarded("Browser panel", ^{
         browser = [self->_commands showsBrowser];
     });
     return browser;

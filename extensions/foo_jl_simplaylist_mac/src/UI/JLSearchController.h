@@ -7,8 +7,17 @@
 //  stack: the field at its own height, the strip at its content's, the Browser the rest. The root has no intrinsic
 //  size, hugs at 1 and holds its children by frames alone, so nothing inside sizes the element (S19).
 //
-//  - Typing only reads: each change goes to the element's source-host session (Integration/SourceHost.h), opened at
-//    the first character typed, and the strip shows the lines the host words.
+//  - Typing reads: each change goes to the element's source-host session (Integration/SourceHost.h), opened at the first
+//    character typed, and the strip shows the lines the host words. In Preview, the default search mode, it only reads.
+//  - Instant (S43, K2; search_mode 1): the Browser fills as the user types. It applies while Browsing is on, a Browser
+//    panel is visible, the marked source is Local's and its exact track total is at most 30,000
+//    (Core/SearchElementPolicy.h's instantApplies); otherwise the element is as in Preview, and over that ceiling the
+//    marked line ends in "↵ to show". While it applies the results never cover the Browser. A settle comes 300 ms after
+//    the last edit, from 2 characters: the marked source's tracks shown by Return's key and hold (a held key writes
+//    nothing), the focus left in the field, no notice. None while an input method composes; the commit asks for it.
+//    Down and Return run a pending one now and wait for a running one. The user acting in a panel showing the Browser
+//    (a click, a key, the focus moved there) cancels a pending settle, and a click or a key drops a running one's write.
+//    A text whose settle or Show came is not shown again without an edit or another source marked.
 //  - Return with text: while Browsing is off the strip shows Browsing's prompt (design 3.2, U2-2) and nothing is resolved
 //    or written; its [Turn On Browsing] writes jl.browsing.enabled = 1 alone, as Preferences' checkbox does, and once the
 //    router has applied it the same Return goes on, if the field still holds its text; [Not Now] clears the prompt.
@@ -23,7 +32,8 @@
 //    The key's repeats are swallowed until it is let go.
 //  - Esc clears the text; on an empty field it focuses the embedded Browser.
 //  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
-//    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown), they
+//    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown; never while
+//    Instant fills the Browser), they
 //    cover the embedded Browser: its root at alpha 0 (never hidden, so the status pill and S21 see it as before, D8)
 //    and out of the accessibility tree, the results above it with its frame. With jl_browser=none they show under the
 //    strip. Every Return outcome dismisses its text (D6; Browsing's prompt isn't one); an edit that changes the text
@@ -47,10 +57,12 @@
 //  - The strip's List, Rows and Grid icons (display-profiles design A.5, H6) light the search view's style and a click
 //    stores another in search_display_style; they follow SettingsChanged. Hidden when the layout pins jl_style. Shown with
 //    jl_browser=none too: the style is the search view's wherever it shows.
-//  - The strip's right-click menu (U3-1 P6, H7, D17): "Split Local Results (Test)", checked while search_split_local is
-//    1, a test setting off by default; choosing it stores the other value and posts SettingsChanged. On a change the
-//    element opens a new session with the value and gives it the field's text before the old one closes, so Local's
-//    corpus stays; Local then lists as Library and Elsewhere, or as Local again.
+//  - The strip's right-click menu, anywhere on it (S43, K5; U3-1 P6, D17): the search mode, "Preview while typing" or
+//    "Fill the Browser as you type", and "Split Local Results (Test)", checked while search_split_local is 1, a test
+//    setting off by default. Preferences has the same two; either place stores through SimPlaylistSettingsLoader.h, which
+//    posts SettingsChanged. On a change of the split the element opens a new session with the value and gives it the
+//    field's text before the old one closes, so Local's corpus stays; Local then lists as Library and Elsewhere, or as
+//    Local again.
 //
 //  The embedded panel gets its own instantiate mark, so the probe counts it as a panel. SDK-free header; the .mm is the
 //  SDK side.
@@ -98,6 +110,16 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeDragStatsKnownAt:(NSInteger)index;
 // S43: how many Delete repeats the key monitor has swallowed.
 - (NSUInteger)probeDeleteRepeatsSwallowed;
+// S43 (K2): the settle's phase (InstantSettle::Phase's number) and whether one is owed to the end of a composition; how
+// often the results came to show, however briefly; the Browser input counted; when the last settle's resolve was asked for
+// and when its outcome came (CLOCK_UPTIME_RAW, 0 before the first). The block is called as a settle's resolve has begun.
+- (NSInteger)probeSettlePhase;
+- (BOOL)probeSettleOwed;
+- (NSUInteger)probeCovers;
+- (uint64_t)probeBrowserInputs;
+- (uint64_t)probeSettleRanNs;
+- (uint64_t)probeSettleLandedNs;
+@property (nonatomic, copy, nullable) dispatch_block_t probeSettleRuns;
 // U3-1 P6 review: every element's refreshes since launch, their count and time on main (the busy watch's attribution).
 + (uint64_t)probeRefreshCount;
 + (uint64_t)probeRefreshTotalNs;

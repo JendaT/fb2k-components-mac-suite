@@ -28,6 +28,9 @@
 //  - The last Show (S43): its key (Core/SearchElementPolicy.h's ShowKey) and its hold (Core/ShowHold.h). While the Browser
 //    holds it, Return, Show all or a row's Show with the same key writes nothing (Held). A session that replaces this one
 //    takes the hold over and not the key, which names this session's searches.
+//  - A settle (S43, K2): Instant's Show while typing, of the marked source when it is Local's, by Return's key and hold.
+//    It starts no search, gives way to everything asked for, and asks the element once more right before it writes. A
+//    Return with the same key takes a running one over instead of starting again.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -37,6 +40,7 @@
 
 #pragma once
 
+#include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
 #include "../Core/VolumeLocality.h"
@@ -97,8 +101,19 @@ public:
     // main, always a hop later, unless the next keystroke (a resolve's Show), the session's end or the quit comes
     // first.
     void returnPressed(std::function<void(ShowOutcome, std::string)> done);
-    // Whether a Show's resolve is running, Enter's or a row verb's (the strip's spinner after 150 ms).
+    // Whether a Show's resolve is running, Enter's, a row verb's or a settle's (the strip's spinner after 150 ms).
     bool showing() const;
+    // S43's settle (K2): the marked source's full result shown as Return shows it, by the same key and hold, and nothing
+    // else: no enter-only source starts, and none is made due. mayWrite is asked on main right before the write: false,
+    // or more tracks than the ceiling, and nothing is written. done as returnPressed's: Nothing for that, for a marked
+    // source that isn't Local's or isn't under the ceiling, and while another Show or verb resolves.
+    void settle(std::function<bool()> mayWrite, std::function<void(ShowOutcome, std::string)> done);
+    // A settle's running resolve cancelled, its done never called; a Return's or a verb's goes on.
+    void cancelSettle();
+    // The Enter target; none with no text. Whether it is one of Local's, and what its track total says to a settle.
+    std::optional<size_t> markedSource() const;
+    bool localMarked() const;
+    InstantHits markedHits() const;
     // A verb on a result item (U3-1 P4): what it would do now (Core/SearchRowVerbs.h), Browsing's mode, the item's
     // usability and the provider's natural context read; Prompt and None are the element's to show.
     SearchRowVerbs::Plan verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb);
@@ -122,7 +137,8 @@ public:
     size_t sourceCount() const;
     // Whether this session lists Local as Library and Elsewhere: search_split_local as open() read it.
     bool splitLocal() const;
-    HostLine line(size_t source) const;
+    // toShow: SearchSession::line's, the marked line's "↵ to show" (S43).
+    HostLine line(size_t source, bool toShow = false) const;
     // The results, line by line (SearchSession::Session::layout).
     std::vector<SearchSession::LayoutItem> layout() const;
     // A filled or stale item's row, copied; nothing for any other item, or a filled one whose search was replaced.

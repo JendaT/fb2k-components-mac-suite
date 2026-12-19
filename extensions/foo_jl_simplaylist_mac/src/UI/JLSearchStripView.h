@@ -18,8 +18,9 @@
 //  A left-click on a line that isn't a prompt and whose tag is a source's (0 or more) hands that tag to onLineClick
 //  (U3-1 M4: the element marks that source); a click on a button or the icons is theirs, anywhere else nothing.
 //
-//  A right-click on any line opens the strip's menu (U3-1 P6, D17): one item, menuItemTitle, with its tooltip and a check
-//  mark while menuItemOn; choosing it calls onMenuItem. No menu while menuItemTitle is nil, nor off the lines.
+//  A right-click anywhere on the strip opens its menu (U3-1 P6, D17; S43, K5): menuItems, each with its title, its tooltip
+//  and a check mark while it is on, and separators between; choosing one hands its tag to onMenuItem. No menu with no
+//  items.
 //
 //  Its height is its content's at a width (preferredHeightForWidth:), which the element reads when it places the strip;
 //  the strip itself sets no constraint, so it never sizes the element (S19). Frames only.
@@ -44,6 +45,17 @@ NS_ASSUME_NONNULL_BEGIN
                            tag:(NSInteger)tag
                   secondAction:(nullable NSString *)secondTitle
                      secondTag:(NSInteger)secondTag;
+@end
+
+// An item of the strip's right-click menu, or a separator.
+@interface JLSearchStripMenuItem : NSObject
+@property (nonatomic, copy, readonly) NSString *title;  // "" for a separator
+@property (nonatomic, copy, readonly, nullable) NSString *toolTip;
+@property (nonatomic, readonly) NSInteger tag;  // given back to onMenuItem
+@property (nonatomic, readonly) BOOL on;        // its check mark
+@property (nonatomic, readonly) BOOL separator;
++ (instancetype)itemWithTitle:(NSString *)title toolTip:(nullable NSString *)toolTip tag:(NSInteger)tag on:(BOOL)on;
++ (instancetype)separatorItem;
 @end
 
 @interface JLSearchStripView : NSView
@@ -77,14 +89,12 @@ NS_ASSUME_NONNULL_BEGIN
 // The buttons shown, by title, for the probe: nil for none with that title.
 - (nullable NSButton *)buttonTitled:(NSString *)title;
 
-// The right-click menu's item (U3-1 P6): its title (nil for no menu), its tooltip, its check mark, and what choosing it
-// does. The element sets them; the menu is made at each right-click from what they are then.
-@property (nonatomic, copy, nullable) NSString *menuItemTitle;
-@property (nonatomic, copy, nullable) NSString *menuItemToolTip;
-@property (nonatomic) BOOL menuItemOn;
-@property (nonatomic, copy, nullable) void (^onMenuItem)(void);
+// The right-click menu's items, in order, and what choosing one does, by its tag. The element sets them; the menu is made
+// at each right-click from what they are then.
+@property (nonatomic, copy) NSArray<JLSearchStripMenuItem *> *menuItems;
+@property (nonatomic, copy, nullable) void (^onMenuItem)(NSInteger tag);
 
-// The menu a right-click at a point in the strip's coordinates opens: nil off the lines or with no item. For
+// The menu a right-click at a point in the strip's coordinates opens: nil outside the strip or with no items. For
 // menuForEvent:, the probe and the tests.
 - (nullable NSMenu *)menuAtPoint:(NSPoint)point;
 

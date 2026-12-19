@@ -7,9 +7,10 @@
 //  of it with nothing overlapping; hidden, the line takes the room back; the lit segment follows litStyle, none for a
 //  value that is no style; a click hands the clicked style to onStyleClick once; a prompt on the first line wraps short of
 //  the icons; the strip's height is the same with them shown. U3-1 P3: a point finds its line; a left-click on a source's
-//  line, its text included, hands its tag over once, and one on a notice, a prompt or a button doesn't. U3-1 P6: a
-//  right-click on any line, a notice's included, gives the menu's one item with its title, tooltip and check mark, which
-//  calls onMenuItem once; off the lines, or with no title, no menu. Run by Scripts/build.sh.
+//  line, its text included, hands its tag over once, and one on a notice, a prompt or a button doesn't. S43 (U3-1 P6): a
+//  right-click anywhere in the strip, on a line or off every one, gives the menu of menuItems, each item with its title,
+//  tooltip, tag and check mark, the separators between; choosing one hands its tag to onMenuItem once; outside the strip, or
+//  with no items, no menu. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchStripView.mm
 // TEST_FRAMEWORKS: AppKit
@@ -195,30 +196,46 @@ void testMenu() {
     strip.lines = @[[JLSearchStripLine lineWithText:@"Library: 12 tracks" action:nil tag:0],
                     [JLSearchStripLine lineWithText:@"Elsewhere: 40 tracks" action:nil tag:1],
                     [JLSearchStripLine lineWithText:@"A notice" action:nil tag:-1]];
-    CHECK([strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))] == nil, "no title: no menu");
+    CHECK([strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))] == nil, "no items: no menu");
     __block int chosen = 0;
-    strip.menuItemTitle = @"Split Local Results (Test)";
-    strip.menuItemToolTip = @"Splits Local into Library and Elsewhere.";
-    strip.onMenuItem = ^{
+    __block NSInteger chosenTag = 0;
+    strip.menuItems = @[[JLSearchStripMenuItem itemWithTitle:@"Preview" toolTip:nil tag:1 on:YES],
+                        [JLSearchStripMenuItem itemWithTitle:@"Fill" toolTip:nil tag:2 on:NO],
+                        [JLSearchStripMenuItem separatorItem],
+                        [JLSearchStripMenuItem itemWithTitle:@"Split" toolTip:@"Splits Local in two." tag:3 on:NO]];
+    strip.onMenuItem = ^(NSInteger tag) {
         chosen++;
+        chosenTag = tag;
     };
     NSMenu *menu = [strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))];
-    CHECK(menu != nil && menu.numberOfItems == 1, "on the first line: the menu, one item");
-    NSMenuItem *item = menu.itemArray.firstObject;
-    CHECK([item.title isEqualToString:@"Split Local Results (Test)"], "its title");
-    CHECK([item.toolTip isEqualToString:@"Splits Local into Library and Elsewhere."], "its tooltip");
-    CHECK(item.state == NSControlStateValueOff && item.enabled, "unchecked while off, enabled");
-    [menu performActionForItemAtIndex:0];
-    CHECK(chosen == 1, "choosing it calls onMenuItem once");
-    strip.menuItemOn = YES;
+    CHECK(menu != nil && menu.numberOfItems == 4, "on the first line: the menu, its items in order");
+    NSArray<NSMenuItem *> *items = menu.itemArray;
+    CHECK([items[0].title isEqualToString:@"Preview"] && [items[1].title isEqualToString:@"Fill"] &&
+              [items[3].title isEqualToString:@"Split"],
+          "their titles");
+    CHECK(items[2].isSeparatorItem && !items[0].isSeparatorItem && !items[3].isSeparatorItem, "the separator between");
+    CHECK(items[0].state == NSControlStateValueOn && items[1].state == NSControlStateValueOff &&
+              items[3].state == NSControlStateValueOff,
+          "a check mark on the one that is on");
+    CHECK(items[0].toolTip == nil && [items[3].toolTip isEqualToString:@"Splits Local in two."], "their tooltips");
+    CHECK(items[0].enabled && items[1].enabled && items[3].enabled, "all enabled");
+    [menu performActionForItemAtIndex:1];
+    CHECK(chosen == 1 && chosenTag == 2, "choosing one hands its tag over once");
+    [menu performActionForItemAtIndex:3];
+    CHECK(chosen == 2 && chosenTag == 3, "and another its own");
+    strip.menuItems = @[[JLSearchStripMenuItem itemWithTitle:@"Split" toolTip:nil tag:3 on:YES]];
     NSMenu *on = [strip menuForEvent:rightClickAt(strip, NSMakePoint(300, 4 + 20 + 10))];
-    CHECK(on != nil && on.itemArray.firstObject.state == NSControlStateValueOn, "on the second line past its text: checked");
-    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 40 + 10)] != nil, "on a notice too: any line");
-    CHECK([strip menuAtPoint:NSMakePoint(30, 2)] == nil, "the padding above: none");
-    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 60 + 10)] == nil, "below the last line: none");
-    CHECK(chosen == 1, "made menus call nothing by themselves");
+    CHECK(on != nil && on.numberOfItems == 1 && on.itemArray.firstObject.state == NSControlStateValueOn,
+          "on the second line past its text: the items as they are now");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 40 + 10)] != nil, "on a notice too");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 2)] != nil, "in the padding above");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 60 + 10)] != nil, "below the last line");
+    CHECK([strip menuAtPoint:NSMakePoint(419, 119)] != nil, "in the far corner");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 121)] == nil && [strip menuAtPoint:NSMakePoint(-1, 10)] == nil,
+          "outside the strip: none");
+    CHECK(chosen == 2, "made menus call nothing by themselves");
     strip.lines = @[];
-    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 10)] == nil, "no lines: none");
+    CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 10)] != nil, "with no lines too");
 }
 
 }  // namespace

@@ -10,6 +10,7 @@
 #include "../Core/KindStyle.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
+#import "../Core/SimPlaylistNotifications.h"
 #import "../../../../shared/UIStyles.h"
 
 namespace simplaylist {
@@ -55,6 +56,28 @@ int64_t loadKindStyle(PlaylistKind kind) {
 DisplayStyle loadDisplayStyle() {
     return acceptedDisplayStyle(
         simplaylist_config::getConfigInt(simplaylist_config::kDisplayStyle, simplaylist_config::kDefaultDisplayStyle));
+}
+
+SearchMode loadSearchMode() {
+    return searchModeOf(
+        simplaylist_config::getConfigInt(simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode));
+}
+
+void storeSearchMode(SearchMode mode) {
+    if (mode == loadSearchMode()) return;
+    simplaylist_config::setConfigInt(simplaylist_config::kSearchMode, (int64_t)mode);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+bool loadSearchSplitLocal() {
+    return simplaylist_config::getConfigBool(simplaylist_config::kSearchSplitLocal,
+                                             simplaylist_config::kDefaultSearchSplitLocal != 0);
+}
+
+void storeSearchSplitLocal(bool split) {
+    if (split == loadSearchSplitLocal()) return;
+    simplaylist_config::setConfigBool(simplaylist_config::kSearchSplitLocal, split);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
 }
 
 double loadGroupColumnWidth() {

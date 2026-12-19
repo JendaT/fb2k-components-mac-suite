@@ -34,6 +34,8 @@ constexpr CGFloat kSideInset = 8;
 @implementation JLSearchBar {
     NSSearchField *_field;
     NSString *_reported;  // the text last reported, so a change is reported once
+    BOOL _wasComposing;   // composing, as last told
+    BOOL _composingRead;  // a hop to read composing again is out
 }
 
 + (CGFloat)preferredHeight {
@@ -61,6 +63,10 @@ constexpr CGFloat kSideInset = 8;
         [_field setAccessibilityLabel:@"Search"];
         [self addSubview:_field];
         [self placeField];
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(selectionChanged:)
+                                                     name:NSTextViewDidChangeSelectionNotification
+                                                   object:nil];
     }
     return self;
 }
@@ -135,16 +141,56 @@ constexpr CGFloat kSideInset = 8;
     [self focusMayHaveChanged];
 }
 
-- (void)reportIfChanged {
+- (BOOL)reportIfChanged {
     NSString *now = self.text;
-    if ([now isEqualToString:_reported]) return;
+    if ([now isEqualToString:_reported]) return NO;
     _reported = [now copy];
     if (self.onTextChanged) self.onTextChanged(now);
+    return YES;
 }
 
-// Typing, pasting and deleting.
+- (BOOL)composing {
+    NSText *editor = _field.currentEditor;
+    return [editor isKindOfClass:[NSTextView class]] && [(NSTextView *)editor hasMarkedText];
+}
+
+- (BOOL)hasComposedCharacters:(NSUInteger)count {
+    NSString *text = [self.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    __block NSUInteger found = 0;
+    [text enumerateSubstringsInRange:NSMakeRange(0, text.length)
+                             options:NSStringEnumerationByComposedCharacterSequences |
+                                     NSStringEnumerationSubstringNotRequired
+                          usingBlock:^(NSString *, NSRange, NSRange, BOOL *stop) {
+                              if (++found >= count) *stop = YES;
+                          }];
+    return found >= count;
+}
+
+// Typing, pasting, deleting, and an input method's commit. AppKit tells no change for its marked text.
 - (void)controlTextDidChange:(NSNotification *)notification {
-    [self reportIfChanged];
+    const BOOL composing = self.composing;
+    const BOOL changed = composing != _wasComposing;
+    _wasComposing = composing;
+    if (![self reportIfChanged] && changed && self.onComposingChanged) self.onComposingChanged();
+}
+
+// Marked text moves the editor's selection, which is all AppKit tells of a composition before its commit. Read a hop later:
+// the editor tells an abandoned composition's end before its marked text is gone, and a commit's before its text change.
+- (void)selectionChanged:(NSNotification *)notification {
+    if (notification.object != _field.currentEditor || !(self.composing || _wasComposing) || _composingRead) return;
+    _composingRead = YES;
+    __weak JLSearchBar *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf readComposing];
+    });
+}
+
+- (void)readComposing {
+    _composingRead = NO;
+    const BOOL composing = self.composing;
+    if (composing == _wasComposing) return;
+    _wasComposing = composing;
+    if (self.onComposingChanged) self.onComposingChanged();
 }
 
 // The field's cancel button clears the text through its action, not as an edit.

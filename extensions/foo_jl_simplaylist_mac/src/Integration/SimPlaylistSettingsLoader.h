@@ -8,6 +8,7 @@
 #pragma once
 
 #include "../Core/DisplayStyle.h"
+#include "../Core/SearchElementPolicy.h"
 #include "../Core/SimPlaylistSettings.h"
 
 #include <cstdint>
@@ -43,5 +44,13 @@ DisplayStyle loadDisplayStyle();
 // Stores album colors (experimental), on or off, under the key loadSettings() reads it from: the Display Style menu's
 // toggle stores through here. The caller posts SettingsChanged.
 void storeAlbumColors(bool on);
+
+// The jl_search element's two settings (S43, K2 and K5), which the search strip's right-click menu and Preferences both
+// change: the search mode, and Local split into Library and Elsewhere. Each store writes only a value other than the one
+// read, and posts SettingsChanged then, so every jl_search element and an open Preferences page follow.
+SearchMode loadSearchMode();
+void storeSearchMode(SearchMode mode);
+bool loadSearchSplitLocal();
+void storeSearchSplitLocal(bool split);
 
 }  // namespace simplaylist

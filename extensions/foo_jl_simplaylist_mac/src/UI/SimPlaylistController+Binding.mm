@@ -274,3 +274,11 @@ BOOL SimPlaylistVisibleBrowserPanelExists(void) {
     }
     return NO;
 }
+
+BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) {
+    if (!view) return NO;
+    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
+        if (controller.isViewLoaded && [view isDescendantOf:controller.view]) return [controller showsBrowserPlaylist];
+    }
+    return NO;
+}

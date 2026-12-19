@@ -11,6 +11,10 @@
 //  element's cover rule, which reads the window's first responder again a hop later; and it takes focus back from the
 //  result rows with the text kept, the caret at its end (Up on the first row, Esc in the rows).
 //
+//  S43 (K2): it says whether an input method is composing in it (marked text), tells a hop after that changed when no text
+//  change told it, and counts the text's characters as the user sees them. AppKit tells no text change for marked text, so
+//  onTextChanged comes at the commit.
+//
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //
 
@@ -35,6 +39,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onDown)(void);
 // Focus may have come or gone: the field became first responder, or its editing began or ended.
 @property (nonatomic, copy, nullable) void (^onFocusChanged)(void);
+
+// A composition began, or ended with the text as it was before it; one that ends in another text is told by onTextChanged.
+@property (nonatomic, copy, nullable) void (^onComposingChanged)(void);
+
+// Whether the field's editor has marked text: an input method is composing, and its text isn't the user's yet.
+@property (nonatomic, readonly) BOOL composing;
+// Whether the text, without the spaces around it, has at least count composed characters (one CJK character is one).
+- (BOOL)hasComposedCharacters:(NSUInteger)count;
 
 // Whether the window's first responder is the field or its field editor.
 @property (nonatomic, readonly) BOOL hasFocus;

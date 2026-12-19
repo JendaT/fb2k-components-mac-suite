@@ -124,6 +124,18 @@ int main() {
     CHECK(std::string(kSearchEngineItems[0]) == "foobar2000" && std::string(kSearchEngineItems[1]) == "SimPlaylist (fast)",
           "in the key's order: 0 foobar2000's index, 1 the own one (S30)");
 
+    CHECK(std::string(kSearchModeHeading) == "Search results", "the mode's heading (S43)");
+    CHECK(sizeof(kSearchModeItems) / sizeof(kSearchModeItems[0]) == 2 &&
+              std::string(kSearchModeItems[0]) == "Preview while typing" &&
+              std::string(kSearchModeItems[1]) == "Fill the Browser as you type",
+          "its two choices in the key's order, here and in the strip's menu");
+    CHECK(std::string(kSearchModeHint) ==
+              "Fill needs Browsing, a Browser panel and a local source; Return always shows.",
+          "its hint");
+    CHECK(std::string(kSplitLocalHint) ==
+              "Local lists two sources: tracks in your Media Library, and tracks only your playlists hold.",
+          "the split's hint");
+
     g_context = "the engine pop-up reflects the key as Local reads it";
     CHECK_EQ(searchEngineItem(0), 0, "0: foobar2000");
     CHECK_EQ(searchEngineItem(1), 1, "1: SimPlaylist's own");
