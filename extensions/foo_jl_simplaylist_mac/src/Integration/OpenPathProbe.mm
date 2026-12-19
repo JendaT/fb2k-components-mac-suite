@@ -19564,7 +19564,14 @@ struct MainBusyCounters {
     // Off the CPU inside the timed lock calls: the aborts' and the gate's waits.
     uint64_t lockWaitNs() const { return spans[simplaylist::probe_time::kAbort].offNs + gate.ns; }
     uint64_t waitNs() const { return std::max(blockedNs, lockWaitNs()); }
-    uint64_t judgedNs() const { return (cpuNs > probeNs ? cpuNs - probeNs : 0) + waitNs(); }
+    uint64_t productCpuNs() const { return cpuNs > probeNs ? cpuNs - probeNs : 0; }
+    uint64_t judgedNs() const { return productCpuNs() + waitNs(); }
+    // U3-2 P1b (S41): a pass that paged in, with no lock call and no gate wait: its blocked time can only be the page-ins
+    // (or the scheduler), so the window pick's rule leaves it out. The judged time without it: CPU and the lock waits.
+    bool pageinStall() const {
+        return pageins > 0 && spans[simplaylist::probe_time::kAbort].calls == 0 && gate.count == 0;
+    }
+    uint64_t unpagedNs() const { return pageinStall() ? productCpuNs() + lockWaitNs() : judgedNs(); }
 };
 
 struct MainBusyWatch {
@@ -19588,6 +19595,10 @@ struct MainBusyWatch {
     uint64_t endedNs = 0;            // the last pass's end, for the draw observer
     double drawMaxMs = 0;
     uint64_t resetSampleFailures = 0;
+    // U3-2 P1b: the samples at the reset, so a pick with none reads as unsampled; the most judged time in a pass with a
+    // page-in stall's blocked time left out (MainBusyCounters::unpagedNs).
+    uint64_t resetSamples = 0;
+    double unpagedMaxMs = -1;
     void reset() {
         wokeNs = 0;
         maxMs = 0;
@@ -19605,6 +19616,8 @@ struct MainBusyWatch {
         endedNs = 0;
         drawMaxMs = 0;
         resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+        resetSamples = g_sampler.samples.load(std::memory_order_relaxed);
+        unpagedMaxMs = -1;
     }
 };
 
@@ -19635,6 +19648,7 @@ void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) 
         g_mainBusy.judgedAtNs = g_mainBusy.wokeNs;
         g_mainBusy.judged = pass;
     }
+    g_mainBusy.unpagedMaxMs = std::max(g_mainBusy.unpagedMaxMs, (double)pass.unpagedNs() / 1e6);
     if (busy > g_mainBusy.maxMs) {
         g_mainBusy.maxMs = busy;
         g_mainBusy.maxAtNs = g_mainBusy.wokeNs;
@@ -19666,7 +19680,9 @@ std::string mainBusyFields() {
 }
 
 // U3-2 P1: the rest of the longest pass's attribution, the judged pass and its parts, the longest draw, the load, and
-// whether the sampler read every sample since the reset.
+// whether the sampler read every sample since the reset, and read some (P1b: none isn't sampled). P1b: the judged pass's
+// blocked time, lock calls, gate waits and page-ins, and the most judged time in a pass with a page-in stall's blocked
+// time left out (unpaged_max_ms; the report's window-pick rule, S41).
 std::string mainBusyMoreFields() {
     namespace pt = simplaylist::probe_time;
     const MainBusyWatch &w = g_mainBusy;
@@ -19676,17 +19692,21 @@ std::string mainBusyMoreFields() {
     const double judgedAt = w.judgedAtNs > w.resetNs ? (double)(w.judgedAtNs - w.resetNs) / 1e6 : -1.0;
     double load[3] = {};
     getloadavg(load, 3);
-    const bool sampler = g_sampler.started && g_sampler.failures.load(std::memory_order_relaxed) == w.resetSampleFailures;
+    const bool sampler = g_sampler.started && g_sampler.failures.load(std::memory_order_relaxed) == w.resetSampleFailures &&
+                         g_sampler.samples.load(std::memory_order_relaxed) > w.resetSamples;
     return formatted(
         "busy_probe_ms=%.2f busy_blocked_ms=%.2f busy_probe_blocked_ms=%.2f busy_samples=%llu busy_lock_calls=%llu "
         "busy_lock_ms=%.2f busy_lock_wait_ms=%.2f busy_gate_waits=%llu busy_host_ms=%.2f busy_local_ms=%.2f "
         "busy_cover_ms=%.2f busy_pageins=%llu busy_ref=%d judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=%.1f "
-        "judged_cpu_ms=%.2f judged_probe_ms=%.2f judged_wait_ms=%.2f draw_max_ms=%.2f load1=%.2f sampler=%d",
+        "judged_cpu_ms=%.2f judged_probe_ms=%.2f judged_wait_ms=%.2f judged_blocked_ms=%.2f judged_lock_calls=%llu "
+        "judged_gate_waits=%llu judged_pageins=%llu unpaged_max_ms=%.2f draw_max_ms=%.2f load1=%.2f sampler=%d",
         ms(m.probeNs), ms(m.blockedNs), ms(m.probeBlockedNs), (unsigned long long)m.samples,
         (unsigned long long)m.spans[pt::kAbort].calls, ms(m.spans[pt::kAbort].wallNs + m.gate.ns), ms(m.lockWaitNs()),
         (unsigned long long)m.gate.count, ms(m.spans[pt::kHost].cpuNs), ms(m.spans[pt::kLocal].cpuNs),
         ms(m.spans[pt::kCover].cpuNs), (unsigned long long)m.pageins, m.workersRunning, std::max(0.0, w.judgedMaxMs),
-        w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), w.drawMaxMs, load[0], sampler ? 1 : 0);
+        w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), ms(j.blockedNs),
+        (unsigned long long)j.spans[pt::kAbort].calls, (unsigned long long)j.gate.count, (unsigned long long)j.pageins,
+        std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, load[0], sampler ? 1 : 0);
 }
 
 void mainBusyStart(void (*onLonger)()) {
@@ -19694,6 +19714,7 @@ void mainBusyStart(void (*onLonger)()) {
     g_mainBusy.onLonger = onLonger;
     mainSamplerStart();
     g_mainBusy.resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
+    g_mainBusy.resetSamples = g_sampler.samples.load(std::memory_order_relaxed);
     if (g_mainBusyObserver) return;
     g_mainBusyObserver = CFRunLoopObserverCreate(kCFAllocatorDefault, kCFRunLoopAfterWaiting | kCFRunLoopBeforeWaiting, true,
                                                  0, mainBusyActivity, nullptr);

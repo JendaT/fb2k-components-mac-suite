@@ -8540,27 +8540,36 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search flow: none for lines from before", "| Pick | Longest pass ms | At ms |" not in done.stdout)
 # U3-2 P1 (design S41): sections lines with the judged pass's fields. Each pick's longest pass gets its CPU off ms under
 # its wall time, the probe's own 0.20 ms and no waits, so its judged time is the CPU less 0.20; sf_p1 then sets fields
-# on one pick's line.
-def sf_p1_fields(wall, off=1.5):
+# on one pick's line. From P1b the judged pass's blocked time, lock calls, gate waits and page-ins, and the pick's most
+# judged time without page-in stalls (here the judged time: no page-ins); p1b=False gives a line from P1's build.
+def sf_p1_fields(wall, off=1.5, p1b=True):
     cpu = max(0.0, wall - off)
+    judged = max(0.0, cpu - 0.2)
+    p1b_fields = ("judged_blocked_ms=0.00 judged_lock_calls=3 judged_gate_waits=0 judged_pageins=0 unpaged_max_ms=%.2f "
+                  % judged) if p1b else ""
     return (" busy_at_ms=100.0 busy_key=2 busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=1.00 "
             "busy_deliver_ms=0.05 busy_type_ms=2.00 cpu_max_ms=%.2f busy_probe_ms=0.20 busy_blocked_ms=0.00 "
             "busy_probe_blocked_ms=0.00 busy_samples=6 busy_lock_calls=3 busy_lock_ms=0.02 busy_lock_wait_ms=0.00 "
             "busy_gate_waits=0 busy_host_ms=0.30 busy_local_ms=0.40 busy_cover_ms=0.00 busy_pageins=0 busy_ref=0 "
             "judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=100.0 judged_cpu_ms=%.2f judged_probe_ms=0.20 "
-            "judged_wait_ms=0.00 draw_max_ms=1.50 load1=2.10 sampler=1" % (cpu, cpu, max(0.0, cpu - 0.2), wall, cpu))
+            "judged_wait_ms=0.00 %sdraw_max_ms=1.50 load1=2.10 sampler=1" % (cpu, cpu, judged, wall, cpu, p1b_fields))
 
 
-def sf_p1_lines(lines, off=1.5):
-    return [line + sf_p1_fields(float(re.search(r"busy_max_ms=([0-9.]+)", line).group(1)), off)
+def sf_p1_lines(lines, off=1.5, p1b=True):
+    return [line + sf_p1_fields(float(re.search(r"busy_max_ms=([0-9.]+)", line).group(1)), off, p1b)
             if line.startswith("# search_flow_sections\t") else line for line in lines]
 
 
 SF_P1 = sf_events(sf_p1_lines)
+SF_P1_ONLY = sf_events(lambda lines: sf_p1_lines(lines, p1b=False))  # a line from P1's build, before P1b
 
 
 def sf_p1(pick, base=SF_P1, **fields):
-    """base (SF_P1), then on pick's line (-1: the window pick) each field set."""
+    """base (SF_P1), then on pick's line (-1: the window pick) each field set. A judged time set alone sets the time
+    without page-in stalls to it too, as a pass with no page-ins has."""
+    if "judged_max_ms" in fields and "unpaged_max_ms" not in fields and base is SF_P1:
+        fields["unpaged_max_ms"] = fields["judged_max_ms"]
+
     def change(folder):
         base(folder)
         for field, value in fields.items():
@@ -8589,7 +8598,7 @@ check_true("search flow: and is named as forgiven", "; forgiven, waiting to be s
                                                                                                   SF_RUN22_PICK3)[0])
 check("search flow: run22's window pick, 17.07 ms with 3.81 of CPU, not blocked, passes",
       sf_case(sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
-check("search flow: with 13 ms of it blocked it fails",
+check("search flow: with 13 ms of it blocked, and no page-ins, it fails",
       sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN22_WINDOW, busy_blocked_ms="13.00", judged_max_ms="16.61",
                                                 judged_wait_ms="13.00"))),
       ["a pass of 16.61 ms of CPU and waits (the window pick: wall 17.07 ms at 100.0 ms, CPU 3.81 ms, the probe's own 0.20 "
@@ -8623,6 +8632,46 @@ check("search flow: a pick whose sampler missed a read is judged by the clock",
        "most 1.50 ms; load 2.10)"])
 check_true("search flow: and passes under 16 ms by the clock, named as such", "; 1 pick judged by the clock (no sampler)" in
            sf_evidence(SF_SECTIONS, sf_p1(4, sampler="0"))[0])
+# U3-2 P1b (S41): run23's window pick, the first key after the launch: 20.19 ms by the clock, 3.81 of CPU, 16.61 blocked
+# with 4 page-ins, no lock call and no gate wait. Its blocked time is a page-in stall, forgiven on the window pick only.
+SF_RUN23_WINDOW = dict(busy_max_ms="20.19", busy_cpu_ms="3.81", cpu_max_ms="3.81", busy_blocked_ms="16.61",
+                       busy_lock_calls="0", busy_lock_ms="0.00", busy_pageins="4", judged_max_ms="20.22",
+                       judged_wall_ms="20.19", judged_cpu_ms="3.81", judged_wait_ms="16.61", judged_blocked_ms="16.61",
+                       judged_lock_calls="0", judged_gate_waits="0", judged_pageins="4", unpaged_max_ms="3.61")
+SF_RUN23_STALL = ("; page-in stall forgiven (S41, the window pick): the window pick: a pass of 20.19 ms by the clock, CPU "
+                  "3.81 ms, blocked 16.61 ms with 4 page-ins, no lock call or gate wait; the pick's most CPU and waits in a "
+                  "pass without it 3.61 ms")
+check("search flow P1b: run23's window pick, a page-in stall, passes", sf_case(sf_p1(-1, **SF_RUN23_WINDOW)), "pass")
+SF_RUN23_EVIDENCE = sf_evidence(SF_SECTIONS, sf_p1(-1, **SF_RUN23_WINDOW))[0]
+check_true("search flow P1b: and is named on its own, not as waiting to be scheduled",
+           SF_RUN23_STALL in SF_RUN23_EVIDENCE and "forgiven, waiting to be scheduled" not in SF_RUN23_EVIDENCE)
+check("search flow P1b: the same on another pick fails, as before",
+      sf_evidence(SF_SECTIONS, sf_p1(3, **SF_RUN23_WINDOW)),
+      ["a pass of 20.22 ms of CPU and waits (pick 3: wall 20.19 ms at 100.0 ms, CPU 3.81 ms, the probe's own 0.20 ms, "
+       "waits 16.61 ms)"])
+SF_RUN23_FAIL = ["a pass of 20.22 ms of CPU and waits (the window pick: wall 20.19 ms at 100.0 ms, CPU 3.81 ms, the "
+                 "probe's own 0.20 ms, waits 16.61 ms)"]
+check("search flow P1b: with a lock call in the pass it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_lock_calls="1"))), SF_RUN23_FAIL)
+check("search flow P1b: with a gate wait it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_gate_waits="1"))), SF_RUN23_FAIL)
+check("search flow P1b: with no page-ins it fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, judged_pageins="0"))), SF_RUN23_FAIL)
+check("search flow P1b: another pass of 16.40 ms without the stall fails",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, unpaged_max_ms="16.40"))), SF_RUN23_FAIL)
+check("search flow P1b: 15.90 without it passes",
+      sf_case(sf_p1(-1, **dict(SF_RUN23_WINDOW, unpaged_max_ms="15.90"))), "pass")
+check("search flow P1b: over the ceiling it isn't forgiven",
+      sf_case(sf_p1(-1, **dict(SF_RUN23_WINDOW, busy_max_ms="33.20", judged_wall_ms="33.20"))), "fail: " + SF_SECTIONS)
+check("search flow P1b: a line from P1's build, with no time without stalls, fails as before",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, base=SF_P1_ONLY, **{k: v for k, v in SF_RUN23_WINDOW.items()
+                                                              if not k.startswith(("judged_blocked", "judged_lock",
+                                                                                   "judged_gate", "judged_pageins",
+                                                                                   "unpaged"))})),
+      SF_RUN23_FAIL)
+check("search flow P1b: a pick with no sampler isn't a stall: judged by the clock",
+      sf_evidence(SF_SECTIONS, sf_p1(-1, **dict(SF_RUN23_WINDOW, sampler="0")))[0].startswith(
+          "a pass of 20.19 ms with no sampled waits, by the clock (the window pick:"), True)
 
 
 def sf_recur(change_a, change_b):
@@ -8634,6 +8683,14 @@ check("search flow recur: the same pick forgiven in both runs fails", sf_recur(S
       "fail: pick 3 forgiven in both runs (16.12 and 16.12 ms by the clock)")
 check("search flow recur: different picks pass", sf_recur(SF_RUN22_PICK3, sf_p1(-1, **SF_RUN22_WINDOW)), "pass")
 check("search flow recur: one run's alone passes", sf_recur(SF_RUN22_PICK3, SF_P1), "pass")
+check("search flow recur P1b: the window pick's page-in stall forgiven in both runs fails",
+      sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), sf_p1(-1, **SF_RUN23_WINDOW)),
+      "fail: the window pick forgiven in both runs (20.19 ms by the clock, a page-in stall and 20.19 ms by the clock, a "
+      "page-in stall)")
+check("search flow recur P1b: a stall in one run and the window pick waiting to be scheduled in the other fails",
+      sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), sf_p1(-1, **SF_RUN22_WINDOW)),
+      "fail: the window pick forgiven in both runs (20.19 ms by the clock, a page-in stall and 17.07 ms by the clock)")
+check("search flow recur P1b: a stall in one run alone passes", sf_recur(sf_p1(-1, **SF_RUN23_WINDOW), SF_P1), "pass")
 check("search flow recur: a launch from before P1 can't be compared, and fails", sf_recur(SF_P1, None),
       "fail: no sections line with U3-2 P1's judged fields in flowok.search_flow.r1.app.a1")
 with tempfile.TemporaryDirectory() as folder:
@@ -8648,7 +8705,15 @@ with tempfile.TemporaryDirectory() as folder:
     check_true("search flow: the report's P1 table, a row a pick",
                "| Pick | Probe's own ms | Blocked ms |" in done.stdout and
                "| 3 | 0.20 | 0.00 | 0.00 | 6 | 3 | 0.02 | 0.00 | 0 | 0.30 | 0.40 | 0.00 | 0 | 0 | 12.28 | 16.12 | 100.0 | 12.48 "
-               "| 0.20 | 0.00 | 1.50 | 2.10 | 1 |" in done.stdout)
+               "| 0.20 | 0.00 | 0.00 | 3 | 0 | 0 | 12.28 | 1.50 | 2.10 | 1 |" in done.stdout and
+               "Page-in stall forgiven" not in done.stdout)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report",
+                           sf_copy(folder + "/stall", sf_p1(-1, **SF_RUN23_WINDOW))], stdout=subprocess.PIPE, text=True)
+    check_true("search flow P1b: the report says the stall on its own line",
+               "\nPage-in stall forgiven (S41, the window pick only): the window pick: a pass of 20.19 ms by the clock, "
+               "CPU 3.81 ms, blocked 16.61 ms with 4 page-ins, no lock call or gate wait; the pick's most CPU and waits in "
+               "a pass without it 3.61 ms.\n" in done.stdout and
+               "| 16.61 | 0 | 0 | 4 | 3.61 |" in done.stdout)
 check("search flow: no pick's rows comparable fails", sf_evidence(SF_SECTIONS, sf_events(
     lambda lines: [l.replace("rows_ok=1", "rows_ok=-1") for l in lines])), ["no pick's rows comparable with the index's"])
 check("search flow: an unsettled pick isn't judged", sf_case(lambda f: (

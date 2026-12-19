@@ -36,7 +36,7 @@ Line numbers are hints. Find code by name.
 
 ## Corrections after 2.0.0 (S15-S41)
 
-Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), and S41 the rule for a main-thread pass while typing (D561). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S41 amend the body, the body has not been rewritten: read these first.
+Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), and S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23). **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S41 amend the body, the body has not been rewritten: read these first.
 
 **S15 (wording): the base is simplaylist-v2.0.0.**
 - The design is based on simplaylist-v2.0.0 (8ebce19d), not 1198573e.
@@ -322,7 +322,7 @@ U3-1's plan labels its drift-check rows D1-D27. Those are the plan's own labels,
 - **Noted in review, not fixed (D556, D557):** a large container's queue loop runs on main; `act()` throwing inside `on_resolved` leaves the spinner; a location and subsong held twice in a section plays from the first; the drag promise above.
 - **Probe (D550, D559):** the host trial's core gate (`--engine core`, `started=`, `track_ms=`) and `--split-local`; the flow trial's sections, focus, no-match, verb, row-drag, PNG and split steps over five launches. The probe pins `search_split_local` to 0 unless a plan pins it, as it does the engine (S32, S36). See OPEN_PATH_PROBE.md's search sections.
 
-**S41 (2026-12-19, U3-2 P1; D561): a main-thread pass while typing is judged on its CPU and its waits.**
+**S41 (2026-12-19, U3-2 P1 and P1b; D561): a main-thread pass while typing is judged on its CPU and its waits.**
 S41 amends the 16 ms pass rule U3-1's "Sections while typing" took from S33's Hang rule (S40's Numbers bullet) and
 OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the same rule. S33's Hang rule is unchanged.
 - **Why:** the rule judged a pass's wall time against 16 ms. A typical pick's longest pass reads about 13.5 ms by the
@@ -334,15 +334,23 @@ OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the
   lock. Time waiting to be scheduled is forgiven; blocked time isn't.
 - **Ceiling:** a pass's wall time under 33 ms, two frames at 60 Hz. Any pass over 16.7 ms drops a frame; the rule accepts
   that only when the time over is spent waiting to be scheduled, the machine's load.
+- **The window pick's page-in stall (P1b, run23):** on the window pick only, the first key after the launch, a pass
+  that paged in with no lock call and no gate wait has its blocked time reported on its own line as a page-in stall and
+  forgiven as preemption is. The pick is then held to its most CPU and waits in a pass with such stalls left out, and to
+  the ceiling. Why: in run23 the window pick's blocked time followed its page-ins in all 10 launches (with no page-in
+  1.3-3.0 ms, with one 2.5-4.5 ms, with four 16.6 ms and no lock call, gate wait or refresh in the pass), the same
+  shape as run22's rerun: a cold first key, not a lock and not U3 code. Every other pick is judged as before.
 - **Guards:** a launch with 5 judged picks or more fails when the median time off the CPU of their longest passes is 4 ms
   or more (run21-run22's launches read 1.28-1.87 ms). A pick forgiven in both of two runs fails
-  (`--search-flow-recur`).
-- **Fallback:** a pick whose sampler missed a read, and every line from before U3-2 P1, keeps the wall rule.
+  (`--search-flow-recur`), a page-in stall included.
+- **Fallback:** a pick whose sampler missed a read or read nothing (P1b), and every line from before U3-2 P1, keeps the
+  wall rule. A line from P1's build has no time without stalls, so its window pick is judged as P1 judged it.
 - **Unchanged:** U1's exit row "hang → no main-thread block over 16 ms" (U1-4's exit) and
   section 7's "Host contract" row ("longest main block < 16 ms") mean a pass by the wall clock. The host trial's Hang step
   keeps that rule, and under the core engine stays the known failure (D551) until its excess is explained.
 - **Numbers (run22, 8b42791a):** the most CPU in a judged launch's pass 13.06 ms. One pass in the Browsing-off launch,
-  which no check judges on passes, read 18.48 ms of CPU (22.97 ms wall).
+  which no check judges on passes, read 18.48 ms of CPU (22.97 ms wall). Run23 (a96cbe03): the split launch's window
+  pick 20.19 ms by the clock, 3.81 ms of CPU, 16.61 ms blocked with 4 page-ins (P1b's case).
 
 **Open after the check:**
 - Cloud pinned its enums to the draft's numbers (CloudSourcePolicy.h, 2026-11-19): section 5.4's enum values stay as sent.

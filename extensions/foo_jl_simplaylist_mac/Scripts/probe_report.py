@@ -10595,13 +10595,57 @@ def search_flow_pick_name(r):
 
 def search_flow_judges(r):
     """U3-2 P1 (S41): whether a sections line is judged on its passes' product CPU plus waits: it has the judged pass's
-    fields (a probe from P1 on) and its sampler read every sample. Otherwise the wall rule judges it, as before."""
+    fields (a probe from P1 on) and its sampler read every sample (from P1b, and read at least one). Otherwise the wall
+    rule judges it, as before."""
     return r.get("judged_max_ms") is not None and r.get("sampler") == "1"
+
+
+def search_flow_stall(r):
+    """U3-2 P1b (S41): the window pick's page-in stall, forgiven as preemption is. The pick is judged and its most judged
+    pass (SEARCH_FLOW_PASS_MS or more of CPU and waits) paged in with no lock call and no gate wait, so its blocked time
+    can't be one of the timed waits; with that blocked time left out of every such pass, the pick's most judged time
+    (unpaged_max_ms) is under SEARCH_FLOW_PASS_MS, and its longest pass by the clock under the ceiling. Only the window
+    pick, the first key after the launch (run22, run23: a cold first key's page-ins); every other pick as before, and a
+    line from before P1b has no unpaged_max_ms."""
+    if r.get("window") != "1" or not search_flow_judges(r):
+        return False
+    judged = to_float(r.get("judged_max_ms"))
+    unpaged = to_float(r.get("unpaged_max_ms"))
+    wall = to_float(r.get("busy_max_ms"))
+    pageins = to_int(r.get("judged_pageins"))
+    calls = to_int(r.get("judged_lock_calls"))
+    gate = to_int(r.get("judged_gate_waits"))
+    if None in (judged, unpaged, wall, pageins, calls, gate):
+        return False
+    return (judged >= SEARCH_FLOW_PASS_MS and unpaged < SEARCH_FLOW_PASS_MS and wall < SEARCH_FLOW_WALL_MS and
+            pageins > 0 and calls == 0 and gate == 0)
+
+
+def search_flow_judged_value(r):
+    """The time a judged pick is held to: its most CPU and waits in a pass, or for a forgiven page-in stall (window pick
+    only) the same with the stall's blocked time left out."""
+    return to_float(r.get("unpaged_max_ms" if search_flow_stall(r) else "judged_max_ms"))
+
+
+def search_flow_stall_text(r):
+    """The page-in stall's own words: the pass's wall time, CPU, blocked time and page-ins, and the pick's most judged time
+    without it."""
+    return ("%s: a pass of %s ms by the clock, CPU %s ms, blocked %s ms with %s page-ins, no lock call or gate wait; "
+            "the pick's most CPU and waits in a pass without it %s ms" % (
+                search_flow_pick_name(r), r.get("judged_wall_ms", "-"), r.get("judged_cpu_ms", "-"),
+                r.get("judged_blocked_ms", "-"), r.get("judged_pageins", "-"), r.get("unpaged_max_ms", "-")))
+
+
+def search_flow_forgiven_any(r):
+    """U3-2 P1b: forgiven by either rule, as the recur rule counts it: waiting to be scheduled, or the window pick's
+    page-in stall."""
+    return search_flow_forgiven(r) or search_flow_stall(r)
 
 
 def search_flow_forgiven(r):
     """U3-2 P1: a judged pick whose longest pass was SEARCH_FLOW_PASS_MS or more by the clock, but under the ceiling, and
-    whose most judged time in a pass was under SEARCH_FLOW_PASS_MS: the rest was time waiting to be scheduled."""
+    whose most judged time in a pass was under SEARCH_FLOW_PASS_MS: the rest was time waiting to be scheduled. A page-in
+    stall (search_flow_stall) is forgiven by its own rule, not this one."""
     wall = to_float(r.get("busy_max_ms"))
     judged = to_float(r.get("judged_max_ms"))
     return (search_flow_judges(r) and wall is not None and judged is not None and
@@ -10618,7 +10662,8 @@ def search_flow_off_cpu(r):
 def search_flow_pass_problems(lines, problems):
     """U3-2 P1 (design S41): the passes of a launch whose lines carry the judged fields. A judged pick fails when a pass's
     product CPU plus its waits (judged_max_ms) is SEARCH_FLOW_PASS_MS or more, or its longest pass by the clock is
-    SEARCH_FLOW_WALL_MS or more; a pick whose sampler didn't read every sample, by the wall rule. With
+    SEARCH_FLOW_WALL_MS or more; a pick whose sampler didn't read every sample, by the wall rule. The window pick's page-in
+    stall (P1b, search_flow_stall) is held to its time without the stall, and said on its own. With
     SEARCH_FLOW_MEDIAN_PICKS judged picks or more, the launch fails when the median time off the CPU of their longest
     passes is SEARCH_FLOW_OFFCPU_MEDIAN_MS or more. Appends the problems; returns the passing evidence's words."""
     judged = [r for r in lines if search_flow_judges(r)]
@@ -10630,8 +10675,14 @@ def search_flow_pass_problems(lines, problems):
         top = max(values)
         return top, rows[values.index(top)]
 
+    def worst_judged(rows):
+        values = [search_flow_judged_value(r) for r in rows]
+        values = [SEARCH_INF if v is None else v for v in values]
+        top = max(values)
+        return top, rows[values.index(top)]
+
     if judged:
-        most, at = worst(judged, "judged_max_ms")
+        most, at = worst_judged(judged)
         if most >= SEARCH_FLOW_PASS_MS:
             problems.append("a pass of %s ms of CPU and waits (%s%s)" % (
                 "-" if most == SEARCH_INF else "%.2f" % most, search_flow_pick_name(at), search_flow_judged_text(at)))
@@ -10652,10 +10703,13 @@ def search_flow_pass_problems(lines, problems):
             median, SEARCH_FLOW_OFFCPU_MEDIAN_MS))
     if not judged:
         return ""
-    most, at = worst(judged, "judged_max_ms")
+    most, at = worst_judged(judged)
     text = "; most CPU and waits in a pass %.2f ms (%s%s)" % (most, search_flow_pick_name(at), search_flow_judged_text(at))
     if median is not None:
         text += "; median off the CPU %.2f ms" % median
+    stalls = [r for r in judged if search_flow_stall(r)]
+    if stalls:
+        text += "; page-in stall forgiven (S41, the window pick): " + ", ".join(search_flow_stall_text(r) for r in stalls)
     forgiven = [r for r in judged if search_flow_forgiven(r)]
     if forgiven:
         text += "; forgiven, waiting to be scheduled: " + ", ".join(
@@ -11178,21 +11232,28 @@ def search_flow_verdict(folder):
 
 def search_flow_recur(folder_a, folder_b):
     """U3-2 P1 (design S41): two runs' launches of the same row. A pick the per-pass rule forgave in both (its longest
-    pass SEARCH_FLOW_PASS_MS or more by the clock, its judged time under it) fails: load moves between runs, and a stall
-    that comes back at the same text is the product's or the probe's. A launch with no judged sections line can't be
-    compared, and fails."""
+    pass SEARCH_FLOW_PASS_MS or more by the clock, its judged time under it), or whose page-in stall was forgiven in both
+    (P1b, the window pick), fails: load moves between runs, and a stall that comes back at the same text is the
+    product's or the probe's. A launch with no judged sections line can't be compared, and fails."""
     picks = []
     for folder in (folder_a, folder_b):
         launch = verdict_launch(folder)
         lines = [r for r in search_records(launch, "search_flow_sections") if r.get("settled") == "1"]
         if not any(search_flow_judges(r) for r in lines):
             return "fail: no sections line with U3-2 P1's judged fields in %s" % os.path.basename(os.path.normpath(folder))
-        picks.append({search_flow_pick_name(r): r for r in lines if search_flow_forgiven(r)})
+        picks.append({search_flow_pick_name(r): r for r in lines if search_flow_forgiven_any(r)})
     both = [name for name in picks[0] if name in picks[1]]
     if not both:
         return "pass"
-    return "fail: " + "; ".join("%s forgiven in both runs (%s and %s ms by the clock)" % (
-        name, picks[0][name].get("busy_max_ms"), picks[1][name].get("busy_max_ms")) for name in both)
+
+    def why(a, b):
+        if not search_flow_stall(a) and not search_flow_stall(b):
+            return "%s and %s ms by the clock" % (a.get("busy_max_ms"), b.get("busy_max_ms"))
+        return " and ".join("%s ms by the clock%s" % (r.get("busy_max_ms"), ", a page-in stall" if search_flow_stall(r)
+                                                      else "") for r in (a, b))
+
+    return "fail: " + "; ".join("%s forgiven in both runs (%s)" % (name, why(picks[0][name], picks[1][name]))
+                                for name in both)
 
 
 def search_flow_report(folder):
@@ -11230,15 +11291,23 @@ def search_flow_report(folder):
         if any(r.get("judged_max_ms") is not None for r in sections):
             lines += ["", "| Pick | Probe's own ms | Blocked ms | Probe blocked ms | Samples | Lock calls | Lock ms | Lock "
                       "waits ms | Gate waits | Host ms | Local ms | Cover ms | Page-ins | Worker | Judged max ms | Its wall ms "
-                      "| At ms | Its CPU ms | Its probe ms | Its waits ms | Draw max ms | Load | Sampler |",
-                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+                      "| At ms | Its CPU ms | Its probe ms | Its waits ms | Its blocked ms | Its lock calls | Its gate waits "
+                      "| Its page-ins | Without page-in stalls ms | Draw max ms | Load | Sampler |",
+                      "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+                      "---|---|"]
             for r in sections:
-                lines.append("| %s |" % ("window" if r.get("window") == "1" else r.get("pick", "-")) + " %s |" * 22 % tuple(
+                lines.append("| %s |" % ("window" if r.get("window") == "1" else r.get("pick", "-")) + " %s |" * 27 % tuple(
                     r.get(field, "-") for field in (
                         "busy_probe_ms", "busy_blocked_ms", "busy_probe_blocked_ms", "busy_samples", "busy_lock_calls",
                         "busy_lock_ms", "busy_lock_wait_ms", "busy_gate_waits", "busy_host_ms", "busy_local_ms",
                         "busy_cover_ms", "busy_pageins", "busy_ref", "judged_max_ms", "judged_wall_ms", "judged_at_ms",
-                        "judged_cpu_ms", "judged_probe_ms", "judged_wait_ms", "draw_max_ms", "load1", "sampler")))
+                        "judged_cpu_ms", "judged_probe_ms", "judged_wait_ms", "judged_blocked_ms", "judged_lock_calls",
+                        "judged_gate_waits", "judged_pageins", "unpaged_max_ms", "draw_max_ms", "load1", "sampler")))
+            # U3-2 P1b: the window pick's page-in stall, forgiven, on its own line.
+            stalls = [r for r in sections if r.get("settled") == "1" and search_flow_stall(r)]
+            if stalls:
+                lines += ["", "Page-in stall forgiven (S41, the window pick only): %s." % "; ".join(
+                    search_flow_stall_text(r) for r in stalls)]
     split = search_records(launch, "search_flow_split_lines")
     if split:
         lines += ["", "| Pick | Settled | Library | Elsewhere | Index hits | Index Library | Index Elsewhere | Sum ok | Match "
