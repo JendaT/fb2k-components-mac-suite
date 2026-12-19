@@ -123,6 +123,7 @@ t_ns	event	thread	a	b	c
 # prefs_control	4350000000	index=0 id=album_art_size kind=slider found=1 keys=album_art_size,group_column_width expect=album_art_size,group_column_width ok=1 back=album_art_size
 # prefs_click	4360000000	index=0 control=group_pattern found=1 enabled=1 on=1 field_enabled=1 keys=group_presets in_overlay=1 flag=1 pattern_set=1 field_same=1 kept=0 prefilled=1 completions=1 settle=ok
 # prefs_click	4380000000	index=0 control=group_pattern found=1 enabled=1 on=0 field_enabled=0 keys=group_presets in_overlay=1 flag=0 pattern_set=1 field_same=1 kept=1 prefilled=0 completions=1 settle=ok
+# prefs_search_rows	4399999999	index=0 found=1 order=1 shown=1 follows=1 back=1
 # prefs_rule	4400000000	index=0 header_display=2 spacing=album
 # prefs_rule	4400000001	index=0 header_display=0 spacing=both
 # prefs_drive	4400000002	index=0 rows=23 driven=22 skipped=1 ok=22

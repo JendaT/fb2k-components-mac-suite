@@ -639,6 +639,7 @@ class Launch:
         self.prefs_pngs = []          # of each "# prefs_png"
         self.prefs_controls = []      # of each "# prefs_control", in order
         self.prefs_rules = []         # of each "# prefs_rule", in order
+        self.prefs_search_rows = None  # of "# prefs_search_rows", None with none (S43)
         self.prefs_clicks = []        # of each "# prefs_click", in order (P9-6)
         self.prefs_drive = None       # of "# prefs_drive", None with none
         self.prefs_shells = {}        # each "# prefs_shell" by its case: open, back and each of kPrefsShellCases (P9-10)
@@ -854,6 +855,8 @@ def read_events(launch):
                     launch.prefs_controls.append(key_values(parts[2]))
                 elif tag == "prefs_rule" and len(parts) > 2:
                     launch.prefs_rules.append(key_values(parts[2]))
+                elif tag == "prefs_search_rows" and len(parts) > 2:
+                    launch.prefs_search_rows = key_values(parts[2])
                 elif tag == "prefs_click" and len(parts) > 2:
                     launch.prefs_clicks.append(key_values(parts[2]))
                 elif tag == "prefs_drive" and len(parts) > 2:
@@ -949,8 +952,10 @@ def read_events(launch):
                     launch.errors.append("the probe refused the plan's welcome_fault, %s: no fault ran" % parts[2])
                 elif tag.startswith("search_") and len(parts) > 2:
                     fields = key_values(parts[2])
-                    if tag == "search_flow_return":
-                        fields["t"] = parts[1]  # the Return, on the events' clock: the Show's draw is timed from it
+                    if tag in ("search_flow_return", "search_flow_settle"):
+                        # The Return, or a settle's Show call (S43), on the events' clock: the draw or the flush after it is
+                        # timed from it.
+                        fields["t"] = parts[1]
                     launch.search_lines.append((tag, fields))
                 elif tag.startswith("welcome_") and len(parts) > 2:
                     fields = key_values(parts[2])
@@ -8151,6 +8156,11 @@ def prefs_checks(launch):
                        rules == ["album", "both"] and styles[0] == "2" and styles[1] in ("0", "1"),
                        "; ".join("header_display=%s spacing=%s" % (r.get("header_display", "-"), r.get("spacing", "-"))
                                  for r in launch.prefs_rules) or "no prefs_rule line"))
+        rows = launch.prefs_search_rows
+        checks.append((PREFS_SEARCH_ROWS,
+                       rows is not None and all(rows.get(k) == "1" for k in ("found", "order", "shown", "follows", "back")),
+                       got(rows, "found", "order", "shown", "follows", "back") if rows is not None else
+                       "no prefs_search_rows line: a build from before S43's K5"))
     checks.append(("Nothing played: no guard stop (K2)",
                    launch.guard_stops == 0 and trial.end_fields.get("guard_stops") == "0",
                    "%d guard stops, the trial's guard_stops=%s" % (launch.guard_stops,
@@ -8158,6 +8168,8 @@ def prefs_checks(launch):
     return checks
 
 
+PREFS_SEARCH_ROWS = ("The search mode and Local's split: under the engine's pop-up, shown as it is, and following their keys "
+                     "while the page is open (S43)")
 PREFS_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
                 "nothing is left out of the count after it (D309)")
 PREFS_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
@@ -10413,7 +10425,9 @@ def search_host_report(folder):
 # available and writes nothing. U3-1 P3: the result sections while typing, the cover following focus, and Return
 # uncovering; the shell launch (plan "shell": 1) checks the trial ran, its typing and its sections. U3-1 P6: the split
 # launch (plan "split_local": 1) checks the trial ran with the split read as pinned, its typing, the Library and Elsewhere
-# lines against the reference split by Local's rule, each source's Show all and the strip's menu.
+# lines against the reference split by Local's rule, each source's Show all and the strip's menu. S43 (K2): the Instant
+# launch (plan "instant": 1) checks the trial ran with search_mode read as pinned, its steps, each settle's passes and what
+# a Show near the ceiling costs; every other launch that search_mode was 0.
 
 SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
 SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule);
@@ -10421,6 +10435,9 @@ SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (
 SEARCH_FLOW_WALL_MS = 33.0   # U3-2 P1 (S41): the ceiling on a pass's wall time, two frames at 60 Hz
 SEARCH_FLOW_OFFCPU_MEDIAN_MS = 4.0  # U3-2 P1: the bound on a launch's median time off the CPU in its picks' longest passes
 SEARCH_FLOW_MEDIAN_PICKS = 5        # the picks a launch needs for that median to count
+SEARCH_INSTANT_MAX_HITS = 30000     # S43: Instant's ceiling (Core/SearchElementPolicy.h's kInstantMaxHits)
+SEARCH_INSTANT_SHOW_MS = 8.0        # what a Show of that many and the panel's flush may take: half of a 16 ms pass
+SEARCH_INSTANT_NEAR_HITS = 15000    # the fewest hits whose cost says anything of the ceiling's
 
 
 def search_flow_trial_of(launch):
@@ -10473,10 +10490,17 @@ def search_flow_check_ran(launch, trial):
         problems.append("search_split_local %s, not 1 as pinned" % begin.get("split_local", "-"))
     if not split and begin.get("split_local") not in (None, "0"):
         problems.append("search_split_local %s, not 0 as pinned" % begin.get("split_local"))
+    # S43: search_mode too, 1 for the Instant launch, else 0 (a line from before it has none).
+    instant = search_plan_instant(launch, trial)
+    if instant and begin.get("search_mode") != "1":
+        problems.append("search_mode %s, not 1 as pinned" % begin.get("search_mode", "-"))
+    if not instant and begin.get("search_mode") not in (None, "0"):
+        problems.append("search_mode %s, not 0 as pinned" % begin.get("search_mode"))
     mode, engine = begin.get("mode", "-"), begin.get("engine", "-")
     layout = "embedded Browser" if begin.get("embedded") == "1" else "jl_browser=none beside a Browser panel"
-    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s%s" % (
-        layout, mode, {"0": "core", "1": "own"}.get(engine, engine), "; Local split" if split else "")
+    evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s%s%s" % (
+        layout, mode, {"0": "core", "1": "own"}.get(engine, engine), "; Local split" if split else "",
+        "; Instant" if instant else "")
     return ("The trial ran: the element, its Browser panel, the plan's mode", not problems, evidence)
 
 
@@ -10620,6 +10644,8 @@ def search_flow_check_sections(launch, trial):
 
 
 def search_flow_pick_name(r):
+    if r.get("case") is not None:  # a settle's line (S43)
+        return "settle %s" % r.get("case")
     return "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick")
 
 
@@ -11181,7 +11207,8 @@ def nearest_rank_value(values, share):
 SEARCH_FLOW_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's "
                            "rule, together its hits; the mark on Library, no Local line, two headers")
 SEARCH_FLOW_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
-SEARCH_FLOW_SPLIT_MENU = "The strip's menu: Split Local Results (Test), checked, its tooltip; none off the lines"
+SEARCH_FLOW_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, and Split Local Results (Test), checked, "
+                          "its tooltip; anywhere on the strip, none outside it")
 
 
 def search_flow_check_split_lines(launch):
@@ -11238,8 +11265,9 @@ def search_flow_check_split_show(launch):
 
 def search_flow_check_split_menu(launch):
     return search_flow_step_check(launch, "split_menu", SEARCH_FLOW_SPLIT_MENU, lambda r: (
-        "menu %s, %s item; title %s, checked %s, tooltip %s; off the lines none %s" % (
-            r.get("menu"), r.get("items"), r.get("title_ok"), r.get("on"), r.get("tooltip_ok"), r.get("off_lines_none"))))
+        "menu %s, %s items; modes %s; the split's title %s, checked %s, tooltip %s; off the lines %s; outside none %s" % (
+            r.get("menu"), r.get("items"), r.get("modes_ok"), r.get("title_ok"), r.get("on"), r.get("tooltip_ok"),
+            r.get("off_lines"), r.get("outside_none"))))
 
 
 # S43's Back to the results, in the probe's order (OpenPathProbe.mm's kFlowBacks), and how the evidence names each.
@@ -11324,6 +11352,156 @@ def search_flow_check_browser_back(launch):
         "Return after Local's index was rebuilt; nothing after another Show; no Remove in the track menu") % lines["sorted"].get("by", "-"))
 
 
+# S43's Instant (K2), in the probe's order (OpenPathProbe.mm's kFlowInstants): each check, its steps, and how the evidence
+# names each step.
+SEARCH_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
+                       "never covering; an edit and back fills it again")
+SEARCH_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first "
+                       "row, Esc drops it")
+SEARCH_INSTANT_OVER = ("Instant: over 30,000 hits nothing is written, the results cover, the line ends in \"to show\" and "
+                       "Return shows them")
+SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser")
+SEARCH_INSTANT_PASSES = ("Instant: every settle's passes: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
+    SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+SEARCH_INSTANT_COST = ("Instant: at 30,000 hits a Show and the panel's flush take under %.0f ms, from the texts near it" %
+                       SEARCH_INSTANT_SHOW_MS)
+FLOW_INSTANTS = (
+    (SEARCH_INSTANT_FILL, (("instant_fill", "a text at once"), ("instant_again", "no second Show"),
+                           ("instant_edit_back", "an edit and back"), ("instant_keys", "a key every 80 ms"),
+                           ("instant_near", "near the ceiling"))),
+    (SEARCH_INSTANT_KEYS, (("instant_return", "Return"), ("instant_back", "Backspace in the Browser"),
+                           ("instant_down", "Down"), ("instant_esc", "Esc"))),
+    (SEARCH_INSTANT_OVER, (("instant_over", "over the ceiling"),)),
+    (SEARCH_INSTANT_HELD, (("instant_ime", "an input method's text"), ("instant_mouse", "a click in the Browser"))),
+)
+# A step's fields that say what went wrong when they are 0. Counts (shows, covers, ran, counted) are given with their
+# value instead (search_instant_why).
+FLOW_INSTANT_FLAGS = (
+    ("came", "the Show didn't come"), ("count_ok", "the Browser's count isn't the index's"),
+    ("origin_ok", "the Browser's origin isn't the text's search"), ("order_ok", "not in Local's order"),
+    ("waited", "shown too soon"), ("uncovered", "covered"), ("field", "the field lost the focus or its text"),
+    ("kept", "the Browser changed"), ("back", "the edit didn't go back"), ("same_tracks", "other tracks"),
+    ("returned", "no Return"), ("first_row", "the Browser not focused at its first row"),
+    ("focused", "the Browser hadn't the focus"), ("pending", "no settle pending at the key"), ("down", "no Down"),
+    ("empty", "the field not emptied"), ("settled", "Local didn't settle"), ("covers", "the results don't cover"),
+    ("to_show", "the line doesn't end in \"to show\""), ("return_shown", "Return's Show didn't come"),
+    ("marked", "no marked text"), ("none_pending", "a settle pending"), ("still_marked", "the composition ended early"),
+    ("committed", "the text not committed"))
+# What each step's counts must be.
+FLOW_INSTANT_COUNTS = {
+    "instant_fill": (("shows", "1"), ("covers", "0")), "instant_again": (("shows", "0"),),
+    "instant_edit_back": (("shows", "1"),), "instant_return": (("shows", "0"),),
+    "instant_back": (("shows", "0"), ("covers", "0")), "instant_keys": (("shows", "1"),),
+    "instant_down": (("shows", "1"),), "instant_esc": (("shows", "0"),),
+    "instant_over": (("shows", "0"), ("return_shows", "1")), "instant_near": (),
+    "instant_ime": (("marked_shows", "0"), ("shows", "1")),
+    "instant_mouse": (("shows", "0"), ("ran", "1"), ("counted", "1")),
+}
+
+
+def search_plan_instant(launch, trial):
+    """Whether the launch is the Instant one (S43): its trial's "instant": 1 in plan.json, or the probe's echo of it. The
+    plan's word counts when the probe says nothing, as search_plan_split's does."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("instant") == 1 or trial.fields.get("instant_plan") == "1"
+
+
+def search_instant_why(step, r):
+    """What failed in an Instant step: the flags that say 0 and the counts that aren't the step's."""
+    if r.get("why"):
+        return "no text for it" if r.get("why") == "no_text" else r.get("why")
+    counts = FLOW_INSTANT_COUNTS[step]
+    counted = [name for name, _ in counts]
+    reasons = [words for key, words in FLOW_INSTANT_FLAGS if r.get(key) == "0" and key not in counted]
+    reasons += ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in counts if r.get(name) != want]
+    if step == "instant_near" and r.get("turns_ok") != r.get("turns"):
+        reasons.append("%s of %s shown" % (r.get("turns_ok", "-"), r.get("turns", "-")))
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_check_instant(launch, what, steps):
+    """One of S43's Instant checks: each of its steps there and ok."""
+    found = search_flow_steps(launch)
+    problems, words = [], []
+    for step, name in steps:
+        r = found.get(step)
+        if r is None:
+            problems.append("%s: no %s step" % (name, step))
+        elif r.get("ok") != "1":
+            problems.append("%s: %s" % (name, search_instant_why(step, r)))
+        else:
+            wait = to_float(r.get("wait_ms"))
+            hits = to_int(r.get("hits"))
+            words.append(name + (" (%.0f ms after the last key)" % wait if wait is not None else "") +
+                         (" (%s hits)" % "{:,}".format(hits) if hits is not None else ""))
+    return (what, not problems, "; ".join(problems if problems else words))
+
+
+def search_flow_settles(launch):
+    """Each settle's line (S43), with the panel's flush after its Show: the first cb_flush on main from the Show's start
+    to the next settle's, in ms, None with none."""
+    records = search_records(launch, "search_flow_settle")
+    flushes = [(b, e) for b, e in spans_of(launch.events, "cb_flush") if b.thread == launch.main_thread]
+    out = []
+    for i, r in enumerate(records):
+        t = to_int(r.get("t"))
+        stop = to_int(records[i + 1].get("t")) if i + 1 < len(records) else None
+        own = next(((b, e) for b, e in flushes if t is not None and b.t >= t and (stop is None or b.t < stop)), None)
+        out.append((r, None if own is None else (own[1].t - own[0].t) / 1e6))
+    return out
+
+
+def search_flow_check_instant_passes(launch):
+    """S43: every settle's passes from its text's last key on, by S41's rule, as a pick's."""
+    lines = search_records(launch, "search_flow_settle")
+    if not lines:
+        return (SEARCH_INSTANT_PASSES, False, "no settle line")
+    problems = []
+    words = ""
+    if any(search_flow_judges(r) for r in lines):
+        words = search_flow_pass_problems(lines, problems)
+    else:
+        problems.append("no settle with sampled waits")
+    walls = [to_float(r.get("busy_max_ms")) or 0.0 for r in lines]
+    return (SEARCH_INSTANT_PASSES, not problems, "; ".join(problems) if problems else
+            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words))
+
+
+def search_flow_check_instant_cost(launch):
+    """S43: what a settle at the ceiling costs on main. Each Show near it: the router's call and the panel's flush after
+    it, in proportion to the hits taken up to 30,000. The median is under SEARCH_INSTANT_SHOW_MS, or the ceiling comes
+    down in proportion. Texts with too few hits say nothing of it, and fail."""
+    costs, problems = [], []
+    for r, flush in search_flow_settles(launch):
+        if r.get("case") != "near":
+            continue
+        hits, show = to_int(r.get("hits")) or 0, to_float(r.get("show_ms"))
+        if hits < SEARCH_INSTANT_NEAR_HITS:
+            problems.append("the text nearest the ceiling has %s hits, under %s" % (
+                "{:,}".format(hits), "{:,}".format(SEARCH_INSTANT_NEAR_HITS)))
+            break
+        if show is None or flush is None:
+            problems.append("a Show with no %s" % ("span" if show is None else "flush after it"))
+            continue
+        costs.append((hits, show, flush, (show + flush) * SEARCH_INSTANT_MAX_HITS / hits))
+    if not costs and not problems:
+        problems.append("no Show near the ceiling")
+    if problems:
+        return (SEARCH_INSTANT_COST, False, "; ".join(problems))
+    median = statistics.median(c[3] for c in costs)
+    evidence = "%s: a median %.2f ms at 30,000" % ("; ".join(
+        "%s hits: Show %.2f ms, flush %.2f ms" % ("{:,}".format(hits), show, flush) for hits, show, flush, _ in costs), median)
+    if median >= SEARCH_INSTANT_SHOW_MS:
+        evidence += "; the ceiling that fits is about %s" % "{:,}".format(
+            int(SEARCH_INSTANT_MAX_HITS * SEARCH_INSTANT_SHOW_MS / median // 1000 * 1000))
+    return (SEARCH_INSTANT_COST, median < SEARCH_INSTANT_SHOW_MS, evidence)
+
+
 def search_flow_checks(launch):
     trial = search_flow_trial_of(launch)
     if trial is None:
@@ -11332,6 +11510,10 @@ def search_flow_checks(launch):
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
                 search_flow_check_split_menu(launch)]
+    if search_plan_instant(launch, trial):
+        return [search_flow_check_ran(launch, trial)] + [
+            search_flow_check_instant(launch, what, steps) for what, steps in FLOW_INSTANTS] + [
+            search_flow_check_instant_passes(launch), search_flow_check_instant_cost(launch)]
     if trial.fields.get("shell") == "1":
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_sections(launch, trial), search_flow_check_strip(launch)]
@@ -11470,6 +11652,19 @@ def search_flow_report(folder):
             lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
                 named.get(r.get("case"), r.get("case", "-")), r.get("ok", "-"), r.get("cover", "-"), r.get("focus", "-"),
                 r.get("removed", "-"), r.get("hashes", "-"), r.get("again_shows", "-")))
+    settles = search_flow_settles(launch)
+    if settles:
+        texts = search_host_one(launch, "search_flow_instant_texts") or {}
+        lines += ["", "Instant's texts: %s candidates; hits %s and %s, near the ceiling %s, over it %s." % (
+            texts.get("candidates", "-"), texts.get("fill_hits", "-"), texts.get("other_hits", "-"),
+            texts.get("near_hits", "-"), texts.get("over_hits", "-")), "",
+            "| Settle | Ok | Hits | Wait ms | Resolve ms | Set hash us | Show ms | Flush ms | Longest pass ms | Judged max ms |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+        for r, flush in settles:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                r.get("case", "-"), r.get("ok", "-"), r.get("hits", "-"), r.get("wait_ms", "-"), r.get("resolve_ms", "-"),
+                r.get("hash_us", "-"), r.get("show_ms", "-"), "-" if flush is None else "%.3f" % flush,
+                r.get("busy_max_ms", "-"), r.get("judged_max_ms", "-")))
     draws = search_flow_draws(launch)
     if draws:
         lines += ["", "| Show | Hits | Pair | Warm | Resolve ms | To grouped draw ms |", "|---|---|---|---|---|---|"]

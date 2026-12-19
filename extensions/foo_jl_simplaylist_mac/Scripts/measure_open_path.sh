@@ -534,7 +534,7 @@
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Search host trial" in
 #                  docs/OPEN_PATH_PROBE.md.
 #   --search-flow  U2-1, the jl_search element typed into through its field and Return pressed (docs/design/
-#                  2026-11-17-unified-search.md, U2): five launches, each on a fresh copy with the 10k fixture active and
+#                  2026-11-17-unified-search.md, U2): six launches, each on a fresh copy with the 10k fixture active and
 #                  the own engine pinned (search_engine 1). Launch 1, Scripts/layouts/search-browser.txt with Browsing
 #                  pinned on: the strip's counts against the index's, the result sections (U3-1 P3) and their PNGs,
 #                  focus and the cover, Shows into the Browser, Cmd+Z, Backspace in the Browser back to the results (S43),
@@ -543,6 +543,9 @@
 #                  role:browser panel) with Browsing on, the steps of launch 1. Launch 4, search-browser.txt with
 #                  Browsing on and search_split_local pinned 1 (U3-1 P6): each pick's Library and Elsewhere lines against
 #                  the index's hits split by Local's rule, each source's Show all, the strip's menu. Launch 5,
+#                  search-browser.txt with Browsing on and search_mode pinned 1 (S43, Instant): texts that fill the
+#                  Browser as they are typed, and ones that must not; what a Show near the ceiling costs. Every other
+#                  launch has search_mode 0. Launch 6,
 #                  search-shell.txt (jl_search as a JL Shell page; prepare-run --add-component foo_jl_shell gives the run
 #                  copy the daily install's) with Browsing on: one pick, its sections and search-shell.png.
 #                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
@@ -1567,6 +1570,7 @@ run_holds_panels_layout() {
         *.panels|*.bound-10k|*.router|*.roles|*.browser|*.welcome|*.browsing_hidden|*.prefs|*.group_pattern) return 0 ;;
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
         *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_splitlocal|*.search_flow_shell) return 0 ;;
+        *.search_flow_instant) return 0 ;;
         *.kinds|*.kinds_search|*.fileinfo) return 0 ;;
     esac
     return 1
@@ -3195,7 +3199,8 @@ run_fields() {
 # the 10k fixture active (the picks come from it), the own engine pinned and Browsing pinned as asked, and a quit-check.
 # $1 the row, $2 the layout file, $3 jl.browsing.enabled, $4 "shell" for the shell launch (U3-1 P3): JL Shell added to
 # the run copy, and the trial's one pick; or "splitlocal" for the split launch (U3-1 P6): search_split_local pinned 1,
-# in the overlay and the trial's plan.
+# in the overlay and the trial's plan; or "instant" for the Instant launch (S43): search_mode pinned 1 in the overlay, and
+# "instant" in the trial's plan.
 search_flow_attempt() {
     local row="$1" layout="$2" browsing="$3" shell="${4:-}" index result
     reset_run || return $?
@@ -3216,6 +3221,8 @@ search_flow_attempt() {
     ART_EXPECT=any
     if [ "$shell" = splitlocal ]; then
         STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_split_local\": 1}"
+    elif [ "$shell" = instant ]; then
+        STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1, \"search_mode\": 1}"
     elif [ "$browsing" = 1 ]; then
         STYLE_PIN_JSON="{\"search_engine\": 1, \"jl.browsing.enabled\": 1}"
     else
@@ -3229,6 +3236,9 @@ search_flow_attempt() {
     elif [ "$shell" = splitlocal ]; then
         TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"split_local\": 1}"
         TRIALS_TEXT="search_flow with $layout, Browsing on, Local split: 8 picks typed at 80 ms a key, Library and Elsewhere against a reference index split by Local's rule, each one's Show all, the strip's menu"
+    elif [ "$shell" = instant ]; then
+        TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"instant\": 1}"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, the search mode Instant: a text fills the Browser 300 ms after its last key, then an edit and back, Return, Backspace, Down, Esc, a text over the ceiling, three near it, an input method's text and a click in the Browser"
     elif [ "$browsing" = 1 ]; then
         TRIALS_TEXT="search_flow with $layout, Browsing on: 8 picks typed at 80 ms a key against a reference index, 14 Shows (the 10k pair alternating, then 50k and the largest), Cmd+Z, an empty Return, Return in the Browser, a drag"
     else
@@ -3245,17 +3255,18 @@ search_flow_off() { search_flow_attempt search_flow_off search-browser.txt 0; }
 search_flow_split() { search_flow_attempt search_flow_split search-split.txt 1; }
 search_flow_splitlocal() { search_flow_attempt search_flow_splitlocal search-browser.txt 1 splitlocal; }
 search_flow_shell() { search_flow_attempt search_flow_shell search-shell.txt 1 shell; }
+search_flow_instant() { search_flow_attempt search_flow_instant search-browser.txt 1 instant; }
 
 run_search_flow() {
     local verdict latest code row failed=0
     preflight
-    LAUNCHES_LEFT=5
+    LAUNCHES_LEFT=6
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "The search flow run: five launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 12 min, not measured yet."
-    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_shell; do
+    say "The search flow run: six launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 15 min, not measured yet."
+    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_shell; do
         if launch_done "$LABEL.$row.r1.app"; then
             say "$row: nothing to run."
             continue
@@ -3265,16 +3276,17 @@ run_search_flow() {
             search_flow_off) with_retry search_flow_off ;;
             search_flow_split) with_retry search_flow_split ;;
             search_flow_splitlocal) with_retry search_flow_splitlocal ;;
+            search_flow_instant) with_retry search_flow_instant ;;
             search_flow_shell) with_retry search_flow_shell ;;
         esac
     done
     run_report
     if [ "$DRY_RUN" = 1 ]; then
-        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_splitlocal|search_flow_shell>.r1.app.a<n>"
+        say "  probe_report.py --search-flow-verdict $OUTS/$LABEL.<search_flow|search_flow_off|search_flow_split|search_flow_splitlocal|search_flow_instant|search_flow_shell>.r1.app.a<n>"
         return 0
     fi
     : > "$OUTS/$LABEL.search_flow.md"
-    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_shell; do
+    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_shell; do
         latest="$(roles_latest "$LABEL.$row.r1.app")"
         [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
         verdict="$("$REPORT" --search-flow-verdict "$latest")"

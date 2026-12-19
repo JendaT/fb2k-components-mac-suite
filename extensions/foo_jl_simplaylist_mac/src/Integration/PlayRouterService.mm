@@ -426,8 +426,12 @@ bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const Trac
                std::optional<ShowHold> &hold) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
     metadb_handle_list items(tracks);
+#if SIMPLAYLIST_PROBE
+    g_probeCounts.lastShowAtNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#endif
     const jl_router::Result result = instance().router().show(items, foundOrigin(show));
 #if SIMPLAYLIST_PROBE
+    g_probeCounts.lastShowNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - g_probeCounts.lastShowAtNs;
     g_probeCounts.shows++;
     g_probeCounts.lastShowResult = (int)result;
 #endif

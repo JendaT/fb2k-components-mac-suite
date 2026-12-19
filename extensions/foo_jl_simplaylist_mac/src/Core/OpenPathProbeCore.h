@@ -2277,4 +2277,34 @@ inline size_t flowLargest(const std::vector<size_t> &hits) {
     return best;
 }
 
+// The Instant launch's texts (S43, K2), as indexes into their hits, SIZE_MAX for none: near, the most hits at or under the
+// ceiling, what its Show costs read against the ceiling's; over, the fewest above it; fill and other, the two nearest
+// kFlowTarget of the rest under it.
+struct FlowInstantPicks {
+    size_t fill = SIZE_MAX;
+    size_t other = SIZE_MAX;
+    size_t near = SIZE_MAX;
+    size_t over = SIZE_MAX;
+};
+
+inline FlowInstantPicks flowInstantPicks(const std::vector<size_t> &hits, size_t ceiling) {
+    FlowInstantPicks out;
+    std::vector<size_t> under(hits);
+    for (size_t i = 0; i < hits.size(); i++) {
+        if (hits[i] <= ceiling) continue;
+        under[i] = 0;  // flowNearest and flowLargest pass over it
+        if (out.over == SIZE_MAX || hits[i] < hits[out.over]) out.over = i;
+    }
+    out.near = flowLargest(under);
+    out.fill = flowNearest(under, kFlowTarget, {out.near});
+    out.other = flowNearest(under, kFlowTarget, {out.near, out.fill});
+    return out;
+}
+
+// More candidates for the Instant launch beside the picks' first characters (up to this many): letter groups most tags
+// hold, so some text is over the ceiling and one near it whatever the picks are. None is a word of the query syntax.
+inline constexpr size_t kFlowInstantPrefix = 4;
+inline constexpr const char *kFlowInstantTexts[] = {"er", "an", "on", "th", "re", "st", "ar", "al",
+                                                    "ma", "li", "ro", "the", "ing", "ent", "ter", "man"};
+
 }  // namespace spl_probe

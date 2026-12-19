@@ -2847,18 +2847,20 @@ pins to 0 (off) unless the plan gives it, so a daily profile with album colors o
 1 runs with them on. From A2a it also takes `linked_display_style` and `search_display_style`, which the probe pins to their
 defaults (1 and -1) unless the plan gives them, and the marks key `jl.playlist.kinds` is pinned to "" in every run ("Kinds
 trial"). From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
-gives it ("Search host trial", "Search flow trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
+gives it ("Search host trial", "Search flow trial"), and from S43 `search_mode`, pinned to 0 (Preview) the same way ("Search
+flow trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors= search_engine= linked_display_style=
-search_display_style= search_split_local=` at the plan's start, in every armed launch, each a number, or
+search_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
 `--roles` and `--browser` write `{"jl.browsing.enabled": 1}` into their plans ("Router", "Roles", "Browser replace and the 200k
 Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 and 2 ("Welcome trial"); nothing else does.
 `--kinds` writes `{"jl.browsing.enabled": 1, "search_display_style": 1}` into its search launch's plan ("Kinds trial").
-`--search-host --split-local` and `--search-flow`'s launch 4 write `"search_split_local": 1` beside their engine pin.
+`--search-host --split-local` and `--search-flow`'s launch 4 write `"search_split_local": 1` beside their engine pin, and
+its launch 5 `"search_mode": 1`.
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.
@@ -2922,7 +2924,7 @@ Kinds:
   (U3-1 P0: 1 own, 0 core), which the trial echoes, and with `--split-local` `split_local` 1 (U3-1 P6). It writes nothing to
   the run copy; the engine's and the split's pins go in the config overlay.
 - `search_flow`: under "Search flow trial" (U2-1). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
-  jl_search layout, and in launch 4 `split_local` 1 (U3-1 P6). With Browsing on, its Shows write the run copy's Browser, and
+  jl_search layout, in launch 4 `split_local` 1 (U3-1 P6) and in launch 5 `instant` 1 (S43). With Browsing on, its Shows write the run copy's Browser, and
   its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
@@ -3834,7 +3836,9 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    rebuild and `groups_complete` since the click, the draw after it and quiet, up to the trial timeout). `group_presets`
    leaves the overlay after the second click. A box that can't be ticked (the active preset has no header pattern) is
    logged and not clicked.
-3. Enables List controls and checks Album spacing alone for Inline, then both controls for
+3. Reads the Search section's two rows (S43's K5, `prefs_search_rows`): under the engine's pop-up, shown as it is, and both
+   following their keys written in the overlay with the settings notification. Then
+   enables List controls and checks Album spacing alone for Inline, then both controls for
    Above tracks or Album art aligned. Restores the original header style and display controls.
 
 Then the overlay goes off and `SimPlaylistSettingsChangedNotification` is posted, so every panel reads the real settings
@@ -3866,6 +3870,7 @@ again.
 # prefs_click    <t_ns>  index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
                          flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
 # prefs_click    <t_ns>  index= control=group_pattern found=0          (or found=1 enabled=0, with no click)
+# prefs_search_rows <t_ns> index= found=0|1 order=0|1 shown=0|1 follows=0|1 back=0|1
 # prefs_rule     <t_ns>  index= header_display= spacing=album|both|none
 # prefs_drive    <t_ns>  index= rows= driven= skipped= ok=
 # trial_end      <t_ns>  index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
@@ -5178,7 +5183,7 @@ corpus is the library and every playlist, deduplicated, as Local and the search 
 text's hits there are what the strip should show: the core gets `LocalQuery::build`'s query, the own engine `parse()`'s
 words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
 
-`measure_open_path.sh --search-flow --label <name>` runs five launches. Each is on a fresh run copy owned by the label,
+`measure_open_path.sh --search-flow --label <name>` runs six launches. Each is on a fresh run copy owned by the label,
 with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it:
 
 | Launch | Row | Layout | Browsing |
@@ -5187,19 +5192,22 @@ with the 10k fixture active (its picks are the search trial's), the own engine p
 | 2 | `search_flow_off` | search-browser.txt | off: the switch absent and unpinned, the old key seeded at 1 (`--seed-legacy-browsing 1`, U2-2) |
 | 3 | `search_flow_split` | search-split.txt | on |
 | 4 | `search_flow_splitlocal` | search-browser.txt, `search_split_local` pinned 1 | on |
-| 5 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) | on |
+| 5 | `search_flow_instant` | search-browser.txt, `search_mode` pinned 1 | on |
+| 6 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) | on |
 
-Launch 5 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
+Launch 6 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
 and ends there. Launch 4 (U3-1 P6, H7, plan `"split_local": 1`) runs with Local split into Library and Elsewhere; its steps
-are below ("Local split"). Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
+are below ("Local split"). Launch 5 (S43, plan `"instant": 1`) runs in Instant; its steps are below ("Instant"), and it
+types no pick. Every other launch has `search_mode` 0, Preview. Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
 The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
 click) instead of a clean-up option.
 
-A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s). The plan:
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s) before launch 5, whose time isn't measured yet. The plan:
 
 ```json
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}}
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}, "split_local": 1}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "instant": 1}
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}, "shell": 1}
 ```
 
@@ -5241,7 +5249,35 @@ them as the key lines), then three steps, and the trial ends:
 |---|---|---|
 | split lines | per pick: the strip's "Library — N tracks" and "Elsewhere — N tracks", the Return mark on each, whether a "Local —" line shows; the result headers in order, whether every item sits under its own source's header, each one's Show all; the reference's hits and its Library part, counted on the worker. `match`: both counts the reference's parts (-1 not comparable); `sum_ok`: the two summing to the hits | `search_flow_split_lines pick= qlen= settled= lib= else= ref= ref_lib= ref_else= sum_ok= match= marked_lib= marked_else= local_line= headers= headers_ok= lib_show_all= else_show_all=` |
 | split_show | the pick with the most Library hits typed again for Library, then Elsewhere, both sources settled, and that source's Show all pressed (Return on it in the rows): the Browser holds the count its line says, as a search from Local, a new generation. A source whose line counts no hits has no Show all, which is ok when nothing was pressed | `search_flow_split_show source= settled= item= want= pressed= came= count= count_ok= entity_ok= gen_ok= ok=`; the step `shows= shows_ok= best_pick= best_lib=` |
-| split_menu | the strip's menu where a right-click on its first line opens it (`menuAtPoint:`): one item, "Split Local Results (Test)", checked, its tooltip `LocalScope.h`'s; none below the lines | `menu= items= title_ok= on= tooltip_ok= off_lines_none=` |
+| split_menu | the strip's menu where a right-click on its first line opens it (`menuAtPoint:`): four entries (S43), "Preview while typing", checked, and "Fill the Browser as you type" (`modes_ok`), a separator and "Split Local Results (Test)", checked, its tooltip `LocalScope.h`'s; the same menu at the strip's far corner, off the lines (`off_lines`), and none just outside the strip (`outside_none`) | `menu= items= title_ok= on= tooltip_ok= modes_ok= off_lines= outside_none=` |
+
+**Instant (launch 5, S43's K2).** `trial_begin` adds `instant_plan=` (1 with the plan's `"instant": 1`) and `search_mode=` (the
+setting as read) in every launch. The texts are counted on the reference first (`search_flow_instant_texts candidates=
+ceiling= fill_hits= other_hits= near_hits= over_hits=`): the picks' first characters and a few letter groups; `near` the one
+with the most hits up to the ceiling (30,000), `over` the one with the fewest above it, `fill` and `other` the two nearest
+10,000 of the rest (`flowInstantPicks`). A text is put in at once, so no shorter text is settled or covers on the way, except
+in instant_keys. Each step ends 400 ms after what it waits for:
+
+| Step | What it does | Fields |
+|---|---|---|
+| instant_fill | `fill` put in the focused field: one Show, 300 ms or more after the edit, the Browser holding the index's count in Local's own order (its `localResolve` of the text), as a search with the text's label; the results never came to show (`covers`), the field kept the focus | `came= shows= count_ok= origin_ok= order_ok= wait_ms= waited= covers= uncovered= field=` |
+| instant_again | nothing typed: no second Show | `shows= kept=` |
+| instant_edit_back | a letter added and taken away within the 300 ms: one Show of the same tracks | the fill's, `back= same_tracks=` |
+| instant_return | Return on the filled text: no Show, the Browser's list as it was, focused at its first row | `returned= shows= kept= first_row=` |
+| instant_back | Backspace in the Browser (as `browser_back` sends it): the field focused, nothing written, nothing covering | `focused= shows= kept= field= covers=` |
+| instant_keys | `other` typed a character every 80 ms: one Show, 300 ms after the last key. The short texts on the way may be over the ceiling and cover, so covers aren't judged | the fill's, without covers |
+| instant_down | `fill` again and ↓ before its settle: the Show comes at once, then the Browser focused at its first row | `pending= down= shows= count_ok= first_row=` |
+| instant_esc | `other` put in and Esc before its settle: nothing written, the field empty | `pending= shows= kept= empty=` |
+| instant_over | `over`: Local settled and a second later nothing written, the results covering, the line ending in "to show"; then Return shows them | `hits= settled= shows= kept= covers= to_show= return_shown= return_shows= count_ok= uncovered= first_row=`, or `why=no_text` |
+| instant_near | `near` three times, `fill` between them: five Shows | `turns= turns_ok= hits=` |
+| instant_ime | `other` put in, and with its settle pending `fill` as marked text over it (`setMarkedText:`): the settle gone, and 1.2 s later nothing written; committed (`insertText:`), one Show. AppKit tells the field no text change for marked text, so nothing is searched until the commit, in both modes | `pending= marked= marked_shows= none_pending= still_marked= committed=` and the fill's |
+| instant_mouse | `other`, and a mouse-down in the Browser once its settle runs: the settle ran and the press was counted, nothing written | `settled= ran= counted= shows= kept= focus=` |
+
+Each Show a settle made writes a line stamped at the router's Show call: `search_flow_settle case= ok= hits= count= shows=
+order_ok= origin_ok= wait_ms= resolve_ms= hash_us= hash_tracks= show_ms= busy_max_ms= passes=` and the sections line's pass
+fields. `case` is `fill`, `edit_back`, `keys`, `down`, `near`, `near_between` or `ime`; `wait_ms` runs from the last edit to the
+settle, `resolve_ms` from there to its result, `hash_us` is the set hash of K1's key, `show_ms` the router's call. The trial can
+also end `not_instant` (the setting read 0) or `no_candidates`.
 
 A Show is ok when the Browser holds every hit, its origin is a `search` with the text's label and a new gen, and the origin
 holds the list. The strip's last line must be Local's (`strip_ok`). Until W18b met item 3 (D455, label w18b1) the Browser
@@ -5254,8 +5290,8 @@ embedded one, or the layout's role:browser panel with `jl_browser=none`. The tri
 
 `probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
 prints the checks with their evidence, the reference index, each pick's sections, the PNGs, each row verb (count, want,
-time to its outcome, Local's container pass, undo and redo), each Show's hits and times and the split launch's lines, as
-markdown; the driver appends the five launches' to `<label>.search_flow.md`. Both exit 2 on a fail.
+time to its outcome, Local's container pass, undo and redo), each Show's hits and times, the split launch's lines and the
+Instant launch's settles, as markdown; the driver appends the six launches' to `<label>.search_flow.md`. Both exit 2 on a fail.
 `probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>` (U3-2 P1), over two runs' launches of
 the same row: fail when the same pick (its number, or the window pick) was forgiven in both, its longest pass 16 ms or more
 by the clock and its judged time under 16 ms, or since P1b its page-in stall forgiven. Load moves between runs; a stall that comes back at the same text is the
@@ -5263,11 +5299,11 @@ product's or the probe's. A launch with no judged sections line fails it, as not
 runs it over each judged launch (`search_flow`, `search_flow_split`, `search_flow_shell`) of two interleaved runs. The checks
 (Browsing off: the first three, "Row verb with Browsing off", "Return with Browsing off", "Turn On Browsing" and "The first Play"; the shell launch:
 "The trial ran", "Typed keys", "Sections while typing" and "Field and strip drawn"; the split launch: "The trial ran", "Typed
-keys" and the three split checks):
+keys" and the three split checks; the Instant launch: "The trial ran" and the six Instant checks):
 
 | Check | Pass |
 |---|---|
-| The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` when the plan pins the split, else 0 (a line from before U3-1 P6 has neither). The plan's word is its trial's `"split_local": 1` in `plan.json` or the probe's `split_plan=1`: a probe from before P6 refuses the pin (`pin_error reason=unknown_key`) and echoes nothing, and its launch fails here and in the three split checks, which the plan selects (U3-1 P6 review) |
+| The trial ran | `status=ok`, `element=1`, `browser_panel=1`; `split_local=1` when the plan pins the split, else 0 (a line from before U3-1 P6 has neither). The plan's word is its trial's `"split_local": 1` in `plan.json` or the probe's `split_plan=1`: a probe from before P6 refuses the pin (`pin_error reason=unknown_key`) and echoes nothing, and its launch fails here and in the three split checks, which the plan selects (U3-1 P6 review). S43: `search_mode=1` when the plan's trial says `"instant": 1`, else 0, the same way |
 | Typed keys | the typing step ok: every comparable pick's strip count the reference's, nothing written |
 | Album and artist counts | U3-1 P2 (M8): at every settled, comparable key, the reference's hits (`ref`) 2,000 or fewer: the strip's album and artist counts the reference's, no "+"; more: "+" on each non-zero album and artist count (Local groups its first 2,000 hits only). Fails "no key over the window" when no such key has more than 2,000 hits, and when no key counts an album and an artist: Local and the reference format the same script, so one that reads nothing on this core (the plan's risk 3) would agree at zero. A line from before P2, with no `albums=`, fails |
 | Sections while typing | U3-1 P3: at every settled pick with hits, `shown=1`; with the embedded Browser `covers=1` and `browser_alpha=0.00`, with `jl_browser=none` `covers=0`; no `rows_ok=0` and at least one `rows_ok=1`; `placeholders=0`; `pill_same=1`; and the passes within the rule. No sections line (a probe from before P3) fails. **The rule since U3-2 P1 (design S41, D561):** each pick's `judged_max_ms` (a pass's CPU less the probe's own, plus its waits) under 16 ms, and its `busy_max_ms` (wall) under 33 ms, two frames at 60 Hz; a launch with 5 judged picks or more fails when the median of their longest passes' time off the CPU (`busy_max_ms` − `busy_cpu_ms`) is 4 ms or more (run21-run22's launches read 1.28-1.87 ms). Time waiting to be scheduled is forgiven, blocked time isn't: a pass of 16 ms or more by the clock that the rule forgave is named in the evidence with its blocked time, lock waits and page-ins. **The window pick's page-in stall (U3-2 P1b, run23):** on the window pick only (`window=1`, the first key after the launch), when its judged pass is 16 ms or more, paged in (`judged_pageins` > 0) with no lock call (`judged_lock_calls=0`) and no gate wait (`judged_gate_waits=0`), its blocked time is forgiven as preemption is: the pick is held to `unpaged_max_ms` under 16 ms and `busy_max_ms` under 33, and the stall is said on its own in the evidence ("page-in stall forgiven") and on its own line under the report's P1 table. run23's window pick read 20.19 ms by the clock, 3.81 ms of CPU and 16.61 ms blocked with 4 page-ins, and across its 10 launches the window pick's blocked time followed its page-ins. Every other pick, and a line from P1's build (no `unpaged_max_ms`), is judged as before. A pick with `sampler=0`, and every line from before P1, is judged by the old rule: the longest `busy_max_ms` under 16 ms (design 3.1, S33's hang rule), wall time. That rule failed on load alone (run20's 21.36 ms and its rerun's 20.98 and 16.25 ms on P6, run21's 18.28 ms on P5, run22's 16.12 and 17.07 ms), as a typical pick reads about 13.5 ms. The evidence gives the longest pass's attribution (U3-1 P6 review) and the judged pass's parts, and the report a table of each pick's longest pass and what ran in it, and since P1 one of the judged fields. Across runs, `--search-flow-recur` (below) |
@@ -5291,6 +5327,12 @@ keys" and the three split checks):
 | Split lines | U3-1 P6: at least one line, and in every one `settled=1`, `marked_lib=1 marked_else=0`, `local_line=0`, `headers_ok=1`; when comparable, `match=1` and `sum_ok=1` (none comparable fails). How many picks hit the library is reported, not judged: the sandbox library is 15 files |
 | Show all under Library and Elsewhere | U3-1 P6: the split_show step ok, a line for each source, each ok |
 | The strip's menu | U3-1 P6: the split_menu step ok |
+| Instant: a text fills the Browser | S43: instant_fill, instant_again, instant_edit_back, instant_keys and instant_near ok |
+| Instant: Return, Backspace, Down, Esc | S43: instant_return, instant_back, instant_down and instant_esc ok |
+| Instant: over 30,000 hits | S43: instant_over ok. A run whose texts have none over the ceiling fails |
+| Instant: composing, and a click in the Browser | S43: instant_ime and instant_mouse ok |
+| Instant: every settle's passes | S43: the sections check's rule (S41) over the settle lines: CPU and waits under 16 ms, wall under 33 ms |
+| Instant: at 30,000 hits | S43: for each `near` settle, `show_ms` and the panel's first `cb_flush` span on main after it, in proportion to the hits up to 30,000; the median under 8 ms. At 8 ms or more the ceiling (`kInstantMaxHits`) must come down before K2 ships; the evidence says what fits. A `near` text under 15,000 hits fails: it says too little |
 | Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |
 
 The 50k and largest Shows are reported, not judged. The label's own report has a "Search flow" section with each launch's
@@ -5329,13 +5371,17 @@ from `flowok`; and U3-1 P6's split launch, derived from `flowok` (each key line 
 hits): its five checks and their evidence, a part off the index's, parts not summing, the mark on Elsewhere, a Local line,
 one header, a pick not comparable counted and not failed, no lines, a Show all short, a Library with no hits and no Show
 all passing, one Show all missing, no split_show step, the menu unchecked, the split read as 0, a launch not split that
-read 1, the report's table, and a split plan on a probe that refused the pin or didn't split, failing from the plan. It also covers
+read 1, the report's table, and a split plan on a probe that refused the pin or didn't split, failing from the plan; and S43's Instant launch, derived from `flowok`: its checks and their evidence, each step failing in its
+own way, a step missing, a pass of 17 ms, no settle lines, the ceiling's cost over 8 ms and from too few hits, the mode read
+wrong in either kind of launch, a plan on a probe from before it, and the report's table. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
-counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the five plans and layouts (the shell launch's
-`--add-component foo_jl_shell` and `"shell": 1`, the split launch's `"split_local": 1` and its pin), the quit-check, the owned copy, the report's sections (the P3 rows in
+counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the six plans and layouts (the shell launch's
+`--add-component foo_jl_shell` and `"shell": 1`, the split launch's `"split_local": 1` and the Instant launch's `"instant": 1`,
+each with its pin), the quit-check, the owned copy, the report's sections (the P3 rows in
 the Browsing-on launches, the Glass and row verb rows in launches 1 and 3, whose fake writes its PNGs as files, the
 field and strip row in launches 1, 3 and 4, the row drag and Back to the results in launches 1 and 3, and the row verb with Browsing off in
-launch 2, the split rows in launch 4), and slow draws failing the Browsing-on launches.
+launch 2, the split rows in launch 4, the Instant rows in launch 5), slow draws failing the Browsing-on launches, and slow
+Shows near the ceiling failing launch 5.
 
 **Not verified in the host**: a held Backspace as the window server repeats it (browser_back makes its own repeat).
 

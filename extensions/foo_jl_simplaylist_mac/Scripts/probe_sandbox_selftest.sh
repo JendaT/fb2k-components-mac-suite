@@ -1144,7 +1144,9 @@ def search_host_trial(index, trial):
 # With app_mode flow_slow the Shows' grouped draws come 150 ms after their Return. U3-1 P3: a sections line with each key
 # line, mode 1's PNGs, focus step, uncovered Shows and no-match step; the shell launch (plan "shell": 1) one pick, its
 # sections and its PNG. U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) each pick's
-# Library and Elsewhere lines, then each source's Show all and the strip's menu.
+# Library and Elsewhere lines, then each source's Show all and the strip's menu. S43: the Instant launch (plan "instant": 1,
+# search_mode pinned 1) its steps and each settle's line, the panel's flush after its Show; with app_mode flow_instant_slow
+# the Shows near the ceiling take 9 ms.
 search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
@@ -1164,14 +1166,17 @@ def search_flow_trial(index, trial):
     shell = 1 if trial.get("shell") else 0
     split_plan = 1 if trial.get("split_local") else 0
     split = pinned.get("search_split_local", 0) or 0
+    instant_plan = 1 if trial.get("instant") else 0
+    search_mode = pinned.get("search_mode", 0) or 0
     def sections(pick, window, ref, albums, artists):
         note("search_flow_sections", "pick=%d window=%d settled=1 ref=%d shown=1 covers=%d browser_alpha=%s tracks_rows=4 "
              "albums_rows=%d artists_rows=%d stale=0 placeholders=0 show_all=1 rows_ok=1 busy_max_ms=6.20 passes=40 "
              "pill_same=1" % (pick, window, ref, embedded, "0.00" if embedded else "-1.00", albums, artists))
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
     note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
-         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d" % (
-             element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell, split_plan, split))
+         "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d instant_plan=%d "
+         "search_mode=%d" % (element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell,
+                             split_plan, split, instant_plan, search_mode))
     if not element:
         note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
@@ -1191,8 +1196,47 @@ def search_flow_trial(index, trial):
         note("search_flow_split_show", "source=Elsewhere settled=1 item=21 want=38 pressed=1 came=1 count=38 count_ok=1 "
              "entity_ok=1 gen_ok=1 ok=1")
         step("split_show", "shows=2 shows_ok=2 best_pick=3 best_lib=2")
-        step("split_menu", "menu=1 items=1 title_ok=1 on=%d tooltip_ok=1 off_lines_none=1" % split)
+        step("split_menu", "menu=1 items=4 title_ok=1 on=%d tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1" % split)
         note("trial_end", "kind=search_flow status=ok elapsed_ms=8000 steps=3 passed=3 guard_stops=0")
+        return
+    if instant_plan:
+        if search_mode != 1:
+            note("trial_end", "kind=search_flow status=not_instant elapsed_ms=100 steps=0 passed=0 guard_stops=0")
+            return
+        note("search_flow_instant_texts", "candidates=40 ceiling=30000 fill_hits=9000 other_hits=8000 near_hits=28000 "
+             "over_hits=52000")
+        # A settle's Show, its flush 1 ms after it, and its line stamped at the Show.
+        def settle(case, hits, wait=301.0):
+            global now
+            show_ms = 9.0 if mode == "flow_instant_slow" and case == "near" else 4.0
+            now += 400000000
+            at = now
+            now += int(show_ms * 1000000)
+            ev("cb_flush_b")
+            ev("cb_flush_e")
+            lines.append("# search_flow_settle\t%d\tindex=%d case=%s ok=1 hits=%d count=%d shows=1 order_ok=1 origin_ok=1 "
+                         "wait_ms=%.1f resolve_ms=20.0 hash_us=150.0 hash_tracks=%d show_ms=%.3f busy_max_ms=6.20 passes=40 "
+                         "judged_max_ms=5.20 unpaged_max_ms=5.20 busy_cpu_ms=5.00 sampler=1" % (
+                             at, index, case, hits, hits, wait, hits, show_ms))
+            return "came=1 shows=1 count_ok=1 origin_ok=1 order_ok=1 wait_ms=%.1f" % wait
+        step("instant_fill", settle("fill", 9000) + " waited=1 covers=0 uncovered=1 field=1")
+        step("instant_again", "shows=0 kept=1")
+        step("instant_edit_back", settle("edit_back", 9000) + " back=1 same_tracks=1 waited=1")
+        step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
+        step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
+        step("instant_keys", settle("keys", 8000) + " waited=1 field=1")
+        settle("down", 9000, 61.0)
+        step("instant_down", "pending=1 down=1 shows=1 count_ok=1 first_row=1")
+        step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
+        step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 count_ok=1 "
+             "uncovered=1 first_row=1")
+        for turn in range(5):
+            settle("near" if turn % 2 == 0 else "near_between", 28000 if turn % 2 == 0 else 9000)
+        step("instant_near", "turns=5 turns_ok=5 hits=28000")
+        step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
+             settle("ime", 9000))
+        step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+        note("trial_end", "kind=search_flow status=ok elapsed_ms=30000 steps=12 passed=12 guard_stops=0")
         return
     # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.
     if not shell:
@@ -1386,7 +1430,8 @@ PREFS_ROWS = [("display_size", "popup"), ("column_header_size", "popup"), ("head
               ("keep_playing_playlist", "checkbox"), ("finder_open_behavior", "popup"),
               ("sort_library_selection", "checkbox"), ("show_first_subgroup_header", "checkbox"),
               ("hide_single_subgroup", "checkbox"), ("display_style", "popup"), ("rows_group_headers", "popup"),
-              ("grid_tile_size", "popup"), ("album_art_size", "slider")]
+              ("grid_tile_size", "popup"), ("album_art_size", "slider"), ("search_mode", "popup"),
+              ("search_split_local", "checkbox")]
 def prefs_trial(index, trial):
     global now
     drive = trial.get("drive") is True
@@ -1440,6 +1485,7 @@ def prefs_trial(index, trial):
             lines.append("# prefs_click\t%d\tindex=%d control=group_pattern found=1 enabled=1 on=%d field_enabled=%d "
                          "keys=group_presets in_overlay=1 flag=%d pattern_set=1 field_same=1 kept=%d prefilled=%d "
                          "completions=1 settle=ok" % (now, index, on, field_enabled, flag, kept, prefilled))
+        lines.append("# prefs_search_rows\t%d\tindex=%d found=1 order=1 shown=1 follows=1 back=1" % (now, index))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=2 spacing=album" % (now, index))
         lines.append("# prefs_rule\t%d\tindex=%d header_display=0 spacing=both" % (now, index))
         lines.append("# prefs_drive\t%d\tindex=%d rows=%d driven=%d skipped=1 ok=%d"
@@ -6084,8 +6130,9 @@ output_has "launch 2" "sfdry.search_flow_off.r1.app.a1: search_flow with search-
 output_has "launch 2's seed: the old key only" "--seed-legacy-browsing 1"
 output_has "launch 3" "sfdry.search_flow_split.r1.app.a1: search_flow with search-split.txt, Browsing on"
 output_has "launch 4" "sfdry.search_flow_splitlocal.r1.app.a1: search_flow with search-browser.txt, Browsing on, Local split"
-output_has "launch 5's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
-output_has "launch 5" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
+output_has "launch 5" "sfdry.search_flow_instant.r1.app.a1: search_flow with search-browser.txt, Browsing on, the search mode Instant"
+output_has "launch 6's layout and the shell" "prepare-run --add-component foo_jl_shell --layout $(dirname "$DRIVER")/layouts/search-shell.txt --active"
+output_has "launch 6" "sfdry.search_flow_shell.r1.app.a1: search_flow with search-shell.txt, JL Shell added, Browsing on"
 output_has "the quit's check" "probe_sandbox.sh quit-check sfdry.search_flow.r1.app.a1"
 output_has "the verdicts to come" "probe_report.py --search-flow-verdict"
 same "it writes nothing" "$(launch_folders sfdry)" "0"
@@ -6094,7 +6141,8 @@ output_has "launch 1's verdict" "Search flow, search_flow: pass"
 output_has "launch 2's" "Search flow, search_flow_off: pass"
 output_has "launch 3's" "Search flow, search_flow_split: pass"
 output_has "launch 4's" "Search flow, search_flow_splitlocal: pass"
-output_has "launch 5's" "Search flow, search_flow_shell: pass"
+output_has "launch 5's" "Search flow, search_flow_instant: pass"
+output_has "launch 6's" "Search flow, search_flow_shell: pass"
 output_has "where the numbers are" "The numbers: $ROOT/out/sf1.search_flow.md"
 same "launch 1's plan: the trial, its fixture, the own engine and Browsing on" \
     "$(plan_search_flow "$ROOT/out/sf1.search_flow.r1.app.a1/plan.json")" \
@@ -6103,12 +6151,16 @@ same "launch 2's: Browsing off" "$(plan_search_flow "$ROOT/out/sf1.search_flow_o
     "['search_flow'] ['f10k', 'kind'] {\"jl.browsing.enabled\": null, \"search_engine\": 1} search_flow app"
 same "launch 4's: Local split, pinned in the overlay and the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_splitlocal.r1.app.a1/plan.json")" \
     "['search_flow'] ['f10k', 'kind', 'split_local'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_split_local\": 1} search_flow app"
-same "launch 5's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
+same "launch 5's: Instant, pinned in the overlay and said in the trial" "$(plan_search_flow "$ROOT/out/sf1.search_flow_instant.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'instant', 'kind'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_mode\": 1} search_flow app"
+same "launch 6's: the shell" "$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["trials"][0].get("shell"))' "$ROOT/out/sf1.search_flow_shell.r1.app.a1/plan.json")" "1"
 same "its quit checked" "$(inflight_status sf1.search_flow.r1.app.a1)" "clean"
 same "the run copy is the label's, the last launch's layout" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "sf1.search_flow_shell"
 if grep -q 'pages=jl_search' "$ROOT/run/Library/foobar2000-v2/UI-Layout.txt" 2>/dev/null; then ok; else bad "the last run copy doesn't have search-shell.txt"; fi
 if [ -d "$ROOT/run/Library/foobar2000-v2/user-components/foo_jl_shell" ]; then ok; else bad "the last run copy has no JL Shell"; fi
-if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 5 ]; then ok; else bad "the numbers don't have the five launches"; fi
+if [ "$(grep -c '^## Search flow (U2-1)$' "$ROOT/out/sf1.search_flow.md")" = 6 ]; then ok; else bad "the numbers don't have the six launches"; fi
+if [ "$(grep -c '^| Instant: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 6 ]; then ok; else bad "the numbers don't have the Instant launch's six rows"; fi
+if grep -q '^| near | 1 | 28000 |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the Instant launch's settles"; fi
 if grep -q '^| Split lines: .* | pass |' "$ROOT/out/sf1.search_flow.md" && grep -q '^| Show all under Library and Elsewhere: .* | pass |' "$ROOT/out/sf1.search_flow.md" &&
     grep -q '^| The strip.s menu: .* | pass |' "$ROOT/out/sf1.search_flow.md"; then ok; else bad "the numbers don't have the split launch's rows"; fi
 if [ "$(grep -c '^| Sections while typing: .* | pass |' "$ROOT/out/sf1.search_flow.md")" = 3 ]; then ok; else bad "the numbers don't have the sections row in each Browsing-on launch"; fi
@@ -6135,6 +6187,10 @@ expect_measure "slow grouped draws fail the Browsing-on launches" 2 -- --search-
 output_has "says which" "Search flow, search_flow: fail: Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
 output_has "the off launch has no Shows to time" "Search flow, search_flow_off: pass"
 output_has "and exits" "a check of the search flow trial failed"
+echo flow_instant_slow > "$FAKE/app_mode"
+expect_measure "slow Shows near the ceiling fail the Instant launch" 2 -- --search-flow --label sf3
+output_has "says which" "Search flow, search_flow_instant: fail: Instant: at 30,000 hits a Show and the panel's flush take under 8 ms, from the texts near it"
+output_has "the launch in Preview has none of them" "Search flow, search_flow: pass"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

@@ -12844,6 +12844,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_click    index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
 //                    flag=0|1|- pattern_set=0|1 field_same=0|1 kept=0|1 prefilled=0|1 completions= settle=ok|timeout
 //   # prefs_click    index= control=group_pattern found=0         (or found=1 enabled=0: no click)
+//   # prefs_search_rows index= found=0|1 order=0|1 shown=0|1 follows=0|1 back=0|1
 //   # prefs_rule     index= header_display= spacing=album|group|both|none
 //   # prefs_drive    index= rows= driven= skipped= ok=
 //   # trial_end      index= kind=prefs status=ok|no_page|error elapsed_ms= guard_stops=
@@ -13411,7 +13412,43 @@ const char *prefsSpacingEnabled(SimPlaylistPrefsControls *controls) {
     return group.enabled ? "both" : "album";
 }
 
+// S43 (K5): the search mode's pop-up and the split's checkbox, under the engine's pop-up and shown as it is, and both
+// following their keys while the page is open, as after a choice in the strip's menu: each written to the overlay with
+// SettingsChanged posted, then taken out again.
+void prefsSearchRows(PrefsRunPtr run) {
+    SimPlaylistPrefsControls *controls = [run->controller probeControls];
+    NSView *engine = [controls viewWithIdentifier:@"search_engine"];
+    NSPopUpButton *mode = (NSPopUpButton *)[controls viewWithIdentifier:@"search_mode"];
+    NSButton *split = (NSButton *)[controls viewWithIdentifier:@"search_split_local"];
+    const bool found = engine && prefsKindMatches(mode, simplaylist::PrefsControl::Kind::Popup) &&
+                       prefsKindMatches(split, simplaylist::PrefsControl::Kind::Checkbox);
+    auto place = [](NSView *view) { return [view convertRect:view.bounds toView:nil]; };
+    const bool order = found && NSMinY(place(engine)) >= NSMaxY(place(mode)) && NSMinY(place(mode)) >= NSMaxY(place(split));
+    const bool shown = found && engine.isHiddenOrHasHiddenAncestor == mode.isHiddenOrHasHiddenAncestor &&
+                       engine.isHiddenOrHasHiddenAncestor == split.isHiddenOrHasHiddenAncestor;
+    auto tell = [] {
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    };
+    bool follows = false;
+    bool back = false;
+    if (found) {
+        const NSInteger modeBefore = mode.indexOfSelectedItem;
+        const NSInteger splitBefore = split.state;
+        configOverlay().writeInt(simplaylist_config::kSearchMode, modeBefore == 1 ? 0 : 1);
+        configOverlay().writeInt(simplaylist_config::kSearchSplitLocal, splitBefore == NSControlStateValueOn ? 0 : 1);
+        tell();
+        follows = mode.indexOfSelectedItem == (modeBefore == 1 ? 0 : 1) && split.state != splitBefore;
+        configOverlay().remove(simplaylist_config::kSearchMode);
+        configOverlay().remove(simplaylist_config::kSearchSplitLocal);
+        tell();
+        back = mode.indexOfSelectedItem == modeBefore && split.state == splitBefore;
+    }
+    note("prefs_search_rows", "index=%lu found=%d order=%d shown=%d follows=%d back=%d", (unsigned long)run->index,
+         found ? 1 : 0, order ? 1 : 0, shown ? 1 : 0, follows ? 1 : 0, back ? 1 : 0);
+}
+
 void prefsRule(PrefsRunPtr run) {
+    prefsSearchRows(run);
     SimPlaylistPrefsControls *controls = [run->controller probeControls];
     NSPopUpButton *header = (NSPopUpButton *)[controls viewWithIdentifier:@"header_display_style"];
     if ([header isKindOfClass:[NSPopUpButton class]] && header.numberOfItems > 2) {
@@ -20766,6 +20803,8 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // The split launch (plan "split_local": 1, U3-1 P6, at flowSplitSettled): no window pick; each pick's
 // "# search_flow_split_lines" in place of its key and sections lines; then split_show, each source's Show all, and
 // split_menu, the strip's menu read back; then the trial ends.
+// The Instant launch (plan "instant": 1, search_mode pinned 1, S43's K2, at flowInstantCandidates): no picks typed; its own
+// steps, each a text that fills the Browser or must not; then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
 
 constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
@@ -20809,6 +20848,11 @@ struct FlowRun {
     size_t splitShowAt = 0;    // the Show all step's source: 0 Library, 1 Elsewhere
     unsigned splitShowsOk = 0;
     unsigned splitShows = 0;
+    // The Instant launch (plan "instant": 1, S43): search_mode pinned 1, its own steps after the reference (kFlowInstants).
+    bool instant = false;
+    int64_t searchMode = 0;  // search_mode as read at the trial's start
+    spl_probe::FlowInstantPicks instantPicks;
+    size_t instantAt = 0;
     std::string pillBefore;                // the Browser panel's status facts before the typing (U3-1 P3)
     bool windowPick = false;               // typing the window pick, before pick 0 (U3-1 P2)
     std::vector<std::string> windowTexts;  // its one text
@@ -21496,6 +21540,7 @@ void flowPngs(FlowRunPtr run);
 void flowVerbOff(FlowRunPtr run);
 void flowSplitSettled(FlowRunPtr run);
 void flowSplitShowAll(FlowRunPtr run);
+void flowInstantCandidates(FlowRunPtr run);
 
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -21551,6 +21596,10 @@ void flowKeys(FlowRunPtr run) {
     flowSnapshotBefore(*run);
     run->pillBefore = flowPillFacts(*run);
     mainBusyStart(nullptr);
+    if (run->instant) {
+        flowInstantCandidates(run);
+        return;
+    }
     run->pick = 0;
     run->key = 0;
     run->windowTexts = {spl_probe::kFlowWindowPick};
@@ -23572,8 +23621,9 @@ void flowSplitShowAll(FlowRunPtr run) {
     });
 }
 
-// The strip's menu, read where a right-click on its first line would open it: the one item, its title and tooltip,
-// checked while the split is on; none below the lines. Then the trial's end.
+// The strip's menu (S43), read where a right-click on its first line would open it: the two modes, Preview checked, a
+// separator, and the split's item, checked, with its tooltip; the same menu at the strip's far corner, off every line; none
+// outside the strip. Then the trial's end.
 void flowSplitMenu(FlowRunPtr run) {
     flowGuard(run, ^{
         JLSearchStripView *strip = run->element.strip;
@@ -23586,16 +23636,528 @@ void flowSplitMenu(FlowRunPtr run) {
             }
         }
         NSMenu *menu = at.y >= 0 ? [strip menuAtPoint:at] : nil;
-        NSMenuItem *item = menu.numberOfItems == 1 ? menu.itemArray.firstObject : nil;
+        NSArray<NSMenuItem *> *items = menu.itemArray;
+        NSMenuItem *item = items.count == 4 ? items[3] : nil;
         const bool titleOk = item && [item.title isEqualToString:@(simplaylist::kSplitLocalTitle)];
         const bool on = item && item.state == NSControlStateValueOn;
         const bool tipOk = item && [item.toolTip isEqualToString:@(simplaylist::kSplitLocalToolTip)];
-        const bool offLines = [strip menuAtPoint:NSMakePoint(8, height + 10)] == nil;
-        flowStep(run, "split_menu", titleOk && on && tipOk && offLines,
-                 formatted("menu=%d items=%ld title_ok=%d on=%d tooltip_ok=%d off_lines_none=%d", menu ? 1 : 0,
-                           (long)menu.numberOfItems, titleOk ? 1 : 0, on ? 1 : 0, tipOk ? 1 : 0, offLines ? 1 : 0));
+        const bool modesOk = item && [items[0].title isEqualToString:@(simplaylist::kSearchModeItems[0])] &&
+                             items[0].state == NSControlStateValueOn &&
+                             [items[1].title isEqualToString:@(simplaylist::kSearchModeItems[1])] &&
+                             items[1].state == NSControlStateValueOff && items[2].isSeparatorItem;
+        const NSPoint corner = NSMakePoint(strip.bounds.size.width - 1, height - 1);
+        const bool offLines = [strip menuAtPoint:corner].numberOfItems == 4;
+        const bool outside = [strip menuAtPoint:NSMakePoint(8, height + 10)] == nil;
+        flowStep(run, "split_menu", titleOk && on && tipOk && modesOk && offLines && outside,
+                 formatted("menu=%d items=%ld title_ok=%d on=%d tooltip_ok=%d modes_ok=%d off_lines=%d outside_none=%d",
+                           menu ? 1 : 0, (long)menu.numberOfItems, titleOk ? 1 : 0, on ? 1 : 0, tipOk ? 1 : 0,
+                           modesOk ? 1 : 0, offLines ? 1 : 0, outside ? 1 : 0));
         flowFinish(run, "ok");
     });
+}
+
+// --- S43's Instant (K2; docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/SearchElementPolicy.h) ---
+//
+// The Instant launch's steps (kFlowInstants), mode 1 with search_mode pinned 1. The texts (flowInstantPicks) come from the
+// picks' first 2 to kFlowInstantPrefix characters and kFlowInstantTexts, counted on the reference: fill and other, near the
+// ceiling (near) and over it (over). A text is put in at once, so no shorter one is ever searched, but in keys.
+//   instant_fill       fill's text: one Show, not before kInstantShowDelayMs, of every hit in the order Local's own resolve
+//                      of the text gives, a search with the text's label and a new generation; the results never covered,
+//                      however briefly (covers=0), the focus in the field
+//   instant_again      kFlowInstantQuietMs more: no second Show, the list kept
+//   instant_edit_back  a character typed and deleted: one Show, the same tracks under a new generation (a new search)
+//   instant_return     Return: no Show, the Browser focused at its first row
+//   instant_back       Backspace there: the field, its text whole, nothing covered, the list kept
+//   instant_keys       other's text a character every kFlowKeyMs: one Show, kInstantShowDelayMs after the last
+//   instant_down       fill's text, then Down a hop later, the settle pending: one Show, the Browser focused at its first row
+//   instant_esc        other's text, then Esc a hop later: no Show, the field empty, the list kept
+//   instant_over       over's text: no Show, the results cover, Local's line ends "· ↵ to show"; then Return: one Show
+//   instant_near       near's and fill's texts in turn, near's kFlowInstantNears times: one Show each
+//   instant_ime        other's text, and with its settle pending an input method's marked text over it, fill's: the settle
+//                      gone, and no Show for longer than its wait; committed: one Show, kInstantShowDelayMs after
+//   instant_mouse      other's text, and as its settle's resolve has begun (the element's probeSettleRuns) a mouse-down sent
+//                      to the Browser, through NSApp as the element's monitor reads it: counted, and no Show from the settle
+// Each settle's Show has a "# search_flow_settle" line too, stamped when the router was asked for the Show, so the report
+// adds the panel's flush after it (cb_flush): the wait from the last key to the settle, its resolve, the worker's set hash,
+// the Show call, and the passes from the text's last key on. Only counts, times and flags reach the lines.
+
+constexpr int64_t kFlowInstantQuietMs = 1200;  // longer than a settle's wait and its resolve: a Show not come by then won't
+constexpr size_t kFlowInstantNears = 3;
+
+// Local's own resolve of a text, for the order its Show must have.
+class FlowResolveNotify : public jl_resolve_notify {
+public:
+    explicit FlowResolveNotify(void (^then)(RouterList)) : m_then([then copy]) {}
+    void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *) override {
+        m_then(status == jl_source_ok ? routerListOf(tracks) : RouterList());
+    }
+
+private:
+    void (^m_then)(RouterList);
+};
+
+void flowLocalOrder(const std::string &text, void (^then)(RouterList)) {
+    const std::string query = LocalQuery::normalize(text);
+    jl_entity_ref ref;
+    ref.kind = jl_kind_query;
+    ref.id = query.c_str();
+    ref.location = "";
+    ref.subsong = 0;
+    simplaylist::search::localResolve(&ref, 1, fb2k::service_new<FlowResolveNotify>(then), simplaylist::LocalScope::All);
+}
+
+// What a step starts from.
+struct FlowInstantAt {
+    unsigned shows = 0;
+    NSUInteger covers = 0;
+    FlowBackAt browser;
+};
+
+FlowInstantAt flowInstantNow(const FlowRun &run) {
+    FlowInstantAt at;
+    at.shows = simplaylist::routerProbeCounts().shows;
+    at.covers = [run.element probeCovers];
+    at.browser = flowBackNow();
+    return at;
+}
+
+unsigned flowInstantShows(const FlowInstantAt &at) { return simplaylist::routerProbeCounts().shows - at.shows; }
+
+bool flowInstantIdle(const FlowRun &run) {
+    return [run.element probeSettlePhase] == (NSInteger)InstantSettle::Phase::None && ![run.element probeSettleOwed] &&
+           ![run.element probeShowing];
+}
+
+// The embedded Browser first responder, its playlist's focus on its first track.
+bool flowInstantAtFirstRow(const FlowRun &run) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    return strcmp(flowBackFocus(run), "browser") == 0 && browser != SIZE_MAX &&
+           playlist_manager::get()->playlist_get_focus_item(browser) == 0;
+}
+
+void flowInstantNext(FlowRunPtr run);
+
+void flowInstantStep(FlowRunPtr run, const char *step, bool ok, const std::string &fields) {
+    flowStep(run, step, ok && !routerPlaying() && g_guardStops == 0, fields);
+    run->instantAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowInstantNext(run);
+    });
+}
+
+// The text put into the emptied field at once, the busy watch started from there. 0 without a field.
+uint64_t flowInstantType(const FlowRunPtr &run, const std::string &text) {
+    if (!flowClear(*run)) return 0;
+    g_mainBusy.reset();
+    const uint64_t typedNs = nowNs();
+    if (!flowType(*run, text)) return 0;
+    run->fieldText = text;
+    return typedNs;
+}
+
+// The settle's Show of a text whose last key was at keyNs, waited for and judged: then(whether it is the one Show since at
+// and holds what it must, its fields).
+void flowInstantShown(FlowRunPtr run, const char *name, FlowCandidate text, FlowInstantAt at, uint64_t keyNs,
+                      void (^then)(bool, std::string)) {
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return flowInstantShows(at) > 0 && flowInstantIdle(*run);
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+            const unsigned shows = counts.shows - at.shows;
+            const FlowBackAt now = flowBackNow();
+            const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+            const simplaylist::search::LocalSearchStats stats = simplaylist::search::localSearchStats();
+            const uint64_t ranNs = [run->element probeSettleRanNs];
+            const double busyMs = g_mainBusy.maxMs;
+            const size_t passes = g_mainBusy.passes;
+            const std::string busyFields = mainBusyFields() + " " + mainBusyMoreFields();
+            const bool countOk = now.list.found && now.list.count == text.hits;
+            const bool originOk = origin && origin->kind == "search" && origin->label == LocalQuery::searchLabel(text.text) &&
+                                  now.gen != at.browser.gen && routerHolds(origin, now.list);
+            const double waitMs = ranNs > keyNs ? (double)(ranNs - keyNs) / 1e6 : -1;
+            const double resolveMs = counts.lastShowAtNs > ranNs ? (double)(counts.lastShowAtNs - ranNs) / 1e6 : -1;
+            const std::string caseName = name;
+            flowLocalOrder(text.text, ^(RouterList local) {
+                flowGuard(run, ^{
+                    const bool orderOk = sameList(now.list, local);
+                    const bool ok = came && shows == 1 && countOk && originOk && orderOk;
+                    noteAt("search_flow_settle", came ? counts.lastShowAtNs : nowNs(),
+                           "index=%lu case=%s ok=%d hits=%zu count=%zu shows=%u order_ok=%d origin_ok=%d wait_ms=%.1f "
+                           "resolve_ms=%.1f hash_us=%.1f hash_tracks=%zu show_ms=%.3f busy_max_ms=%.2f passes=%zu %s",
+                           (unsigned long)run->index, caseName.c_str(), ok ? 1 : 0, text.hits, now.list.count, shows,
+                           orderOk ? 1 : 0, originOk ? 1 : 0, waitMs, resolveMs, stats.lastSetHashUs, stats.lastSetHashTracks,
+                           (double)counts.lastShowNs / 1e6, busyMs, passes, busyFields.c_str());
+                    then(ok, formatted("came=%d shows=%u count_ok=%d origin_ok=%d order_ok=%d wait_ms=%.1f", came ? 1 : 0, shows,
+                                       countOk ? 1 : 0, originOk ? 1 : 0, orderOk ? 1 : 0, waitMs));
+                });
+            });
+        });
+    });
+}
+
+// Local settled on the text, then long enough for a settle to have shown it: then(whether Local settled).
+void flowInstantQuiet(FlowRunPtr run, uint64_t typedNs, void (^then)(bool)) {
+    flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            then(settled);
+        });
+    });
+}
+
+// Whether the field has the focus, with the text the step left in it.
+bool flowInstantInField(const FlowRun &run) {
+    return strcmp(flowBackFocus(run), "field") == 0 && [run.element.searchBar.text isEqualToString:flowBackText(run.fieldText)];
+}
+
+// Whether the settle waited as long as it must (a millisecond off for the clocks' reads).
+bool flowInstantWaited(const FlowRun &run, uint64_t keyNs) {
+    return [run.element probeSettleRanNs] + NSEC_PER_MSEC >= keyNs + kInstantShowDelayMs * NSEC_PER_MSEC;
+}
+
+void flowInstantFill(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantShown(run, "fill", text, at, typedNs, ^(bool shown, std::string fields) {
+        const bool waited = flowInstantWaited(*run, typedNs);
+        const NSUInteger covers = [run->element probeCovers] - at.covers;
+        const bool uncovered = flowUncovered(*run);
+        const bool field = flowInstantInField(*run);
+        flowInstantStep(run, "instant_fill", typedNs && shown && waited && covers == 0 && uncovered && field,
+                        fields + formatted(" waited=%d covers=%lu uncovered=%d field=%d", waited ? 1 : 0, (unsigned long)covers,
+                                           uncovered ? 1 : 0, field ? 1 : 0));
+    });
+}
+
+void flowInstantAgain(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        flowInstantStep(run, "instant_again", shows == 0 && kept, formatted("shows=%u kept=%d", shows, kept ? 1 : 0));
+    });
+}
+
+void flowInstantEditBack(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    g_mainBusy.reset();
+    const bool typed = flowType(*run, "x");
+    flowAfter(run, kFlowHopMs, ^{
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        const uint64_t deletedNs = nowNs();
+        if ([editor isKindOfClass:[NSTextView class]]) [(NSTextView *)editor deleteBackward:nil];
+        const bool back = typed && flowInstantInField(*run);
+        flowInstantShown(run, "edit_back", text, at, deletedNs, ^(bool shown, std::string fields) {
+            const bool sameTracks = sameList(flowBackNow().list, at.browser.list);
+            const bool waited = flowInstantWaited(*run, deletedNs);
+            flowInstantStep(run, "instant_edit_back", back && shown && sameTracks && waited,
+                            fields + formatted(" back=%d same_tracks=%d waited=%d", back ? 1 : 0, sameTracks ? 1 : 0,
+                                               waited ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantReturn(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool returned = flowReturn(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool first = flowInstantAtFirstRow(*run);
+        flowInstantStep(run, "instant_return", returned && shows == 0 && kept && first,
+                        formatted("returned=%d shows=%u kept=%d first_row=%d", returned ? 1 : 0, shows, kept ? 1 : 0,
+                                  first ? 1 : 0));
+    });
+}
+
+void flowInstantBack(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    const bool focused = view && view.window.firstResponder == view;
+    [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false)];
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        // The key let go, so a later Backspace isn't taken for its repeat.
+        flowSendKey(*run, flowDeleteEvent(run->element.view, NSEventTypeKeyUp, NSDeleteCharacter, 0, false));
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool field = flowInstantInField(*run);
+        const NSUInteger covers = [run->element probeCovers] - at.covers;
+        flowInstantStep(run, "instant_back", focused && shows == 0 && kept && field && covers == 0,
+                        formatted("focused=%d shows=%u kept=%d field=%d covers=%lu", focused ? 1 : 0, shows, kept ? 1 : 0,
+                                  field ? 1 : 0, (unsigned long)covers));
+    });
+}
+
+// The rest of the text from its at'th character on, one every kFlowKeyMs: then(the last key's time, 0 without a field).
+void flowInstantKey(FlowRunPtr run, NSString *text, NSUInteger at, void (^then)(uint64_t)) {
+    const NSRange one = [text rangeOfComposedCharacterSequenceAtIndex:at];
+    const uint64_t keyNs = nowNs();
+    const bool typed = flowType(*run, [text substringWithRange:one].UTF8String ?: "");
+    if (!typed || NSMaxRange(one) >= text.length) {
+        then(typed ? keyNs : 0);
+        return;
+    }
+    flowAfter(run, spl_probe::kFlowKeyMs, ^{
+        flowInstantKey(run, text, NSMaxRange(one), then);
+    });
+}
+
+void flowInstantKeys(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.other];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool cleared = flowClear(*run);
+    g_mainBusy.reset();
+    run->fieldText = text.text;
+    flowInstantKey(run, flowBackText(text.text), 0, ^(uint64_t keyNs) {
+        flowInstantShown(run, "keys", text, at, keyNs, ^(bool shown, std::string fields) {
+            const bool waited = flowInstantWaited(*run, keyNs);
+            const bool field = flowInstantInField(*run);
+            flowInstantStep(run, "instant_keys", cleared && keyNs && shown && waited && field,
+                            fields + formatted(" waited=%d field=%d", waited ? 1 : 0, field ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantDown(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool pending = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::Scheduled;
+        const bool down = flowDown(*run);
+        flowInstantShown(run, "down", text, at, typedNs, ^(bool, std::string) {
+            // A timer left over would show it again.
+            flowAfter(run, kFlowInstantQuietMs, ^{
+                const unsigned shows = flowInstantShows(at);
+                const FlowBackAt now = flowBackNow();
+                const bool countOk = now.list.count == text.hits;
+                const bool first = flowInstantAtFirstRow(*run);
+                flowInstantStep(run, "instant_down", typedNs && pending && down && shows == 1 && countOk && first,
+                                formatted("pending=%d down=%d shows=%u count_ok=%d first_row=%d", pending ? 1 : 0, down ? 1 : 0,
+                                          shows, countOk ? 1 : 0, first ? 1 : 0));
+            });
+        });
+    });
+}
+
+void flowInstantEsc(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.other].text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool pending = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::Scheduled;
+        NSText *editor = run->element.searchBar.field.currentEditor;
+        if ([editor isKindOfClass:[NSTextView class]]) [(NSTextView *)editor doCommandBySelector:@selector(cancelOperation:)];
+        run->fieldText.clear();
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            const unsigned shows = flowInstantShows(at);
+            const bool kept = flowBackSame(flowBackNow(), at.browser);
+            const bool empty = run->element.searchBar.text.length == 0;
+            flowInstantStep(run, "instant_esc", typedNs && pending && shows == 0 && kept && empty,
+                            formatted("pending=%d shows=%u kept=%d empty=%d", pending ? 1 : 0, shows, kept ? 1 : 0,
+                                      empty ? 1 : 0));
+        });
+    });
+}
+
+// Whether Local's line says Return shows its tracks.
+bool flowInstantLineToShow(const FlowRun &run) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if ([line hasPrefix:@"Local"] && [line hasSuffix:@" \u00B7 \u21B5 to show"]) return true;
+    }
+    return false;
+}
+
+void flowInstantOver(FlowRunPtr run) {
+    if (run->instantPicks.over == SIZE_MAX) {
+        flowInstantStep(run, "instant_over", false, "why=no_text");
+        return;
+    }
+    const FlowCandidate text = run->candidates[run->instantPicks.over];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool covers = flowBackCovers(*run);
+        const bool toShow = flowInstantLineToShow(*run);
+        flowBackShown(run, ^bool {
+            return flowReturn(*run);
+        }, ^(bool came, FlowBackAt after) {
+            const unsigned returnShows = flowInstantShows(at);
+            const bool countOk = after.list.count == text.hits;
+            const bool uncovered = flowUncovered(*run);
+            const bool first = flowInstantAtFirstRow(*run);
+            flowInstantStep(run, "instant_over",
+                            typedNs && settled && shows == 0 && kept && covers && toShow && came && returnShows == 1 && countOk &&
+                                uncovered && first,
+                            formatted("hits=%zu settled=%d shows=%u kept=%d covers=%d to_show=%d return_shown=%d "
+                                      "return_shows=%u count_ok=%d uncovered=%d first_row=%d",
+                                      text.hits, settled ? 1 : 0, shows, kept ? 1 : 0, covers ? 1 : 0, toShow ? 1 : 0,
+                                      came ? 1 : 0, returnShows, countOk ? 1 : 0, uncovered ? 1 : 0, first ? 1 : 0));
+        });
+    });
+}
+
+// near's text at even turns, fill's at odd ones, so every one is a new search.
+void flowInstantNearNext(FlowRunPtr run, size_t turn, unsigned okCount) {
+    constexpr size_t kTurns = 2 * kFlowInstantNears - 1;
+    if (turn == kTurns) {
+        flowInstantStep(run, "instant_near", okCount == kTurns,
+                        formatted("turns=%zu turns_ok=%u hits=%zu", kTurns, okCount,
+                                  run->candidates[run->instantPicks.near].hits));
+        return;
+    }
+    const bool near = turn % 2 == 0;
+    const FlowCandidate text = run->candidates[near ? run->instantPicks.near : run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowInstantShown(run, near ? "near" : "near_between", text, at, typedNs, ^(bool shown, std::string) {
+        flowAfter(run, kBetweenTrialsMs, ^{
+            flowInstantNearNext(run, turn + 1, okCount + (typedNs && shown ? 1 : 0));
+        });
+    });
+}
+
+void flowInstantNear(FlowRunPtr run) {
+    flowInstantNearNext(run, 0, 0);
+}
+
+void flowInstantIme(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.fill];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const bool typed = flowInstantType(run, run->candidates[run->instantPicks.other].text) != 0;
+    const bool pending = [run->element probeSettlePhase] != (NSInteger)InstantSettle::Phase::None;
+    NSText *field = run->element.searchBar.field.currentEditor;
+    NSTextView *editor = [field isKindOfClass:[NSTextView class]] ? (NSTextView *)field : nil;
+    NSString *marking = flowBackText(text.text);
+    [editor setMarkedText:marking
+            selectedRange:NSMakeRange(marking.length, 0)
+         replacementRange:NSMakeRange(0, editor.string.length)];
+    run->fieldText = text.text;
+    const bool marked = editor.hasMarkedText && run->element.searchBar.composing && flowInstantInField(*run);
+    flowAfter(run, kFlowInstantQuietMs, ^{
+        const unsigned shows = flowInstantShows(at);
+        const bool none = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::None;
+        const bool still = editor.hasMarkedText;
+        g_mainBusy.reset();
+        const uint64_t committedNs = nowNs();
+        [editor insertText:marking replacementRange:NSMakeRange(NSNotFound, 0)];
+        const bool committed = editor && !editor.hasMarkedText && flowInstantInField(*run);
+        flowInstantShown(run, "ime", text, at, committedNs, ^(bool shown, std::string fields) {
+            const bool waited = flowInstantWaited(*run, committedNs);
+            flowInstantStep(run, "instant_ime",
+                            typed && pending && marked && shows == 0 && none && still && committed && shown && waited,
+                            formatted("pending=%d marked=%d marked_shows=%u none_pending=%d still_marked=%d committed=%d "
+                                      "waited=%d ",
+                                      pending ? 1 : 0, marked ? 1 : 0, shows, none ? 1 : 0, still ? 1 : 0, committed ? 1 : 0,
+                                      waited ? 1 : 0) +
+                                fields);
+        });
+    });
+}
+
+// A mouse event at the middle of the part of the Browser on screen.
+NSEvent *flowInstantMouse(SimPlaylistView *view, NSEventType type) {
+    const NSRect visible = view.visibleRect;
+    return [NSEvent mouseEventWithType:type
+                              location:[view convertPoint:NSMakePoint(NSMidX(visible), NSMidY(visible)) toView:nil]
+                         modifierFlags:0
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:0
+                            clickCount:1
+                              pressure:1.0];
+}
+
+void flowInstantMouseDown(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t inputs = [run->element probeBrowserInputs];
+    auto ran = std::make_shared<unsigned>(0);
+    run->element.probeSettleRuns = ^{
+        if (++*ran > 1) return;
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        if (!view) return;
+        [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseDown)];
+        [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseUp)];
+    };
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.other].text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        run->element.probeSettleRuns = nil;
+        const unsigned shows = flowInstantShows(at);
+        const uint64_t counted = [run->element probeBrowserInputs] - inputs;
+        const FlowBackAt now = flowBackNow();
+        const bool kept = flowBackSame(now, at.browser);
+        flowInstantStep(run, "instant_mouse", typedNs && settled && *ran == 1 && counted == 1 && shows == 0 && kept,
+                        formatted("settled=%d ran=%u counted=%llu shows=%u kept=%d focus=%s", settled ? 1 : 0, *ran,
+                                  (unsigned long long)counted, shows, kept ? 1 : 0, flowBackFocus(*run)));
+    });
+}
+
+void (*const kFlowInstants[])(FlowRunPtr) = {
+    flowInstantFill, flowInstantAgain, flowInstantEditBack, flowInstantReturn, flowInstantBack, flowInstantKeys,
+    flowInstantDown, flowInstantEsc,   flowInstantOver,     flowInstantNear,   flowInstantIme,  flowInstantMouseDown};
+constexpr size_t kFlowInstantCount = sizeof(kFlowInstants) / sizeof(kFlowInstants[0]);
+
+void flowInstantNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->instantAt >= kFlowInstantCount) {
+            flowFinish(run, "ok");
+            return;
+        }
+        kFlowInstants[run->instantAt](run);
+    });
+}
+
+// The candidates counted one by one, then the launch's texts and its steps.
+void flowInstantCandidateNext(FlowRunPtr run) {
+    if (run->candidateAt < run->candidates.size()) {
+        const size_t at = run->candidateAt++;
+        flowRefHits(run, run->candidates[at].text, run->candidates[at].pick, ^(std::optional<size_t> hits) {
+            run->candidates[at].hits = hits.value_or(0);
+            flowInstantCandidateNext(run);
+        });
+        return;
+    }
+    std::vector<size_t> hits;
+    for (const FlowCandidate &c : run->candidates) hits.push_back(c.hits);
+    const spl_probe::FlowInstantPicks picks = spl_probe::flowInstantPicks(hits, (size_t)kInstantMaxHits);
+    run->instantPicks = picks;
+    auto hitsOf = [&](size_t at) { return at == SIZE_MAX ? std::string("-") : std::to_string(hits[at]); };
+    note("search_flow_instant_texts", "index=%lu candidates=%zu ceiling=%llu fill_hits=%s other_hits=%s near_hits=%s over_hits=%s",
+         (unsigned long)run->index, run->candidates.size(), (unsigned long long)kInstantMaxHits, hitsOf(picks.fill).c_str(),
+         hitsOf(picks.other).c_str(), hitsOf(picks.near).c_str(), hitsOf(picks.over).c_str());
+    if (picks.fill == SIZE_MAX || picks.other == SIZE_MAX) {
+        flowFinish(run, "no_candidates");
+        return;
+    }
+    flowInstantNext(run);
+}
+
+void flowInstantCandidates(FlowRunPtr run) {
+    if (run->mode == 0 || run->searchMode != 1) {
+        flowFinish(run, "not_instant");
+        return;
+    }
+    std::set<std::string> seen;
+    auto add = [&](const std::string &text, long pick) {
+        const std::string query = LocalQuery::normalize(text);
+        if (spl_probe::searchTextLength(query) < kInstantMinChars || !seen.insert(query).second) return;
+        FlowCandidate candidate;
+        candidate.text = query;
+        candidate.pick = pick;
+        run->candidates.push_back(std::move(candidate));
+    };
+    for (size_t p = 0; p < run->prefixes.size(); p++) {
+        for (size_t k = 0; k < run->prefixes[p].size() && k < spl_probe::kFlowInstantPrefix; k++) add(run->prefixes[p][k], (long)p);
+    }
+    for (const char *text : spl_probe::kFlowInstantTexts) add(text, -1);
+    run->candidateAt = 0;
+    flowInstantCandidateNext(run);
 }
 
 void flowFinish(const FlowRunPtr &run, const char *status) {
@@ -23603,6 +24165,7 @@ void flowFinish(const FlowRunPtr &run, const char *status) {
     run->finished = true;
     mainBusyStop();
     simplaylist::search::hostProbeRecord(false);
+    run->element.probeSettleRuns = nil;
     if (run->element) {
         NSText *editor = run->element.searchBar.field.currentEditor;
         if ([editor isKindOfClass:[NSTextView class]] && editor.string.length > 0) {
@@ -23657,19 +24220,22 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
             [spec[@"split_local"] respondsToSelector:@selector(boolValue)] && [spec[@"split_local"] boolValue];
         run->splitSetting = simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal,
                                                              simplaylist_config::kDefaultSearchSplitLocal);
+        run->instant = [spec[@"instant"] respondsToSelector:@selector(boolValue)] && [spec[@"instant"] boolValue];
+        run->searchMode =
+            simplaylist_config::getConfigInt(simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode);
         run->mode = simplaylist::browsingModeRead();
         run->engine =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
         SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
-             "f10k=%d shell=%d split_plan=%d split_local=%lld",
+             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld",
              (unsigned long)index, run->element ? 1 : 0,
              run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
                           : "-",
              run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
              playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0,
-             run->splitLocal ? 1 : 0, (long long)run->splitSetting);
+             run->splitLocal ? 1 : 0, (long long)run->splitSetting, run->instant ? 1 : 0, (long long)run->searchMode);
         if (!run->element) {
             flowFinish(run, "no_element");
             return;
@@ -25261,6 +25827,8 @@ void runNextTrial() {
 // "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
 // jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
 // U3-1 P6: search_split_local too, 0 (Local as one source) unless the plan pins it.
+// S43 (K2): search_mode too, 0 (Preview) unless the plan pins it, so a daily profile in Instant can't fill the Browser in
+// the Preview launches.
 // A JSON null for any of these keys unpins it: that key reads the real store (logged key=real), as a welcome run needs for
 // welcome_seen. The table and its rules are OpenPathProbeCore.h's applyPinSetting, with table tests.
 void pinStyleSettings(id field) {
@@ -25276,6 +25844,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
         {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
         {simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal},
+        {simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode},
     };
     NSDictionary *given = [field isKindOfClass:[NSDictionary class]] ? (NSDictionary *)field : nil;
     if (field && !given) note("pin_error", "reason=not_a_dictionary");

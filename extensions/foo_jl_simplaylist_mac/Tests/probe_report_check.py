@@ -5557,6 +5557,8 @@ PF_DRIVE = "Each control driven wrote exactly its key, through the overlay (P9-D
 PF_GROUP = ("Use different pattern for the group: ticked, stored on with a pattern and the panels detect again; unticked, "
             "stored off with the pattern kept (P9-6)")
 PF_RULE = "Inline enables Album spacing and a separate heading enables both spacing controls"
+PF_SEARCH = ("The search mode and Local's split: under the engine's pop-up, shown as it is, and following their keys while the "
+             "page is open (S43)")
 PF_PLAYED = "Nothing played: no guard stop (K2)"
 
 
@@ -5600,7 +5602,7 @@ check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
       [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK,
-       PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_PLAYED])
+       PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5893,6 +5895,9 @@ check("preferences: both spacings shown for Inline", pf_case(pf_field("prefs_rul
 check("preferences: the slot not back", pf_case(pf_field("prefs_rule", "spacing", "album", "header_display=0")),
       "fail: " + PF_RULE)
 check("preferences: no rule lines", pf_case(pf_drop("# prefs_rule")), "fail: " + PF_RULE)
+for field in ("found", "order", "shown", "follows", "back"):
+    check("preferences: the search rows' %s" % field, pf_case(pf_field("prefs_search_rows", field, "0")), "fail: " + PF_SEARCH)
+check("preferences: no search rows line", pf_case(pf_drop("# prefs_search_rows")), "fail: " + PF_SEARCH)
 # A profile that stores Inline: the trial sets back the first other item (prefsok's lines); the one before this fix set
 # Inline again and showed Album spacing twice. Back must be another item than Inline, whichever it is.
 check("preferences: back at another item than the first", pf_case(pf_field("prefs_rule", "header_display", "1",
@@ -9058,7 +9063,8 @@ check("search flow: the shell launch's one pick 9.45 ms off the CPU (u31x-flow's
 SF_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's rule, "
                   "together its hits; the mark on Library, no Local line, two headers")
 SF_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
-SF_SPLIT_MENU = "The strip's menu: Split Local Results (Test), checked, its tooltip; none off the lines"
+SF_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, and Split Local Results (Test), checked, its "
+                 "tooltip; anywhere on the strip, none outside it")
 check("search flow: the split check names the report holds", (report.SEARCH_FLOW_SPLIT_LINES, report.SEARCH_FLOW_SPLIT_SHOW,
                                                               report.SEARCH_FLOW_SPLIT_MENU),
       (SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
@@ -9089,8 +9095,8 @@ def sf_splitlocal(lines):
                        "came=1 count=491 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
             out.append("# search_flow_step\t2210000000\tindex=0 step=split_show ok=1 playing=0 guard_stops=0 shows=2 "
                        "shows_ok=2 best_pick=3 best_lib=12")
-            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=1 "
-                       "title_ok=1 on=1 tooltip_ok=1 off_lines_none=1")
+            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=4 "
+                       "title_ok=1 on=1 tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1")
             continue
         if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
                 and not line.startswith("# search_idle\t"):
@@ -9116,7 +9122,7 @@ check("search flow: its lines' evidence", sf_evidence(SF_SPLIT_LINES, SF_SPLITLO
 check("search flow: its Show alls' evidence", sf_evidence(SF_SPLIT_SHOW, SF_SPLITLOCAL),
       ["Library 12 of 12; Elsewhere 491 of 491"])
 check("search flow: its menu's evidence", sf_evidence(SF_SPLIT_MENU, SF_SPLITLOCAL),
-      ["menu 1, 1 item; title 1, checked 1, tooltip 1; off the lines none 1"])
+      ["menu 1, 4 items; modes 1; the split's title 1, checked 1, tooltip 1; off the lines 1; outside none 1"])
 
 
 def sf_split(*edits):
@@ -9188,6 +9194,165 @@ check("search flow: its split checks, from the plan", sf_evidence(SF_SPLIT_LINES
 check("search flow: a split plan with the pin taken but Local not split fails", sf_case(lambda f: (
     split_plan(f), pf_field("trial_begin", "shell", "0 split_plan=1 split_local=0")(f))),
       "fail: %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+# S43 (K2): the Instant launch (plan "instant": 1): flowok's begin and end with the Instant steps between them, and each
+# settle's line with the panel's flush on main after its Show.
+SF_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
+                   "never covering; an edit and back fills it again")
+SF_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first row, "
+                   "Esc drops it")
+SF_INSTANT_OVER = ("Instant: over 30,000 hits nothing is written, the results cover, the line ends in \"to show\" and Return "
+                   "shows them")
+SF_INSTANT_HELD = "Instant: nothing is written while an input method composes, nor once the user clicked in the Browser"
+SF_INSTANT_PASSES = "Instant: every settle's passes: CPU and waits < 16 ms, wall < 33 ms (S41)"
+SF_INSTANT_COST = "Instant: at 30,000 hits a Show and the panel's flush take under 8 ms, from the texts near it"
+SF_INSTANT_ALL = [SF_RAN, SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD, SF_INSTANT_PASSES,
+                  SF_INSTANT_COST]
+check("search flow: the Instant check names the report holds",
+      ([what for what, _ in report.FLOW_INSTANTS], report.SEARCH_INSTANT_PASSES, report.SEARCH_INSTANT_COST),
+      ([SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD], SF_INSTANT_PASSES, SF_INSTANT_COST))
+
+
+def sf_instant(lines):
+    out = []
+    now = [2100000000]
+
+    def step(name, fields):
+        now[0] += 10000000
+        out.append("# search_flow_step\t%d\tindex=0 step=%s ok=1 playing=0 guard_stops=0 %s" % (now[0], name, fields))
+
+    def settle(case, hits, show_ms, wait=301.0):
+        now[0] += 400000000
+        out.append("# search_flow_settle\t%d\tindex=0 case=%s ok=1 hits=%d count=%d shows=1 order_ok=1 origin_ok=1 wait_ms=%.1f "
+                   "resolve_ms=20.0 hash_us=150.0 hash_tracks=%d show_ms=%.3f busy_max_ms=6.20 passes=40 judged_max_ms=5.20 "
+                   "unpaged_max_ms=5.20 busy_cpu_ms=5.00 sampler=1" % (now[0], case, hits, hits, wait, hits, show_ms))
+        flush = now[0] + int(show_ms * 1000000)
+        out.append("%d\tcb_flush_b\t259\t0\t0\t0" % flush)
+        out.append("%d\tcb_flush_e\t259\t0\t0\t0" % (flush + 1000000))
+        return "came=1 shows=1 count_ok=1 origin_ok=1 order_ok=1 wait_ms=%.1f" % wait
+
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            out.append(line.replace(" shell=0", " shell=0 split_plan=0 split_local=0 instant_plan=1 search_mode=1"))
+            out.append("# search_flow_instant_texts\t2090000000\tindex=0 candidates=40 ceiling=30000 fill_hits=9000 "
+                       "other_hits=8000 near_hits=28000 over_hits=52000")
+            step("instant_fill", settle("fill", 9000, 2.0) + " waited=1 covers=0 uncovered=1 field=1")
+            step("instant_again", "shows=0 kept=1")
+            step("instant_edit_back", settle("edit_back", 9000, 2.0) + " back=1 same_tracks=1 waited=1")
+            step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
+            step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
+            step("instant_keys", settle("keys", 8000, 2.0) + " waited=1 field=1")
+            settle("down", 9000, 2.0, 61.0)
+            step("instant_down", "pending=1 down=1 shows=1 count_ok=1 first_row=1")
+            step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
+            step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 "
+                 "count_ok=1 uncovered=1 first_row=1")
+            for turn, show_ms in enumerate((4.6, 2.0, 5.0, 2.0, 4.8)):
+                settle("near_between" if turn % 2 else "near", 9000 if turn % 2 else 28000, show_ms)
+            step("instant_near", "turns=5 turns_ok=5 hits=28000")
+            step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
+                 settle("ime", 9000, 2.0))
+            step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+        elif out and any(l.startswith("# trial_begin\t") for l in out) and not line.startswith(
+                ("# trial_end\t", "# trial\t", "# search_idle\t")):
+            continue
+        else:
+            out.append(line)
+    return out
+
+
+SF_INSTANT = sf_events(sf_instant)
+
+
+def sf_in(*edits):
+    return lambda f: (SF_INSTANT(f), [edit(f) for edit in edits])
+
+
+def sf_step_wrong(step, **fields):
+    """A step that failed, with those fields."""
+    return [pf_field("search_flow_step", key, value, "step=%s " % step) for key, value in dict(ok="0", **fields).items()]
+
+
+with tempfile.TemporaryDirectory() as folder:
+    instant_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_INSTANT)))
+    check("search flow: the Instant launch's checks", [what for what, _, _ in instant_checks], SF_INSTANT_ALL)
+    check("search flow: and they all pass", [(what, passed) for what, passed, _ in instant_checks if not passed], [])
+check("search flow: the Instant launch passes", sf_case(SF_INSTANT), "pass")
+check("search flow: its run names the mode", sf_evidence(SF_RAN, SF_INSTANT),
+      ["ended ok; embedded Browser; mode 1, engine own; Instant"])
+check("search flow: the fills' evidence", sf_evidence(SF_INSTANT_FILL, SF_INSTANT),
+      ["a text at once (301 ms after the last key); no second Show; an edit and back (301 ms after the last key); a key every "
+       "80 ms (301 ms after the last key); near the ceiling (28,000 hits)"])
+check("search flow: a Show too soon fails", sf_evidence(SF_INSTANT_FILL, sf_in(*sf_step_wrong("instant_fill", waited="0"))),
+      ["a text at once: shown too soon"])
+check("search flow: and fails the launch", sf_case(sf_in(*sf_step_wrong("instant_fill", waited="0"))),
+      "fail: " + SF_INSTANT_FILL)
+check("search flow: a text that covered fails", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_fill", covers="2"))), ["a text at once: covers 2, not 0"])
+check("search flow: two Shows for one text fail", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_edit_back", shows="2"))), ["an edit and back: shows 2, not 1"])
+check("search flow: a Return that wrote fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_return", shows="1", kept="0"))), ["Return: the Browser changed, shows 1, not 0"])
+check("search flow: Down with no settle pending fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_down", pending="0", shows="0"))), ["Down: no settle pending at the key, shows 0, not 1"])
+check("search flow: Esc that let it write fails", sf_case(sf_in(*sf_step_wrong("instant_esc", shows="1"))),
+      "fail: " + SF_INSTANT_KEYS)
+check("search flow: a text over the ceiling that filled fails", sf_evidence(SF_INSTANT_OVER, sf_in(
+    *sf_step_wrong("instant_over", shows="1", covers="0"))), ["over the ceiling: the results don't cover, shows 1, not 0"])
+check("search flow: no text over the ceiling fails", sf_evidence(SF_INSTANT_OVER, sf_in(edit_file(
+    "events-1.tsv", lambda lines: [l if "step=instant_over " not in l else
+                                   l.split(" ok=1")[0] + " ok=0 playing=0 guard_stops=0 why=no_text" for l in lines]))),
+      ["over the ceiling: no text for it"])
+check("search flow: a Show while composing fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_ime", marked_shows="1"))), ["an input method's text: marked_shows 1, not 0"])
+check("search flow: a Show under the user's click fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_mouse", shows="1", kept="0"))), ["a click in the Browser: the Browser changed, shows 1, not 0"])
+check("search flow: an Instant step missing fails", sf_evidence(SF_INSTANT_HELD, sf_in(pf_drop("step=instant_mouse "))),
+      ["a click in the Browser: no instant_mouse step"])
+check("search flow: a settle's pass of 17 ms of CPU and waits fails", sf_case(sf_in(
+    pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys "))), "fail: " + SF_INSTANT_PASSES)
+check_true("search flow: and names the settle", "a pass of 17.00 ms of CPU and waits (settle keys:" in sf_evidence(
+    SF_INSTANT_PASSES, sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys ")))[0])
+check("search flow: no settle lines fail", sf_case(sf_in(pf_drop("# search_flow_settle\t"))),
+      "fail: %s; %s" % (SF_INSTANT_PASSES, SF_INSTANT_COST))
+check("search flow: the ceiling's cost, in proportion", sf_evidence(SF_INSTANT_COST, SF_INSTANT),
+      ["28,000 hits: Show 4.60 ms, flush 1.00 ms; 28,000 hits: Show 5.00 ms, flush 1.00 ms; 28,000 hits: Show 4.80 ms, flush "
+       "1.00 ms: a median 6.21 ms at 30,000"])
+SF_INSTANT_SLOW = sf_in(edit_file("events-1.tsv", lambda lines: [
+    " ".join("show_ms=9.000" if w.startswith("show_ms=") else w for w in l.split(" ")) if " case=near " in l else l
+    for l in lines]))
+check("search flow: a Show of 9 ms near the ceiling fails", sf_case(SF_INSTANT_SLOW), "fail: " + SF_INSTANT_COST)
+check_true("search flow: and says the ceiling that fits", sf_evidence(SF_INSTANT_COST, SF_INSTANT_SLOW)[0].endswith(
+    "a median 10.71 ms at 30,000; the ceiling that fits is about 22,000"))
+check("search flow: a text far from the ceiling says nothing of it", sf_evidence(SF_INSTANT_COST, sf_in(edit_file(
+    "events-1.tsv", lambda lines: [l.replace("case=near ok=1 hits=28000", "case=near ok=1 hits=9000") for l in lines]))),
+      ["the text nearest the ceiling has 9,000 hits, under 15,000"])
+check("search flow: Instant read as Preview fails the run", sf_evidence(SF_RAN, sf_in(
+    pf_field("trial_begin", "search_mode", "0"))), ["search_mode 0, not 1 as pinned"])
+check("search flow: a Preview launch that read Instant fails the run", sf_evidence(SF_RAN, pf_field(
+    "trial_begin", "shell", "0 instant_plan=0 search_mode=1")), ["search_mode 1, not 0 as pinned"])
+check("search flow: one that read Preview passes", sf_case(pf_field("trial_begin", "shell", "0 instant_plan=0 search_mode=0")),
+      "pass")
+
+
+def instant_plan(folder):
+    path = os.path.join(folder, "plan.json")
+    with open(path, encoding="utf-8") as f:
+        plan = json.load(f)
+    plan["trials"][0]["instant"] = 1
+    plan.setdefault("pin_settings", {})["search_mode"] = 1
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(plan, f)
+
+
+check("search flow: an Instant plan on a probe from before it fails", sf_case(instant_plan),
+      "fail: " + "; ".join(SF_INSTANT_ALL))
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, SF_INSTANT)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check_true("search flow: the Instant launch's table, a row a settle",
+               "| near | 1 | 28000 | 301.0 | 20.0 | 150.0 | 4.600 | 1.000 | 6.20 | 5.20 |" in done.stdout)
+    check_true("search flow: and its texts", "hits 9000 and 8000, near the ceiling 28000, over it 52000." in done.stdout)
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 

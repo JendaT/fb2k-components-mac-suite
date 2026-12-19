@@ -2393,6 +2393,16 @@ void testSearchFlow() {
     CHECK(spl_probe::flowLargest(hits) == 5, "the largest");
     CHECK(spl_probe::flowLargest({0}) == SIZE_MAX, "the largest of none");
     CHECK(spl_probe::kFlowWarmShows < spl_probe::kFlowPairShows, "warm Shows leave some to time");
+
+    g_context = "search_flow: the Instant launch's texts";
+    const spl_probe::FlowInstantPicks picks = spl_probe::flowInstantPicks({0, 9000, 28000, 10500, 52000, 80000, 3000}, 30000);
+    CHECK(picks.near == 2 && picks.over == 4, "the most under the ceiling, the fewest over it");
+    CHECK(picks.fill == 3 && picks.other == 1, "the two nearest 10k of the rest");
+    CHECK(spl_probe::flowInstantPicks({30000, 30001}, 30000).near == 0, "at the ceiling is under it");
+    const spl_probe::FlowInstantPicks few = spl_probe::flowInstantPicks({40000, 500}, 30000);
+    CHECK(few.near == 1 && few.over == 0 && few.fill == SIZE_MAX && few.other == SIZE_MAX, "too few: none");
+    const spl_probe::FlowInstantPicks none = spl_probe::flowInstantPicks({0, 0}, 30000);
+    CHECK(none.near == SIZE_MAX && none.over == SIZE_MAX && none.fill == SIZE_MAX, "no hits: none");
 }
 
 int main() {
