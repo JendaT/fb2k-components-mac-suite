@@ -249,6 +249,7 @@
     // The view's delegate method, as its rightMouseDown: calls it with the row under the click selected.
     [(id<SimPlaylistViewDelegate>)self playlistView:_playlistView
                              contextMenuForIndices:[NSIndexSet indexSetWithIndex:(NSUInteger)index]
+                                      clickedIndex:index
                                            atPoint:point];
 }
 

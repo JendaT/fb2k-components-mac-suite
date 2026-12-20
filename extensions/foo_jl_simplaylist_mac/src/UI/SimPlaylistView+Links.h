@@ -1,0 +1,109 @@
+//
+//  SimPlaylistView+Links.h
+//  foo_simplaylist_mac
+//
+//  The Artist and Album links in a playlist panel (unified-search design S43, K6): the view's link state, a class
+//  extension whose ivar the main @implementation constructs, and the entry points SimPlaylistView.mm's and the Rows
+//  file's one-line calls use, implemented in SimPlaylistView+Links.mm. The rules are Core/BrowserLinks.h's.
+//
+//  - With linksOffered off, the default, nothing here runs but a test of a flag or of an empty link: no tracking area, no
+//    hover, no cursor, no monitor, and every draw is as before.
+//  - Where a text is drawn comes from one method a place, which the draw and the hit test share: a List cell's
+//    (-cellTextRectForIndex:column:), List's headings in every header style (-headingTextRectForGroup:), Rows' artist line
+//    and heading (-rows_artistTextRectForIndex:, -rows_headingTextRectForGroup:).
+//
+//  SDK-free, as the view is.
+//
+
+#pragma once
+
+#import "SimPlaylistView.h"
+#include "../Core/BrowserLinks.h"
+
+#include <cstdint>
+#include <unordered_map>
+
+NS_ASSUME_NONNULL_BEGIN
+
+namespace simplaylist {
+
+struct LinkState {
+    // The link under the mouse, underlined, and where its text is drawn.
+    BrowserLinks::Link hover;
+    NSRect hoverRect = NSZeroRect;
+    bool handShown = false;  // the cursor this view set last is the pointing hand
+    // Where the mouse last was, in the window, while it is over the view: what a scroll or a reload hit-tests again.
+    bool mouseInside = false;
+    NSPoint mouseInWindow = NSZeroPoint;
+    NSTrackingArea *_Nullable area = nil;
+    // The link the press in progress was on; none once it has become a drag.
+    BrowserLinks::Link pressed;
+    // The link whose click waits for the double-click interval to pass, when it is due (the events' clock), and how far
+    // the list was scrolled since.
+    BrowserLinks::Link pending;
+    double deadline = 0;
+    double scrolled = 0;
+    NSTimer *_Nullable timer = nil;
+    id _Nullable monitor = nil;     // sees the app's presses, keys and modifiers, only while one waits
+    bool insideMonitor = false;     // its block is running, which must not remove it
+    // The headers' links by group, asked of the delegate once a group until the layout reloads (headerGeneration).
+    std::unordered_map<NSInteger, BrowserLinks::LinkKind> headerKinds;
+    uint64_t headerGeneration = 0;
+    bool recheckQueued = false;  // the mouse's place is read again on the next main-queue turn
+};
+
+}  // namespace simplaylist
+
+@interface SimPlaylistView () {
+@public  // Tests/SimPlaylistViewNavigateTests.mm and the probe read it
+    simplaylist::LinkState _links;
+}
+@end
+
+@interface SimPlaylistView (Links)
+
+// The hovered link's place in a track's row or at a group's header, to underline; -1 for none (Core/BrowserLinks.h: a
+// column's number, kArtistLinePlace, kHeaderPlace).
+- (int)links_hoveredPlaceAtIndex:(NSInteger)playlistIndex;
+
+// -updateTrackingAreas' line, and linksOffered's and showsBrowser's setters.
+- (void)links_updateTrackingArea;
+- (void)links_offeredChanged;
+
+// The mouse: a move or an entry, its going away, and its place read again after a scroll (at once, with the header kinds
+// there are) or a reload (a main-queue turn later). cursor: set the cursor whatever it was, as an entry does.
+- (void)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor;
+- (void)links_mouseGone;
+- (void)links_viewportMoved;
+- (void)links_layoutReloaded;
+
+// A press and the mouse coming up, after what they do today; and a press that is no longer a click.
+- (void)links_pressedAt:(NSPoint)inWindow;
+- (void)links_mouseUp:(NSEvent *)event;
+- (void)links_dropPressed;
+// A wheel event during the wait.
+- (void)links_scrolled:(NSEvent *)event;
+// The wait dropped, when there is one: -cancelPendingLink's.
+- (void)links_cancelPending;
+
+// The link drawn at a point of the view, and its text's rect. asks: whether a header whose kind isn't known yet is asked
+// for now; with NO it has no link, and *undecided says so.
+- (BrowserLinks::Link)links_linkAt:(NSPoint)point
+                              rect:(nullable NSRect *)rect
+                       asksHeaders:(BOOL)asks
+                         undecided:(nullable BOOL *)undecided;
+
+// The wait's end, at a time of the events' clock: the timer's, with now.
+- (void)firePendingLinkAt:(NSTimeInterval)now;
+// A press, a key or a modifier during the wait, wherever in the app it went: cancels it when Core/BrowserLinks.h says so.
+- (void)pendingLinkSawEvent:(NSEvent *)event;
+
+// What the wait's end reads: whether a mouse button is down, and whether a press or a key waits in the queue, which it
+// leaves there.
+- (BOOL)links_buttonsDown;
+- (BOOL)links_pressOrKeyQueued;
+- (void)links_setCursor:(NSCursor *)cursor;
+
+@end
+
+NS_ASSUME_NONNULL_END

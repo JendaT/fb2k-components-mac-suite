@@ -1,0 +1,366 @@
+//
+//  SimPlaylistView+Links.mm
+//  foo_simplaylist_mac
+//
+//  The Artist and Album links (SimPlaylistView+Links.h; unified-search design S43, K6).
+//
+//  - Hover: mouse moves through a tracking area that exists only while linksOffered is on. Each move asks the delegate
+//    first whether links are live, which ends it with none; then whether the view is what the window hits there, as the
+//    search results can lie over an embedded Browser; then for the link.
+//  - A group header's kind formats its tracks, so it is asked for once a group, from a mouse move. A scroll or a reload
+//    never asks in its own pass: one coalesced turn of the main queue later does.
+//  - A click: a plain single one starts a wait at its mouse-up, so that a double-click plays as it does anywhere else in
+//    the row. While it waits, a local event monitor sees every press, key and modifier of the app, and the first one
+//    cancels it. The view's own -mouseDown:, -rightMouseDown: and -keyDown: pass their events to -pendingLinkSawEvent:
+//    too: a monitor sees only what goes through -[NSApplication sendEvent:].
+//
+//  SDK-free, as the view is: check_sdk_free compiles this file plain and as the probe build. Every target that links
+//  SimPlaylistView.mm links this file too (see SimPlaylistView+Styles.h).
+//
+
+#import "SimPlaylistView.h"
+#import "SimPlaylistView+Links.h"
+#import "SimPlaylistView+ListParts.h"
+#import "SimPlaylistView+Styles.h"
+#import "../Core/ColumnDefinition.h"
+#import "../Core/PlaylistLayoutModel.h"
+
+#include <cmath>
+
+namespace {
+
+using BrowserLinks::Link;
+using BrowserLinks::LinkKind;
+
+// BrowserLinks.h has AppKit's values without AppKit.
+static_assert(BrowserLinks::kShift == NSEventModifierFlagShift && BrowserLinks::kControl == NSEventModifierFlagControl &&
+              BrowserLinks::kOption == NSEventModifierFlagOption && BrowserLinks::kCommand == NSEventModifierFlagCommand);
+static_assert(BrowserLinks::kLeftMouseDown == NSEventTypeLeftMouseDown &&
+              BrowserLinks::kRightMouseDown == NSEventTypeRightMouseDown &&
+              BrowserLinks::kOtherMouseDown == NSEventTypeOtherMouseDown && BrowserLinks::kKeyDown == NSEventTypeKeyDown &&
+              BrowserLinks::kFlagsChanged == NSEventTypeFlagsChanged);
+
+constexpr double kScrollDragThreshold = 5;  // -mouseDragged:'s, in points
+constexpr double kPointsPerWheelLine = 10;  // a wheel with no precise deltas counts lines
+
+// Round the text, for the underline's and the glyphs' edges.
+constexpr CGFloat kHoverMargin = 2;
+
+}  // namespace
+
+@implementation SimPlaylistView (Links)
+
+- (int)links_hoveredPlaceAtIndex:(NSInteger)playlistIndex {
+    return _links.hover && _links.hover.index == playlistIndex ? _links.hover.place : -1;
+}
+
+#pragma mark - On and off
+
+- (void)links_updateTrackingArea {
+    if (_links.area) [self removeTrackingArea:_links.area];
+    _links.area = nil;
+    if (!self.linksOffered) return;
+    _links.area = [[NSTrackingArea alloc]
+        initWithRect:NSZeroRect
+             options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingCursorUpdate |
+                     NSTrackingInVisibleRect | NSTrackingActiveInActiveApp
+               owner:self
+            userInfo:nil];
+    [self addTrackingArea:_links.area];
+}
+
+- (void)links_offeredChanged {
+    _links.headerKinds.clear();
+    _links.pressed = Link{};
+    if (!self.linksOffered) {
+        [self links_cancelPending];
+        [self links_mouseGone];
+    } else if (!self.showsBrowser && _links.hover.place == BrowserLinks::kHeaderPlace) {
+        [self links_setHover:Link{} rect:NSZeroRect];
+    }
+    if (self.linksOffered != (_links.area != nil)) [self links_updateTrackingArea];
+}
+
+#pragma mark - The hover
+
+- (void)links_setHover:(const Link &)link rect:(NSRect)rect {
+    if (link == _links.hover && NSEqualRects(rect, _links.hoverRect)) return;
+    const NSRect before = _links.hover ? _links.hoverRect : NSZeroRect;
+    _links.hover = link;
+    _links.hoverRect = link ? rect : NSZeroRect;
+    for (const NSRect changed : {before, _links.hoverRect}) {
+        if (!NSIsEmptyRect(changed)) [self setNeedsDisplayInRect:NSInsetRect(changed, -kHoverMargin, -kHoverMargin)];
+    }
+}
+
+- (void)links_setCursor:(NSCursor *)cursor {
+    [cursor set];
+}
+
+- (void)links_showHand:(bool)hand always:(BOOL)always {
+    if (hand == _links.handShown && !always) return;
+    _links.handShown = hand;
+    [self links_setCursor:hand ? NSCursor.pointingHandCursor : NSCursor.arrowCursor];
+}
+
+// Whether a press there would come to this view: what the window hits is the view, or something in it. With no window
+// there is nothing above it.
+- (BOOL)links_isHitAt:(NSPoint)inWindow {
+    NSView *content = self.window.contentView;
+    if (!content) return YES;
+    NSView *hit = [content hitTest:[content.superview convertPoint:inWindow fromView:nil]];
+    return hit == self || [hit isDescendantOf:self];
+}
+
+- (void)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor {
+    if (!self.linksOffered) return;
+    _links.mouseInside = true;
+    _links.mouseInWindow = inWindow;
+    const BOOL live = [self.delegate playlistViewLinksLive:self];
+    const BOOL hit = live && [self links_isHitAt:inWindow];
+    Link link;
+    NSRect rect = NSZeroRect;
+    BOOL undecided = NO;
+    if (hit) {
+        link = [self links_linkAt:[self convertPoint:inWindow fromView:nil] rect:&rect asksHeaders:asks undecided:&undecided];
+    }
+    [self links_setHover:link rect:rect];
+    if (undecided) [self links_queueRecheck];
+    if (hit) {
+        [self links_showHand:(bool)link always:cursor];
+    } else if (!live && _links.handShown) {
+        [self links_showHand:false always:NO];
+    } else {
+        _links.handShown = false;  // under another view the cursor is that one's
+    }
+}
+
+- (void)links_mouseGone {
+    _links.mouseInside = false;
+    [self links_setHover:Link{} rect:NSZeroRect];
+    [self links_showHand:false always:NO];
+}
+
+// Where the mouse is now, when the last event put it over the view.
+- (NSPoint)links_mouseNow {
+    return self.window ? self.window.mouseLocationOutsideOfEventStream : _links.mouseInWindow;
+}
+
+- (void)links_viewportMoved {
+    if (!self.linksOffered || !_links.mouseInside) return;
+    [self links_mouseAt:[self links_mouseNow] asksHeaders:NO cursor:NO];
+}
+
+- (void)links_layoutReloaded {
+    if (!self.linksOffered) return;
+    _links.headerKinds.clear();
+    _links.pressed = Link{};
+    [self links_setHover:Link{} rect:NSZeroRect];
+    if (_links.mouseInside) [self links_queueRecheck];
+}
+
+- (void)links_queueRecheck {
+    if (_links.recheckQueued) return;
+    _links.recheckQueued = true;
+    __weak SimPlaylistView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf links_recheck];
+    });
+}
+
+- (void)links_recheck {
+    _links.recheckQueued = false;
+    if (_links.mouseInside) [self links_mouseAt:[self links_mouseNow] asksHeaders:YES cursor:NO];
+}
+
+#pragma mark - The link at a point
+
+- (Link)links_linkAt:(NSPoint)point rect:(NSRect *)rect asksHeaders:(BOOL)asks undecided:(BOOL *)undecided {
+    if (!self.linksOffered || self.displayStyle == simplaylist::kDisplayStyleGrid) return Link{};
+    if (!NSPointInRect(point, self.bounds)) return Link{};
+    const NSInteger row = [self rowAtPoint:point];
+    if (row < 0) return Link{};
+    const BOOL rowsStyle = self.displayStyle == simplaylist::kDisplayStyleRows;
+    const BOOL underArt = !rowsStyle && self.headerDisplayStyle == 3;  // the heading is under the cover, beside the tracks
+    if (underArt ? point.x < self.groupColumnWidth : [self isRowGroupHeader:row]) {
+        return [self links_headerLinkAt:point row:row rowsStyle:rowsStyle rect:rect asksHeaders:asks undecided:undecided];
+    }
+    const NSInteger index = [self playlistIndexForRow:row];
+    if (index < 0) return Link{};
+
+    Link link;
+    link.index = index;
+    NSRect text = NSZeroRect;
+    NSString *drawn = nil;
+    if (rowsStyle) {
+        link.kind = LinkKind::Artist;
+        link.place = BrowserLinks::kArtistLinePlace;
+        text = [self rows_artistTextRectForIndex:index text:&drawn];
+    } else {
+        const NSInteger column = [self columnAtX:point.x];
+        if (column < 0) return Link{};
+        ColumnDefinition *definition = self.columns[(NSUInteger)column];
+        link.kind = BrowserLinks::columnLink(definition.identifier.UTF8String ?: "", definition.pattern.UTF8String ?: "");
+        link.place = (int)column;
+        if (link) text = [self cellTextRectForIndex:index column:column text:&drawn];
+    }
+    if (!link || !NSPointInRect(point, text)) return Link{};
+    NSString *key = [self.delegate playlistView:self linkKeyOfKind:link.kind atPlaylistIndex:index];
+    if (!BrowserLinks::cellLinks(key.UTF8String ?: "", drawn.UTF8String ?: "")) return Link{};
+    if (rect) *rect = text;
+    return link;
+}
+
+// A group header's, in a panel showing the Browser alone: the text first, so that a move past it asks for nothing.
+- (Link)links_headerLinkAt:(NSPoint)point
+                       row:(NSInteger)row
+                 rowsStyle:(BOOL)rowsStyle
+                      rect:(NSRect *)rect
+               asksHeaders:(BOOL)asks
+                 undecided:(BOOL *)undecided {
+    if (!self.showsBrowser) return Link{};
+    const NSInteger group = [self groupIndexForRow:row];
+    if (group < 0 || ![self isGroupDetected:group]) return Link{};
+    const NSRect text = rowsStyle ? [self rows_headingTextRectForGroup:group] : [self headingTextRectForGroup:group];
+    if (!NSPointInRect(point, text)) return Link{};
+
+    if (_links.headerGeneration != self.layoutGeneration) {
+        _links.headerKinds.clear();
+        _links.headerGeneration = self.layoutGeneration;
+    }
+    const NSRange range = [self.layout playlistIndexRangeForGroup:group];
+    if (range.location == NSNotFound || range.length == 0) return Link{};
+    auto known = _links.headerKinds.find(group);
+    if (known == _links.headerKinds.end()) {
+        if (!asks) {
+            if (undecided) *undecided = YES;
+            return Link{};
+        }
+        const LinkKind kind = range.length > BrowserLinks::kGroupLinkMaxTracks
+                                  ? LinkKind::None
+                                  : [self.delegate playlistView:self linkKindForGroupRange:range];
+        known = _links.headerKinds.emplace(group, kind).first;
+    }
+    if (known->second == LinkKind::None) return Link{};
+    if (rect) *rect = text;
+    return Link{known->second, (int64_t)range.location, BrowserLinks::kHeaderPlace};
+}
+
+#pragma mark - Clicks
+
+- (void)links_pressedAt:(NSPoint)inWindow {
+    _links.pressed = Link{};
+    if (!self.linksOffered || ![self.delegate playlistViewLinksLive:self] || ![self links_isHitAt:inWindow]) return;
+    _links.pressed = [self links_linkAt:[self convertPoint:inWindow fromView:nil] rect:nil asksHeaders:NO undecided:nil];
+}
+
+- (void)links_dropPressed {
+    _links.pressed = Link{};
+}
+
+- (void)links_mouseUp:(NSEvent *)event {
+    const Link pressed = _links.pressed;
+    _links.pressed = Link{};
+    if (!pressed) return;
+    const Link released = [self links_linkAt:[self convertPoint:event.locationInWindow fromView:nil]
+                                        rect:nil
+                                 asksHeaders:NO
+                                   undecided:nil];
+    if (!BrowserLinks::startsPending(pressed, released, self.isDragging, event.modifierFlags, event.clickCount)) return;
+    [self links_cancelPending];
+    _links.pending = pressed;
+    _links.deadline = BrowserLinks::pendingDeadline(event.timestamp, NSEvent.doubleClickInterval);
+    _links.scrolled = 0;
+    [self links_armTimerFrom:event.timestamp];
+    [self links_watchEvents];
+}
+
+// The one-shot timer for the rest of the wait, in the common modes: a menu tracking its items must not hold it back, as
+// opening the menu has cancelled it.
+- (void)links_armTimerFrom:(NSTimeInterval)now {
+    [_links.timer invalidate];
+    __weak SimPlaylistView *weakSelf = self;
+    _links.timer = [NSTimer timerWithTimeInterval:MAX(0, _links.deadline - now)
+                                          repeats:NO
+                                            block:^(NSTimer *timer) {
+        [weakSelf firePendingLinkAt:NSProcessInfo.processInfo.systemUptime];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_links.timer forMode:NSRunLoopCommonModes];
+}
+
+- (void)links_watchEvents {
+    if (_links.monitor) return;
+    __weak SimPlaylistView *weakSelf = self;
+    _links.monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown |
+                                                                   NSEventMaskOtherMouseDown | NSEventMaskKeyDown |
+                                                                   NSEventMaskFlagsChanged
+                                                           handler:^NSEvent *_Nullable(NSEvent *event) {
+        [weakSelf links_monitorSaw:event];
+        return event;
+    }];
+}
+
+- (void)links_monitorSaw:(NSEvent *)event {
+    _links.insideMonitor = true;
+    [self pendingLinkSawEvent:event];
+    _links.insideMonitor = false;
+}
+
+- (void)pendingLinkSawEvent:(NSEvent *)event {
+    if (_links.pending && BrowserLinks::cancelsPending(event.type, event.modifierFlags)) [self links_cancelPending];
+}
+
+- (void)links_scrolled:(NSEvent *)event {
+    if (!_links.pending) return;
+    const double scale = event.hasPreciseScrollingDeltas ? 1 : kPointsPerWheelLine;
+    _links.scrolled += std::hypot(event.scrollingDeltaX, event.scrollingDeltaY) * scale;
+    if (BrowserLinks::scrollCancels(_links.scrolled, kScrollDragThreshold)) [self links_cancelPending];
+}
+
+- (void)links_cancelPending {
+    _links.pending = Link{};
+    [_links.timer invalidate];
+    _links.timer = nil;
+    if (!_links.monitor) return;
+    if (!_links.insideMonitor) {
+        [NSEvent removeMonitor:_links.monitor];
+        _links.monitor = nil;
+        return;
+    }
+    // Not from inside its own block: a turn later, unless another click has begun a wait by then, which keeps it.
+    __weak SimPlaylistView *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf links_stopWatchingIfIdle];
+    });
+}
+
+- (void)links_stopWatchingIfIdle {
+    if (!_links.pending) [self links_cancelPending];
+}
+
+- (BOOL)links_buttonsDown {
+    return NSEvent.pressedMouseButtons != 0;
+}
+
+- (BOOL)links_pressOrKeyQueued {
+    return [NSApp nextEventMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown |
+                                        NSEventMaskKeyDown
+                              untilDate:NSDate.distantPast
+                                 inMode:NSDefaultRunLoopMode
+                                dequeue:NO] != nil;
+}
+
+- (void)firePendingLinkAt:(NSTimeInterval)now {
+    if (!_links.pending) return;
+    if (!BrowserLinks::pendingDue(_links.deadline, now)) {
+        [self links_armTimerFrom:now];
+        return;
+    }
+    const Link link = _links.pending;
+    [self links_cancelPending];
+    if (BrowserLinks::fireCancels([self links_buttonsDown], [self links_pressOrKeyQueued])) return;
+    if (![self.delegate playlistViewLinksLive:self]) return;  // the last element went during the wait
+    [self.delegate playlistView:self navigateLink:link.kind atPlaylistIndex:(NSInteger)link.index];
+}
+
+@end

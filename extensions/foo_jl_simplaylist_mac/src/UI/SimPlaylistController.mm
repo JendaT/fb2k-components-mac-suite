@@ -16,6 +16,7 @@
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
+#include "../Core/BrowserLinks.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
@@ -344,6 +345,7 @@
     NSClipView *clipView = _scrollView.contentView;
     [_headerBar setScrollOffset:clipView.bounds.origin.x];
     [_playlistView markArtColumnOutsideView];
+    [_playlistView viewportDidMove];  // the link under the mouse (K6)
     // The background builder waits a few seconds after the last of these (N1).
     simplaylist::backgroundBuilderNoteActivity();
     SPL_ON_SCROLL(_playlistView);
@@ -933,7 +935,30 @@
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)playlistIndices atPoint:(NSPoint)point {
+// The links (K6): none yet, and never asked, as nothing sets the view's linksOffered.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    return NO;
+}
+
+- (nullable NSString *)playlistView:(SimPlaylistView *)view
+                      linkKeyOfKind:(BrowserLinks::LinkKind)kind
+                    atPlaylistIndex:(NSInteger)playlistIndex {
+    return nil;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    return BrowserLinks::LinkKind::None;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+     atPlaylistIndex:(NSInteger)playlistIndex {
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)playlistIndices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
     // The tracks only from the playlist on screen while it's the panel's (the active one, or a bound panel's).
     t_size activePlaylist;
     const BOOL active = [self resolvePanelPlaylist:&activePlaylist];

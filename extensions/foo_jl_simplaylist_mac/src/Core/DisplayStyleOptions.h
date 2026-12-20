@@ -105,7 +105,7 @@ constexpr bool choiceMatches(const SimPlaylistSettings &settings, const DisplayS
     }
 }
 
-// What a right-click in the list pops (D180, the controller's -playlistView:contextMenuForIndices:atPoint:).
+// What a right-click in the list pops (D180, the controller's -playlistView:contextMenuForIndices:clickedIndex:atPoint:).
 enum class RightClickMenu {
     None,          // nothing
     Tracks,        // the track menu, its Display Style submenu included

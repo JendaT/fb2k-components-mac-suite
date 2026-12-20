@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <algorithm>
+#include <cmath>
 
 namespace simplaylist::drawing {
 
@@ -100,6 +101,28 @@ inline NSColor *selectionFill(NSWindow *window) {
     return fb2k_ui::blendColors(fb2k_ui::selectedBackgroundColor(), NSColor.blackColor, 0.13);
 }
 
+// Where a one-line text of that size is drawn in its cell, which cuts it: a link is this, not the cell's empty part (K6).
+inline NSRect textRectInCell(NSSize size, NSRect cell, NSTextAlignment alignment) {
+    const CGFloat width = std::min(std::ceil(size.width), std::max(NSWidth(cell), (CGFloat)0));
+    CGFloat x = NSMinX(cell);
+    if (alignment == NSTextAlignmentCenter) x += (NSWidth(cell) - width) / 2;
+    if (alignment == NSTextAlignmentRight) x += NSWidth(cell) - width;
+    return NSMakeRect(x, NSMinY(cell), width, NSHeight(cell));
+}
+
+// These attributes, underlined: a link under the mouse.
+inline NSDictionary *underlined(NSDictionary *attrs) {
+    NSMutableDictionary *with = [attrs mutableCopy];
+    with[NSUnderlineStyleAttributeName] = @(NSUnderlineStyleSingle);
+    return with;
+}
+
+inline NSAttributedString *underlined(NSAttributedString *text) {
+    NSMutableAttributedString *with = [text mutableCopy];
+    [with addAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) range:NSMakeRange(0, with.length)];
+    return with;
+}
+
 // A clipped rounded rectangle gives square joins within a selection. Compute the
 // joins from display neighbours, never the dirty slice (a scroll may split a run).
 inline void drawSelection(NSRect rect, NSColor *fill, bool first, bool last, bool glass) {
@@ -156,12 +179,20 @@ inline void drawCover(NSImage *image, NSRect rect, CGFloat scale, bool sheen) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
+// Where drawHeading puts a heading of that size in its row: the text alone, cut before the panel edge.
+inline NSRect headingTextRect(NSSize size, NSRect rect, CGFloat left) {
+    const CGFloat right = NSMaxX(rect) - 8;
+    if (right <= left) return NSZeroRect;
+    return NSMakeRect(left, NSMidY(rect) - size.height / 2, std::min(size.width, right - left), size.height);
+}
+
 // One-line album headings and optional trailing rule, clipped before the panel edge.
 inline void drawHeading(NSAttributedString *text, NSRect rect, CGFloat left, bool rule, CGFloat scale) {
     const CGFloat right = NSMaxX(rect) - 8;
     if (right <= left) return;
     const NSSize size = text.size;
-    const NSRect line = NSMakeRect(left, NSMidY(rect) - size.height / 2, right - left, size.height);
+    NSRect line = headingTextRect(size, rect, left);
+    line.size.width = right - left;
     [text drawWithRect:line options:NSStringDrawingUsesLineFragmentOrigin |
                                     NSStringDrawingTruncatesLastVisibleLine context:nil];
     const CGFloat start = left + size.width + 12;

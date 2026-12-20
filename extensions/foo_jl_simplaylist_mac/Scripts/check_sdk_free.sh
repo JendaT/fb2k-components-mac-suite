@@ -54,7 +54,8 @@ fi
 
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
 # Core/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
-# SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category. SimPlaylistStyleMenu.mm covers
+# SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category, SimPlaylistView+Links.mm the Artist and
+# Album links' (K6). SimPlaylistStyleMenu.mm covers
 # SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
 # SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h.
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, Core/WelcomeSheetPolicy.h.
@@ -112,6 +113,7 @@ FILES=(
     src/UI/SimPlaylistView.mm
     src/UI/SimPlaylistView+Rows.mm
     src/UI/SimPlaylistView+Grid.mm
+    src/UI/SimPlaylistView+Links.mm
     src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm

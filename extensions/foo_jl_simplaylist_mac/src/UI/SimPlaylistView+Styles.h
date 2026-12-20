@@ -9,8 +9,9 @@
 //
 //  And each style's entry points, the methods SimPlaylistView.mm's one-line guards call (p6-design section 2.2's
 //  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm,
-//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files too: a missing one compiles
-//  and links, then fails at run time with an unrecognized selector the first time its style draws.
+//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files and the links' (K6,
+//  SimPlaylistView+Links.mm) too: a missing one compiles and links, then fails at run time with an unrecognized
+//  selector the first time it is called.
 //
 //  SDK-free, as the view is: check_sdk_free compiles it through SimPlaylistView.mm.
 //
@@ -170,6 +171,10 @@ struct GroupCovers {
 // column rowsArtSide + 2 x kArtColumnGap wide. Empty and nothing marked for an ungrouped playlist, which has no covers.
 - (NSRect)rows_artColumnRectInView;
 - (void)rows_markArtColumnOutsideView;
+// Where a track row's artist line and a group's heading are drawn, the text alone, and the artist's text (K6's links).
+// Empty for none.
+- (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist;
+- (NSRect)rows_headingTextRectForGroup:(NSInteger)groupIndex;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected
 // group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.
@@ -238,6 +243,8 @@ struct GroupCovers {
 // -rightMouseDown:'s first line: on a detected tile, its group selected unless all of it is, then the delegate's menu
 // for the selection. NO anywhere else, for List's body.
 - (BOOL)grid_rightMouseDown:(NSEvent *)event;
+// The track a right-click there is on (K6): an open track, or the first of the tile's or the open header's group; -1 for none.
+- (NSInteger)grid_clickedIndexAtPoint:(NSPoint)point;
 // -keyDown:'s first line: the arrows, Page Up and Down, Home and End move between tiles and through the open group's
 // tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. A detected tile
 // selects its group (Shift: whole detected groups from the anchor's); an estimated one takes the focus and leaves the

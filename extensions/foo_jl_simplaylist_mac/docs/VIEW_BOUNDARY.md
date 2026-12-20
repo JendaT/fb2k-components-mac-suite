@@ -21,6 +21,7 @@ Elsewhere:
 | `UI/SimPlaylistView+Styles.h` | no | Phase 6: the view's display style state (a class extension) and each style's entry points (a category per style), which `SimPlaylistView.mm`'s one-line guards call |
 | `UI/SimPlaylistView+Rows.mm` | no | Phase 6, Y6: the Rows style's draw, art plan and cell column. Linked wherever `SimPlaylistView.mm` is |
 | `UI/SimPlaylistView+Grid.mm`, `Core/GridLayout.h` | no | Phase 6, Y9-Y12: the Grid style's geometry, viewport, draw, art plan, input and drops, with its pixels from `GridLayout`. Linked wherever `SimPlaylistView.mm` is |
+| `UI/SimPlaylistView+Links.{h,mm}`, `Core/BrowserLinks.h` | no | The Artist and Album links (unified-search S43, K6): hover, cursor, clicks and the wait for the double-click interval, by `BrowserLinks`' rules. Linked wherever `SimPlaylistView.mm` is |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | Phase 6, Y13-Y14: the Display Style menus and the live preview's menu delegate; the controller is its host |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | Phase 6: List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need. Imported by the style files only |
 | `UI/IconGlyphs.h` | no | The text glyph for each `jl_icon_id`, which List's decoration gutter and group badges draw. Foundation only (P9-S, S2) |
@@ -320,6 +321,7 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
 - **`check_sdk_free`** (`Scripts/check_sdk_free.sh`), a suite `run_tests.sh` runs, so every `build.sh` and `build_probe.sh`. It
   compiles `SimPlaylistView.mm`, `SimPlaylistView+Rows.mm` (phase 6, Y6: the Rows style's category, with
   `SimPlaylistView+ListParts.h` and `SimPlaylistViewDrawing.h`), `SimPlaylistView+Grid.mm` (Y9, with `GridLayout.h`),
+  `SimPlaylistView+Links.mm` (K6, the links, with `BrowserLinks.h`),
   `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`, `SimPlaylistHeaderBar.mm`,
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
@@ -334,14 +336,14 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistDragItem.mm` include it too), `-fsyntax-only` with no `-I` and no prefix header, plain
   and with `-DSIMPLAYLIST_PROBE=1`; and (since W11) a one-line file including `shared/JLPlayRouterCore.h`, (since Z3) one
   including `src/Core/WelcomeSheetPolicy.h` and (since P9-S, S3) one including `src/Core/StatusLineModel.h`, compiled as C++
-  (`-x c++`) so Foundation fails them too: 56 compiles. First, in both variants, a negative
+  (`-x c++`) so Foundation fails them too: 106 compiles. First, in both variants, a negative
   control including `src/fb2k_sdk.h` must fail, or the SDK is reachable some other way and the check fails; for the C++
   compile, that control and a C++ file including Foundation must both fail. `run_tests.sh` prints `PASS check_sdk_free`.
 - **`SimPlaylistViewLinkTests`**, the link half: the view and what it draws and drops with, linked with nothing from
   `src/Integration`. Since Y6 it also asks the class for each Rows entry point and each method `SimPlaylistView+ListParts.h`
-  declares, and since Y9 each Grid entry point: a style category left out of a target compiles and links, then fails at run
-  time with an unrecognized selector, so every suite that links `SimPlaylistView.mm` lists `SimPlaylistView+Rows.mm` and
-  `SimPlaylistView+Grid.mm` in its `TEST_DEPS`.
+  declares, since Y9 each Grid entry point and since K6 each Links one: a category left out of a target compiles and links, then fails at run
+  time with an unrecognized selector, so every suite that links `SimPlaylistView.mm` lists `SimPlaylistView+Rows.mm`,
+  `SimPlaylistView+Grid.mm` and `SimPlaylistView+Links.mm` in its `TEST_DEPS`.
 - **`SimPlaylistViewDrawTests`**: a model slice drawn into a bitmap with the fake data source and no window: the group column, a
   selected row and the playing row in light and dark, each header style and glass, an empty playlist's text with no fill, the
   drop indicator, how many rows the data source is asked for, the same bytes twice; the echo (W17): -1 as before it existed,

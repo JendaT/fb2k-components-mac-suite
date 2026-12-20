@@ -7,6 +7,7 @@
 
 #import "SimPlaylistView.h"
 #import "SimPlaylistView+Styles.h"
+#import "SimPlaylistView+Links.h"
 #import "SimPlaylistViewDrawing.h"
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
@@ -348,8 +349,21 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 }
 
 - (BOOL)resignFirstResponder {
+    [self links_cancelPending];  // the user went on elsewhere (K6)
     [self setNeedsDisplay:YES];
     return YES;
+}
+
+- (void)setLinksOffered:(BOOL)linksOffered {
+    if (linksOffered == _linksOffered) return;
+    _linksOffered = linksOffered;
+    [self links_offeredChanged];
+}
+
+- (void)setShowsBrowser:(BOOL)showsBrowser {
+    if (showsBrowser == _showsBrowser) return;
+    _showsBrowser = showsBrowser;
+    [self links_offeredChanged];
 }
 
 - (void)setDecorationsEnabled:(BOOL)decorationsEnabled {
@@ -363,6 +377,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)setColumns:(NSArray<ColumnDefinition *> *)columns {
     if (_columns != columns) [_formattedValuesCache removeAllObjects];
     _columns = columns;
+    if (_linksOffered) [self links_layoutReloaded];  // a link's place is its column's number
     [self updateDocumentSize];
 }
 
@@ -407,6 +422,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (_decorationsEnabled || [self showsArtCaption]) {
         [self addToolTipRect:self.bounds owner:self userData:NULL];
     }
+    if (_linksOffered || _links.area) [self links_updateTrackingArea];
 }
 
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
@@ -447,6 +463,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     _layoutGeneration++;
     [self updateDocumentSize];
     [self setNeedsDisplay:YES];
+    if (_linksOffered) [self links_layoutReloaded];
 }
 
 #pragma mark - The clip's frame
@@ -456,6 +473,14 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)viewWillMoveToSuperview:(NSView *)newSuperview {
     [super viewWillMoveToSuperview:newSuperview];
     [[NSNotificationCenter defaultCenter] removeObserver:self name:NSViewFrameDidChangeNotification object:nil];
+}
+
+// Out of its window the wait of a clicked link has nothing to go on with (K6), nor has the mouse a place over the view.
+- (void)viewWillMoveToWindow:(NSWindow *)newWindow {
+    [super viewWillMoveToWindow:newWindow];
+    if (newWindow == self.window) return;
+    [self links_cancelPending];
+    if (_linksOffered) [self links_mouseGone];
 }
 
 - (void)viewDidMoveToSuperview {
@@ -487,6 +512,15 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (_grid.clipDepth > 0) [self grid_clipFrameChangeEnded];
     // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
     [self markArtColumnOutsideView];
+}
+
+- (void)cancelPendingLink {
+    [self links_cancelPending];
+}
+
+// What the clip shows has moved under a mouse that hasn't (K6): the controller's watch on the clip's bounds calls this.
+- (void)viewportDidMove {
+    if (_linksOffered) [self links_viewportMoved];
 }
 
 // The order is load-bearing. The padding cache has to exist before the subgroup row cache,
@@ -1024,10 +1058,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return;
     if (![_layout isGroupDetected:groupIndex]) return;
 
-    CGFloat left = _groupColumnWidth + _decorationGutterWidth + 8;
-    if (_layout.headerDisplayStyle == 1) {
-        left = _groupColumnWidth > 0 ? NSMinX([self artPlaceForGroup:groupIndex].rect) : 8;
-    }
+    const CGFloat left = [self headingLeftForGroup:groupIndex];
     const CGFloat scale = [self artScale];
     if ((_layout.albumInset > 0 || _layout.headerDisplayStyle == 2) && !_inlineAlbumSpacing && groupIndex > 0 && NSWidth(rect) > left + 8) {
         [fb2k_ui::separatorColor() setFill];
@@ -1035,29 +1066,82 @@ static void postRevealedIfShown(SimPlaylistView *view) {
                                  NSCompositingOperationSourceOver);
     }
     if (_layout.headerDisplayStyle == 3) return;
-    NSDictionary *attrs = @{NSFontAttributeName: simplaylist::drawing::albumFont(_displaySize),
-                            NSForegroundColorAttributeName: fb2k_ui::textColor()};
-    NSAttributedString *text = [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
+    NSAttributedString *text = [self headingForGroup:groupIndex];
+    simplaylist::drawing::drawHeading(text, [self headingRowInRect:rect], left, _layout.headerDisplayStyle != 2, scale);
+}
+
+// The heading's parts, which its draw and the link's hit test (K6) both go by: where its text starts, its row without the
+// album inset, and the text.
+- (CGFloat)headingLeftForGroup:(NSInteger)groupIndex {
+    if (_layout.headerDisplayStyle == 1) {
+        return _groupColumnWidth > 0 ? NSMinX([self artPlaceForGroup:groupIndex].rect) : 8;
+    }
+    return _groupColumnWidth + _decorationGutterWidth + 8;
+}
+
+- (NSRect)headingRowInRect:(NSRect)rect {
     rect.origin.y += _layout.albumInset;
     rect.size.height -= _layout.albumInset;
-    simplaylist::drawing::drawHeading(text, rect, left, _layout.headerDisplayStyle != 2, scale);
+    return rect;
+}
+
+- (NSAttributedString *)headingForGroup:(NSInteger)groupIndex {
+    NSDictionary *attrs = @{NSFontAttributeName: simplaylist::drawing::albumFont(_displaySize),
+                            NSForegroundColorAttributeName: fb2k_ui::textColor()};
+    return [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
+}
+
+// Where a List group's heading is drawn, in any header style: the text alone, its lines under the cover in style 3. Empty
+// for a group with none.
+- (NSRect)headingTextRectForGroup:(NSInteger)groupIndex {
+    if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count || ![_layout isGroupDetected:groupIndex]) {
+        return NSZeroRect;
+    }
+    if (_layout.headerDisplayStyle != 3) {
+        const NSInteger row = [self rowForGroupHeader:groupIndex];
+        if (![self isRowGroupHeader:row]) return NSZeroRect;
+        return simplaylist::drawing::headingTextRect([self headingForGroup:groupIndex].size,
+                                                     [self headingRowInRect:[self rectForRow:row]],
+                                                     [self headingLeftForGroup:groupIndex]);
+    }
+    const GroupArtPlace place = [self artPlaceForGroup:groupIndex];
+    const NSRect lines = [self inlineHeadingRectAtGroupTop:place.groupTop artBottom:place.artBottom groupHeight:place.groupHeight];
+    if (NSIsEmptyRect(lines)) return NSZeroRect;
+    const NSSize drawn = [[self inlineHeadingForGroup:groupIndex]
+                             boundingRectWithSize:lines.size
+                                          options:NSStringDrawingUsesLineFragmentOrigin |
+                                                  NSStringDrawingTruncatesLastVisibleLine
+                                          context:nil].size;
+    NSRect text = simplaylist::drawing::textRectInCell(drawn, lines, NSTextAlignmentCenter);
+    text.size.height = MIN(std::ceil(drawn.height), NSHeight(lines));
+    return text;
 }
 
 // Draw inline header text for style 3 - draws in the group column area below album art
 // This is called from drawAlbumArtInRect after album art is drawn
 - (void)drawInlineHeaderForGroup:(NSInteger)groupIndex atGroupTop:(CGFloat)groupTop artBottom:(CGFloat)artBottom groupHeight:(CGFloat)groupHeight {
     if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return;
+    const NSRect textRect = [self inlineHeadingRectAtGroupTop:groupTop artBottom:artBottom groupHeight:groupHeight];
+    if (NSIsEmptyRect(textRect)) return;
+    [[self inlineHeadingForGroup:groupIndex] drawWithRect:textRect
+                                                  options:NSStringDrawingUsesLineFragmentOrigin |
+                                                          NSStringDrawingTruncatesLastVisibleLine
+                                                  context:nil];
+}
 
-    // Position: centered below album art in the group column
+// The lines' rect, centered below the cover in the group column; empty with no room.
+- (NSRect)inlineHeadingRectAtGroupTop:(CGFloat)groupTop artBottom:(CGFloat)artBottom groupHeight:(CGFloat)groupHeight {
     CGFloat textY = artBottom + 4;  // Below album art with small padding
 
     // Available height for text (from artBottom to groupBottom, minus padding)
     CGFloat availableHeight = (groupTop + groupHeight) - textY - 2;
-    if (availableHeight <= 0 || _groupColumnWidth <= 8) return;
+    if (availableHeight <= 0 || _groupColumnWidth <= 8) return NSZeroRect;
 
     // Text rect for word-wrapped, centered text
-    NSRect textRect = NSMakeRect(4, textY, _groupColumnWidth - 8, availableHeight);
+    return NSMakeRect(4, textY, _groupColumnWidth - 8, availableHeight);
+}
 
+- (NSAttributedString *)inlineHeadingForGroup:(NSInteger)groupIndex {
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     style.alignment = NSTextAlignmentCenter;
     style.lineBreakMode = NSLineBreakByWordWrapping;  // Wrap to multiple lines
@@ -1068,10 +1152,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         NSParagraphStyleAttributeName: style
     };
 
-    NSAttributedString *displayString = [self headerAttributedStringForGroup:groupIndex
-                                                                  titleAttrs:titleAttrs];
-    [displayString drawWithRect:textRect options:NSStringDrawingUsesLineFragmentOrigin |
-                                               NSStringDrawingTruncatesLastVisibleLine context:nil];
+    return [self headerAttributedStringForGroup:groupIndex titleAttrs:titleAttrs];
 }
 
 // Returns attributed string for a group header: bold title + optional " • duration" appended in dimmer style
@@ -1103,6 +1184,11 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     }
 
     [self appendGroupBadgeForGroup:groupIndex to:result titleAttrs:titleAttrs];
+    // A heading under the mouse that links (K6).
+    if (_links.hover.place == BrowserLinks::kHeaderPlace && groupIndex < (NSInteger)_layout.groupStarts.count &&
+        _links.hover.index == [_layout.groupStarts[groupIndex] integerValue]) {
+        return simplaylist::drawing::underlined(result);
+    }
     return result;
 }
 
@@ -1249,14 +1335,8 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     }
 }
 
-// Draw track row with lazy column formatting
-- (void)drawSparseTrackRow:(NSInteger)playlistIndex inRect:(NSRect)rect selected:(BOOL)selected playing:(BOOL)playing
-                decoration:(RowDecoration *)decoration {
-    if (playlistIndex < 0) return;
-    // The echo (W17): its mark before the first column's text, unless the row is the playing one.
-    const BOOL echo = !playing && playlistIndex == _echoIndex;
-
-    // Get cached column values or request from the data source
+// A track's column values, from the cache or else the data source, as its row draws them; nil while there are none.
+- (NSArray<NSString *> *)columnValuesForIndex:(NSInteger)playlistIndex {
     NSNumber *indexKey = @(playlistIndex);
     NSArray<NSString *> *columnValues = [_formattedValuesCache objectForKey:indexKey];
     if (!columnValues && _dataSource) {
@@ -1275,6 +1355,82 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
             [_formattedValuesCache setObject:columnValues forKey:indexKey];
         }
     }
+    return columnValues;
+}
+
+// Where a column's text goes in a track's row, and with which font: what the draw and the link's hit test (K6) share.
+static NSRect cellRectInRow(NSRect row, CGFloat columnX, CGFloat columnWidth, CGFloat textHeight) {
+    // Center text vertically within row, with equal top/bottom padding
+    return NSMakeRect(columnX + 4, row.origin.y + round((row.size.height - textHeight) / 2.0), columnWidth - 8, textHeight);
+}
+
+// A row's fonts, made once a row.
+struct CellFonts {
+    NSFont *row, *title, *digits;
+    explicit CellFonts(fb2k_ui::SizeVariant size)
+        : row(fb2k_ui::rowFont(size)), title(simplaylist::drawing::titleFont(size)),
+          digits(fb2k_ui::monospacedDigitFont(size)) {}
+    CGFloat textHeight() const { return row.ascender - row.descender; }
+    NSFont *of(ColumnDefinition *column) const {
+        switch (column.presentation) {
+            case ColumnPresentationTitle: return title;
+            case ColumnPresentationDuration:
+            case ColumnPresentationNumber:
+            case ColumnPresentationSampleRate: return digits;
+            default: return row;
+        }
+    }
+};
+
+static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
+    switch (alignment) {
+        case ColumnAlignmentCenter: return NSTextAlignmentCenter;
+        case ColumnAlignmentRight: return NSTextAlignmentRight;
+        default: return NSTextAlignmentLeft;
+    }
+}
+
+// The mark before the first column's text: the playing row's, or the echo's (W17), which the playing row wins over.
+- (NSString *)firstColumnMarkForIndex:(NSInteger)playlistIndex {
+    if (playlistIndex == _playingIndex) return @"\u25B6 ";
+    return playlistIndex == _echoIndex ? simplaylist::drawing::echoMark() : @"";
+}
+
+- (NSInteger)columnAtX:(CGFloat)x {
+    CGFloat left = _groupColumnWidth + _decorationGutterWidth;
+    for (NSUInteger i = 0; i < _columns.count; i++) {
+        if (x >= left && x < left + _columns[i].width) return (NSInteger)i;
+        left += _columns[i].width;
+    }
+    return -1;
+}
+
+// Where a List cell's text is drawn, its mark included, and *value what the column holds; empty for no text.
+- (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value {
+    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
+    NSArray<NSString *> *values = [self columnValuesForIndex:playlistIndex];
+    if (row < 0 || column < 0 || column >= (NSInteger)MIN(values.count, _columns.count)) return NSZeroRect;
+    NSString *text = values[(NSUInteger)column];
+    if (value) *value = text;
+    if (text.length == 0) return NSZeroRect;
+    if (column == 0) text = [[self firstColumnMarkForIndex:playlistIndex] stringByAppendingString:text];
+    CGFloat x = _groupColumnWidth + _decorationGutterWidth;
+    for (NSInteger i = 0; i < column; i++) x += _columns[(NSUInteger)i].width;
+    ColumnDefinition *definition = _columns[(NSUInteger)column];
+    const CellFonts fonts(static_cast<fb2k_ui::SizeVariant>(_displaySize));
+    const NSRect cell = cellRectInRow([self rectForRow:row], x, definition.width, fonts.textHeight());
+    const NSSize drawn = [text sizeWithAttributes:@{NSFontAttributeName: fonts.of(definition)}];
+    return simplaylist::drawing::textRectInCell(drawn, cell, textAlignmentOf(definition.alignment));
+}
+
+// Draw track row with lazy column formatting
+- (void)drawSparseTrackRow:(NSInteger)playlistIndex inRect:(NSRect)rect selected:(BOOL)selected playing:(BOOL)playing
+                decoration:(RowDecoration *)decoration {
+    if (playlistIndex < 0) return;
+    // The echo (W17): its mark before the first column's text, unless the row is the playing one.
+    const BOOL echo = !playing && playlistIndex == _echoIndex;
+
+    NSArray<NSString *> *columnValues = [self columnValuesForIndex:playlistIndex];
 
     if (!columnValues) {
         if (_debugRendering) {
@@ -1301,14 +1457,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                                : fb2k_ui::secondaryTextColor();
     }
     // Font size from shared UIStyles
-    fb2k_ui::SizeVariant size = static_cast<fb2k_ui::SizeVariant>(_displaySize);
-    NSFont *font = fb2k_ui::rowFont(size);
-    NSFont *titleFont = simplaylist::drawing::titleFont(size);
-    NSFont *digits = fb2k_ui::monospacedDigitFont(size);
+    const CellFonts fonts(static_cast<fb2k_ui::SizeVariant>(_displaySize));
+    NSFont *font = fonts.row;
 
-    // Calculate vertical centering with equal top/bottom padding
-    CGFloat textHeight = font.ascender - font.descender;
+    CGFloat textHeight = fonts.textHeight();
     CGFloat verticalPadding = round((rect.size.height - textHeight) / 2.0);
+    const int hoveredPlace = [self links_hoveredPlaceAtIndex:playlistIndex];  // -1 but for the link under the mouse (K6)
 
     // Decoration status icon in the leading gutter column
     if (_decorationGutterWidth > 0 && decoration.iconId != 0) {
@@ -1330,17 +1484,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
     for (NSUInteger colIndex = 0; colIndex < _columns.count; colIndex++) {
         ColumnDefinition *col = _columns[colIndex];
 
-        // Center text vertically within row
-        NSRect colRect = NSMakeRect(x + 4, rect.origin.y + verticalPadding,
-                                    col.width - 8, textHeight);
+        NSRect colRect = cellRectInRow(rect, x, col.width, textHeight);
 
         NSString *value = (colIndex < columnValues.count) ? columnValues[colIndex] : @"";
 
-        // For first column, prepend play indicator if this is the playing track
-        if (colIndex == 0 && playing) {
-            value = [NSString stringWithFormat:@"\u25B6 %@", value];  // Play triangle
-        } else if (colIndex == 0 && echo) {
-            value = [simplaylist::drawing::echoMark() stringByAppendingString:value];  // The echo's open triangle (W17)
+        if (colIndex == 0 && (playing || echo)) {
+            value = [[self firstColumnMarkForIndex:playlistIndex] stringByAppendingString:value];
         }
 
         NSParagraphStyle *style = paragraphStyleForAlignment(col.alignment);
@@ -1350,13 +1499,12 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                               col.kind == ColumnKindQueuePosition &&
                               value.length > 0);
         NSColor *cellColor = textColor;
-        NSFont *cellFont = font;
+        NSFont *cellFont = fonts.of(col);
         switch (col.presentation) {
-            case ColumnPresentationTitle: cellFont = titleFont; break;
-            case ColumnPresentationCredit: cellColor = credit; break;
-            case ColumnPresentationDuration: cellColor = credit; cellFont = digits; break;
+            case ColumnPresentationCredit:
+            case ColumnPresentationDuration: cellColor = credit; break;
             case ColumnPresentationNumber:
-            case ColumnPresentationSampleRate: cellColor = metadata; cellFont = digits; break;
+            case ColumnPresentationSampleRate:
             case ColumnPresentationMetadata:
             case ColumnPresentationMusicalKey: cellColor = metadata; break;
             default: break;
@@ -1378,6 +1526,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                                range:NSMakeRange(0, struck.length)];
                 attrStr = struck;
             }
+            if (hoveredPlace == (int)colIndex) attrStr = simplaylist::drawing::underlined(attrStr);
             [attrStr drawInRect:colRect];
         } else {
             // Draw normally (or queue accent)
@@ -1391,6 +1540,7 @@ static NSParagraphStyle *paragraphStyleForAlignment(ColumnAlignment alignment) {
                 struck[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
                 attrs = struck;
             }
+            if (hoveredPlace == (int)colIndex) attrs = simplaylist::drawing::underlined(attrs);
             [value drawInRect:colRect withAttributes:attrs];
         }
         x += col.width;
@@ -1900,6 +2050,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     }];
     if (_selection.pressedPlaylistIndex < 0) _grid.pressedTileStart = -1;  // Grid's tile press: that press's index
     _grid.toggledTileStart = -1;  // a double-click's tile, by index with no track: it may be another group's now
+    [self links_dropPressed];     // a link's press (K6): likewise
     [self grid_tracksMayHaveChanged];  // Grid's anchor hint, while its index still gives its track
 }
 
@@ -2036,7 +2187,25 @@ static const CGFloat kAlbumGlowScale = 4.5;
 
 #pragma mark - Mouse Events
 
+- (void)mouseMoved:(NSEvent *)event {
+    if (!_linksOffered) return [super mouseMoved:event];
+    [self links_mouseAt:event.locationInWindow asksHeaders:YES cursor:NO];
+}
+
+// Only on the way into the links' tracking area (K6); -mouseMoved: sets the cursor from there on.
+- (void)cursorUpdate:(NSEvent *)event {
+    if (!_linksOffered) return [super cursorUpdate:event];
+    [self links_mouseAt:event.locationInWindow asksHeaders:NO cursor:YES];
+}
+
+- (void)mouseExited:(NSEvent *)event {
+    if (!_linksOffered) return [super mouseExited:event];
+    [self links_mouseGone];
+}
+
 - (void)mouseDown:(NSEvent *)event {
+    [self pendingLinkSawEvent:event];  // a clicked link's wait ends with any press (K6)
+    [self links_dropPressed];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_mouseDown:event]) return;
     // Ctrl+click is the Mac's secondary click: same selection and menu as a
     // right-click, and it must not start a selection change or a drag here.
@@ -2047,6 +2216,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
 
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];
+    if (_linksOffered) [self links_pressedAt:event.locationInWindow];  // it selects as any press; its mouse-up may go there
 
     // Store for potential drag
     _dragStartInWindow = event.locationInWindow;
@@ -2121,6 +2291,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     }
 
     if (_isDragging) return;  // Already started drag
+    [self links_dropPressed];  // a drag from a link is a drag (K6)
     _isDragging = YES;
     [_selection dropHeldClick];  // Cancel pending selection change since drag started
 
@@ -2232,9 +2403,12 @@ static const CGFloat kAlbumGlowScale = 4.5;
         }
     }
     [_selection dropPress];
+    [self links_mouseUp:event];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {
+    [self pendingLinkSawEvent:event];
+    [self links_dropPressed];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_rightMouseDown:event]) return;
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
     NSInteger row = [self rowAtPoint:location];
@@ -2248,10 +2422,29 @@ static const CGFloat kAlbumGlowScale = 4.5;
         }
     }
 
-    [_delegate playlistView:self contextMenuForIndices:[_selectedIndices copy] atPoint:location];
+    [_delegate playlistView:self
+        contextMenuForIndices:[_selectedIndices copy]
+                 clickedIndex:[self clickedIndexAtPoint:location row:row]
+                      atPoint:location];
+}
+
+// The track a right-click there is on: the row's, or the first of its group's on a header or in the group column, as a
+// press there takes the group. -1 for an estimated group, a padding row and empty space.
+- (NSInteger)clickedIndexAtPoint:(NSPoint)point row:(NSInteger)row {
+    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_clickedIndexAtPoint:point];
+    if (row < 0) return -1;
+    const BOOL inGroupColumn = point.x < _groupColumnWidth && _groupColumnWidth > 0 && _layout.groupStarts.count > 0;
+    if (!inGroupColumn && ![self isRowGroupHeader:row] && ![self isRowSubgroupHeader:row]) {
+        return [self playlistIndexForRow:row];
+    }
+    const NSInteger group = [self groupIndexForRow:row];
+    if (![_layout isGroupDetected:group]) return -1;
+    const NSRange range = [self playlistIndexRangeForGroup:group];
+    return range.location != NSNotFound && range.length > 0 ? (NSInteger)range.location : -1;
 }
 
 - (void)scrollWheel:(NSEvent *)event {
+    [self links_scrolled:event];
     // Ctrl+scroll resizes the group column (album art). A gesture the scroll view saw begin stays the scroll view's to
     // its end, Ctrl pressed partway or not, so it sees the gesture's end and its momentum's and ends its live scroll,
     // which the controller's knob test reads (S23). A Ctrl gesture and a wheel go as before (WheelRoute.h).
@@ -2346,6 +2539,7 @@ static BOOL isDeleteKey(unichar key) {
 }
 
 - (void)keyDown:(NSEvent *)event {
+    [self pendingLinkSawEvent:event];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_keyDown:event]) return;
     NSString *chars = event.charactersIgnoringModifiers;
     NSUInteger modifiers = event.modifierFlags;
@@ -2723,7 +2917,9 @@ static BOOL isDeleteKey(unichar key) {
 }
 
 - (SimPlaylistDragStart *)probeBeginDrag:(NSIndexSet *)indices {
-    // -mouseDragged:'s order past its threshold: dragging, the held click dropped, and no drag with nothing selected.
+    // -mouseDragged:'s order past its threshold: the pressed link dropped, dragging, the held click dropped, and no drag
+    // with nothing selected.
+    [self links_dropPressed];
     _isDragging = YES;
     [_selection dropHeldClick];
     if (indices.count == 0) {

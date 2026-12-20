@@ -27,6 +27,7 @@
 //  the header style but for style 2's cover size. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -111,9 +112,36 @@ NSString *rangesOf(NSIndexSet *set) {
     return @(playlistIndex);
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
     [_log addObject:[NSString stringWithFormat:@"contextMenu %@ at %.17g,%.17g", rangesOf(indices), (double)point.x,
                                                (double)point.y]];
+}
+
+// The links (K6) are off here, so none of these is asked: a call would show in the log.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    [_log addObject:@"linksLive"];
+    return NO;
+}
+
+- (NSString *)playlistView:(SimPlaylistView *)view
+             linkKeyOfKind:(BrowserLinks::LinkKind)kind
+           atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"linkKey %ld", (long)playlistIndex]];
+    return nil;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    [_log addObject:[NSString stringWithFormat:@"linkKind %@", NSStringFromRange(range)]];
+    return BrowserLinks::LinkKind::None;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+     atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"navigate %ld", (long)playlistIndex]];
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {

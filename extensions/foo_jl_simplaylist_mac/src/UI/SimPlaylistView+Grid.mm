@@ -926,8 +926,15 @@ constexpr unichar kEscapeCharacter = 0x1B;
     }
     // The menu for the selection, as List's for a row already in it: the group's tracks, or a selection that holds all
     // of them.
-    [self.delegate playlistView:self contextMenuForIndices:[self.selectedIndices copy] atPoint:point];
+    [self.delegate playlistView:self
+          contextMenuForIndices:[self.selectedIndices copy]
+                   clickedIndex:(NSInteger)range.location
+                        atPoint:point];
     return YES;
+}
+
+- (NSInteger)grid_clickedIndexAtPoint:(NSPoint)point {
+    return [self grid_layout]->hitTest(point.x, point.y).index;  // a tile's and the open header's: the group's first track
 }
 
 - (BOOL)grid_keyDown:(NSEvent *)event {

@@ -23,6 +23,7 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistViewDelegate;
 
 namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
+namespace BrowserLinks { enum class LinkKind; }
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination, NSViewToolTipOwner>
 
@@ -99,6 +100,19 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // the drag on a view of another playlist says Copy. The delegate sets it as it gives the drag's source; read only while
 // a drag from this view has a capture.
 @property (nonatomic, assign) BOOL dragFromProtected;
+
+// The Artist and Album links (unified-search design S43, K6; SimPlaylistView+Links.h). linksOffered: Browsing is on and the
+// panel has a playlist, so its artist and album texts can link; NO, the default, installs and draws nothing new. Whether
+// they do right now is the delegate's -playlistViewLinksLive:, asked at each mouse move and click. showsBrowser: the
+// playlist is the router's Browser, the one whose group headers link too. The controller sets both.
+@property (nonatomic, assign) BOOL linksOffered;
+@property (nonatomic, assign) BOOL showsBrowser;
+// A clicked link waits for the double-click interval before it goes anywhere: this drops one that waits, for a change of
+// the playlist the view can't see itself. Nothing when none does.
+- (void)cancelPendingLink;
+// The clip shows another part of the document under a mouse that may not have moved: the link under it is read again. The
+// controller calls it from its watch on the clip's bounds.
+- (void)viewportDidMove;
 
 // Appearance settings
 @property (nonatomic, readonly) BOOL showNowPlayingShading;  // Yellow background for playing row
@@ -287,8 +301,28 @@ namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
 // there's none at that index, or the rows on screen aren't the active playlist's.
 - (nullable id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex;
 
-// A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, and where in the view.
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point;
+// A right-click or Ctrl+click, after the row under it is selected if it wasn't: the selection, the track clicked, and
+// where in the view. clickedIndex can't be read off the selection, which a click inside it keeps: a row's track; on a group
+// header, in the group column or on a Grid tile, the group's first track; -1 where there is none.
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point;
+
+// The links (S43, K6), asked only while linksOffered is YES. Whether a link would lead anywhere now: asked at each mouse
+// move, press and wait's end, never kept.
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view;
+// The album's or artist's key of a track, as the link would go by it; empty or nil for none. Formats that one track.
+- (nullable NSString *)playlistView:(SimPlaylistView *)view
+                      linkKeyOfKind:(BrowserLinks::LinkKind)kind
+                    atPlaylistIndex:(NSInteger)playlistIndex;
+// Where a group's header leads, from its tracks, at most BrowserLinks::kGroupLinkMaxTracks of them: formats them all, so it
+// is asked once a group between two reloads of the layout, from a mouse move, never from a draw. showsBrowser only.
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range;
+// A link was clicked and its wait is over: go to the track's album or artist. A header's is its group's first track.
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+     atPlaylistIndex:(NSInteger)playlistIndex;
 
 // Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it. Sent once
 // -playlistView:handlesDeleteKey: has answered NO.

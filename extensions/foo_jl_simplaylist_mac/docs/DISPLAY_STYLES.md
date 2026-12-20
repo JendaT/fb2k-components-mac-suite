@@ -28,6 +28,7 @@ Elsewhere:
 | `UI/SimPlaylistView+Styles.h` | no | The view's style state (a class extension, Grid's as one `GridViewState` struct) and each style's entry points (a category per style) |
 | `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's geometry, viewport, input and drops |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need |
+| `UI/SimPlaylistView+Links.{h,mm}` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | The Display Style submenu and the standalone menu; the menus' delegate, which drives the preview |
 | `UI/SimPlaylistController+Styles.{h,mm}` | header no, .mm yes | The menu's host: the preview steps, the pin, the commit's key writes |
 | `Integration/SimPlaylistSettingsLoader.mm` | yes | Reads the three keys; `storeDisplayStyleKeyWrite`, the one key mapping the menu and Preferences write through |

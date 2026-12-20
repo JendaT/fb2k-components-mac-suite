@@ -44,6 +44,12 @@ NS_ASSUME_NONNULL_BEGIN
                              dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style;
 
+// Where a List cell's text is drawn, its playing mark included, and what the column holds; where a List group's heading is,
+// in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+- (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value;
+- (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
+- (NSInteger)columnAtX:(CGFloat)x;
+
 // Art.
 // Where a cover of that side goes at that point: on whole device pixels, a whole number of them on a side.
 - (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;

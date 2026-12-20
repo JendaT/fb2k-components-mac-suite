@@ -20,6 +20,7 @@
 #import "../src/UI/SimPlaylistView.h"
 #import "../src/Core/ColumnDefinition.h"
 #import "../src/Core/GroupLayout.h"
+#include "../src/Core/BrowserLinks.h"
 #include "../src/Core/SimPlaylistSettings.h"
 
 #include <cmath>
@@ -104,7 +105,9 @@ inline void startAppKitWithNoWindow() {
 // with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first draw's
 // signal, the one optional method, counted (p9s-design S5); a Delete key's asks and the removals counted, the key taken
 // with handlesDelete, and a Move taken as a copy with takesMovesAsCopies, its asks counted (S43, K1: NO unless a test sets
-// it, as the controller answers outside the Browser); the rest does nothing, and gives no pressed track and no drag.
+// it, as the controller answers outside the Browser); the last right-click's track kept; the links (K6) live with
+// linksLive, NO unless a test sets it, each question counted, with no key and no header's kind; the rest does nothing, and
+// gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
@@ -117,6 +120,12 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) NSInteger removals;
 @property (nonatomic) NSInteger moveAsCopyRequests;
 @property (nonatomic) BOOL takesMovesAsCopies;
+@property (nonatomic) NSInteger lastClickedIndex;  // the last context menu's
+@property (nonatomic) BOOL linksLive;
+@property (nonatomic) NSInteger linksLiveRequests;
+@property (nonatomic) NSInteger linkKeyRequests;
+@property (nonatomic) NSInteger headerKindRequests;
+@property (nonatomic, readonly) NSMutableArray<NSString *> *navigations;  // "album 5", "artist 5"
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
@@ -145,7 +154,36 @@ inline void startAppKitWithNoWindow() {
     return nil;
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
+    _lastClickedIndex = clickedIndex;
+}
+
+- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
+    _linksLiveRequests++;
+    return _linksLive;
+}
+
+- (NSString *)playlistView:(SimPlaylistView *)view
+             linkKeyOfKind:(BrowserLinks::LinkKind)kind
+           atPlaylistIndex:(NSInteger)playlistIndex {
+    _linkKeyRequests++;
+    return nil;
+}
+
+- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    _headerKindRequests++;
+    return BrowserLinks::LinkKind::None;
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+        navigateLink:(BrowserLinks::LinkKind)kind
+     atPlaylistIndex:(NSInteger)playlistIndex {
+    if (!_navigations) _navigations = [NSMutableArray array];
+    [_navigations addObject:[NSString stringWithFormat:@"%@ %ld", kind == BrowserLinks::LinkKind::Album ? @"album" : @"artist",
+                                                       (long)playlistIndex]];
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {

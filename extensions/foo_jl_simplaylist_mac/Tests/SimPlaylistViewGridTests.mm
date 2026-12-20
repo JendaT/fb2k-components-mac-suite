@@ -27,6 +27,7 @@
 //  view with no window has it. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -163,7 +164,11 @@ NSString *rangesOf(NSIndexSet *set) {
     return @(playlistIndex + _trackShift);
 }
 
-- (void)playlistView:(SimPlaylistView *)view contextMenuForIndices:(NSIndexSet *)indices atPoint:(NSPoint)point {
+- (void)playlistView:(SimPlaylistView *)view
+    contextMenuForIndices:(NSIndexSet *)indices
+             clickedIndex:(NSInteger)clickedIndex
+                  atPoint:(NSPoint)point {
+    self.lastClickedIndex = clickedIndex;
     [_log addObject:[NSString stringWithFormat:@"menu %@", rangesOf(indices)]];
 }
 
@@ -1177,6 +1182,7 @@ void testRightClick() {
     GridInput in = inputView(NSMakeSize(400, 600), rawGroups(60, 5));
     in.rightClick(in.cover(3));
     CHECK_TEXT(in.lastLog(), @"menu 15-19", "the menu for the group's tracks");
+    CHECK_EQ(in.delegate.lastClickedIndex, 15, "the track clicked: the group's first (K6)");
     CHECK_TEXT(in.selection(), @"15-19", "selected");
     CHECK_EQ(in.open(), -1, "and not opened");
     in.click(in.cover(1), kCmd);
@@ -1192,6 +1198,12 @@ void testRightClick() {
     in.click(in.row(21));
     in.rightClick(in.row(23));
     CHECK_TEXT(in.lastLog(), @"menu 23", "one not in it: List's, that track");
+    CHECK_EQ(in.delegate.lastClickedIndex, 23, "the track clicked: that one (K6)");
+    const GridLayout &grid = in.grid();
+    in.rightClick(NSMakePoint(200, grid.openBlockTop() + grid.metrics().openHeaderHeight / 2));
+    CHECK_EQ(in.delegate.lastClickedIndex, 20, "on the open header: the group's first");
+    in.rightClick(NSMakePoint(200, grid.totalHeight() + 5));
+    CHECK_EQ(in.delegate.lastClickedIndex, -1, "past the last tile: none");
 }
 
 // A press on a tile selects its group, so a drag from it asks for the group; the mouse coming up after the drag

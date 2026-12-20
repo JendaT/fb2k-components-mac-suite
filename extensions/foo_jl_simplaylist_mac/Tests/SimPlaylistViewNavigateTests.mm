@@ -1,0 +1,784 @@
+//
+//  SimPlaylistViewNavigateTests.mm
+//  foo_simplaylist_mac
+//
+//  The Artist and Album links (unified-search design S43, K6; SimPlaylistView+Links.h), window-less as the other view
+//  suites are (Tests/ViewFixtures.h), apart from the cover case, which needs a window to hit-test in and never shows it.
+//  - Where a link is: the drawn text alone, for each alignment and cut by its column; the ink of a draw lies in it, so the
+//    draw and the hit test agree; none over an empty key, an empty text or "?"; Rows' artist line; List's headings in every
+//    header style and Rows', in a panel showing the Browser only.
+//  - Hover: the underline's pixels under the hovered text and nowhere else, only its own rects redrawn, the cursor set by
+//    the mouse's move and by its entry; nothing under a view on top; links that come and go with the delegate's answer; a
+//    header's kind asked once, by a mouse move or a main-queue turn after a scroll or a reload, never in that pass.
+//  - Clicks: a plain one navigates once due and not before; a drag, a modifier, a release elsewhere and a double-click
+//    don't; what cancels the wait does, and what doesn't count doesn't; the press selects as before.
+//  - The right-clicked track in List and Rows (SimPlaylistViewGridTests has Grid's).
+//  - Links off: the same bytes drawn, no question asked, no tracking area. Grid has none.
+//  Run by Scripts/build.sh.
+//
+// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
+// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
+// TEST_DEPS: src/Core/SimPlaylistSettings.mm
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
+// TEST_FRAMEWORKS: AppKit QuartzCore
+
+#import "ViewFixtures.h"
+#import "TestHarness.h"
+#import "../src/UI/SimPlaylistView+Styles.h"
+#import "../src/UI/SimPlaylistView+Links.h"
+#import "../src/UI/SimPlaylistView+ListParts.h"
+#include "../src/Core/DisplayStyle.h"
+
+#include <cmath>
+#include <string>
+
+using namespace fixtures;
+using BrowserLinks::LinkKind;
+
+// Title, Artist, Album and a custom column, each track's values "Title 3", "Artist 3", "Album 3" and "Other 3", unless a
+// test sets a column's text for every track. Rows' text has the same artist.
+@interface LinkSource : FakeViewDataSource
+@property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSString *album;
+@end
+
+@implementation LinkSource
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
+    [self.valuesAsked addObject:@(playlistIndex)];
+    const long i = (long)playlistIndex;
+    return @[[NSString stringWithFormat:@"Title %ld", i], _artist ?: [NSString stringWithFormat:@"Artist %ld", i],
+             _album ?: [NSString stringWithFormat:@"Album %ld", i], [NSString stringWithFormat:@"Other %ld", i]];
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    const long i = (long)playlistIndex;
+    return @[[NSString stringWithFormat:@"Title %ld", i], _artist ?: [NSString stringWithFormat:@"Artist %ld", i], @"3:21"];
+}
+@end
+
+// Every track has a key unless noKeys, every header is headerKind; a press gets its index as its track, so a double-click
+// has one to play.
+@interface LinkDelegate : FakeViewDelegate
+@property (nonatomic) BOOL noKeys;
+@property (nonatomic) LinkKind headerKind;
+@property (nonatomic, readonly) NSMutableArray<NSValue *> *headerRanges;
+@end
+
+@implementation LinkDelegate
+- (instancetype)init {
+    self = [super init];
+    if (self) _headerRanges = [NSMutableArray array];
+    return self;
+}
+- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
+    return @(playlistIndex);
+}
+- (NSString *)playlistView:(SimPlaylistView *)view linkKeyOfKind:(LinkKind)kind atPlaylistIndex:(NSInteger)playlistIndex {
+    self.linkKeyRequests++;
+    return _noKeys ? @"" : [NSString stringWithFormat:@"key %ld", (long)playlistIndex];
+}
+- (LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
+    self.headerKindRequests++;
+    [_headerRanges addObject:[NSValue valueWithRange:range]];
+    return _headerKind;
+}
+@end
+
+// The wait's end reads no real mouse and no real queue, and the cursor it would set is counted instead.
+@interface LinkView : CountingPlaylistView
+@property (nonatomic) BOOL buttonsDown;
+@property (nonatomic) BOOL queued;
+@property (nonatomic) NSInteger cursorSets;
+@property (nonatomic) BOOL hand;
+@end
+
+@implementation LinkView
+- (BOOL)links_buttonsDown {
+    return _buttonsDown;
+}
+- (BOOL)links_pressOrKeyQueued {
+    return _queued;
+}
+- (void)links_setCursor:(NSCursor *)cursor {
+    _cursorSets++;
+    _hand = cursor == NSCursor.pointingHandCursor;
+}
+@end
+
+namespace {
+
+const NSSize kVisible = NSMakeSize(600, 300);
+const NSRect kSlice = NSMakeRect(0, 0, 600, 300);
+const NSAppearanceName kLight = NSAppearanceNameAqua;
+const NSInteger kArtist = 1, kAlbum = 2, kOther = 3;  // the columns
+const NSTimeInterval kUp = 1000;                      // a mouse-up's time, on the events' clock
+
+ColumnDefinition *column(NSString *identifier, NSString *pattern, CGFloat width, ColumnAlignment alignment) {
+    ColumnDefinition *made = [ColumnDefinition columnWithName:identifier pattern:pattern width:width alignment:alignment];
+    made.identifier = identifier;
+    return made;
+}
+
+struct LinkHost {
+    HostedView host;
+    LinkSource *source = nil;
+    LinkDelegate *delegate = nil;
+
+    LinkView *view() const { return (LinkView *)host.view; }
+
+    // A point of the view in the root's coordinates, which with no window is the scroll view's, unflipped (D135).
+    NSPoint root(NSPoint point) const {
+        return NSMakePoint(point.x, host.view.viewportHeight - (point.y - clipOriginY(host)));
+    }
+    NSEvent *mouse(NSEventType type, NSPoint point, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1,
+                   NSTimeInterval at = kUp) const {
+        return [NSEvent mouseEventWithType:type
+                                  location:root(point)
+                             modifierFlags:modifiers
+                                 timestamp:at
+                              windowNumber:0
+                                   context:nil
+                               eventNumber:0
+                                clickCount:clicks
+                                  pressure:1];
+    }
+    void move(NSPoint point) const { [view() mouseMoved:mouse(NSEventTypeMouseMoved, point, 0, 0)]; }
+    void press(NSPoint point, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        [view() mouseDown:mouse(NSEventTypeLeftMouseDown, point, modifiers, clicks)];
+    }
+    void release(NSPoint point, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        [view() mouseUp:mouse(NSEventTypeLeftMouseUp, point, modifiers, clicks)];
+    }
+    void click(NSPoint point, NSEventModifierFlags modifiers = 0, NSInteger clicks = 1) const {
+        press(point, modifiers, clicks);
+        release(point, modifiers, clicks);
+    }
+    // The wait's end, late or early by that much.
+    void fire(NSTimeInterval late = 0) const {
+        [view() firePendingLinkAt:kUp + NSEvent.doubleClickInterval + late];
+    }
+    bool waiting() const { return (bool)view()->_links.pending; }
+    NSRect cell(NSInteger index, NSInteger col) const { return [view() cellTextRectForIndex:index column:col text:nil]; }
+    NSPoint cellMiddle(NSInteger index, NSInteger col) const {
+        const NSRect rect = cell(index, col);
+        return NSMakePoint(NSMidX(rect), NSMidY(rect));
+    }
+    NSPoint headingMiddle(NSInteger group) const {
+        const NSRect rect = view().displayStyle == simplaylist::kDisplayStyleRows ? [view() rows_headingTextRectForGroup:group]
+                                                                                  : [view() headingTextRectForGroup:group];
+        return NSMakePoint(NSMidX(rect), NSMidY(rect));
+    }
+    NSUInteger navigations() const { return delegate.navigations.count; }
+    std::string lastNavigation() const { return delegate.navigations.lastObject.UTF8String ?: ""; }
+};
+
+LinkHost linkHost(const simplaylist::SimPlaylistSettings &s = settings(), bool showsBrowser = true) {
+    LinkHost made;
+    made.host = hostedView(kVisible, s, [LinkView class]);
+    made.source = [[LinkSource alloc] init];
+    made.delegate = [[LinkDelegate alloc] init];
+    made.delegate.linksLive = YES;
+    made.delegate.headerKind = LinkKind::Album;
+    made.host.source = made.source;
+    made.host.delegate = made.delegate;
+    made.host.view.dataSource = made.source;
+    made.host.view.delegate = made.delegate;
+    made.host.view.columns = @[
+        column(@"builtin.title", @"%title%", 120, ColumnAlignmentLeft),
+        column(@"builtin.artist", @"[%artist%]", 120, ColumnAlignmentLeft),
+        column(@"builtin.album", @"[%album%]", 120, ColumnAlignmentRight),
+        column(@"custom.1", @"%composer%", 100, ColumnAlignmentLeft),
+    ];
+    [made.host.view applyDisplayLayout:groupedLayout(40, 8)];
+    made.host.view.linksOffered = YES;
+    made.host.view.showsBrowser = showsBrowser;
+    return made;
+}
+
+LinkHost rowsHost(bool showsBrowser = true) {
+    LinkHost made = linkHost(settings(), showsBrowser);
+    simplaylist::SimPlaylistSettings s = settings();
+    s.displayStyle = simplaylist::kDisplayStyleRows;
+    s.rowsGroupHeaders = 1;
+    made.host.view.groupColumnWidth = 0;
+    [made.host.view applySettings:simplaylist::styledViewSettings(s)];
+    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, @[@0, @5], @[@"Album 0", @"Album 1"], @[], @[]);
+    [made.host.view applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), 0)];
+    return made;
+}
+
+// What was dispatched to the main queue up to now has run.
+void drainMain() {
+    __block BOOL done = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        done = YES;
+    });
+    while (!done) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, true);
+}
+
+#pragma mark - Where a link is
+
+void testTheTextAlone() {
+    for (ColumnAlignment alignment : {ColumnAlignmentLeft, ColumnAlignmentCenter, ColumnAlignmentRight}) {
+        g_context = "a cell's link, alignment " + std::to_string((long)alignment);
+        LinkHost in = linkHost();
+        in.host.view.columns = @[column(@"builtin.title", @"%title%", 120, ColumnAlignmentLeft),
+                                 column(@"builtin.artist", @"[%artist%]", 160, alignment)];
+        const NSRect text = in.cell(3, kArtist);
+        const CGFloat left = 80 + 120 + 4, right = left + 160 - 8;  // the cell's, past the group column and the title
+        CHECK(NSWidth(text) > 20 && NSWidth(text) < 100, "the text's width, not the cell's");
+        CHECK(NSMinX(text) >= left && NSMaxX(text) <= right, "inside the cell");
+        if (alignment == ColumnAlignmentLeft) CHECK_DOUBLE_EQ(NSMinX(text), left, "at its left");
+        if (alignment == ColumnAlignmentRight) CHECK_DOUBLE_EQ(NSMaxX(text), right, "at its right");
+        if (alignment == ColumnAlignmentCenter) CHECK_DOUBLE_EQ(NSMidX(text), (left + right) / 2, "in its middle");
+
+        // The draw's ink lies where the hit test says.
+        const Bitmap bitmap = drawSlice(in.view(), kSlice, kLight);
+        const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+        const CGFloat top = std::ceil(NSMinY(text)), bottom = std::floor(NSMaxY(text));
+        CHECK(inkCount(bitmap, std::floor(NSMinX(text)), top, std::ceil(NSMaxX(text)), bottom, background, 24) > 20,
+              "the text is drawn there");
+        CHECK_EQ(inkCount(bitmap, left, top, std::floor(NSMinX(text)) - 1, bottom, background, 24), 0, "nothing left of it");
+        CHECK_EQ(inkCount(bitmap, std::ceil(NSMaxX(text)) + 1, top, right, bottom, background, 24), 0, "nor right of it");
+
+        in.move(NSMakePoint(NSMidX(text), NSMidY(text)));
+        CHECK(in.view()->_links.hover.kind == LinkKind::Artist, "the text links");
+        CHECK_EQ(in.view()->_links.hover.index, 3, "by its track");
+        const CGFloat empty = alignment == ColumnAlignmentRight ? left + 2 : right - 2;
+        in.move(NSMakePoint(empty, NSMidY(text)));
+        CHECK(!in.view()->_links.hover, "the cell's empty part doesn't");
+    }
+    g_context = "a text its column cuts";
+    LinkHost cut = linkHost();
+    cut.source.artist = [@"" stringByPaddingToLength:300 withString:@"wide " startingAtIndex:0];
+    [cut.view() clearFormattedValuesCache];
+    CHECK_DOUBLE_EQ(NSWidth(cut.cell(3, kArtist)), 112, "as wide as the cell's text place and no wider");
+}
+
+void testWhichTextLinks() {
+    LinkHost in = linkHost();
+    g_context = "which columns link";
+    in.move(in.cellMiddle(3, kAlbum));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Album, "Album links to the album");
+    in.move(in.cellMiddle(3, 0));
+    CHECK(!in.view()->_links.hover, "Title doesn't link");
+    const NSInteger asked = in.delegate.linkKeyRequests;
+    in.move(in.cellMiddle(3, kOther));
+    CHECK(!in.view()->_links.hover, "nor does a custom column of another field");
+    CHECK_EQ(in.delegate.linkKeyRequests, asked, "and no key is asked for it");
+
+    g_context = "no name, no link";
+    in.delegate.noKeys = YES;
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK(!in.view()->_links.hover, "an empty key");
+    in.delegate.noKeys = NO;
+    in.source.artist = @"?";
+    [in.view() clearFormattedValuesCache];
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK(!in.view()->_links.hover, "a missing field's ?");
+    in.source.artist = @"";
+    [in.view() clearFormattedValuesCache];
+    CHECK(NSIsEmptyRect(in.cell(3, kArtist)), "an empty text has no place");
+    in.move(NSMakePoint(80 + 120 + 10, NSMidY(in.cell(3, kAlbum))));
+    CHECK(!in.view()->_links.hover, "and no link");
+}
+
+void testRowsArtistLine() {
+    g_context = "Rows' artist line";
+    LinkHost in = rowsHost();
+    const NSRect text = [in.view() rows_artistTextRectForIndex:2 text:nil];
+    CHECK(NSWidth(text) > 20 && NSWidth(text) < 120, "the artist's width");
+    const Bitmap bitmap = drawSlice(in.view(), kSlice, kLight);
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    CHECK(inkCount(bitmap, std::floor(NSMinX(text)), std::ceil(NSMinY(text)), std::ceil(NSMaxX(text)),
+                   std::floor(NSMaxY(text)), background, 24) > 20,
+          "drawn there");
+    in.move(NSMakePoint(NSMidX(text), NSMidY(text)));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Artist && in.view()->_links.hover.index == 2, "links to the artist");
+    in.move(NSMakePoint(NSMidX(text), NSMinY(text) - 6));
+    CHECK(!in.view()->_links.hover, "the title above it doesn't");
+    in.move(NSMakePoint(NSMaxX(text) + 20, NSMidY(text)));
+    CHECK(!in.view()->_links.hover, "nor the line's empty part");
+    in.move(NSMakePoint(20, NSMidY(text)));
+    CHECK(!in.view()->_links.hover, "nor the cover");
+
+    g_context = "Rows' heading";
+    in.move(in.headingMiddle(1));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Album, "links by its group's kind");
+    CHECK_EQ(in.view()->_links.hover.index, 5, "from the group's first track");
+    LinkHost plain = rowsHost(false);
+    plain.move(plain.headingMiddle(1));
+    CHECK(!plain.view()->_links.hover, "and not in a panel that doesn't show the Browser");
+}
+
+void testListHeadings() {
+    for (long style = 0; style <= 3; style++) {
+        g_context = "a heading in header style " + std::to_string(style);
+        LinkHost in = linkHost(settings(style));
+        in.view().groupColumnWidth = 160;
+        const NSRect text = [in.view() headingTextRectForGroup:0];
+        CHECK(NSWidth(text) > 15 && NSHeight(text) > 8, "has a place");
+        const Bitmap bitmap = drawSlice(in.view(), kSlice, kLight);
+        const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+        CHECK(inkCount(bitmap, std::floor(NSMinX(text)), std::ceil(NSMinY(text)), std::ceil(NSMaxX(text)),
+                       std::floor(NSMaxY(text)), background, 24) > 15,
+              "where it is drawn");
+        in.move(NSMakePoint(NSMidX(text), NSMidY(text)));
+        CHECK(in.view()->_links.hover.kind == LinkKind::Album && in.view()->_links.hover.index == 0, "links");
+        in.move(NSMakePoint(NSMaxX(text) + 6, NSMidY(text)));
+        CHECK(!in.view()->_links.hover, "past the text it doesn't");
+
+        LinkHost plain = linkHost(settings(style), false);
+        plain.view().groupColumnWidth = 160;
+        plain.move(plain.headingMiddle(0));
+        CHECK(!plain.view()->_links.hover, "nor in a panel that doesn't show the Browser");
+        CHECK_EQ(plain.delegate.headerKindRequests, 0, "whose headings' kinds are never asked for");
+        plain.move(plain.cellMiddle(3, kArtist));
+        CHECK(plain.view()->_links.hover.kind == LinkKind::Artist, "while its cells link");
+    }
+}
+
+#pragma mark - Hover
+
+void testHoverDraws() {
+    g_context = "the hovered text's underline";
+    LinkHost in = linkHost();
+    const NSRect text = in.cell(3, kArtist);
+    const Bitmap before = drawSlice(in.view(), kSlice, kLight);
+    [in.view() resetCounts];
+    in.move(NSMakePoint(NSMidX(text), NSMidY(text)));
+    CHECK_EQ(in.view().redrawRequests, 1, "one redraw");
+    CHECK(NSContainsRect(in.view().lastRedrawRect, text) && NSWidth(in.view().lastRedrawRect) < NSWidth(text) + 10 &&
+              NSHeight(in.view().lastRedrawRect) < NSHeight(text) + 10,
+          "of the text's own rect");
+    const Bitmap hovered = drawSlice(in.view(), kSlice, kLight);
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    // An underline is a row of pixels inked from one end of the text to the other; glyphs leave gaps.
+    const auto fullRows = [&](const Bitmap &bitmap) {
+        int rows = 0;
+        for (CGFloat y = std::floor(NSMinY(text)); y < std::ceil(NSMaxY(text)); y++) {
+            const CGFloat x0 = std::ceil(NSMinX(text)) + 1, x1 = std::floor(NSMaxX(text)) - 1;
+            if (inkCount(bitmap, x0, y, x1, y + 1, background, 12) == (int)(x1 - x0)) rows++;
+        }
+        return rows;
+    };
+    CHECK_EQ(fullRows(before), 0, "no line under it before");
+    CHECK(fullRows(hovered) >= 1, "a line under it while hovered");
+    in.move(NSMakePoint(NSMidX(text) + 2, NSMidY(text)));
+    CHECK_EQ(in.view().redrawRequests, 1, "a move inside it redraws nothing");
+    in.move(in.cellMiddle(4, kArtist));
+    CHECK_EQ(in.view().redrawRequests, 3, "another link: the old rect and the new");
+    [in.view() mouseExited:in.mouse(NSEventTypeMouseMoved, NSZeroPoint)];
+    CHECK_EQ(in.view().redrawRequests, 4, "the mouse gone: that rect");
+    CHECK(drawSlice(in.view(), kSlice, kLight).bytes == before.bytes, "and the same draw as before");
+
+    g_context = "a heading's and an artist line's underline";
+    in.move(in.headingMiddle(0));
+    CHECK(drawSlice(in.view(), kSlice, kLight).bytes != before.bytes, "a List heading");
+    LinkHost rows = rowsHost();
+    const Bitmap plain = drawSlice(rows.view(), kSlice, kLight);
+    const NSRect artist = [rows.view() rows_artistTextRectForIndex:2 text:nil];
+    rows.move(NSMakePoint(NSMidX(artist), NSMidY(artist)));
+    const Bitmap lined = drawSlice(rows.view(), kSlice, kLight);
+    CHECK(lined.bytes != plain.bytes, "Rows' artist line");
+    rows.move(rows.headingMiddle(1));
+    const Bitmap headed = drawSlice(rows.view(), kSlice, kLight);
+    CHECK(headed.bytes != plain.bytes && headed.bytes != lined.bytes, "Rows' heading");
+}
+
+void testCursor() {
+    g_context = "the cursor";
+    LinkHost in = linkHost();
+    in.move(in.cellMiddle(3, 0));
+    CHECK_EQ(in.view().cursorSets, 0, "no link, no link before: not set");
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK(in.view().cursorSets == 1 && in.view().hand, "a move onto a link: the hand");
+    in.move(in.cellMiddle(4, kArtist));
+    CHECK_EQ(in.view().cursorSets, 1, "the next link: the hand is there");
+    in.move(in.cellMiddle(4, 0));
+    CHECK(in.view().cursorSets == 2 && !in.view().hand, "off it: the arrow");
+    [in.view() cursorUpdate:in.mouse(NSEventTypeMouseMoved, in.cellMiddle(3, kAlbum))];
+    CHECK(in.view().cursorSets == 3 && in.view().hand, "an entry over a link: the hand");
+    [in.view() cursorUpdate:in.mouse(NSEventTypeMouseMoved, in.cellMiddle(3, 0))];
+    CHECK(in.view().cursorSets == 4 && !in.view().hand, "an entry elsewhere: the arrow, whatever it was");
+}
+
+void testUnderAnotherView() {
+    g_context = "under another view";
+    @autoreleasepool {
+        LinkHost in = linkHost();
+        NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, kVisible.width, kVisible.height)
+                                                       styleMask:NSWindowStyleMaskBorderless
+                                                         backing:NSBackingStoreBuffered
+                                                           defer:YES];
+        window.releasedWhenClosed = NO;
+        NSView *content = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kVisible.width, kVisible.height)];
+        window.contentView = content;
+        [content addSubview:in.host.scrollView];
+        const NSPoint at = [in.view() convertPoint:in.cellMiddle(3, kArtist) toView:nil];
+        const auto event = [&](NSEventType type) {
+            return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:kUp windowNumber:0 context:nil
+                                   eventNumber:0 clickCount:1 pressure:1];
+        };
+        [in.view() mouseMoved:event(NSEventTypeMouseMoved)];
+        CHECK(in.view()->_links.hover.kind == LinkKind::Artist && in.view().hand, "alone in the window it links");
+        NSView *cover = [[NSView alloc] initWithFrame:content.bounds];
+        [content addSubview:cover];
+        in.host.scrollView.alphaValue = 0;
+        const NSInteger sets = in.view().cursorSets;
+        [in.view() mouseMoved:event(NSEventTypeMouseMoved)];
+        CHECK(!in.view()->_links.hover, "covered, it has no hover");
+        CHECK_EQ(in.view().cursorSets, sets, "and leaves the cursor to the view on top");
+        [in.view() mouseDown:event(NSEventTypeLeftMouseDown)];
+        CHECK(!in.view()->_links.pressed, "nor does a press there record a link");
+        [in.view() mouseUp:event(NSEventTypeLeftMouseUp)];
+        CHECK(!in.waiting(), "so nothing waits");
+
+        g_context = "out of its window";
+        cover.hidden = YES;
+        [in.view() mouseDown:event(NSEventTypeLeftMouseDown)];
+        [in.view() mouseUp:event(NSEventTypeLeftMouseUp)];
+        CHECK(in.waiting(), "a click waits");
+        [in.host.scrollView removeFromSuperview];
+        CHECK(!in.waiting() && !in.view()->_links.monitor, "until the view leaves its window");
+        [window close];
+    }
+}
+
+void testLinksComeAndGo() {
+    g_context = "links follow the element";
+    LinkHost in = linkHost();
+    in.delegate.linksLive = NO;
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK(!in.view()->_links.hover, "none registered yet");
+    CHECK_EQ(in.delegate.linkKeyRequests, 0, "and no track formatted");
+    CHECK_EQ(in.view().cursorSets, 0, "nor a cursor set");
+    in.click(in.cellMiddle(3, kArtist));
+    CHECK(!in.waiting(), "a click goes nowhere");
+    in.delegate.linksLive = YES;
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK((bool)in.view()->_links.hover, "one registered since: at the next move");
+    in.delegate.linksLive = NO;
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK(!in.view()->_links.hover && !in.view().hand, "the last one gone: no hover, the arrow back");
+    in.delegate.linksLive = YES;
+    in.click(in.cellMiddle(3, kArtist));
+    in.delegate.linksLive = NO;
+    in.fire();
+    CHECK_EQ(in.navigations(), 0, "gone during the wait: nothing");
+    CHECK(!in.waiting(), "and nothing waits on");
+}
+
+void testHeaderKinds() {
+    g_context = "a heading's kind";
+    LinkHost in = linkHost();
+    in.move(in.headingMiddle(0));
+    in.move(in.cellMiddle(3, 0));
+    in.move(in.headingMiddle(0));
+    CHECK_EQ(in.delegate.headerKindRequests, 1, "asked once");
+    CHECK(NSEqualRanges(in.delegate.headerRanges.lastObject.rangeValue, NSMakeRange(0, 8)), "with the group's tracks");
+
+    g_context = "a reload under the mouse";
+    [in.view() reloadData];
+    CHECK_EQ(in.delegate.headerKindRequests, 1, "asks nothing in its own pass");
+    CHECK(!in.view()->_links.hover, "and shows no link");
+    drainMain();
+    CHECK_EQ(in.delegate.headerKindRequests, 2, "but a main-queue turn later");
+    CHECK((bool)in.view()->_links.hover, "which links again");
+
+    g_context = "a scroll under the mouse";
+    LinkHost scrolled = linkHost();
+    const NSPoint heading = scrolled.headingMiddle(1);
+    scrolled.move(NSMakePoint(heading.x, heading.y - 40));
+    CHECK_EQ(scrolled.delegate.headerKindRequests, 0, "above the heading");
+    scrollTo(scrolled.host, 40);
+    [scrolled.view() viewportDidMove];
+    CHECK_EQ(scrolled.delegate.headerKindRequests, 0, "the heading comes under it: not asked in that pass");
+    CHECK(!scrolled.view()->_links.hover, "no link yet");
+    scrollTo(scrolled.host, 41);
+    [scrolled.view() viewportDidMove];
+    drainMain();
+    CHECK_EQ(scrolled.delegate.headerKindRequests, 1, "one ask a turn later for both steps");
+    CHECK_EQ(scrolled.view()->_links.hover.index, 8, "and the link");
+    scrollTo(scrolled.host, 80);
+    [scrolled.view() viewportDidMove];
+    CHECK(scrolled.view()->_links.hover.place != BrowserLinks::kHeaderPlace, "scrolled away: gone in that pass");
+    scrollTo(scrolled.host, 40);
+    [scrolled.view() viewportDidMove];
+    CHECK(scrolled.view()->_links.hover.index == 8, "back: from the kinds there are");
+    CHECK_EQ(scrolled.delegate.headerKindRequests, 1, "with no ask");
+
+    g_context = "a group over the limit";
+    LinkHost large = linkHost();
+    [large.view() applyDisplayLayout:groupedLayout(402, 201)];
+    large.move(large.headingMiddle(0));
+    CHECK(!large.view()->_links.hover, "has no link");
+    CHECK_EQ(large.delegate.headerKindRequests, 0, "and isn't asked for");
+}
+
+#pragma mark - Clicks
+
+void testAPlainClick() {
+    g_context = "a plain click";
+    LinkHost in = linkHost();
+    const NSPoint artist = in.cellMiddle(3, kArtist);
+    in.press(artist);
+    CHECK([in.view().selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndex:3]], "selects at the press");
+    CHECK(!in.waiting(), "nothing waits at the press");
+    in.release(artist);
+    CHECK(in.waiting() && in.view()->_links.monitor && in.view()->_links.timer.valid, "its release starts the wait");
+    CHECK_EQ(in.navigations(), 0, "and goes nowhere yet");
+    in.fire(-0.001);
+    CHECK_EQ(in.navigations(), 0, "nor just before the interval has passed");
+    CHECK(in.waiting() && in.view()->_links.timer.valid, "the rest is waited for");
+    in.fire();
+    CHECK_EQ(in.navigations(), 1, "once due it goes");
+    CHECK(in.lastNavigation() == "artist 3", "to the track's artist");
+    CHECK(!in.waiting() && !in.view()->_links.monitor && !in.view()->_links.timer, "and nothing is left of the wait");
+    in.fire();
+    CHECK_EQ(in.navigations(), 1, "once");
+    in.click(in.cellMiddle(5, kAlbum));
+    in.fire();
+    CHECK(in.lastNavigation() == "album 5", "the album's cell: to the album");
+
+    g_context = "a heading's click";
+    in.move(in.headingMiddle(1));
+    in.click(in.headingMiddle(1));
+    CHECK([in.view().selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(8, 8)]],
+          "selects the group as before");
+    in.fire();
+    CHECK(in.lastNavigation() == "album 8", "and goes from its first track");
+
+    g_context = "Rows' artist line";
+    LinkHost rows = rowsHost();
+    const NSRect line = [rows.view() rows_artistTextRectForIndex:2 text:nil];
+    rows.click(NSMakePoint(NSMidX(line), NSMidY(line)));
+    rows.fire();
+    CHECK(rows.lastNavigation() == "artist 2", "to the artist");
+}
+
+void testNoNavigation() {
+    LinkHost in = linkHost();
+    const NSPoint artist = in.cellMiddle(3, kArtist);
+    g_context = "a modifier held";
+    for (NSEventModifierFlags held : {NSEventModifierFlagCommand, NSEventModifierFlagShift, NSEventModifierFlagOption}) {
+        in.click(artist, held);
+        CHECK(!in.waiting(), "no wait");
+    }
+    in.click(artist, NSEventModifierFlagCapsLock);
+    CHECK(in.waiting(), "Caps Lock doesn't count");
+    [in.view() cancelPendingLink];
+    g_context = "released elsewhere";
+    in.press(artist);
+    in.release(in.cellMiddle(4, kArtist));
+    CHECK(!in.waiting(), "another link: no wait");
+    in.press(artist);
+    in.release(in.cellMiddle(3, 0));
+    CHECK(!in.waiting(), "no link: no wait");
+    in.press(in.cellMiddle(3, 0));
+    in.release(artist);
+    CHECK(!in.waiting(), "pressed off it: no wait");
+    g_context = "a drag";
+    in.press(artist);
+    [in.view() mouseDragged:in.mouse(NSEventTypeLeftMouseDragged, NSMakePoint(artist.x + 2, artist.y))];
+    CHECK((bool)in.view()->_links.pressed, "short of the threshold it is still a click");
+    [in.view() mouseDragged:in.mouse(NSEventTypeLeftMouseDragged, NSMakePoint(artist.x + 20, artist.y))];
+    CHECK(!in.view()->_links.pressed, "past it, it isn't");
+    in.release(artist);
+    CHECK(!in.waiting(), "no wait");
+    in.fire();
+    CHECK_EQ(in.navigations(), 0, "none of them went anywhere");
+}
+
+void testADoubleClick() {
+    g_context = "a double-click on a link";
+    LinkHost in = linkHost();
+    const NSPoint artist = in.cellMiddle(3, kArtist);
+    in.click(artist);
+    CHECK(in.waiting(), "the first click waits");
+    in.press(artist, 0, 2);
+    CHECK(!in.waiting() && !in.view()->_links.monitor, "the second press cancels it");
+    in.release(artist, 0, 2);
+    CHECK(!in.waiting(), "its release starts none");
+    in.fire();
+    CHECK_EQ(in.navigations(), 0, "it goes nowhere");
+    CHECK([in.delegate.activations isEqualToArray:@[@3]], "and plays the track, as on any other text");
+}
+
+void testWhatCancels() {
+    const unichar down = NSDownArrowFunctionKey;
+    NSString *arrow = [NSString stringWithCharacters:&down length:1];
+    NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:kUp
+                                windowNumber:0 context:nil characters:arrow charactersIgnoringModifiers:arrow isARepeat:NO
+                                     keyCode:125];
+    const auto flags = [](NSEventModifierFlags held) {
+        return [NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:held timestamp:kUp
+                            windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55];
+    };
+    const auto wheel = [](int points) {
+        CGEventRef cg = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitPixel, 1, points);
+        NSEvent *event = [NSEvent eventWithCGEvent:cg];
+        CFRelease(cg);
+        return event;
+    };
+    struct Case {
+        const char *name;
+        void (^act)(const LinkHost &in);
+        bool cancels;
+    };
+    const Case cases[] = {
+        {"a press elsewhere in the panel", ^(const LinkHost &in) { in.press(in.cellMiddle(5, 0)); }, true},
+        {"a right press", ^(const LinkHost &in) {
+             [in.view() rightMouseDown:in.mouse(NSEventTypeRightMouseDown, in.cellMiddle(5, 0))];
+         }, true},
+        {"another button's press, anywhere", ^(const LinkHost &in) {
+             [in.view() pendingLinkSawEvent:in.mouse(NSEventTypeOtherMouseDown, NSZeroPoint)];
+         }, true},
+        {"a key in the panel", ^(const LinkHost &in) { [in.view() keyDown:key]; }, true},
+        {"a key anywhere", ^(const LinkHost &in) { [in.view() pendingLinkSawEvent:key]; }, true},
+        {"Command going down", ^(const LinkHost &in) {
+             [in.view() pendingLinkSawEvent:flags(NSEventModifierFlagCommand)];
+         }, true},
+        {"Caps Lock", ^(const LinkHost &in) { [in.view() pendingLinkSawEvent:flags(NSEventModifierFlagCapsLock)]; }, false},
+        {"the focus lost", ^(const LinkHost &in) { [in.view() resignFirstResponder]; }, true},
+        {"the playlist changed", ^(const LinkHost &in) { [in.view() cancelPendingLink]; }, true},
+        {"links off", ^(const LinkHost &in) { in.view().linksOffered = NO; }, true},
+        {"a scroll past a drag's threshold", ^(const LinkHost &in) { [in.view() scrollWheel:wheel(-12)]; }, true},
+        {"a scroll short of it", ^(const LinkHost &in) { [in.view() scrollWheel:wheel(-3)]; }, false},
+        {"the mouse moving", ^(const LinkHost &in) { in.move(in.cellMiddle(6, kAlbum)); }, false},
+        {"a held button as it ends", ^(const LinkHost &in) { in.view().buttonsDown = YES; }, true},
+        {"a press queued as it ends", ^(const LinkHost &in) { in.view().queued = YES; }, true},
+    };
+    for (const Case &c : cases) {
+        g_context = std::string("in the wait: ") + c.name;
+        LinkHost in = linkHost();
+        in.click(in.cellMiddle(3, kArtist));
+        CHECK(in.waiting(), "it waits");
+        c.act(in);
+        in.fire();
+        CHECK_EQ(in.navigations(), c.cancels ? 0 : 1, c.cancels ? "cancelled" : "still goes");
+        CHECK(!in.waiting() && !in.view()->_links.monitor && !in.view()->_links.timer, "and nothing is left of it");
+    }
+    g_context = "a scroll in small steps";
+    LinkHost in = linkHost();
+    in.click(in.cellMiddle(3, kArtist));
+    [in.view() scrollWheel:wheel(-3)];
+    CHECK(in.waiting(), "the first doesn't cancel");
+    [in.view() scrollWheel:wheel(-3)];
+    CHECK(!in.waiting(), "together they do");
+
+    g_context = "an event the monitor hands on";
+    LinkHost seen = linkHost();
+    seen.click(seen.cellMiddle(3, kArtist));
+    seen.view()->_links.insideMonitor = true;
+    [seen.view() pendingLinkSawEvent:key];
+    seen.view()->_links.insideMonitor = false;
+    CHECK(!seen.waiting(), "cancels at once");
+    CHECK(seen.view()->_links.monitor != nil, "the monitor isn't removed from inside its own block");
+    drainMain();
+    CHECK(!seen.view()->_links.monitor, "but a turn later");
+}
+
+#pragma mark - The right-clicked track
+
+void testRightClickedTrack() {
+    g_context = "the right-clicked track";
+    LinkHost in = linkHost();
+    const auto clicked = [&](NSPoint point) {
+        in.delegate.lastClickedIndex = -2;
+        [in.view() rightMouseDown:in.mouse(NSEventTypeRightMouseDown, point)];
+        return in.delegate.lastClickedIndex;
+    };
+    CHECK_EQ(clicked(in.cellMiddle(3, 0)), 3, "a row's");
+    [in.view() applySelection:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(2, 4)]];
+    CHECK_EQ(clicked(in.cellMiddle(4, 0)), 4, "a row's inside a selection of several");
+    CHECK_EQ(in.view().selectedIndices.count, 4, "which it keeps");
+    CHECK_EQ(clicked(in.headingMiddle(1)), 8, "a header: its group's first");
+    CHECK_EQ(clicked(NSMakePoint(40, NSMidY([in.view() rectForRow:[in.view() rowForPlaylistIndex:12]]))), 8,
+             "the group column: likewise");
+    CHECK_EQ(clicked(NSMakePoint(300, NSMaxY([in.view() rectForRow:[in.view() rowCount] - 1]) + 20)), -1, "empty space: none");
+    LinkHost rows = rowsHost();
+    const NSRect line = [rows.view() rows_artistTextRectForIndex:2 text:nil];
+    [rows.view() rightMouseDown:rows.mouse(NSEventTypeRightMouseDown, NSMakePoint(NSMidX(line), NSMidY(line)))];
+    CHECK_EQ(rows.delegate.lastClickedIndex, 2, "Rows: the row's");
+    [rows.view() rightMouseDown:rows.mouse(NSEventTypeRightMouseDown, rows.headingMiddle(1))];
+    CHECK_EQ(rows.delegate.lastClickedIndex, 5, "and a header's group's first");
+}
+
+#pragma mark - Off, and Grid
+
+void testLinksOff() {
+    g_context = "links off";
+    LinkHost in = linkHost();
+    in.view().linksOffered = NO;
+    in.delegate.linksLiveRequests = 0;
+    const NSUInteger areas = in.view().trackingAreas.count;
+    LinkHost other = linkHost();
+    CHECK_EQ(other.view().trackingAreas.count, areas + 1, "on, one tracking area more");
+    const Bitmap off = drawSlice(in.view(), kSlice, kLight);
+    in.move(in.cellMiddle(3, kArtist));
+    in.click(in.cellMiddle(3, kArtist));
+    in.fire();
+    [in.view() viewportDidMove];
+    [in.view() reloadData];
+    drainMain();
+    CHECK_EQ(in.delegate.linksLiveRequests, 0, "nothing asked");
+    CHECK_EQ(in.delegate.linkKeyRequests + in.delegate.headerKindRequests, 0, "no track formatted");
+    CHECK_EQ(in.view().cursorSets, 0, "no cursor set");
+    CHECK_EQ(in.navigations(), 0, "and nowhere gone");
+    [in.view() applySelection:[NSIndexSet indexSet]];
+    CHECK(drawSlice(in.view(), kSlice, kLight).bytes == off.bytes, "drawn as before");
+    CHECK(drawSlice(other.view(), kSlice, kLight).bytes == off.bytes, "and as with links on and nothing hovered");
+
+    g_context = "links turned off over one";
+    other.move(other.cellMiddle(3, kArtist));
+    other.view().linksOffered = NO;
+    CHECK(!other.view()->_links.hover && !other.view().hand, "no hover, the arrow back");
+}
+
+void testGridHasNone() {
+    g_context = "Grid";
+    LinkHost in = linkHost();
+    simplaylist::SimPlaylistSettings s = settings();
+    s.displayStyle = simplaylist::kDisplayStyleGrid;
+    in.view().groupColumnWidth = 0;
+    [in.view() applySettings:simplaylist::styledViewSettings(s)];
+    const simplaylist::GroupLayout raw = simplaylist::makeGroupLayout(20, 20, @[@0, @5], @[@"Album 0", @"Album 1"], @[], @[]);
+    [in.view() applyDisplayLayout:simplaylist::deriveDisplayLayout(raw, simplaylist::displayPolicy(s), 0)];
+    for (CGFloat y = 5; y < 300; y += 10) {
+        for (CGFloat x = 5; x < 600; x += 20) {
+            in.move(NSMakePoint(x, y));
+            if (!in.view()->_links.hover) continue;
+            CHECK(false, "no link anywhere in it");
+            return;
+        }
+    }
+    CHECK_EQ(in.delegate.linkKeyRequests + in.delegate.headerKindRequests, 0, "and no track formatted");
+}
+
+}  // namespace
+
+int main() {
+    @autoreleasepool {
+        startAppKitWithNoWindow();
+        testTheTextAlone();
+        testWhichTextLinks();
+        testRowsArtistLine();
+        testListHeadings();
+        testHoverDraws();
+        testCursor();
+        testUnderAnotherView();
+        testLinksComeAndGo();
+        testHeaderKinds();
+        testAPlainClick();
+        testNoNavigation();
+        testADoubleClick();
+        testWhatCancels();
+        testRightClickedTrack();
+        testLinksOff();
+        testGridHasNone();
+    }
+    TEST_MAIN_END();
+}
