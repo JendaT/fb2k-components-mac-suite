@@ -23668,8 +23668,11 @@ void flowSplitMenu(FlowRunPtr run) {
 //   instant_edit_back  a character typed and deleted: one Show, the same tracks under a new generation (a new search)
 //   instant_return     Return: no Show, the Browser focused at its first row
 //   instant_back       Backspace there: the field, its text whole, nothing covered, the list kept
-//   instant_keys       other's text a character every kFlowKeyMs: one Show, kInstantShowDelayMs after the last
-//   instant_down       fill's text, then Down a hop later, the settle pending: one Show, the Browser focused at its first row
+//   instant_keys       other's text a character every kFlowKeyMs: one Show, kInstantShowDelayMs after the last, the results
+//                      never covering, though the first letters may match more than the ceiling
+//   instant_down       fill's text, then Down a hop later, the settle pending: one Show, before its timer would have made it
+//                      due, the Browser focused at its first row
+//   instant_left       the same, and the focus taken from the field right after: one Show, the Browser not focused
 //   instant_esc        other's text, then Esc a hop later: no Show, the field empty, the list kept
 //   instant_over       over's text: no Show, the results cover, Local's line ends "· ↵ to show"; then Return: one Show
 //   instant_near       near's and fill's texts in turn, near's kFlowInstantNears times: one Show each
@@ -23677,11 +23680,13 @@ void flowSplitMenu(FlowRunPtr run) {
 //                      gone, and no Show for longer than its wait; committed: one Show, kInstantShowDelayMs after
 //   instant_mouse      other's text, and as its settle's resolve has begun (the element's probeSettleRuns) a mouse-down sent
 //                      to the Browser, through NSApp as the element's monitor reads it: counted, and no Show from the settle
+//   instant_focus      fill's text, and as its settle's resolve has begun the focus moved to the Browser, as Tab does: the same
 // Each settle's Show has a "# search_flow_settle" line too, stamped when the router was asked for the Show, so the report
 // adds the panel's flush after it (cb_flush): the wait from the last key to the settle, its resolve, the worker's set hash,
 // the Show call, and the passes from the text's last key on. Only counts, times and flags reach the lines.
 
 constexpr int64_t kFlowInstantQuietMs = 1200;  // longer than a settle's wait and its resolve: a Show not come by then won't
+constexpr int64_t kFlowInstantLateMs = 300;    // how much later than its wait a settle may run, the count awaited included
 constexpr size_t kFlowInstantNears = 3;
 
 // Local's own resolve of a text, for the order its Show must have.
@@ -23812,9 +23817,11 @@ bool flowInstantInField(const FlowRun &run) {
     return strcmp(flowBackFocus(run), "field") == 0 && [run.element.searchBar.text isEqualToString:flowBackText(run.fieldText)];
 }
 
-// Whether the settle waited as long as it must (a millisecond off for the clocks' reads).
+// Whether the settle waited as long as it must (a millisecond off for the clocks' reads), and not much longer.
 bool flowInstantWaited(const FlowRun &run, uint64_t keyNs) {
-    return [run.element probeSettleRanNs] + NSEC_PER_MSEC >= keyNs + kInstantShowDelayMs * NSEC_PER_MSEC;
+    const uint64_t ranNs = [run.element probeSettleRanNs];
+    const uint64_t dueNs = keyNs + kInstantShowDelayMs * NSEC_PER_MSEC;
+    return ranNs + NSEC_PER_MSEC >= dueNs && ranNs <= dueNs + kFlowInstantLateMs * NSEC_PER_MSEC;
 }
 
 void flowInstantFill(FlowRunPtr run) {
@@ -23915,9 +23922,11 @@ void flowInstantKeys(FlowRunPtr run) {
     flowInstantKey(run, flowBackText(text.text), 0, ^(uint64_t keyNs) {
         flowInstantShown(run, "keys", text, at, keyNs, ^(bool shown, std::string fields) {
             const bool waited = flowInstantWaited(*run, keyNs);
+            const NSUInteger covers = [run->element probeCovers] - at.covers;
             const bool field = flowInstantInField(*run);
-            flowInstantStep(run, "instant_keys", cleared && keyNs && shown && waited && field,
-                            fields + formatted(" waited=%d field=%d", waited ? 1 : 0, field ? 1 : 0));
+            flowInstantStep(run, "instant_keys", cleared && keyNs && shown && waited && covers == 0 && field,
+                            fields + formatted(" waited=%d covers=%lu field=%d", waited ? 1 : 0, (unsigned long)covers,
+                                               field ? 1 : 0));
         });
     });
 }
@@ -23930,16 +23939,35 @@ void flowInstantDown(FlowRunPtr run) {
         const bool pending = [run->element probeSettlePhase] == (NSInteger)InstantSettle::Phase::Scheduled;
         const bool down = flowDown(*run);
         flowInstantShown(run, "down", text, at, typedNs, ^(bool, std::string) {
+            const bool atOnce = [run->element probeSettleRanNs] < typedNs + kInstantShowDelayMs * NSEC_PER_MSEC;
             // A timer left over would show it again.
             flowAfter(run, kFlowInstantQuietMs, ^{
                 const unsigned shows = flowInstantShows(at);
                 const FlowBackAt now = flowBackNow();
                 const bool countOk = now.list.count == text.hits;
                 const bool first = flowInstantAtFirstRow(*run);
-                flowInstantStep(run, "instant_down", typedNs && pending && down && shows == 1 && countOk && first,
-                                formatted("pending=%d down=%d shows=%u count_ok=%d first_row=%d", pending ? 1 : 0, down ? 1 : 0,
-                                          shows, countOk ? 1 : 0, first ? 1 : 0));
+                flowInstantStep(run, "instant_down", typedNs && pending && down && atOnce && shows == 1 && countOk && first,
+                                formatted("pending=%d down=%d at_once=%d shows=%u count_ok=%d first_row=%d", pending ? 1 : 0,
+                                          down ? 1 : 0, atOnce ? 1 : 0, shows, countOk ? 1 : 0, first ? 1 : 0));
             });
+        });
+    });
+}
+
+void flowInstantLeft(FlowRunPtr run) {
+    const FlowCandidate text = run->candidates[run->instantPicks.other];
+    const FlowInstantAt at = flowInstantNow(*run);
+    const uint64_t typedNs = flowInstantType(run, text.text);
+    flowAfter(run, kFlowHopMs, ^{
+        const bool down = flowDown(*run);
+        const bool left = [run->element.view.window makeFirstResponder:nil] && strcmp(flowBackFocus(*run), "other") == 0;
+        flowAfter(run, kFlowInstantQuietMs, ^{
+            const unsigned shows = flowInstantShows(at);
+            const bool countOk = flowBackNow().list.count == text.hits;
+            const bool away = strcmp(flowBackFocus(*run), "other") == 0;
+            flowInstantStep(run, "instant_left", typedNs && down && left && shows == 1 && countOk && away,
+                            formatted("down=%d left=%d shows=%u count_ok=%d away=%d", down ? 1 : 0, left ? 1 : 0, shows,
+                                      countOk ? 1 : 0, away ? 1 : 0));
         });
     });
 }
@@ -24098,9 +24126,30 @@ void flowInstantMouseDown(FlowRunPtr run) {
     });
 }
 
+void flowInstantFocus(FlowRunPtr run) {
+    const FlowInstantAt at = flowInstantNow(*run);
+    auto ran = std::make_shared<unsigned>(0);
+    run->element.probeSettleRuns = ^{
+        if (++*ran > 1) return;
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        if (view) [view.window makeFirstResponder:view];
+    };
+    const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.fill].text);
+    flowInstantQuiet(run, typedNs, ^(bool settled) {
+        run->element.probeSettleRuns = nil;
+        const unsigned shows = flowInstantShows(at);
+        const bool kept = flowBackSame(flowBackNow(), at.browser);
+        const bool focused = strcmp(flowBackFocus(*run), "browser") == 0;
+        flowInstantStep(run, "instant_focus", typedNs && settled && *ran == 1 && shows == 0 && kept && focused,
+                        formatted("settled=%d ran=%u shows=%u kept=%d focused=%d", settled ? 1 : 0, *ran, shows, kept ? 1 : 0,
+                                  focused ? 1 : 0));
+    });
+}
+
 void (*const kFlowInstants[])(FlowRunPtr) = {
-    flowInstantFill, flowInstantAgain, flowInstantEditBack, flowInstantReturn, flowInstantBack, flowInstantKeys,
-    flowInstantDown, flowInstantEsc,   flowInstantOver,     flowInstantNear,   flowInstantIme,  flowInstantMouseDown};
+    flowInstantFill, flowInstantAgain, flowInstantEditBack, flowInstantReturn, flowInstantBack,
+    flowInstantKeys, flowInstantDown,  flowInstantLeft,     flowInstantEsc,    flowInstantOver,
+    flowInstantNear, flowInstantIme,   flowInstantMouseDown, flowInstantFocus};
 constexpr size_t kFlowInstantCount = sizeof(kFlowInstants) / sizeof(kFlowInstants[0]);
 
 void flowInstantNext(FlowRunPtr run) {

@@ -1225,9 +1225,10 @@ def search_flow_trial(index, trial):
         step("instant_edit_back", settle("edit_back", 9000) + " back=1 same_tracks=1 waited=1")
         step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
         step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
-        step("instant_keys", settle("keys", 8000) + " waited=1 field=1")
+        step("instant_keys", settle("keys", 8000) + " waited=1 covers=0 field=1")
         settle("down", 9000, 61.0)
-        step("instant_down", "pending=1 down=1 shows=1 count_ok=1 first_row=1")
+        step("instant_down", "pending=1 down=1 at_once=1 shows=1 count_ok=1 first_row=1")
+        step("instant_left", "down=1 left=1 shows=1 count_ok=1 away=1")
         step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
         step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 count_ok=1 "
              "uncovered=1 first_row=1")
@@ -1237,6 +1238,7 @@ def search_flow_trial(index, trial):
         step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
              settle("ime", 9000))
         step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+        step("instant_focus", "settled=1 ran=1 shows=0 kept=1 focused=1")
         note("trial_end", "kind=search_flow status=ok elapsed_ms=30000 steps=12 passed=12 guard_stops=0")
         return
     # U3-1 P2: the window pick first, past Local's 2,000-hit window, its counts with "+"; the picks within it.

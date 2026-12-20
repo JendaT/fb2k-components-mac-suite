@@ -5260,18 +5260,20 @@ in instant_keys. Each step ends 400 ms after what it waits for:
 
 | Step | What it does | Fields |
 |---|---|---|
-| instant_fill | `fill` put in the focused field: one Show, 300 ms or more after the edit, the Browser holding the index's count in Local's own order (its `localResolve` of the text), as a search with the text's label; the results never came to show (`covers`), the field kept the focus | `came= shows= count_ok= origin_ok= order_ok= wait_ms= waited= covers= uncovered= field=` |
+| instant_fill | `fill` put in the focused field: one Show, 300 to 600 ms after the edit, the Browser holding the index's count in Local's own order (its `localResolve` of the text), as a search with the text's label; the results never came to show (`covers`), the field kept the focus | `came= shows= count_ok= origin_ok= order_ok= wait_ms= waited= covers= uncovered= field=` |
 | instant_again | nothing typed: no second Show | `shows= kept=` |
 | instant_edit_back | a letter added and taken away within the 300 ms: one Show of the same tracks | the fill's, `back= same_tracks=` |
 | instant_return | Return on the filled text: no Show, the Browser's list as it was, focused at its first row | `returned= shows= kept= first_row=` |
 | instant_back | Backspace in the Browser (as `browser_back` sends it): the field focused, nothing written, nothing covering | `focused= shows= kept= field= covers=` |
-| instant_keys | `other` typed a character every 80 ms: one Show, 300 ms after the last key. The short texts on the way may be over the ceiling and cover, so covers aren't judged | the fill's, without covers |
-| instant_down | `fill` again and ↓ before its settle: the Show comes at once, then the Browser focused at its first row | `pending= down= shows= count_ok= first_row=` |
+| instant_keys | `other` typed a character every 80 ms: one Show, 300 ms after the last key. The short texts on the way may be over the ceiling; the results never come to show, as they wait for a pause | the fill's, without uncovered |
+| instant_down | `fill` again and ↓ before its settle: the Show comes at once, its settle run before the 300 ms were up, then the Browser focused at its first row | `pending= down= at_once= shows= count_ok= first_row=` |
+| instant_left | `other` and ↓ the same, and the focus taken from the field at once: the Show comes, the focus stays away from the Browser | `down= left= shows= count_ok= away=` |
 | instant_esc | `other` put in and Esc before its settle: nothing written, the field empty | `pending= shows= kept= empty=` |
 | instant_over | `over`: Local settled and a second later nothing written, the results covering, the line ending in "to show"; then Return shows them | `hits= settled= shows= kept= covers= to_show= return_shown= return_shows= count_ok= uncovered= first_row=`, or `why=no_text` |
 | instant_near | `near` three times, `fill` between them: five Shows | `turns= turns_ok= hits=` |
 | instant_ime | `other` put in, and with its settle pending `fill` as marked text over it (`setMarkedText:`): the settle gone, and 1.2 s later nothing written; committed (`insertText:`), one Show. AppKit tells the field no text change for marked text, so nothing is searched until the commit, in both modes | `pending= marked= marked_shows= none_pending= still_marked= committed=` and the fill's |
 | instant_mouse | `other`, and a mouse-down in the Browser once its settle runs: the settle ran and the press was counted, nothing written | `settled= ran= counted= shows= kept= focus=` |
+| instant_focus | `fill`, and the Browser made first responder once its settle runs, as Tab does: nothing written | `settled= ran= shows= kept= focused=` |
 
 Each Show a settle made writes a line stamped at the router's Show call: `search_flow_settle case= ok= hits= count= shows=
 order_ok= origin_ok= wait_ms= resolve_ms= hash_us= hash_tracks= show_ms= busy_max_ms= passes=` and the sections line's pass
@@ -5328,9 +5330,9 @@ keys" and the three split checks; the Instant launch: "The trial ran" and the si
 | Show all under Library and Elsewhere | U3-1 P6: the split_show step ok, a line for each source, each ok |
 | The strip's menu | U3-1 P6: the split_menu step ok |
 | Instant: a text fills the Browser | S43: instant_fill, instant_again, instant_edit_back, instant_keys and instant_near ok |
-| Instant: Return, Backspace, Down, Esc | S43: instant_return, instant_back, instant_down and instant_esc ok |
+| Instant: Return, Backspace, Down, Esc | S43: instant_return, instant_back, instant_down, instant_left and instant_esc ok |
 | Instant: over 15,000 hits | S43: instant_over ok. A run whose texts have none over the ceiling fails |
-| Instant: composing, and a click in the Browser | S43: instant_ime and instant_mouse ok |
+| Instant: composing, and a click or the focus in the Browser | S43: instant_ime, instant_mouse and instant_focus ok |
 | Instant: every settle's passes | S43: the sections check's rule (S41) over the settle lines: CPU and waits under 16 ms, wall under 33 ms |
 | Instant: at 15,000 hits | S43: for each `near` settle, `show_ms` and the panel's refresh after it (its first `cb_flush` on main, up to its last `delta_e`), in proportion to the hits up to 15,000; the median under 8 ms. The rest of the flush is the commit of a removal's transaction, which draws the panel: the same at any count, said beside it and held by the passes' check. At 8 ms or more the ceiling (`kInstantMaxHits`) must come down before K2 ships; the evidence says what fits. A `near` text under 7,500 hits fails: it says too little |
 | Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |

@@ -9199,10 +9199,11 @@ check("search flow: a split plan with the pin taken but Local not split fails", 
 SF_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
                    "never covering; an edit and back fills it again")
 SF_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first row, "
-                   "Esc drops it")
+                   "unless the focus left the field, Esc drops it")
 SF_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and Return "
                    "shows them")
-SF_INSTANT_HELD = "Instant: nothing is written while an input method composes, nor once the user clicked in the Browser"
+SF_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser or "
+                   "moved the focus there")
 SF_INSTANT_PASSES = "Instant: every settle's passes: CPU and waits < 16 ms, wall < 33 ms (S41)"
 SF_INSTANT_COST = "Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
 SF_INSTANT_ALL = [SF_RAN, SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD, SF_INSTANT_PASSES,
@@ -9241,9 +9242,10 @@ def sf_instant(lines):
             step("instant_edit_back", settle("edit_back", 9000, 2.0) + " back=1 same_tracks=1 waited=1")
             step("instant_return", "returned=1 shows=0 kept=1 first_row=1")
             step("instant_back", "focused=1 shows=0 kept=1 field=1 covers=0")
-            step("instant_keys", settle("keys", 8000, 2.0) + " waited=1 field=1")
+            step("instant_keys", settle("keys", 8000, 2.0) + " waited=1 covers=0 field=1")
             settle("down", 9000, 2.0, 61.0)
-            step("instant_down", "pending=1 down=1 shows=1 count_ok=1 first_row=1")
+            step("instant_down", "pending=1 down=1 at_once=1 shows=1 count_ok=1 first_row=1")
+            step("instant_left", "down=1 left=1 shows=1 count_ok=1 away=1")
             step("instant_esc", "pending=1 shows=0 kept=1 empty=1")
             step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 "
                  "count_ok=1 uncovered=1 first_row=1")
@@ -9253,6 +9255,7 @@ def sf_instant(lines):
             step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
                  settle("ime", 9000, 2.0))
             step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
+            step("instant_focus", "settled=1 ran=1 shows=0 kept=1 focused=1")
         elif out and any(l.startswith("# trial_begin\t") for l in out) and not line.startswith(
                 ("# trial_end\t", "# trial\t", "# search_idle\t")):
             continue
@@ -9284,7 +9287,7 @@ check("search flow: the fills' evidence", sf_evidence(SF_INSTANT_FILL, SF_INSTAN
       ["a text at once (301 ms after the last key); no second Show; an edit and back (301 ms after the last key); a key every "
        "80 ms (301 ms after the last key); near the ceiling (14,000 hits)"])
 check("search flow: a Show too soon fails", sf_evidence(SF_INSTANT_FILL, sf_in(*sf_step_wrong("instant_fill", waited="0"))),
-      ["a text at once: shown too soon"])
+      ["a text at once: not shown 300 ms after the last key"])
 check("search flow: and fails the launch", sf_case(sf_in(*sf_step_wrong("instant_fill", waited="0"))),
       "fail: " + SF_INSTANT_FILL)
 check("search flow: a text that covered fails", sf_evidence(SF_INSTANT_FILL, sf_in(
@@ -9295,6 +9298,14 @@ check("search flow: a Return that wrote fails", sf_evidence(SF_INSTANT_KEYS, sf_
     *sf_step_wrong("instant_return", shows="1", kept="0"))), ["Return: the Browser changed, shows 1, not 0"])
 check("search flow: Down with no settle pending fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
     *sf_step_wrong("instant_down", pending="0", shows="0"))), ["Down: no settle pending at the key, shows 0, not 1"])
+check("search flow: Down that only waited for the timer fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_down", at_once="0"))), ["Down: not shown at the key"])
+check("search flow: Down that took the focus back fails", sf_evidence(SF_INSTANT_KEYS, sf_in(
+    *sf_step_wrong("instant_left", away="0"))), ["Down, then the focus elsewhere: the focus taken to the Browser"])
+check("search flow: results that came up between two keys fail", sf_evidence(SF_INSTANT_FILL, sf_in(
+    *sf_step_wrong("instant_keys", covers="1"))), ["a key every 80 ms: covers 1, not 0"])
+check("search flow: a Show under the focus fails", sf_evidence(SF_INSTANT_HELD, sf_in(
+    *sf_step_wrong("instant_focus", shows="1", kept="0"))), ["the focus in the Browser: the Browser changed, shows 1, not 0"])
 check("search flow: Esc that let it write fails", sf_case(sf_in(*sf_step_wrong("instant_esc", shows="1"))),
       "fail: " + SF_INSTANT_KEYS)
 check("search flow: a text over the ceiling that filled fails", sf_evidence(SF_INSTANT_OVER, sf_in(

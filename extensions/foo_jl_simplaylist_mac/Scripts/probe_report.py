@@ -11357,10 +11357,11 @@ def search_flow_check_browser_back(launch):
 SEARCH_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
                        "never covering; an edit and back fills it again")
 SEARCH_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first "
-                       "row, Esc drops it")
+                       "row, unless the focus left the field, Esc drops it")
 SEARCH_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and "
                        "Return shows them")
-SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser")
+SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser "
+                       "or moved the focus there")
 SEARCH_INSTANT_PASSES = ("Instant: every settle's passes: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
     SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
 SEARCH_INSTANT_COST = ("Instant: at 15,000 hits a Show and the panel's refresh take under %.0f ms, from the texts near it" %
@@ -11370,19 +11371,22 @@ FLOW_INSTANTS = (
                            ("instant_edit_back", "an edit and back"), ("instant_keys", "a key every 80 ms"),
                            ("instant_near", "near the ceiling"))),
     (SEARCH_INSTANT_KEYS, (("instant_return", "Return"), ("instant_back", "Backspace in the Browser"),
-                           ("instant_down", "Down"), ("instant_esc", "Esc"))),
+                           ("instant_down", "Down"), ("instant_left", "Down, then the focus elsewhere"),
+                           ("instant_esc", "Esc"))),
     (SEARCH_INSTANT_OVER, (("instant_over", "over the ceiling"),)),
-    (SEARCH_INSTANT_HELD, (("instant_ime", "an input method's text"), ("instant_mouse", "a click in the Browser"))),
+    (SEARCH_INSTANT_HELD, (("instant_ime", "an input method's text"), ("instant_mouse", "a click in the Browser"),
+                           ("instant_focus", "the focus in the Browser"))),
 )
 # A step's fields that say what went wrong when they are 0. Counts (shows, covers, ran, counted) are given with their
 # value instead (search_instant_why).
 FLOW_INSTANT_FLAGS = (
     ("came", "the Show didn't come"), ("count_ok", "the Browser's count isn't the index's"),
     ("origin_ok", "the Browser's origin isn't the text's search"), ("order_ok", "not in Local's order"),
-    ("waited", "shown too soon"), ("uncovered", "covered"), ("field", "the field lost the focus or its text"),
+    ("waited", "not shown 300 ms after the last key"), ("uncovered", "covered"), ("field", "the field lost the focus or its text"),
     ("kept", "the Browser changed"), ("back", "the edit didn't go back"), ("same_tracks", "other tracks"),
     ("returned", "no Return"), ("first_row", "the Browser not focused at its first row"),
-    ("focused", "the Browser hadn't the focus"), ("pending", "no settle pending at the key"), ("down", "no Down"),
+    ("focused", "the Browser hadn't the focus"), ("pending", "no settle pending at the key"), ("down", "no Down"), ("at_once", "not shown at the key"), ("left", "the focus didn't leave the field"),
+    ("away", "the focus taken to the Browser"),
     ("empty", "the field not emptied"), ("settled", "Local didn't settle"), ("covers", "the results don't cover"),
     ("to_show", "the line doesn't end in \"to show\""), ("return_shown", "Return's Show didn't come"),
     ("marked", "no marked text"), ("none_pending", "a settle pending"), ("still_marked", "the composition ended early"),
@@ -11391,11 +11395,12 @@ FLOW_INSTANT_FLAGS = (
 FLOW_INSTANT_COUNTS = {
     "instant_fill": (("shows", "1"), ("covers", "0")), "instant_again": (("shows", "0"),),
     "instant_edit_back": (("shows", "1"),), "instant_return": (("shows", "0"),),
-    "instant_back": (("shows", "0"), ("covers", "0")), "instant_keys": (("shows", "1"),),
-    "instant_down": (("shows", "1"),), "instant_esc": (("shows", "0"),),
+    "instant_back": (("shows", "0"), ("covers", "0")), "instant_keys": (("shows", "1"), ("covers", "0")),
+    "instant_down": (("shows", "1"),), "instant_left": (("shows", "1"),), "instant_esc": (("shows", "0"),),
     "instant_over": (("shows", "0"), ("return_shows", "1")), "instant_near": (),
     "instant_ime": (("marked_shows", "0"), ("shows", "1")),
     "instant_mouse": (("shows", "0"), ("ran", "1"), ("counted", "1")),
+    "instant_focus": (("shows", "0"), ("ran", "1")),
 }
 
 
