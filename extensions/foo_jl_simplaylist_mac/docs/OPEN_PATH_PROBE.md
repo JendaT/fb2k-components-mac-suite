@@ -5502,10 +5502,11 @@ holds each redraw to the one before, while the normalized text stays the same:
   come above a later source's rows then, D561).
 
 **The steps.** First, not judged: the fakes given 12 tracks each from the fixture and Fake A 5 for each of 2 albums, every
-one another file or subsong, so a row's track is found by its location alone; then the window pick's letter typed till Local is warm, and the sources read from the results' headers. Each step then empties the
-field and types the next pick's first keys (up to 6), a character every 80 ms, and waits till Local's, Fake A's and Fake C's
-last searches have ended (5 s past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most pages come after
-the last key: each step has two sections lines, `part=typing` up to a hop after the last key and `part=after` from there.
+one another file or subsong, so a row's track is found by its location alone; then the window pick's letter typed till
+Local is warm, and the sources read from the results' headers. Each step then empties the field and types the next pick's
+first keys (up to 6), a character every 80 ms, and waits till Local's, Fake A's and Fake C's last searches have ended (5 s
+past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most pages come after the last key: each step
+has two sections lines, `part=typing` up to a hop after the last key and `part=after` from there.
 
 | Step | What | Its fields |
 |---|---|---|
