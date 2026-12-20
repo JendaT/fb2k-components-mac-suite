@@ -845,7 +845,9 @@
                                                     : [_commands focusEchoFor:toPlaylistIndex inPlaylist:ref];
     if (action == simplaylist::FocusEchoAction::Ignore) return;
 
-    _playlistView.focusIndex = toPlaylistIndex;
+    // An edit's own pass reads the host's focus, and the callback for it comes after: the panel has it by then, and another
+    // draw of the whole list would change nothing. Setting it redraws.
+    if (_playlistView.focusIndex != toPlaylistIndex) _playlistView.focusIndex = toPlaylistIndex;
     if (action == simplaylist::FocusEchoAction::SetAndScroll) {
         if (toPlaylistIndex >= 0) {
             NSInteger row = [_playlistView rowForPlaylistIndex:toPlaylistIndex];
@@ -854,7 +856,6 @@
             }
         }
     }
-    [_playlistView setNeedsDisplay:YES];
 }
 
 #pragma mark - Playback Event Handlers
