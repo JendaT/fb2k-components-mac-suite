@@ -720,8 +720,8 @@ review; the choices made while applying it are marked "(drafter's choice, D572)"
   Browser's track menu) and a mode-1 delete step in a plain panel;
 - the `prefs` trial's two rows;
 - the flow trial's `browser_link` steps (K6, D570, D572): hover, and none under the results' cover; a plain click on
-  each link kind, Shown only after the double-click interval; a double-click on link text, which plays and doesn't
-  navigate; a key-down and a change of the Browser in the wait, each cancelling; a drag from a link; Back after a
+  each link kind, Shown only after the double-click interval; a double-click on link text, recorded and not played,
+  which doesn't navigate; a key-down and a change of the Browser in the wait, each cancelling; a drag from a link; Back after a
   navigation; the menu items; from a plain playlist panel, an artist link Shown in the Browser, and from the shell's
   Playlist page, the Browser page brought up with the Show (D575); the longest main pass across a navigation with the mouse over a header, reported; with
   Local split (`search_flow_splitlocal`), a navigation's count equal to the All reference; and the router trial's plain

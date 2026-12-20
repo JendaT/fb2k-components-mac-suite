@@ -6122,3 +6122,28 @@ rule in f41c9803. Sandbox runs k2a-* (the 30,000 ceiling) and k2b-* (two passes,
   composition ended by `unmarkText` with its text kept tells none either; the field compares its text when one ends.
 - **No test yet**: Instant with the split on, Down with a failed search or a library still loading, the mode changed with a
   fill pending.
+
+## 2026-12-20: Album and artist links (S43 K6)
+
+Design S43. Commits 767ee1d4-580b01b1, the review's fixes in 6b7142b6, the trial's in c579d964 and f19b2286, the redraw
+in 9a90a281, the state save in 1cde30ae. Sandbox runs k6c-* on 1cde30ae: the first search flow passes all seven launches,
+the second all but "Sections while typing" (below); reference shots and the benchmark's checksum are unchanged.
+
+| Link clicked in | The Show after the click | Of it the double-click wait |
+|---|---|---|
+| the Browser | 623-626 ms | 500 ms |
+| a playlist panel | 624-730 ms | 500 ms |
+| JL Shell's Playlist page, Local's corpus let go | 726-727 ms | 500 ms |
+
+- **A track just added needs a second resolve**, which waits for Local's new corpus: it came as fast as the shell's first
+  Show. A track taken out of every playlist stays in an artist's Show until Local's next rebuild, as in any search.
+- **macOS saves its windows' state in whatever pass comes** (`NSPersistentUIManager`, for "reopen windows"): 4 to 26 ms of
+  waiting for the window server. It failed the Instant timing check, before K6 as with it. The probe times it apart, and
+  a pass that waits 6 ms or more now leaves the main thread's stack (`main_blocked`), which is what found it.
+- **The host's focus callback comes after an edit's own pass**, which read the same focus, and the panel then drew its
+  whole list again: 12 to 16 ms of CPU in the first fill after Return, about 8 without it. Older than K6.
+- **The result sections' own refresh is near the limit while typing.** "Sections while typing" failed in 1 of the 2 final
+  flows, and then, the build before K6 and K6's run in turn, in 2 of 4 launches each. Each failing pass had no key in it:
+  it fills and draws the sections, 12.5-13.4 ms of CPU (17.6 once) and 3.8-5.3 ms of waits against 16. Open, in the backlog.
+- **The sandbox can't judge** the underline's look, the hand cursor or the feel of a real double-click. "Local split shows
+  an album from both sources" is not tested: no album or artist of the clone is in both.

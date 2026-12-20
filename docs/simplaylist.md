@@ -301,7 +301,7 @@ Filling needs Browsing on, a visible Browser panel and a local source marked ↵
 
 **Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
 
-The results, row actions, drags, filling as you type, the split, going back to the results and the album and artist links are untested in the app.
+Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000.
 
 ## Try JL Shell (Experimental)
 
