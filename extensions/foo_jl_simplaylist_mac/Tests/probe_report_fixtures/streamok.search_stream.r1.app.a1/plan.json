@@ -1,0 +1,1 @@
+{"matrix": "search_stream", "label": "streamok", "row": "search_stream", "rep": 1, "phase": "app", "reuse_run": false, "launch": 1, "pin_settings": {"search_engine": 1, "jl.browsing.enabled": 1, "search_mode": 0}, "trials": [{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "stream": 1}], "then": "quit"}

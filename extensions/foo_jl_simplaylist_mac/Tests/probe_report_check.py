@@ -9620,6 +9620,233 @@ with tempfile.TemporaryDirectory() as folder:
           "- search_flow r1 app: FAIL: " + SF_FORK + ".")
 
 
+# The search stream trial (U3-2): streamok passes; each failing case is a copy with one thing broken.
+SS_OK = "streamok.search_stream.r1.app.a1"
+SS_RAN = "The stream trial ran: Local and the three stream fakes, every step"
+SS_PAGES = "Pages at 50, 200 and 1000 ms: every row of the last text drawn"
+SS_FRAMES = "No filled row moves"
+SS_CANCEL = "A cancelled stream delivers nothing more"
+SS_ONCE = "Each search ends once"
+SS_ERROR = "An error stays on its source"
+SS_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
+SS_ENTER = "Enter-only waits for Return"
+SS_SECTIONS = "Sections while streaming: each pass's CPU and waits < 16 ms and wall < 33 ms (S41)"
+SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SECTIONS]
+
+
+def ss_case(*changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = sf_copy(folder, name=SS_OK)
+        for change in changes:
+            change(copied)
+        return report.search_stream_verdict(copied)
+
+
+def ss_evidence(what, *changes):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = sf_copy(folder, name=SS_OK)
+        for change in changes:
+            change(copied)
+        return [evidence for check_what, _, evidence in report.search_stream_checks(report.verdict_launch(copied))
+                if check_what == what][0]
+
+
+def ss_step(step, *fields):
+    """A step's line with each (field, value) set."""
+    def change(folder):
+        for field, value in fields:
+            pf_field("search_stream_step", field, value, "step=%s " % step)(folder)
+    return change
+
+
+def ss_drop_step(step):
+    return edit_file("events-1.tsv", lambda lines: [
+        l for l in lines if not (l.startswith("# search_stream_step\t") and "step=%s " % step in l)])
+
+
+def ss_pass(step, part, **fields):
+    """A part's line with each field set."""
+    def change(folder):
+        for field, value in fields.items():
+            pf_field("search_stream_sections", field, value, "step=%s part=%s " % (step, part))(folder)
+    return change
+
+
+check("search stream: streamok passes", ss_case(), "pass")
+with tempfile.TemporaryDirectory() as folder:
+    check("search stream: its checks", [what for what, _, _ in report.search_stream_checks(
+        report.verdict_launch(sf_copy(folder, name=SS_OK)))], SS_ALL)
+
+# The trial ran.
+for what, change, words in (
+        ("an unfinished trial", pf_field("trial_end", "status", "not_warm"), "ended not_warm"),
+        ("a probe from before it", pf_field("trial_begin", "stream_plan", "0"), "the probe didn't read the plan's stream"),
+        ("the search host trial's fakes", pf_field("trial_begin", "fake", "plain"), "the fake sources plain, not stream"),
+        ("Browsing off", pf_field("trial_begin", "mode", "0"), "Browsing not on"),
+        ("the core engine", pf_field("trial_begin", "engine", "0"), "not the own engine"),
+        ("Instant", pf_field("trial_begin", "search_mode", "1"), "not Preview"),
+        ("no element", pf_field("trial_begin", "element", "0"), "no jl_search element"),
+        ("another order of the sources", pf_field("search_stream_sources", "order", "Fake_A,Local,Fake_B,Fake_C"),
+         "the sources Fake_A,Local,Fake_B,Fake_C"),
+        ("a cold start", pf_field("search_stream_sources", "warm", "0"), "Local not warm")):
+    check("search stream: %s fails the run" % what, (ss_case(change), ss_evidence(SS_RAN, change)), ("fail: " + SS_RAN, words))
+check("search stream: a missing step fails the run and its own check", ss_case(ss_drop_step("stream_keep")),
+      "fail: %s; %s; %s" % (SS_RAN, SS_ONCE, SS_PARTIAL))
+check("search stream: a launch with no stream in its plan", ss_case(pf_field("trial_begin", "stream_plan", "0"), edit_file(
+    "plan.json", lambda lines: [l.replace(', "stream": 1', "") for l in lines])), "fail: " + SS_RAN)
+
+# Pages.
+check("search stream: a row of the last page not drawn", ss_case(ss_step("stream_pages_200", ("a_filled", "6"), ("ok", "0"))),
+      "fail: " + SS_PAGES)
+check("search stream: and which", ss_evidence(SS_PAGES, ss_step("stream_pages_200", ("a_filled", "6"), ("ok", "0"))),
+      "stream_pages_200: a_filled 6, not 7")
+check("search stream: the probe's own word counts", ss_evidence(SS_PAGES, ss_step("stream_pages_50", ("ok", "0"))),
+      "stream_pages_50: the probe's word is not ok")
+check("search stream: playing fails a step", ss_case(ss_step("stream_pages_50", ("playing", "1"))), "fail: " + SS_PAGES)
+
+# No filled row moves: each judged count alone, the soft ones never.
+SS_FRAMES_LINE = "search_stream_frames"
+for field, words in (("moved", "1 moved"), ("id_changed", "1 changed their row"), ("gone", "1 went")):
+    change = lambda folder, field=field: (pf_field(SS_FRAMES_LINE, field, "1", "step=stream_error ")(folder),
+                                          pf_field(SS_FRAMES_LINE, "first_move", "Fake_C/tracks/0/502.0/480.0",
+                                                   "step=stream_error ")(folder))
+    check("search stream: a filled row that %s" % field, ss_case(change), "fail: " + SS_FRAMES)
+    check_true("search stream: and where (%s)" % field, ss_evidence(SS_FRAMES, change).startswith(
+        "stream_error: %s (first: Fake C/tracks/0/502.0/480.0); moved, not judged: " % words))
+check("search stream: no redraw seen isn't a pass", ss_case(pf_field(SS_FRAMES_LINE, "refreshes", "0", "step=stream_keep ")),
+      "fail: " + SS_FRAMES)
+check("search stream: nor no filled row", ss_case(pf_field(SS_FRAMES_LINE, "filled", "0", "step=stream_keep ")),
+      "fail: " + SS_FRAMES)
+check("search stream: nor no frames line", ss_case(edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if not (l.startswith("# search_stream_frames\t") and "step=stream_enter " in l)])), "fail: " + SS_FRAMES)
+SS_SOFT = (pf_field("search_stream_soft", "stale_moved", "9", "step=stream_pages_50 "),
+           pf_field("search_stream_soft", "cause", "other:9", "step=stream_pages_50 "))
+check("search stream: a stale row that moved isn't judged", ss_case(*SS_SOFT), "pass")
+check_true("search stream: but said, with its cause", "14 placeholders, 9 stale rows (collapse 14, other 9; collapsed: Fake A "
+           "14), 3 Show all at their own source's end" in ss_evidence(SS_FRAMES, *SS_SOFT))
+check_true("search stream: and what the Return moved", ss_evidence(SS_FRAMES).endswith(
+    "; at the Return 6 lines moved, 132.0 pt at most"))
+
+# Cancel.
+for what, fields, words in (
+        ("a late page taken", (("late_taken", "1"), ("ok", "0")), "late_taken 1, not 0"),
+        ("no late page to refuse", (("late_offered", "0"), ("ok", "0")), "no late page offered, so none was refused"),
+        ("a stale row out of its place", (("stale_kept", "0"), ("ok", "0")), "stale_kept 0, not 1"),
+        ("the new text's rows elsewhere", (("filled_in", "0"), ("ok", "0")), "filled_in 0, not 1"),
+        ("no stale row seen", (("stale_refreshes", "0"),), "no stale row seen"),
+        ("a key before the second page", (("second_page", "0"), ("ok", "0")), "second_page 0, not 1"),
+        ("a contract blind to the late page", (("violations", "none"),), "the contract didn't see the late page")):
+    change = ss_step("stream_cancel", *fields)
+    check("search stream: %s" % what, ss_evidence(SS_CANCEL, change), words)
+    check_true("search stream: %s fails" % what, SS_CANCEL in ss_case(change))
+
+# Each search ends once.
+for what, step, fields, words in (
+        ("a search with two ends or none", "stream_pages_50", (("done_once", "0"),), "stream_pages_50: done_once 0, not 1"),
+        ("one that never ended", "stream_keep", (("settled", "0"),), "stream_keep: settled 0, not 1"),
+        ("a late page taken anywhere", "stream_error", (("late_taken", "2"),), "stream_error: late_taken 2, not 0"),
+        ("a page after a cancel from a source that isn't racy", "stream_pages_50",
+         (("violations", "Fake_C.page_after_cancel:1"),), "stream_pages_50: Fake C.page after cancel 1"),
+        ("another rule broken in the cancel step", "stream_cancel",
+         (("violations", "Fake_A.page_after_cancel:2,Fake_A.on_done_twice:1"),), "stream_cancel: Fake A.on done twice 1"),
+        ("Fake A's late page outside the cancel step", "stream_keep", (("violations", "Fake_A.page_after_cancel:1"),),
+         "stream_keep: Fake A.page after cancel 1"),
+        ("the Return's search with no end", "stream_enter", (("return_done_once", "0"),),
+         "stream_enter: return_done_once 0, not 1"),
+        ("no search at all", "stream_collapse", (("tasks", "0"),), "stream_collapse: no search")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, ss_evidence(SS_ONCE, change), words)
+    check_true("search stream: %s fails" % what, SS_ONCE in ss_case(change))
+
+# An error, a source ended part-filled, Enter-only.
+for what, step, where, fields, words in (
+        ("no error line", "stream_error", SS_ERROR, (("line_ok", "0"), ("ok", "0")), "stream_error: line_ok 0, not 1"),
+        ("the failed source's row gone", "stream_error", SS_ERROR, (("a_filled", "0"), ("ok", "0")),
+         "stream_error: a_filled 0, not 1"),
+        ("another source's rows missing", "stream_error", SS_ERROR, (("c_filled", "1"), ("ok", "0")),
+         "stream_error: c_filled 1, not 2"),
+        ("slots not as S40 after the error", "stream_error", SS_ERROR, (("rule_ok", "0"), ("ok", "0")),
+         "stream_error: rule_ok 0, not 1"),
+        ("slots gone though a later source had rows", "stream_keep", SS_PARTIAL, (("rule_ok", "0"), ("ok", "0")),
+         "stream_keep: rule_ok 0, not 1"),
+        ("a collapse in the keep step", "stream_keep", SS_PARTIAL, (("collapse_moved", "3"), ("ok", "0")),
+         "stream_keep: collapse_moved 3, not 0"),
+        ("the ends in the wrong order", "stream_keep", SS_PARTIAL, (("order_ok", "0"), ("later_first", "0"), ("ok", "0")),
+         "stream_keep: order_ok 0, not 1, later_first 0, not 1"),
+        ("blanks left with no later row", "stream_collapse", SS_PARTIAL, (("a_blank", "6"), ("ok", "0")),
+         "stream_collapse: a_blank 6, not 0"),
+        ("no line of it", "stream_enter", SS_ENTER, (("line_ok", "0"), ("ok", "0")), "stream_enter: line_ok 0, not 1"),
+        ("searched twice", "stream_enter", SS_ENTER, (("searches_after", "2"), ("ok", "0")),
+         "stream_enter: searches_after 2, not 1"),
+        ("not searched by the Return", "stream_enter", SS_ENTER, (("searches_after", "0"), ("ok", "0")),
+         "stream_enter: searches_after 0, not 1"),
+        ("the mark elsewhere", "stream_enter", SS_ENTER, (("marked_local", "0"), ("ok", "0")),
+         "stream_enter: marked_local 0, not 1"),
+        ("searched by typing, in another step", "stream_pages_1000", SS_ENTER, (("searches_b", "2"),),
+         "stream_pages_1000: Fake B searched 2 times by typing")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, (ss_case(change), ss_evidence(where, change)), ("fail: " + where, words))
+SS_NO_COLLAPSE = ss_step("stream_collapse", ("collapse_moved", "0"))
+check("search stream: a collapse that moved nothing wasn't one", (ss_case(SS_NO_COLLAPSE), ss_evidence(SS_PARTIAL, SS_NO_COLLAPSE)),
+      ("fail: " + SS_PARTIAL, "stream_collapse: nothing moved up"))
+
+# The passes: over S41's CPU rule noted (D561), at the ceiling a fail.
+SS_OVER = ss_pass("stream_cancel", "after", busy_max_ms="19.00", busy_cpu_ms="18.20", judged_wall_ms="19.00",
+                  judged_cpu_ms="18.20", judged_probe_ms="0.80", judged_max_ms="17.40", unpaged_max_ms="17.40")
+check("search stream: a pass over 16 ms of CPU is noted, not failed", ss_case(SS_OVER), "pass; noted: " + SS_SECTIONS)
+check("search stream: with the probe's share", ss_evidence(SS_SECTIONS, SS_OVER),
+      "a pass of 17.40 ms of CPU and waits (stream_cancel after: wall 19.00 ms at 100.0 ms, CPU 18.20 ms, the probe's own 0.80 "
+      "ms, waits 0.00 ms); over it: stream_cancel after 17.40 ms (the probe's own 0.80 left out)")
+SS_WALL = ss_pass("stream_cancel", "typing", busy_max_ms="34.10")
+check("search stream: a pass at the ceiling fails", ss_case(SS_WALL), "fail: " + SS_SECTIONS)
+check_true("search stream: and says so", "a pass of 34.10 ms by the clock, over 33 (stream_cancel typing" in ss_evidence(
+    SS_SECTIONS, SS_WALL))
+check("search stream: both at once fail", ss_case(SS_OVER, SS_WALL), "fail: " + SS_SECTIONS)
+check("search stream: noted beside another check's fail", ss_case(SS_OVER, ss_step("stream_error", ("line_ok", "0"))),
+      "fail: %s; noted: %s" % (SS_ERROR, SS_SECTIONS))
+SS_OFF = edit_file("events-1.tsv", lambda lines: [re.sub(r"busy_cpu_ms=[0-9.]+", "busy_cpu_ms=1.00", l)
+                                                  if l.startswith("# search_stream_sections\t") else l for l in lines])
+check("search stream: a median off the CPU over 4 ms is noted", ss_case(SS_OFF), "pass; noted: " + SS_SECTIONS)
+check("search stream: no sampler on any line fails", (ss_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" sampler=1", " sampler=0") for l in lines])), ss_evidence(SS_SECTIONS, edit_file("events-1.tsv", lambda lines: [
+        l.replace(" sampler=1", " sampler=0") for l in lines]))), ("fail: " + SS_SECTIONS, "no line with sampled waits"))
+SS_NO_PART = edit_file("events-1.tsv", lambda lines: [l for l in lines if "step=stream_keep part=typing " not in l])
+check("search stream: a part with no line fails", (ss_case(SS_NO_PART), ss_evidence(SS_SECTIONS, SS_NO_PART)),
+      ("fail: " + SS_SECTIONS, "no line for stream_keep typing"))
+
+with tempfile.TemporaryDirectory() as folder:
+    copied = sf_copy(folder, name=SS_OK)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: the command prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-report", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: the report exits 0", done.returncode, 0)
+    check_true("search stream: its table has every check", all("| %s | pass |" % what in done.stdout for what in SS_ALL))
+    check_true("search stream: the refresh's parts by step, longest and judged", done.stdout.count(
+        "\n| stream cancel | typing | 25 | 9.30 | 100.0 | 7.80 | 0.20 | 0.00 | 1 | 3.10 | 0.05 | 1 | 4.00 | 0.30 | 0.40 | 0.00 | "
+        "7.60 | 1.50 | 2.10 |") == 2)
+    check_true("search stream: what a refresh costs by its lines", "\n| 28 | 96 | 3600.2 | 5100.0 |" in done.stdout)
+    check_true("search stream: no path or playlist in it", not any(
+        marker in done.stdout for marker in ("SENTINEL", "/Users/", "probe 10k")))
+    SS_OVER(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: noted exits 0", (done.returncode, done.stdout), (0, "pass; noted: " + SS_SECTIONS + "\n"))
+    launches_here, _ = report.load_launches(folder, "streamok")
+    check("search stream: the label report says so", report.search_stream_lines(launches_here)[-2],
+          "- search_stream r1 app: pass; noted: " + SS_SECTIONS + ".")
+    check("search stream: and not as a search flow launch", report.search_flow_lines(launches_here), [])
+    ss_step("stream_error", ("line_ok", "0"))(copied)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
+                          text=True)
+    check("search stream: a fail exits 2", (done.returncode, done.stdout),
+          (2, "fail: %s; noted: %s\n" % (SS_ERROR, SS_SECTIONS)))
+with tempfile.TemporaryDirectory() as folder:
+    check("search stream: a search flow launch isn't one", report.search_stream_lines(
+        report.load_launches(os.path.dirname(sf_copy(folder)), "flowok")[0]), [])
+
+
 # The configStore notify check (A0): notifyok finished clean, every write notified on main within two hops; each case is a
 # copy of it with something changed.
 NC_OK = "notifyok.notify_check.r1.app.a1"

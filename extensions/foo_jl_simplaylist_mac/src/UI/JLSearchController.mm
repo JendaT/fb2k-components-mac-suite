@@ -1056,6 +1056,7 @@ uint64_t g_probeRefreshNs = 0;
 #if SIMPLAYLIST_PROBE
     g_probeRefreshCount++;
     g_probeRefreshNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - probeStart;
+    if (self.probeRefresh) self.probeRefresh();
 #endif
 }
 
@@ -1491,6 +1492,25 @@ uint64_t g_probeRefreshNs = 0;
 
 - (BOOL)probeNavigating {
     return _navigating;
+}
+
+- (JLSearchProbeRows)probeRows {
+    JLSearchProbeRows out;
+    NSView *rows = _results.rowsView;
+    out.shown = _covered;
+    out.clipOrigin = rows.enclosingScrollView.contentView.bounds.origin;
+    out.stripHeight = _strip.frame.size.height;
+    out.lines.reserve(_layout.size());
+    for (size_t i = 0; i < _layout.size(); i++) {
+        JLSearchProbeRows::Line line;
+        line.item = _layout[i];
+        if (_session) {
+            if (const std::optional<SearchSession::RowData> row = _session->rowAt(_layout[i])) line.rowId = row->id;
+        }
+        line.frame = [rows convertRect:[_results frameOfItemAtIndex:(NSInteger)i] toView:nil];
+        out.lines.push_back(std::move(line));
+    }
+    return out;
 }
 #endif
 

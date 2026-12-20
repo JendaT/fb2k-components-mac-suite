@@ -48,7 +48,7 @@ nm "$BIN" | grep -c spl_probe                                # 0
 nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
 nm -u "$BIN" | grep -c CFRunLoopObserverCreate               # 0: no run-loop observers in a normal build
-nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs|probe_time' # 0: the fake sources and the host's record (U1-4), main's spans (U3-2 P1)
+nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs|probe_time|probeRows|probeRefresh' # 0: the fake sources and the host's record (U1-4), main's spans (U3-2 P1), the results' rows on record (P3)
 nm -gU -C "$BIN" | grep -cE 'jl_router|jl_pb|jl_dep::|jl_kinds' # 0: the shared headers export nothing (D218, from W12)
 ```
 
@@ -2923,7 +2923,7 @@ Kinds:
 - `search_host`: under "Search host trial" (U1-4). `measure_open_path.sh --search-host` writes it, with `f10k` and `engine`
   (U3-1 P0: 1 own, 0 core), which the trial echoes, and with `--split-local` `split_local` 1 (U3-1 P6). It writes nothing to
   the run copy; the engine's and the split's pins go in the config overlay.
-- `search_flow`: under "Search flow trial" (U2-1). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
+- `search_flow`: under "Search flow trial" (U2-1), and with `"stream": 1` under "Search stream trial" (U3-2). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
   jl_search layout, in launch 4 `split_local` 1 (U3-1 P6), in launch 5 `instant` 1 (S43), in launch 6 `plain` 1 (K6) and in launch 7 `shell` 1. With Browsing on, its Shows write the run copy's Browser, and
   its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
@@ -5469,6 +5469,96 @@ Shows near the ceiling failing launch 5, and a double-click that navigates faili
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Its runs' numbers are in the DEVLOG (U2-1 on; U3-1's
 under 2026-12-19).
+
+## Search stream trial
+
+U3-2 of `docs/design/2026-11-17-unified-search.md` (S40, S41): the result sections while sources stream. The
+`search_flow` trial with `"stream": 1` in its plan: the same element, field and typing, with Local and the three fake
+sources of the `stream` spec ("Search host trial", the fake sources) sending pages, ending early, failing and being
+cancelled under it. It answers "No reflow" (S40), each source's end and cancel as the element shows them, Enter-only, and what
+redraws at those cadences cost main. The stream steps come in no other launch, and `--search-flow`'s launches have no fakes.
+
+`measure_open_path.sh --search-stream --label <name>` runs it: one launch on a fresh run copy owned by the label
+(`search-browser.txt`, the 10k fixture active, `{"search_engine": 1, "jl.browsing.enabled": 1, "search_mode": 0}` pinned),
+`--fake-source stream` to the launch, a quit-check after it. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. The plan:
+
+```json
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "stream": 1}
+```
+
+**The rows on record.** `-[JLSearchController probeRows]` (a probe build only) gives the results as laid out: each line's
+`LayoutItem`, its row's id (in memory only) and its frame in the window, so a strip that grows or a scroll moves it as the
+user sees it. `probeRefresh`, nil in every other launch, is called at the end of each `refresh`; the trial reads the rows
+there. That is the probe's own CPU (`ProbeOwn`), in no pass's judged time. `spl_probe::StreamFrames` (`OpenPathProbeCore.h`)
+holds each redraw to the one before, while the normalized text stays the same:
+
+- **judged**: a filled row keeps its row id and its frame from its first drawing, and is still drawn; a Show all with its
+  count the same;
+- **reported**: a Show all moved up as its own source ended part-filled (S40's layout drops the unfilled slots over it when no
+  later source has drawn rows); placeholders and stale rows that moved, with the cause (`collapse`: an earlier or the own
+  source ended part-filled; `source`: one came, went or turned ready; `other`) and whose collapse it was; filled rows that
+  moved as a source came or went; and any line that moved between a Return and its outcome (an Enter-only source's sections
+  come above a later source's rows then, D561).
+
+**The steps.** First, not judged: the fakes given 12 tracks each from the fixture, every one another file or subsong, then
+the window pick's letter typed till Local is warm, and the sources read from the results' headers. Each step then empties the
+field and types the next pick's first keys (up to 6), a character every 80 ms, and waits till Local's, Fake A's and Fake C's
+last searches have ended (5 s past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most pages come after
+the last key: each step has two sections lines, `part=typing` up to a hop after the last key and `part=after` from there.
+
+| Step | What | Its fields |
+|---|---|---|
+| `stream_pages_50`, `_200`, `_1000` | Fake A 4 pages of 2 tracks and 1 album, Fake C 4 of 1 track, the first a gap after the search, then one every gap: all 4 track and 3 album slots, and Fake C's 4, filled | `gap_ms= a_filled= c_filled=` |
+| `stream_cancel` | Fake A 5 pages at 200 ms, one more going out after each cancel (`Late`). After its second page one more key: the late page offered and not taken, its rows stale in their places until the new text's first page fills them | `gap_ms= second_page= drawn= stale_refreshes= stale_kept= filled_in=` |
+| `stream_error` | Fake A 1 track at 200 ms, then failed: its strip line "Fake A — Fake failed", its row kept, Fake C's 2 rows there | `gap_ms= line_ok= c_filled=` and the end's |
+| `stream_keep` | Fake A 1 track and no album, ended at least 300 ms after Fake C's first page: its unfilled slots stay, blank | `tries= order_ok= collapse_moved=` and the end's |
+| `stream_collapse` | the same, ended at least 300 ms before it: the unfilled slots go, and what Fake C has not drawn yet moves up. Either is typed once more when the two came otherwise | the same |
+| `stream_enter` | Fake B Enter-only: never searched by any step's typing, its line "Press Return to search Fake B". Then Return in the field, the mark on Local: Local's Show, and Fake B searched once | `line_ok= marked_local= shown= searches_after= return_done_once=`; the fields below as before the Return |
+
+The end's fields: `later_first=` (Fake C's first page before Fake A's end, by the host's record), `apart_ms=`, `a_filled=
+a_blank= a_waiting=` (Fake A's rows as last drawn) and `rule_ok=` (as S40 has them for that order).
+
+| Line | Fields |
+|---|---|
+| `# trial_begin` | the flow trial's, with `stream_plan=1 fake=stream` (`plain` with spec 1, `none` without) |
+| `# search_stream_sources` | `warm= order=Local,Fake_A,Fake_B,Fake_C tracks= warm_ms=` |
+| `# search_stream_sections` | `step= part= lines=` (drawn at its end), then `# search_flow_sections`' pass fields from `busy_max_ms=` on, and the judged pass's own parts: `judged_refreshes= judged_refresh_ms= judged_deliver_ms= judged_keys= judged_type_ms= judged_host_ms= judged_local_ms= judged_cover_ms=` |
+| `# search_stream_frames` | `step= refreshes= filled= show_alls= moved= id_changed= gone= first_move=<source>/<section>/<slot>/<from y>/<to y>` |
+| `# search_stream_soft` | `step= placeholders_moved= stale_moved= cause=<cause>:<n>,... collapsed_by=<source>:<n>,... show_all_moved= return_moved= return_most= source_moved=`. `stream_enter` has a second one, `step=stream_enter_return`, after its Return, its counts going on from the first's |
+| `# search_stream_step` | `step= ok= playing= guard_stops=`, the step's fields, then `settled= keys= tasks= done_once= pages_a= pages_c=` (sent in the step) `last_a= last_c=` (the last search's, from the host's record) `refreshes= late_offered= late_taken= violations=<source>.<rule>:<n>,... searches_b=` |
+| `# search_stream_refresh` | at the end, a line a count of lines drawn: `lines= refreshes= mean_us= max_us=`, `refresh`'s own time without the probe's |
+
+`trial_end` is the flow trial's, with `status=ok`, `no_stream_fakes` (the launch had no `--fake-source stream`), `not_preview`
+(Browsing off or Instant), `no_tracks` (fewer distinct tracks in the fixture than the fakes need), `not_warm` or `no_sources`.
+**Privacy:** counts, places, times and the fakes' own names; never an id, a title or a typed text.
+
+`probe_report.py --search-stream-verdict <folder>` prints pass, with "noted" and the check for a pass over the CPU rule, or
+fail and which checks (exit 2). `--search-stream-report <folder>` writes the checks with their evidence, each step's record and
+moves, each part's longest and most judged pass by what ran in it (the refresh, Local's deliveries, the typing, the host,
+Local, the cover, the probe's own) and the refresh's cost by lines drawn (the driver writes it to
+`<label>.search_stream.md`). The checks:
+
+| Check | Pass |
+|---|---|
+| The stream trial ran | `status=ok`, `stream_plan=1`, `fake=stream`, an element and a Browser panel, Browsing on, the own engine, Preview, no split; the four sources in their order, Local warm; every step there |
+| Pages at 50, 200 and 1000 ms | `a_filled=7 c_filled=4` at each |
+| No filled row moves | every step's `moved`, `id_changed` and `gone` 0, over at least two redraws and a filled row. The soft lines are in its evidence, never a fail: whether a dimmed row that jumps a line matters is the user's to judge |
+| A cancelled stream delivers nothing more | `late_offered` over 0, `late_taken=0`, the contract's record has the late page, stale rows seen, kept and filled in |
+| Each search ends once | in every step `settled=1 done_once=1 late_taken=0`, and no contract violation but `Fake_A.page_after_cancel` in `stream_cancel`, its script's |
+| An error stays on its source | `stream_error`'s fields, `rule_ok=1` |
+| An ended source keeps or collapses its slots as S40 says | `stream_keep` with no line moved by Fake A's end; `stream_collapse` with some, and no blank left |
+| Enter-only waits for Return | `searches_b=0` in every step, `searches_after=1` after the Return, whose Show was Local's |
+| Sections while streaming | S41's rule over both parts of every step ("Search flow trial", Sections while typing). Over it on CPU, waits or the median: **noted**, not failed (D561), with the probe's own share printed, as it is the product's cost with three more sources. A pass of 33 ms or more by the clock fails, as does a part with no line or no sampled line at all |
+
+`Tests/probe_report_check.py` holds the verdict on `streamok` (synthetic) with each check broken in turn, the noted pass and
+its exit code, the report's tables and the label report's line. `Tests/OpenPathProbeCoreTests.cpp` holds what counts as a move
+(`StreamFrames`), the stale rows (`StreamStaleWatch`) and the steps' texts (`streamTexts`). `probe_sandbox_selftest.sh` holds the
+driver's refusals, the dry run, the plan and its pins, `--fake-source stream` on that launch alone, the quit-check, the owned
+copy, the report, a moved row failing the run and a long pass noted.
+
+**Not verified in the host:** all of it, until `--search-stream` runs on an archive from U3-2 P3 on. A real provider's threads,
+network and row contents it can't show: the fakes deliver from main.
 
 ## Kinds trial
 

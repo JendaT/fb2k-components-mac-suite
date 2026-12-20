@@ -78,12 +78,36 @@
 
 #import <Cocoa/Cocoa.h>
 
+#if SIMPLAYLIST_PROBE
+#include "../Core/SearchSession.h"
+
+#include <string>
+#include <vector>
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class JLSearchBar;
 @class JLSearchResultsView;
 @class JLSearchStripView;
 @class SimPlaylistController;
+
+#if SIMPLAYLIST_PROBE
+// U3-2 P3: the results as they are on screen: each line of the layout, its row's id ("" for none; never logged) and its
+// frame in window coordinates, so a strip that grows, a notice or a scroll moves it as the user sees it. Beside them
+// whether the results show, where the rows are scrolled to and the strip's height.
+struct JLSearchProbeRows {
+    struct Line {
+        SearchSession::LayoutItem item;
+        std::string rowId;
+        NSRect frame;
+    };
+    std::vector<Line> lines;
+    bool shown = false;
+    NSPoint clipOrigin = NSZeroPoint;
+    CGFloat stripHeight = 0;
+};
+#endif
 
 @interface JLSearchController : NSViewController
 
@@ -134,6 +158,9 @@ NS_ASSUME_NONNULL_BEGIN
 // U3-1 P6 review: every element's refreshes since launch, their count and time on main (the busy watch's attribution).
 + (uint64_t)probeRefreshCount;
 + (uint64_t)probeRefreshTotalNs;
+// U3-2 P3: the results' lines now, and a block called after every refresh of the element, its time in none of the two above.
+- (JLSearchProbeRows)probeRows;
+@property (nonatomic, copy, nullable) dispatch_block_t probeRefresh;
 #endif
 
 @end

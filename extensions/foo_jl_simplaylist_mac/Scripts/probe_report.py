@@ -31,6 +31,8 @@ Usage:
     probe_report.py --search-flow-verdict <a launch's folder>
     probe_report.py --search-flow-report <a launch's folder>
     probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>
+    probe_report.py --search-stream-verdict <a launch's folder>
+    probe_report.py --search-stream-report <a launch's folder>
     probe_report.py --notify-check <a launch's folder>
     probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
     probe_report.py --fileinfo-verdict <a launch's folder>
@@ -10649,6 +10651,8 @@ def search_flow_check_sections(launch, trial):
 
 
 def search_flow_pick_name(r):
+    if r.get("part") is not None:  # a stream step's line (U3-2)
+        return "%s %s" % (r.get("step", "-"), r.get("part"))
     if r.get("case") is not None:  # a settle's line (S43)
         return "settle %s" % r.get("case")
     return "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick")
@@ -11923,7 +11927,7 @@ def search_flow_report(folder):
 
 def search_flow_lines(launches):
     """The label report's word on its search flow launches: each one's verdict, and where the numbers are."""
-    taken = [l for l in launches if search_flow_trial_of(l) is not None]
+    taken = [l for l in launches if search_flow_trial_of(l) is not None and not search_plan_stream(l, search_flow_trial_of(l))]
     if not taken:
         return []
     lines = ["## Search flow", "",
@@ -11931,6 +11935,377 @@ def search_flow_lines(launches):
              "The numbers are probe_report.py --search-flow-report over the launch's folder.", ""]
     for launch in taken:
         lines.append("- %s: %s." % (launch.describe(), search_flow_summary(launch, "FAIL: ")))
+    return lines + [""]
+
+
+# The search stream trial (U3-2; measure_open_path.sh --search-stream, "Search stream trial" in docs/OPEN_PATH_PROBE.md): the
+# search_flow trial with the plan's "stream": 1, its texts typed while the probe's three fake sources send pages, end, fail
+# and are cancelled. S40: a filled row keeps its place until the text changes, at every redraw; what else moves is said, not
+# judged. Each search ends once and nothing late is taken; an error, an early end and an Enter-only source do as the design
+# says. The passes by S41's rule: one over it on its CPU, its waits or the median is noted (D561), one over the wall ceiling fails.
+
+SEARCH_STREAM_PAGES = ("stream_pages_50", "stream_pages_200", "stream_pages_1000")
+SEARCH_STREAM_STEPS = SEARCH_STREAM_PAGES + ("stream_cancel", "stream_error", "stream_keep", "stream_collapse",
+                                            "stream_enter")
+SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
+SEARCH_STREAM_NOTED = "noted"
+SEARCH_STREAM_PARTS = ("typing", "after")
+SEARCH_STREAM_LATE = "Fake_A.page_after_cancel"  # what its Late script does on purpose, in stream_cancel alone
+
+SEARCH_STREAM_RAN = "The stream trial ran: Local and the three stream fakes, every step"
+SEARCH_STREAM_PAGED = "Pages at 50, 200 and 1000 ms: every row of the last text drawn"
+SEARCH_STREAM_FRAMES = "No filled row moves"
+SEARCH_STREAM_CANCEL = "A cancelled stream delivers nothing more"
+SEARCH_STREAM_ONCE = "Each search ends once"
+SEARCH_STREAM_ERROR = "An error stays on its source"
+SEARCH_STREAM_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
+SEARCH_STREAM_ENTER = "Enter-only waits for Return"
+SEARCH_STREAM_SECTIONS = ("Sections while streaming: each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41)" % (
+    SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+
+
+def search_plan_stream(launch, trial):
+    """Whether the launch is the stream one (U3-2): its trial's "stream": 1 in plan.json, or the probe's echo of it."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("stream") == 1 or trial.fields.get("stream_plan") == "1"
+
+
+def search_stream_steps(launch):
+    return {r.get("step"): r for r in search_records(launch, "search_stream_step")}
+
+
+def search_stream_reasons(r, *wants):
+    """The step's fields that aren't what they must be, as words."""
+    if r.get("why"):
+        return ["no row for it" if r.get("why") == "no_row" else r.get("why")]
+    return ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in wants if r.get(name) != want]
+
+
+def search_stream_quiet(r):
+    """What no step may do: play, or stop the playback guard."""
+    return [] if r.get("why") else search_stream_reasons(r, ("playing", "0"), ("guard_stops", "0"))
+
+
+def search_stream_step_check(launch, what, wants, words, steps):
+    """A check over steps' own lines: each there, its fields as wanted, and its own word ok. wants(step) and words(step, r)."""
+    found = search_stream_steps(launch)
+    problems, evidence = [], []
+    for step in steps:
+        r = found.get(step)
+        if r is None:
+            problems.append("no %s step" % step)
+            continue
+        reasons = search_stream_reasons(r, *wants(step)) + search_stream_quiet(r)
+        if not reasons and r.get("ok") != "1":
+            reasons = ["the probe's word is not ok"]
+        if reasons:
+            problems.append("%s: %s" % (step, ", ".join(reasons)))
+        else:
+            evidence.append(words(step, r))
+    return (what, not problems, "; ".join(problems if problems else evidence))
+
+
+def search_stream_check_ran(launch, trial):
+    begin, end = trial.fields, trial.end_fields
+    problems = []
+    if end.get("status") != "ok":
+        problems.append("ended %s" % (end.get("status") or "unfinished"))
+    if begin.get("stream_plan") != "1":
+        problems.append("the probe didn't read the plan's stream")
+    if begin.get("fake") != "stream":
+        problems.append("the fake sources %s, not stream" % begin.get("fake", "-"))
+    for field, want, words in (("element", "1", "no jl_search element"), ("browser_panel", "1", "no Browser panel"),
+                               ("mode", "1", "Browsing not on"), ("engine", "1", "not the own engine"),
+                               ("search_mode", "0", "not Preview"), ("split_local", "0", "Local split")):
+        if begin.get(field) != want:
+            problems.append(words)
+    sources = search_host_one(launch, "search_stream_sources") or {}
+    if sources.get("order") != SEARCH_STREAM_ORDER:
+        problems.append("the sources %s" % sources.get("order", "-"))
+    if sources.get("warm") != "1":
+        problems.append("Local not warm")
+    found = search_stream_steps(launch)
+    missing = [step for step in SEARCH_STREAM_STEPS if step not in found]
+    if missing:
+        problems.append("no %s" % ", ".join(missing))
+    evidence = "; ".join(problems) if problems else "ended ok; %s; %d steps; %s tracks behind the fakes; warm in %s ms" % (
+        sources.get("order").replace("_", " ").replace(",", ", "), len(found), sources.get("tracks", "-"),
+        sources.get("warm_ms", "-"))
+    return (SEARCH_STREAM_RAN, not problems, evidence)
+
+
+def search_stream_check_pages(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_PAGED, lambda step: (("settled", "1"), ("a_filled", "7"), ("c_filled", "4")),
+        lambda step, r: "%s ms: %s pages of Fake A's and %s of Fake C's in %s searches, %s redraws" % (
+            r.get("gap_ms", "-"), r.get("pages_a", "-"), r.get("pages_c", "-"), r.get("tasks", "-"), r.get("refreshes", "-")),
+        SEARCH_STREAM_PAGES)
+
+
+def search_stream_soft_text(launch):
+    """What moved without breaking S40's promise, over the steps, and the most at stream_enter's Return (D561)."""
+    total = {"placeholders_moved": 0, "stale_moved": 0, "show_all_moved": 0, "source_moved": 0}
+    causes, collapsed, returned = {}, {}, None
+    for r in search_records(launch, "search_stream_soft"):
+        if r.get("step") == "stream_enter_return":
+            # the second line of one step: its counts go on from the first's
+            returned = r
+            continue
+        for field in total:
+            total[field] += to_int(r.get(field)) or 0
+        for into, field in ((causes, "cause"), (collapsed, "collapsed_by")):
+            for item in (r.get(field) or "none").split(","):
+                name, _, count = item.partition(":")
+                if count:
+                    into[name] = into.get(name, 0) + (to_int(count) or 0)
+    text = "moved, not judged: %d placeholders, %d stale rows%s%s, %d Show all at their own source's end, %d as a source came or went" % (
+        total["placeholders_moved"], total["stale_moved"],
+        " (%s" % ", ".join("%s %d" % item for item in sorted(causes.items())) if causes else "",
+        ("; collapsed: %s)" % ", ".join("%s %d" % (name.replace("_", " "), count) for name, count in sorted(collapsed.items()))
+         if collapsed else ")") if causes else "", total["show_all_moved"], total["source_moved"])
+    if returned is not None:
+        text += "; at the Return %s lines moved, %s pt at most" % (returned.get("return_moved", "-"), returned.get("return_most", "-"))
+    return text
+
+
+def search_stream_check_frames(launch):
+    """S40's promise over every step's redraws: no filled row or Show all moved, changed its id or went while its text stood,
+    and there were some to watch. What else moved is in the evidence."""
+    lines = {r.get("step"): r for r in search_records(launch, "search_stream_frames")}
+    problems = []
+    for step in SEARCH_STREAM_STEPS:
+        r = lines.get(step)
+        if r is None:
+            problems.append("%s: no frames line" % step)
+            continue
+        counts = [(to_int(r.get(field)), words) for field, words in (
+            ("moved", "moved"), ("id_changed", "changed their row"), ("gone", "went"))]
+        if any(count is None for count, _ in counts):
+            problems.append("%s: no counts" % step)
+        bad = ["%d %s" % (count, words) for count, words in counts if count]
+        if bad:
+            problems.append("%s: %s (first: %s)" % (step, ", ".join(bad), r.get("first_move", "-").replace("_", " ")))
+        elif (to_int(r.get("filled")) or 0) == 0 or (to_int(r.get("refreshes")) or 0) < 2:
+            problems.append("%s: nothing to watch (%s filled rows in %s redraws)" % (
+                step, r.get("filled", "-"), r.get("refreshes", "-")))
+    if problems:
+        return (SEARCH_STREAM_FRAMES, False, "; ".join(problems) + "; " + search_stream_soft_text(launch))
+    kept = [lines[step] for step in SEARCH_STREAM_STEPS]
+    return (SEARCH_STREAM_FRAMES, True, "%d filled rows and %d Show all kept their places over %d redraws; %s" % (
+        sum(to_int(r.get("filled")) or 0 for r in kept), sum(to_int(r.get("show_alls")) or 0 for r in kept),
+        sum(to_int(r.get("refreshes")) or 0 for r in kept), search_stream_soft_text(launch)))
+
+
+def search_stream_check_cancel(launch):
+    what = SEARCH_STREAM_CANCEL
+    r = search_stream_steps(launch).get("stream_cancel")
+    if r is None:
+        return (what, False, "no stream_cancel step")
+    reasons = search_stream_reasons(r, ("settled", "1"), ("second_page", "1"), ("late_taken", "0"), ("stale_kept", "1"),
+                                    ("filled_in", "1"))
+    if not r.get("why"):
+        if (to_int(r.get("late_offered")) or 0) < 1:
+            reasons.append("no late page offered, so none was refused")
+        if (to_int(r.get("drawn")) or 0) < 1 or (to_int(r.get("stale_refreshes")) or 0) < 1:
+            reasons.append("no stale row seen")
+        if not any(name == SEARCH_STREAM_LATE for name, _ in search_stream_violations(r)):
+            reasons.append("the contract didn't see the late page")
+    reasons += search_stream_quiet(r)
+    if not reasons and r.get("ok") != "1":
+        reasons = ["the probe's word is not ok"]
+    return (what, not reasons, "; ".join(reasons) if reasons else
+            "%s late pages of Fake A's offered, none taken; its %s drawn rows stale in their places over %s redraws, then the new "
+            "text's in them" % (r.get("late_offered"), r.get("drawn"), r.get("stale_refreshes")))
+
+
+def search_stream_violations(r):
+    """A step's contract violations: [(source.rule, count)]."""
+    out = []
+    for item in (r.get("violations") or "none").split(","):
+        name, _, count = item.rpartition(":")
+        if name:
+            out.append((name, to_int(count) or 0))
+    return out
+
+
+def search_stream_check_once(launch):
+    """Every step's searches ended, one on_done each, no late page taken, and no contract rule broken but the one Fake A
+    breaks on purpose in stream_cancel."""
+    found = search_stream_steps(launch)
+    problems, tasks = [], 0
+    for step in SEARCH_STREAM_STEPS:
+        r = found.get(step)
+        if r is None:
+            problems.append("no %s step" % step)
+            continue
+        wants = [("settled", "1"), ("done_once", "1"), ("late_taken", "0")]
+        if step == "stream_enter":
+            wants.append(("return_done_once", "1"))  # Fake B's, after its line's own record
+        reasons = ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in wants if r.get(name) != want]
+        if r.get("violations") is None:
+            reasons.append("no contract record")
+        reasons += ["%s %d" % (name.replace("_", " "), count) for name, count in search_stream_violations(r)
+                    if not (step == "stream_cancel" and name == SEARCH_STREAM_LATE)]
+        if (to_int(r.get("tasks")) or 0) < 1:
+            reasons.append("no search")
+        if reasons:
+            problems.append("%s: %s" % (step, ", ".join(reasons)))
+        tasks += to_int(r.get("tasks")) or 0
+    return (SEARCH_STREAM_ONCE, not problems, "; ".join(problems) if problems else
+            "%d searches in %d steps, one on_done each; no contract rule broken but Fake A's late page in stream_cancel, "
+            "its script's" % (tasks, len(SEARCH_STREAM_STEPS)))
+
+
+def search_stream_end_words(r):
+    """How Fake A's end and Fake C's first page came, and Fake A's rows then."""
+    return "Fake A ended %s ms %s Fake C's first page, its rows %s filled, %s blank" % (
+        r.get("apart_ms", "-"), "after" if r.get("later_first") == "1" else "before", r.get("a_filled", "-"), r.get("a_blank", "-"))
+
+
+def search_stream_check_error(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_ERROR,
+        lambda step: (("settled", "1"), ("line_ok", "1"), ("rule_ok", "1"), ("a_filled", "1"), ("c_filled", "2")),
+        lambda step, r: "\"Fake A \u2014 Fake failed\"; its row stays, Fake C's 2 come; " + search_stream_end_words(r), ("stream_error",))
+
+
+def search_stream_check_partial(launch):
+    wants = {"stream_keep": (("order_ok", "1"), ("later_first", "1"), ("rule_ok", "1"), ("collapse_moved", "0")),
+             "stream_collapse": (("order_ok", "1"), ("later_first", "0"), ("rule_ok", "1"), ("a_blank", "0"))}
+    what, passed, evidence = search_stream_step_check(
+        launch, SEARCH_STREAM_PARTIAL, lambda step: (("settled", "1"),) + wants[step],
+        lambda step, r: "%s: %s, %s lines moved up" % (step, search_stream_end_words(r), r.get("collapse_moved", "-")),
+        ("stream_keep", "stream_collapse"))
+    r = search_stream_steps(launch).get("stream_collapse")
+    if r is not None and not (to_int(r.get("collapse_moved")) or 0):
+        evidence = ("" if passed else evidence + "; ") + "stream_collapse: nothing moved up"
+        passed = False
+    return (what, passed, evidence)
+
+
+def search_stream_check_enter(launch):
+    """Fake B never searched by typing, in any step, and once by the Return."""
+    what, passed, evidence = search_stream_step_check(
+        launch, SEARCH_STREAM_ENTER,
+        lambda step: (("settled", "1"), ("line_ok", "1"), ("marked_local", "1"), ("shown", "1"), ("searches_after", "1")),
+        lambda step, r: "\"Press Return to search Fake B\" till the Return, then one search; the Return's Show was Local's",
+        ("stream_enter",))
+    typed = ["%s: Fake B searched %s times by typing" % (step, r.get("searches_b", "-"))
+             for step, r in search_stream_steps(launch).items() if not r.get("why") and r.get("searches_b") != "0"]
+    if typed:
+        return (what, False, "; ".join(([] if passed else [evidence]) + typed))
+    return (what, passed, evidence)
+
+
+def search_stream_check_sections(launch):
+    """Each step's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
+    waits or the median it is noted, not failed (D561): the product's cost with three more sources, for the user to weigh. A
+    pass at the wall ceiling fails, as does a step with no line, or no line with sampled waits."""
+    lines = search_records(launch, "search_stream_sections")
+    parts = {(r.get("step"), r.get("part")) for r in lines}
+    missing = ["%s %s" % (step, part) for step in SEARCH_STREAM_STEPS for part in SEARCH_STREAM_PARTS if (step, part) not in parts]
+    if missing:
+        return (SEARCH_STREAM_SECTIONS, False, "no line for " + ", ".join(missing))
+    if not any(search_flow_judges(r) for r in lines):
+        return (SEARCH_STREAM_SECTIONS, False, "no line with sampled waits")
+    problems = []
+    words = search_flow_pass_problems(lines, problems)
+    walls = [to_float(r.get("busy_max_ms")) for r in lines]
+    walls = [SEARCH_INF if v is None else v for v in walls]
+    if not problems:
+        return (SEARCH_STREAM_SECTIONS, True, "%d parts; longest pass %.2f ms (%s)%s" % (
+            len(lines), max(walls), search_flow_pick_name(lines[walls.index(max(walls))]), words) + search_flow_saves_text(lines))
+    over = [r for r in lines if search_flow_judges(r) and (search_flow_judged_value(r) or 0.0) >= SEARCH_FLOW_PASS_MS]
+    evidence = "; ".join(problems)
+    if over:
+        evidence += "; over it: " + ", ".join("%s %s ms (the probe's own %s left out)" % (
+            search_flow_pick_name(r), r.get("judged_max_ms", "-"), r.get("judged_probe_ms", "-")) for r in over)
+    failed = any(wall >= SEARCH_FLOW_WALL_MS for wall in walls)
+    return (SEARCH_STREAM_SECTIONS, False if failed else SEARCH_STREAM_NOTED, evidence + search_flow_saves_text(lines))
+
+
+def search_stream_checks(launch):
+    trial = search_flow_trial_of(launch)
+    if trial is None or not search_plan_stream(launch, trial):
+        return [(SEARCH_STREAM_RAN, False, "no search_flow trial with the plan's stream in this launch")]
+    return [search_stream_check_ran(launch, trial), search_stream_check_pages(launch), search_stream_check_frames(launch),
+            search_stream_check_cancel(launch), search_stream_check_once(launch), search_stream_check_error(launch),
+            search_stream_check_partial(launch), search_stream_check_enter(launch), search_stream_check_sections(launch)]
+
+
+def search_stream_summary(launch, fail):
+    """The launch's checks in a line: pass, with what is noted (a product finding, not a fail, D561), or fail and which."""
+    checks = search_stream_checks(launch)
+    noted = [what for what, passed, _ in checks if passed == SEARCH_STREAM_NOTED]
+    failed = [what for what, passed, _ in checks if not passed]
+    return (fail + "; ".join(failed) if failed else "pass") + ("; noted: " + "; ".join(noted) if noted else "")
+
+
+def search_stream_verdict(folder):
+    """One --search-stream launch: pass (with what is noted), or fail and which checks."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    return search_stream_summary(launch, "fail: ")
+
+
+def search_stream_report(folder):
+    """The launch's checks, each step's record and moves, its passes by part, and what a refresh costs, as markdown."""
+    launch = verdict_launch(folder)
+    launch.done = read_done(folder)
+    lines = ["## Search stream (U3-2)", "", "Launch %s. \"Search stream trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
+             "| Check | Result | Evidence |", "|---|---|---|"]
+    for what, passed, evidence in search_stream_checks(launch):
+        lines.append("| %s | %s | %s |" % (
+            what, SEARCH_STREAM_NOTED if passed == SEARCH_STREAM_NOTED else "pass" if passed else "FAIL", evidence))
+
+    def table(tag, head, fields):
+        records = search_records(launch, tag)
+        if not records:
+            return []
+        return ["", "| %s |" % " | ".join(head), "|" + "---|" * len(head)] + [
+            "| %s |" % " | ".join((r.get(field) or "-").replace("_", " ") if field in ("step", "first_move", "violations", "cause",
+                                                                                    "collapsed_by") else r.get(field, "-")
+                                  for field in fields) for r in records]
+
+    lines += table("search_stream_step", ("Step", "Ok", "Settled", "Keys", "Searches", "One end each", "Fake A's pages",
+                                          "Fake C's pages", "Redraws", "Late offered", "Late taken", "Violations",
+                                          "Fake B's searches by typing"),
+                   ("step", "ok", "settled", "keys", "tasks", "done_once", "pages_a", "pages_c", "refreshes", "late_offered",
+                    "late_taken", "violations", "searches_b"))
+    lines += table("search_stream_frames", ("Step", "Redraws", "Filled rows", "Show all", "Moved", "Other row", "Gone", "First"),
+                   ("step", "refreshes", "filled", "show_alls", "moved", "id_changed", "gone", "first_move"))
+    lines += table("search_stream_soft", ("Step", "Placeholders moved", "Stale moved", "Cause", "Collapsed", "Show all moved by "
+                                          "its own source", "Moved at the Return", "Most pt", "Moved as a source came or went"),
+                   ("step", "placeholders_moved", "stale_moved", "cause", "collapsed_by", "show_all_moved", "return_moved",
+                    "return_most", "source_moved"))
+    # The refresh's parts in each part's two passes (D591): the longest by the clock, and the one with the most CPU and waits.
+    for title, kind in (("longest pass", "busy"), ("pass with the most CPU and waits", "judged")):
+        wall = "busy_max_ms" if kind == "busy" else "judged_wall_ms"
+        lines += ["", "Each part's %s:" % title] + table(
+            "search_stream_sections", ("Step", "Part", "Lines drawn", "Wall ms", "At ms", "CPU ms", "Probe's own ms", "Blocked ms",
+                                       "Refreshes", "Refresh ms", "Local's deliveries ms", "Keys", "Typing ms", "Host ms",
+                                       "Local ms", "Cover ms", "CPU and waits ms", "Draw ms", "Load"),
+            ("step", "part", "lines", wall) + tuple(kind + "_" + field for field in (
+                "at_ms", "cpu_ms", "probe_ms", "blocked_ms", "refreshes", "refresh_ms", "deliver_ms", "keys", "type_ms",
+                "host_ms", "local_ms", "cover_ms")) + ("judged_max_ms", "draw_max_ms", "load1"))
+    costs = table("search_stream_refresh", ("Lines drawn", "Refreshes", "Mean us", "Most us"),
+                  ("lines", "refreshes", "mean_us", "max_us"))
+    if costs:
+        lines += ["", "What a refresh costs by the lines it draws:"] + costs
+    return "\n".join(lines) + "\n"
+
+
+def search_stream_lines(launches):
+    """The label report's word on its search stream launches: each one's verdict, and where the numbers are."""
+    taken = [l for l in launches if search_plan_stream(l, search_flow_trial_of(l))]
+    if not taken:
+        return []
+    lines = ["## Search stream", "",
+             "The jl_search element typed into while the probe's fake sources send pages (U3-2, \"Search stream trial\" in "
+             "docs/OPEN_PATH_PROBE.md). The numbers are probe_report.py --search-stream-report over the launch's folder.", ""]
+    for launch in taken:
+        lines.append("- %s: %s." % (launch.describe(), search_stream_summary(launch, "FAIL: ")))
     return lines + [""]
 
 
@@ -13863,6 +14238,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(search_lines(launches))
     lines.extend(search_host_lines(launches))
     lines.extend(search_flow_lines(launches))
+    lines.extend(search_stream_lines(launches))
     lines.extend(kinds_lines(launches))
     lines.extend(fileinfo_lines(launches))
     lines.extend(group_lines(launches))
@@ -14573,6 +14949,10 @@ def main():
     parser.add_argument("--search-flow-recur", metavar="FOLDER", nargs=2, help="prints whether a pick the sections rule "
                         "forgave (over 16 ms by the clock, under it in CPU and waits) was forgiven in both of two runs' "
                         "launches of the same row (U3-2 P1): pass, or fail and which picks; exits 2 on a fail")
+    parser.add_argument("--search-stream-verdict", metavar="FOLDER", help="prints what one --search-stream launch came to "
+                        "(U3-2): pass, with a pass over the CPU rule noted, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--search-stream-report", metavar="FOLDER", help="prints one --search-stream launch's checks and "
+                        "numbers (U3-2) as markdown; exits 2 if a check failed")
     parser.add_argument("--notify-check", metavar="FOLDER", help="prints what one notify_check launch found (A0): whether "
                         "an in-process configStore write fires addNotify, by write, and on which thread; exits 2 if the "
                         "check didn't finish clean")
@@ -14668,6 +15048,18 @@ def main():
         verdict = search_flow_verdict(folder)
         if args.search_flow_report:
             sys.stdout.write(search_flow_report(folder))
+        else:
+            print(verdict)
+        if verdict.startswith("fail"):
+            sys.exit(2)
+        return
+    if args.search_stream_verdict or args.search_stream_report:
+        folder = args.search_stream_verdict or args.search_stream_report
+        if not os.path.isdir(folder):
+            sys.exit("no such folder: " + folder)
+        verdict = search_stream_verdict(folder)
+        if args.search_stream_report:
+            sys.stdout.write(search_stream_report(folder))
         else:
             print(verdict)
         if verdict.startswith("fail"):

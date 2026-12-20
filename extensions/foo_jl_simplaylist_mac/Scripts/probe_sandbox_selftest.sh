@@ -1149,6 +1149,48 @@ def search_host_trial(index, trial):
 # the Shows near the ceiling take 9 ms. S43's K6: the links' lines and step in launches 1 and 3, after split_menu, after the
 # shell's PNG, and alone in the plain launch (plan "plain": 1); with app_mode flow_links_bad a double-click navigates, and
 # the split launch finds nothing in both sources.
+# U3-2: the stream launch (plan "stream": 1, launch --fake-source stream, recorded in fake_source_env) is search_stream_trial's:
+# each stream step's passes, rows on record, soft moves and record of its searches. With app_mode stream_moved a filled row
+# moves in stream_error; with stream_slow a pass of stream_cancel is over the CPU rule.
+STREAM_STEPS = (
+    ("stream_pages_50", "gap_ms=50 a_filled=7 c_filled=4"), ("stream_pages_200", "gap_ms=200 a_filled=7 c_filled=4"),
+    ("stream_pages_1000", "gap_ms=1000 a_filled=7 c_filled=4"),
+    ("stream_cancel", "gap_ms=200 second_page=1 drawn=6 stale_refreshes=3 stale_kept=1 filled_in=1"),
+    ("stream_error", "gap_ms=200 line_ok=1 c_filled=2 later_first=0 apart_ms=280.0 a_filled=1 a_blank=0 a_waiting=0 rule_ok=1"),
+    ("stream_keep", "tries=1 order_ok=1 collapse_moved=0 later_first=1 apart_ms=600.0 a_filled=1 a_blank=6 a_waiting=0 rule_ok=1"),
+    ("stream_collapse", "tries=1 order_ok=1 collapse_moved=5 later_first=0 apart_ms=440.0 a_filled=1 a_blank=0 a_waiting=0 rule_ok=1"),
+    ("stream_enter", "line_ok=1 marked_local=1 shown=1 searches_after=1 return_done_once=1"),
+)
+def search_stream_trial(index, note):
+    spec = os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset")
+    with open(os.path.join(fake, "fake_source_env"), "w") as f:
+        f.write(spec)
+    if spec != "stream":
+        note("trial_end", "kind=search_flow status=no_stream_fakes elapsed_ms=0 steps=0 passed=0 guard_stops=0")
+        return
+    note("search_stream_sources", "warm=1 order=Local,Fake_A,Fake_B,Fake_C tracks=46 warm_ms=400.0")
+    for name, fields in STREAM_STEPS:
+        for part, wall in (("typing", 8.0), ("after", 19.0 if mode == "stream_slow" and name == "stream_cancel" else 6.0)):
+            note("search_stream_sections", "step=%s part=%s lines=28 busy_max_ms=%.2f passes=40 busy_at_ms=80.0 busy_key=1 "
+                 "busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=3.00 busy_deliver_ms=0.10 busy_type_ms=4.00 "
+                 "cpu_max_ms=%.2f busy_probe_ms=0.30 busy_blocked_ms=0.00 judged_max_ms=%.2f judged_wall_ms=%.2f "
+                 "judged_at_ms=80.0 judged_cpu_ms=%.2f judged_probe_ms=0.30 judged_wait_ms=0.00 judged_blocked_ms=0.00 "
+                 "judged_lock_calls=1 judged_gate_waits=0 judged_pageins=0 unpaged_max_ms=%.2f draw_max_ms=1.00 state_saves=0 "
+                 "state_save_max_ms=0.00 load1=1.00 sampler=1 judged_refreshes=1 judged_refresh_ms=3.00" % (
+                     name, part, wall, wall - 0.5, wall - 0.5, wall - 0.8, wall, wall - 0.5, wall - 0.8))
+        moved = 1 if mode == "stream_moved" and name == "stream_error" else 0
+        note("search_stream_frames", "step=%s refreshes=20 filled=13 show_alls=4 moved=%d id_changed=0 gone=0 first_move=%s" % (
+            name, moved, "Fake_C/tracks/0/502.0/480.0" if moved else "-"))
+        note("search_stream_soft", "step=%s placeholders_moved=0 stale_moved=0 cause=none collapsed_by=none show_all_moved=0 "
+             "return_moved=0 return_most=0.0 source_moved=0" % name)
+        late = name == "stream_cancel"
+        note("search_stream_step", "step=%s ok=1 playing=0 guard_stops=0 %s settled=1 keys=6 tasks=13 done_once=1 pages_a=4 "
+             "pages_c=4 last_a=8 last_c=4 refreshes=20 late_offered=%d late_taken=0 violations=%s searches_b=0" % (
+                 name, fields, 2 if late else 0, "Fake_A.page_after_cancel:2" if late else "none"))
+    note("search_stream_refresh", "lines=28 refreshes=96 mean_us=3600.0 max_us=5100.0")
+    note("trial_end", "kind=search_flow status=ok elapsed_ms=60000 steps=%d passed=%d guard_stops=0" % (
+        len(STREAM_STEPS), len(STREAM_STEPS)))
+
 search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
@@ -1171,6 +1213,7 @@ def search_flow_trial(index, trial):
     instant_plan = 1 if trial.get("instant") else 0
     search_mode = pinned.get("search_mode", 0) or 0
     plain = 1 if trial.get("plain") else 0
+    stream = 1 if trial.get("stream") else 0
     def links(name, cases):
         passed = 0
         for case, body in cases:
@@ -1190,12 +1233,17 @@ def search_flow_trial(index, trial):
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
     note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
          "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d instant_plan=%d "
-         "search_mode=%d plain_plan=%d page_asked=%d" % (element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell,
-                             split_plan, split, instant_plan, search_mode, plain, shell))
+         "search_mode=%d plain_plan=%d page_asked=%d stream_plan=%d fake=%s" % (
+             element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell, split_plan, split,
+             instant_plan, search_mode, plain, shell, stream,
+             {"1": "plain", "stream": "stream"}.get(os.environ.get("SPL_PROBE_FAKE_SOURCE"), "none")))
     if not element:
         note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
     note("search_picks", "picks=12 keyword_skips=0")
+    if stream:
+        search_stream_trial(index, note)
+        return
     note("search_flow_ref", "engine=%s n=10000 ok=1 ms=20.00" % ("own" if engine == 1 else "core"))
     writes = "playlists_same=1 browser_same=1 undo_same=1 active_same=1"
     if split_plan:
@@ -4558,7 +4606,7 @@ same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vc
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
 
 # How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
-REUSE_TAIL="--search-host, --search-flow, --kinds or --fileinfo): no timing runs on its layout or with its keys"
+REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds or --fileinfo): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -6292,6 +6340,53 @@ output_has "the plain panel's too" "Search flow, search_flow_plain: fail: Album 
 output_has "the shell launch has no double-click" "Search flow, search_flow_shell: pass"
 output_has "a split launch with nothing in both sources says what it didn't test" "Search flow, search_flow_splitlocal: pass; not tested: With Local split a navigation shows"
 if grep -q '^| With Local split a navigation shows .* | not tested | NOT TESTED: ' "$ROOT/out/sf4.search_flow.md"; then ok; else bad "the numbers call the split's link a pass"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: search stream (U3-2)"
+expect_measure "it needs a label" 1 -- --search-stream
+expect_measure "not with the search flow" 1 -- --search-stream --search-flow --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search host" 1 -- --search-host --search-stream --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor File Info" 1 -- --fileinfo --search-stream --label ss0
+output_has "says so" "--search-stream takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "--engine doesn't go with it" 1 -- --search-stream --engine own --label ss0
+expect_measure "nor rows" 1 -- --search-stream --rows search_flow --label ss0
+expect_measure "nor a reused copy" 1 -- --search-stream --reuse-run --label ss0
+expect_measure "nor a style" 1 -- --search-stream --style rows --label ss0
+expect_measure "a dry run" 0 -- --search-stream --label ssdry --dry-run
+output_has "its layout" "probe_sandbox.sh prepare-run --layout $(dirname "$DRIVER")/layouts/search-browser.txt --active"
+output_has "the stream fakes registered" "--plan-file $ROOT/out/ssdry.search_stream.r1.app.a1/plan-input.json --fake-source stream"
+output_has "the launch" "ssdry.search_stream.r1.app.a1: search_flow with search-browser.txt, Browsing on, the three fake sources of the stream spec"
+output_has "the quit's check" "probe_sandbox.sh quit-check ssdry.search_stream.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --search-stream-verdict"
+same "it writes nothing" "$(launch_folders ssdry)" "0"
+expect_measure "the launch" 0 -- --search-stream --label ss1
+output_has "its verdict" "Search stream: pass"
+output_has "where the numbers are" "The numbers: $ROOT/out/ss1.search_stream.md"
+same "the plan: the stream, its fixture, the own engine and Preview pinned" "$(plan_search_flow "$ROOT/out/ss1.search_stream.r1.app.a1/plan.json")" \
+    "['search_flow'] ['f10k', 'kind', 'stream'] {\"jl.browsing.enabled\": 1, \"search_engine\": 1, \"search_mode\": 0} search_stream app"
+same "with the stream fakes asked for" "$(cat "$FAKE/fake_source_env")" "stream"
+same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=stream' "$FAKE/open.log")" "1"
+same "its quit checked" "$(inflight_status ss1.search_stream.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "ss1.search_stream"
+if grep -q '^| No filled row moves | pass |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers have no row for the rows' places"; fi
+if grep -q '^| 28 | 96 | 3600.0 | 5100.0 |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers don't say what a refresh costs"; fi
+if report_of ss1 | grep -q '^- search_stream r1 app: pass\.$'; then ok; else bad "the label report has no search stream line"; fi
+same "and not as a search flow launch" "$(report_of ss1 | grep -c '^## Search flow')" "0"
+same "and no search idle flag for it" "$(report_of ss1 | grep -c 'with no jl_search')" "0"
+expect_measure "a rerun has nothing to do" 0 -- --search-stream --label ss1
+output_has "says so" "Nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label ss1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo stream_moved > "$FAKE/app_mode"
+expect_measure "a filled row that moved fails it" 2 -- --search-stream --label ss2
+output_has "says which" "Search stream: fail: No filled row moves"
+output_has "and exits" "a check of the search stream trial failed"
+echo stream_slow > "$FAKE/app_mode"
+expect_measure "a pass over the CPU rule is noted, not failed" 0 -- --search-stream --label ss3
+output_has "says so" "Search stream: pass; noted: Sections while streaming"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

@@ -20143,6 +20143,12 @@ struct MainBusyWatch {
         resetSaves = g_stateSaves.count;
         saveMaxMs = 0;
     }
+    // The same from inside a pass, which then counts whole from here on: a step in two parts leaves no pass out (U3-2 P3).
+    void resetInPass() {
+        const uint64_t since = wokeNs;
+        reset();
+        wokeNs = since;
+    }
 };
 
 MainBusyWatch g_mainBusy;
@@ -20235,6 +20241,18 @@ std::string mainBusyMoreFields() {
         (unsigned long long)j.spans[pt::kAbort].calls, (unsigned long long)j.gate.count, (unsigned long long)j.pageins,
         std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, (unsigned long long)(g_stateSaves.count - w.resetSaves), w.saveMaxMs,
         load[0], sampler ? 1 : 0);
+}
+
+// U3-2 P3: the judged pass's own share of what busy_* says of the longest one: the element's refreshes, Local's deliveries
+// and the typing by the clock, the host's, Local's and the cover's blocks in CPU.
+std::string mainBusyJudgedParts() {
+    namespace pt = simplaylist::probe_time;
+    const MainBusyCounters &j = g_mainBusy.judged;
+    const auto ms = [](uint64_t ns) { return (double)ns / 1e6; };
+    return formatted("judged_refreshes=%llu judged_refresh_ms=%.2f judged_deliver_ms=%.2f judged_keys=%llu judged_type_ms=%.2f "
+                     "judged_host_ms=%.2f judged_local_ms=%.2f judged_cover_ms=%.2f",
+                     (unsigned long long)j.refreshes, ms(j.refreshNs), ms(j.deliverNs), (unsigned long long)j.keys,
+                     ms(j.typeNs), ms(j.spans[pt::kHost].cpuNs), ms(j.spans[pt::kLocal].cpuNs), ms(j.spans[pt::kCover].cpuNs));
 }
 
 // The stacks taken since the last call, as "# main_blocked" lines: when their pass began from the reset, as busy_at_ms, the
@@ -21045,6 +21063,8 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // split_menu, the strip's menu read back, and split_link (K6); then the trial ends.
 // The Instant launch (plan "instant": 1, search_mode pinned 1, S43's K2, at flowInstantCandidates): no picks typed; its own
 // steps, each a text that fills the Browser or must not; then the trial ends.
+// The stream launch (plan "stream": 1, --search-stream, U3-2 P3, at flowStream): Local and the three fake sources, no
+// reference index; its own steps, each a pick's first keys typed while the fakes send pages; then the trial ends.
 // Only counts, times, a text's length and its pick's number reach the events file: never a typed text.
 
 constexpr uint64_t kFlowSettleWaitNs = 15 * NSEC_PER_SEC;
@@ -21063,6 +21083,8 @@ struct FlowCandidate {
     long pick = -1;
     size_t hits = 0;
 };
+
+struct StreamRun;  // the stream launch's (U3-2 P3)
 
 struct FlowRun {
     NSUInteger index = 0;
@@ -21131,6 +21153,9 @@ struct FlowRun {
     unsigned linksOk = 0;
     int linkRows = -1;  // FlowLinkCase::rows the overlay holds; -1 for none
     std::string activeGuid;  // the playlist active before the links' cases made another one so; "" while none did
+    // The stream launch (plan "stream": 1, U3-2 P3).
+    bool stream = false;
+    std::shared_ptr<StreamRun> streamRun;
     unsigned steps = 0;
     unsigned passed = 0;
     RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
@@ -21813,6 +21838,7 @@ void flowSplitShowAll(FlowRunPtr run);
 void flowInstantCandidates(FlowRunPtr run);
 void flowLinks(FlowRunPtr run, const char *step);
 void flowPlainLinks(FlowRunPtr run);
+void flowStream(FlowRunPtr run);
 
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -21874,6 +21900,10 @@ void flowKeys(FlowRunPtr run) {
     }
     if (run->plain) {
         flowPlainLinks(run);
+        return;
+    }
+    if (run->stream) {
+        flowStream(run);
         return;
     }
     run->pick = 0;
@@ -25705,6 +25735,600 @@ void flowLinks(FlowRunPtr run, const char *step) {
     flowLinkNext(run);
 }
 
+// --- U3-2 P3's stream launch (plan "stream": 1, measure_open_path.sh --search-stream; docs/OPEN_PATH_PROBE.md, "Search
+// stream trial") ---
+//
+// Local and the three fakes of the "stream" spec (SearchProbeFake.h): Fake A, tracks and albums, Fake B, Enter-only, Fake
+// C, Single with a 400 ms debounce. Each step types a pick's first keys (spl_probe::kStreamKeys) a character every
+// kFlowKeyMs while the fakes send pages by its script, and waits until Local's, A's and C's last searches have ended. At
+// every refresh of the element the results' lines are read (probeRows) and held to S40's promise: while the text stays the
+// same a filled row keeps its id and its frame on screen, and a Show all with its count its frame, unless its own source
+// ended part-filled (spl_probe::StreamFrames).
+//   stream_pages      at each of kStreamGapsMs: A 4 pages of 2 tracks and 1 album, the first a gap after its search, its
+//                     total 8; C 4 pages of 1 track
+//   stream_cancel     A 5 pages at 200 ms, sending the next one even after a cancel; its second page in, one more key: A's
+//                     late page not taken, its rows stale in their places until its first page of the new text, then filled
+//                     in those places
+//   stream_error      A 1 track at 200 ms, then failed: "Fake A — Fake failed"; its row stays
+//   stream_keep       A 1 track and no album, ended after C's first page: A's empty slots stay, blank
+//   stream_collapse   the same, ended before C's first page: A's empty slots go, and what C has not drawn yet moves up
+//   stream_enter      B not searched by any typing, its line "Press Return to search Fake B"; then Return in the field, the
+//                     mark on Local: B searched once. What moves from the Return until the cover lifts is reported alone
+// keep and collapse are typed once more when their two events came in the other order, or under kStreamApartMs apart.
+//
+// Lines, one of each a step: "# search_stream_step" (the host's record of the step's searches, the fakes' pages, what the
+// step checks), "# search_stream_frames" (judged), "# search_stream_soft" (reported), and "# search_stream_sections" twice,
+// part=typing up to a hop after the last key and part=after from there, the busy watch's fields as "# search_flow_sections"
+// has them. At the end "# search_stream_refresh", what a refresh costs by the lines it draws. Places, counts and times
+// alone: never an id, a title or a text.
+
+constexpr int64_t kStreamAfterMs = 5000;    // how long past its script a step waits for its searches' ends
+constexpr int64_t kStreamDebounceMs = 400;  // Fake C's
+constexpr size_t kStreamTracks = 12;        // behind each fake's rows, every one another file or subsong
+
+static_assert((int)SearchSession::ItemType::SourceHeader == (int)spl_probe::StreamLine::Header &&
+              (int)SearchSession::ItemType::SectionTitle == (int)spl_probe::StreamLine::Title &&
+              (int)SearchSession::ItemType::Row == (int)spl_probe::StreamLine::Row &&
+              (int)SearchSession::ItemType::ShowAll == (int)spl_probe::StreamLine::ShowAll);
+static_assert((int)SearchSession::RowState::Filled == (int)spl_probe::StreamState::Filled &&
+              (int)SearchSession::RowState::Stale == (int)spl_probe::StreamState::Stale &&
+              (int)SearchSession::RowState::Placeholder == (int)spl_probe::StreamState::Placeholder &&
+              (int)SearchSession::RowState::Blank == (int)spl_probe::StreamState::Blank);
+
+struct StreamRun {
+    spl_probe::StreamFrames frames;
+    spl_probe::StreamStaleWatch stale;
+    spl_probe::StreamRefreshCosts costs;
+    uint64_t refreshNs = 0;             // the element's refreshes' time as the last one ended
+    std::vector<spl_probe::StreamRow> rows;  // as of the last refresh
+    size_t local = SIZE_MAX;            // the session's sources
+    size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
+    size_t at = 0;                      // the step
+    size_t pick = 0;                    // the next text's pick
+    std::vector<std::string> keys;      // the step's text, key by key (never logged)
+    uint64_t lastKeyNs = 0;
+    unsigned tries = 0;                 // keep's and collapse's
+};
+using StreamRunPtr = std::shared_ptr<StreamRun>;
+
+// The element's hook after each refresh: the probe's own work, in no pass's judged time. Nothing of it outlives the trial:
+// the run is asked for, not held.
+void streamRefreshed() {
+    ProbeOwn own;
+    const FlowRunPtr run = g_flowRun.lock();
+    if (!run || run->finished || !run->streamRun) return;
+    StreamRun &s = *run->streamRun;
+    const uint64_t total = [JLSearchController probeRefreshTotalNs];
+    const uint64_t cost = total - s.refreshNs;
+    s.refreshNs = total;
+    const JLSearchProbeRows now = [run->element probeRows];
+    if (now.shown) s.costs.add(now.lines.size(), cost);
+    s.rows.clear();
+    s.rows.reserve(now.lines.size());
+    for (const JLSearchProbeRows::Line &line : now.lines) {
+        spl_probe::StreamRow row;
+        row.line = (spl_probe::StreamLine)line.item.type;
+        row.source = line.item.source;
+        row.section = (int)line.item.section;
+        row.slot = line.item.slot;
+        row.state = (spl_probe::StreamState)line.item.state;
+        row.id = line.rowId;
+        row.x = NSMinX(line.frame);
+        row.top = NSMaxY(line.frame);
+        row.height = line.frame.size.height;
+        s.rows.push_back(std::move(row));
+    }
+    const std::string text = LocalQuery::normalize(run->element.searchBar.text.UTF8String ?: "");
+    s.frames.refreshed(text, now.shown, s.rows);
+    s.stale.refreshed(text, now.shown, s.rows);
+}
+
+std::string streamName(const char *name) {
+    std::string out = name;
+    std::replace(out.begin(), out.end(), ' ', '_');
+    return out;
+}
+
+// A source's last search of the step, as the host recorded it; nullptr for none.
+const simplaylist::search::HostProbeTask *streamLastTask(size_t source) {
+    const simplaylist::search::HostProbeTask *last = nullptr;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        if (task.source == source && (!last || task.startNs >= last->startNs)) last = &task;
+    }
+    return last;
+}
+
+// Every search recorded has ended, and Local, A and C (B too with enter) have each searched since the last key.
+bool streamSettled(const StreamRun &s, bool enter) {
+    if (!hostAllDone()) return false;
+    std::vector<size_t> sources = {s.local, s.fakes[0], s.fakes[2]};
+    if (enter) sources.push_back(s.fakes[1]);
+    for (size_t source : sources) {
+        const simplaylist::search::HostProbeTask *last = streamLastTask(source);
+        if (!last || last->startNs < s.lastKeyNs) return false;
+    }
+    return true;
+}
+
+// What the host's record and the fakes say of the step's searches. ended: each had its one on_done.
+struct StreamRecord {
+    size_t tasks = 0;
+    bool endedOnce = true;
+    size_t lateOffered = 0;
+    size_t lateTaken = 0;
+    std::string violations;  // "Fake_A.page_after_cancel:2", "none"
+};
+
+StreamRecord streamRecord() {
+    StreamRecord out;
+    for (const auto &task : simplaylist::search::hostProbeTasks()) {
+        out.tasks++;
+        out.endedOnce = out.endedOnce && task.dones == 1;
+        out.lateOffered += task.pagesAfterCancel;
+        out.lateTaken += task.pagesChangedAfterCancel;
+    }
+    out.endedOnce = out.endedOnce && out.tasks > 0;
+    for (size_t provider = 0; provider < simplaylist::search::providerCount(); provider++) {
+        const std::string name = streamName(simplaylist::search::providerName(provider).c_str());
+        for (const auto &[rule, count] : simplaylist::search::hostProbeViolations(provider)) {
+            out.violations += (out.violations.empty() ? "" : ",") + name + "." + streamName(rule.c_str()) + ":" +
+                              std::to_string(count);
+        }
+    }
+    if (out.violations.empty()) out.violations = "none";
+    return out;
+}
+
+// A source's rows as last drawn.
+struct StreamSlots {
+    size_t filled = 0;
+    size_t blank = 0;
+    size_t waiting = 0;  // placeholders and stale rows
+};
+
+StreamSlots streamSlots(const StreamRun &s, size_t source) {
+    StreamSlots out;
+    for (const spl_probe::StreamRow &row : s.rows) {
+        if (row.source != source || row.line != spl_probe::StreamLine::Row) continue;
+        if (row.state == spl_probe::StreamState::Filled) {
+            out.filled++;
+        } else if (row.state == spl_probe::StreamState::Blank) {
+            out.blank++;
+        } else {
+            out.waiting++;
+        }
+    }
+    return out;
+}
+
+// How Fake A's search ended against Fake C's rows, and whether its slots then are as S40 says: every slot kept, the unfilled
+// blank, when C showed rows of the text by then; else its filled rows alone.
+struct StreamEnd {
+    bool known = false;
+    bool laterFirst = false;  // C's first page came before A's end
+    double apartMs = 0;
+    StreamSlots slots;
+    bool rule = false;
+};
+
+StreamEnd streamEnd(const StreamRun &s, size_t sent) {
+    StreamEnd out;
+    const simplaylist::search::HostProbeTask *a = streamLastTask(s.fakes[0]);
+    const simplaylist::search::HostProbeTask *c = streamLastTask(s.fakes[2]);
+    if (!a || !c || a->doneNs == 0 || c->trackPageNs == 0) return out;
+    out.known = true;
+    out.laterFirst = c->trackPageNs < a->doneNs;
+    out.apartMs = (double)(out.laterFirst ? a->doneNs - c->trackPageNs : c->trackPageNs - a->doneNs) / 1e6;
+    out.slots = streamSlots(s, s.fakes[0]);
+    const size_t all = SearchSession::slotCount(SearchSession::Section::Tracks) +
+                       SearchSession::slotCount(SearchSession::Section::Albums);
+    const size_t blank = out.laterFirst ? all - sent : 0;
+    out.rule = out.slots.filled == sent && out.slots.blank == blank && out.slots.waiting == 0;
+    return out;
+}
+
+std::string streamEndFields(const StreamEnd &end) {
+    return formatted("later_first=%d apart_ms=%.1f a_filled=%zu a_blank=%zu a_waiting=%zu rule_ok=%d",
+                     end.known ? (end.laterFirst ? 1 : 0) : -1, end.apartMs, end.slots.filled, end.slots.blank,
+                     end.slots.waiting, end.rule ? 1 : 0);
+}
+
+bool streamStripHas(const FlowRun &run, const std::string &text) {
+    for (NSString *line in [run.element.strip shownTexts]) {
+        if (text == (line.UTF8String ?: "")) return true;
+    }
+    return false;
+}
+
+const char *streamSectionName(const spl_probe::StreamMove &move) {
+    if (move.showAll) return "show_all";
+    switch ((SearchSession::Section)move.section) {
+        case SearchSession::Section::Tracks: return "tracks";
+        case SearchSession::Section::Albums: return "albums";
+        case SearchSession::Section::Artists: return "artists";
+        default: return "-";
+    }
+}
+
+std::string streamSourceName(const StreamRun &s, size_t source) {
+    for (size_t slot = 0; slot < fake::kSlots; slot++) {
+        if (s.fakes[slot] == source) return streamName(fake::name(slot));
+    }
+    return source == s.local ? "Local" : "-";
+}
+
+// The frames as judged and as reported so far. return_moved stays 0 until stream_enter's Return, whose own line is its
+// second soft one.
+void streamFramesNote(const FlowRun &run, const char *step) {
+    const StreamRun &s = *run.streamRun;
+    const spl_probe::StreamCounts &c = s.frames.counts();
+    const std::string first =
+        c.first.any ? formatted("%s/%s/%u/%.1f/%.1f", streamSourceName(s, c.first.source).c_str(),
+                                streamSectionName(c.first), c.first.slot, c.first.from, c.first.to)
+                    : std::string("-");
+    note("search_stream_frames",
+         "index=%lu step=%s refreshes=%zu filled=%zu show_alls=%zu moved=%zu id_changed=%zu gone=%zu first_move=%s",
+         (unsigned long)run.index, step, c.refreshes, c.filled, c.showAlls, c.moved, c.idChanged, c.gone, first.c_str());
+}
+
+void streamSoftNote(const FlowRun &run, const char *step) {
+    const spl_probe::StreamCounts &c = run.streamRun->frames.counts();
+    std::string causes, sources;
+    for (size_t i = 0; i < spl_probe::kStreamCauses; i++) {
+        if (c.softCauses[i] == 0) continue;
+        causes += (causes.empty() ? "" : ",") + std::string(spl_probe::streamCauseName((spl_probe::StreamCause)i)) + ":" +
+                  std::to_string(c.softCauses[i]);
+    }
+    for (const auto &[source, count] : c.collapsedBy) {
+        sources += (sources.empty() ? "" : ",") + streamSourceName(*run.streamRun, source) + ":" + std::to_string(count);
+    }
+    note("search_stream_soft",
+         "index=%lu step=%s placeholders_moved=%zu stale_moved=%zu cause=%s collapsed_by=%s show_all_moved=%zu "
+         "return_moved=%zu return_most=%.1f source_moved=%zu",
+         (unsigned long)run.index, step, c.placeholdersMoved, c.staleMoved, causes.empty() ? "none" : causes.c_str(),
+         sources.empty() ? "none" : sources.c_str(), c.showAllMoved, c.returnMoved, c.returnMost, c.sourceMoved);
+}
+
+// The busy watch's fields of a part of the step, with the lines the results had at its end.
+void streamSectionsNote(const FlowRun &run, const std::string &step, const char *part) {
+    note("search_stream_sections", "index=%lu step=%s part=%s lines=%zu busy_max_ms=%.2f passes=%zu %s %s %s",
+         (unsigned long)run.index, step.c_str(), part, run.streamRun->rows.size(), g_mainBusy.maxMs, g_mainBusy.passes,
+         mainBusyFields().c_str(), mainBusyMoreFields().c_str(), mainBusyJudgedParts().c_str());
+    mainBlockedNotes();
+}
+
+// What every step's line has: its searches as the host recorded them, the pages the fakes sent in all and for the last
+// text, and how often B was searched.
+std::string streamStepFields(const FlowRun &run, bool settled) {
+    const StreamRun &s = *run.streamRun;
+    const StreamRecord record = streamRecord();
+    const simplaylist::search::HostProbeTask *a = streamLastTask(s.fakes[0]);
+    const simplaylist::search::HostProbeTask *c = streamLastTask(s.fakes[2]);
+    return formatted("settled=%d keys=%zu tasks=%zu done_once=%d pages_a=%llu pages_c=%llu last_a=%u last_c=%u refreshes=%zu "
+                     "late_offered=%zu late_taken=%zu violations=%s searches_b=%llu",
+                     settled ? 1 : 0, s.keys.size(), record.tasks, record.endedOnce ? 1 : 0,
+                     (unsigned long long)fake::stats(0).pages, (unsigned long long)fake::stats(2).pages, a ? a->pages : 0,
+                     c ? c->pages : 0, s.frames.counts().refreshes, record.lateOffered, record.lateTaken,
+                     record.violations.c_str(), (unsigned long long)fake::stats(1).searches);
+}
+
+void flowStreamNext(FlowRunPtr run);
+
+// The step's line, and the next step.
+void streamStep(FlowRunPtr run, const std::string &step, bool ok, const std::string &fields) {
+    const bool quiet = !routerPlaying() && g_guardStops == 0;
+    run->steps++;
+    if (ok && quiet) run->passed++;
+    note("search_stream_step", "index=%lu step=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, step.c_str(),
+         ok && quiet ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->streamRun->at++;
+    run->streamRun->tries = 0;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowStreamNext(run);
+    });
+}
+
+fake::Script streamScript(uint32_t pages, uint32_t rows, uint32_t albums, int64_t firstMs, int64_t gapMs) {
+    fake::Script script;
+    script.pages = pages;
+    script.rows = rows;
+    script.total = pages * rows;
+    script.albumRows = albums;
+    script.firstDelayMs = firstMs;
+    script.gapMs = gapMs;
+    return script;
+}
+
+// The step's keys typed into the emptied field from key `from`, a character every kFlowKeyMs; then, right after the last.
+void streamTypeNext(FlowRunPtr run, size_t from, size_t to, dispatch_block_t then) {
+    flowGuard(run, ^{
+        StreamRun &s = *run->streamRun;
+        const std::string before = from == 0 ? std::string() : s.keys[from - 1];
+        s.lastKeyNs = nowNs();  // before the key: the host can start Local's search inside it
+        if (!flowType(*run, s.keys[from].substr(before.size()))) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = s.keys[from];
+        if (from + 1 >= to) {
+            then();
+            return;
+        }
+        flowAfter(run, spl_probe::kFlowKeyMs, ^{
+            streamTypeNext(run, from + 1, to, then);
+        });
+    });
+}
+
+// A step's typing: the field emptied, the next pick's keys (all but the last `left`), every count from here. A hop after the
+// last key its part=typing line; then runs, the busy watch on the part after.
+void streamType(FlowRunPtr run, const std::string &name, fake::Script a, fake::Script c, size_t left, dispatch_block_t then) {
+    StreamRun &s = *run->streamRun;
+    const auto normalize = [](const std::string &text) { return LocalQuery::normalize(text); };
+    s.keys.clear();
+    for (size_t tried = 0; tried < run->prefixes.size() && s.keys.empty(); tried++) {
+        s.keys = spl_probe::streamTexts(run->prefixes[s.pick++ % run->prefixes.size()], spl_probe::kStreamKeys, normalize);
+    }
+    if (s.keys.empty() || !flowClear(*run)) {
+        flowFinish(run, s.keys.empty() ? "no_picks" : "no_field");
+        return;
+    }
+    fake::setScript(0, a);
+    fake::setScript(1, streamScript(1, 2, 0, 50, 0));
+    fake::setScript(2, c);
+    fake::resetStats();
+    simplaylist::search::hostProbeRecord(true);
+    s.frames.begin();
+    s.stale = spl_probe::StreamStaleWatch();
+    if (left > 0) s.stale.begin(s.fakes[0], LocalQuery::normalize(s.keys[s.keys.size() - 1 - left]));
+    const size_t to = s.keys.size() - left;
+    const std::string step = name;
+    flowAfter(run, kFlowHopMs, ^{
+        g_mainBusy.resetInPass();
+        streamTypeNext(run, 0, to, ^{
+            flowAfter(run, 1, ^{
+                streamSectionsNote(*run, step, "typing");
+                g_mainBusy.resetInPass();
+                then();
+            });
+        });
+    });
+}
+
+// The step's searches ended, or limitMs past the last key; a hop for the redraw, then its sections, frames and soft lines.
+void streamEnded(FlowRunPtr run, const std::string &name, int64_t limitMs, void (^then)(bool settled)) {
+    const std::string step = name;
+    flowWait(run, run->streamRun->lastKeyNs, (uint64_t)limitMs * NSEC_PER_MSEC, ^bool {
+        return streamSettled(*run->streamRun, false);
+    }, ^(bool settled) {
+        flowAfter(run, kFlowHopMs, ^{
+            streamSectionsNote(*run, step, "after");
+            streamFramesNote(*run, step.c_str());
+            streamSoftNote(*run, step.c_str());
+            then(settled);
+        });
+    });
+}
+
+void streamPages(FlowRunPtr run, int64_t gapMs) {
+    const std::string step = formatted("stream_pages_%lld", (long long)gapMs);
+    streamType(run, step, streamScript(4, 2, 1, gapMs, gapMs), streamScript(4, 1, 0, gapMs, gapMs), 0, ^{
+        streamEnded(run, step, 4 * gapMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const StreamSlots a = streamSlots(*run->streamRun, run->streamRun->fakes[0]);
+            const StreamSlots c = streamSlots(*run->streamRun, run->streamRun->fakes[2]);
+            streamStep(run, step, settled && a.filled == 7 && c.filled == 4,
+                       formatted("gap_ms=%lld a_filled=%zu c_filled=%zu %s", (long long)gapMs, a.filled, c.filled,
+                                 streamStepFields(*run, settled).c_str()));
+        });
+    });
+}
+
+void streamPages50(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[0]); }
+void streamPages200(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[1]); }
+void streamPages1000(FlowRunPtr run) { streamPages(run, spl_probe::kStreamGapsMs[2]); }
+
+void streamCancel(FlowRunPtr run) {
+    constexpr int64_t kGapMs = 200;
+    constexpr uint32_t kPages = 5;
+    const std::string step = "stream_cancel";
+    fake::Script late = streamScript(kPages, 2, 1, kGapMs, kGapMs);
+    late.mode = fake::Mode::Late;
+    streamType(run, step, late, streamScript(1, 1, 0, 100, 0), 1, ^{
+        // A's second page in, two on_page calls each, its rows drawn a hop later.
+        flowWait(run, run->streamRun->lastKeyNs, 2 * NSEC_PER_SEC, ^bool {
+            const simplaylist::search::HostProbeTask *a = streamLastTask(run->streamRun->fakes[0]);
+            return a && a->startNs >= run->streamRun->lastKeyNs && a->pages >= 4;
+        }, ^(bool second) {
+            flowAfter(run, kFlowHopMs, ^{
+                const size_t keys = run->streamRun->keys.size();
+                streamTypeNext(run, keys - 1, keys, ^{
+                    streamEnded(run, step, kPages * kGapMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+                        const spl_probe::StreamStaleWatch &stale = run->streamRun->stale;
+                        const StreamRecord record = streamRecord();
+                        const bool ok = settled && second && record.lateOffered > 0 && record.lateTaken == 0 && stale.ok();
+                        streamStep(run, step, ok,
+                                   formatted("gap_ms=%lld second_page=%d drawn=%zu stale_refreshes=%zu stale_kept=%d "
+                                             "filled_in=%d %s",
+                                             (long long)kGapMs, second ? 1 : 0, stale.drawn.size(), stale.staleRefreshes,
+                                             stale.staleKept ? 1 : 0, stale.filledIn ? 1 : 0,
+                                             streamStepFields(*run, settled).c_str()));
+                    });
+                });
+            });
+        });
+    });
+}
+
+void streamError(FlowRunPtr run) {
+    constexpr int64_t kGapMs = 200;
+    const std::string step = "stream_error";
+    fake::Script failing = streamScript(1, 1, 0, kGapMs, kGapMs);
+    failing.mode = fake::Mode::ErrorAfter;
+    streamType(run, step, failing, streamScript(2, 1, 0, 100, kGapMs), 0, ^{
+        streamEnded(run, step, kGapMs * 2 + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const bool line = streamStripHas(*run, std::string(fake::name(0)) + " \xe2\x80\x94 Fake failed");
+            const StreamEnd end = streamEnd(*run->streamRun, 1);
+            const StreamSlots c = streamSlots(*run->streamRun, run->streamRun->fakes[2]);
+            streamStep(run, step, settled && line && end.known && end.rule && c.filled == 2,
+                       formatted("gap_ms=%lld line_ok=%d c_filled=%zu %s %s", (long long)kGapMs, line ? 1 : 0, c.filled,
+                                 streamEndFields(end).c_str(), streamStepFields(*run, settled).c_str()));
+        });
+    });
+}
+
+// A ends with one track and no album, after C's first page (keep) or before it (collapse).
+void streamPartial(FlowRunPtr run, bool keep) {
+    const std::string step = keep ? "stream_keep" : "stream_collapse";
+    const int64_t cFirstMs = 100;
+    const int64_t aFirstMs = keep ? kStreamDebounceMs + cFirstMs + 2 * spl_probe::kStreamApartMs : 50;
+    run->streamRun->tries++;
+    streamType(run, step, streamScript(1, 1, 0, aFirstMs, 0), streamScript(2, 1, 0, cFirstMs, 200), 0, ^{
+        streamEnded(run, step, aFirstMs + kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const StreamEnd end = streamEnd(*run->streamRun, 1);
+            const bool order = end.known && end.laterFirst == keep && end.apartMs >= (double)spl_probe::kStreamApartMs;
+            if (!order && run->streamRun->tries < 2) {
+                streamPartial(run, keep);
+                return;
+            }
+            const std::map<size_t, size_t> &by = run->streamRun->frames.counts().collapsedBy;
+            const auto a = by.find(run->streamRun->fakes[0]);
+            const size_t collapsed = a == by.end() ? 0 : a->second;  // what A's end moved up
+            streamStep(run, step, settled && order && end.rule && (keep ? collapsed == 0 : collapsed > 0),
+                       formatted("tries=%u order_ok=%d collapse_moved=%zu %s %s", run->streamRun->tries, order ? 1 : 0, collapsed,
+                                 streamEndFields(end).c_str(), streamStepFields(*run, settled).c_str()));
+        });
+    });
+}
+
+void streamKeep(FlowRunPtr run) { streamPartial(run, true); }
+void streamCollapse(FlowRunPtr run) { streamPartial(run, false); }
+
+void streamEnter(FlowRunPtr run) {
+    const std::string step = "stream_enter";
+    streamType(run, step, streamScript(1, 2, 1, 100, 0), streamScript(1, 1, 0, 100, 0), 0, ^{
+        streamEnded(run, step, kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const std::string before = streamStepFields(*run, settled);  // B's searches before the Return in it
+            const uint64_t searchesBefore = fake::stats(1).searches;
+            const bool line = streamStripHas(*run, std::string("Press Return to search ") + fake::name(1));
+            NSString *first = [run->element.strip shownTexts].firstObject;
+            const bool marked = [first hasPrefix:@"Local"] && [first hasSuffix:@"\u21b5"];
+            const FlowInstantAt at = flowInstantNow(*run);
+            run->streamRun->frames.setReturn(true);
+            const bool pressed = flowReturn(*run);
+            flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+                return !pressed || (flowInstantShows(at) > 0 && flowUncovered(*run));
+            }, ^(bool) {
+                run->streamRun->frames.setReturn(false);
+                const bool shown = pressed && flowInstantShows(at) == 1 && flowUncovered(*run);
+                flowWait(run, nowNs(), (uint64_t)kStreamAfterMs * NSEC_PER_MSEC, ^bool {
+                    return streamSettled(*run->streamRun, true);
+                }, ^(bool) {
+                    flowAfter(run, kFlowQuietMs, ^{
+                        const uint64_t searches = fake::stats(1).searches;
+                        streamSoftNote(*run, "stream_enter_return");
+                        streamStep(run, step, settled && line && marked && searchesBefore == 0 && shown && searches == 1,
+                                   formatted("line_ok=%d marked_local=%d shown=%d searches_after=%llu return_done_once=%d %s",
+                                             line ? 1 : 0, marked ? 1 : 0, shown ? 1 : 0, (unsigned long long)searches,
+                                             streamRecord().endedOnce ? 1 : 0, before.c_str()));
+                    });
+                });
+            });
+        });
+    });
+}
+
+void (*const kStreamSteps[])(FlowRunPtr) = {streamPages50, streamPages200, streamPages1000, streamCancel,
+                                            streamError,   streamKeep,     streamCollapse,  streamEnter};
+constexpr size_t kStreamStepCount = sizeof(kStreamSteps) / sizeof(kStreamSteps[0]);
+
+void flowStreamNext(FlowRunPtr run) {
+    flowGuard(run, ^{
+        if (run->streamRun->at < kStreamStepCount) {
+            kStreamSteps[run->streamRun->at](run);
+            return;
+        }
+        for (const auto &[lines, cost] : run->streamRun->costs.costs()) {
+            note("search_stream_refresh", "index=%lu lines=%zu refreshes=%zu mean_us=%.1f max_us=%.1f", (unsigned long)run->index,
+                 lines, cost.refreshes, (double)cost.totalNs / (double)cost.refreshes / 1e3, (double)cost.mostNs / 1e3);
+        }
+        flowFinish(run, "ok");
+    });
+}
+
+// The fakes' tracks, from the 10k fixture: kStreamTracks behind each one's rows, no file and subsong twice.
+size_t streamSetTracks(const FlowRun &run) {
+    metadb_handle_list items;
+    if (const size_t playlist = playlistIndexOfGuidText(run.f10k); playlist != SIZE_MAX) {
+        playlist_manager::get()->playlist_get_all_items(playlist, items);
+    }
+    std::set<std::string> seen;
+    metadb_handle_list distinct;
+    for (size_t i = 0; i < items.get_count() && distinct.get_count() < kStreamTracks * fake::kSlots; i++) {
+        if (seen.insert(flowTrackId(items[i])).second) distinct.add_item(items[i]);
+    }
+    if (distinct.get_count() < kStreamTracks * fake::kSlots) return distinct.get_count();
+    for (size_t slot = 0; slot < fake::kSlots; slot++) {
+        metadb_handle_list tracks;
+        for (size_t i = 0; i < kStreamTracks; i++) tracks.add_item(distinct[slot * kStreamTracks + i]);
+        fake::setTracks(slot, tracks);
+    }
+    return distinct.get_count();
+}
+
+// The launch: the fakes' tracks, then the window pick's letter typed, not judged, so Local's corpus is built before the
+// first step, and the session's sources read from the results' headers; then the steps.
+void flowStream(FlowRunPtr run) {
+    if (!fake::streaming()) {
+        flowFinish(run, "no_stream_fakes");
+        return;
+    }
+    if (run->mode == 0 || run->searchMode != 0) {
+        flowFinish(run, "not_preview");
+        return;
+    }
+    const size_t tracks = streamSetTracks(*run);
+    if (tracks < kStreamTracks * fake::kSlots) {
+        flowFinish(run, "no_tracks");
+        return;
+    }
+    run->streamRun = std::make_shared<StreamRun>();
+    for (size_t slot = 0; slot < fake::kSlots; slot++) fake::setScript(slot, hostQuiet());
+    if (!flowClear(*run) || !flowType(*run, spl_probe::kFlowWindowPick)) {
+        flowFinish(run, "no_field");
+        return;
+    }
+    const uint64_t typedNs = nowNs();
+    run->streamRun->refreshNs = [JLSearchController probeRefreshTotalNs];
+    run->element.probeRefresh = ^{
+        streamRefreshed();
+    };
+    flowWait(run, typedNs, kFlowShowWaitNs, ^bool {
+        return flowLocalSettled(0) && hostAllDone() && fake::stats(2).dones > 0;
+    }, ^(bool warm) {
+        flowAfter(run, kFlowQuietMs, ^{
+            StreamRun &s = *run->streamRun;
+            std::string order;
+            for (const JLSearchProbeRows::Line &line : [run->element probeRows].lines) {
+                if (line.item.type != SearchSession::ItemType::SourceHeader) continue;
+                order += (order.empty() ? "" : ",") + streamName(line.item.text.c_str());
+                if (line.item.text == "Local") s.local = line.item.source;
+                for (size_t slot = 0; slot < fake::kSlots; slot++) {
+                    if (line.item.text == fake::name(slot)) s.fakes[slot] = line.item.source;
+                }
+            }
+            note("search_stream_sources", "index=%lu warm=%d order=%s tracks=%zu warm_ms=%.1f", (unsigned long)run->index,
+                 warm ? 1 : 0, order.empty() ? "-" : order.c_str(), tracks, (double)(nowNs() - typedNs) / 1e6);
+            const bool found = s.local != SIZE_MAX && s.fakes[0] != SIZE_MAX && s.fakes[1] != SIZE_MAX && s.fakes[2] != SIZE_MAX;
+            if (!warm || !found) {
+                flowFinish(run, warm ? "no_sources" : "not_warm");
+                return;
+            }
+            s.costs = spl_probe::StreamRefreshCosts();
+            flowStreamNext(run);
+        });
+    });
+}
+
 void flowFinish(const FlowRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
@@ -25712,6 +26336,7 @@ void flowFinish(const FlowRunPtr &run, const char *status) {
     simplaylist::search::hostProbeRecord(false);
     run->element.probeSettleRuns = nil;
     run->element.probeNavigationRuns = nil;
+    run->element.probeRefresh = nil;
     if (run->linkRows >= 0) linkTrialStyle(-1);  // the trial ended within the links' cases
     if (const size_t active = playlistIndexOfGuidText(run->activeGuid); active != SIZE_MAX) {
         playlist_manager::get()->set_active_playlist(active);
@@ -25772,6 +26397,7 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         run->splitLocal = flowSpecOn(spec, @"split_local");
         run->instant = flowSpecOn(spec, @"instant");
         run->plain = flowSpecOn(spec, @"plain");
+        run->stream = flowSpecOn(spec, @"stream");
         if (!run->shell) {
             flowBegin(run, false);
             return;
@@ -25798,14 +26424,16 @@ void flowBegin(FlowRunPtr run, bool pageAsked) {
         SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
-             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d page_asked=%d",
+             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d page_asked=%d "
+             "stream_plan=%d fake=%s",
              (unsigned long)run->index, run->element ? 1 : 0,
              run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
                           : "-",
              run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
              playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0,
              run->splitLocal ? 1 : 0, (long long)run->splitSetting, run->instant ? 1 : 0, (long long)run->searchMode,
-             run->plain ? 1 : 0, pageAsked ? 1 : 0);
+             run->plain ? 1 : 0, pageAsked ? 1 : 0, run->stream ? 1 : 0,
+             fake::streaming() ? "stream" : fake::registered() ? "plain" : "none");
         if (!run->element) {
             flowFinish(run, "no_element");
             return;
@@ -25830,6 +26458,10 @@ void flowBegin(FlowRunPtr run, bool pageAsked) {
         }, ^(bool made) {
             if (!made) {
                 flowFinish(run, "no_browser");
+                return;
+            }
+            if (run->stream) {
+                flowKeys(run);  // its steps compare with nothing of the index's
                 return;
             }
             flowRef(run);

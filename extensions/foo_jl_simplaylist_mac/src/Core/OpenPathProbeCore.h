@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -2306,5 +2307,307 @@ inline FlowInstantPicks flowInstantPicks(const std::vector<size_t> &hits, size_t
 inline constexpr size_t kFlowInstantPrefix = 4;
 inline constexpr const char *kFlowInstantTexts[] = {"er", "an", "on", "th", "re", "st", "ar", "al",
                                                     "ma", "li", "ro", "the", "ing", "ent", "ter", "man"};
+
+// --- The search_flow trial's stream launch (U3-2 P3): do the drawn rows stay where they are while sources stream in? ---
+
+// A line of the results as the element shows it at one refresh: what it is, its place (a row's source, section and slot),
+// a row's or Show all's state, and its frame in window coordinates, top its upper edge. id: the row's, compared, never logged.
+enum class StreamLine { Header, Title, Row, ShowAll };
+enum class StreamState { Filled, Stale, Placeholder, Blank };
+
+struct StreamRow {
+    StreamLine line = StreamLine::Row;
+    size_t source = 0;
+    int section = 0;
+    uint32_t slot = 0;
+    StreamState state = StreamState::Filled;
+    std::string id;
+    double x = 0;
+    double top = 0;
+    double height = 0;
+};
+
+// Why a line moved: the first source, up to its own, whose lines changed in number since the refresh before.
+enum class StreamCause {
+    Collapse,  // it ended and its unfilled slots went
+    Source,    // it came, went, or turned ready: its header or its sections appeared or were taken out
+    Other,     // no source's lines changed: the strip's height, a notice, a scroll
+};
+inline constexpr size_t kStreamCauses = 3;
+
+inline const char *streamCauseName(StreamCause cause) {
+    switch (cause) {
+        case StreamCause::Collapse: return "collapse";
+        case StreamCause::Source: return "source";
+        case StreamCause::Other: return "other";
+    }
+    return "other";
+}
+
+struct StreamMove {
+    bool any = false;
+    bool showAll = false;
+    size_t source = 0;
+    int section = 0;
+    uint32_t slot = 0;
+    double from = 0;
+    double to = 0;
+};
+
+struct StreamCounts {
+    size_t refreshes = 0;   // with the results shown
+    size_t filled = 0;      // rows drawn filled, each place once a text
+    size_t showAlls = 0;    // Show alls drawn with their count, each once a text
+    // Judged, S40's promise: from its first drawing until the text changes, a filled row keeps its id and its frame, and a
+    // Show all with its count keeps its frame, but when its own source ends part-filled (showAllMoved). gone: one no longer
+    // drawn at all.
+    size_t moved = 0;
+    size_t idChanged = 0;
+    size_t gone = 0;
+    StreamMove first;       // the first of moved
+    // Reported: placeholders and stale rows that moved, by cause and by the source whose collapse it was; a Show all with
+    // its count moved up by its own source's end, as S40's layout has it once the unfilled slots over it go; any line that
+    // moved between a Return and its outcome, and the farthest; filled rows that moved or went as a source came, went or
+    // turned ready.
+    size_t placeholdersMoved = 0;
+    size_t staleMoved = 0;
+    size_t softCauses[kStreamCauses] = {};
+    std::map<size_t, size_t> collapsedBy;
+    size_t showAllMoved = 0;
+    size_t returnMoved = 0;
+    double returnMost = 0;
+    size_t sourceMoved = 0;
+};
+
+class StreamFrames {
+public:
+    void begin() {
+        m_counts = StreamCounts();
+        m_rows.clear();
+        m_text.clear();
+        m_return = false;
+    }
+    // From a Return until its outcome: an Enter-only source's sections appear, and what moves then is reported alone.
+    void setReturn(bool open) { m_return = open; }
+
+    // One refresh: the field's normalized text, whether the results show, and every line. Nothing is compared while they
+    // don't show; a text's first refresh only notes where its rows are.
+    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows) {
+        if (!shown || text.empty()) return;
+        const bool same = text == m_text;
+        if (!same) {
+            m_text = text;
+            m_places.clear();
+        }
+        m_counts.refreshes++;
+        for (auto &place : m_places) place.second.seen = false;
+        for (const StreamRow &row : rows) {
+            if (row.line != StreamLine::Row && row.line != StreamLine::ShowAll) continue;
+            const Key key{row.source, row.line == StreamLine::ShowAll ? -1 : row.section, row.slot};
+            const auto found = m_places.find(key);
+            if (found == m_places.end()) {
+                m_places[key] = Place{row, true};
+                if (row.state == StreamState::Filled) countFilled(row);
+                continue;
+            }
+            Place &place = found->second;
+            compare(place.row, row, rows);
+            if (row.state == StreamState::Filled && place.row.state != StreamState::Filled) countFilled(row);
+            place = Place{row, true};
+        }
+        for (auto it = m_places.begin(); it != m_places.end();) {
+            if (it->second.seen) {
+                ++it;
+                continue;
+            }
+            if (it->second.row.state == StreamState::Filled) {
+                if (m_return) {
+                    m_counts.returnMoved++;
+                } else if (causeOf(it->second.row.source, rows).cause == StreamCause::Source) {
+                    m_counts.sourceMoved++;
+                } else {
+                    m_counts.gone++;
+                }
+            }
+            it = m_places.erase(it);
+        }
+        m_rows = rows;
+    }
+
+    const StreamCounts &counts() const { return m_counts; }
+
+private:
+    struct Key {
+        size_t source;
+        int section;
+        uint32_t slot;
+        bool operator<(const Key &other) const {
+            if (source != other.source) return source < other.source;
+            if (section != other.section) return section < other.section;
+            return slot < other.slot;
+        }
+    };
+    struct Place {
+        StreamRow row;
+        bool seen = false;
+    };
+
+    static bool movedFrom(const StreamRow &was, const StreamRow &now) {
+        return std::fabs(was.top - now.top) > 0.5 || std::fabs(was.x - now.x) > 0.5 || std::fabs(was.height - now.height) > 0.5;
+    }
+
+    void countFilled(const StreamRow &row) {
+        if (row.line == StreamLine::ShowAll) {
+            m_counts.showAlls++;
+        } else {
+            m_counts.filled++;
+        }
+    }
+
+    static size_t linesOf(size_t source, const std::vector<StreamRow> &rows) {
+        size_t count = 0;
+        for (const StreamRow &row : rows) count += row.source == source ? 1 : 0;
+        return count;
+    }
+
+    struct Cause {
+        StreamCause cause = StreamCause::Other;
+        size_t source = SIZE_MAX;  // whose lines changed
+    };
+
+    // m_rows is the refresh before of the same text.
+    Cause causeOf(size_t source, const std::vector<StreamRow> &rows) const {
+        for (size_t at = 0; at <= source; at++) {
+            const size_t before = linesOf(at, m_rows);
+            const size_t now = linesOf(at, rows);
+            if (before == now) continue;
+            // Its header alone before: it wasn't ready, or waited for a Return. None now: it is hidden.
+            if (now == 0 || before <= 1 || now > before) return {StreamCause::Source, at};
+            return {StreamCause::Collapse, at};
+        }
+        return {};
+    }
+
+    void compare(const StreamRow &was, const StreamRow &now, const std::vector<StreamRow> &rows) {
+        const bool filled = was.state == StreamState::Filled;
+        // A Show all's number may grow in place (an unknown total); a row may not become another row.
+        if (filled && now.line == StreamLine::Row && (now.state != StreamState::Filled || now.id != was.id)) m_counts.idChanged++;
+        if (!movedFrom(was, now) || was.state == StreamState::Blank) return;
+        if (m_return) {
+            m_counts.returnMoved++;
+            m_counts.returnMost = std::max(m_counts.returnMost, std::fabs(was.top - now.top));
+            return;
+        }
+        const Cause why = causeOf(now.source, rows);
+        if (filled) {
+            if (why.cause == StreamCause::Source) {
+                m_counts.sourceMoved++;
+                return;
+            }
+            if (now.line == StreamLine::ShowAll && why.cause == StreamCause::Collapse && why.source == now.source) {
+                m_counts.showAllMoved++;
+                return;
+            }
+            m_counts.moved++;
+            if (!m_counts.first.any) {
+                m_counts.first = StreamMove{true,     now.line == StreamLine::ShowAll, now.source, now.section, now.slot,
+                                            was.top, now.top};
+            }
+            return;
+        }
+        if (was.state == StreamState::Stale) {
+            m_counts.staleMoved++;
+        } else {
+            m_counts.placeholdersMoved++;
+        }
+        m_counts.softCauses[(size_t)why.cause]++;
+        if (why.cause == StreamCause::Collapse) m_counts.collapsedBy[why.source]++;
+    }
+
+    StreamCounts m_counts;
+    std::map<Key, Place> m_places;
+    std::vector<StreamRow> m_rows;
+    std::string m_text;
+    bool m_return = false;
+};
+
+// One source's rows over one more key: drawn for the old text, stale in those places until its first page of the new one,
+// then filled in those places.
+struct StreamStaleWatch {
+    size_t source = SIZE_MAX;
+    std::string oldText;  // never logged
+    std::vector<std::pair<int, uint32_t>> drawn;  // the old text's filled places, section and slot, as last drawn
+    size_t staleRefreshes = 0;  // of the new text before its first page
+    bool staleKept = true;      // in each of them the drawn places were stale, and no other
+    bool filled = false;        // a refresh of the new text had a filled row
+    bool filledIn = false;      // and in the first, every filled row was in a drawn place
+
+    void begin(size_t watched, std::string text) {
+        *this = StreamStaleWatch();
+        source = watched;
+        oldText = std::move(text);
+    }
+    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows) {
+        if (source == SIZE_MAX || !shown || filled) return;
+        std::vector<std::pair<int, uint32_t>> full, stale;
+        for (const StreamRow &row : rows) {
+            if (row.source != source || row.line != StreamLine::Row) continue;
+            if (row.state == StreamState::Filled) full.push_back({row.section, row.slot});
+            if (row.state == StreamState::Stale) stale.push_back({row.section, row.slot});
+        }
+        if (text == oldText) {
+            drawn = full;
+            return;
+        }
+        if (full.empty()) {
+            staleRefreshes++;
+            staleKept = staleKept && stale == drawn;
+            return;
+        }
+        filled = true;
+        filledIn = true;
+        for (const auto &place : full) {
+            filledIn = filledIn && std::find(drawn.begin(), drawn.end(), place) != drawn.end();
+        }
+    }
+    bool ok() const { return !drawn.empty() && staleRefreshes > 0 && staleKept && filledIn; }
+};
+
+// What a refresh costs by the lines it draws (U3-2 P3): the element's own time of it, by the clock.
+class StreamRefreshCosts {
+public:
+    struct Cost {
+        size_t refreshes = 0;
+        uint64_t totalNs = 0;
+        uint64_t mostNs = 0;
+    };
+    void add(size_t lines, uint64_t ns) {
+        Cost &cost = m_costs[lines];
+        cost.refreshes++;
+        cost.totalNs += ns;
+        cost.mostNs = std::max(cost.mostNs, ns);
+    }
+    const std::map<size_t, Cost> &costs() const { return m_costs; }
+
+private:
+    std::map<size_t, Cost> m_costs;
+};
+
+// The stream launch's steps: Fake A's and Fake C's pages at each of these gaps, then the single ones.
+inline constexpr int64_t kStreamGapsMs[] = {50, 200, 1000};
+// The text a step types: the first keys of a pick, at most this many, so a step's typing is under a second.
+inline constexpr size_t kStreamKeys = 6;
+// Where a text's two events a step's outcome hangs on must be at least this far apart.
+inline constexpr int64_t kStreamApartMs = 300;
+
+// A pick's texts as a stream step types them: its first most keys, cut back to a last key that changes the query, so
+// the step's last search is that key's. Empty when fewer than two keys change it.
+inline std::vector<std::string> streamTexts(const std::vector<std::string> &typed, size_t most,
+                                            const std::function<std::string(const std::string &)> &normalize) {
+    std::vector<std::string> out(typed.begin(), typed.begin() + (std::ptrdiff_t)std::min(typed.size(), most));
+    while (out.size() >= 2 && normalize(out[out.size() - 1]) == normalize(out[out.size() - 2])) out.pop_back();
+    if (out.size() < 2 || normalize(out[out.size() - 2]).empty()) return {};
+    return out;
+}
 
 }  // namespace spl_probe
