@@ -37,6 +37,8 @@ Unified search, first cut; untested in the app.
 - **Search view style**: Its own display style, from the search strip's List/Rows/Grid icons, the Display Style menu or Preferences.
 - **Linked playlist style**: Playlists linked to Traktor or TIDAL get their own display style (Rows by default); takes effect once Playlist Organizer marks them.
 - **File Info panel (`jl_fileinfo`)**: All tags, technical details and location of the selected or playing track, in any layout.
+- **Album and artist links**: With Browsing on and a Search panel in the layout, a click on an Artist or Album text shows that artist or album in the Browser; a double-click still plays.
+- **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.

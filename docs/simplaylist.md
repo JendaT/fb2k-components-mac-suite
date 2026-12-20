@@ -282,6 +282,15 @@ In the Browser, after a result was shown there:
 
 The ↵ mark follows the source of the row you are on; click a source's line to mark it. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
 
+**Go to an album or artist.** With Browsing on and a Search panel in the layout, the artist and album names in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
+- **List** - The Artist and Album columns, and a custom column that shows only `%artist%` or `%album%`
+- **Rows** - The artist under the title
+- **Headings** - In a panel that shows the Browser: the album, or the artist when the group holds several albums of one artist. In other playlists a click on a heading selects its group, as before. A group of more than 200 tracks has no link
+- **Grid** - No links; use the track menu
+- **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked
+
+A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and so does a click with Cmd, Shift, Option or Ctrl held. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
+
 **Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
 
 **Fill the Browser as you type.** Right-click anywhere on the lines under the search field, or use **Search results** in the **Browsing and Search** card of Preferences, to choose between two modes:
@@ -292,7 +301,7 @@ Filling needs Browsing on, a visible Browser panel and a local source marked ↵
 
 **Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
 
-The results, row actions, drags, filling as you type, the split and going back to the results are untested in the app.
+The results, row actions, drags, filling as you type, the split, going back to the results and the album and artist links are untested in the app.
 
 ## Try JL Shell (Experimental)
 
