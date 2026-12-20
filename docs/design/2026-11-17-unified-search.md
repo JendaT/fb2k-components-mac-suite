@@ -886,6 +886,14 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
   - The header menu's choice and the page's check use one function, so they can't differ.
   - The Custom Columns page stays, and the header menu's Edit Custom Columns… opens it. Once the new page has proved
     itself, one of the two can go: that is for a later release, and the user's choice.
+- **As built** (D600, D601), where the rules above say nothing:
+  - Duration alone never narrows or goes in a narrow panel, as before K3.
+  - A custom column's name or pattern is saved when its field loses focus, on both pages; before, on Return alone.
+  - A refused save disables its table, with the line, until something else changes or the page is opened again.
+  - A typed width is rounded and kept to the limits; what isn't a number goes back.
+  - The styles trial holds "a preview writes nothing": its launches store a Rows document that an ordinary load copies aside.
+  - Measured (b4fa1bf1): a Rows flick's longest draw is 3.1-3.7 ms with Duration alone and 4.5-4.8 ms with five columns,
+    against the 8.3 ms below. The shots of List, Grid and Rows with nothing stored are the 2.0.1 ones, pixel for pixel.
 - **Cost.** A row draws one more string per column. The probe's Rows flick, with the default set and with five columns, has to
   stay under its 8.3 ms. If five don't, the trial says so and the number goes to the user.
 - **Tests.**
@@ -1001,6 +1009,9 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D597:** U3-2 P2-P4's fresh review (2026-12-20: 1 critical, 2 important, 6 minor, 2 questions) and first run (8 of 12 checks failed, most as the fakes' identities were built over at load) answered in one round; a source's own rows moving at its end is wanted in one step and fails elsewhere (S42).
 - **D598:** U3-2 accepted on 2935007d (2026-12-20): the stream trial twice, the host trial and seven search-flow launches pass; "Sections while streaming" noted. Own rows may move at their source's end: providers end with their last page, the layout stays (S42).
 - **D599:** U3-2's regression rows (reference shots, benchmark, the other trials) run once, on K3's final build, since U3-2's Release binary is the one before it byte for byte (2026-12-20).
+- **D600:** K3's choices where S44 is silent accepted (2026-12-20; S44, "As built").
+- **D601:** K3's fresh review (2026-12-20: 0 critical, 0 important, 3 minor, 1 question) answered in b4fa1bf1: two edits in a row of custom columns stored with no ids, and Escape with a change waiting, were lost or stale; the styles trial fails on a preview that writes.
+- **D602:** K3 accepted on b4fa1bf1 and installed (2026-12-20). The same run closes U3-2's regression rows (D599): all pass but the search flow's two timing checks, which fail alike on the build before K3, run in turn with it on a slow hour.
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.

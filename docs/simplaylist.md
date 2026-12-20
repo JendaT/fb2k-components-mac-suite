@@ -110,7 +110,7 @@ Rows has columns of its own, to the right of the title and artist. Choose them i
 - **List Columns** - The same choice and order as the column header's menu
 - **Rows Columns** - Which columns Rows shows, their order and their widths in points
 
-Check a column to show it and drag a shown one to move it. List keeps at least one column; Rows can show none. Duration alone is as wide as its text; with any other choice each column keeps its width, so values line up from row to row. In a narrow panel Rows leaves out columns from the left, so the title keeps its room.
+Check a column to show it and drag a shown one to move it. List keeps at least one column; Rows can show none. Duration alone is as wide as its text; with any other choice each column keeps its width, so values line up from row to row. In a narrow panel Rows leaves out columns from the left, so the title keeps its room. The Columns page and Rows' columns have been tested only in a separate test copy of foobar2000.
 
 ### Status Line
 

@@ -6169,3 +6169,32 @@ u32b* on 2935007d: the stream trial twice, the host trial and the search flow's 
   try has its own lines and all of them are judged.
 - **The long passes wait for Core Animation,** not for SimPlaylist: all 20 stacks of waits over 6 ms are in a commit or a
   display, for a layer's drawing surface (`CABackingStoreGetFrontTexture` in 16).
+
+## 2026-12-20: Columns in Rows, and the Columns page (S44 K3)
+
+Design S44. Commits 20d82b70-5fd34145, the review's fixes in b4fa1bf1. Sandbox runs k3a* on 5fd34145 and k3b* on b4fa1bf1:
+reference shots and the benchmark's checksum unchanged, every trial passes but the search flow's two timing checks (below).
+They also close U3-2's regression rows (D599).
+
+| Rows flick, longest draw (limit 8.3 ms) | 10k | 50k |
+|---|---|---|
+| Duration alone | 3.1 ms | 3.7 ms |
+| Album, Date, Codec, BPM, Duration | 4.8 ms | 4.5 ms |
+
+- **Escape in a table's field doesn't send `controlTextDidEndEditing:`.** The table takes the edit back by itself, so what
+  waits for the end of an edit must also watch `control:textView:doCommandBySelector:` for `cancelOperation:`.
+- **A save can give ids to rows a table already shows.** With custom columns stored without ids, the first edit's save gave
+  every entry one, and the next edit, begun before the table was read again, no longer found its column.
+- **A check that nothing is written proves little where nothing would be.** The styles trial's previews wrote nothing with
+  Rows' columns read-only or not, as none were stored. Its launches now store a document an ordinary load copies aside, and a
+  build with the fault fails both.
+- **"Sections while typing" and Instant's near-ceiling check failed by CPU alone,** 17.6 and 29.9 ms against 16, on a machine
+  slower than in the morning. Run in turn on one machine, before K3 and with it, two launches each:
+
+| Worst pass, CPU and waits | Before K3 (2935007d) | With K3 (b4fa1bf1) |
+|---|---|---|
+| Sections while typing | 17.8, 16.0 ms | 18.2, 21.5 ms |
+| Instant, the fills near the ceiling | 33.8, 30.3 ms | 29.0, 38.9 ms |
+
+  Both builds fail alike, so it isn't K3's. In the morning 2935007d passed both, at 14.6 and 13.8 ms. What slowed the machine
+  isn't known; macOS's `signpost_reporter` and OrbStack each took close to half a core afterwards.
