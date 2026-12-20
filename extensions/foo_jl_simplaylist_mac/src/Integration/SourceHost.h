@@ -31,6 +31,11 @@
 //  - A settle (S43, K2): Instant's Show while typing, of the marked source when it is Local's, by Return's key and hold.
 //    It starts no search, gives way to everything asked for, and asks the element once more right before it writes. A
 //    Return with the same key takes a running one over instead of starting again.
+//  - A navigation (S43, K6): the album or artist of a track in any playlist, shown as a container row's Show is, by
+//    Local's key for it, over all of Local whatever the split. Core/SearchNavigation.h decides its steps: one more resolve
+//    when the corpus was out of date and the track isn't in the result, the shell asked for the element's page when no
+//    Browser panel is on screen, no write when the Browser holds the same tracks already. It is the session's one resolve,
+//    so the next keystroke, Return or verb cancels it.
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -83,6 +88,20 @@ enum class ShowOutcome {
     Nothing,    // no text, or no source to show from; a verb with nothing to do
     Played,     // a row verb (U3-1 P4): Now Playing holds the tracks and plays; the text is empty or what was skipped
     Queued,     // a row verb: the tracks are queued; the text as Played's
+    NoPanel,    // a navigation (K6): no Browser panel on screen, and the shell brought none: nothing was written
+};
+
+// A navigation (S43, K6): an album's or artist's tracks into the Browser, from a track in any playlist. The element gives
+// the three functions, as this file holds no AppKit; each is called on main.
+struct HostNavigation {
+    SearchSession::EntityKind kind = SearchSession::EntityKind::Album;  // or Artist
+    std::string key;    // Local's id for it: LocalGroups' albumKey or artistKey
+    std::string label;  // its name, the origin's label
+    std::string location;  // the track it comes from
+    uint32_t subsong = 0;
+    std::function<bool()> wanted;          // false once the user acted so that it is to be dropped, in silence
+    std::function<bool()> browserVisible;  // whether the user can see a Browser panel
+    std::function<void()> askForPage;      // ask the shell to show the element's page
 };
 
 class HostSession {
@@ -125,6 +144,14 @@ public:
     // no text for Prompt.
     void rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb,
                  std::function<void(ShowOutcome, std::string)> done);
+    // Does a navigation (K6). done once, on main, always a hop later, unless what cancels a Show, cancelNavigation or the
+    // quit comes first: Shown, or Held when the Browser holds the same tracks of the same album or artist already, with the
+    // place in the Browser of the track it came from, none when it isn't there; NoPanel; Failed for no tracks, a source that
+    // isn't ready or a resolve that failed; Refused; Nothing when wanted said no. Its Show's origin has the label, and the
+    // field's text as its query. The field's text, the mark and the results are as they were.
+    void navigate(HostNavigation navigation, std::function<void(ShowOutcome, std::optional<size_t>)> done);
+    // A running navigation dropped, its done never called; a Return's, a verb's or a settle's goes on.
+    void cancelNavigation();
     // Whether the Browser still holds this session's last Show, or the one it took over (S43; PlayRouterService.h's
     // browserHoldsShow). False before one, and in mode 0.
     bool browserHoldsShow();

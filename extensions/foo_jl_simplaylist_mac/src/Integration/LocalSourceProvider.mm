@@ -21,8 +21,9 @@
 //    too (query syntax always runs on core). Changing the setting drops the Build, so the next search builds afresh.
 //  - Playlist and library changes mark the corpus dirty (role playlists' items never do; a new playlist is empty).
 //    A search start rebuilds a dirty corpus at least kRebuildGapNs after the last build began, with the engines the
-//    current one has, and searches the current one until the new one is ready. Tag edits reach the core's index by
-//    themselves (U1-0); the own index folds edited tracks again before its next search.
+//    current one has, and searches the current one until the new one is ready. A resolve may ask for the changes there
+//    are now (localResolveRebuilt, K6): it waits for a Build whose snapshot began after them. Tag edits reach the
+//    core's index by themselves (U1-0); the own index folds edited tracks again before its next search.
 //  The callbacks exist only while a Build does, and a Build only after a search: never without a jl_search element.
 //
 //  A search, on the search queue: the core runs LocalQuery::build's text through create_ex and the index; the own index
@@ -136,6 +137,7 @@ struct Build {
     bool ownFailed = false;
     std::string coreError;
     metadb_handle_list refold;  // own: tracks whose tags changed, folded again by the next own search
+    uint64_t changes = 0;  // State::changes as its snapshot began: every change up to that one is in it
 };
 using BuildPtr = std::shared_ptr<Build>;
 
@@ -254,6 +256,7 @@ struct Job {
     metadb_handle_list hits;  // resolve: sorted
     std::optional<simplaylist::TrackSet> set;  // resolve: the hits' (S43)
     double setHashUs = 0;
+    uint64_t needsChanges = 0;  // a resolve of localResolveRebuilt's: the Build::changes it needs at least (K6)
     // Set on the search queue before hop 1: a hop 2 follows with the groups.
     bool grouping = false;
     // The grouping's answer, written on the search queue after hop 1 and read on main at hop 2. Hop 1 reads none of it,
@@ -309,6 +312,7 @@ struct State {
     SnapshotPtr snapshot;  // a snapshot or its deduplication in progress
     BuildPtr next;         // a rebuild whose engines are being built
     bool dirty = false;
+    uint64_t changes = 0;  // how often it was marked so; a Build keeps the number its snapshot began at
     uint64_t lastBuildNs = 0;
     bool settingRead = false;
     Engine setting = Engine::Core;
@@ -341,7 +345,9 @@ State &state() {
 
 void markDirty() {
     State &s = state();
-    if (s.current || s.snapshot || s.next) s.dirty = true;
+    if (!s.current && !s.snapshot && !s.next) return;
+    s.dirty = true;
+    s.changes++;
 }
 
 // The snapshot's and every Build's work stops at its next check: for a dropped corpus, a release and the quit. A Build
@@ -505,6 +511,7 @@ void startSnapshot(bool core, bool own) {
     snap->engines[1] = own;
     s.snapshot = snap;
     s.dirty = false;
+    snap->build->changes = s.changes;
     s.lastBuildNs = nowNs();
 #if SIMPLAYLIST_PROBE
     s.stats.builds++;
@@ -584,6 +591,7 @@ void dedupDone(const SnapshotPtr &snap, bool ok) {
     s.stats.lastLibItemsMs = snap->libItemsMs;
 #endif
     if (!ok) {
+        for (Pending &pending : s.pending) pending.job->needsChanges = 0;  // a rebuild that failed: the current one serves
         flushPending();
         return;
     }
@@ -732,9 +740,20 @@ bool engineFailed(const Build &build, Engine engine) {
 void deliver(const JobPtr &job);
 void deliverNow(const JobPtr &job);
 
-// Jobs that waited for the first snapshot get its Build, and their engine starts; then jobs whose engine is ready go to
-// the search queue, and jobs whose engine failed, whose snapshot failed, or whose task was cancelled while waiting
-// complete, one hop later (deliver). Main; never re-entered (buildEngine and deliver complete nothing at once).
+// Whether a job may run on the current Build: one of localResolveRebuilt's waits for a Build with the changes it needs.
+bool servesJob(const State &s, const Job &job) { return s.current && s.current->changes >= job.needsChanges; }
+
+// The current corpus rebuilt with the engines it has and this one, unless a rebuild runs. Main.
+void startRebuild(Engine engine) {
+    State &s = state();
+    if (s.snapshot || s.next) return;
+    startSnapshot(s.current->coreReady || engine == Engine::Core, s.current->ownReady || engine == Engine::Own);
+}
+
+// Jobs that waited for the first snapshot get its Build, and their engine starts; one that needs a newer Build than the
+// current waits for the rebuild, started here when none runs; then jobs whose engine is ready go to the search queue, and
+// jobs whose engine failed, whose snapshot failed, or whose task was cancelled while waiting complete, one hop later
+// (deliver). Main; never re-entered (buildEngine and deliver complete nothing at once).
 void flushPending() {
     State &s = state();
     if (g_quitting) {
@@ -742,9 +761,12 @@ void flushPending() {
         return;
     }
     for (Pending &pending : s.pending) {
-        if (!pending.job->build && s.current) {
+        if (pending.job->build || !s.current) continue;
+        if (servesJob(s, *pending.job)) {
             pending.job->build = s.current;
             buildEngine(s.current, pending.job->engine);
+        } else if (!pending.job->task->aborted()) {
+            startRebuild(pending.job->engine);
         }
     }
     std::vector<Pending> waiting;
@@ -755,8 +777,8 @@ void flushPending() {
             job->status = jl_source_cancelled;
             deliver(job);
         } else if (!job->build) {
-            if (s.snapshot) {
-                s.pending.push_back(std::move(pending));  // the first snapshot is still being taken
+            if (s.snapshot || s.next) {
+                s.pending.push_back(std::move(pending));  // the first snapshot, or the rebuild it needs, isn't done yet
             } else {
                 job->status = jl_source_failed;
                 job->message = "Local search couldn't read the library and playlists";
@@ -1309,9 +1331,11 @@ LocalTaskPtr submit(JobPtr job) {
     }
     // A dirty corpus is rebuilt at a search start, at least kRebuildGapNs after the last build began, with the engines
     // the current one has; the current one serves until then.
-    if (s.current && s.dirty && !s.snapshot && !s.next && nowNs() - s.lastBuildNs >= kRebuildGapNs) {
-        startSnapshot(s.current->coreReady || job->engine == Engine::Core,
-                      s.current->ownReady || job->engine == Engine::Own);
+    if (s.current && s.dirty && nowNs() - s.lastBuildNs >= kRebuildGapNs) startRebuild(job->engine);
+    if (s.current && !servesJob(s, *job)) {
+        startRebuild(job->engine);  // without the gap: the job asks for the changes there are now
+        s.pending.push_back(Pending{job});
+        return task;
     }
     if (!s.current) {
         startSnapshot(job->engine == Engine::Core, job->engine == Engine::Own);
@@ -1353,9 +1377,10 @@ jl_source_task::ptr searchIn(const jl_search_query &query, jl_search_sink::ptr s
 }
 
 jl_source_task::ptr resolveIn(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
-                              simplaylist::LocalScope scope) {
+                              simplaylist::LocalScope scope, uint64_t needsChanges = 0) {
     auto job = std::make_shared<Job>();
     job->scope = scope;  // a query's hits and a container's tracks; track refs are taken as they are
+    job->needsChanges = needsChanges;
     job->resolve = true;
     job->notify = notify;
     const jl_entity_ref *query = nullptr;
@@ -1488,6 +1513,16 @@ jl_source_task::ptr localSearch(const jl_search_query &query, jl_search_sink::pt
 jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
                                  LocalScope scope) {
     return resolveIn(refs, count, std::move(notify), scope);
+}
+
+bool localCorpusStale() {
+    const State &s = state();
+    return s.current && s.current->changes < s.changes;
+}
+
+jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
+                                        LocalScope scope) {
+    return resolveIn(refs, count, std::move(notify), scope, state().changes);
 }
 
 void releaseLocalCorpus() {

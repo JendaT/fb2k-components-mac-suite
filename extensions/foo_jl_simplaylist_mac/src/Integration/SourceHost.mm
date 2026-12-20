@@ -17,6 +17,7 @@
 #include "../Core/ProbeMainTime.h"
 #endif
 #include "../Core/SearchElementPolicy.h"
+#include "../Core/SearchNavigation.h"
 #include "../Core/SearchSession.h"
 #include "../Core/ShowHold.h"
 #include "LocalSearch.h"
@@ -269,6 +270,15 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     uint64_t showGeneration = 0;
     std::function<void(ShowOutcome, std::string)> showDone;
     size_t showSource = 0;
+    // A navigation under way (K6), held by its resolve's use and by the turn it waits for the shell's page.
+    struct Navigation {
+        HostNavigation ask;
+        metadb_handle_ptr track;      // the one it comes from
+        bool corpusStale = false;     // SearchNavigation::Facts'
+        bool resolvedAgain = false;
+        bool pageAsked = false;
+        std::optional<size_t> place;  // the track's, in the Browser, once the navigation landed
+    };
     // What a Show's or verb's tracks are for, resolved or held.
     struct ResolveUse {
         enum class Then { Show, Play, Queue } then = Then::Show;
@@ -284,6 +294,8 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         bool query = false;      // Enter's: a query ref, whose empty result is "No matches in <source>"
         ShowKey key;             // Show's (S43)
         std::function<bool()> mayWrite;  // a settle's (S43), asked right before its write; none for what was asked for
+        std::optional<LocalScope> scope;  // in place of the source's own: a navigation's All (K6)
+        std::shared_ptr<Navigation> navigation;  // K6's: the tracks go through navigationStep, not act
         std::string failText;    // a failure with no message of the provider's
     };
     ResolveUse showUse;
@@ -475,6 +487,12 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
 
     // Whether the running resolve is a settle's.
     bool settling() const { return showDone && showUse.mayWrite; }
+
+    bool navigating() const { return showDone && showUse.navigation; }
+    // The navigation's next step (Core/SearchNavigation.h) with these tracks, and done: at the resolve's answer, and again
+    // a turn after the shell was asked for the page. set: the tracks'.
+    void navigationStep(metadb_handle_list_cref tracks, const std::optional<simplaylist::TrackSet> &set);
+    void resolveAgain();
 
     bool isLocal(size_t source) const {
         return registry().providers[providerOf[source]].guid == localSourceGuidText();
@@ -684,6 +702,11 @@ public:
         }
         // The corpus the resolve read, not the one at the ask: the first Return may come before there is one.
         if (const uint64_t corpus = localResolvedCorpus()) impl->showUse.key.corpus = corpus;
+        if (impl->showUse.navigation) {
+            const simplaylist::TrackSet *set = localResolvedSet();
+            impl->navigationStep(tracks, set ? std::optional<simplaylist::TrackSet>(*set) : std::nullopt);
+            return;
+        }
         // Every hit (W18b, D455): the 50k cap went once a 200k Show met its 16 ms target.
         auto [outcome, said] = impl->act(impl->showSource, impl->showUse, tracks, std::move(text), localResolvedSet());
         impl->finishShow(outcome, std::move(said));
@@ -815,7 +838,7 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
     const uint64_t generation = showGeneration;
     jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), generation);
     jl_source_task::ptr task;
-    const LocalScope scope = scopes[source];
+    const LocalScope scope = showUse.scope.value_or(scopes[source]);
     if (!guarded(p, "resolve", [&] {
             task = scope == LocalScope::All ? p.service->resolve(refs, count, notify)
                                             : localResolve(refs, count, notify, scope);
@@ -838,6 +861,7 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
         std::shared_ptr<Impl> live = weak.lock();
         if (!live || live->closed || registry().quitting) return;
         if (live->showGeneration != generation || !live->showDone) return;
+        if (live->showUse.navigation && live->showUse.navigation->pageAsked) return;  // resolved: it lands next turn
         const std::string name = live->provider(live->showSource).name;
         jl_source_task::ptr running = std::move(live->showTask);
         live->showTask.release();
@@ -1060,6 +1084,135 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
         }
     }
     impl.startResolve(source, refs.data(), refs.size(), std::move(use), std::move(done));
+}
+
+void HostSession::navigate(HostNavigation navigation, std::function<void(ShowOutcome, std::optional<size_t>)> done) {
+    Impl &impl = *m_impl;
+    if (impl.closed || registry().quitting) return;
+    impl.cancelShow();
+    auto nav = std::make_shared<Impl::Navigation>();
+    nav->ask = std::move(navigation);
+    auto landed = [nav, done = std::move(done)](ShowOutcome outcome, std::string) {
+        if (done) done(outcome, nav->place);
+    };
+    // Local's source: the one, or Library, the first of the split's two. Its state may never have been read: a navigation
+    // can be what opens the session.
+    size_t source = 0;
+    while (source < impl.providerOf.size() && !impl.isLocal(source)) source++;
+    if (source < impl.providerOf.size()) impl.readStates(nowMs());
+    if (source == impl.providerOf.size() || nav->ask.key.empty() || (impl.provider(source).caps & jl_cap_resolve) == 0 ||
+        impl.provider(source).broken || impl.states[source] != jl_state_ready) {
+        impl.showLater(std::move(landed), ShowOutcome::Failed, std::string());
+        return;
+    }
+    try {
+        nav->track = metadb::get()->handle_create(make_playable_location(nav->ask.location.c_str(), nav->ask.subsong));
+    } catch (...) {  // a location no handle is made for: it is found by its path, or not at all
+    }
+    Provider &p = impl.provider(source);
+    Impl::ResolveUse use;
+    use.show.label = nav->ask.label;
+    use.show.query = impl.text;
+    use.show.entity = p.guid;
+    use.show.containerKind = jl_kind_name((jl_entity_kind)nav->ask.kind);
+    use.show.containerId = nav->ask.key;
+    use.key = impl.showKey(ShowKey::What::Container, source, 0);
+    use.key.scope = (int)LocalScope::All;
+    use.key.kind = (uint32_t)nav->ask.kind;
+    use.key.id = nav->ask.key;
+    use.scope = LocalScope::All;
+    use.navigation = nav;
+    nav->corpusStale = localCorpusStale();
+    const jl_entity_ref ref{(jl_entity_kind)nav->ask.kind, nav->ask.key.c_str(), "", 0};
+    impl.startResolve(source, &ref, 1, std::move(use), std::move(landed));
+}
+
+void HostSession::Impl::navigationStep(metadb_handle_list_cref tracks, const std::optional<simplaylist::TrackSet> &set) {
+    using SearchNavigation::Step;
+    const std::shared_ptr<Navigation> nav = showUse.navigation;
+    const std::optional<size_t> place = SearchNavigation::placeOf(
+        tracks.get_count(), [&](size_t i) { return tracks[i] == nav->track; },
+        [&](size_t i) { return tracks[i]->get_path(); }, [&](size_t i) { return tracks[i]->get_subsong_index(); },
+        nav->ask.location.c_str(), nav->ask.subsong);
+    SearchNavigation::Facts now;
+    now.wanted = !nav->ask.wanted || nav->ask.wanted();
+    now.tracks = tracks.get_count();
+    now.hasSource = place.has_value();
+    now.corpusStale = nav->corpusStale;
+    now.resolvedAgain = nav->resolvedAgain;
+    now.browserVisible = nav->ask.browserVisible && nav->ask.browserVisible();
+    now.pageAsked = nav->pageAsked;
+    now.held = now.browserVisible &&
+               SearchNavigation::holdsTarget(shownKey, hold, showUse.key.kind, showUse.key.id, set) && holdsLastShow();
+    switch (SearchNavigation::nextStep(now)) {
+        case Step::Drop:
+            finishShow(ShowOutcome::Nothing, std::string());
+            return;
+        case Step::ResolveAgain:
+            nav->resolvedAgain = true;
+            resolveAgain();
+            return;
+        case Step::Nothing:
+            finishShow(ShowOutcome::Failed, std::string());
+            return;
+        case Step::NoPanel:
+            finishShow(ShowOutcome::NoPanel, std::string());
+            return;
+        case Step::AskForPage: {
+            // The tracks are the resolve's for its call alone: a copy waits the turn, and the resolve itself is over. What
+            // cancels a Show, the session's end and the quit still drop it.
+            nav->pageAsked = true;
+            showTask.release();
+            auto held = std::make_shared<metadb_handle_list>(tracks);
+            const std::optional<simplaylist::TrackSet> heldSet = set;
+            const uint64_t generation = showGeneration;
+            std::weak_ptr<Impl> weak = weak_from_this();
+            if (nav->ask.askForPage) nav->ask.askForPage();
+            dispatch_async(dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+                simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kHost);  // U3-2 P1
+#endif
+                std::shared_ptr<Impl> live = weak.lock();
+                if (!live || live->closed || registry().quitting) return;
+                if (live->showGeneration != generation || !live->showDone) return;
+                live->navigationStep(*held, heldSet);
+            });
+            return;
+        }
+        case Step::Focus: {
+            // The Browser may have been sorted since: the track's place is read there.
+            const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
+            size_t at = 0;
+            if (place && browser && playlist_manager::get()->playlist_find_item(*browser, tracks[*place], at)) nav->place = at;
+            finishShow(ShowOutcome::Held, std::string());
+            return;
+        }
+        case Step::Show: {
+            auto [outcome, said] = act(showSource, showUse, tracks, std::string(), set ? &*set : nullptr);
+            if (outcome == ShowOutcome::Shown) nav->place = place;
+            finishShow(outcome, std::move(said));
+            return;
+        }
+    }
+}
+
+// The navigation's resolve once more, under the same generation and so the same deadline, on a corpus that holds every
+// change so far.
+void HostSession::Impl::resolveAgain() {
+    const std::string id = showUse.key.id;
+    const jl_entity_ref ref{(jl_entity_kind)showUse.key.kind, id.c_str(), "", 0};
+    jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), showGeneration);
+    jl_source_task::ptr task;
+    if (!guarded(provider(showSource), "resolve", [&] { task = localResolveRebuilt(&ref, 1, notify, LocalScope::All); })) {
+        hideBroken(showSource);
+        finishShow(ShowOutcome::Failed, std::string());
+        return;
+    }
+    showTask = task;
+}
+
+void HostSession::cancelNavigation() {
+    if (m_impl->navigating()) m_impl->cancelShow();
 }
 
 bool HostSession::showing() const { return (bool)m_impl->showDone; }

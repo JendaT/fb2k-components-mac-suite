@@ -46,6 +46,14 @@ jl_source_task::ptr localSearch(const jl_search_query &query, jl_search_sink::pt
 jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
                                  LocalScope scope);
 
+// Whether a resolve started now would read a corpus that the library or a playlist has changed since: Local answers from
+// the one it has while its rebuild waits or runs. False before the first, which is built from things as they are. Main.
+bool localCorpusStale();
+// localResolve on a corpus that holds every change so far, the rebuild started, or waited for, when the current one
+// doesn't (K6's one more resolve). Main.
+jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
+                                        LocalScope scope);
+
 // Inside an on_resolved of Local's, the set of the tracks it delivers (Core/ShowHold.h, S43), hashed on the search queue
 // with the resolve; null for track refs alone, which no queue resolves, and outside one. Main.
 const TrackSet *localResolvedSet();
