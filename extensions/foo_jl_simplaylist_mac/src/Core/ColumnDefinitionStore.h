@@ -16,9 +16,10 @@
 //    kCustomColumns — the user's *catalogue* of custom column definitions.
 //    kColumns       — the *visible layout*: which columns a panel shows, in
 //                     what order, at what width.
+//    kRowsColumns   — the same for the Rows style.
 //    kColumnsPreIds — the layout as it was before it got ids. Written once.
-//    kColumnsCorrupt, kCustomColumnsCorrupt — a malformed document, kept before
-//                     anything replaces it.
+//    kColumnsCorrupt, kCustomColumnsCorrupt, kRowsColumnsCorrupt — a malformed
+//                     document, kept before anything replaces it.
 //  What each stored column is, and what's done with a document that can't be relied
 //  on, is decided in ColumnMigration.h, with no SDK, under table tests. This file is
 //  the config keys, the provider enumeration and the console.
@@ -41,15 +42,18 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface ColumnDefinition (Store)
 
-// The visible column layout from config, resolved by id, or the defaults: see
-// +[ColumnMigration loadLayoutWithIO:builtins:sdk:defaults:] for which, and whether it may
-// be saved. Writes nothing to either document. A repair it reports is for the owner of the
-// live layout to save.
-+ (ColumnLayoutLoad *)loadVisibleColumns;
+// A set's column layout from config, resolved by id, or the defaults: see
+// +[ColumnMigration loadLayout:withIO:builtins:sdk:defaults:readOnly:] for which, and whether it
+// may be saved. Writes nothing to either document. A repair it reports is for the owner of the
+// live layout to save. With readOnly (a Display Style preview) no .corrupt copy is made, no repair
+// is reported, and nothing goes to the console: the next ordinary load does all three.
++ (ColumnLayoutLoad *)loadColumnsOfSet:(ColumnSet)set readOnly:(BOOL)readOnly;
 
-// The single entry point for writing kColumns. Says in the console if it didn't.
-+ (void)persistVisibleColumns:(NSArray<ColumnDefinition *> *)columns
-                       reason:(const char *)reason;
+// The single entry point for writing kColumns and kRowsColumns. YES if it's saved, and it says in
+// the console if not.
++ (BOOL)persistColumns:(NSArray<ColumnDefinition *> *)columns
+                 ofSet:(ColumnSet)set
+                reason:(const char *)reason;
 
 // Read columns dynamically from SDK playlistColumnProvider services
 // (playback statistics: Play Count, First/Last Played, Date Added, Rating).

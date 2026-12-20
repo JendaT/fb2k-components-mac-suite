@@ -359,10 +359,12 @@ struct FakeStore {
     int writesUntilDeath = -1;                 // after this many writes, nothing works: a restart
     int generated = 0;
     std::vector<ColumnMigrationSlot> writes;
+    std::set<ColumnMigrationSlot> reads;       // what was asked for, answered or not
 
     ColumnMigrationIO io() {
         ColumnMigrationIO result;
         result.read = [this](ColumnMigrationSlot slot, std::string &out) {
+            reads.insert(slot);
             out.clear();
             if (writesUntilDeath == 0 || unreadable.count(slot)) return ConfigRead::Unreadable;
             auto found = values.find(slot);
@@ -395,13 +397,22 @@ struct FakeStore {
     }
 
     ColumnLayoutLoad *load(NSArray<ColumnDefinition *> *_Nullable sdk = @[]) {
-        writes.clear();
-        return [ColumnMigration loadLayoutWithIO:io() builtins:builtins() sdk:sdk defaults:defaultLayout()];
+        return load(ColumnSetList, sdk);
     }
 
-    ColumnMigrationOutcome saveLayout(NSArray<ColumnDefinition *> *columns) {
+    ColumnLayoutLoad *load(ColumnSet set, NSArray<ColumnDefinition *> *_Nullable sdk = @[], BOOL readOnly = NO) {
         writes.clear();
-        return [ColumnMigration saveLayout:columns withIO:io()];
+        return [ColumnMigration loadLayout:set
+                                    withIO:io()
+                                  builtins:builtins()
+                                       sdk:sdk
+                                  defaults:(set == ColumnSetRows ? [ColumnDefinition defaultRowsColumns] : defaultLayout())
+                                  readOnly:readOnly];
+    }
+
+    ColumnMigrationOutcome saveLayout(NSArray<ColumnDefinition *> *columns, ColumnSet set = ColumnSetList) {
+        writes.clear();
+        return [ColumnMigration saveLayout:columns ofSet:set withIO:io()];
     }
 
     ColumnCatalogueEdit *editing() {
@@ -443,6 +454,8 @@ static const ColumnMigrationSlot Bak = ColumnMigrationSlotBackup;
 static const ColumnMigrationSlot Vis = ColumnMigrationSlotVisible;
 static const ColumnMigrationSlot CatAside = ColumnMigrationSlotCatalogueCorrupt;
 static const ColumnMigrationSlot VisAside = ColumnMigrationSlotVisibleCorrupt;
+static const ColumnMigrationSlot Rows = ColumnMigrationSlotRows;
+static const ColumnMigrationSlot RowsAside = ColumnMigrationSlotRowsCorrupt;
 
 // Every way a document can be malformed, and what the parser makes of it: nil, so nothing
 // of it can be used.
@@ -2524,6 +2537,322 @@ int main(void) {
         checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.uuid-1", @"custom.uuid-3"]),
                    "the layout's column keeps its id, the spare one is re-issued");
         CHECK(store.values[Vis] == visible, "the layout isn't touched");
+    }
+
+    // ------------------------------------------------------- Rows' own set (K3, S44)
+    {
+        // The header's table, a row each, for both sets over the same documents.
+        auto away = [] { return withId(@"sdk.AAAA", entry(@"Rating", @"%rating%", 77)); };
+        auto deleted = [] { return withId(@"custom.gone", entry(@"Gone", @"%gone%")); };
+        const std::string whole = toJSON(@[withId(@"builtin.album", entry(@"Album", @"%album%", 90)), away()]);
+        const std::string allDeleted = toJSON(@[deleted()]);
+        const std::string allAway = toJSON(@[away()]);
+        const std::string emptied = "{\"columns\":[]}";
+        NSArray<NSString *> *listDefaults = idsOf(defaultLayout());
+        NSArray<NSString *> *rowsDefaults = @[@"builtin.duration"];
+        struct Row {
+            const char *what;
+            const char *stored;
+            bool unreadable;
+            NSArray<NSString *> *list;
+            NSArray<NSString *> *rows;
+            NSArray<NSString *> *rowsShown;
+            bool rowsRepair;
+            bool persistable;
+            bool copied;
+        };
+        const Row rows[] = {
+            {"nothing", nullptr, false, listDefaults, rowsDefaults, rowsDefaults, false, true, false},
+            {"an empty list", emptied.c_str(), false, listDefaults, @[], @[], false, true, false},
+            {"whole", whole.c_str(), false, @[@"builtin.album", @"sdk.AAAA"], @[@"builtin.album", @"sdk.AAAA"],
+             @[@"builtin.album"], false, true, false},
+            {"every column deleted", allDeleted.c_str(), false, listDefaults, @[], @[], true, true, false},
+            {"every column away", allAway.c_str(), false, listDefaults, @[@"sdk.AAAA"], @[], false, true, false},
+            {"malformed", "not json at all", false, listDefaults, rowsDefaults, rowsDefaults, false, true, true},
+            {"malformed, nothing usable", "{\"columns\":[{\"name\":3}]}", false, listDefaults, rowsDefaults, rowsDefaults, false,
+             true, true},
+            {"unreadable", whole.c_str(), true, listDefaults, rowsDefaults, rowsDefaults, false, false, false},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("rows-load: ") + row.what;
+            FakeStore store;
+            store.values[Cat] = emptied;
+            if (row.stored) store.values[Vis] = store.values[Rows] = row.stored;
+            if (row.unreadable) store.unreadable = {Vis, Rows};
+            const auto before = store.values;
+
+            checkArray(idsOf(store.load(ColumnSetList).columns), row.list, "List");
+            CHECK(!store.reads.count(Rows), "List's load doesn't read Rows'");
+
+            store.reads.clear();
+            ColumnLayoutLoad *load = store.load(ColumnSetRows);
+            checkArray(idsOf(load.columns), row.rows, "Rows");
+            checkArray(idsOf([ColumnDefinition shownColumns:load.columns]), row.rowsShown, "Rows shown");
+            CHECK_EQ(load.needsPersist, row.rowsRepair, "a repair to save");
+            CHECK_EQ(load.persistable, row.persistable, "persistable");
+            CHECK_EQ(load.replacesLiveLayout, !row.unreadable, "replaces a live one");
+            CHECK(!store.reads.count(Vis), "and Rows' doesn't read List's");
+            CHECK(store.writes == (row.copied ? slots({RowsAside}) : slots({})), "writes only a copy");
+            CHECK(!row.copied || store.values[RowsAside] == row.stored, "byte for byte");
+            CHECK(!row.stored || store.values[Rows] == before.at(Rows), "the document stays");
+
+            if (!load.needsPersist) continue;
+            CHECK_EQ(store.saveLayout(load.columns, ColumnSetRows), ColumnMigrationSaved, "the repair");
+            CHECK(store.writes == slots({Rows}), "one write");
+            CHECK(fromJSON(store.values[Rows]) != nil && fromJSON(store.values[Rows]).count == 0, "an empty list");
+            CHECK(!store.load(ColumnSetRows).needsPersist, "and then none is due");
+        }
+    }
+    {
+        g_context = "rows-default";
+        NSArray<ColumnDefinition *> *columns = FakeStore().load(ColumnSetRows).columns;
+        CHECK_EQ(columns.count, 1, "Duration alone");
+        CHECK([columns[0].pattern isEqualToString:@"[%length%]"], "with Rows' pattern");
+        CHECK_EQ(columns[0].alignment, ColumnAlignmentRight, "right");
+        CHECK([builtins()[8].pattern isEqualToString:@"%length%"], "List's keeps its own");
+
+        // And that pattern stays as stored: no repair makes List's of it.
+        FakeStore store;
+        CHECK_EQ(store.saveLayout(columns, ColumnSetRows), ColumnMigrationSaved, "saved");
+        ColumnLayoutLoad *load = store.load(ColumnSetRows);
+        CHECK([load.columns[0].pattern isEqualToString:@"[%length%]"], "read back");
+        CHECK(!load.needsPersist, "nothing to repair");
+    }
+    {
+        g_context = "rows-save-with-nothing-shown";
+        ColumnDefinition *away = withId(@"sdk.AAAA", entry(@"Rating", @"%rating%", 77));
+        away.hidden = YES;
+        for (NSArray<ColumnDefinition *> *columns in @[@[], @[away]]) {
+            FakeStore store;
+            store.values[Rows] = toJSON(@[withId(@"builtin.album", entry(@"Album", @"%album%"))]);
+            CHECK_EQ(store.saveLayout(columns, ColumnSetRows), ColumnMigrationSaved, "saved");
+            checkArray(idsOf(fromJSON(store.values[Rows])), idsOf(columns), "as given");
+            CHECK_EQ(store.saveLayout(columns, ColumnSetList), ColumnMigrationStoppedWouldEmpty, "List's refuses the same");
+        }
+    }
+    {
+        g_context = "rows-always-shown";
+        // A hand-edited document. Its rows show these already, so they're kept and not shown.
+        FakeStore store;
+        store.values[Rows] = toJSON(@[withId(@"builtin.playing", entry(@"Playing", @"")),
+                                      withId(@"builtin.album", entry(@"Album", @"%album%")),
+                                      withId(@"builtin.title", entry(@"Title", @"%title%")),
+                                      withId(@"builtin.artist", entry(@"Artist", @"%artist%"))]);
+        ColumnLayoutLoad *load = store.load(ColumnSetRows);
+        checkArray(idsOf([ColumnDefinition shownColumns:load.columns]), @[@"builtin.album"], "the others aren't shown");
+        CHECK_EQ(load.columns.count, 4, "and stay");
+        CHECK(!load.needsPersist, "nothing to repair");
+        store.values[Vis] = store.values[Rows];
+        CHECK_EQ([ColumnDefinition shownColumns:store.load().columns].count, 4, "List shows all of them");
+    }
+    {
+        g_context = "rows-saves-touch-rows-alone";
+        // Either set's load, repair and edit leaves the other's keys, the catalogue's and every copy as they were.
+        NSArray<ColumnDefinition *> *columns = @[withId(@"builtin.codec", entry(@"Codec", @"%codec%", 44))];
+        struct Side {
+            ColumnSet set;
+            ColumnMigrationSlot own;
+        };
+        for (const Side &side : {Side{ColumnSetRows, Rows}, Side{ColumnSetList, Vis}}) {
+            FakeStore store;
+            store.values[Cat] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+            store.values[Bak] = "{\"columns\":[{\"name\":\"Title\",\"pattern\":\"%title%\"}]}";
+            store.values[Vis] = laterLayout();
+            store.values[Rows] = laterLayout();
+            store.values[CatAside] = "old catalogue";
+            store.values[VisAside] = "old list";
+            store.values[RowsAside] = "old rows";
+            auto want = store.values;
+            store.load(side.set);
+            CHECK(store.values == want, "a load of a whole document writes nothing");
+            CHECK_EQ(store.saveLayout(columns, side.set), ColumnMigrationSaved, "saved");
+            CHECK(store.values[side.own] != want[side.own], "its own document");
+            CHECK([rootOf(store.values[side.own])[@"schema"] isEqual:@2], "a later version's schema stays");
+            CHECK(rootOf(store.values[side.own])[@"later_root"] != nil, "and its fields");
+            want[side.own] = store.values[side.own];
+            CHECK(store.values == want, "and nothing else, byte for byte");
+        }
+    }
+    {
+        g_context = "rows-save-unreadable";
+        FakeStore store;
+        store.values[Rows] = toJSON(@[withId(@"builtin.album", entry(@"Album", @"%album%"))]);
+        const auto before = store.values;
+        store.unreadable.insert(Rows);
+        CHECK_EQ(store.saveLayout(@[], ColumnSetRows), ColumnMigrationStoppedUnreadable, "refused");
+        CHECK(store.writes.empty() && store.values == before, "never replaced");
+        store.fix();
+        store.unreadable.insert(Bak);
+        CHECK_EQ(store.saveLayout(@[], ColumnSetRows), ColumnMigrationSaved, "List's backup isn't Rows' concern");
+        store.fix();
+        store.garbled.insert(Rows);
+        CHECK_EQ(store.saveLayout(@[], ColumnSetRows), ColumnMigrationStoppedVisibleWrite, "read back differs");
+    }
+    {
+        g_context = "rows-copy-aside-fails";
+        FakeStore store;
+        store.values[Rows] = kPartDocument;
+        store.refused.insert(RowsAside);
+        ColumnLayoutLoad *load = store.load(ColumnSetRows);
+        CHECK(load.columns.count > 0, "what can be read is shown");
+        CHECK(!load.persistable, "and nothing may replace it");
+    }
+    {
+        g_context = "rows-read-only-load";
+        // A Display Style preview's. The same columns, and no write: no copy, no repair.
+        for (const char *stored : {"not json at all", kPartDocument}) {
+            FakeStore store;
+            store.values[Cat] = "not json at all";
+            store.values[Rows] = stored;
+            const auto before = store.values;
+            ColumnLayoutLoad *preview = store.load(ColumnSetRows, @[], YES);
+            CHECK(store.writes.empty(), "asks for no write");
+            CHECK(store.values == before, "nothing changed");
+            CHECK(!preview.persistable, "not replaceable: no copy was made");
+
+            ColumnLayoutLoad *ordinary = store.load(ColumnSetRows);
+            checkArray(idsOf(preview.columns), idsOf(ordinary.columns), "the same columns");
+            CHECK(store.writes == slots({CatAside, RowsAside}), "the next ordinary load makes the copies");
+            CHECK(store.load(ColumnSetRows, @[], YES).persistable, "and with those there a preview says so");
+            CHECK(store.writes.empty(), "still writing nothing");
+        }
+        FakeStore store;
+        store.values[Cat] = "{\"columns\":[]}";
+        store.values[Rows] = toJSON(@[withId(@"custom.gone", entry(@"Gone", @"%gone%"))]);
+        CHECK(!store.load(ColumnSetRows, @[], YES).needsPersist, "a repair waits too");
+        CHECK(store.load(ColumnSetRows).needsPersist, "for the ordinary load");
+    }
+
+    // ------------------------------------------------- an id only Rows' layout holds
+    {
+        g_context = "rows-ids-migration";
+        // 1.6.x dropped the catalogue's ids. Both is in both layouts under different ids, as no save makes
+        // them: List's is the one that counts.
+        auto stripped = [] {
+            FakeStore store;
+            store.values[Cat] = toJSON(@[entry(@"Both", @"%both%"), entry(@"Mine", @"%mine%"), entry(@"Spare", @"%spare%")]);
+            store.values[Vis] = toJSON(@[withId(@"custom.list", entry(@"Both", @"%both%"))]);
+            return store;
+        };
+        NSArray<ColumnDefinition *> *held = @[withId(@"custom.rows", entry(@"Both", @"%both%")),
+                                              withId(@"custom.mine", entry(@"Mine", @"%mine%", 80))];
+
+        FakeStore store = stripped();
+        store.values[Rows] = toJSON(held);
+        const std::string visible = store.values[Vis], rows = store.values[Rows];
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "migrates");
+        CHECK(store.writes == slots({Cat}), "the catalogue only");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.list", @"custom.mine", @"custom.uuid-1"]), "List's, Rows', new");
+        CHECK(store.values[Vis] == visible && store.values[Rows] == rows, "neither layout is written");
+        checkArray(idsOf([ColumnDefinition shownColumns:store.load(ColumnSetRows).columns]), @[@"custom.mine"],
+                   "and Rows still has its column");
+
+        g_context = "rows-ids-migration: missing";
+        store = stripped();
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "migrates");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.list", @"custom.uuid-1", @"custom.uuid-2"]), "new ones");
+
+        g_context = "rows-ids-migration: malformed";
+        store = stripped();
+        store.values[Rows] = "{\"columns\":[{\"id\":\"custom.mine\",\"name\":\"Mine\",\"pattern\":\"%mine%\"},{\"name\":3}]}";
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "List's migration goes on");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.list", @"custom.mine", @"custom.uuid-1"]), "what parses counts");
+        CHECK(!store.values.count(RowsAside), "the copy is the load's to make");
+        store = stripped();
+        store.values[Rows] = "not json at all";
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "nor does one that gives nothing hold it up");
+
+        g_context = "rows-ids-migration: unreadable";
+        store = stripped();
+        store.values[Rows] = toJSON(held);
+        store.unreadable.insert(Rows);
+        const auto before = store.values;
+        CHECK_EQ(store.launch(), ColumnMigrationStoppedUnreadable, "stops");
+        CHECK(store.writes.empty() && store.values == before, "with no write");
+        CHECK_EQ(store.generated, 0, "and no id made");
+        store.fix();
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "the next launch does it");
+        checkArray(idsOf(fromJSON(store.values[Cat])), (@[@"custom.list", @"custom.mine", @"custom.uuid-1"]), "with Rows' id");
+    }
+    {
+        g_context = "rows-ids-editing";
+        NSArray<ColumnDefinition *> *held = @[withId(@"custom.mine", entry(@"Mine", @"%mine%", 80))];
+        struct Row {
+            const char *what;
+            const char *rows;
+            bool unreadable;
+            NSString *id;
+            bool saveable;
+        };
+        const std::string whole = toJSON(held);
+        const char *const part = "{\"columns\":[{\"id\":\"custom.mine\",\"name\":\"Mine\",\"pattern\":\"%mine%\"},{\"name\":3}]}";
+        const Row rows[] = {
+            {"whole", whole.c_str(), false, @"custom.mine", true},
+            {"missing", nullptr, false, @"(none)", true},
+            {"malformed", part, false, @"custom.mine", true},
+            {"unreadable", whole.c_str(), true, @"(none)", false},
+        };
+        for (const Row &row : rows) {
+            g_context = std::string("rows-ids-editing: ") + row.what;
+            FakeStore store;
+            store.values[Cat] = toJSON(@[entry(@"Mine", @"%mine%")]);
+            if (row.rows) store.values[Rows] = row.rows;
+            if (row.unreadable) store.unreadable.insert(Rows);
+            ColumnCatalogueEdit *edit = store.editing();
+            checkArray(idsOf(edit.columns), @[row.id], "the id from the load, so a rename keeps it");
+            CHECK_EQ(edit.saveable, row.saveable, "saveable");
+            CHECK(store.writes.empty(), "a load doesn't write");
+            CHECK_EQ(store.saveEdit(edit), row.saveable ? ColumnMigrationSaved : ColumnMigrationStoppedUnreadable, "the save");
+        }
+
+        g_context = "rows-ids-editing: a malformed catalogue";
+        // The recovery: what either layout shows goes into the list, or the first save reads as a deletion.
+        FakeStore store;
+        store.values[Cat] = "not json at all";
+        store.values[Vis] = toJSON(@[withId(@"custom.a", entry(@"First", @"%first%"))]);
+        store.values[Rows] = toJSON(@[withId(@"custom.a", entry(@"First", @"%first%")), held[0],
+                                      withId(@"builtin.album", entry(@"Album", @"%album%"))]);
+        ColumnCatalogueEdit *edit = store.editing();
+        checkArray(idsOf(edit.columns), (@[@"custom.a", @"custom.mine"]), "List's, then Rows', each once");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+        checkArray(idsOf(store.load(ColumnSetRows).columns), (@[@"custom.a", @"custom.mine", @"builtin.album"]),
+                   "and Rows keeps both");
+    }
+    {
+        g_context = "rows-ids-save";
+        // The load gave the id already, so this is an entry that came to the list without one.
+        auto save = [](const char *stored, bool unreadable) {
+            FakeStore store;
+            store.values[Cat] = "{\"columns\":[]}";
+            if (stored) store.values[Rows] = stored;
+            ColumnCatalogueEdit *edit = store.editing();
+            [edit.columns addObject:entry(@"Mine", @"%mine%")];
+            if (unreadable) store.unreadable.insert(Rows);
+            CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "saved");
+            return fromJSON(store.values[Cat])[0].identifier;
+        };
+        const std::string whole = toJSON(@[withId(@"custom.mine", entry(@"Mine", @"%mine%"))]);
+        CHECK([save(whole.c_str(), false) isEqualToString:@"custom.mine"], "Rows' id");
+        CHECK([save("{\"columns\":[{\"id\":\"custom.mine\",\"name\":\"Mine\",\"pattern\":\"%mine%\"},7]}", false)
+                  isEqualToString:@"custom.mine"], "from a malformed one too");
+        CHECK([save(nullptr, false) isEqualToString:@"custom.uuid-1"], "a new one with none stored");
+        CHECK([save(whole.c_str(), true) isEqualToString:@"custom.uuid-1"], "as with List's, unreadable gives none");
+    }
+    {
+        g_context = "rows-not-read";
+        // With a whole catalogue and its ids, only Rows' own load and save read its document.
+        FakeStore store;
+        store.values[Cat] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        store.values[Vis] = toJSON(@[entry(@"Title", @"%title%", 200), withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        store.values[Rows] = toJSON(@[withId(@"custom.a", entry(@"Mine", @"%mine%"))]);
+        store.unreadable.insert(Rows);
+        CHECK_EQ(store.launch(), ColumnMigrationMigrated, "the migration, unreadable or not");
+        ColumnLayoutLoad *load = store.load();
+        CHECK_EQ(store.saveLayout(load.columns), ColumnMigrationSaved, "List's load and save");
+        ColumnCatalogueEdit *edit = store.editing();
+        CHECK(edit.saveable, "the editor's load");
+        CHECK_EQ(store.saveEdit(edit), ColumnMigrationSaved, "and its save");
+        CHECK(!store.reads.count(Rows) && !store.reads.count(RowsAside), "none of them read it");
     }
 
     }

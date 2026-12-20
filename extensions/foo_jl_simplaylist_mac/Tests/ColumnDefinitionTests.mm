@@ -1010,6 +1010,36 @@ int main(void) {
     }
 
     {
+        g_context = "rows-display-values";
+        // Blank where List has "–" or "?", and only for a built-in column's whole text.
+        for (ColumnDefinition *column in [ColumnDefinition availableColumnTemplates]) {
+            CHECK([[column rowsDisplayValue:@"?"] isEqual:@""], column.name.UTF8String);
+            CHECK(![[column displayValue:@"?"] isEqual:@""], "List draws something");
+            CHECK([[column rowsDisplayValue:@"??"] isEqual:@"??"] && [[column rowsDisplayValue:@""] isEqual:@""], "exactly that");
+        }
+        ColumnDefinition *custom = col(@"Mine", @"%mine%", 100);
+        for (NSString *identifier in @[@"custom.a", @"sdk.AAAA", @"legacy.Mine"]) {
+            custom.identifier = identifier;
+            CHECK([[custom rowsDisplayValue:@"?"] isEqual:@"?"], "another column shows what its pattern gives");
+        }
+        custom.identifier = nil;
+        CHECK([[custom rowsDisplayValue:@"?"] isEqual:@"?"], "and so does one with no id");
+        custom.identifier = @"builtin.samplerate";
+        CHECK([[custom rowsDisplayValue:@"44100 Hz"] isEqual:@"44.1 kHz"], "anything else is List's value");
+    }
+    {
+        g_context = "rows-default-columns";
+        NSArray<ColumnDefinition *> *columns = [ColumnDefinition defaultRowsColumns];
+        CHECK_EQ(columns.count, 1, "one");
+        CHECK([columns[0].identifier isEqualToString:@"builtin.duration"], "Duration");
+        CHECK([columns[0].pattern isEqualToString:@"[%length%]"], "which a stream with no length leaves empty");
+        for (ColumnDefinition *column in [ColumnDefinition availableColumnTemplates]) {
+            const BOOL always = [@[@"Playing", @"Title", @"Artist"] containsObject:column.name];
+            CHECK_EQ([ColumnDefinition rowsAlwaysShows:column], always, column.name.UTF8String);
+        }
+        CHECK(![ColumnDefinition rowsAlwaysShows:col(@"Title", @"%title%", 100)], "by id, not by name");
+    }
+    {
         g_context = "built-in display values";
         ColumnDefinition *rate = col(@"Sample Rate", @"%samplerate%", 60);
         rate.identifier = @"builtin.samplerate";

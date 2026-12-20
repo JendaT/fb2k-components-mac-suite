@@ -34,6 +34,12 @@ typedef NS_ENUM(NSInteger, ColumnPresentation) {
     ColumnPresentationMusicalKey
 };
 
+// Whose columns: List's, which Grid's open group draws too, or Rows'. Each has its own stored layout.
+typedef NS_ENUM(NSInteger, ColumnSet) {
+    ColumnSetList,
+    ColumnSetRows
+};
+
 // What a column's id starts with, and so what it is:
 //   builtin.<key>   a template below, by its explicit key
 //   sdk.<GUID>      a provider's column, by playlistColumnProvider::columnID
@@ -54,6 +60,9 @@ extern NSString *const ColumnIdPrefixLegacy;
 @property (nonatomic, readonly, nullable) NSString *shortHeading;
 // Display only. The provider and the sort still see their original values.
 - (NSString *)displayValue:(NSString *)value;
+// The same as Rows draws it: a built-in column's missing value ("?") is blank there, where List has
+// "–" or "?". Another column's "?" is what its pattern gave, and stays.
+- (NSString *)rowsDisplayValue:(NSString *)value;
 
 // Column name (displayed in header)
 @property (nonatomic, copy) NSString *name;
@@ -105,6 +114,13 @@ extern NSString *const ColumnIdPrefixLegacy;
 // config-free; the SDK-provided columns are appended by the Store category.
 + (NSArray<ColumnDefinition *> *)availableColumnTemplates;
 
+// What Rows shows before anyone has chosen: Duration alone, with the pattern that leaves a stream's
+// length out. Worked out here and never written as such.
++ (NSArray<ColumnDefinition *> *)defaultRowsColumns;
+
+// Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns.
++ (BOOL)rowsAlwaysShows:(ColumnDefinition *)column;
+
 // Config-backed and SDK-backed accessors (the layout loader, +customColumns,
 // +columnsFromSDKProviders and the catalogue's save) live in ColumnDefinitionStore.h,
 // so this file stays free of the foobar2000 SDK and can be unit-tested standalone.
@@ -130,7 +146,7 @@ extern NSString *const ColumnIdPrefixLegacy;
                                  allItems:(NSArray<ColumnDefinition *> *)items;
 
 // Whether the menu may toggle that item: anything but taking off the last column a panel
-// shows. A layout with nothing shown can't be saved (+[ColumnMigration saveLayout:withIO:]).
+// shows. List's with nothing shown can't be saved (+[ColumnMigration saveLayout:ofSet:withIO:]).
 + (BOOL)canToggleChooserItem:(ColumnDefinition *)item
                    inColumns:(NSArray<ColumnDefinition *> *)columns
                     allItems:(NSArray<ColumnDefinition *> *)items;

@@ -257,7 +257,7 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
                                  << "): the stored one couldn't be read or kept, and this is a fallback";
         return;
     }
-    [ColumnDefinition persistVisibleColumns:_layout reason:reason];
+    [ColumnDefinition persistColumns:_layout ofSet:ColumnSetList reason:reason];
 }
 
 // After a user's edit, so other panels pick the change up. Repair writes don't post:
@@ -567,7 +567,7 @@ static const char *const kRowsTextPatterns[] = {"%title%", "[%artist%]", "[%leng
 // read still fails. If the read works by then, the save can overwrite the edit this panel
 // missed. That's one edit, against its whole layout going to the defaults.
 - (void)reloadColumnsFromConfig {
-    ColumnLayoutLoad *load = [ColumnDefinition loadVisibleColumns];
+    ColumnLayoutLoad *load = [ColumnDefinition loadColumnsOfSet:ColumnSetList readOnly:NO];
     if (_layout && !load.replacesLiveLayout) return;
 
     _layoutPersistable = load.persistable;

@@ -16,6 +16,10 @@ NSString *const ColumnIdPrefixLegacy = @"legacy.";
 
 static NSString *const kQueuePositionPattern = @"__queue_position__";
 
+// Duration's in Rows, wherever it's added from: nothing for a track with no length, where %length%
+// would be "?".
+static NSString *const kRowsDurationPattern = @"[%length%]";
+
 // What this build writes at the root of a column document as "schema". 1.6.x wrote none, and
 // ignores the field. The gate for any later migration of these documents (p8-design 2.2): a 1.6.x
 // save drops it, along with the ids.
@@ -119,6 +123,11 @@ static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *
     }
 }
 
+- (NSString *)rowsDisplayValue:(NSString *)value {
+    if ([_identifier hasPrefix:ColumnIdPrefixBuiltin] && [value isEqualToString:@"?"]) return @"";
+    return [self displayValue:value];
+}
+
 - (void)setPattern:(NSString *)pattern {
     _pattern = [pattern copy];
     _kind = [_pattern isEqualToString:kQueuePositionPattern] ? ColumnKindQueuePosition : ColumnKindTitleFormat;
@@ -208,6 +217,19 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
         // Note: Play Count, First Played, Last Played, Date Added, Rating
         // are provided by SDK playlistColumnProvider, not hardcoded here
     ];
+}
+
++ (NSArray<ColumnDefinition *> *)defaultRowsColumns {
+    for (ColumnDefinition *column in [self availableColumnTemplates]) {
+        if (column.presentation != ColumnPresentationDuration) continue;
+        column.pattern = kRowsDurationPattern;
+        return @[column];
+    }
+    return @[];
+}
+
++ (BOOL)rowsAlwaysShows:(ColumnDefinition *)column {
+    return [@[@"builtin.playing", @"builtin.title", @"builtin.artist"] containsObject:column.identifier ?: @""];
 }
 
 #pragma mark - Pure transforms

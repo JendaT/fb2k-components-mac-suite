@@ -57,10 +57,14 @@ static const char* const kCustomColumns = "custom_columns";  // User-defined col
 // kColumns as it was before stable ids, written once and never read by the code. The way
 // back if a migration goes wrong in a way it can't see (ColumnMigration.h).
 static const char* const kColumnsPreIds = "columns.pre_ids";
-// A malformed kColumns or kCustomColumns, copied here before anything may replace it, and
+// The columns the Rows style draws, the same document as kColumns. Nothing stored is the default set,
+// an empty list is none.
+static const char* const kRowsColumns = "rows_columns";
+// A malformed kColumns, kCustomColumns or kRowsColumns, copied here before anything may replace it, and
 // never read by the code except to see if the copy is already there.
 static const char* const kColumnsCorrupt = "columns.corrupt";
 static const char* const kCustomColumnsCorrupt = "custom_columns.corrupt";
+static const char* const kRowsColumnsCorrupt = "rows_columns.corrupt";
 
 // Appearance keys
 static const char* const kGroupColumnWidth = "group_column_width";
