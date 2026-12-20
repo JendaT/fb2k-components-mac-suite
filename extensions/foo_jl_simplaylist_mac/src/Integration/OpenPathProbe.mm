@@ -2829,10 +2829,12 @@ void endFlick(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_bl
     const uint64_t endNs = nowNs();
     const bool activeOk = trial->panelTarget ? (trial->target != SIZE_MAX && panelPlaylist(g_controller) == trial->target)
                                              : trial->target == playlist_manager::get()->get_active_playlist();
+    const long rowsColumns = g_controller ? (long)[g_controller.playlistView probeRowsColumnsDrawn] : -1;  // K3
     flush(nullptr);
-    noteAt("trial_end", endNs, "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d",
+    noteAt("trial_end", endNs,
+           "index=%lu kind=flick status=%s elapsed_ms=%llu draws=%llu art_pending=%lu active_ok=%d rows_columns=%ld",
            (unsigned long)trial->index, status, (endNs - trial->startNs) / NSEC_PER_MSEC, g_drawCount - trial->drawsAtStart,
-           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0);
+           (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount], activeOk ? 1 : 0, rowsColumns);
     afterMs(kBetweenTrialsMs, next);
 }
 
@@ -4049,13 +4051,15 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     // Grid's open group (Y11), by its first track: -1 for none, and with no view.
     const long gridOpen = view ? (long)[view probeGridOpenStart] : -1;
+    // Rows' columns right of the text (K3): -1 outside Rows, and with no view.
+    const long rowsColumns = view ? (long)[view probeRowsColumnsDrawn] : -1;
     note("shot",
-         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld grid_open=%ld",
+         "name=%s status=%s written=%d no_image=%u loading=%u art=%u art_rects=%zu art_bucket=%d art_px=%ld top_index=%ld top_offset=%.2f groups=%ld subgroups=%ld selected=%lu playing=%ld queue=%zu perturbed=%u pending=%lu elapsed_ms=%llu classes=%u rebuilds=%llu style=%lld grid_open=%ld rows_columns=%ld",
          shot->name.c_str(), status, written ? 1 : 0, g_shotDraw.noImage, g_shotDraw.loading, g_shotDraw.art,
          g_shotDraw.rects.size(), view.artPixels, g_shotDraw.artPixels, (long)shot->topIndex, shot->topOffset, (long)groups, (long)subgroups, selected,
          (long)playing, queue, g_perturbations - shot->perturbationsAtStart,
          (unsigned long)[[AlbumArtCache sharedCache] probePendingLoadCount],
-         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style, gridOpen);
+         (nowNs() - shot->startNs) / NSEC_PER_MSEC, classes, rebuilds, style, gridOpen, rowsColumns);
 
     try {
         if (shot->savedSelection) {
@@ -4139,6 +4143,9 @@ void shotFinalRenders(ShotsRunPtr run, ShotPtr shot, const char *statusSoFar) {
             shot->firstRender = nil;
             const bool written = writeShotFiles(run, shot, second);
             const char *finalStatus = status.c_str();
+            NSInteger wantColumns = 0;  // K3: a shot that says how many columns its rows draw
+            const bool columnsOk = !integerField(shot->spec, @"rows_drawn", &wantColumns) ||
+                                   [run->controller.playlistView probeRowsColumnsDrawn] == wantColumns;
             if (!written) {
                 finalStatus = "write_failed";
             } else if (status == "ok") {
@@ -4146,6 +4153,8 @@ void shotFinalRenders(ShotsRunPtr run, ShotPtr shot, const char *statusSoFar) {
                     finalStatus = "blank";
                 } else if (!stable) {
                     finalStatus = "unstable";
+                } else if (!columnsOk) {
+                    finalStatus = "rows_columns";
                 }
             }
             finishShot(run, shot, finalStatus, written);
@@ -4339,9 +4348,11 @@ void shotStepSettings(const ShotsRunPtr &run, const ShotPtr &shot) {
         shotStepPosition(run, shot);
         return;
     }
-    id oldColumns = run->settings[@"columns"];
-    id newColumns = wanted[@"columns"];
-    const bool columnsChanged = (oldColumns || newColumns) && ![oldColumns isEqual:newColumns];
+    const auto changes = [&](NSString *key) {
+        id old = run->settings[key], now = wanted[key];
+        return (old || now) && ![old isEqual:now];
+    };
+    const bool columnsChanged = changes(@"columns") || changes(@"rows_columns");  // List's, or Rows' (K3)
     writeShotSettings(run->settings, wanted);
     run->settings = wanted;
     run->appearance = appearance;
@@ -12873,14 +12884,15 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      came inside the count on some builds. Up to the trial timeout, until spl_probe::isPrefsLaunchSettled: no panel's
 //      work out, no host note waiting for its flush, the panel from the first draw settled as waitForPanelQuiet waits.
 //      Then the count begins; nothing is left out of it.
-//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController) and the Custom Columns page, each
-//      in a borderless window far off screen at the page's size. The header pattern field is made first responder and let
-//      go (makeFirstResponder:nil), its end of editing watched: the case P9-D8 is for, a field the window focuses by itself
-//      ending its editing as the window closes. Then each page's layout report (UI/SimPlaylistPrefsPage.h) and its renders,
-//      prefs-main-light.png, prefs-main-dark.png and prefs-columns-light.png next to the plan: they show the clone's
-//      playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go, past the
-//      0.5 s debounced save, both controllers go, and every config write the hooks saw from the first creation on is the
-//      open's (g_recordConfigWrites): it must be none, and the census untouched.
+//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController), the Custom Columns page and the
+//      Columns page (K3; SimPlaylistColumnsPage both), each in a borderless window far off screen at the page's size. The
+//      header pattern field is made first responder and let go (makeFirstResponder:nil), its end of editing watched: the
+//      case P9-D8 is for, a field the window focuses by itself ending its editing as the window closes. Then each page's
+//      layout report (UI/SimPlaylistPrefsPage.h) and its renders, prefs-main-light.png, prefs-main-dark.png,
+//      prefs-columns-light.png, prefs-columns-page-light.png and prefs-columns-page-dark.png next to the plan: they show
+//      the clone's playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go,
+//      past the 0.5 s debounced save, the controllers go, and every config write the hooks saw from the first creation on
+//      is the open's (g_recordConfigWrites): it must be none, and the census untouched.
 //   1b. Before the controllers go, Try JL Shell (p9-design P9-10's Sandbox part): the card as the page opened with it,
 //      against the row and gate its own inputs give; then, a hop apart, laid out from each of OpenPathProbeCore.h's
 //      kPrefsShellCases through the controller's probe override (every mode of the trial, LayoutChanged included, and the
@@ -12914,9 +12926,9 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 //   # prefs_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error waited_ms=)
 //   # trial_begin    index= kind=prefs drive=0|1
-//   # prefs_layout   index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside= cut=
-//                    preview_cut=
-//   # prefs_png      status=ok|failed file= w= h=     (one each: main light, main dark, columns light)
+//   # prefs_layout   index= page=main|columns|columns_page page_w= page_h= columns= cards= help= help_texts= overlaps=
+//                    outside= cut= preview_cut=
+//   # prefs_png      status=ok|failed file= w= h=     (main light and dark, columns light, columns-page light and dark)
 //   # prefs_shell    index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
 //                    want_lines= texts=0|1 buttons= want_buttons= card_h=
 //   # prefs_layout   index= page=shell_<case> ...        (then for each case, as above)
@@ -12930,7 +12942,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_columns  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 //   # prefs_dep      index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
 //                    folder_after= folder_h_before=<hash>|- folder_h_after=
-//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1 columns_page=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
 //   # prefs_click    index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
@@ -12956,7 +12968,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // version (never the version itself, nor a path or a date); card that the card is on the page; gate the install gate shown,
 // want_gate the gate the inputs ask for; lines and texts the row's labels, their count and each one's text, against the
 // row Core/ShellTrialCard.h gives the inputs; buttons the row's buttons in order ("-" for none); card_h the card's height.
-// In prefs_layout, columns is the columns the page showed (2 for Custom Columns; a line without it is from before P10-2).
+// In prefs_layout, columns is the columns the page showed (2 for the other two pages; a line without it is from before P10-2).
 // In prefs_columns, want is the columns the step must show and columns those shown; window_w the window's content width
 // and clip_w the scroll view's visible width; views says the page holds the same views in the same order as before 1c;
 // editor that the field's editor is the same first responder, an NSText inside the field with the field as its delegate;
@@ -12985,8 +12997,10 @@ struct PrefsRun {
     uint64_t writesAtStart = 0;
     SimPlaylistPreferencesController *controller = nil;
     NSWindow *window = nil;
-    SimPlaylistColumnsPage *columns = nil;
+    SimPlaylistColumnsPage *columns = nil;  // Custom Columns
     NSWindow *columnsWindow = nil;
+    SimPlaylistColumnsPage *columnsPage = nil;  // Columns (K3)
+    NSWindow *columnsPageWindow = nil;
     id observer = nil;
     unsigned ended = 0;
     bool field = false;
@@ -13401,8 +13415,10 @@ void prefsFinish(const PrefsRunPtr &run, const char *status) {
     }
     prefsCloseWindow(run->window);
     prefsCloseWindow(run->columnsWindow);
+    prefsCloseWindow(run->columnsPageWindow);
     run->controller = nil;
     run->columns = nil;
+    run->columnsPage = nil;
     if (run->overlaySet) {
         configOverlay().setOn(false);
         run->overlaySet = false;
@@ -13745,13 +13761,19 @@ void prefsOpenEnd(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
         SimPlaylistCustomColumnsControls *columns = run->columns.controls;
+        SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
         if (controls) notePrefsLayout(*run, "main", [controls layoutReport]);
         if (columns) notePrefsLayout(*run, "columns", [columns layoutReport]);
+        if (columnsPage) notePrefsLayout(*run, "columns_page", [columnsPage layoutReport]);
         if (NSView *page = prefsPageOf(run->controller)) {
             writePrefsPng(page, NSAppearanceNameAqua, "prefs-main-light.png");
             writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-main-dark.png");
         }
         if (NSView *page = prefsPageOf(run->columns)) writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-light.png");
+        if (NSView *page = prefsPageOf(run->columnsPage)) {
+            writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-page-light.png");
+            writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-columns-page-dark.png");
+        }
         if (!controls) {
             prefsOpenClose(run);
             return;
@@ -13774,14 +13796,17 @@ void prefsOpenClose(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
         SimPlaylistCustomColumnsControls *columns = run->columns.controls;
+        SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
         if (run->observer) {
             [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
             run->observer = nil;
         }
         prefsCloseWindow(run->window);
         prefsCloseWindow(run->columnsWindow);
+        prefsCloseWindow(run->columnsPageWindow);
         run->controller = nil;
         run->columns = nil;
+        run->columnsPage = nil;
         // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
         afterMs(kPrefsHopMs, ^{
             const uint64_t writes = g_componentConfigWrites.load(std::memory_order_relaxed) - run->writesAtStart;
@@ -13793,9 +13818,9 @@ void prefsOpenClose(PrefsRunPtr run) {
                  (unsigned long)run->index, depBefore.keys.c_str(), depAfter.keys.c_str(), depBefore.keysHash.c_str(),
                  depAfter.keysHash.c_str(), depBefore.folder.c_str(), depAfter.folder.c_str(), depBefore.folderHash.c_str(),
                  depAfter.folderHash.c_str());
-            note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d",
+            note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d columns_page=%d",
                  (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
-                 run->editor ? 1 : 0, run->ended, columns ? 1 : 0);
+                 run->editor ? 1 : 0, run->ended, columns ? 1 : 0, columnsPage ? 1 : 0);
             if (!controls) {
                 prefsFinish(run, "no_page");
                 return;
@@ -13808,7 +13833,7 @@ void prefsOpenClose(PrefsRunPtr run) {
     }
 }
 
-// 1. Both pages opened, with the overlay off, and the header pattern field focused and let go.
+// 1. The pages opened, with the overlay off, and the header pattern field focused and let go.
 void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     auto run = std::make_shared<PrefsRun>();
     run->index = index;
@@ -13843,6 +13868,9 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         run->columns = SimPlaylistMakeColumnsPage(NO);
         (void)run->columns.view;
         run->columnsWindow = prefsWindow(run->columns, run->columns.controls.pageHeight);
+        run->columnsPage = SimPlaylistMakeColumnsPage(YES);
+        (void)run->columnsPage.view;
+        run->columnsPageWindow = prefsWindow(run->columnsPage, run->columnsPage.controls.pageHeight);
         afterMs(kPrefsSettleMs, ^{
             prefsOpenEnd(run);
         });
@@ -24563,6 +24591,7 @@ void flowInstantCandidates(FlowRunPtr run) {
 // fixture is made active for it, as the host makes its own saved playlist active just after the launch:
 //   *_artist      a click on the artist: the artist's Show, the fixture, its selection (the click's) and the active playlist
 //                 as they were, the embedded Browser first responder; in Rows after the album's Show
+//   rows_album    the same for a click on Rows' Album column (K3): the album's Show
 //   *_header      a heading has no link (header=none); a click on it selects the group, and no Show
 //   *_drag        as above
 //   *_double      a double-click on the link plays what one on the row's other text plays, recorded; no Show
@@ -24733,8 +24762,8 @@ FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, si
     scene.artist = flowLinkSpot(view, row, BrowserLinks::LinkKind::Artist, false);
     scene.album = flowLinkSpot(view, row, BrowserLinks::LinkKind::Album, false);
     if (headers) scene.header = flowLinkSpot(view, top - 1, BrowserLinks::LinkKind::Album, true);
-    const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;  // no Album text there until K3
-    scene.why = !scene.artist.link ? "no_artist_link" : !rows && !scene.album.link ? "no_album_link"
+    const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;
+    scene.why = !scene.artist.link ? "no_artist_link" : !scene.album.link ? "no_album_link"
                 : headers && !rows && !scene.header.link ? "no_header_link" : "";
     return scene;
 }
@@ -24874,7 +24903,8 @@ void flowLinkGo(FlowRunPtr run, FlowLinkScene scene, FlowLinkSpot spot, FlowLink
 void linkTrialStyle(int rows) {
     if (rows < 0) {
         for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kHeaderDisplayStyle,
-                                simplaylist_config::kGroupPresets, simplaylist_config::kDisplayStyle}) {
+                                simplaylist_config::kGroupPresets, simplaylist_config::kDisplayStyle,
+                                simplaylist_config::kRowsColumns}) {
             configOverlay().remove(key);
         }
         configOverlay().setOn(false);
@@ -24887,6 +24917,10 @@ void linkTrialStyle(int rows) {
                                     R"JSON({"columns": [
             {"id": "builtin.title", "name": "Title", "pattern": "%title%", "width": 160, "alignment": "left"},
             {"id": "builtin.artist", "name": "Artist", "pattern": "%artist%", "width": 240, "alignment": "left"},
+            {"id": "builtin.album", "name": "Album", "pattern": "%album%", "width": 240, "alignment": "left"}]})JSON");
+        // Rows': the album alone, as the last column is the one a narrow panel keeps (K3).
+        configOverlay().writeString(simplaylist_config::kRowsColumns,
+                                    R"JSON({"columns": [
             {"id": "builtin.album", "name": "Album", "pattern": "%album%", "width": 240, "alignment": "left"}]})JSON");
         configOverlay().writeInt(simplaylist_config::kHeaderDisplayStyle, 0);
         if (presets) configOverlay().writeString(simplaylist_config::kGroupPresets, presets.UTF8String);
@@ -25284,13 +25318,13 @@ FlowPlainAt flowPlainNow(const FlowRun &run) {
     return FlowPlainAt{routerList(flowLinkFixture(run)), playlist_manager::get()->get_active_playlist()};
 }
 
-void flowPlainArtist(FlowRunPtr run) {
+void flowPlainShow(FlowRunPtr run, bool album) {
     flowLinkInPlain(run, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         const FlowPlainAt before = flowPlainNow(*run);
         const NSInteger index = scene.track.index;
         SimPlaylistView *view = scene.view;
-        flowLinkGo(run, scene, scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
+        flowLinkGo(run, scene, album ? scene.album : scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
             const FlowPlainAt now = flowPlainNow(*run);
             const bool same = sameList(now.list, before.list);
             const bool active = now.active == before.active;
@@ -25301,6 +25335,12 @@ void flowPlainArtist(FlowRunPtr run) {
         });
     });
 }
+
+void flowPlainArtist(FlowRunPtr run) { flowPlainShow(run, false); }
+
+// K3: Rows' Album column. After rows_artist, whose Show the Browser holds by then: a link to what it holds only moves its
+// focus.
+void flowPlainAlbum(FlowRunPtr run) { flowPlainShow(run, true); }
 
 void flowPlainHeader(FlowRunPtr run) {
     flowLinkInPlain(run, ^(FlowLinkScene scene) {
@@ -25655,6 +25695,7 @@ const FlowLinkCase kFlowBrowserLinks[] = {
 const FlowLinkCase kFlowPlainLinks[] = {
     {"list_artist", 0, flowPlainArtist}, {"list_header", 0, flowPlainHeader}, {"list_drag", 0, flowPlainDrag},
     {"list_double", 0, flowPlainDouble}, {"list_key", 0, flowPlainKey},       {"rows_artist", 1, flowPlainArtistAgain},
+    {"rows_album", 1, flowPlainAlbum},
     {"rows_header", 1, flowPlainHeader}, {"rows_drag", 1, flowPlainDrag},     {"rows_double", 1, flowPlainDouble},
     {"list_added", 0, flowPlainAdded}};
 const FlowLinkCase kFlowShellLinks[] = {
@@ -28317,6 +28358,20 @@ void pinStyleSettings(id field) {
     note("pin_settings", "from=%s%s", given ? "plan" : "default", pinSettingsFields(pins).c_str());
 }
 
+// K3 (S44): Rows' own columns too, nothing stored (Duration alone) unless the plan names a set, so the daily profile's can't
+// move a shot or a timing. A plan names one by its document, the string the key would hold; what isn't one is refused and
+// logged. A shot's settings and the links' cases put theirs in the overlay, which a pin gives way to.
+void pinRowsColumns(id field) {
+    NSString *json = [field isKindOfClass:[NSString class]] ? (NSString *)field : nil;
+    NSArray<ColumnDefinition *> *columns = json ? [ColumnDefinition parseColumnsJSON:json] : nil;
+    configOverlay().pinString(simplaylist_config::kRowsColumns, columns ? json.UTF8String : "");
+    if (columns) {
+        note("rows_columns", "status=pinned columns=%lu", (unsigned long)columns.count);
+    } else if (field) {
+        note("rows_columns", "status=refused");
+    }
+}
+
 // A plan's art_slots (G1): {"loads": n, "background": m}, whole numbers with 1 <= m <= n <= kArtSlotsMax. What it refuses
 // keeps the build's slots, with a line that says why. Without the field the build's slots run, and nothing is noted.
 constexpr long long kArtSlotsMax = 16;
@@ -28354,6 +28409,7 @@ void startPlan() {
     // A2a (display-profiles design A.9, I4): no marks, whatever the daily profile's plorg wrote, so every playlist is Main
     // until a kinds trial pins its own text. Before any panel resolves a kind, and before the reader's start hop.
     configOverlay().pinString(jl_kinds::kKindsKey, "");
+    pinRowsColumns(plan[@"rows_columns"]);
     // A kinds trial (A.9): each view's first draw is noted from here (K11), and the search launch's Browser is named by the
     // owner key, pinned here, before the router's start hop, so no role panel makes a Browser (an owner is recorded, D211)
     // and the router, which finds no role property on it, resolves none and writes nothing.

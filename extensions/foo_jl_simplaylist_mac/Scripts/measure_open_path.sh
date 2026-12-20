@@ -314,10 +314,11 @@
 #                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
 #   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run copy
 #                  with the 10k fixture active. Once the launch has settled (no panel's work out, no host note waiting,
-#                  the panel quiet: D309), the prefs trial opens SimPlaylist's page and the Custom Columns page in
+#                  the panel quiet: D309), the prefs trial opens SimPlaylist's, the Custom Columns and the Columns page in
 #                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
-#                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png and
-#                  prefs-columns-light.png in the launch's folder: they show the clone's playlist names, so they stay there.
+#                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png,
+#                  prefs-columns-light.png and prefs-columns-page-light.png and -dark.png in the launch's folder: they show
+#                  the clone's playlist names, so they stay there.
 #                  Before the pages go, Try JL Shell (P9-10): the card as it opened, then laid out through the controller's
 #                  probe override in each of the probe's cases (every mode of the shell trial, LayoutChanged included, and
 #                  the notes the page's own switch or restore leaves, RecordNotRemoved included), each with its layout
@@ -329,7 +330,7 @@
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
 #                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
 #                  the count, opening wrote nothing (the field's end of editing included) and the census reads
-#                  untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
+#                  untouched; the three pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
 #                  as it opened; the page shows 3 and 4 columns as wide as they are and clean, the same views moved and
 #                  back where they were, the field keeping its editor, a shorter page from its top; jl_dependency's keys (names and values) and install folder (entries by name and size)
@@ -598,6 +599,10 @@
 #                  before. For flick, return, hit and the other trials per style: give each style its own label. The
 #                  report names the style in its header. Not with
 #                  --fixtures, which draws nothing worth a style, or --styles, whose steps set the style themselves.
+#   --rows-columns With --style rows: every launch's plan names five columns for Rows (K3, unified-search S44), the document in
+#                  Scripts/fixtures/rows_columns_five.json, which the probe pins as the stored rows_columns. Without it the
+#                  probe pins that key to nothing stored: Duration alone. For --flick, whose table in the report says how
+#                  many columns the rows drew and whether the longest draw stayed under 8.3 ms. Its own label.
 #   --sample-load-view
 #                  Perturbed on purpose: as loadView starts, a sample's process runs /usr/bin/sample on itself,
 #                  into sample-load-view.txt in its folder. The report uses none of its timings, so give it
@@ -835,6 +840,9 @@ SAMPLE_LOAD_VIEW=0
 # --style: list, rows or grid, empty for none; and the plans' pin_settings for it.
 STYLE=""
 STYLE_PIN_JSON=""
+# --rows-columns (K3): 1 when given; and the plans' rows_columns for it, a JSON string that holds the document.
+ROWS_COLUMNS=0
+ROWS_COLUMNS_PLAN=""
 DAILY_OK=()
 DECORATOR=()
 LOG=/dev/null
@@ -1442,7 +1450,7 @@ run_launch() {
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
             "$([ "$REUSE" = 1 ] && say true || say false)" "$LAUNCH_NUMBER" \
             "$([ "$row" = prime ] || [ -z "$ART_FAULT_JSON" ] || printf '\n "art_fault": %s,' "$ART_FAULT_JSON")$([ -z "$STYLE_PIN_JSON" ] || printf '\n "pin_settings": %s,' "$STYLE_PIN_JSON")$([ -z "$ART_SLOTS_JSON" ] || printf '\n "art_slots": %s,' "$ART_SLOTS_JSON")" \
-            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")$([ -z "$STATUS_FAULT_PLAN" ] || printf '\n "status_fault": "%s",' "$STATUS_FAULT_PLAN")" \
+            "$([ "$row" = prime ] || [ "$SAMPLE_LOAD_VIEW" = 0 ] || printf '\n "sample_load_view": true,')$([ -z "$BUILDER_PLAN" ] || printf '\n "background_builder": %s,' "$BUILDER_PLAN")$([ -z "$WELCOME_PLAN_FAULT" ] || printf '\n "welcome_fault": "%s",' "$WELCOME_PLAN_FAULT")$([ "$BROWSING_OFFERED_PLAN" = 0 ] || printf '\n "browsing_offered": true,')$([ -z "$GROUP_PRESET_PLAN" ] || printf '\n "group_preset": "%s",' "$GROUP_PRESET_PLAN")$([ -z "$ROWS_COLUMNS_PLAN" ] || printf '\n "rows_columns": %s,' "$ROWS_COLUMNS_PLAN")$([ -z "$OWN_WINDOW_PLAN" ] || printf '\n "own_window": %s,' "$OWN_WINDOW_PLAN")$([ -z "$STATUS_FAULT_PLAN" ] || printf '\n "status_fault": "%s",' "$STATUS_FAULT_PLAN")" \
             "$TRIALS_JSON" \
             > "$OUTS/$name/plan-input.json" || fail_exit "can't write the plan: $name"
     fi
@@ -2982,7 +2990,7 @@ prefs_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     TRIALS_JSON='{"kind": "prefs", "drive": true}'
-    TRIALS_TEXT="prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+    TRIALS_TEXT="prefs: the three pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
     run_launch "$LABEL.prefs.r1.app" prefs 1 app
 }
 
@@ -3255,7 +3263,7 @@ search_flow_attempt() {
         TRIALS_TEXT="search_flow with $layout, JL Shell added, Browsing on: one pick typed at 80 ms a key, its sections and a PNG, links from the shell's Playlist page"
     elif [ "$shell" = plain ]; then
         TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"plain\": 1}"
-        TRIALS_TEXT="search_flow with $layout, Browsing on, a plain panel on the 10k fixture: its artist links, headings, a drag, a double-click, a key during the resolve and a track just added, in List and Rows"
+        TRIALS_TEXT="search_flow with $layout, Browsing on, a plain panel on the 10k fixture: its artist links, headings, a drag, a double-click, a key during the resolve, Rows' Album column and a track just added, in List and Rows"
     elif [ "$shell" = splitlocal ]; then
         TRIALS_JSON="{\"kind\": \"search_flow\", \"f10k\": {$(target_fields 10k)}, \"split_local\": 1}"
         TRIALS_TEXT="search_flow with $layout, Browsing on, Local split: 8 picks typed at 80 ms a key, Library and Elsewhere against a reference index split by Local's rule, each one's Show all, the strip's menu, a navigation to an album"
@@ -4450,6 +4458,7 @@ main() {
             --edits) EDITS_TRIAL=1 ;;
             --sample-load-view) SAMPLE_LOAD_VIEW=1 ;;
             --style) [ $# -ge 2 ] || die "--style needs list, rows or grid"; STYLE="$2"; shift ;;
+            --rows-columns) ROWS_COLUMNS=1 ;;
             --dry-run) DRY_RUN=1 ;;
             --no-daily-ok) DAILY_OK=(--no-daily-ok) ;;
             --help|-h|help) usage 0 ;;
@@ -4460,6 +4469,8 @@ main() {
 
     local own_modes=$((SHADOW + INFLIGHT + ESTIMATED + KNOB + LISTOPS + BUILDER + BUILDER_SWITCH + BUILDER_INFLIGHT + PANELS + STYLES))
     [ "$SORT_QUIT" = 0 ] || [ "$SORT" = 1 ] || die "--quit goes with --sort"
+    # Before the modes: one that takes no --style refuses it with this.
+    [ "$ROWS_COLUMNS" = 0 ] || [ "$STYLE" = rows ] || die "--rows-columns goes with --style rows"
     [ -z "$SEARCH_HOST_ENGINE" ] || [ "$SEARCH_HOST" = 1 ] || die "--engine goes with --search-host"
     [ "$SEARCH_HOST_SPLIT" = 0 ] || [ "$SEARCH_HOST" = 1 ] || die "--split-local goes with --search-host"
     case "$SEARCH_HOST_ENGINE" in
@@ -4887,6 +4898,11 @@ main() {
         [ "$FIXTURES" = 0 ] || die "--fixtures takes no --style: it makes the fixtures, and draws nothing worth a style"
         [ "$STYLES" = 0 ] || die "--styles takes no --style: its steps set the style themselves"
         say "Display style: $STYLE, in every launch's plan as pin_settings $STYLE_PIN_JSON."
+        if [ "$ROWS_COLUMNS" = 1 ]; then
+            ROWS_COLUMNS_PLAN="$(python3 -I -c 'import json, sys; print(json.dumps(open(sys.argv[1], encoding="utf-8").read().strip()))' \
+                "$SCRIPT_DIR/fixtures/rows_columns_five.json")" || die "Rows' five columns couldn't be read"
+            say "Rows' columns: five, in every launch's plan as rows_columns."
+        fi
     fi
     if [ "$PANELS" = 0 ]; then
         [ -z "$PANELS_LAYOUT$PANELS_HOLD" ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] \

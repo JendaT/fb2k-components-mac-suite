@@ -2915,6 +2915,10 @@ static BOOL isDeleteKey(unichar key) {
     return self.layoutGeneration;
 }
 
+- (NSInteger)probeRowsColumnsDrawn {
+    return _displayStyle == simplaylist::kDisplayStyleRows ? [self rows_probeColumnsDrawn] : -1;
+}
+
 - (NSInteger)probeDisplayStyle {
     return self.displayStyle;
 }

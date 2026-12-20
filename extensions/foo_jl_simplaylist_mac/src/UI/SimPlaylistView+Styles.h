@@ -192,6 +192,9 @@ struct GroupCovers {
 // A track row's icon slot (G1) as the draw takes it, from the row's cached text: empty with no provider, no text cached or
 // no room for it.
 - (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row;
+// The columns a row has a slot for at the view's width (K3), from the draw's band. 1 for Duration alone, whose slot is
+// each row's.
+- (NSInteger)rows_probeColumnsDrawn;
 #endif
 @end
 

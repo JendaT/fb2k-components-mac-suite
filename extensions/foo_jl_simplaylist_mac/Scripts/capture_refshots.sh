@@ -4,12 +4,12 @@
 # probe_sandbox.sh, and keep them under <probe root>/refshots/<label>/, outside the repo.
 #
 # Usage:
-#   ./Scripts/capture_refshots.sh --label <name> [--set classic|styles|roles] [--stability] [--prime] [--component <commit>]
+#   ./Scripts/capture_refshots.sh --label <name> [--set classic|styles|roles|columns] [--stability] [--prime] [--component <commit>]
 #       [--only <shot,shot>] [--params <k=v,k=v>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/capture_refshots.sh bisect --ref <label> --good <commit> --bad <commit>
 #       [--only <shot,shot>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/capture_refshots.sh --identity [--set classic|styles|roles] [--only <shot,shot>] [--params <k=v,k=v>]
-#   ./Scripts/capture_refshots.sh --list [--set classic|styles|roles]
+#   ./Scripts/capture_refshots.sh --identity [--set classic|styles|roles|columns] [--only <shot,shot>] [--params <k=v,k=v>]
+#   ./Scripts/capture_refshots.sh --list [--set classic|styles|roles|columns]
 #
 #   --label        Names the set. Letters, digits, '_' and '-'. A set is never overwritten.
 #   --set          Which shots: classic, the default, the 29 that say List is unchanged; or styles, the display
@@ -19,6 +19,8 @@
 #                  Or roles (W17): the band's states and the echo, 14 shots of one panel bound to guid_cached by
 #                  jl_bind=guid:{...}, its band set by the probe, with its own names, identity and "set roles". It
 #                  takes no --params: its panel's are its own.
+#                  Or columns (K3): one shot of Rows with the five columns of Scripts/fixtures/rows_columns_five.json, for
+#                  the eye. No reference has it. It isn't ok unless its rows drew all five.
 #   --stability    The stability gate: capture twice, as <label> and <label>.check, and compare. It
 #                  writes <label>/STABLE if every shot matches, otherwise <label>/unstable.txt, which
 #                  compare_shots.sh then skips (D22).
@@ -119,7 +121,7 @@ SHOTS_ID=""
 PARAMS=""
 IDENTITY=0
 LIST=0
-# --set: classic, styles (D183) or roles (W17): which shots a capture, --list or --identity is of.
+# --set: classic, styles (D183), roles (W17) or columns (K3): which shots a capture, --list or --identity is of.
 SET=classic
 
 usage() {
@@ -136,8 +138,8 @@ check_label() {
 # A set's name, or refuses naming $2.
 check_set() {
     case "$1" in
-        classic|styles|roles) ;;
-        *) die "$2: a set is classic, styles or roles: '$1'" ;;
+        classic|styles|roles|columns) ;;
+        *) die "$2: a set is classic, styles, roles or columns: '$1'" ;;
     esac
 }
 
@@ -251,14 +253,16 @@ write_plan() {
     python3 -I - "$1" "$ONLY" \
         "$(conf_value guid_cached)" "$(guid_index "$(conf_value guid_cached)")" \
         "$(conf_value guid_p4)" "$(guid_index "$(conf_value guid_p4)")" \
-        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" "$(params_json)" "$SET" <<'PY'
+        "$subgroups_label" "$subgroups_guid" "$(guid_index "$subgroups_guid")" "$(params_json)" "$SET" \
+        "$SCRIPT_DIR/fixtures/rows_columns_five.json" <<'PY'
 import hashlib, json, sys
 
 target, only, cached_guid, cached_index, p4_guid, p4_index, sub_label, sub_guid, sub_index = sys.argv[1:10]
 # --params, or None. Without them nothing below differs from before they existed.
 params = json.loads(sys.argv[10]) if sys.argv[10] else None
-# --set: classic, whose shots and identity are as they were before sets existed, styles, or roles.
+# --set: classic, whose shots and identity are as they were before sets existed, styles, roles or columns.
 shot_set = sys.argv[11]
+five_columns = sys.argv[12]
 
 def where(guid, index):
     return {"guid": guid, "index": int(index) if index else -1}
@@ -380,6 +384,14 @@ elif shot_set == "roles":
     shot("cached", "saved", "echo-aqua", LIST, band=BROWSER, echo={"offset": 8}, appearance="aqua")
     shot("cached", "saved", "rows-echo", ROWS, band=BROWSER, echo={"offset": 8})
     shot("cached", "saved", "grid-echo", GRID, band=BROWSER, echo={"offset": 8})
+elif shot_set == "columns":
+    # The columns set (K3, unified-search S44): Rows with five columns of its own, to look at. rows_drawn: what its rows
+    # must draw, or the probe says rows_columns for its status. A set of its own, so the styles set stays as it is. 1.
+    with open(five_columns, encoding="utf-8") as f:
+        FIVE = f.read().strip()
+    shot("cached", "saved", "rows-columns",
+         {"header_display_style": 0, "display_style": 1, "rows_group_headers": 1, "rows_columns": FIVE},
+         rows_drawn=len(json.loads(FIVE)["columns"]))
 
 if only:
     wanted = only.split(",")
@@ -390,7 +402,7 @@ if only:
     shots = [s for s in shots if s["name"] in wanted]
 
 if target == "--identity":
-    # The classic shots alone without params, so the classic sets' names stay what they were. A styles or roles set's
+    # The classic shots alone without params, so the classic sets' names stay what they were. Another set's
     # says so, so its names are never a classic set's; a roles set's panel_params are always there, its own.
     if shot_set == "classic":
         named = shots if params is None else {"panel_params": params, "shots": shots}
@@ -404,7 +416,7 @@ if target == "--identity":
 if target != "-":
     # Glass off unless a shot says so: behind glass a shot would show nothing the window doesn't.
     # List unless a shot says so (D183), on top of the probe's run-wide pin: the classic shots are List's. The styles and
-    # roles sets' shots each say so.
+    # roles sets' shots each say so, and the columns set's.
     trial = {"kind": "shots", "base_settings": {"glass_background": 0, "display_style": 0}}
     if params is not None:
         trial["panel_params"] = params
@@ -898,7 +910,7 @@ main() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --list) LIST=1 ;;
-            --set) [ $# -ge 2 ] || die "--set needs classic, styles or roles"; check_set "$2" --set; SET="$2"; shift ;;
+            --set) [ $# -ge 2 ] || die "--set needs classic, styles, roles or columns"; check_set "$2" --set; SET="$2"; shift ;;
             --label) [ $# -ge 2 ] || die "--label needs a value"; LABEL="$2"; shift ;;
             --stability) STABILITY=1 ;;
             --prime) PRIME=1 ;;

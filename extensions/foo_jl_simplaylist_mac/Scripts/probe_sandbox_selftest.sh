@@ -438,8 +438,9 @@ def run_shots(index, trial):
         # The style the shot's settings, or else the base's, give the view: a styles set's shots say theirs. Grid's open
         # group (Y11): the first track in view's group, the first track 0's, with grid_open, else none.
         style = shot.get("settings", {}).get("display_style", trial.get("base_settings", {}).get("display_style", 0))
-        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=%d grid_open=%d"
-                     % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1))
+        lines.append("# shot\t1\tname=%s status=%s written=1 no_image=%s loading=0 art=1 art_rects=1 art_bucket=128 art_px=128 top_index=0 top_offset=0.00 groups=1 subgroups=0 selected=0 playing=-1 queue=0 perturbed=0 pending=0 elapsed_ms=1 classes=2 rebuilds=0 style=%d grid_open=%d rows_columns=%d"
+                     % (name, statuses.get(name, "ok"), no_image.get(name, "0"), style, 0 if "grid_open" in shot else -1,
+                        shot.get("rows_drawn", 1) if style == 1 else -1))
     lines.append("# trial_end\t1\tindex=%d kind=shots status=ok shots=%d written=%d failed=0" % (index, len(shots), len(shots)))
 
 # The style pin, as the probe notes it from Y3: the plan's pin_settings over List's values (D183), from W12 the suite
@@ -1329,6 +1330,7 @@ def search_flow_trial(index, trial):
             ("list_", "key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1"),
             ("list_", "added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + link_shown(41, 640.0)),
             ("rows_", "artist", link_shown(40) + " list_same=1 active_same=1 selected_ok=1"),
+            ("rows_", "album", link_shown(12) + " list_same=1 active_same=1 selected_ok=1"),
             ("rows_", "header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
             ("rows_", "drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
             ("rows_", "double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))])
@@ -1556,7 +1558,9 @@ def prefs_trial(index, trial):
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
     lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 columns=2 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 columns=2 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
-    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png"):
+    lines.append("# prefs_layout\t%d\tindex=%d page=columns_page page_w=660 page_h=700 columns=2 cards=3 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png", "prefs-columns-page-light.png",
+                 "prefs-columns-page-dark.png"):
         open(os.path.join(os.path.dirname(events_path), name), "wb").close()
         lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=2632" % (now, name))
     lines.append(prefs_shell_line(index, "open", "ready", "none", 0, 1, 0, "-", 150))
@@ -1586,7 +1590,7 @@ def prefs_trial(index, trial):
     lines.append("# prefs_dep\t%d\tindex=%d keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 "
                  "folder_before=none folder_after=none folder_h_before=- folder_h_after=-" % (now, index))
     written = "writes=1 keys=group_presets" if mode == "prefs_bad" else "writes=0 keys=-"
-    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1" % (now, index, written))
+    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1 columns_page=1" % (now, index, written))
     if drive:
         for key, kind in PREFS_ROWS:
             now += 50000000
@@ -2090,12 +2094,14 @@ for index, trial in enumerate(plan["trials"]):
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
         continue
-    if kind == "flick" and trial.get("browser") == 1:
-        # W18's flick on the 200k Browser the Shows left, the panel's playlist: three strips and the final screen.
+    if kind == "flick" and (trial.get("browser") == 1 or "rows_columns" in plan):
+        # W18's flick on the 200k Browser the Shows left, the panel's playlist: three strips and the final screen. The same
+        # for the matrix's flick in Rows with columns of its own (K3), all of them drawn.
         now += 1000000
-        lines.append("# trial_begin\t%d\tindex=%d kind=flick label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=800 resolved_by=panel\tloadavg=1.00 1.00 1.00"
-                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
-        ev("flick_b", trial["steps"], trial["step_ms"], trial["step_points"])
+        lines.append("# trial_begin\t%d\tindex=%d kind=flick label=%s anchor=%s visit=%s expect=%s expect_art=any %s\tloadavg=1.00 1.00 1.00"
+                     % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"],
+                        "target=8 items=800 resolved_by=panel" if trial.get("browser") == 1 else "target=1 items=100 resolved_by=name"))
+        ev("flick_b", trial.get("steps", 40), trial.get("step_ms", 16), trial.get("step_points", 400))
         for strip in range(4):
             if strip == 3:
                 ev("flick_e")
@@ -2106,7 +2112,8 @@ for index, trial in enumerate(plan["trials"]):
             ev("draw_r3", 0, 2 if strip < 3 else 3, 8194)
             ev("draw_r4", 4, 4, 4)
         now += 1000000
-        lines.append("# trial_end\t%d\tindex=%d kind=flick status=settled elapsed_ms=1 draws=4 art_pending=0 active_ok=1" % (now, index))
+        lines.append("# trial_end\t%d\tindex=%d kind=flick status=settled elapsed_ms=1 draws=4 art_pending=0 active_ok=1 rows_columns=%d"
+                     % (now, index, len(json.loads(plan["rows_columns"])["columns"]) if "rows_columns" in plan else -1))
         continue
     if kind == "browser":
         # W18's browser trial: the fork at 200k through the router's lock, the start recorded at Now Playing, then the
@@ -5891,7 +5898,7 @@ expect_measure "nor a style" 1 -- --prefs --style grid --label pf0
 expect_measure "nor a matrix" 1 -- --prefs --matrix hit --label pf0
 expect_measure "a dry run" 0 -- --prefs --label pfdry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
-output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: both pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: the three pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
 output_has "the verdict to come" "probe_report.py --prefs-verdict"
 same "it writes nothing" "$(launch_folders pfdry)" "0"
 expect_measure "the launch" 0 -- --prefs --label pf1
@@ -5900,7 +5907,7 @@ same "the plan: the trial, driving, nothing pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([t["kind"] for t in p["trials"]], p["trials"][0].get("drive"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/pf1.prefs.r1.app.a1/plan.json")" \
     "['prefs'] True None prefs"
 same "the renders in the launch's folder: the pages, Try JL Shell's cases light and dark (P9-10), 3 and 4 columns (P10-2)" \
-    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "39"
+    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "41"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "pf1.prefs"
 if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has no Preferences section"; fi
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
@@ -5909,7 +5916,7 @@ expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-r
 output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
-output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+output_has "says which" "Preferences: fail: Opening the three pages writes nothing, the header field's end of editing included (P9-D8)"
 output_has "and exits" "a check of the prefs trial failed"
 if report_of pf2 | grep -q '^- preferences, prefs r1 app: '; then ok; else bad "the report doesn't flag the failed prefs launch"; fi
 echo prefs_shell_cut > "$FAKE/app_mode"
@@ -6821,6 +6828,25 @@ if report_of st1 | grep -q '^## Flick'; then ok; else bad "no flick table in a R
 same "a run with no --style has no pin, as before it" "$(pin_of "$ROOT/out/f1.10k-deep.r1.app.a1/plan.json")" "null"
 if grep -q '^Display style' "$ROOT/out/f1.report.md"; then bad "a report with no --style names a style"; else ok; fi
 /bin/rm -rf "${ROOT:?}/run"
+# K3: the same with five columns in Rows, the plans' rows_columns. Without it a plan names none.
+expect_measure "Rows' columns go with Rows" 1 -- --matrix hit --label st0 --rows 10k-deep --flick --rows-columns
+output_has "says so" "--rows-columns goes with --style rows"
+expect_measure "not with Grid" 1 -- --matrix hit --label st0 --rows 10k-deep --flick --style grid --rows-columns
+expect_measure "nor in a mode that takes no style" 1 -- --prefs --rows-columns --label st0
+expect_measure "a dry run with them" 0 -- --matrix hit --label st7dry --rows 10k-deep --flick --style rows --rows-columns --dry-run
+output_has "says so" "Rows' columns: five, in every launch's plan as rows_columns."
+expect_measure "a flick in Rows with five columns" 0 -- --matrix hit --label st7 --rows 10k-deep --flick --style rows --rows-columns
+same "every plan names the five, as the string the key would hold" \
+    "$(for plan in "$ROOT"/out/st7.*/plan.json; do python3 -I -c 'import json, sys; print(" ".join(c["name"] for c in json.loads(json.load(open(sys.argv[1]))["rows_columns"])["columns"]))' "$plan"; done | sort | uniq -c | sed 's/^ *//')" \
+    "4 Album Date Codec BPM Duration"
+same "the rest of the plan is the one without them" \
+    "$(python3 -I -c 'import json, sys; a, b = (json.load(open(p)) for p in sys.argv[1:3]); print(a["trials"] == b["trials"], a["pin_settings"] == b["pin_settings"], "rows_columns" in a)' "$ROOT/out/st1.10k-deep.r1.app.a1/plan.json" "$ROOT/out/st7.10k-deep.r1.app.a1/plan.json")" "True True False"
+if report_of st7 | grep -q '^- Rows, 10k, 5 columns drawn: longest draw [0-9.]* ms in 3 samples, under 8\.3 ms (S44)$'; then
+    ok
+else
+    bad "the report doesn't hold the Rows flick's five columns to 8.3 ms"
+fi
+/bin/rm -rf "${ROOT:?}/run"
 expect_measure "grid" 0 -- --matrix hit --label st2 --rows 10k-deep --style grid
 same "pins display_style 2, medium tiles" "$(pin_of "$ROOT/out/st2.10k-deep.r1.app.a1/plan.json")" '{"display_style": 2, "grid_tile_size": 1, "rows_group_headers": 1}'
 same "and says grid" "$(sed -n 4p "$ROOT/out/st2.report.md")" "Display style, pinned by the plans (--style): grid, medium tiles in 3 launches."
@@ -7347,7 +7373,7 @@ same "Rows' 9, then Grid's 10, by name" "$(tr '\n' ' ' <<< "$OUTPUT")" "$STYLES_
 expect_capture "--list --set classic" 0 -- --list --set classic
 same "the 29" "$(grep -c . <<< "$OUTPUT")" "29"
 expect_capture "a set there isn't" 1 -- --label x --set tiles
-output_has "says so" "--set: a set is classic, styles or roles: 'tiles'"
+output_has "says so" "--set: a set is classic, styles, roles or columns: 'tiles'"
 expect_capture "--set with no value" 1 -- --label x --set
 expect_capture "--list takes only --set" 1 -- --list --label x
 output_has "says so" "--list takes only --set"
@@ -7370,6 +7396,18 @@ output_has "the count" "14 shots, one launch"
 output_has "the set" "Set: roles."
 same "two launches" "$(grep -c 'probe_sandbox.sh launch ' <<< "$OUTPUT")" "2"
 absent "and no set" "$SETS_DIR/dryr"
+
+# The columns set (K3): Rows with five columns, one shot to look at, with its own name and identity.
+expect_capture "--list --set columns" 0 -- --list --set columns
+same "one shot" "$OUTPUT" "cached-saved-rows-columns"
+expect_capture "its capture" 0 -- --label cols1 --set columns
+same "the plan: the set as the stored string, and how many its rows must draw" \
+    "$(python3 -I -c 'import json, sys; s = json.load(open(sys.argv[1]))["trials"][0]["shots"][0]; print(s["settings"]["display_style"], len(json.loads(s["settings"]["rows_columns"])["columns"]), s["rows_drawn"])' "$ROOT/out/shots.cols1.a1/plan.json")" "1 5 5"
+same "its provenance says the set" "$(grep '^set ' "$SETS_DIR/cols1/provenance.txt")" "set columns"
+echo "cached-saved-rows-columns rows_columns" > "$FAKE/shots_status"
+expect_capture "fewer drawn than that" 2 -- --label cols2 --set columns
+output_has "isn't ok" "1 shots aren't ok"
+/bin/rm -f "${FAKE:?}/shots_status"
 
 expect_capture "the identity" 0 -- --identity
 DEFAULT_ID="$OUTPUT"

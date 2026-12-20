@@ -12,9 +12,12 @@ t_ns	event	thread	a	b	c
 # trial_begin	2000000000	index=0 kind=prefs drive=1
 # prefs_layout	3000000000	index=0 page=main page_w=660 page_h=1316 columns=2 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_layout	3000000001	index=0 page=columns page_w=660 page_h=486 columns=2 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0
+# prefs_layout	3000000001	index=0 page=columns_page page_w=660 page_h=700 columns=2 cards=3 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_png	3000000002	status=ok file=prefs-main-light.png w=1320 h=2632
 # prefs_png	3000000003	status=ok file=prefs-main-dark.png w=1320 h=2632
 # prefs_png	3000000004	status=ok file=prefs-columns-light.png w=1320 h=972
+# prefs_png	3000000004	status=ok file=prefs-columns-page-light.png w=1320 h=1400
+# prefs_png	3000000004	status=ok file=prefs-columns-page-dark.png w=1320 h=1400
 # prefs_shell	3000000005	index=0 case=open mode=ready notice=none resolves=0 version=0 card=1 gate=1 want_gate=1 lines=0 want_lines=0 texts=1 buttons=- want_buttons=- card_h=150
 # prefs_layout	3000000006	index=0 page=shell_ready page_w=660 page_h=1326 columns=2 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0
 # prefs_shell	3000000007	index=0 case=ready mode=ready notice=none resolves=1 version=1 card=1 gate=0 want_gate=0 lines=1 want_lines=1 texts=1 buttons=switch want_buttons=switch card_h=160
@@ -97,7 +100,7 @@ t_ns	event	thread	a	b	c
 # prefs_columns	3000000084	index=0 at=2 want=2 window_w=660 clip_w=660 columns=2 page_w=660 page_h=1316 views=1 editor=1 ended=0 top=- back=1
 # prefs_columns	3000000085	index=0 at=end field=1 took=1 enabled=0 ended=1
 # prefs_dep	3099999999	index=0 keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 folder_before=none folder_after=none folder_h_before=- folder_h_after=-
-# prefs_open	3100000000	index=0 writes=0 keys=- field=1 editor=1 ended=1 columns=1
+# prefs_open	3100000000	index=0 writes=0 keys=- field=1 editor=1 ended=1 columns=1 columns_page=1
 # prefs_control	3250000000	index=0 id=display_size kind=popup found=1 keys=display_size expect=display_size ok=1 back=display_size
 # prefs_control	3300000000	index=0 id=column_header_size kind=popup found=1 keys=column_header_size expect=column_header_size ok=1 back=column_header_size
 # prefs_control	3350000000	index=0 id=header_accent_color kind=popup found=1 keys=header_accent_color expect=header_accent_color ok=1 back=header_accent_color

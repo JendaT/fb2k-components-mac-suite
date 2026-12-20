@@ -789,6 +789,9 @@ def read_events(launch):
                     launch.recorded.append((tag, key_values(parts[2])))
                 elif tag == "art_slots_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's art_slots, %s: the build's own slots ran" % parts[2])
+                elif tag == "rows_columns" and len(parts) > 2:
+                    if key_values(parts[2]).get("status") != "pinned":
+                        launch.errors.append("the probe refused the plan's rows_columns: Rows drew Duration alone")
                 elif tag == "pin_error" and len(parts) > 2:
                     # D183: that key kept List's value, not what the plan asked, whatever the launch's trials.
                     launch.errors.append("the probe refused the plan's pin_settings, %s: that key kept List's value" % parts[2])
@@ -2579,6 +2582,46 @@ def fmt_us(values):
     return "%.1f / %.1f" % (statistics.median(values), max(values))
 
 
+# K3 (unified-search S44): what a Rows flick's longest draw stays under, with its default set and with five columns: a
+# frame at 120 Hz.
+ROWS_FLICK_DRAW_MS = 8.3
+
+
+def rows_columns_asked(launch):
+    """How many columns the launch's plan names for Rows (measure_open_path.sh --rows-columns), None for none named."""
+    try:
+        return len(json.loads(launch.plan["rows_columns"])["columns"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def rows_flick_lines(launches):
+    """What the flicks of the launches pinned to Rows say of S44's bound, a line per target and set of columns."""
+    groups = defaultdict(list)
+    for launch in launches:
+        pin = launch.plan.get("pin_settings")
+        if not isinstance(pin, dict) or pin.get("display_style") != 1:
+            continue
+        for trial in launch.trials:
+            if trial.fields.get("kind") != "flick" or is_settle_wait(trial) or "flick_draw_longest" not in trial.metrics:
+                continue
+            drawn = to_int(trial.end_fields.get("rows_columns"))
+            groups[(trial.fields.get("label", "-"), rows_columns_asked(launch), drawn)].append(
+                trial.metrics["flick_draw_longest"])
+    lines = []
+    for (target, asked, drawn), draws in sorted(groups.items(), key=lambda item: (
+            order_key(item[0][0], TARGET_ORDER), item[0][1] or 0, item[0][2] or 0)):
+        columns = "columns not noted" if drawn is None else "%d column%s drawn" % (drawn, "" if drawn == 1 else "s")
+        if asked is not None and drawn is not None and drawn != asked:
+            columns += " of %d, so this says nothing of %d" % (asked, asked)
+        over = max(draws) >= ROWS_FLICK_DRAW_MS
+        lines.append("- Rows, %s, %s: longest draw %.1f ms in %s, %s %g ms (S44)%s" % (
+            target, columns, max(draws), "1 sample" if len(draws) == 1 else "%d samples" % len(draws),
+            "NOT under" if over else "under", ROWS_FLICK_DRAW_MS,
+            ": the number goes to the user" if over else ""))
+    return lines + [""] if lines else []
+
+
 def flick_lines(launches):
     """The flick trials' table, one row per target, or nothing if there were none."""
     targets = defaultdict(list)
@@ -2604,7 +2647,7 @@ def flick_lines(launches):
         marks = [us for t in trials for us in t.mark_us]
         lines.append("| %s | %d | %s | %s |" % (target, len(trials), " | ".join(cells), fmt_us(marks)))
     lines.append("")
-    return lines
+    return lines + rows_flick_lines(launches)
 
 
 def edits_lines(launches):
@@ -7835,7 +7878,7 @@ def browsing_hidden_flags(launches):
 # Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one launch
 # whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
 # field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
-# untouched; both pages lay out with no overlap, nothing outside a card or the page and no text cut, by a check that asks
+# untouched; the three pages lay out with no overlap, nothing outside a card or the page and no text cut, by a check that asks
 # a label limited to its lines too (P9-Q: the layout line carries preview_cut, a preview longer than its pattern line, cut
 # on purpose and only shown); the three renders are there; each driven control wrote exactly its key; "Use different
 # pattern for the group" (P9-6) ticked stores the option on with a pattern and the panels detect again, unticked stores it
@@ -7851,7 +7894,8 @@ def browsing_hidden_flags(launches):
 # library sort field being edited, each step showing the columns its width gives, as wide as they are, clean by the same
 # check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and back at 2
 # every view where it was.
-PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png")
+PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png", "prefs-columns-page-light.png",
+              "prefs-columns-page-dark.png")
 # The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
 # the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
 PREFS_SHELL_NOTICES = ("switched_restart_failed", "restored_restart_failed", "record_not_removed")
@@ -8094,11 +8138,11 @@ def prefs_checks(launch):
     checks.append((PREFS_SETTLE, settle is not None and settle.get("status") == "ok",
                    got(settle, "status", "waited_ms", "panels", "work", "changes", "quiet") if settle is not None
                    else "no prefs_settle line: a build from before P9-PQ"))
-    checks.append(("Opening both pages writes nothing, the header field's end of editing included (P9-D8)",
+    checks.append(("Opening the three pages writes nothing, the header field's end of editing included (P9-D8)",
                    launch.prefs_open is not None and opened.get("writes") == "0" and opened.get("keys") == "-" and
                    opened.get("field") == "1" and opened.get("editor") == "1" and to_int(opened.get("ended"), 0) >= 1 and
-                   opened.get("columns") == "1",
-                   got(opened, "writes", "keys", "field", "editor", "ended", "columns") if launch.prefs_open is not None
+                   opened.get("columns") == "1" and opened.get("columns_page") == "1",
+                   got(opened, "writes", "keys", "field", "editor", "ended", "columns", "columns_page") if launch.prefs_open is not None
                    else "no prefs_open line"))
     census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
     checks.append(("The census: profile untouched", census["word"] == "untouched", census["text"]))
@@ -8111,6 +8155,10 @@ def prefs_checks(launch):
     problems = prefs_layout_problems(columns, 1)
     checks.append(("Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut", not problems,
                    "; ".join(problems) if problems else got(columns, "page_h", "cards")))
+    page = launch.prefs_layouts.get("columns_page")
+    problems = prefs_layout_problems(page, 3)
+    checks.append(("Columns: the same frame, three cards, no overlap, nothing outside, no text cut (K3)", not problems,
+                   "; ".join(problems) if problems else got(page, "page_h", "cards")))
     written = [r.get("file") for r in launch.prefs_pngs if r.get("status") == "ok"]
     missing = [name for name in PREFS_PNGS if name not in written]
     checks.append(("The renders: %s" % ", ".join(PREFS_PNGS), not missing,
@@ -11389,13 +11437,13 @@ FLOW_LINKS = {
          ("list_drag", "a drag"), ("list_header", "a click on a heading"), ("list_menu", "the track menu's Go to Album"),
          ("rows_artist", "a click on an artist in Rows"))),
     "plain_link": (
-        "Album and artist links in a plain panel: an artist's Show into the Browser with the panel's playlist kept, no link in "
-        "a heading, a drag and a double-click as on the row's other text, in List and Rows",
+        "Album and artist links in a plain panel: an artist's or an album's Show into the Browser with the panel's playlist "
+        "kept, no link in a heading, a drag and a double-click as on the row's other text, in List and Rows",
         (("list_artist", "a click on an artist"), ("list_header", "a click on a heading"), ("list_drag", "a drag"),
          ("list_double", "a double-click"), ("list_key", "a key during the resolve"),
-         ("rows_artist", "a click on an artist in Rows"), ("rows_header", "a click on a heading in Rows"),
-         ("rows_drag", "a drag in Rows"), ("rows_double", "a double-click in Rows"),
-         ("list_added", "a track just added"))),
+         ("rows_artist", "a click on an artist in Rows"), ("rows_album", "a click on Rows' Album column"),
+         ("rows_header", "a click on a heading in Rows"), ("rows_drag", "a drag in Rows"),
+         ("rows_double", "a double-click in Rows"), ("list_added", "a track just added"))),
     "shell_link": (
         "A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, and "
         "nothing when no track has the key",

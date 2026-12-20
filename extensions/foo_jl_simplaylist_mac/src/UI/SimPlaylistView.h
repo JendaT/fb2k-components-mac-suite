@@ -440,6 +440,9 @@ namespace BrowserLinks { enum class LinkKind; }
 - (uint64_t)probeLayoutGeneration;
 // The display style the view took from its settings (DisplayStyle.h): what the shots' and the styles trial's style= say.
 - (NSInteger)probeDisplayStyle;
+// How many columns a row of Rows draws right of its text (K3), as the draw works it out for the panel's width. -1 in the
+// other styles.
+- (NSInteger)probeRowsColumnsDrawn;
 // Each detected group with rows in view, and where its cover goes, in or out of view.
 - (void)probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 // Rows (Y7): each of a group's track rows draws the group's cover in a cell at its left, so -probeEachArtRectInView: gives

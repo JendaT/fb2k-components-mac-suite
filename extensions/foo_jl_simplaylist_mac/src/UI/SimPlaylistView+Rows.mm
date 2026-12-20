@@ -710,6 +710,11 @@ static NSRect probeCellInRow(SimPlaylistView *view, NSInteger row, CGFloat side)
     return NSMakeRect(NSMinX(rect), NSMinY(band), NSWidth(rect), NSHeight(band));
 }
 
+- (NSInteger)rows_probeColumnsDrawn {
+    const RowsText text = makeRowsText(self);
+    return text.durationAlone ? 1 : (NSInteger)text.band.slots.size();
+}
+
 // The slot as drawTrackText takes it, from the same helpers.
 - (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row {
     const NSInteger index = [self playlistIndexForRow:row];

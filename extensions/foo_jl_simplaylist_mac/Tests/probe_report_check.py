@@ -578,6 +578,34 @@ flick_table = report.flick_lines([flick_launch_row])
 check("the flick table's heading", flick_table[0], "## Flick")
 check_true("its row, with the draws and what a mark took", "| 10k | 1 | 700.0 / 700.0 | 300.0 / 300.0 | 1.0 / 1.0 | 40 | 1 | 1 | 1 | 8.0 / 12.0 |" in flick_table)
 check("no flick trials, no table", report.flick_lines([]), [])
+
+
+# K3 (unified-search S44): what a label pinned to Rows says of its longest draw, with its set of columns.
+def rows_flick(draw, style=1, asked=None, drawn=None):
+    launch, trial = flick_launch(flick_events, {"status": "settled", "active_ok": "1", "draws": "40"})
+    launch.plan = {"pin_settings": {"display_style": style, "rows_group_headers": 1}}
+    if asked is not None:
+        launch.plan["rows_columns"] = json.dumps({"columns": [{"name": "c%d" % i} for i in range(asked)]})
+    if drawn is not None:
+        trial.end_fields["rows_columns"] = str(drawn)
+    trial.metrics["flick_draw_longest"] = draw
+    return launch
+
+
+check("a flick in List says nothing of it", report.rows_flick_lines([rows_flick(9.0, style=0, drawn=-1), flick_launch_row]), [])
+check("five columns, and the default set, under the bound", report.rows_flick_lines(
+    [rows_flick(3.1, asked=5, drawn=5), rows_flick(2.6, drawn=1), rows_flick(4.04, asked=5, drawn=5)]),
+      ["- Rows, 10k, 1 column drawn: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)",
+       "- Rows, 10k, 5 columns drawn: longest draw 4.0 ms in 2 samples, under 8.3 ms (S44)", ""])
+check("one sample at the bound is enough to say so", report.rows_flick_lines(
+    [rows_flick(3.1, asked=5, drawn=5), rows_flick(8.3, asked=5, drawn=5)]),
+      ["- Rows, 10k, 5 columns drawn: longest draw 8.3 ms in 2 samples, NOT under 8.3 ms (S44): the number goes to the user", ""])
+check("a panel too narrow for the five", report.rows_flick_lines([rows_flick(3.1, asked=5, drawn=3)])[0],
+      "- Rows, 10k, 3 columns drawn of 5, so this says nothing of 5: longest draw 3.1 ms in 1 sample, under 8.3 ms (S44)")
+check("a probe from before the count", report.rows_flick_lines([rows_flick(2.6)])[0],
+      "- Rows, 10k, columns not noted: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)")
+check("under the flick table", report.flick_lines([rows_flick(2.6, drawn=1)])[-2],
+      "- Rows, 10k, 1 column drawn: longest draw 2.6 ms in 1 sample, under 8.3 ms (S44)")
 settle_launch = report.Launch("flick.10k-deep.r1.app.a1", "10k-deep", 1, "app", 1, FIXTURES)
 settle_launch.main_thread = 259
 settle_trial = report.Trial(5)
@@ -2887,6 +2915,23 @@ with tempfile.TemporaryDirectory() as folder:
         pinned_flags = report.build_report(pinned_label, pinned, 0).split("## Flags")[1]
         check_true("a refused pin is flagged: " + source, "- %s: %s" % (pinned[0].describe(), PIN_FLAG) in pinned_flags)
 check_true("and nothing else has it", PIN_FLAG not in text and PIN_FLAG not in styles_text and PIN_FLAG not in knob_text)
+
+# The same for a plan's rows_columns (K3), which the probe notes either way.
+ROWS_COLUMNS_FLAG = "the probe refused the plan's rows_columns: Rows drew Duration alone"
+for status, flagged in (("refused", True), ("pinned columns=5", False)):
+    with tempfile.TemporaryDirectory() as folder:
+        copied = os.path.join(folder, "rowscolumns.10k-deep.r1.app.a1")
+        shutil.copytree(os.path.join(FIXTURES, PIN_SOURCES[0]), copied)
+        events_file = report.events_path(copied)
+        with open(events_file, encoding="utf-8") as f:
+            event_lines = f.readlines()
+        with open(events_file, "w", encoding="utf-8") as f:
+            f.writelines(event_lines[:1] + ["# rows_columns\t1000000\tstatus=%s\n" % status] + event_lines[1:])
+        launches, _ = report.load_launches(folder, "rowscolumns")
+        for launch in launches:
+            report.analyse_launch(launch)
+        flags = report.build_report("rowscolumns", launches, 0).split("## Flags")[1]
+        check("a plan's rows_columns, %s: flagged" % status, ROWS_COLUMNS_FLAG in flags, flagged)
 
 # G1: the host's part of a load (art_host, inside its art_mgr or art_mgr_over on the same thread) against the rest, by host
 # calls in flight. A on thread 7 and B on 8 overlap; B's second host part is the check of the track; a recheck on 9 has its
@@ -5543,12 +5588,14 @@ PREFS_OK = "prefsok.prefs.r1.app.a1"
 PF_RAN = "The trial ran to its end"
 PF_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
              "nothing is left out of the count after it (D309)")
-PF_OPEN = "Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
+PF_OPEN = "Opening the three pages writes nothing, the header field's end of editing included (P9-D8)"
 PF_CENSUS = "The census: profile untouched"
 PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) with its "
            "text")
 PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
-PF_PNGS = "The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png"
+PF_COLUMNS_PAGE = "Columns: the same frame, three cards, no overlap, nothing outside, no text cut (K3)"
+PF_PNGS = ("The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png, prefs-columns-page-light.png, "
+           "prefs-columns-page-dark.png")
 PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
                  "(P9-10)")
 PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
@@ -5608,8 +5655,8 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES, PF_SHELL_BACK,
-       PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
+      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_COLUMNS_PAGE, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES,
+       PF_SHELL_BACK, PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5626,7 +5673,7 @@ check("preferences: the settle's evidence", pf_evidence(lambda folder: None, PF_
       ["status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1"])
 check("preferences: an anchor write inside the window fails, the launch settled", pf_case(PF_ANCHOR), "fail: " + PF_OPEN)
 check("preferences: and the open's evidence names its key", pf_evidence(PF_ANCHOR, PF_OPEN),
-      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 columns=1"])
+      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 columns=1 columns_page=1"])
 check("preferences: an anchor write among the page's own fails too", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=2 keys=group_presets,scroll_anchor.g.SENTINEL") for l in lines])),
       "fail: " + PF_OPEN)
@@ -5658,7 +5705,7 @@ check("preferences: a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "p
 check("preferences: a layout line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace(" preview_cut=0", "") if "page=main" in l else l for l in lines])), "fail: " + PF_MAIN)
 check("preferences: Custom Columns' line from before P9-Q", pf_case(edit_file("events-1.tsv", lambda lines: [
-    l.replace(" preview_cut=0", "") if "page=columns" in l else l for l in lines])), "fail: " + PF_COLUMNS)
+    l.replace(" preview_cut=0", "") if "page=columns page_w" in l else l for l in lines])), "fail: " + PF_COLUMNS)
 check("preferences: a preview longer than its line", pf_case(pf_field("prefs_layout", "preview_cut", "1", "page=main")),
       "pass")
 check("preferences: the page's evidence shows preview_cut", [evidence for what, _, evidence in report.prefs_checks(
@@ -5668,9 +5715,17 @@ check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_
 check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: no layout line for the page", pf_case(pf_drop("page=main")), "fail: " + PF_MAIN)
-check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns")),
+check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns page_w")),
       "fail: " + PF_COLUMNS)
-check("preferences: Custom Columns overlapping", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=columns")),
+check("preferences: no Columns page", pf_case(pf_field("prefs_open", "columns_page", "0")), "fail: " + PF_OPEN)
+check("preferences: Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: Columns with a text cut", pf_case(pf_field("prefs_layout", "cut", "1", "page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: no layout line for Columns, a build from before K3", pf_case(pf_drop("page=columns_page")),
+      "fail: " + PF_COLUMNS_PAGE)
+check("preferences: Columns not rendered dark", pf_case(pf_drop("file=prefs-columns-page-dark.png")), "fail: " + PF_PNGS)
+check("preferences: Custom Columns overlapping", pf_case(pf_field("prefs_layout", "overlaps", "1", "page=columns page_w")),
       "fail: " + PF_COLUMNS)
 check("preferences: a render missing", pf_case(pf_drop("file=prefs-main-dark.png")), "fail: " + PF_PNGS)
 check("preferences: a render failed", pf_case(edit_file("events-1.tsv", lambda lines: [
@@ -8305,8 +8360,8 @@ SF_BACK = ("Back to the results: Backspace in the Browser brings a held Show's r
            "Return then writes nothing")
 SF_LINKS = ("Album and artist links in the Browser: a hover only over the text and not under the results, a click's one Show past "
             "the double-click interval, and none after a double-click, a key, an edit, a Cmd-click or a drag")
-SF_PLAIN_LINKS = ("Album and artist links in a plain panel: an artist's Show into the Browser with the panel's playlist kept, no "
-                  "link in a heading, a drag and a double-click as on the row's other text, in List and Rows")
+SF_PLAIN_LINKS = ("Album and artist links in a plain panel: an artist's or an album's Show into the Browser with the panel's "
+                  "playlist kept, no link in a heading, a drag and a double-click as on the row's other text, in List and Rows")
 SF_SHELL_LINKS = ("A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, "
                   "and nothing when no track has the key")
 SF_SPLIT_LINK = "With Local split a navigation shows the album's or artist's tracks from both Library and Elsewhere"
@@ -9037,6 +9092,7 @@ SF_PLAIN_LINK_CASES = [(style + case, fields) for style in ("list_", "rows_") fo
     ("drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
     ("double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))]
 SF_PLAIN_LINK_CASES[4:4] = [("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1")]
+SF_PLAIN_LINK_CASES[6:6] = [("rows_album", SF_LINK_SHOWN % "566.0" + " list_same=1 active_same=1 selected_ok=1")]
 SF_PLAIN_LINK_CASES += [
     ("list_added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + (SF_LINK_SHOWN % "640.0").replace("=52", "=53"))]
 SF_SHELL_LINK_CASES = [
@@ -9319,7 +9375,7 @@ check("search flow: the plain launch passes", sf_case(SF_PLAIN), "pass")
 check("search flow: its run says so", sf_evidence(SF_RAN, SF_PLAIN),
       ["ended ok; embedded Browser; mode 1, engine own; a plain panel beside it"])
 check("search flow: its links' evidence", sf_evidence(SF_PLAIN_LINKS, SF_PLAIN),
-      ["10 cases; 3 Shows by a click, 571 to 640 ms after it, the double-click interval 500 ms; the track just added in a Show of "
+      ["11 cases; 4 Shows by a click, 566 to 640 ms after it, the double-click interval 500 ms; the track just added in a Show of "
        "53 (Local's corpus old at the click)"])
 for named, case, edits, why in (
         ("a heading with a link", "list_header", (("header", "album"),), "a click on a heading: header album, not none"),
@@ -9335,9 +9391,13 @@ for named, case, edits, why in (
          "a key during the resolve: the panel's focus from 1 to 2"),
         ("no panel on the fixture", "list_artist", (("came", "1 why=no_panel"),),
          "a click on an artist: no panel shows the playlist"),
+        ("an album's column in Rows with no link (K3)", "rows_album", (("came", "1 why=no_album_link"),),
+         "a click on Rows' Album column: no link on the album"),
         ("a Show without the new track", "list_added", (("count", "52"), ("count_ok", "0"), ("focus_ok", "0")),
          "a track just added: the focus not on the track alone, 52 tracks, not the index's 53")):
     check("search flow plain links: " + named, sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, sf_link(case, *edits))), [why])
+check("search flow plain links: a build from before K3 fails",
+      sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, pf_drop("case=rows_album "))), ["no rows_album line"])
 check("search flow: the shell's links' evidence", sf_evidence(SF_SHELL_LINKS, SF_SHELL_EVENTS),
       ["4 cases; 1 Show by a click, 812 ms after it, the double-click interval 500 ms; the Show 312.5 ms after the wait "
        "with Local's corpus let go, longest pass 11.20 ms"])
