@@ -223,6 +223,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     std::optional<size_t> _instantSource;   // the marked source, as last read
     InstantSettle _settle;
     BOOL _settleOwed;                       // a settle is asked for and waits for a composition to end
+    BOOL _typing;                           // an edit came less than kInstantShowDelayMs ago, with no Down since
     uint64_t _settledEdits;                 // the text (_edits) and the source whose settle or Show came last
     std::optional<size_t> _settledSource;   // none before one
     uint64_t _browserInput;                 // mouse-downs and key-downs in a panel showing the Browser so far
@@ -357,7 +358,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf resultSelected:index];
     };
     _results.onMarkSource = ^(NSInteger source) {
-        [weakSelf markSource:source];
+        [weakSelf markSourceFromResults:source];
     };
     _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
         [weakSelf resultVerb:rowVerbOf(verb) index:index];
@@ -462,11 +463,13 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // reach none in between, so Local's corpus stays (SourceHost.h). The old session's Show, notice and replay go with it, and
 // so do its focused row and the selection: the new session's generations start again, so a kept focus could match another
 // row. Focus in the rows goes to the field, its text kept, as Up on the first row takes it. The Browser's hold stays, so
-// Back still works, to the field (S43). A settle is cancelled with the old session; a text not shown yet gets another.
+// Back still works, to the field (S43). A settle is cancelled with the old session, and the text gets another: the new
+// session's sources are others, whatever their numbers.
 - (void)reopenSession {
     [self cancelSettle];
     _instant = InstantConditions();
     _instantSource.reset();
+    _settledSource.reset();
     __weak JLSearchController *weakSelf = self;
     std::shared_ptr<HostSession> next = HostSession::open([weakSelf] { [weakSelf scheduleRefresh]; });
     const std::string typed = _bar.text.UTF8String ?: "";
@@ -555,11 +558,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         strongSelf->_coverQueued = NO;
         const BOOL instant = strongSelf->_mode == SearchMode::Instant;
         if (instant) {
-            // The focus in a panel showing the Browser is the user's doing while a settle is pending or owed (S43): the
-            // element's own moves there come when none is.
+            // The focus in a panel showing the Browser is the user's doing while there is a settle or one is owed (S43): the
+            // element's own moves there come when none is. A running one's write is dropped, as by a key there.
             id responder = strongSelf.view.window.firstResponder;
-            if ((strongSelf->_settle.pending() || strongSelf->_settleOwed) &&
+            if ((strongSelf->_settle.phase() != InstantSettle::Phase::None || strongSelf->_settleOwed) &&
                 [responder isKindOfClass:[NSView class]] && SimPlaylistViewIsInBrowserPanel(responder)) {
+                if (strongSelf->_browserInput == strongSelf->_settle.input()) strongSelf->_browserInput++;
                 [strongSelf leaveBrowserToUser];
             }
             [strongSelf followInstant:NO];
@@ -580,7 +584,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)applyCover {
     if (!self.isViewLoaded) return;
     const bool focus = _bar.hasFocus || _results.hasFocus;
-    const bool shown = !instantUncovered(_instant, _lastHits) &&
+    const bool shown = !instantUncovered(_instant, _lastHits, _covered, !_typing) &&
                        resultsShown(focus, [self normalizedText], _dismissedText,
                                     _session && _session->hasSomethingToShow());
     if (!shown && _results.hasFocus) [_bar focusKeepingText];
@@ -640,7 +644,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     now.mode = _mode;
     if (_mode != SearchMode::Instant) return now;  // Preview asks nothing more
     now.browsingOn = simplaylist::browsingOn();
+    now.elementVisible = self.view.window.isVisible && !self.view.isHiddenOrHasHiddenAncestor;
     now.browserVisible = SimPlaylistVisibleBrowserPanelExists();
+    now.rowsFocused = _results.hasFocus;
     now.localMarked = _session && _session->localMarked();
     if (now.localMarked) now.hits = _session->markedHits();
     return now;
@@ -714,8 +720,24 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 #endif
 }
 
+// An edit in Instant: results over the ceiling come kInstantShowDelayMs after the last one (instantUncovered).
+- (void)noteTyping {
+    _typing = YES;
+    const uint64_t edit = _edits;
+    __weak JLSearchController *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kInstantShowDelayMs * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+#if SIMPLAYLIST_PROBE
+        simplaylist::probe_time::Span probeSpan(simplaylist::probe_time::kCover);  // U3-2 P1
+#endif
+        JLSearchController *strongSelf = weakSelf;
+        if (!strongSelf || strongSelf->_edits != edit) return;
+        strongSelf->_typing = NO;
+        [strongSelf applyCover];
+    });
+}
+
 // A settle's outcome: no notice, as the source's line says what it found. Down waited for it: the Browser takes the focus
-// at its first row, or with its list when nothing was written.
+// at its first row, or with its list when nothing was written; not once the user took the focus elsewhere.
 - (void)settleEnded:(ShowOutcome)outcome token:(uint64_t)token {
     const std::optional<bool> toBrowser = _settle.landed(token);
     if (!toBrowser) return;
@@ -726,7 +748,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
         _shownFrom = ShowOrigin{_edits, std::nullopt, std::string()};
     }
-    if (*toBrowser) [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
+    if (*toBrowser && _bar.hasFocus) {
+        [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
+    }
     [self refresh];
 }
 
@@ -781,15 +805,20 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // Down in the field: into the first usable row while the results show; with none yet, the field keeps focus. While the
 // Browser fills as the user types, the Browser at its first row, once a settle pending or running has landed: a pending
-// one runs now (S43). Otherwise the embedded Browser, as before U3 (S34).
+// one runs now (S43). Otherwise, and while the marked source isn't ready, so no settle can land, the embedded Browser as
+// before U3 (S34).
 - (void)downFromField {
+    _typing = NO;  // results that wait for a pause come now
     [self followInstant:NO];
     [self applyCover];
     if (_covered) {
-        if ([_results selectFirstUsable]) [self.view.window makeFirstResponder:_results.rowsView];
-        return;
+        if ([_results selectFirstUsable]) {
+            [self.view.window makeFirstResponder:_results.rowsView];
+            return;
+        }
+        if (!instantApplies(_instant)) return;
     }
-    if (!instantApplies(_instant)) {
+    if (!instantApplies(_instant) || !_session->markedReady()) {
         [self focusBrowserAtFirstItem:NO];
         return;
     }
@@ -813,18 +842,23 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)resultSelected:(NSInteger)index {
     if (index < 0 || (size_t)index >= _layout.size()) return;
     _focusedItem = _layout[(size_t)index];
-    [self markSource:(NSInteger)_layout[(size_t)index].source];
+    [self markSourceFromResults:(NSInteger)_layout[(size_t)index].source];
 }
 
-// A click on a source's line or header, or one of its rows selected: Return in the field shows that source, and in
-// Instant it may start or stop filling the Browser (S43).
+// A click on a source's line: Return in the field shows that source, and in Instant it may start or stop filling the
+// Browser (S43).
 - (void)markSource:(NSInteger)source {
+    [self markSourceFromResults:source];
+    if (_mode == SearchMode::Instant) [self applyCover];
+}
+
+// A click on a source's header, or one of its rows selected, by a click or a key. The results stay as they are: hidden
+// here, they would leave the second press of a double-click to the Browser under them, which plays a track. A header's
+// source fills the Browser at its settle, which uncovers it; a row's not while the focus is in the rows (instantApplies).
+- (void)markSourceFromResults:(NSInteger)source {
     if (source < 0 || !_session) return;
     _session->markSource((size_t)source);
-    if (_mode == SearchMode::Instant) {
-        [self followInstant:NO];
-        [self applyCover];
-    }
+    if (_mode == SearchMode::Instant) [self followInstant:NO];
     [self refreshStrip];
 }
 
@@ -854,6 +888,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         _showToken++;
         _spinnerDue = NO;
     }
+    if (_mode == SearchMode::Instant) [self noteTyping];
     [self followInstant:YES];
     [self refresh];
 }
@@ -871,10 +906,16 @@ uint64_t g_probeRefreshNs = 0;
 #if SIMPLAYLIST_PROBE
     const uint64_t probeStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 #endif
+    const bool downWaits = _settle.toBrowser();
     [self followInstant:NO];
     [self refreshResults];
     [self applyCover];
     [self refreshStrip];
+    // Down waited for a search that failed, so no settle comes: the Browser with its list. Over the ceiling the results
+    // cover now, and the field keeps the focus.
+    if (downWaits && _settle.phase() == InstantSettle::Phase::None && !_covered && _bar.hasFocus) {
+        [self focusBrowserAtFirstItem:![self browserHasFocusItem]];
+    }
 #if SIMPLAYLIST_PROBE
     g_probeRefreshCount++;
     g_probeRefreshNs += clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - probeStart;
@@ -975,6 +1016,7 @@ uint64_t g_probeRefreshNs = 0;
     }
     [self setNotice:nil action:nil tag:kNoticeTag];
     const BOOL shows = SearchRowVerbs::shows(plan.action);
+    if (shows) [self cancelSettle];  // the row's Show is what the user asked for: no settle replaces it
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
     _askedFrom = ShowOrigin{_edits, item, [self rowIdOf:item]};

@@ -126,18 +126,19 @@ void testInstantApplies() {
     g_context = "instantApplies";
     InstantConditions now;
     now.mode = SearchMode::Instant;
-    now.browsingOn = now.browserVisible = now.localMarked = true;
+    now.browsingOn = now.elementVisible = now.browserVisible = now.localMarked = true;
     now.hits = InstantHits::Under;
     CHECK(instantApplies(now) && !instantOverCeiling(now), "every condition met");
     const auto without = [&](const char *what, auto change) {
         InstantConditions other = now;
         change(other);
         CHECK(!instantPossible(other) && !instantApplies(other) && !instantOverCeiling(other) &&
-                  !instantUncovered(other, InstantHits::Under),
+                  !instantUncovered(other, InstantHits::Under, false, false),
               what);
     };
     without("Preview", [](InstantConditions &c) { c.mode = SearchMode::Preview; });
     without("Browsing off", [](InstantConditions &c) { c.browsingOn = false; });
+    without("the element on a hidden page", [](InstantConditions &c) { c.elementVisible = false; });
     without("no Browser panel to see", [](InstantConditions &c) { c.browserVisible = false; });
     without("a remote source marked", [](InstantConditions &c) { c.localMarked = false; });
     CHECK(!instantApplies(InstantConditions()), "nothing read yet");
@@ -148,13 +149,28 @@ void testInstantApplies() {
     InstantConditions pending = now;
     pending.hits = InstantHits::Pending;
     CHECK(instantApplies(pending) && !instantOverCeiling(pending), "until the count is in it applies");
+    InstantConditions rows = now;
+    rows.rowsFocused = true;
+    CHECK(instantPossible(rows) && !instantApplies(rows), "a row selected whose source is under the ceiling: Preview");
+    InstantConditions rowsOver = over;
+    rowsOver.rowsFocused = true;
+    CHECK(!instantApplies(rowsOver) && instantOverCeiling(rowsOver), "over it the line still says so from the rows");
 
     g_context = "instantUncovered";
-    CHECK(instantUncovered(now, InstantHits::Over), "under the ceiling, whatever came before");
-    CHECK(!instantUncovered(over, InstantHits::Under), "over it, whatever came before");
-    CHECK(instantUncovered(pending, InstantHits::Pending), "the first count awaited: not covered");
-    CHECK(instantUncovered(pending, InstantHits::Under), "the last one under: still not covered");
-    CHECK(!instantUncovered(pending, InstantHits::Over), "the last one over: still covered");
+    for (const bool covered : {false, true}) {
+        for (const bool paused : {false, true}) {
+            CHECK(instantUncovered(now, InstantHits::Over, covered, paused), "under the ceiling, whatever came before");
+            CHECK(instantUncovered(pending, InstantHits::Pending, covered, paused), "the first count awaited: not covered");
+            CHECK(instantUncovered(pending, InstantHits::Under, covered, paused), "the last one under: still not covered");
+            CHECK(!instantUncovered(rows, InstantHits::Under, covered, paused), "the focus in the rows: they stay");
+        }
+        CHECK(!instantUncovered(over, InstantHits::Under, covered, true), "over it, once the typing paused");
+        CHECK(!instantUncovered(pending, InstantHits::Over, covered, true), "the last one over, paused");
+    }
+    CHECK(instantUncovered(over, InstantHits::Under, false, false), "over it at a key: not brought up yet");
+    CHECK(instantUncovered(pending, InstantHits::Over, false, false), "nor by the last count");
+    CHECK(!instantUncovered(over, InstantHits::Over, true, false), "typing on over it: still covered");
+    CHECK(!instantUncovered(pending, InstantHits::Over, true, false), "and while the next count is awaited");
 }
 
 void testInstantSettle() {

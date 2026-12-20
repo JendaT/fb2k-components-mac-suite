@@ -106,6 +106,16 @@ void testComposing() {
     made.editor.selectedRange = NSMakeRange(0, 0);
     runHop();
     CHECK(texts == 3 && compositions == 3, "a moved caret tells nothing");
+
+    made.editor.selectedRange = NSMakeRange(made.editor.string.length, 0);
+    mark(made, @"n");
+    runHop();
+    CHECK(texts == 3 && compositions == 4 && bar.composing, "one more starts");
+    [made.editor unmarkText];
+    made.editor.selectedRange = NSMakeRange(0, 0);
+    runHop();
+    CHECK(!bar.composing && [bar.text isEqualToString:@"aka\u304Bn"], "ended by unmarkText: its marked text kept");
+    CHECK(texts == 4, "and told as a text, once");
 }
 
 void testCharacters() {

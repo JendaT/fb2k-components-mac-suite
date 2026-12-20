@@ -937,6 +937,11 @@ InstantHits HostSession::markedHits() const {
     return marked ? m_impl->hitsOf(*marked) : InstantHits::Pending;
 }
 
+bool HostSession::markedReady() const {
+    const std::optional<size_t> marked = m_impl->session.marked();
+    return marked && m_impl->states[*marked] == jl_state_ready;
+}
+
 SearchRowVerbs::Plan HostSession::verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb) {
     return m_impl->planFor(item, verb);
 }

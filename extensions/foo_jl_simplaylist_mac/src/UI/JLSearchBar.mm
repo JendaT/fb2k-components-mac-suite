@@ -190,6 +190,8 @@ constexpr CGFloat kSideInset = 8;
     const BOOL composing = self.composing;
     if (composing == _wasComposing) return;
     _wasComposing = composing;
+    // One that ended in another text with no change told (its marked text kept by unmarkText) is a change all the same.
+    if (!composing && [self reportIfChanged]) return;
     if (self.onComposingChanged) self.onComposingChanged();
 }
 

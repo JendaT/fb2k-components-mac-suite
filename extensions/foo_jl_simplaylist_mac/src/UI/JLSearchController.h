@@ -12,11 +12,13 @@
 //  - Instant (S43, K2; search_mode 1): the Browser fills as the user types. It applies while Browsing is on, a Browser
 //    panel is visible, the marked source is Local's and its exact track total is at most 15,000
 //    (Core/SearchElementPolicy.h's instantApplies); otherwise the element is as in Preview, and over that ceiling the
-//    marked line ends in "↵ to show". While it applies the results never cover the Browser. A settle comes 300 ms after
+//    marked line ends in "↵ to show" and the results come once the typing pauses. While the focus is in the result rows
+//    it waits, as a row selected marks its source. While it applies the results never cover the Browser. A settle comes 300 ms after
 //    the last edit, from 2 characters: the marked source's tracks shown by Return's key and hold (a held key writes
 //    nothing), the focus left in the field, no notice. None while an input method composes; the commit asks for it.
-//    Down and Return run a pending one now and wait for a running one. The user acting in a panel showing the Browser
-//    (a click, a key, the focus moved there) cancels a pending settle, and a click or a key drops a running one's write.
+//    Down and Return run a pending one now and wait for a running one; Down's focus goes to the Browser as it lands only
+//    while the field still has it, and at once while the source isn't ready. The user acting in a panel showing the
+//    Browser (a click, a key, the focus moved there) cancels a pending settle and drops a running one's write.
 //    A text whose settle or Show came is not shown again without an edit or another source marked.
 //  - Return with text: while Browsing is off the strip shows Browsing's prompt (design 3.2, U2-2) and nothing is resolved
 //    or written; its [Turn On Browsing] writes jl.browsing.enabled = 1 alone, as Preferences' checkbox does, and once the

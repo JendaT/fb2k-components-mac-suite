@@ -114,6 +114,8 @@ public:
     std::optional<size_t> markedSource() const;
     bool localMarked() const;
     InstantHits markedHits() const;
+    // Whether the marked source can search now; not while its line says why it can't (Local's library still loading).
+    bool markedReady() const;
     // A verb on a result item (U3-1 P4): what it would do now (Core/SearchRowVerbs.h), Browsing's mode, the item's
     // usability and the provider's natural context read; Prompt and None are the element's to show.
     SearchRowVerbs::Plan verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb);

@@ -133,27 +133,35 @@ inline InstantHits instantHits(bool pending, std::optional<uint64_t> exactTotal)
 struct InstantConditions {
     SearchMode mode = SearchMode::Preview;
     bool browsingOn = false;
+    bool elementVisible = false;  // the element itself on screen: its text on a hidden page fills nothing
     bool browserVisible = false;  // a Browser panel the user can see, the embedded one included
     bool localMarked = false;     // the Enter target is Local, or with the split Library or Elsewhere
+    bool rowsFocused = false;     // the focus is in the result rows
     InstantHits hits = InstantHits::Pending;
 };
 
 // Whether the element could fill the Browser for this source, its hits aside.
 inline bool instantPossible(const InstantConditions &now) {
-    return now.mode == SearchMode::Instant && now.browsingOn && now.browserVisible && now.localMarked;
+    return now.mode == SearchMode::Instant && now.browsingOn && now.elementVisible && now.browserVisible && now.localMarked;
 }
-// Whether it does: the results never cover, and an edit schedules a settle. Otherwise the element behaves as Preview.
+// Whether it does: the results never cover, and an edit schedules a settle. Otherwise the element behaves as Preview, as
+// it does while the focus is in the result rows: selecting a row marks its source, and results that went because that one
+// is under the ceiling would go from under the user's keys and the second press of a double-click.
 inline bool instantApplies(const InstantConditions &now) {
-    return instantPossible(now) && now.hits != InstantHits::Over;
+    return instantPossible(now) && !now.rowsFocused && now.hits != InstantHits::Over;
 }
 // Whether only the ceiling keeps it from doing so: Preview for this text, and the marked line says Return shows it.
 inline bool instantOverCeiling(const InstantConditions &now) {
     return instantPossible(now) && now.hits == InstantHits::Over;
 }
 // Whether the results stay off the Browser. While a search hasn't said its count, the last one that did decides (last,
-// Pending for none), so typing on over or under the ceiling doesn't cover and uncover at each key.
-inline bool instantUncovered(const InstantConditions &now, InstantHits last) {
-    return instantPossible(now) && (now.hits == InstantHits::Pending ? last : now.hits) != InstantHits::Over;
+// Pending for none), so typing on over or under the ceiling doesn't cover and uncover at each key. Over the ceiling,
+// results that don't cover yet come once the typing paused (kInstantShowDelayMs after the last edit), when a settle would
+// have come: a text's first letters often match most of a library, and would bring them up for a key or two.
+inline bool instantUncovered(const InstantConditions &now, InstantHits last, bool covered, bool paused) {
+    if (!instantPossible(now) || now.rowsFocused) return false;
+    const InstantHits hits = now.hits == InstantHits::Pending ? last : now.hits;
+    return hits != InstantHits::Over || (!covered && !paused);
 }
 
 // The settle: an edit schedules it, its timer makes it due, due it waits for the marked source's count, then it runs (a
