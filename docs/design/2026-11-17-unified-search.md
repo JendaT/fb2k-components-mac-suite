@@ -403,7 +403,7 @@ How (the cheapest exact rule):
 - **Cost:**
   - a check, constant time;
   - per Show, the set hash on the worker (another provider's tracks: on main up to 10,000, about 1.4 ms, and above that
-    none, so a set change ends the hold): about 0.14 µs a track, so about 4 ms at Instant's 30,000 and 11 ms at 80k
+    none, so a set change ends the hold): about 0.14 µs a track, so about 2 ms at Instant's 15,000 and 11 ms at 80k
     (estimated from D545's order hash, unmeasured);
   - after a set change with an equal count (a redo, a removal and re-add), one hash on main at that key: about 11 ms
     at 80k.
@@ -459,24 +459,30 @@ as 0 when missing or unknown and written only when the user changes it. The prob
   - Instant writes at most once per pause, and not at all when the Browser already holds that key. A slow typist
     pausing after every key gets a write per pause.
   - Undo gets one point per write. That trade-off is part of what the user approves with the plan.
-- **When Instant applies:** the mode is Instant, Browsing is on, a Browser panel is visible, and the marked source is
-  local (Local, or Library or Elsewhere with the split). Otherwise the element behaves as Preview. So with TIDAL or Cloud
-  marked, typing previews and only Return writes.
+- **When Instant applies:** the mode is Instant, Browsing is on, the element and a Browser panel are on screen, the focus
+  isn't in the result rows, and the marked source is local (Local, or Library or Elsewhere with the split). Otherwise the
+  element behaves as Preview. So with TIDAL or Cloud marked, typing previews and only Return writes.
+  - **The result rows** show only in Preview's column. Selecting a row marks its source, as in Preview, and the results
+    stay: hidden there, because that source is under the ceiling, they would go from under the keys and leave the second
+    press of a double-click to the Browser under them.
   - The conditions are read again at each key, each settle, and each focus change. They are also read when a source
     is marked (a click on its line or the keys), when the mode or the split changes, and when Browsing turns on or off.
   - When Instant stops applying, a pending settle is cancelled and the cover is applied as Preview's. When it starts
     applying with text long enough and no marked text, a settle is scheduled.
   - A Browser panel shown or hidden has no event of its own; it is read at the next of those.
 - **The ceiling:** a settle writes only when the marked source's exact track total, from the session's count before
-  any resolve, is at most 30,000 (`kInstantMaxHits`). An unknown or "+" total counts as over.
-  - The size: D545 measured the Show call at 43.2 ms and the panel's flush at 10.1 ms for 200k tracks. That is about
-    0.27 µs a track on main, so 30,000 tracks cost about 8 ms. That leaves half of S41's 16 ms for the playlist
-    callbacks of plorg and other components, which the sandbox doesn't load (D241) and nobody has measured.
-  - The probe measures a settle near the ceiling. If it reads over 8 ms, the ceiling comes down in proportion before
-    K2 ships.
+  any resolve, is at most 15,000 (`kInstantMaxHits`). An unknown or "+" total counts as over.
+  - The size, measured by the probe's fills at 10,800 and 28,600 tracks: the Show call takes about 0.19 µs a track on
+    main and the panel's refresh in the flush after it about 0.07, so about 4 ms at 15,000. The panel's draw and the
+    commit after it take about 8 ms more at any count. 30,000, the first size (from D545's 200k Show), read passes of 17
+    to 30 ms against S41's 16 ms, with nothing left for the playlist callbacks of plorg and other components, which the
+    sandbox doesn't load (D241) and nobody has measured.
+  - The probe measures a settle near the ceiling: the Show and the refresh, in proportion, under 8 ms.
   - Over the ceiling, that query behaves as Preview: the sections cover, nothing is written, and the marked source's
     line ends in "· ↵ to show" in place of " ↵", for example "Local — 62,104 tracks · ↵ to show". Return shows them as
-    in Preview.
+    in Preview. The results come once the typing has paused for a settle's 300 ms, or at ↓: a text's first letters often
+    match more than the ceiling, and would bring the results up for a key or two. Results already there stay while typing
+    goes on.
 - **Settle:**
   - It comes 300 ms after the last edit, from 2 characters of the trimmed text, counted as composed characters (one
     CJK character counts one).
@@ -492,13 +498,15 @@ as 0 when missing or unknown and written only when the user changes it. The prob
 - **The user acting in the Browser:**
   - A pending settle is cancelled when focus moves to a panel showing the Browser by the user's doing (a click, Tab),
     or a mouse button goes down in one. The element's own moves (↓, Return) don't count.
-  - A running settle's write is dropped when a panel showing the Browser has had a mouse-down or a key-down since the
-    settle started (a sequence those events bump, read before the write). So a click or a double-click never meets a
+  - A running settle's write is dropped when a panel showing the Browser has had a mouse-down, a key-down or the focus
+    since the settle started (a sequence those events bump, read before the write). So a click or a double-click never meets a
     list that changed under it: writes happen on main, never between two events.
 - **↓ and Return in the field, with a settle pending or running:**
   - **↓:** a pending settle runs now, and focus moves when it, or a running one, lands: to the Browser at its first row.
-    If it writes nothing (no hits, a failure), focus moves to the Browser with its list. With no embedded Browser
-    (`jl_browser=none`) the field keeps focus.
+    If it writes nothing (no hits, a failure), focus moves to the Browser with its list. It moves only while the field
+    still has it, so a user who went elsewhere meanwhile isn't pulled back. With the marked source not ready (the library
+    still loading) nothing can land, so focus moves at once. With no embedded Browser (`jl_browser=none`) the field keeps
+    focus.
   - **Return:**
     - a pending settle runs now;
     - a running one with the same key is waited for, not started again;
@@ -506,7 +514,7 @@ as 0 when missing or unknown and written only when the user changes it. The prob
     - Enter-only sources start;
     - focus goes to the Browser, at its first row after this write, otherwise where its focus is (a settle's Show sets
       none, so then its first row).
-  - Esc cancels a pending settle.
+  - Esc cancels a pending settle, and so does a row's Show.
   - Focus leaving the field for anything but a Browser panel leaves the settle running.
   - Browsing turning off, Preview chosen, a remote source marked, the session reopened or the element closing cancel it.
 - **Another panel:** Instant replaces the Browser while the user may be reading it in another panel that isn't
@@ -519,7 +527,7 @@ marked, Instant takes Preview's column.
 | Where | Key | Preview (default) | Instant (a local source marked, under the ceiling) |
 |---|---|---|---|
 | field | type | search; strip and sections update; nothing written | search; no sections; 300 ms after the last edit, from 2 characters, the Browser fills |
-| field | IME composition | search on the marked text, as today; Return, ↓, Esc belong to the input method | no settle until the commit; Return, ↓, Esc belong to the input method |
+| field | IME composition | no search until the commit, as today (AppKit tells no text change for marked text); Return, ↓, Esc belong to the input method | no settle until the commit; Return, ↓, Esc belong to the input method |
 | field | Return | Show the marked source, results dismissed, the Browser at its first row; with the same key held, no write: dismiss, focus the Browser where its focus is | a pending settle now, a running one waited for, otherwise as Preview; Enter-only sources start; focus the Browser (first row after a write, else where its focus is, else first row) |
 | field | ↓ | as S40: the first usable result row; with none yet the field keeps focus | a pending or running settle lands first, then the Browser at its first row; no write, the Browser with its list; with `jl_browser=none` the field keeps focus |
 | field | Esc | clear the text; if already empty, focus the Browser | cancel a pending settle; then as Preview; the Browser keeps its list |
@@ -695,7 +703,7 @@ review; the choices made while applying it are marked "(drafter's choice, D572)"
 
 **Probe** (the plan's steps; section 7's two rows then hold for Preview and a changed key):
 - the flow trial's `browser_back` steps;
-- a `search_flow_instant` launch, pinned to 1, with a settle near the ceiling judged by S41's rule and the 8 ms size,
+- a `search_flow_instant` launch, pinned to 1, with a settle near the ceiling judged by S41's rule and the 8 ms size (the Show and the refresh),
   and the IME, click and same-key checks;
 - the router trial's `# menu_keys` fields (Delete bindings, the Edit menu's enabled items, the host's items in the
   Browser's track menu) and a mode-1 delete step in a plain panel;
