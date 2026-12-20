@@ -6096,3 +6096,29 @@ k1c-* and k1d-*; the last two passes of the search flow (k1d) pass all five rows
   window. Local key monitors do see it, but no first responder does, so the first version of the repeat check passed with
   nothing proven; its control caught that. `flowSendKey` now gives the event to the window too.
 - **`hasPrefix:@""` is NO**: the control's text can be one character long, and what a Backspace leaves of it is empty.
+
+## 2026-12-20: Filling the Browser while typing, and the search settings (S43 K2, K5)
+
+Design S43. Commits 62926ad0-56ad3aff, the ceiling in 7d92f87f, the review's fixes in 0bb60bc5 and 3cd9a5cc, the timing
+rule in f41c9803. Sandbox runs k2a-* (the 30,000 ceiling) and k2b-* (two passes, all six launches and Preferences pass).
+
+| Fill | Tracks | Show ms | Refresh ms | Longest pass ms (two runs) |
+|---|---|---|---|---|
+| near the ceiling, three each | 14,558 | 2.25-2.46 | 0.90-1.10 | 9.27, 13.00, 13.31 / 8.95, 12.31, 13.59 |
+| between them, two each | 10,821 | 1.76-2.23 | 0.84-0.96 | 8.88, 11.96 / 11.84, 10.91 |
+| the launch's first | 10,821 | 1.60, 1.79 | 1.00, 1.13 | 45.02 / 32.58 |
+| a key every 80 ms | 10,847 | 2.40, 2.82 | 1.13, 1.15 | 24.78 / 22.86 |
+| Down before the fill | 10,821 | 1.94, 2.62 | 1.31, 1.50 | 29.73 / 30.10 |
+
+- **What grows with the tracks** is the Show call (about 0.19 us a track) and the panel's refresh (about 0.07). Drawing the
+  Browser and handing it to the window server costs about 8 ms at any count.
+- **The wait at the commit isn't the removal's CATransaction.** A removal's refresh runs between an explicit begin and
+  commit, which ends the outermost transaction and draws there and then. The third near fill of both runs had a
+  transaction open already, so its flush drew nothing (1.1 ms), and its draw right after waited 6 ms all the same.
+- **Two draws in one pass**: a fill is drawn at that commit and again when the group headers land or the focus moves.
+- **Over the ceiling the results wait for a pause.** A text's first letters often match more than 15,000 tracks, and
+  brought the results up for a key or two at the start of most searches.
+- **AppKit tells no text change for marked text**, so nothing is searched while an input method composes, in both modes. A
+  composition ended by `unmarkText` with its text kept tells none either; the field compares its text when one ends.
+- **No test yet**: Instant with the split on, Down with a failed search or a library still loading, the mode changed with a
+  fill pending.
