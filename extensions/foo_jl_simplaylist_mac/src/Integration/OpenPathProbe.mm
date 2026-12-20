@@ -125,6 +125,7 @@
 #import "../../../../shared/jl_status_api.h"
 #include "../../../../shared/jl_pasteboard.h"
 #include "../../../../shared/jl_playlist_kinds.h"
+#include "../../../../shared/jl_search_page.h"
 #include "../../../../shared/jl_source_api.h"
 
 #include <SDK/menu_helpers.h>
@@ -20983,6 +20984,7 @@ struct FlowRun {
     size_t linkAt = 0;
     unsigned linksOk = 0;
     int linkRows = -1;  // FlowLinkCase::rows the overlay holds; -1 for none
+    std::string activeGuid;  // the playlist active before the links' cases made another one so; "" while none did
     unsigned steps = 0;
     unsigned passed = 0;
     RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
@@ -21035,8 +21037,9 @@ void flowStep(const FlowRunPtr &run, const char *step, bool ok, const std::strin
          ok ? 1 : 0, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
 }
 
-// The layout's first jl_search element in a visible window: a view whose next responder is its controller.
-JLSearchController *flowFindElement() {
+// The layout's first jl_search element in a visible window: a view whose next responder is its controller. hiddenToo: one
+// behind another page as well.
+JLSearchController *flowFindElement(bool hiddenToo = false) {
     NSMutableArray<NSView *> *stack = [NSMutableArray array];
     for (NSWindow *window in NSApp.windows) {
         if (window.isVisible && window.contentView) [stack addObject:window.contentView];
@@ -21044,12 +21047,33 @@ JLSearchController *flowFindElement() {
     while (stack.count > 0) {
         NSView *view = stack.lastObject;
         [stack removeLastObject];
-        if ([view.nextResponder isKindOfClass:[JLSearchController class]] && !view.isHiddenOrHasHiddenAncestor) {
+        if ([view.nextResponder isKindOfClass:[JLSearchController class]] && (hiddenToo || !view.isHiddenOrHasHiddenAncestor)) {
             return (JLSearchController *)view.nextResponder;
         }
         [stack addObjectsFromArray:view.subviews];
     }
     return nil;
+}
+
+// The shell launch: the shell's jl_search page up. With Browsing on the shell follows the active playlist to its Playlist
+// page (S38), and the host makes its own saved playlist active just after the launch, so the element may be hidden by now.
+// It is asked for as Cmd+Shift+F does (shared/jl_search_page.h), in the element's window, and waited for.
+// then(whether it had to be asked for).
+void flowShellSearchPage(FlowRunPtr run, void (^then)(bool)) {
+    if (flowFindElement()) {
+        then(false);
+        return;
+    }
+    NSWindow *window = flowFindElement(true).view.window;
+    for (NSWindow *each in [NSApp.windows copy]) {
+        if (!each.isVisible || (window && each != window)) continue;
+        [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:each];
+    }
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return flowFindElement() != nil;
+    }, ^(bool) {
+        then(true);
+    });
 }
 
 // The panel that shows the Browser: the element's embedded one, or the layout's role:browser panel (search-split.txt).
@@ -21641,6 +21665,7 @@ void flowSplitSettled(FlowRunPtr run);
 void flowSplitShowAll(FlowRunPtr run);
 void flowInstantCandidates(FlowRunPtr run);
 void flowLinks(FlowRunPtr run, const char *step);
+void flowPlainLinks(FlowRunPtr run);
 
 void flowKeyNext(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -21701,14 +21726,20 @@ void flowKeys(FlowRunPtr run) {
         return;
     }
     if (run->plain) {
-        flowLinks(run, "plain_link");
+        flowPlainLinks(run);
         return;
     }
     run->pick = 0;
     run->key = 0;
     run->windowTexts = {spl_probe::kFlowWindowPick};
     run->windowPick = !run->shell && !run->splitLocal;
-    flowKeyNext(run);
+    if (!run->shell) {
+        flowKeyNext(run);
+        return;
+    }
+    flowShellSearchPage(run, ^(bool) {  // still up, the reference built since
+        flowKeyNext(run);
+    });
 }
 
 void flowFocus(FlowRunPtr run);
@@ -22795,6 +22826,14 @@ bool flowSendKey(const FlowRun &run, NSEvent *event) {
     const bool swallowed = [run.element probeDeleteRepeatsSwallowed] != before;
     if (!swallowed && !keyed) [window sendEvent:event];
     return swallowed;
+}
+
+// A key press that must arrive once, for a key whose second delivery would show (an arrow moves the focus twice): through
+// NSApp, where the event monitors are, and to the window only when arrived says it hasn't. NSApp has been seen to deliver to
+// the sandbox's window though it isn't the key window.
+void flowSendKeyOnce(NSWindow *window, NSEvent *event, bool (^arrived)(void)) {
+    [NSApp sendEvent:event];
+    if (!arrived()) [window sendEvent:event];
 }
 
 NSString *flowBackText(const std::string &text) {
@@ -24333,7 +24372,7 @@ void flowInstantCandidates(FlowRunPtr run) {
 //   list_held     another track's Album text in that list: no Show, the list kept, the focus on that track
 //   list_back     Backspace: the field's results again, as in browser_back
 //   list_double   fresh; a double-click on the Album text: the fork at that track, recorded, and no Show
-//   list_key      a click, then Down in the wait: no Show, the focus one further
+//   list_key      a click, then Down in the wait, delivered once: no Show, the focus one further (from, to)
 //   list_edit     a click, then a track added to the Browser in the wait: no Show
 //   list_command  a Cmd-click: no Show
 //   list_drag     a press, a drag begun and ended, the mouse-up: no Show
@@ -24341,13 +24380,15 @@ void flowInstantCandidates(FlowRunPtr run) {
 //                 list's heading: link_pass_max_ms, the longest pass from the wait's end on, reported
 //   list_menu     fresh; the track's menu: Go to Album and Go to Artist first, then a separator; the album item's Show
 //   rows_artist   fresh, in Rows: a click on the artist line: the artist's Show
-// plain_link, the launch with search-plain.txt, a plain panel on the 10k fixture beside the element (plan "plain": 1):
+// plain_link, the launch with search-plain.txt, a plain panel on the 10k fixture beside the element (plan "plain": 1). The
+// fixture is made active for it, as the host makes its own saved playlist active just after the launch:
 //   *_artist      a click on the artist: the artist's Show, the fixture, its selection (the click's) and the active playlist
 //                 as they were, the embedded Browser first responder
 //   *_header      a heading has no link (header=none); a click on it selects the group, and no Show
 //   *_drag        as above
 //   *_double      a double-click on the link plays what one on the row's other text plays, recorded; no Show
-//   list_key      as the navigation's resolve has begun (the element's probeNavigationRuns), a key-down in the field: no Show
+//   list_key      as the navigation's resolve has begun (the element's probeNavigationRuns), a key-down in the field: no Show,
+//                 the panel's focus where the click left it (from, to)
 //   list_added    a track new to everything (a location nowhere, its tags hinted) put into the fixture, its artist link
 //                 clicked at once: the Show holds it too and has the focus on it; then taken out again
 // shell_link, the shell launch, after its PNG, the pages jl_search and simplaylist:
@@ -24357,8 +24398,10 @@ void flowInstantCandidates(FlowRunPtr run) {
 //                 the wait's end to the Show, and the longest pass, reported
 //   held          the Playlist page again and the same link: no Show, the Browser page up
 //   unknown       the Playlist page again, a navigation to a key no track has: the page stays, nothing written
-// split_link, the split launch, after its menu: an album with tracks in both Library and Elsewhere (spans=1; with none in
-// the library, spans=0, the track's own): the Show has all of them, as the reference does.
+// After plain_link and shell_link the playlist active before them is active again.
+// split_link, the split launch, after its menu: an album with tracks in both Library and Elsewhere, else an artist with both
+// (kind, spans=1): the Show has all of them, as the reference does. With neither in the corpus, the first album with a name
+// (spans=0), which says nothing of the split: the report calls that point not tested.
 // Only counts, times, flags and kinds reach the lines: never a name, a key or a location.
 
 constexpr size_t kFlowLinkScan = 5000;  // the tracks of a list read for a group with both names
@@ -24481,9 +24524,10 @@ void flowLinkScroll(SimPlaylistView *view, const FlowLinkTrack &track) {
     [view scrollRectToVisible:NSUnionRect([view rectForRow:std::max<NSInteger>(0, top - 1)], [view rectForRow:row + 1])];
 }
 
-// The panel's list at the track, its group's heading and itself on screen, with where its links are. headers: a heading's
-// link is expected, as the panel shows the Browser.
-FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, size_t playlist, bool headers) {
+// The panel's list at the track, its group's heading and itself on screen, with where its links are. ready: the panel
+// settled on the list (flowLinkPanelReady). headers: a heading's link is expected, as the panel shows the Browser. why: the
+// first thing missing.
+FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, size_t playlist, bool ready, bool headers) {
     FlowLinkScene scene;
     scene.panel = panel;
     scene.view = panel.playlistView;
@@ -24495,6 +24539,10 @@ FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, si
     scene.track = flowLinkTrackIn(run, playlist);
     if (scene.track.index < 0) {
         scene.why = "no_track";
+        return scene;
+    }
+    if (!ready) {
+        scene.why = "not_ready";
         return scene;
     }
     SimPlaylistView *view = scene.view;
@@ -24686,15 +24734,19 @@ void flowLinkStyle(FlowRunPtr run, int rows, void (^then)(void)) {
     });
 }
 
-// The panel once it has the whole list laid out, nothing pending, and the track's group on screen and detected.
-void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *panel, size_t playlist, void (^then)(bool)) {
+// The panel once it has the whole list laid out, nothing pending, and the track's group on screen and detected. find is asked
+// at every look, as another panel may come to show the playlist. then(the panel, nil for none; whether it got there).
+void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *(^find)(void), size_t playlist,
+                        void (^then)(SimPlaylistController *, bool)) {
     flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        SimPlaylistController *panel = find();
         return panel && routerPanelShows(panel, playlist) && ![panel probeEditWorkPending] &&
                (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(playlist);
     }, ^(bool ready) {
+        SimPlaylistController *panel = find();
         if (ready) flowLinkScroll(panel.playlistView, flowLinkTrackIn(*run, playlist));
         flowAfter(run, kFlowQuietMs, ^{  // the groups in view, detected off the main thread
-            then(ready);
+            then(panel, ready);
         });
     });
 }
@@ -24702,12 +24754,12 @@ void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *panel, size_t pla
 // The panel showing the Browser and its scene, the last Show made again first for fresh.
 void flowLinkInBrowser(FlowRunPtr run, bool fresh, void (^then)(FlowLinkScene)) {
     void (^look)(bool) = ^(bool shown) {
-        SimPlaylistController *panel = flowBrowserPanel(*run);
         const size_t browser = rolePlaylist(jl_router::Role::Browser);
-        flowLinkPanelReady(run, panel, browser, ^(bool ready) {
-            FlowLinkScene scene = flowLinkScene(*run, panel, browser, true);
-            if (!shown) scene.why = "no_show";
-            if (!ready) scene.why = "not_ready";
+        flowLinkPanelReady(run, ^SimPlaylistController * {
+            return flowBrowserPanel(*run);
+        }, browser, ^(SimPlaylistController *panel, bool ready) {
+            FlowLinkScene scene = flowLinkScene(*run, panel, browser, ready, true);
+            if (!shown) scene.why = "no_show";  // before all the rest
             then(scene);
         });
     };
@@ -24736,12 +24788,30 @@ SimPlaylistController *flowPlainPanel(const FlowRun &run) {
 }
 
 void flowLinkInPlain(FlowRunPtr run, void (^then)(FlowLinkScene)) {
-    SimPlaylistController *panel = flowPlainPanel(*run);
     const size_t fixture = flowLinkFixture(*run);
-    flowLinkPanelReady(run, panel, fixture, ^(bool ready) {
-        FlowLinkScene scene = flowLinkScene(*run, panel, fixture, false);
-        if (!ready) scene.why = "not_ready";
-        then(scene);
+    flowLinkPanelReady(run, ^SimPlaylistController * {
+        return flowPlainPanel(*run);
+    }, fixture, ^(SimPlaylistController *panel, bool ready) {
+        then(flowLinkScene(*run, panel, fixture, ready, false));
+    });
+}
+
+// A playlist made active for the links' cases; the one active before the first of these is put back in flowFinish.
+void flowLinkActivate(FlowRun &run, size_t playlist) {
+    auto manager = playlist_manager::get();
+    if (run.activeGuid.empty()) run.activeGuid = playlistGuidText(manager->get_active_playlist());
+    manager->set_active_playlist(playlist);
+}
+
+// The plain launch's cases, the plain panel on the 10k fixture first: it follows the active playlist, and the host makes
+// its own saved one active just after the launch. Without the panel there the cases run too, and each says what it misses.
+void flowPlainLinks(FlowRunPtr run) {
+    const size_t fixture = flowLinkFixture(*run);
+    if (fixture != SIZE_MAX) flowLinkActivate(*run, fixture);
+    flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
+        return flowPlainPanel(*run) != nil;
+    }, ^(bool) {
+        flowLinks(run, "plain_link");
     });
 }
 
@@ -24880,12 +24950,16 @@ void flowLinkKey(FlowRunPtr run) {
         const NSInteger index = scene.track.index;
         flowAfter(run, kFlowHopMs, ^{
             const bool pending = (bool)view->_links.pending;
-            flowSendKey(*run, flowKeyEvent(view, NSDownArrowFunctionKey, 125));  // through the wait's own monitor
+            const NSInteger from = view.focusIndex;
+            flowSendKeyOnce(view.window, flowKeyEvent(view, NSDownArrowFunctionKey, 125), ^bool {  // through the wait's monitor
+                return view.focusIndex != from;
+            });
             const bool cancelled = !view->_links.pending;
             flowLinkNothing(run, at, true, pending && cancelled,
                             formatted("pending=%d cancelled=%d ", pending ? 1 : 0, cancelled ? 1 : 0), ^bool(std::string *more) {
-                const bool moved = view.focusIndex == index + 1;
-                *more = formatted(" moved=%d", moved ? 1 : 0);
+                const NSInteger to = view.focusIndex;
+                const bool moved = from == index && to == from + 1;
+                *more = formatted(" from=%ld to=%ld moved=%d", (long)from, (long)to, moved ? 1 : 0);
                 return moved;
             });
         });
@@ -25107,19 +25181,25 @@ void flowPlainKey(FlowRunPtr run) {
         if (flowLinkMissing(run, scene)) return;
         auto ran = std::make_shared<unsigned>(0);
         auto dropped = std::make_shared<bool>(false);
+        auto from = std::make_shared<NSInteger>(-1);
+        SimPlaylistView *panelView = scene.view;
         run->element.probeNavigationRuns = ^{
             if (++*ran > 1) return;
+            *from = panelView.focusIndex;
             [run->element.searchBar focusKeepingText];
             NSView *view = run->element.view;
-            flowSendKey(*run, flowKeyEvent(view, NSRightArrowFunctionKey, 124));
+            flowSendKeyOnce(view.window, flowKeyEvent(view, NSRightArrowFunctionKey, 124), ^bool {
+                return ![run->element probeNavigating];
+            });
             *dropped = ![run->element probeNavigating];
         };
         const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.artist.at);
         flowLinkNothing(run, at, true, true, "", ^bool(std::string *more) {
             run->element.probeNavigationRuns = nil;
             const char *focus = flowBackFocus(*run);
-            *more = formatted(" ran=%u dropped=%d focus=%s", *ran, *dropped ? 1 : 0, focus);
-            return *ran == 1 && *dropped && strcmp(focus, "field") == 0;
+            const NSInteger to = panelView.focusIndex;
+            *more = formatted(" ran=%u dropped=%d focus=%s from=%ld to=%ld", *ran, *dropped ? 1 : 0, focus, (long)*from, (long)to);
+            return *ran == 1 && *dropped && strcmp(focus, "field") == 0 && *from >= 0 && to == *from;
         });
     });
 }
@@ -25188,9 +25268,9 @@ void flowShellPlaylistPage(FlowRunPtr run, void (^then)(bool)) {
         then(false);
         return;
     }
-    manager->set_active_playlist(other);
+    flowLinkActivate(*run, other);
     flowAfter(run, kFlowQuietMs, ^{
-        playlist_manager::get()->set_active_playlist(fixture);
+        flowLinkActivate(*run, fixture);
         flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
             return flowElementHidden(*run) && flowPlainPanel(*run) != nil;
         }, ^(bool came) {
@@ -25283,52 +25363,68 @@ void flowShellUnknown(FlowRunPtr run) {
 
 // --- With Local split ---
 
-// The first album of the reference with tracks in both the library and outside it; otherwise the first with a name.
+// Where split_link goes: the album or the artist of one of its tracks.
+struct FlowSplitPick {
+    FlowLinkTrack track;
+    BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    bool spans = false;  // it has tracks in both the library and outside it
+};
+
+// The first album of the reference with tracks in both the library and outside it; with none, the first artist with both;
+// with neither, the first album with a name, and the line says spans=0.
 void flowSplitLink(FlowRunPtr run) {
-    auto found = std::make_shared<FlowLinkTrack>();
-    auto spans = std::make_shared<bool>(false);
+    auto found = std::make_shared<FlowSplitPick>();
     titleformat_object::ptr script = run->groupScript;
     std::shared_ptr<std::unordered_set<const metadb_handle *>> library = run->refLibrary;
     searchWork(run->ref, ^(SearchRun &r) {
         if (script.is_empty() || !library) return;
-        std::unordered_map<std::string, std::pair<bool, bool>> sides;
+        using Kind = BrowserLinks::LinkKind;
+        std::unordered_map<std::string, std::pair<bool, bool>> albums, artists;
         pfc::string8 text;
-        for (size_t i = 0; i < r.unionList.get_count() && !*spans; i++) {
+        for (size_t i = 0; i < r.unionList.get_count() && !(found->spans && found->kind == Kind::Album); i++) {
             if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
             const metadb_handle_ptr track = r.unionList[i];
             text.reset();
             track->format_title(nullptr, text, script, nullptr);
             const LocalGroups::Fields fields = LocalGroups::split(std::string_view(text.c_str(), text.length()));
-            const std::string key = LocalGroups::albumKey(fields);
-            if (key.empty() || fields.album.empty()) continue;
-            std::pair<bool, bool> &side = sides[key];
-            (library->count(track.get_ptr()) ? side.first : side.second) = true;
-            *spans = side.first && side.second;
-            if (!*spans && found->handle.is_valid()) continue;
-            found->handle = track;
-            found->fields = fields;
+            const bool inLibrary = library->count(track.get_ptr()) != 0;
+            for (const Kind kind : {Kind::Artist, Kind::Album}) {
+                const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, fields);
+                if (target.key.empty() || target.label == "?") continue;
+                std::pair<bool, bool> &side = (kind == Kind::Album ? albums : artists)[target.key];
+                (inLibrary ? side.first : side.second) = true;
+                const bool spans = side.first && side.second;
+                const bool better = kind == Kind::Album ? spans || found->kind == Kind::None : spans && !found->spans;
+                if (!better) continue;
+                found->track.handle = track;
+                found->track.fields = fields;
+                found->kind = kind;
+                found->spans = spans;
+            }
         }
     }, ^{
         flowGuard(run, ^{
-            if (found->handle.is_empty()) {
+            if (found->track.handle.is_empty()) {
                 flowLinkLine(run, false, "why=no_album");
                 return;
             }
-            const FlowLinkTrack track = *found;
-            const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Album, track.fields);
-            flowContainerCount(run, true, target.key, ^(std::optional<size_t> want) {
+            const FlowLinkTrack track = found->track;
+            const BrowserLinks::LinkKind kind = found->kind;
+            const bool spans = found->spans;
+            const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, track.fields);
+            flowContainerCount(run, kind == BrowserLinks::LinkKind::Album, target.key, ^(std::optional<size_t> want) {
                 SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
                 [view.window makeFirstResponder:view];
                 BrowserLinks::Navigation go;
-                go.kind = BrowserLinks::LinkKind::Album;
+                go.kind = kind;
                 go.target = target;
                 go.location = track.handle->get_path();
                 go.subsong = track.handle->get_subsong_index();
                 go.fromBrowserPanel = true;
                 const FlowLinkAt at = flowLinkNow(*run);
                 [(id<SimPlaylistSearchFieldOwner>)run->element navigateTo:go];
-                flowLinkAwait(run, at, BrowserLinks::LinkKind::Album, track, want, nil, ^(FlowLinkShown shown) {
-                    flowLinkLine(run, shown.ok, formatted("spans=%d ", *spans ? 1 : 0) + shown.fields);
+                flowLinkAwait(run, at, kind, track, want, nil, ^(FlowLinkShown shown) {
+                    flowLinkLine(run, shown.ok, formatted("kind=%s spans=%d ", flowLinkWord(kind), spans ? 1 : 0) + shown.fields);
                 });
             });
         });
@@ -25356,7 +25452,7 @@ const FlowLinkCase kFlowPlainLinks[] = {
     {"rows_double", 1, flowPlainDouble}};
 const FlowLinkCase kFlowShellLinks[] = {
     {"page", 0, flowShellPage}, {"cold", 0, flowShellCold}, {"held", 0, flowShellHeld}, {"unknown", 0, flowShellUnknown}};
-const FlowLinkCase kFlowSplitLinks[] = {{"album", 0, flowSplitLink}};
+const FlowLinkCase kFlowSplitLinks[] = {{"container", 0, flowSplitLink}};
 
 struct FlowLinkSet {
     const char *step;
@@ -25441,6 +25537,9 @@ void flowFinish(const FlowRunPtr &run, const char *status) {
     run->element.probeSettleRuns = nil;
     run->element.probeNavigationRuns = nil;
     if (run->linkRows >= 0) linkTrialStyle(-1);  // the trial ended within the links' cases
+    if (const size_t active = playlistIndexOfGuidText(run->activeGuid); active != SIZE_MAX) {
+        playlist_manager::get()->set_active_playlist(active);
+    }
     if (run->element) {
         NSText *editor = run->element.searchBar.field.currentEditor;
         if ([editor isKindOfClass:[NSTextView class]] && editor.string.length > 0) {
@@ -25474,6 +25573,12 @@ void flowFinish(const FlowRunPtr &run, const char *status) {
     }
 }
 
+bool flowSpecOn(NSDictionary *spec, NSString *key) {
+    return [spec[key] respondsToSelector:@selector(boolValue)] && [spec[key] boolValue];
+}
+
+void flowBegin(FlowRunPtr run, bool pageAsked);
+
 void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     auto run = std::make_shared<FlowRun>();
     run->index = index;
@@ -25485,18 +25590,30 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
     g_flowRun = run;
     flowGuard(run, ^{
         std::string resolvedBy;
-        SearchRun picks;
         id f10k = spec[@"f10k"];
-        if ([f10k isKindOfClass:[NSDictionary class]]) picks.refs.f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
-        run->f10k = picks.refs.f10k;
+        if ([f10k isKindOfClass:[NSDictionary class]]) run->f10k = playlistGuidText(resolvePlaylist(f10k, &resolvedBy));
+        run->shell = flowSpecOn(spec, @"shell");
+        run->splitLocal = flowSpecOn(spec, @"split_local");
+        run->instant = flowSpecOn(spec, @"instant");
+        run->plain = flowSpecOn(spec, @"plain");
+        if (!run->shell) {
+            flowBegin(run, false);
+            return;
+        }
+        flowShellSearchPage(run, ^(bool asked) {
+            flowBegin(run, asked);
+        });
+    });
+}
+
+// The trial's begin line, then the reference, or the end when something it needs is missing.
+void flowBegin(FlowRunPtr run, bool pageAsked) {
+    flowGuard(run, ^{
+        SearchRun picks;
+        picks.refs.f10k = run->f10k;
         run->element = flowFindElement();
-        run->shell = [spec[@"shell"] respondsToSelector:@selector(boolValue)] && [spec[@"shell"] boolValue];
-        run->splitLocal =
-            [spec[@"split_local"] respondsToSelector:@selector(boolValue)] && [spec[@"split_local"] boolValue];
         run->splitSetting = simplaylist_config::getConfigInt(simplaylist_config::kSearchSplitLocal,
                                                              simplaylist_config::kDefaultSearchSplitLocal);
-        run->instant = [spec[@"instant"] respondsToSelector:@selector(boolValue)] && [spec[@"instant"] boolValue];
-        run->plain = [spec[@"plain"] respondsToSelector:@selector(boolValue)] && [spec[@"plain"] boolValue];
         run->searchMode =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode);
         run->mode = simplaylist::browsingModeRead();
@@ -25505,14 +25622,14 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
-             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d",
-             (unsigned long)index, run->element ? 1 : 0,
+             "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d page_asked=%d",
+             (unsigned long)run->index, run->element ? 1 : 0,
              run->element ? [[run->element probeHostParams] stringByReplacingOccurrencesOfString:@" " withString:@","].UTF8String
                           : "-",
              run->element.browserController ? 1 : 0, panel ? 1 : 0, (long long)run->mode, (long long)run->engine,
              playlist_manager::get()->get_playlist_count(), picks.refs.f10k.empty() ? 0 : 1, run->shell ? 1 : 0,
              run->splitLocal ? 1 : 0, (long long)run->splitSetting, run->instant ? 1 : 0, (long long)run->searchMode,
-             run->plain ? 1 : 0);
+             run->plain ? 1 : 0, pageAsked ? 1 : 0);
         if (!run->element) {
             flowFinish(run, "no_element");
             return;
@@ -25520,7 +25637,8 @@ void startSearchFlow(NSUInteger index, NSDictionary *spec, dispatch_block_t next
         size_t keywordSkips = 0;
         searchPickTexts(picks, keywordSkips);
         run->prefixes = std::move(picks.prefixes);
-        note("search_picks", "index=%lu picks=%zu keyword_skips=%zu", (unsigned long)index, run->prefixes.size(), keywordSkips);
+        note("search_picks", "index=%lu picks=%zu keyword_skips=%zu", (unsigned long)run->index, run->prefixes.size(),
+             keywordSkips);
         if (run->prefixes.empty()) {
             flowFinish(run, "no_picks");
             return;

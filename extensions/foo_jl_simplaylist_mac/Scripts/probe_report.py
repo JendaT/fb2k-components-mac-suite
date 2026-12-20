@@ -11387,9 +11387,12 @@ FLOW_LINKS = {
         (("page", "the Playlist page"), ("cold", "a click on an artist there"), ("held", "the same artist again"),
          ("unknown", "a key no track has"))),
     "split_link": (
-        "With Local split a navigation shows the album's tracks from both Library and Elsewhere",
-        (("album", "a navigation to an album"),)),
+        "With Local split a navigation shows the album's or artist's tracks from both Library and Elsewhere",
+        (("container", "a navigation to an album or an artist"),)),
 }
+# A check's result when its launch ran well but had nothing to check the point with: true, as nothing failed, and said
+# instead of pass.
+FLOW_NOT_TESTED = "not tested"
 # The flags a case's line may have, with what a 0 means. Not here: what search_flow_link_why reads by its value.
 FLOW_LINK_FLAGS = (
     ("came", "the Show didn't come"), ("typed", "the text didn't settle"), ("index_ok", "another track hovered"),
@@ -11415,7 +11418,7 @@ FLOW_LINK_VALUES = {
     "page": (("reach", "page"), ("hover", "artist"), ("hand", "1"), ("items", "2")),
 }
 FLOW_LINK_WHY = {
-    "no_panel": "no panel", "no_track": "no track with a name and an album of two or more", "no_show": "the Show before it "
+    "no_panel": "no panel shows the playlist", "no_track": "no track with a name and an album of two or more", "no_show": "the Show before it "
     "didn't come", "not_ready": "the panel didn't settle", "no_artist_link": "no link on the artist",
     "no_album_link": "no link on the album", "no_header_link": "no link in the heading", "no_album": "no album in Local",
     "no_playlist_page": "the shell didn't show its Playlist page (a JL Shell from before its Browser page's follow rule?)",
@@ -11446,6 +11449,10 @@ def search_flow_link_why(step, case, r):
     want = "1" if search_flow_link_shows(r) else "0"
     if r.get("shows", want) != want:
         reasons.append("%s Shows, not %s" % (r["shows"], want))
+    if case == "list_key" and r.get("from") is not None:
+        off = r.get("moved") == "0" if step == "browser_link" else r.get("to") != r["from"]
+        if off:
+            reasons.append("the panel's focus from %s to %s" % (r["from"], r.get("to", "-")))
     if r.get("up_shows", "0") != "0":
         reasons.append("a Show at the mouse-up")
     if r.get("kept") == "0" and case != "list_edit":
@@ -11488,14 +11495,25 @@ def search_flow_link_words(step, lines):
         words.append("the Show %s ms after the wait with Local's corpus let go, longest pass %s ms" % (
             cold.get("nav_cold_ms", "-"), cold.get("link_pass_max_ms", "-")))
     if step == "split_link":
-        album = lines["album"]
-        words = ["%s of %s tracks, %s" % (album.get("count", "-"), album.get("want", "-"),
-                 "in both Library and Elsewhere" if album.get("spans") == "1" else "none of the albums is in both")]
+        there = lines["container"]
+        count = "%s of %s tracks" % (there.get("count", "-"), there.get("want", "-"))
+        if search_flow_split_untested(step, lines):
+            words = ["NOT TESTED: no album and no artist of the corpus has tracks in both Library and Elsewhere; an album in "
+                     "one of them came with %s" % count]
+        else:
+            words = ["an %s in both Library and Elsewhere, %s" % (there.get("kind", "album"), count)]
     return "; ".join(words)
 
 
+def search_flow_split_untested(step, lines):
+    """Whether split_link went to an album of one source alone, as nothing in the corpus is in both: the split's point isn't
+    tested then, however well the navigation went."""
+    return step == "split_link" and lines["container"].get("spans") != "1"
+
+
 def search_flow_check_links(launch, step_name):
-    """S43 (K6): each of a step's cases has its line, ok, and the step came."""
+    """S43 (K6): each of a step's cases has its line, ok, and the step came. FLOW_NOT_TESTED in place of a pass when the
+    launch had nothing to check the step's point with."""
     what, cases = FLOW_LINKS[step_name]
     lines = {r.get("case"): r for r in search_records(launch, "search_flow_link") if r.get("step") == step_name}
     step = search_flow_steps(launch).get(step_name)
@@ -11511,7 +11529,10 @@ def search_flow_check_links(launch, step_name):
         problems.append("no %s step" % step_name)
     elif step.get("ok") != "1" and not problems:
         problems.append("the step failed (%s of %s)" % (step.get("cases_ok", "-"), step.get("cases", "-")))
-    return (what, not problems, "; ".join(problems) if problems else search_flow_link_words(step_name, lines))
+    if problems:
+        return (what, False, "; ".join(problems))
+    return (what, FLOW_NOT_TESTED if search_flow_split_untested(step_name, lines) else True,
+            search_flow_link_words(step_name, lines))
 
 
 # S43's Instant (K2), in the probe's order (OpenPathProbe.mm's kFlowInstants): each check, its steps, and how the evidence
@@ -11723,12 +11744,21 @@ def search_flow_checks(launch):
                      search_flow_check_draw(launch)]
 
 
+def search_flow_summary(launch, fail):
+    """A launch's checks in a line: pass, with the points it couldn't test, or fail (the word as given) and which checks."""
+    checks = search_flow_checks(launch)
+    failed = [what for what, passed, _ in checks if not passed]
+    if failed:
+        return fail + "; ".join(failed)
+    untested = [what for what, passed, _ in checks if passed == FLOW_NOT_TESTED]
+    return "pass" + ("; not tested: " + "; ".join(untested) if untested else "")
+
+
 def search_flow_verdict(folder):
     """One --search-flow launch: pass, or fail and which checks."""
     launch = verdict_launch(folder)
     launch.done = read_done(folder)
-    failed = [what for what, passed, _ in search_flow_checks(launch) if not passed]
-    return "pass" if not failed else "fail: " + "; ".join(failed)
+    return search_flow_summary(launch, "fail: ")
 
 
 def search_flow_recur(folder_a, folder_b):
@@ -11764,7 +11794,8 @@ def search_flow_report(folder):
     lines = ["## Search flow (U2-1)", "", "Launch %s. \"Search flow trial\" in docs/OPEN_PATH_PROBE.md." % launch.name, "",
              "| Check | Result | Evidence |", "|---|---|---|"]
     for what, passed, evidence in search_flow_checks(launch):
-        lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence))
+        lines.append("| %s | %s | %s |" % (
+            what, FLOW_NOT_TESTED if passed == FLOW_NOT_TESTED else "pass" if passed else "FAIL", evidence))
     ref = search_host_one(launch, "search_flow_ref") or {}
     lines += ["", "The reference index: %s engine over %s tracks, built in %s ms." % (
         ref.get("engine", "-"), ref.get("n", "-"), ref.get("ms", "-"))]
@@ -11888,8 +11919,7 @@ def search_flow_lines(launches):
              "The jl_search element typed into and Return pressed (U2-1, \"Search flow trial\" in docs/OPEN_PATH_PROBE.md). "
              "The numbers are probe_report.py --search-flow-report over the launch's folder.", ""]
     for launch in taken:
-        failed = [what for what, passed, _ in search_flow_checks(launch) if not passed]
-        lines.append("- %s: %s." % (launch.describe(), "pass" if not failed else "FAIL: " + "; ".join(failed)))
+        lines.append("- %s: %s." % (launch.describe(), search_flow_summary(launch, "FAIL: ")))
     return lines + [""]
 
 
@@ -14629,7 +14659,7 @@ def main():
             sys.stdout.write(search_flow_report(folder))
         else:
             print(verdict)
-        if verdict != "pass":
+        if verdict.startswith("fail"):
             sys.exit(2)
         return
     if args.search_flow_recur:

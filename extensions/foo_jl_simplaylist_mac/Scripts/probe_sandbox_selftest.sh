@@ -1147,7 +1147,8 @@ def search_host_trial(index, trial):
 # Library and Elsewhere lines, then each source's Show all and the strip's menu. S43: the Instant launch (plan "instant": 1,
 # search_mode pinned 1) its steps and each settle's line, the panel's flush after its Show; with app_mode flow_instant_slow
 # the Shows near the ceiling take 9 ms. S43's K6: the links' lines and step in launches 1 and 3, after split_menu, after the
-# shell's PNG, and alone in the plain launch (plan "plain": 1); with app_mode flow_links_bad a double-click navigates.
+# shell's PNG, and alone in the plain launch (plan "plain": 1); with app_mode flow_links_bad a double-click navigates, and
+# the split launch finds nothing in both sources.
 search_flow_plan = any(t.get("kind") == "search_flow" for t in plan["trials"])
 def search_flow_trial(index, trial):
     global now
@@ -1189,8 +1190,8 @@ def search_flow_trial(index, trial):
     note("search_settle", "status=ok waited_ms=1200 panels=1 work=0 changes=0 quiet=1")
     note("trial_begin", "kind=search_flow element=%d params=browser=%s,shell=0,slot=-,chrome=full,style=- embedded=%d "
          "browser_panel=%d mode=%d engine=%d playlists=4 f10k=1 shell=%d split_plan=%d split_local=%d instant_plan=%d "
-         "search_mode=%d plain_plan=%d" % (element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell,
-                             split_plan, split, instant_plan, search_mode, plain))
+         "search_mode=%d plain_plan=%d page_asked=%d" % (element, "embedded" if embedded else "none", embedded, panel, browsing, engine, shell,
+                             split_plan, split, instant_plan, search_mode, plain, shell))
     if not element:
         note("trial_end", "kind=search_flow status=no_element elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
@@ -1211,7 +1212,8 @@ def search_flow_trial(index, trial):
              "entity_ok=1 gen_ok=1 ok=1")
         step("split_show", "shows=2 shows_ok=2 best_pick=3 best_lib=2")
         step("split_menu", "menu=1 items=4 title_ok=1 on=%d tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1" % split)
-        links("split_link", (("album", "spans=1 " + link_shown(14, 60.0, 0.0)),))
+        links("split_link", (("container", "kind=album spans=%d " % (0 if mode == "flow_links_bad" else 1) +
+                              link_shown(14, 60.0, 0.0)),))
         note("trial_end", "kind=search_flow status=ok elapsed_ms=8000 steps=4 passed=4 guard_stops=0")
         return
     if instant_plan:
@@ -1262,7 +1264,7 @@ def search_flow_trial(index, trial):
             ("list_", "header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
             ("list_", "drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
             ("list_", "double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"),
-            ("list_", "key", "shows=0 kept=1 ran=1 dropped=1 focus=field"),
+            ("list_", "key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1"),
             ("list_", "added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + link_shown(41, 640.0)),
             ("rows_", "artist", link_shown(40) + " list_same=1 active_same=1 selected_ok=1"),
             ("rows_", "header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
@@ -1373,7 +1375,7 @@ def search_flow_trial(index, trial):
         ("list_back", seen()),
         ("list_double", "pending=1 cancelled=1 start=nowplaying:1 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=500 np_same=1 shows=0 "
          "kept=1"),
-        ("list_key", "pending=1 cancelled=1 shows=0 kept=1 moved=1"),
+        ("list_key", "pending=1 cancelled=1 shows=0 kept=1 from=1 to=2 moved=1"),
         ("list_edit", "pending=1 added=1 shows=0 kept=0 cancelled=1"), ("list_command", "none_pending=1 shows=0 kept=1"),
         ("list_drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
         ("list_header", link_shown(12) + " header=album link_pass_max_ms=7.40"),
@@ -6257,6 +6259,8 @@ expect_measure "a double-click on a link that navigates fails the launches with 
 output_has "says which" "Search flow, search_flow: fail: Album and artist links in the Browser: "
 output_has "the plain panel's too" "Search flow, search_flow_plain: fail: Album and artist links in a plain panel: "
 output_has "the shell launch has no double-click" "Search flow, search_flow_shell: pass"
+output_has "a split launch with nothing in both sources says what it didn't test" "Search flow, search_flow_splitlocal: pass; not tested: With Local split a navigation shows"
+if grep -q '^| With Local split a navigation shows .* | not tested | NOT TESTED: ' "$ROOT/out/sf4.search_flow.md"; then ok; else bad "the numbers call the split's link a pass"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 

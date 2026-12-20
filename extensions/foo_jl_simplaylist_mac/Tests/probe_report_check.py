@@ -8309,7 +8309,7 @@ SF_PLAIN_LINKS = ("Album and artist links in a plain panel: an artist's Show int
                   "link in a heading, a drag and a double-click as on the row's other text, in List and Rows")
 SF_SHELL_LINKS = ("A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, "
                   "and nothing when no track has the key")
-SF_SPLIT_LINK = "With Local split a navigation shows the album's tracks from both Library and Elsewhere"
+SF_SPLIT_LINK = "With Local split a navigation shows the album's or artist's tracks from both Library and Elsewhere"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -9037,14 +9037,14 @@ SF_PLAIN_LINK_CASES = [(style + case, fields) for style in ("list_", "rows_") fo
     ("drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
     ("double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))]
 SF_PLAIN_LINK_CASES[4:4] = [
-    ("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field"),
+    ("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1"),
     ("list_added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + (SF_LINK_SHOWN % "640.0").replace("=52", "=53"))]
 SF_SHELL_LINK_CASES = [
     ("page", "reach=page hover=artist hand=1 menu=1 items=2"),
     ("cold", SF_LINK_SHOWN % "812.5" + " page=1 active_same=1 nav_cold_ms=312.5 link_pass_max_ms=11.20"),
     ("held", "shows=0 kept=1 page=1 focus_ok=1 responder=browser"),
     ("unknown", "began=1 shows=0 kept=1 page_stays=1")]
-SF_SPLIT_LINK_CASES = [("album", "spans=1 " + (SF_LINK_SHOWN % "60.0").replace("=500.0", "=0.0"))]
+SF_SPLIT_LINK_CASES = [("container", "kind=album spans=1 " + (SF_LINK_SHOWN % "60.0").replace("=500.0", "=0.0"))]
 
 
 def sf_link_lines(step, cases):
@@ -9297,6 +9297,8 @@ for named, case, edits, why in (
          "Backspace after it: the results don't cover, the focus in browser, not field, a repeat not swallowed"),
         ("a wait a key didn't drop", "list_key", (("cancelled", "0"), ("shows", "1")),
          "a key in the wait: the wait not dropped, 1 Shows, not 0"),
+        ("a key that came twice", "list_key", (("to", "3"), ("moved", "0")),
+         "a key in the wait: the focus not one further, the panel's focus from 1 to 3"),
         ("an edit's own change isn't one", "list_edit", (("cancelled", "0"),), "an edit in the wait: the wait not dropped"),
         ("a drag that went", "list_drag", (("none_pending", "0"),), "a drag: a click waits"),
         ("no items in the menu", "list_menu", (("items", "0"),), "the track menu's Go to Album: items 0, not 2"),
@@ -9329,6 +9331,10 @@ for named, case, edits, why in (
          "a click on an artist: the panel's playlist changed, another playlist active"),
         ("a key that didn't drop the resolve", "list_key", (("dropped", "0"), ("shows", "1"), ("focus", "browser")),
          "a key during the resolve: the resolve not dropped, focus browser, not field, 1 Shows, not 0"),
+        ("a key that moved the panel's focus", "list_key", (("to", "2"),),
+         "a key during the resolve: the panel's focus from 1 to 2"),
+        ("no panel on the fixture", "list_artist", (("came", "1 why=no_panel"),),
+         "a click on an artist: no panel shows the playlist"),
         ("a Show without the new track", "list_added", (("count", "52"), ("count_ok", "0"), ("focus_ok", "0")),
          "a track just added: the focus not on the track alone, 52 tracks, not the index's 53")):
     check("search flow plain links: " + named, sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, sf_link(case, *edits))), [why])
@@ -9343,11 +9349,28 @@ for named, case, edits, why in (
         ("a page taken for nothing", "unknown", (("page_stays", "0"),), "a key no track has: the Playlist page gone")):
     check("search flow shell links: " + named, sf_evidence(SF_SHELL_LINKS, sf_then(SF_SHELL_EVENTS, sf_link(case, *edits))), [why])
 check("search flow: the split link's evidence", sf_evidence(SF_SPLIT_LINK, SF_SPLITLOCAL),
-      ["52 of 52 tracks, in both Library and Elsewhere"])
+      ["an album in both Library and Elsewhere, 52 of 52 tracks"])
+check("search flow: an artist's, with no album in both", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, pf_field(
+    "search_flow_link", "kind", "artist", "case=container "))), ["an artist in both Library and Elsewhere, 52 of 52 tracks"])
 check("search flow: one source's tracks alone fail it", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, sf_link(
-    "album", ("count", "12"), ("count_ok", "0")))), ["a navigation to an album: 12 tracks, not the index's 52"])
-check("search flow: no album in both says so", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, pf_field(
-    "search_flow_link", "spans", "0", "case=album "))), ["52 of 52 tracks, none of the albums is in both"])
+    "container", ("count", "12"), ("count_ok", "0")))), ["a navigation to an album or an artist: 12 tracks, not the index's 52"])
+SF_SPLIT_NONE = sf_then(SF_SPLITLOCAL, pf_field("search_flow_link", "spans", "0", "case=container "))
+check("search flow: nothing in both says so", sf_evidence(SF_SPLIT_LINK, SF_SPLIT_NONE),
+      ["NOT TESTED: no album and no artist of the corpus has tracks in both Library and Elsewhere; an album in one of them "
+       "came with 52 of 52 tracks"])
+check("search flow: and isn't called a pass", sf_case(SF_SPLIT_NONE), "pass; not tested: " + SF_SPLIT_LINK)
+check("search flow: a failure beside it is one", sf_case(sf_then(SF_SPLIT_NONE, sf_link("container", ("came", "0")))),
+      "fail: " + SF_SPLIT_LINK)
+with tempfile.TemporaryDirectory() as folder:
+    none_there = sf_copy(folder, SF_SPLIT_NONE)
+    check_true("search flow: nor in the report's table",
+               "| %s | not tested | NOT TESTED: no album" % SF_SPLIT_LINK in report.search_flow_report(none_there))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-verdict", none_there], stdout=subprocess.PIPE,
+                          text=True)
+    check("search flow: the command says it and exits 0", (done.returncode, done.stdout),
+          (0, "pass; not tested: %s\n" % SF_SPLIT_LINK))
+    check("search flow: so does the label report", report.search_flow_lines(report.load_launches(folder, "flowok")[0])[-2],
+          "- search_flow r1 app: pass; not tested: %s." % SF_SPLIT_LINK)
 with tempfile.TemporaryDirectory() as folder:
     links_report = report.search_flow_report(sf_copy(folder))
 check_true("search flow: the report's links, a row a case",

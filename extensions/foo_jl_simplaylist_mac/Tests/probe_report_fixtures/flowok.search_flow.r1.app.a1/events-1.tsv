@@ -317,7 +317,7 @@ t_ns	event	thread	a	b	c
 # search_flow_link	17000000001	index=0 step=browser_link case=list_held ok=1 playing=0 guard_stops=0 shows=0 kept=1 focus_ok=1 responder=browser
 # search_flow_link	17000000001	index=0 step=browser_link case=list_back ok=1 playing=0 guard_stops=0 uncovered_before=1 taken=1 cover=1 focus=field text_whole=1 swallowed=1 removed=0 kept=1 hashes=0
 # search_flow_link	17000000001	index=0 step=browser_link case=list_double ok=1 playing=0 guard_stops=0 pending=1 cancelled=1 start=nowplaying:1 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=700 np_same=1 shows=0 kept=1
-# search_flow_link	17000000001	index=0 step=browser_link case=list_key ok=1 playing=0 guard_stops=0 pending=1 cancelled=1 shows=0 kept=1 moved=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_key ok=1 playing=0 guard_stops=0 pending=1 cancelled=1 shows=0 kept=1 from=1 to=2 moved=1
 # search_flow_link	17000000001	index=0 step=browser_link case=list_edit ok=1 playing=0 guard_stops=0 pending=1 added=1 shows=0 kept=0 cancelled=1
 # search_flow_link	17000000001	index=0 step=browser_link case=list_command ok=1 playing=0 guard_stops=0 none_pending=1 shows=0 kept=1
 # search_flow_link	17000000001	index=0 step=browser_link case=list_drag ok=1 playing=0 guard_stops=0 pressed=1 began=1 none_pending=1 shows=0 kept=1
