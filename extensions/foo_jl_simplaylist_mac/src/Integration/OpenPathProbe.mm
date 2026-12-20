@@ -20359,6 +20359,7 @@ void hostBusyLine(const HostRun &run) {
          run.busyKey,
          stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop, (double)g_mainBusy.max.cpuNs / 1e6,
          mainBusyMoreFields().c_str());
+    mainBlockedNotes();
 }
 
 void hostFinish(const HostRunPtr &run, const char *status) {

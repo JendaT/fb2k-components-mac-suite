@@ -5335,7 +5335,7 @@ fields. `case` is `fill`, `edit_back`, `keys`, `down`, `near`, `near_between` or
 settle, `resolve_ms` from there to its result, `hash_us` is the set hash of K1's key, `show_ms` the router's call. The trial can
 also end `not_instant` (the setting read 0) or `no_candidates`.
 
-After each, the stacks of the passes that waited: `main_blocked pass_at_ms= blocked_ms= frames=` and after a tab the main
+After each, and after each sections line, the stacks of the passes that waited: `main_blocked pass_at_ms= blocked_ms= frames=` and after a tab the main
 thread's stack, innermost first, taken at 6 ms of blocked time in a pass and every 4 ms more, 5 at most a pass and 96 a
 launch (`pass_at_ms` from the same reset as `busy_at_ms`). Nothing is judged by them. A private function of the system shows
 as the exported one before it in its library. Empty on Intel.
