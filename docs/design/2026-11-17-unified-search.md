@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S41 and S43 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S41, S43 and S44 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S41, S43)
+## Corrections after 2.0.0 (S15-S41, S43, S44)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -736,6 +736,158 @@ Browser's own verbs (D222); every playlist but the Browser, and the Browser itse
 
 ---
 
+**S44 (2026-12-20; D564, D572, D594, D595): columns in Rows, and a Columns page in Preferences.**
+The user's hands-on (2026-12-19): Rows should show columns too (codec, year, BPM and so on), its own set, usually fewer
+than List's, edited in Preferences beside the custom columns. The hands-on plan's K3 holds the user's answers: a page of
+its own next to Custom Columns, with the custom column creator and the lists for List and for Rows; the header's
+right-click menu stays as it is. Choices marked (choice) fill gaps the plan left (D594, D595).
+
+- **What must not change:**
+  - List, Grid, and every Rows panel until the user changes Rows' list: the same pixels and the same writes. The 29
+    classic and 19 style reference shots stay as they are, and the roles set (its `rows-echo`) at its known 13 of 14.
+  - `columns`, `custom_columns` and their copies: no edit of Rows' list writes them, byte for byte.
+  - A panel reads `rows_columns` when it goes to Rows, and not before. The one exception is a catalogue that needs repair
+    (below).
+- **The set.** One for every panel drawing Rows, whichever way Rows came to it: the stored style, `jl_style=rows`, a playlist
+  kind's style or a Display Style preview. No set per playlist kind.
+  - It holds what List's chooser offers: the built-in columns, those of other components, the custom ones. Queue # works,
+    and has List's accent under List's conditions (`queue_display_style` 1, the row not selected).
+  - Playing, Title and Artist aren't offered: a row always shows them in its text block. A stored entry of theirs (a
+    hand-edited document) is kept and not shown (choice).
+  - **The default is Duration alone**, with Rows' pattern today, `[%length%]`, so a stream with no length shows nothing.
+    Rows' Duration has that pattern wherever it's added from, so taking it off and putting it back changes nothing
+    (choice).
+  - **A missing value is blank** (choice): where a built-in column's formatted text is exactly "?", Rows draws nothing. The
+    check comes before `displayValue:`, which would make it "–", in one function of `ColumnDefinition` that both can be
+    tested through. List keeps its "–" and "?". A custom or component column shows what its pattern gives.
+- **Storage.**
+  - New keys `rows_columns` and `rows_columns.corrupt`, named as List's are. The same document: `schema`, and `columns` with
+    id, name, pattern, width and alignment. No copy from before ids (the plan had one): a Rows document has had ids from
+    the start.
+  - `ColumnMigration`'s functions take which set they work on, List or Rows, which picks the slots. The catalogue and its
+    copy are shared. Every rule there holds for Rows: an unreadable document is never replaced, a malformed one is copied
+    aside first, each write is read back, fields of a later version stay.
+  - **No columns is a valid set, for Rows only.** A whole document with an empty `columns` list is "none". Nothing stored
+    is the default set. The difference from List's reading, by case:
+
+    | Stored | List | Rows |
+    |---|---|---|
+    | Nothing | defaults | defaults |
+    | Whole, an empty list | defaults | none |
+    | Whole, every entry's custom column deleted | defaults | none, and the repair saves the empty list |
+    | Whole, every entry hidden (its component is away) | defaults | none, the entries kept |
+    | Malformed, nothing usable | defaults | defaults |
+    | Unreadable | defaults on a first load, nothing saved | the same |
+    | A save with nothing shown | refused | saved |
+
+  - The default set is worked out, not written. The first write is the user's first change to Rows' list.
+  - **When a panel loads it:** as its style becomes Rows, before the view takes the settings, so the band is known before
+    any text is asked for. That is in three places: the panel's creation, a settings change, and the style a playlist
+    opens with. Never in a draw, since a load can write (a `.corrupt` copy, a repair).
+    - A Display Style preview promises no config write. The load it causes only reads: no copy, no repair. Both wait
+      for the panel's next ordinary load, which the choice of a style makes, and so does a change to the set.
+  - **Ids the catalogue lost.** An edit in 1.6.x drops the catalogue's ids, and an entry then takes back the id a layout
+    holds for its name. Today that looks only in List's layout, so a custom column shown only in Rows would read as
+    deleted. Rows' document is looked in too, after List's, in the migration, the editor's load and the catalogue's save:
+    - only when an entry of the catalogue has no id, or the catalogue isn't whole. In every other launch it isn't read;
+    - unreadable: as List's. The migration stops with no write, and the editor's list isn't saveable;
+    - malformed: its usable entries count, and List's migration goes on. A broken Rows set never holds up List's ids;
+    - the editor's recovery of a malformed catalogue adds the custom columns of both documents (choice).
+  - A 2.0.x build ignores `rows_columns`. **Known limit:** after 1.6.x has dropped the ids, a 2.0.x launch gives a column
+    shown only in Rows a new id, and Rows then loses its place for it. The custom column itself stays.
+- **Where columns sit.** To the right of the title and artist: a band that ends 8 pt from the row's right edge.
+  - **Duration alone, the built-in one,** is sized to its text, as today. On a row where it's empty it takes neither width nor gap,
+    so the title still runs to 8 pt from the edge.
+  - **Any other set** has a slot of the stored width for each column, limited to 20 to 400 pt, in the set's order from left
+    to right, 12 pt apart, so values line up from row to row. A slot keeps its width on a row where it's empty. Text sits
+    in its slot by the column's alignment, centred vertically, on one line, cut at the slot's end.
+  - Which of the two it is goes by the set's shown columns, never by what is left in a narrow panel. A column of another
+    kind alone has a slot too: sized to its text, a long album name would take the title's room (choice).
+  - The text block ends 12 pt left of the band, or 8 pt from the row's edge with no columns. A decorator's icon slot is
+    the text block's last 16 pt, as today.
+  - **In a narrow panel** columns go from the band's left until the text block, after its icon slot, has 160 pt.
+    - The last column stays. Its slot shrinks to leave the text block those 160 pt, but not under 40 pt.
+    - Where that leaves the text block under 40 pt, the column goes too: the title comes first (choice).
+    - The result depends on the panel, not the row, so it's worked out once a draw.
+  - Widths don't follow the display size, as List's don't. A stretching column doesn't stretch in Rows: the text block takes
+    what's left.
+  - Duration, Number and Sample Rate columns, as in List, and any right-aligned one are drawn in the length's
+    monospaced-digit font, the others in the artist line's font. All in the secondary colour, or the selected text's colour.
+    A decoration strikes them through. "Dim parentheses" stays the title's alone, as today.
+  - The geometry is in a pure header, `Core/RowsBand.h`. In: where the text block starts, the row's right edge, whether there
+    is an icon slot, the columns' widths, and for Duration alone its text's width. Out: each shown column's slot and the text
+    block's end. The draw, the links' hit test and the probe's icon rect all ask it. It joins `check_sdk_free.sh`.
+- **Text.** The data source's `rowsTextForIndex:` gives title, artist, then one string per shown column, as drawn. It takes the
+  queue style, as List's values do.
+  - The view gets the shown columns as `rowsColumns`. nil is Duration alone, so every present caller and test fixture keeps
+    its meaning; an empty list is no columns. The draw takes a string that isn't there (the provider's answer after a
+    throw) as empty.
+  - Its setter does what `setColumns:` does for List: it empties `rowsTextCache` and drops the link under the mouse.
+  - Cached as today, 1,000 rows. Scripts compile at the first text asked for.
+  - **A queue change** clears both styles' caches when either set has Queue #, whichever style is drawn, and redraws when
+    the drawn one has it. Each style keeps its cache over a switch, so a rule by the drawn set alone would bring
+    old numbers back. A set not loaded counts as having none.
+- **Links (K6).** A Rows column links by `columnLink`, as List's: Album, or a custom column that is exactly the album or
+  artist field. The drawn text only, underlined on hover. The place is the column's index among the shown ones, a dropped
+  column has none. The artist line and the headings stay as they are.
+- **What tells panels and pages.** `SimPlaylistColumnsChangedNotification` gains a user-info key with the set that changed,
+  `list` or `rows`. Without it both did: a custom column's edit, and posts from anything that doesn't say.
+  - A panel's header edits, which post today without it, say `list`. The group column width the same post carries is
+    applied whatever the key says.
+  - Every panel reloads List's layout on a `list` post, one drawing Rows too: otherwise its next save puts back an old one. A
+    panel reloads Rows' set on a `rows` post only if it has loaded it.
+  - A panel redraws only for the set it draws. Grid's open group draws List's columns, so Grid counts as List.
+  - **The Preferences pages listen too,** the Columns page and Custom Columns: each reloads its tables on a post that isn't its
+    own, after the end of an edit if a field is being edited.
+- **Preferences > SimPlaylist > Columns.** A page with its own id. foobar2000 sorts sibling pages by name, so it comes
+  right before Custom Columns. Three cards in the page frame the others use:
+  - **Custom Columns:** the table of the Custom Columns page, with its + and −. Both pages are built from one class over one
+    store, so a column made on either is on both, and in the two lists beside it at once.
+  - **List Columns** and **Rows Columns**, side by side: a table with a checkbox and the column's name.
+    - Shown columns come first, in their order; the others follow in the chooser's order.
+    - A check adds the column after the shown ones, and clearing it takes it out. Dragging a shown row reorders.
+    - List's last shown column can't be unchecked, as in the header's menu. Rows' can.
+    - In Rows' table, Playing, Title and Artist come first, checked and disabled, with "Always shown".
+    - **Rows' table has a Width field** (choice): Rows has no header to drag, and a new custom column is 100 pt wide whatever it
+      shows. 20 to 400 pt, shown columns only. With Duration alone, which is sized to its text, it reads "Auto" and is
+      disabled. A stored width outside the limits stays until it's edited. List's widths stay the header's.
+    - The Rows card's hint says that a narrow panel shows fewer, from the right (choice).
+    - A column whose component is away isn't listed and stays stored.
+  - **Each change reads the stored document, makes the one change, and saves,** in all three tables, so a page never writes
+    back a stale list. The Custom Columns page saves its whole loaded list today, and with a second page that could
+    delete a column made on the other. A change names its column by id, never by row; an entry with no id yet by its name
+    and pattern. One that's no longer there drops the change and reloads the table.
+  - Where a document can't be read or kept, its table is disabled with a line that says so.
+  - The header menu's choice and the page's check use one function, so they can't differ.
+  - The Custom Columns page stays, and the header menu's Edit Custom Columns… opens it. Once the new page has proved
+    itself, one of the two can go: that is for a later release, and the user's choice.
+- **Cost.** A row draws one more string per column. The probe's Rows flick, with the default set and with five columns, has to
+  stay under its 8.3 ms. If five don't, the trial says so and the number goes to the user.
+- **Tests.**
+  - `ColumnMigrationTests`: the table above, a row each; Rows' saves leave List's keys byte-identical and the reverse; an id
+    found only in Rows' layout, in all three places, with Rows' document missing, malformed and unreadable; Rows'
+    document not read when the catalogue is whole with its ids; a read-only load writes nothing.
+  - `ColumnDefinitionTests`: "?" is blank for a built-in column and kept for a custom one.
+  - `RowsBandTests`: no column, Duration alone with a text and with none, each alignment alone, several, the drop order at
+    each width with and without the icon slot, exactly 160 pt, a last slot wider than the panel, both 40 pt limits.
+  - `SimPlaylistViewRowsTests`: the title's right end against fixed numbers, as today's code gives them, with a length, with
+    none, and with the icon slot; several columns lined up over rows; struck through; selected; a queue change
+    while the other style shows, then the switch back, both ways.
+  - `SimPlaylistViewNavigateTests`: an Album column's text links in Rows; its empty part doesn't, nor does a dropped column; a
+    changed set drops the hover.
+  - The Columns page: the order, a check and a drag write the one document, the last List column, "Always shown", the width's
+    limits and "Auto", a custom column made there in both lists, a disabled table on an unreadable document; with the page
+    open, a header edit in a panel and a custom column from the other page both show, and neither is undone by the
+    page's next change.
+- **Probe.** The overlay pins `rows_columns` to nothing stored in every launch that doesn't name a set, so a profile's own can't
+  move a shot; a launch that names one has that pinned. The shots' settings step posts the columns notification when
+  `rows_columns` changes, as for `columns`. New: a Rows shot with five columns, for the eye, not compared, that checks how
+  many were drawn; the `prefs` trial opens the page (its layout, a light and a dark render); a Rows flick with five
+  columns; a link on a Rows Album column in the flow's plain launch.
+- **Documents that change with it:** `DISPLAY_STYLES.md` (the cell text, the caches), `VIEW_BOUNDARY.md` (`rowsTextForIndex:` gives
+  more than three strings), the comments in `SimPlaylistNotifications.h` and `ColumnMigration.h` (its tables),
+  `docs/simplaylist.md`, both changelogs.
+
 ## Decisions this design rests on
 
 One line each. The body cites them by number. P9-Dn labels are P9's decisions, logged as D(255+n), so P9-D2 is D257.
@@ -819,6 +971,8 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D582:** Instant's ceiling lowered from 30,000 to 15,000 tracks (2026-12-20): passes of 17-30 ms near 30,000 against 16. The cost check measures the Show and the panel's refresh, which grow with the tracks (S43).
 - **D583:** K2 and K5's fresh review answered (2026-12-20: 0 critical, 2 important, 7 minor, 2 questions): the results stay while the focus is in them; Down's focus moves on landing only while the field has it, at once while the source isn't ready; the focus in the Browser drops a running fill; an element on a hidden page fills nothing; over the ceiling the results come once the typing pauses (S43).
 - **D584:** The trial holds S41's rule to the fills near the ceiling, as S43 says, and reports the others (2026-12-20): a full draw waits for the window server at its commit, whoever ends the transaction, and the first fill, Down and key-by-key typing draw twice or wait longer, 12-45 ms at any count (S43).
+- **D594:** S44 drafted for columns in Rows (2026-12-20), the plan's gaps filled: a Width field in Rows' list, a missing built-in value blank, Rows' Duration always `[%length%]`, Playing, Title and Artist stored but not shown, custom ids recovered from both layouts (S44).
+- **D595:** S44's fresh review answered (2026-12-20: 0 critical, 6 important, 10 minor, 1 question): only Duration alone is sized to its text; a queue change clears both styles' caches; the last column shrinks, then goes, before the title does; Rows' set loads as the style becomes Rows, read-only in a preview; its document is read for lost ids only when the catalogue needs repair; both Preferences pages follow posts and change by id over a fresh read (S44).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
