@@ -169,6 +169,12 @@ static NSString *ns(const char *text) {
     if (_reloadOwed) [self reloadAfterThisTurn];
 }
 
+// Escape: the table takes the edit back, and -controlTextDidEndEditing: doesn't come.
+- (BOOL)control:(NSControl *)control textView:(NSTextView *)textView doCommandBySelector:(SEL)command {
+    if (command == @selector(cancelOperation:) && _reloadOwed) [self reloadAfterThisTurn];
+    return NO;
+}
+
 // The field of this page being edited, nil for none.
 - (NSTextField *)editedField {
     NSResponder *first = self.view.window.firstResponder;

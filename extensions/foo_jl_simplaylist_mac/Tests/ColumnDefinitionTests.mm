@@ -739,6 +739,7 @@ int main(void) {
         ColumnDefinition *dated = withId(@"custom.d", col(@"Date", @"%date%", 80));
         NSArray<ColumnDefinition *> *now = @[sameName, dated, col(@"Date", @"%date%", 30)];
         CHECK_EQ([ColumnDefinition indexOfColumn:noId inColumns:now], 2, "no id: its name and pattern, in one with none either");
+        CHECK_EQ([ColumnDefinition indexOfColumn:noId inColumns:(@[sameName, dated])], 1, "or, with none left, one given an id since");
         CHECK_EQ([ColumnDefinition indexOfColumn:withId(@"custom.d", col(@"Renamed", @"x", 1)) inColumns:now], 1, "by its id");
         CHECK_EQ([ColumnDefinition indexOfColumn:withId(@"custom.e", col(@"Date", @"%date%", 80)) inColumns:now], NSNotFound,
                  "an id that's gone isn't found by name");

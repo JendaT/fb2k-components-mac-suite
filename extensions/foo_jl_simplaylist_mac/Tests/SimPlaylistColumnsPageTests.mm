@@ -15,6 +15,7 @@
 //  - The stale page: a header edit and a column made on the other page both show, and the page's next change undoes
 //    neither, whether or not it had seen them; a column that has gone drops the change.
 //  - A field being edited keeps its editor through a post, and its edit lands on its own column.
+//    So do two edits in a row of columns stored with no ids. Escape drops the text and reads what waited.
 //  - Laid out: nothing overlaps, lies outside or is cut, with the hints and with the line; light and dark renders for eyes.
 //  Run by Scripts/build.sh.
 //
@@ -698,6 +699,40 @@ void testAnEditUnderWay() {
     drainMain();
     CHECK([storedIn(documents.values[Cat], @"custom.2").name isEqualToString:@"Deux"], "the edit is saved");
     CHECK(Page::shown(page.rows()) == "Playing*, Title*, Artist*, Duration, Codec", "and the check made");
+
+    g_context = "Escape during an edit";
+    field = Page::field(page.custom(), @"name", 0);
+    CHECK([page.window makeFirstResponder:field] && field.currentEditor, "a field being edited");
+    field.currentEditor.string = @"Never";
+    headerEdit(documents, @[title(), codec()]);
+    [(NSText *)page.window.firstResponder doCommandBySelector:@selector(cancelOperation:)];
+    drainMain();
+    drainMain();
+    CHECK(Page::shown(page.list()) == "Title, Codec", "the tables that waited are read again");
+    CHECK([storedIn(documents.values[Cat], @"custom.2").name isEqualToString:@"Deux"] &&
+              [Page::field(page.custom(), @"name", 0).stringValue isEqualToString:@"Deux"],
+          "and the text typed is gone, in the table and the store");
+}
+
+// An edit in 1.6.x drops the catalogue's ids, and the launch's migration can stop before it puts them back.
+void testEditsOfColumnsWithNoIds() {
+    g_context = "one edit after another, with no ids stored";
+    Documents documents;
+    documents.values[Cat] = json(@[made(nil, @"One", @"%one%"), made(nil, @"Two", @"%two%")]);
+    Page page(documents, true);
+    NSTextField *first = Page::field(page.custom(), @"name", 0), *second = Page::field(page.custom(), @"name", 1);
+    CHECK([page.window makeFirstResponder:first] && first.currentEditor, "a field being edited");
+    first.currentEditor.string = @"Uno";
+    CHECK([page.window makeFirstResponder:second] && second.currentEditor, "then the next one's");
+    drainMain();
+    second.currentEditor.string = @"Due";
+    [page.window makeFirstResponder:nil];
+    drainMain();
+    drainMain();
+    NSArray<ColumnDefinition *> *stored = [ColumnDefinition columnsFromJSON:@(documents.values[Cat].c_str())];
+    CHECK(stored.count == 2 && [stored[0].name isEqualToString:@"Uno"] && [stored[1].name isEqualToString:@"Due"],
+          "both are stored");
+    CHECK([Page::field(page.custom(), @"name", 1).stringValue isEqualToString:@"Due"], "and shown");
 }
 
 bool writePNG(NSView *page, NSAppearanceName name, const char *file) {
@@ -769,6 +804,7 @@ int main(int argc, char **argv) {
         testDocumentsThatCantBeKept();
         testTheStalePage();
         testAnEditUnderWay();
+    testEditsOfColumnsWithNoIds();
         testLayout();
     }
     TEST_MAIN_END();

@@ -59,6 +59,7 @@ Unified search, first cut; untested in the app.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
 - **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
 - **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
+- **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
 
 #### Fixed
 - **Search duplicates**: Accented paths in two Unicode forms show once.

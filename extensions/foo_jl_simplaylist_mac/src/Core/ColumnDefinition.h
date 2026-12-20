@@ -161,7 +161,8 @@ extern NSString *const ColumnIdPrefixLegacy;
                                            ofSet:(ColumnSet)set;
 
 // Where a column read earlier is among these, read since: by its id, or, with none that says which column it is, by name
-// and pattern. NSNotFound if it has gone.
+// and pattern, among those with no id either and then among the rest, as a save in between gives every entry one.
+// NSNotFound if it has gone.
 + (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns;
 
 // Which of the shown columns a column chooser item stands for, NSNotFound if none: one with

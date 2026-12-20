@@ -2434,6 +2434,11 @@ A width, open or preview step is held to the checks of every step but two: "Ever
 takes it as settled with no `settings_applied` of its own, and "Every step after the first changed the layout" leaves it out,
 as its own check holds it.
 
+A styles launch's plan also has a `rows_columns` (S44): Duration, drawn as with nothing stored, and an entry that can't be read,
+which any ordinary load copies to `rows_columns.corrupt`. So the revert step, whose first choice is Rows, fails on its
+`config_writes` if a preview loads Rows' columns other than read-only. The first Rows step after it makes the copy. The document
+names its launch's row, as a copy already there isn't written again.
+
 **Grid's art** (Y10, report only): the section lists each Grid step (`style` 2) with its columns, tiles in view and wanted, the
 art bucket, the wanted MiB and post to art settled, then the most any step wanted against the 48 MiB cap, and the covers in
 view after each switch to or within Grid, post to art settled of the Grid settings steps. A width step's row is in a table of
@@ -2889,7 +2894,7 @@ Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 
 its launch 5 `"search_mode": 1`.
 `rows_columns` is optional, from K3: Rows' column set as the string the key would hold, a JSON document, pinned for the whole run
 in place of nothing stored. The probe logs `# rows_columns status=pinned columns=<n>`, or `status=refused` for what isn't such a
-document, which keeps nothing stored and which the report flags. Only `--rows-columns` writes it.
+document, which keeps nothing stored and which the report flags. `--rows-columns` writes it, and `--styles` in its two launches.
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.

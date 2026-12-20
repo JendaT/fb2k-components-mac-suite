@@ -840,7 +840,8 @@ SAMPLE_LOAD_VIEW=0
 # --style: list, rows or grid, empty for none; and the plans' pin_settings for it.
 STYLE=""
 STYLE_PIN_JSON=""
-# --rows-columns (K3): 1 when given; and the plans' rows_columns for it, a JSON string that holds the document.
+# --rows-columns (K3): 1 when given; and the plans' rows_columns, for it and for the styles trial, a JSON string that holds the
+# document.
 ROWS_COLUMNS=0
 ROWS_COLUMNS_PLAN=""
 DAILY_OK=()
@@ -4325,6 +4326,10 @@ styles_attempt() {
     [ "$NO_ART_STORE" = 0 ] || SEED+=(--no-art-store)
     sandbox prepare-run "${SEED[@]}" || return $?
     build_styles_trials "$target" "$other"
+    # Rows' stored columns (S44): Duration, which draws as nothing stored does, and an entry that can't be read. An ordinary
+    # load copies such a document aside, so a preview step that wrote would show. The fixture's name makes each launch's its own:
+    # a copy that's there already isn't written again.
+    ROWS_COLUMNS_PLAN='"{\"columns\": [{\"id\": \"builtin.duration\", \"name\": \"Duration\", \"pattern\": \"[%length%]\", \"width\": 50, \"alignment\": \"right\"}, \"not a column, '"$row"'\"]}"'
     LAUNCH_EXTRA_WAIT=$((${#STYLES_STEPS[@]} * STYLES_STEP_WAIT_SECONDS))
     run_launch "$LABEL.$row.r1.app" "$row" 1 app
 }

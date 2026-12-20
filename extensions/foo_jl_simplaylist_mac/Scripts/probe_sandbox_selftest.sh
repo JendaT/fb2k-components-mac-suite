@@ -6746,6 +6746,13 @@ same "an open step has grid_open 1 and no settings" \
 same "a preview step has its choices, a commit maybe, and no settings" \
     "$(python3 -I -c 'import json, sys; t = json.load(open(sys.argv[1]))["trials"][1]; print([(sorted(s), s["preview"], s.get("commit")) for s in t["steps"] if "preview" in s])' "$ROOT/out/y1.styles-50k.r1.app.a1/plan.json")" \
     "[(['name', 'preview'], [4, 7, 3], None), (['commit', 'name', 'preview'], [7], 0)]"
+# S44: what a preview mustn't write is owed in every styles launch: Rows' stored columns, one of them unreadable, a document
+# of each launch's own.
+same "Rows' stored columns: Duration and an entry that can't be read" \
+    "$(for row in 10k 50k; do python3 -I -c 'import json, sys; print([c["id"] if isinstance(c, dict) else c for c in json.loads(json.load(open(sys.argv[1]))["rows_columns"])["columns"]])' "$ROOT/out/y1.styles-$row.r1.app.a1/plan.json"; done)" \
+    "['builtin.duration', 'not a column, styles-10k']
+['builtin.duration', 'not a column, styles-50k']"
+same "and none for the first visiting launch" "$(grep -c rows_columns "$ROOT/out/y1.prime.a1/plan.json")" "0"
 exists "the renders" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-3-header2.png"
 exists "and each preview's" "$ROOT/out/y1.styles-10k.r1.app.a1/styles-1-preview-c7.png"
 output_has "the 10k verdict" "Styles styles-10k: pass"

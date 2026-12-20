@@ -344,14 +344,17 @@ static BOOL hasOwnId(ColumnDefinition *col) {
 
 + (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns {
     const BOOL byId = hasOwnId(column);
+    NSUInteger givenAnId = NSNotFound;
     for (NSUInteger i = 0; i < columns.count; i++) {
-        if (byId ? [columns[i].identifier isEqualToString:column.identifier]
-                 : !hasOwnId(columns[i]) && [columns[i].name isEqualToString:column.name] &&
-                       [columns[i].pattern isEqualToString:column.pattern]) {
-            return i;
+        if (byId) {
+            if ([columns[i].identifier isEqualToString:column.identifier]) return i;
+            continue;
         }
+        if (![columns[i].name isEqualToString:column.name] || ![columns[i].pattern isEqualToString:column.pattern]) continue;
+        if (!hasOwnId(columns[i])) return i;
+        if (givenAnId == NSNotFound) givenAnId = i;
     }
-    return NSNotFound;
+    return givenAnId;
 }
 
 + (BOOL)canToggleChooserItem:(ColumnDefinition *)item
