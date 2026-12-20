@@ -19841,10 +19841,71 @@ struct MainSampler {
 };
 MainSampler g_sampler;
 
+// What the main thread waits on in a pass: its stack at 6 ms of blocked time and every 4 ms more, 5 at most a pass. The
+// thread is suspended while its frame pointers are followed, which only reads its stack: nothing in there may allocate or
+// take a lock. The sampler writes a slot and then the count; main reads them (mainBlockedNotes). arm64 alone: empty on Intel.
+constexpr uint64_t kBlockedStackFromNs = 6ull * NSEC_PER_MSEC;
+constexpr uint64_t kBlockedStackEveryNs = 4ull * NSEC_PER_MSEC;
+constexpr unsigned kBlockedStacksAPass = 5;
+constexpr int kBlockedFrames = 48;
+
+struct BlockedStack {
+    uint64_t wokeNs = 0;     // the pass's wake
+    uint64_t blockedNs = 0;  // the pass's blocked time so far
+    int count = 0;
+    uintptr_t frames[kBlockedFrames];  // innermost first
+};
+
+struct BlockedStacks {
+    BlockedStack slots[96];
+    std::atomic<size_t> count{0};
+    size_t written = 0;       // main's: the slots it has written as lines
+    uintptr_t stackTop = 0;   // main's stack's base, the highest address
+};
+BlockedStacks g_blockedStacks;
+
+int walkStack(mach_port_t thread, uintptr_t top, uintptr_t *frames, int most) {
+    int count = 0;
+#if defined(__arm64__)
+    constexpr uintptr_t kAddress = 0x00007fffffffffff;  // without a pointer's signature
+    if (thread_suspend(thread) != KERN_SUCCESS) return 0;
+    arm_thread_state64_t state;
+    mach_msg_type_number_t size = ARM_THREAD_STATE64_COUNT;
+    if (thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &size) == KERN_SUCCESS) {
+        frames[count++] = (uintptr_t)arm_thread_state64_get_pc(state) & kAddress;
+        frames[count++] = (uintptr_t)arm_thread_state64_get_lr(state) & kAddress;
+        const uintptr_t low = (uintptr_t)arm_thread_state64_get_sp(state) & kAddress;
+        uintptr_t frame = (uintptr_t)arm_thread_state64_get_fp(state) & kAddress;
+        while (count < most && frame >= low && frame + 2 * sizeof(uintptr_t) <= top && frame % sizeof(uintptr_t) == 0) {
+            const uintptr_t *at = (const uintptr_t *)frame;
+            frames[count++] = at[1] & kAddress;
+            const uintptr_t next = at[0] & kAddress;
+            if (next <= frame) break;
+            frame = next;
+        }
+    }
+    thread_resume(thread);
+#endif
+    return count;
+}
+
+void takeBlockedStack(uint64_t woke, uint64_t blockedNs) {
+    const size_t at = g_blockedStacks.count.load(std::memory_order_relaxed);
+    if (at >= sizeof(g_blockedStacks.slots) / sizeof(g_blockedStacks.slots[0])) return;
+    BlockedStack &slot = g_blockedStacks.slots[at];
+    slot.wokeNs = woke;
+    slot.blockedNs = blockedNs;
+    slot.count = walkStack(g_sampler.mainThread, g_blockedStacks.stackTop, slot.frames, kBlockedFrames);
+    g_blockedStacks.count.store(at + 1, std::memory_order_release);
+}
+
 void *mainSamplerRun(void *) {
     pthread_setname_np("jl.probe.main-sampler");
     pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
     uint64_t last = nowNs();
+    uint64_t passWoke = 0;     // the pass the next two are of
+    uint64_t passBlocked = 0;  // its blocked time, the product's
+    unsigned passStacks = 0;
     while (g_sampler.running.load(std::memory_order_acquire)) {
         usleep(1000);
         const uint64_t now = nowNs();
@@ -19859,9 +19920,19 @@ void *mainSamplerRun(void *) {
                 g_sampler.samples.fetch_add(1, std::memory_order_relaxed);
                 const uint64_t from = std::max(last, woke);
                 if ((info.run_state == TH_STATE_WAITING || info.run_state == TH_STATE_UNINTERRUPTIBLE) && now > from) {
-                    std::atomic<uint64_t> &to =
-                        g_probeOwnOpen.load(std::memory_order_relaxed) ? g_sampler.probeBlockedNs : g_sampler.blockedNs;
-                    to.fetch_add(now - from, std::memory_order_relaxed);
+                    const bool own = g_probeOwnOpen.load(std::memory_order_relaxed);
+                    (own ? g_sampler.probeBlockedNs : g_sampler.blockedNs).fetch_add(now - from, std::memory_order_relaxed);
+                    if (passWoke != woke) {
+                        passWoke = woke;
+                        passBlocked = 0;
+                        passStacks = 0;
+                    }
+                    if (!own) passBlocked += now - from;
+                    if (!own && passStacks < kBlockedStacksAPass &&
+                        passBlocked >= kBlockedStackFromNs + passStacks * kBlockedStackEveryNs) {
+                        passStacks++;
+                        takeBlockedStack(woke, passBlocked);
+                    }
                 }
             }
         }
@@ -19873,6 +19944,7 @@ void *mainSamplerRun(void *) {
 void mainSamplerStart() {
     if (g_sampler.started) return;
     g_sampler.mainThread = pthread_mach_thread_np(pthread_self());
+    g_blockedStacks.stackTop = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
     g_sampler.running.store(true, std::memory_order_release);
     g_sampler.started = pthread_create(&g_sampler.thread, nullptr, mainSamplerRun, nullptr) == 0;
     if (!g_sampler.started) {
@@ -20107,6 +20179,23 @@ std::string mainBusyMoreFields() {
         w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), ms(j.blockedNs),
         (unsigned long long)j.spans[pt::kAbort].calls, (unsigned long long)j.gate.count, (unsigned long long)j.pageins,
         std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, load[0], sampler ? 1 : 0);
+}
+
+// The stacks taken since the last call, as "# main_blocked" lines: when their pass began from the reset, as busy_at_ms, the
+// blocked time by then, and after a tab the stack, innermost first.
+void mainBlockedNotes() {
+    const size_t count = g_blockedStacks.count.load(std::memory_order_acquire);
+    for (; g_blockedStacks.written < count; g_blockedStacks.written++) {
+        const BlockedStack &slot = g_blockedStacks.slots[g_blockedStacks.written];
+        std::string stack;
+        for (int i = 0; i < slot.count; i++) {
+            if (i > 0) stack += " | ";
+            stack += describeFrame((void *)(slot.frames[i] - (i > 0 ? 4 : 0)));  // the call, not what it returns to
+        }
+        const double at = slot.wokeNs > g_mainBusy.resetNs ? (double)(slot.wokeNs - g_mainBusy.resetNs) / 1e6 : -1.0;
+        noteAt("main_blocked", slot.wokeNs, "pass_at_ms=%.1f blocked_ms=%.2f frames=%d\t%s", at, (double)slot.blockedNs / 1e6,
+               slot.count, stack.c_str());
+    }
 }
 
 void mainBusyStart(void (*onLonger)()) {
@@ -23939,6 +24028,7 @@ void flowInstantShown(FlowRunPtr run, const char *name, FlowCandidate text, Flow
                            (unsigned long)run->index, caseName.c_str(), ok ? 1 : 0, text.hits, now.list.count, shows,
                            orderOk ? 1 : 0, originOk ? 1 : 0, waitMs, resolveMs, stats.lastSetHashUs, stats.lastSetHashTracks,
                            (double)counts.lastShowNs / 1e6, busyMs, passes, busyFields.c_str());
+                    mainBlockedNotes();
                     then(ok, formatted("came=%d shows=%u count_ok=%d origin_ok=%d order_ok=%d wait_ms=%.1f", came ? 1 : 0, shows,
                                        countOk ? 1 : 0, originOk ? 1 : 0, orderOk ? 1 : 0, waitMs));
                 });
@@ -24383,14 +24473,15 @@ void flowInstantCandidates(FlowRunPtr run) {
 // plain_link, the launch with search-plain.txt, a plain panel on the 10k fixture beside the element (plan "plain": 1). The
 // fixture is made active for it, as the host makes its own saved playlist active just after the launch:
 //   *_artist      a click on the artist: the artist's Show, the fixture, its selection (the click's) and the active playlist
-//                 as they were, the embedded Browser first responder
+//                 as they were, the embedded Browser first responder; in Rows after the album's Show
 //   *_header      a heading has no link (header=none); a click on it selects the group, and no Show
 //   *_drag        as above
 //   *_double      a double-click on the link plays what one on the row's other text plays, recorded; no Show
 //   list_key      as the navigation's resolve has begun (the element's probeNavigationRuns), a key-down in the field: no Show,
 //                 the panel's focus where the click left it (from, to)
 //   list_added    a track new to everything (a location nowhere, its tags hinted) put into the fixture, its artist link
-//                 clicked at once: the Show holds it too and has the focus on it; then taken out again
+//                 clicked at once: the Show holds it too and has the focus on it; then taken out again. Last, as
+//                 Local's corpus has the track until its next rebuild
 // shell_link, the shell launch, after its PNG, the pages jl_search and simplaylist:
 //   page          another playlist made active, then the fixture: the shell's Playlist page, the element hidden behind it
 //                 (reach=page), the links live, the menu with both items
@@ -25204,7 +25295,34 @@ void flowPlainKey(FlowRunPtr run) {
     });
 }
 
-// The new track goes in before the scene's, as the scene's artist's and album's, so it joins that group and is on screen.
+// The same after a Show of the track's album, as the Browser holds the artist's from list_artist and a link to what it holds
+// only moves its focus (SearchNavigation::Step::Focus).
+void flowPlainArtistAgain(FlowRunPtr run) {
+    flowLinkInPlain(run, ^(FlowLinkScene scene) {
+        if (flowLinkMissing(run, scene)) return;
+        const FlowLinkTrack track = scene.track;
+        const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Album, track.fields);
+        flowContainerCount(run, true, target.key, ^(std::optional<size_t> want) {
+            BrowserLinks::Navigation go;
+            go.kind = BrowserLinks::LinkKind::Album;
+            go.target = target;
+            go.location = track.handle->get_path();
+            go.subsong = track.handle->get_subsong_index();
+            const FlowLinkAt at = flowLinkNow(*run);
+            [(id<SimPlaylistSearchFieldOwner>)run->element navigateTo:go];
+            flowLinkAwait(run, at, BrowserLinks::LinkKind::Album, track, want, nil, ^(FlowLinkShown shown) {
+                if (!shown.ok) {
+                    flowLinkLine(run, false, "why=no_show " + shown.fields);
+                    return;
+                }
+                flowPlainArtist(run);
+            });
+        });
+    });
+}
+
+// The launch's last case: until Local's next rebuild its corpus has the track taken out, and a link shows it. The new track
+// goes in before the scene's, as the scene's artist's and album's, so it joins that group and is on screen.
 void flowPlainAdded(FlowRunPtr run) {
     flowLinkInPlain(run, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
@@ -25447,9 +25565,9 @@ const FlowLinkCase kFlowBrowserLinks[] = {
     {"rows_artist", 1, flowLinkRowsArtist}};
 const FlowLinkCase kFlowPlainLinks[] = {
     {"list_artist", 0, flowPlainArtist}, {"list_header", 0, flowPlainHeader}, {"list_drag", 0, flowPlainDrag},
-    {"list_double", 0, flowPlainDouble}, {"list_key", 0, flowPlainKey},       {"list_added", 0, flowPlainAdded},
-    {"rows_artist", 1, flowPlainArtist}, {"rows_header", 1, flowPlainHeader}, {"rows_drag", 1, flowPlainDrag},
-    {"rows_double", 1, flowPlainDouble}};
+    {"list_double", 0, flowPlainDouble}, {"list_key", 0, flowPlainKey},       {"rows_artist", 1, flowPlainArtistAgain},
+    {"rows_header", 1, flowPlainHeader}, {"rows_drag", 1, flowPlainDrag},     {"rows_double", 1, flowPlainDouble},
+    {"list_added", 0, flowPlainAdded}};
 const FlowLinkCase kFlowShellLinks[] = {
     {"page", 0, flowShellPage}, {"cold", 0, flowShellCold}, {"held", 0, flowShellHeld}, {"unknown", 0, flowShellUnknown}};
 const FlowLinkCase kFlowSplitLinks[] = {{"container", 0, flowSplitLink}};

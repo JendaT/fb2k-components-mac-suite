@@ -9036,8 +9036,8 @@ SF_PLAIN_LINK_CASES = [(style + case, fields) for style in ("list_", "rows_") fo
     ("header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
     ("drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
     ("double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))]
-SF_PLAIN_LINK_CASES[4:4] = [
-    ("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1"),
+SF_PLAIN_LINK_CASES[4:4] = [("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field from=1 to=1")]
+SF_PLAIN_LINK_CASES += [
     ("list_added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + (SF_LINK_SHOWN % "640.0").replace("=52", "=53"))]
 SF_SHELL_LINK_CASES = [
     ("page", "reach=page hover=artist hand=1 menu=1 items=2"),

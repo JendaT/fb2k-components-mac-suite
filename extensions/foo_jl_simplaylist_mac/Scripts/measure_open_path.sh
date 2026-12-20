@@ -43,8 +43,8 @@
 #   ./Scripts/measure_open_path.sh --search --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --search-host [--engine own|core] [--split-local] --label <name>
 #       [--component <archived .component>] [--dry-run] [--no-daily-ok]
-#   ./Scripts/measure_open_path.sh --search-flow --label <name> [--component <archived .component>] [--dry-run]
-#       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --search-flow --label <name> [--rows <launch,...>] [--component <archived .component>]
+#       [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --kinds --label <name> [--component <archived .component>] [--dry-run] [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --fileinfo --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
@@ -552,8 +552,9 @@
 #                  foo_jl_shell gives the run copy the daily install's) with Browsing on, in the store too, where the shell
 #                  reads it: one pick, its sections, search-shell.png and a link from the shell's Playlist page.
 #                  Only the run copy's playlists are written. Each verdict is probe_report.py --search-flow-verdict over
-#                  its launch's folder. The copy is the label's: no --reuse-run runs on it. A label, --component,
-#                  --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
+#                  its launch's folder. --rows runs some of the launches: search_flow, _off, _split, _splitlocal,
+#                  _instant, _plain and _shell, in that order above. The copy is the label's: no --reuse-run runs on it.
+#                  A label, --rows, --component, --dry-run and --no-daily-ok, nothing else. See "Search flow trial" in docs/OPEN_PATH_PROBE.md.
 #   --kinds        A2a, the display style by playlist kind (docs/design/2026-12-18-display-profiles-and-file-info.md,
 #                  A.9): two launches, each on a fresh copy. Launch 1, Scripts/layouts/kinds-pair.txt (a panel that
 #                  follows the active playlist beside one bound to the 10k fixture), Browsing off: K1-K8 (K5: A2b's
@@ -3265,16 +3266,20 @@ search_flow_shell() { search_flow_attempt search_flow_shell search-shell.txt 1 s
 search_flow_instant() { search_flow_attempt search_flow_instant search-browser.txt 1 instant; }
 search_flow_plain() { search_flow_attempt search_flow_plain search-plain.txt 1 plain; }
 
+# The search flow's launches; --rows names some of them.
+SEARCH_FLOW_ROWS="search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_plain search_flow_shell"
+
 run_search_flow() {
-    local verdict latest code row failed=0
+    local verdict latest code row rows="$SEARCH_FLOW_ROWS" failed=0
+    [ -z "$ROWS_FILTER" ] || rows="$(tr ',' ' ' <<< "$ROWS_FILTER")"
     preflight
-    LAUNCHES_LEFT=7
+    LAUNCHES_LEFT="$(wc -w <<< "$rows" | tr -d ' ')"
     if [ "$DRY_RUN" = 0 ]; then
         mkdir -p "$OUTS" || die "can't create $OUTS"
         LOG="$OUTS/$LABEL.log"
     fi
-    say "The search flow run: seven launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 15 min, not measured yet."
-    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_plain search_flow_shell; do
+    say "The search flow run: $([ "$LAUNCHES_LEFT" = 7 ] && say seven || say "$LAUNCHES_LEFT") launches, each on a fresh run copy with the 10k fixture active and the own engine pinned. Estimate: about 15 min, not measured yet."
+    for row in $rows; do
         if launch_done "$LABEL.$row.r1.app"; then
             say "$row: nothing to run."
             continue
@@ -3295,7 +3300,7 @@ run_search_flow() {
         return 0
     fi
     : > "$OUTS/$LABEL.search_flow.md"
-    for row in search_flow search_flow_off search_flow_split search_flow_splitlocal search_flow_instant search_flow_plain search_flow_shell; do
+    for row in $rows; do
         latest="$(roles_latest "$LABEL.$row.r1.app")"
         [ -n "$latest" ] || fail_exit "no finished $row launch for $LABEL"
         verdict="$("$REPORT" --search-flow-verdict "$latest")"
@@ -4445,10 +4450,17 @@ main() {
             [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
             [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
             [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
-            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ -z "$MATRIX$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
             [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
             [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
-            die "--search-flow takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+            die "--search-flow takes a label, --rows, --component, --dry-run and --no-daily-ok, and nothing else"
+        local flow_row
+        for flow_row in $(tr ',' ' ' <<< "$ROWS_FILTER"); do
+            case " $SEARCH_FLOW_ROWS " in
+                *" $flow_row "*) ;;
+                *) die "no launch '$flow_row' in the search flow; it has $SEARCH_FLOW_ROWS" ;;
+            esac
+        done
         case "$LABEL" in
             ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
         esac

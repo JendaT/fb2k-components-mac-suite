@@ -5186,7 +5186,8 @@ text's hits there are what the strip should show: the core gets `LocalQuery::bui
 words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
 
 `measure_open_path.sh --search-flow --label <name>` runs seven launches. Each is on a fresh run copy owned by the label,
-with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it:
+with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it. `--rows`
+names the launches to run when not all are wanted, by the table's rows:
 
 | Launch | Row | Layout | Browsing |
 |---|---|---|---|
@@ -5292,12 +5293,12 @@ playlist), `no_track`, `not_ready` (the panel didn't settle), `no_artist_link`, 
 | list_command, list_drag | a Cmd-click; a press, a drag begun and ended (`probeBeginDrag:`, `probeEndDrag`), the mouse-up: nothing waits | `none_pending= pressed= began= shows= kept=` |
 | list_header | a click on the heading, the mouse then over the new list's heading | the Show's, `header=album`, and reported: `link_pass_max_ms`, the longest main-thread pass from the click to 400 ms after the Show |
 | list_menu | the track's menu, built and not shown: Go to Album and Go to Artist first, then a separator; the album item's action sent | `menu= items=2 sent=` and the Show's, with no wait |
-| plain_link list_artist, rows_artist | in the plain panel on the 10k fixture, a click on the artist: the Show, the fixture, its selection and the active playlist as the click left them, the embedded Browser focused | the Show's, `list_same= active_same= selected_ok=` |
+| plain_link list_artist, rows_artist | in the plain panel on the 10k fixture, a click on the artist: the Show, the fixture, its selection and the active playlist as the click left them, the embedded Browser focused. In Rows the track's album is shown first, as a link to what the Browser holds only moves its focus | the Show's, `list_same= active_same= selected_ok=` |
 | list_header, rows_header | a heading there has no link; a click on it selects its group | `header=none header_row= group_selected= shows= kept=` |
 | list_drag, rows_drag | as list_drag above | the same |
 | list_double, rows_double | a double-click beside the artist's text, then one on it: one Play each, recorded (`default_action`), of the same track | `other_plays= link_plays= same_item= shows= kept=` |
 | list_key | a key sent to the field as the navigation's resolve has begun (the element's `probeNavigationRuns`): the resolve dropped, the focus kept in the field, the panel's own focus where it was (`from=`, `to=`) | `shows= kept= ran= dropped= focus= from= to=` |
-| list_added | a track new to everything (a location nowhere, its tags hinted: the scene's artist and album) put in the fixture and its artist link clicked at once: the Show holds it too (`want`, one more than the reference's) with the focus on it; then taken out. `stale=1`: Local's corpus didn't have it yet at the click | `hinted= tagged= stale= link= taken_out=` and the Show's |
+| list_added | a track new to everything (a location nowhere, its tags hinted: the scene's artist and album) put in the fixture and its artist link clicked at once: the Show holds it too (`want`, one more than the reference's) with the focus on it; then taken out. The launch's last case, as Local's corpus keeps the track until its next rebuild. `stale=1`: Local's corpus didn't have it yet at the click | `hinted= tagged= stale= link= taken_out=` and the Show's |
 | shell_link page | another playlist made active, then the fixture: the shell's follow rule shows its Playlist page (`why=no_playlist_page` when it doesn't: a JL Shell from before it), no Browser panel on screen (`reach=page`); a link live there, the menu with both items | `reach= hover= hand= menu= items=` |
 | cold | Local's corpus let go (`releaseLocalCorpus`), then a click on the artist there: the Show and the Browser page with it | the Show's, `page= active_same=`, and reported: `nav_cold_ms`, the Show from the wait's end, and `link_pass_max_ms` |
 | held | the Playlist page again, the same link: no Show, the Browser page up, the focus on the track | `shows= kept= page= focus_ok= responder=` |
@@ -5333,6 +5334,11 @@ order_ok= origin_ok= wait_ms= resolve_ms= hash_us= hash_tracks= show_ms= busy_ma
 fields. `case` is `fill`, `edit_back`, `keys`, `down`, `near`, `near_between` or `ime`; `wait_ms` runs from the last edit to the
 settle, `resolve_ms` from there to its result, `hash_us` is the set hash of K1's key, `show_ms` the router's call. The trial can
 also end `not_instant` (the setting read 0) or `no_candidates`.
+
+After each, the stacks of the passes that waited: `main_blocked pass_at_ms= blocked_ms= frames=` and after a tab the main
+thread's stack, innermost first, taken at 6 ms of blocked time in a pass and every 4 ms more, 5 at most a pass and 96 a
+launch (`pass_at_ms` from the same reset as `busy_at_ms`). Nothing is judged by them. A private function of the system shows
+as the exported one before it in its library. Empty on Intel.
 
 A Show is ok when the Browser holds every hit, its origin is a `search` with the text's label and a new gen, and the origin
 holds the list. The strip's last line must be Local's (`strip_ok`). Until W18b met item 3 (D455, label w18b1) the Browser

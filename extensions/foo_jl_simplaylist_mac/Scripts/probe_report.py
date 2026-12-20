@@ -11378,9 +11378,10 @@ FLOW_LINKS = {
         "Album and artist links in a plain panel: an artist's Show into the Browser with the panel's playlist kept, no link in "
         "a heading, a drag and a double-click as on the row's other text, in List and Rows",
         (("list_artist", "a click on an artist"), ("list_header", "a click on a heading"), ("list_drag", "a drag"),
-         ("list_double", "a double-click"), ("list_key", "a key during the resolve"), ("list_added", "a track just added"),
+         ("list_double", "a double-click"), ("list_key", "a key during the resolve"),
          ("rows_artist", "a click on an artist in Rows"), ("rows_header", "a click on a heading in Rows"),
-         ("rows_drag", "a drag in Rows"), ("rows_double", "a double-click in Rows"))),
+         ("rows_drag", "a drag in Rows"), ("rows_double", "a double-click in Rows"),
+         ("list_added", "a track just added"))),
     "shell_link": (
         "A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, and "
         "nothing when no track has the key",

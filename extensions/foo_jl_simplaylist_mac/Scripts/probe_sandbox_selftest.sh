@@ -6173,7 +6173,14 @@ section "measure_open_path.sh: search flow (U2-1)"
 plan_search_flow() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), json.dumps(p.get("pin_settings"), sort_keys=True), p["matrix"], p["phase"])' "$1"; }
 expect_measure "it needs a label" 1 -- --search-flow
 expect_measure "not with the search host" 1 -- --search-flow --search-host --label sf0
-output_has "says so" "--search-flow takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+output_has "says so" "--search-flow takes a label, --rows, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor a launch it hasn't got" 1 -- --search-flow --rows search_flow_plain,cached-top --label sf0
+output_has "names it" "no launch 'cached-top' in the search flow"
+expect_measure "two of the launches alone, in a dry run" 0 -- --search-flow --rows search_flow_instant,search_flow_plain --label sfrows --dry-run
+output_has "counts them" "The search flow run: 2 launches"
+output_has "the first" "sfrows.search_flow_instant.r1.app.a1:"
+output_has "the second" "sfrows.search_flow_plain.r1.app.a1:"
+if grep -Fq "sfrows.search_flow.r1.app.a1:" <<< "$OUTPUT"; then bad "a launch --rows didn't name is in the plan"; else ok; fi
 expect_measure "nor a reused copy" 1 -- --search-flow --reuse-run --label sf0
 expect_measure "nor a style" 1 -- --search-flow --style rows --label sf0
 expect_measure "a dry run" 0 -- --search-flow --label sfdry --dry-run
