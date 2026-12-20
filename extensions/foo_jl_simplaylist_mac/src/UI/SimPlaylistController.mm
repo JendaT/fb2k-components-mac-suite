@@ -1312,14 +1312,19 @@
 }
 
 - (nullable NSMenu *)probeTrackMenu {
+    return [self probeTrackMenuAt:0];
+}
+
+- (nullable NSMenu *)probeTrackMenuAt:(NSInteger)index {
     __block NSMenu *menu = nil;
     simplaylist::runGuarded("Context menu build", ^{
         const NSInteger playlist = self->_panel.currentPlaylistIndex();
-        metadb_handle_ptr first;
-        if (playlist < 0 || !playlist_manager::get()->playlist_get_item_handle(first, (t_size)playlist, 0)) return;
+        metadb_handle_ptr track;
+        if (playlist < 0 || index < 0 ||
+            !playlist_manager::get()->playlist_get_item_handle(track, (t_size)playlist, (t_size)index)) return;
         metadb_handle_list handles;
-        handles.add_item(first);
-        menu = [self->_contextMenu menuForHandles:handles clickedTrack:first];
+        handles.add_item(track);
+        menu = [self->_contextMenu menuForHandles:handles clickedTrack:track];
     });
     return menu;
 }

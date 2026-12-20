@@ -311,11 +311,25 @@ t_ns	event	thread	a	b	c
 # search_flow_back	17000000001	index=0 case=rebuilt ok=1 playing=0 guard_stops=0 shown=1 rebuilt=1 uncovered_before=1 taken=1 cover=1 focus=field text_whole=1 swallowed=1 removed=0 kept=1 hashes=0 new_shown=1 new_shows=1 count_ok=1 uncovered=1
 # search_flow_back	17000000001	index=0 case=other_show ok=1 playing=0 guard_stops=0 shown=1 replaced=1 count=3 uncovered_before=1 taken=1 cover=0 focus=browser text_whole=1 swallowed=0 removed=0 kept=1 hashes=0
 # search_flow_step	17000000001	index=0 step=browser_back ok=1 playing=0 guard_stops=0 cases=9 cases_ok=9 last_show=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_hover ok=1 playing=0 guard_stops=0 hover=artist hand=1 index_ok=1 beside=none beside_hand=0 header=album header_hand=1 gone=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_covered ok=1 playing=0 guard_stops=0 typed=1 embedded=1 covers=1 hover=none hand=0
+# search_flow_link	17000000001	index=0 step=browser_link case=list_album ok=1 playing=0 guard_stops=0 came=1 up_shows=0 shows=1 waited_ms=560.4 dbl_interval=500.0 count=14 want=14 count_ok=1 origin_ok=1 query_ok=1 focus_ok=1 text_same=1 responder=browser
+# search_flow_link	17000000001	index=0 step=browser_link case=list_held ok=1 playing=0 guard_stops=0 shows=0 kept=1 focus_ok=1 responder=browser
+# search_flow_link	17000000001	index=0 step=browser_link case=list_back ok=1 playing=0 guard_stops=0 uncovered_before=1 taken=1 cover=1 focus=field text_whole=1 swallowed=1 removed=0 kept=1 hashes=0
+# search_flow_link	17000000001	index=0 step=browser_link case=list_double ok=1 playing=0 guard_stops=0 pending=1 cancelled=1 start=nowplaying:1 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=700 np_same=1 shows=0 kept=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_key ok=1 playing=0 guard_stops=0 pending=1 cancelled=1 shows=0 kept=1 moved=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_edit ok=1 playing=0 guard_stops=0 pending=1 added=1 shows=0 kept=0 cancelled=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_command ok=1 playing=0 guard_stops=0 none_pending=1 shows=0 kept=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_drag ok=1 playing=0 guard_stops=0 pressed=1 began=1 none_pending=1 shows=0 kept=1
+# search_flow_link	17000000001	index=0 step=browser_link case=list_header ok=1 playing=0 guard_stops=0 came=1 up_shows=0 shows=1 waited_ms=571.9 dbl_interval=500.0 count=14 want=14 count_ok=1 origin_ok=1 query_ok=1 focus_ok=1 text_same=1 responder=browser header=album link_pass_max_ms=7.40
+# search_flow_link	17000000001	index=0 step=browser_link case=list_menu ok=1 playing=0 guard_stops=0 menu=1 items=2 sent=1 came=1 up_shows=0 shows=1 waited_ms=52.0 dbl_interval=0.0 count=14 want=14 count_ok=1 origin_ok=1 query_ok=1 focus_ok=1 text_same=1 responder=browser
+# search_flow_link	17000000001	index=0 step=browser_link case=rows_artist ok=1 playing=0 guard_stops=0 came=1 up_shows=0 shows=1 waited_ms=602.3 dbl_interval=500.0 count=52 want=52 count_ok=1 origin_ok=1 query_ok=1 focus_ok=1 text_same=1 responder=browser
+# search_flow_step	17000000001	index=0 step=browser_link ok=1 playing=0 guard_stops=0 cases=13 cases_ok=13 dbl_interval=500.0
 # search_flow_step	17000000002	index=0 step=empty ok=1 playing=0 guard_stops=0 returned=1 gen_same=1 no_notice=1 showing=0 playlists_same=1 browser_same=1 undo_same=1 active_same=1
 # search_flow_step	17000000003	index=0 step=fork ok=1 playing=0 guard_stops=0 focus=3 start=nowplaying:3 starts_delta=1 direct=1 lock_reached=0 result=0 fork_us=900 np_count=61000 np_same=1
 # search_flow_step	17000000004	index=0 step=drag ok=1 playing=0 guard_stops=0 rows=5 captured=5 read=5 same=5 first=item_url local=1
 # search_flow_step	17000000005	index=0 step=find ok=1 playing=0 guard_stops=0 took=1 typed=1 ready=1 comparable=1 count=61000 browser_count=61000 count_ok=1 first_ok=1 marks=1 status_ok=1 next_ok=1 g_took=1 previous_ok=1 closed=1 selected=1 focused=1 responder=1 host_focus=1 host_selected=1 shortcut=1 field_focused=1 qlen=2
-# trial_end	17000000006	index=0 kind=search_flow status=ok elapsed_ms=20000 steps=12 passed=12 guard_stops=0
+# trial_end	17000000006	index=0 kind=search_flow status=ok elapsed_ms=20000 steps=13 passed=13 guard_stops=0
 # trial	quit	loadavg=1.00 1.00 1.00
 # search_idle	17000000007	enumerated=1 providers=1 builds=1 engine=1
 17000000008	quit_wait_b	259	0	0	0

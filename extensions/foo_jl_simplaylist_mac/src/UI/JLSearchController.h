@@ -128,6 +128,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (uint64_t)probeSettleRanNs;
 - (uint64_t)probeSettleLandedNs;
 @property (nonatomic, copy, nullable) dispatch_block_t probeSettleRuns;
+// S43 (K6): whether a navigation's outcome is awaited. The block is called as a navigation's resolve has begun.
+- (BOOL)probeNavigating;
+@property (nonatomic, copy, nullable) dispatch_block_t probeNavigationRuns;
 // U3-1 P6 review: every element's refreshes since launch, their count and time on main (the busy watch's attribution).
 + (uint64_t)probeRefreshCount;
 + (uint64_t)probeRefreshTotalNs;

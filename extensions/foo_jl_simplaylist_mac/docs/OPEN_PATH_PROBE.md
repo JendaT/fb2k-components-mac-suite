@@ -2924,7 +2924,7 @@ Kinds:
   (U3-1 P0: 1 own, 0 core), which the trial echoes, and with `--split-local` `split_local` 1 (U3-1 P6). It writes nothing to
   the run copy; the engine's and the split's pins go in the config overlay.
 - `search_flow`: under "Search flow trial" (U2-1). `measure_open_path.sh --search-flow` writes it, with `f10k`, over a
-  jl_search layout, in launch 4 `split_local` 1 (U3-1 P6) and in launch 5 `instant` 1 (S43). With Browsing on, its Shows write the run copy's Browser, and
+  jl_search layout, in launch 4 `split_local` 1 (U3-1 P6), in launch 5 `instant` 1 (S43), in launch 6 `plain` 1 (K6) and in launch 7 `shell` 1. With Browsing on, its Shows write the run copy's Browser, and
   its fork Now Playing.
 - `welcome`: under "Welcome trial" (Z6). `measure_open_path.sh --welcome` writes it. It waits for the welcome sheet, draws it,
   sets its controls and answers it, or leaves it up for the quit.
@@ -3215,6 +3215,7 @@ Space that toggled would be a `# play_pause` line, which the verdict holds to no
 | `key_show` | since U2-2 (S21): `# menu_keys`, then as launch 1's up to Option+Return in the plain panel showing the 10k fixture, with the `role:browser` panel in view; then one `playlist_undo_restore` and one `playlist_redo_restore` on the Browser | `browser_panel=1 show_item=1`, then launch 1's checks from before U2-2: the Show reached the router once and took (the 3 tracks in order at a new generation, its origin labelled with the fixture), the fixture still active, one undo point; nothing played; `menu_keys=0` |
 | `key_delete` | as launch 1's, in the plain panel | as launch 1's |
 | `browser_drop` | S43 (K1), no `jl_search` in the layout: in the `role:browser` panel, row 0 clicked, Backspace and Forward Delete through `keyDown:`, Cmd+Backspace through `performKeyEquivalent:`, its track menu built and not shown; then its rows 0-1 dropped before the plain panel's first track with no Option held, Cmd+Z there; then the plain panel's rows 0-1 dropped before the Browser panel's first, Cmd+Z there. The drops are the list-operations trial's: the drag start, the view's NSDraggingDestination methods, no session | `deletes_kept=1 cmd_taken=1 remove_item=0`; `out_op=copy in_op=copy`; the tracks at the top of the other list (`out_added=1 in_added=1`), the list they came from as it was (`browser_same=1 fixture_same=1`); each list back after its Cmd+Z (`out_undo=1 in_undo=1`) |
+| `no_links` | S43 (K6), no `jl_search` in the layout: the links trial's columns through the overlay; in the plain panel and the `role:browser` panel, the mouse moved over an artist or album text and the track menu built and not shown; then a click on that text in the plain panel, and the double-click interval and a second waited | `texts=2 links=0 hover=0 hands=0 items=0`: the text is there in both, nothing is live, neither Go to item is in the menu; the click selected its row (`selected=1`), nothing waits (`pending=0`), no Show came (`shows=0 browser_same=1`) |
 | `cleanup` | as launch 1's | the playlist count back at `base`, the active playlist back |
 
 The column's map of entries by handle marks `queue_map` (a = the tracks queued by handle, b = the rows that hold one, c = the
@@ -3226,8 +3227,8 @@ tracks, each on a row. The driver prints `Router:` and `Router with role-trio.tx
 **Not verified in the host** (W15): what the core does with `playlist_execute_default_action` on a Now Playing that isn't
 active (the design's section 11 item 4: a hands-on check); Space and Return with real playback. (W16): Option+Return as the
 window delivers it, through the menu bar first (`key_show` reads the menu's key equivalents instead), and the context menu's
-Show in Browser item, which no step opens. (S43, K1): `key_delete`, `browser_drop` and the new `# menu_keys` fields, until
-`--router` runs on an archive from K1 on; the keys there go to the view, so what the menu bar takes first is what
+Show in Browser item, which no step opens. (S43, K1, K6): `key_delete`, `browser_drop`, the new `# menu_keys` fields and
+`no_links`, until `--router` runs on an archive from K6 on; the keys there go to the view, so what the menu bar takes first is what
 `delete_keys=` says.
 
 ## Roles
@@ -5175,7 +5176,8 @@ through its own field, as a user's keys reach it. Typing goes through the field 
 **The layouts.** `Scripts/layouts/search-browser.txt` is a `jl_search` alone, its embedded Browser below the field.
 `Scripts/layouts/search-split.txt` is `jl_search jl_browser=none` beside a `simplaylist jl_bind=role:browser` panel.
 `Scripts/layouts/search-shell.txt` (U3-1 P3) is `jl_shell mode=tabs pages=jl_search`: the element as a JL Shell page
-(`shell-tabs.txt` has none).
+(`shell-tabs.txt` has none), and since S43's K6 `pages=jl_search,simplaylist`, whose second page is the shell's Playlist page.
+`Scripts/layouts/search-plain.txt` (K6) is a `jl_search` with its Browser beside a plain `simplaylist`.
 
 **The reference index.** Before typing, the trial builds its own index over Local's corpus, with the plan's engine. The
 corpus is the library and every playlist, deduplicated, as Local and the search trial's census take it. The own engine's
@@ -5183,7 +5185,7 @@ corpus is the library and every playlist, deduplicated, as Local and the search 
 text's hits there are what the strip should show: the core gets `LocalQuery::build`'s query, the own engine `parse()`'s
 words, folded, as Local sends them. A text Local would send to the core while the own engine is pinned isn't compared.
 
-`measure_open_path.sh --search-flow --label <name>` runs six launches. Each is on a fresh run copy owned by the label,
+`measure_open_path.sh --search-flow --label <name>` runs seven launches. Each is on a fresh run copy owned by the label,
 with the 10k fixture active (its picks are the search trial's), the own engine pinned and a quit-check after it:
 
 | Launch | Row | Layout | Browsing |
@@ -5193,21 +5195,24 @@ with the 10k fixture active (its picks are the search trial's), the own engine p
 | 3 | `search_flow_split` | search-split.txt | on |
 | 4 | `search_flow_splitlocal` | search-browser.txt, `search_split_local` pinned 1 | on |
 | 5 | `search_flow_instant` | search-browser.txt, `search_mode` pinned 1 | on |
-| 6 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) | on |
+| 6 | `search_flow_plain` | search-plain.txt | on |
+| 7 | `search_flow_shell` | search-shell.txt, with `prepare-run --add-component foo_jl_shell` (the daily install's JL Shell) `--seed-browsing 1` (the shell reads Browsing from the store, not the probe's pin) | on |
 
-Launch 6 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
-and ends there. Launch 4 (U3-1 P6, H7, plan `"split_local": 1`) runs with Local split into Library and Elsewhere; its steps
+Launch 7 (U3-1 P3, plan `"shell": 1`) types no window pick and one pick, writes its sections line and `search-shell.png`,
+then its `shell_link` step (K6), and ends there. Launch 6 (S43, K6, plan `"plain": 1`) types nothing: its one step is
+`plain_link`. Both are below ("Links"). Launch 4 (U3-1 P6, H7, plan `"split_local": 1`) runs with Local split into Library and Elsewhere; its steps
 are below ("Local split"). Launch 5 (S43, plan `"instant": 1`) runs in Instant; its steps are below ("Instant"), and it
 types no pick. Every other launch has `search_mode` 0, Preview. Launch 2 is U2's first use (D497): with the switch unpinned, the prompt's [Turn On Browsing] writes the run copy's store.
 The base has no role playlists; the trial's `turn_on` step checks that (no Browser, no Now Playing, no switch before the
 click) instead of a clean-up option.
 
-A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s) before launch 5, whose time isn't measured yet. The plan:
+A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3.5 min (U3-1 P6's runs: 3 min 19 s to 3 min 49 s) before launches 5 and 6, whose time isn't measured yet. The plan:
 
 ```json
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}}
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}, "split_local": 1}
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}, "instant": 1}
+{"kind": "search_flow", "f10k": {"name": "probe 10k"}, "plain": 1}
 {"kind": "search_flow", "f10k": {"name": "probe 10k"}, "shell": 1}
 ```
 
@@ -5233,6 +5238,7 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 | verbs | U3-1 P4, Browsing on, after the undo step: eight verbs, each on one of Local's result items (Local's header, or with one source the first source), selected and its key sent to the rows view's `keyDown:`; before each the last Show's text typed again (the field cleared first, so Return's dismissal no longer holds) and Local settled, the item waited for (10 s). A `search_flow_verb verb= ok= item= settled= playing= guard_stops=` line each, `pressed= came= resolve_ms=` (the key to the outcome: a Play's or Queue's count moved, or a new Browser origin with no resolve running; 30 s at most), then a quiet 400 ms. `return_track` and `shift_return_track` (the second track row): Now Playing holds the held track rows (`probeHeldRowsAt:`) as a search with the typed text's label and Local's GUID, via empty, the recorder's start at its row 1 and that track the row's (`start= start_ok= starts_delta= plays_delta= lock_reached= result= fork_us= count= want= count_ok= kind_ok= label_ok= entity_ok= via_ok= item_ok= cover_kept=`, nothing playing, the results still covering). `option_return_track` (the first track row): the Browser the held track rows, its first the row's. `return_album`, `option_return_album` and `return_artist` (the first album or artist row): the Browser the reference's own count of the corpus's tracks with the row's key (`LocalGroups::kScript` over `unionList` on the trial's worker), labelled with the row's title, entity `<Local's GUID>/album/<id>` (or `/artist/`), one completed container resolve of Local's (`container_resolves=`, its pass `container_ms=`). `show_all`: the Browser every hit of the text, as Return's Show. Each Show also: kind search, a new generation, the list held, the panel showing the Browser shows it (`panel_ok`), the results uncovered, with the embedded Browser it first responder at item 0, and one undo point (Cmd+Z the list before, Cmd+Shift+Z the Show: `undo= redo=`). `q_track` (the first track row): the queue, flushed first, holds that track alone by handle (`queued= queues_delta= item_ok= cover_kept=`), then is flushed. Show all goes last, so the Browser then holds the last Show's hits, as the find step wants them; the step line is `verbs= verbs_ok=` | `search_flow_verb` per verb (above); `verbs= verbs_ok=` |
 | row_drag | U3-1 P5 (D26), Browsing on, after the verbs: the last Show's text typed again and Local settled, as before a verb, Local's first track row and first album row waited for (10 s). The track row's dragging item (`-[JLSearchResultsView draggingItemAtIndex:]`, what a drag of the row starts with: the element's writer, SimPlaylistDragItem.h's `trackDragItem`) written to a pasteboard of its own and read back: `jl_pb::readEntities` gives one location (`read=`), the row's (`loc_same=`, against `probeRowLocationAt:subsong:`) with its subsong (`sub_same=`); the entity's `src` is Local's GUID (`src_local=`); `public.file-url` is there (`file_url=`) and names the track's file, the host's native path for the location (`file_same=`; a promise is read as a drop reads it); the plain text, when there is any, is the location (`text=location`; NSURL writes none for a file URL, so `text=-`; `other` fails); the drag's mask Copy in both contexts (`mask_copy=`). `kind=` is `item_url`, `item_promise` (every mac-volume track) or `pasteboard_item`. The first album row has no dragging item (`album_drag=0`). K4: a second dragging item of the track row on a pasteboard of its own, read as a drop that takes file URLs alone reads it (Playlist Organizer's): `public.file-url` among the board's types before any read (`types_file_url=`), then `readObjectsForClasses:` with `FileURLsOnly`, how many entries name a file (`urls_only=`, 1) and whether the first is the host's native path (`url_same=`). Reported, not judged: whether the drag carries the host's stats of the file (`stats_known=`, which decide only when the host has no path) and whether the native path goes through a symlink (`via_link=`, the share's link in the base's library) | `item= kind= read= src_local= loc_same= sub_same= file_url= file_same= text= mask_copy= album_item= album_drag= types_file_url= urls_only= url_same= stats_known= via_link=` |
 | browser_back | S43 (K1), Browsing on, after the row drag: nine cases, each a `search_flow_back case= ok= playing= guard_stops= shown=` line. Each makes its own Show, the last Show's text typed again and Return (`row` and `edited`: Option+Return on Local's first track row), then sends Backspace to the `keyDown:` of the panel showing the Browser, its view first responder, a key repeat and the key's release as a running app gives them (through `[NSApp sendEvent:]`, where the element's key monitor is, then, unless it swallowed the event, to the window, as the sandbox's app is never active and has no key window to give a key to), and reads. `field`, `row`: Back to the field, to the row by its id. `command`: Forward Delete first, which does nothing, then Cmd+Backspace through `performKeyEquivalent:`, and the Browser's track menu built and not shown. `sorted`: the Browser sorted in between by a click on a header (`by=header`; `by=commands`, the panel's sort command, where no header shows). `put_back`: its first track removed by a host call, Backspace (nothing), the track put back, Backspace. `edited`: another text typed after the row's Show. `typed_again`: after Back the caret at the text's end, and a fresh Backspace sent the repeats' way, which must not be swallowed and must delete one character (the control), then the same text typed again and Return. `rebuilt`: Local's corpus rebuilt after the Show with no new search, then Back and Return. `other_show`: the fixture's first 3 tracks shown as a playlist panel's Show in Browser shows them (`showTracksAt`), then Backspace. Last, the last Show again for the steps after | per press `uncovered_before= taken= cover= focus=field\|row\|browser\|other text_whole= swallowed= removed= kept= hashes=` (`swallowed`: the repeat, by the monitor; `kept`: the Browser's tracks in order and its generation as before the key; `hashes`: how often its set was read whole for the key). For the same Return or verb after it `again= again_shows= again_kept= again_uncovered= again_responder=` (`again_shows`: `RouterProbeCounts.shows`, 0 when nothing was written). By case `row_ok=`, `forward_kept= menu= remove_item=`, `sorted= by=`, `gone= gone_cover=`, `typed= count= want= count_ok=`, `control= caret_end= fewer= way=app\|editor keyed= new_shown= new_shows= count_ok= uncovered=` (`way`: how the fresh key got in, `editor` where the app and the window gave the field nothing; `keyed`: the window was the app's key window), `rebuilt=` with the same `new_` fields, `replaced= count=`. The step `cases= cases_ok= last_show=` |
+| browser_link | S43 (K6), Browsing on, after browser_back: the artist and album links in the panel showing the Browser, thirteen cases ("Links" below), then the last Show once more for the steps after | `cases= cases_ok= dbl_interval=` |
 | empty | Return on an empty field | `returned= gen_same= no_notice= showing=` and the writes |
 | fork | Return through the Browser panel's `keyDown:` on row 3, clicked first, the queue empty; with Browsing off, after the turn-on, and the trial ends there | `focus=` and the router trial's key fields (`start= starts_delta= direct= lock_reached= result= fork_us=`), `np_count= np_same= np_made=` (Now Playing made by this Play) |
 | drag | rows 0-4 of the Browser panel dragged (`probeBeginDrag:`), the one item's entity list read back through `jl_pb::readEntities` | `rows= captured= read= same= first= local=` |
@@ -5243,13 +5249,56 @@ role panel's open makes. Each step writes `search_flow_step step= ok= playing= g
 items first, its end marked where the deduplication reached it (`search_flow_split_ref library_items= library_kept= kept=`),
 so a hit kept before that end is Library's and the rest Elsewhere's. A path alias counts as Elsewhere (D27). The launch
 types no window pick, then the 8 picks; each pick's lines once both Local sources' searches ended (the typing step counts
-them as the key lines), then three steps, and the trial ends:
+them as the key lines), then four steps, and the trial ends:
 
 | Step | What it does | Fields |
 |---|---|---|
 | split lines | per pick: the strip's "Library — N tracks" and "Elsewhere — N tracks", the Return mark on each, whether a "Local —" line shows; the result headers in order, whether every item sits under its own source's header, each one's Show all; the reference's hits and its Library part, counted on the worker. `match`: both counts the reference's parts (-1 not comparable); `sum_ok`: the two summing to the hits | `search_flow_split_lines pick= qlen= settled= lib= else= ref= ref_lib= ref_else= sum_ok= match= marked_lib= marked_else= local_line= headers= headers_ok= lib_show_all= else_show_all=` |
 | split_show | the pick with the most Library hits typed again for Library, then Elsewhere, both sources settled, and that source's Show all pressed (Return on it in the rows): the Browser holds the count its line says, as a search from Local, a new generation. A source whose line counts no hits has no Show all, which is ok when nothing was pressed | `search_flow_split_show source= settled= item= want= pressed= came= count= count_ok= entity_ok= gen_ok= ok=`; the step `shows= shows_ok= best_pick= best_lib=` |
 | split_menu | the strip's menu where a right-click on its first line opens it (`menuAtPoint:`): four entries (S43), "Preview while typing", checked, and "Fill the Browser as you type" (`modes_ok`), a separator and "Split Local Results (Test)", checked, its tooltip `LocalScope.h`'s; the same menu at the strip's far corner, off the lines (`off_lines`), and none just outside the strip (`outside_none`) | `menu= items= title_ok= on= tooltip_ok= modes_ok= off_lines= outside_none=` |
+| split_link | K6: an album with tracks in both Library and Elsewhere, gone to ("Links" below) | `cases= cases_ok= dbl_interval=` |
+
+**Links (S43's K6).** The artist and album links in a playlist panel, and the track menu's Go to Album and Go to Artist. A
+`search_flow_link step= case= ok= playing= guard_stops=` line a case, then the step. For the cases the config overlay holds
+three columns (Title, Artist, Album), group headers by album above the tracks, and List or Rows (the case's first word), and
+is taken back after them. The track is the second of the list's first group of two or more tracks of one album, with both
+names; where its links are is asked of the view's own hit test. The mouse events go straight to the view (`mouseMoved:`,
+`mouseDown:`, `mouseUp:`), and the wait for the double-click interval is told of a press as its monitor tells it; a key goes
+through `[NSApp sendEvent:]`, where that monitor is. A case that must bring a Show waits for it (30 s at most), one that must
+not waits the interval and 1.2 s more. `dbl_interval` is the Mac's double-click interval in ms, 0 where nothing waits for it.
+
+A Show's fields: `came= up_shows= shows= waited_ms= dbl_interval= count= want= count_ok= origin_ok= query_ok= focus_ok=
+text_same= responder=`. `up_shows`: the Shows by the mouse-up, 0; `shows`: in all, 1; `waited_ms`: from the mouse-up to the
+Show, not under the interval; `want`: the reference's own count of that album's or artist's tracks (as the row verbs'); the
+origin a `search` of Local's `album` or `artist` entity with the name as its label (`origin_ok`) and the field's text as its
+query (`query_ok`); the Browser's focus and only selection on the track clicked (`focus_ok`); the field's text whole; the
+first responder the Browser's panel. A case with no Show has `shows=0 kept=1`, `kept` the Browser's list and gen as before.
+A case that couldn't start has `why=` (`no_panel`, `not_ready`, `no_track`, `no_artist_link`, `no_album_link`,
+`no_header_link`, `no_show`, `no_playlist_page`, `no_album`).
+
+| Step, case | What it does | Fields |
+|---|---|---|
+| browser_link list_hover | in a fresh Show, the mouse over the Artist text, beside it in the same row, and over its group's heading, then gone | `hover=artist hand=1 index_ok=1 beside=none beside_hand=0 header=album header_hand=1 gone=1` |
+| list_covered | a text typed, the results over the embedded Browser: no hover and no hand at the same point. With `jl_browser=none` nothing covers the panel, and the hover stays | `typed= embedded= covers= hover= hand=` |
+| list_album, rows_artist | a click on the Album text in List, on the artist line in Rows | the Show's |
+| list_held | another track's Album text in that list: no Show, the focus on that track | `shows= kept= focus_ok= responder=` |
+| list_back | Backspace after it, as browser_back sends it: the field's results again | the Back's |
+| list_double | a double-click on the Album text: the wait dropped at the second press, the Browser's fork at that track recorded as the fork step's, Now Playing its list, no Show | `pending= cancelled=`, the router trial's key fields, `np_same= shows= kept=` |
+| list_key, list_edit | a click, then Down, or a track added to the Browser, in the wait: the wait dropped, no Show; Down moved the focus one on | `pending= cancelled= added= moved= shows= kept=` (`kept=0` after the edit, its own change) |
+| list_command, list_drag | a Cmd-click; a press, a drag begun and ended (`probeBeginDrag:`, `probeEndDrag`), the mouse-up: nothing waits | `none_pending= pressed= began= shows= kept=` |
+| list_header | a click on the heading, the mouse then over the new list's heading | the Show's, `header=album`, and reported: `link_pass_max_ms`, the longest main-thread pass from the click to 400 ms after the Show |
+| list_menu | the track's menu, built and not shown: Go to Album and Go to Artist first, then a separator; the album item's action sent | `menu= items=2 sent=` and the Show's, with no wait |
+| plain_link list_artist, rows_artist | in the plain panel on the 10k fixture, a click on the artist: the Show, the fixture, its selection and the active playlist as the click left them, the embedded Browser focused | the Show's, `list_same= active_same= selected_ok=` |
+| list_header, rows_header | a heading there has no link; a click on it selects its group | `header=none header_row= group_selected= shows= kept=` |
+| list_drag, rows_drag | as list_drag above | the same |
+| list_double, rows_double | a double-click beside the artist's text, then one on it: one Play each, recorded (`default_action`), of the same track | `other_plays= link_plays= same_item= shows= kept=` |
+| list_key | a key sent to the field as the navigation's resolve has begun (the element's `probeNavigationRuns`): the resolve dropped, the focus kept in the field | `shows= kept= ran= dropped= focus=` |
+| list_added | a track new to everything (a location nowhere, its tags hinted: the scene's artist and album) put in the fixture and its artist link clicked at once: the Show holds it too (`want`, one more than the reference's) with the focus on it; then taken out. `stale=1`: Local's corpus didn't have it yet at the click | `hinted= tagged= stale= link= taken_out=` and the Show's |
+| shell_link page | another playlist made active, then the fixture: the shell's follow rule shows its Playlist page (`why=no_playlist_page` when it doesn't: a JL Shell from before it), no Browser panel on screen (`reach=page`); a link live there, the menu with both items | `reach= hover= hand= menu= items=` |
+| cold | Local's corpus let go (`releaseLocalCorpus`), then a click on the artist there: the Show and the Browser page with it | the Show's, `page= active_same=`, and reported: `nav_cold_ms`, the Show from the wait's end, and `link_pass_max_ms` |
+| held | the Playlist page again, the same link: no Show, the Browser page up, the focus on the track | `shows= kept= page= focus_ok= responder=` |
+| unknown | the Playlist page again, the element told to go to a key no track has: the page stays, nothing written | `began= shows= kept= page_stays=` |
+| split_link album | the element told to go to the corpus's first album with tracks in both the library and outside it (`spans=1`; the first album with a name when none has, `spans=0`): the Show has them all | `spans=` and the Show's, with no wait |
 
 **Instant (launch 5, S43's K2).** `trial_begin` adds `instant_plan=` (1 with the plan's `"instant": 1`) and `search_mode=` (the
 setting as read) in every launch. The texts are counted on the reference first (`search_flow_instant_texts candidates=
@@ -5292,16 +5341,16 @@ embedded one, or the layout's role:browser panel with `jl_browser=none`. The tri
 
 `probe_report.py --search-flow-verdict <folder>` prints pass, or fail and which checks. `--search-flow-report <folder>`
 prints the checks with their evidence, the reference index, each pick's sections, the PNGs, each row verb (count, want,
-time to its outcome, Local's container pass, undo and redo), each Show's hits and times, the split launch's lines and the
-Instant launch's settles, as markdown; the driver appends the six launches' to `<label>.search_flow.md`. Both exit 2 on a fail.
+time to its outcome, Local's container pass, undo and redo), each Show's hits and times, the split launch's lines, the links'
+cases and the Instant launch's settles, as markdown; the driver appends the seven launches' to `<label>.search_flow.md`. Both exit 2 on a fail.
 `probe_report.py --search-flow-recur <run 1's launch folder> <run 2's launch folder>` (U3-2 P1), over two runs' launches of
 the same row: fail when the same pick (its number, or the window pick) was forgiven in both, its longest pass 16 ms or more
 by the clock and its judged time under 16 ms, or since P1b its page-in stall forgiven. Load moves between runs; a stall that comes back at the same text is the
 product's or the probe's. A launch with no judged sections line fails it, as not comparable. Exits 2 on a fail; P1's gate
 runs it over each judged launch (`search_flow`, `search_flow_split`, `search_flow_shell`) of two interleaved runs. The checks
 (Browsing off: the first three, "Row verb with Browsing off", "Return with Browsing off", "Turn On Browsing" and "The first Play"; the shell launch:
-"The trial ran", "Typed keys", "Sections while typing" and "Field and strip drawn"; the split launch: "The trial ran", "Typed
-keys" and the three split checks; the Instant launch: "The trial ran" and the six Instant checks):
+"The trial ran", "Typed keys", "Sections while typing", "Field and strip drawn" and its links; the split launch: "The trial ran", "Typed
+keys", the three split checks and its link; the plain launch: "The trial ran" and its links; the Instant launch: "The trial ran" and the six Instant checks):
 
 | Check | Pass |
 |---|---|
@@ -5322,6 +5371,8 @@ keys" and the three split checks; the Instant launch: "The trial ran" and the si
 | Row verb with Browsing off | U3-1 P4: the verb_off step ok. Launches from before P4 have none and fail |
 | A result-row drag | U3-1 P5 (D26): the row_drag step ok, its failed flags named (an entity count that isn't 1, plain text that isn't the location, an album row that drags or none found, and K4's: no `public.file-url` among the types, a FileURLsOnly read with no file or another). Launches from before P5 have no row_drag step and fail; launches from before K4 are judged without its fields |
 | Back to the results | S43 (K1): a line for each of the nine cases, each ok, and the browser_back step with `last_show=1`. After Back: `cover=1`, the focus in the field (`row`: on the row the Show came from), the text whole after a repeat the monitor swallowed (`swallowed=1`), `removed=0 kept=1`; the same Return then `again_shows=0` with the Browser focused when embedded; `hashes=0` after a sort and 1 after a track was put back; the same text typed again, and the same Return once Local's index was rebuilt, `new_shows=1`; nothing with a track out or after another Show. A failing case is named with what was off. Launches from before K1 have no browser_back step and fail |
+| Album and artist links in the Browser | S43 (K6): a line for each of browser_link's cases, each ok, and the step. A failing case is named with its flags at 0, a hover or a heading that isn't the one expected, the Shows it brought, a Show within the double-click interval and a count that isn't the index's. The passes are reported, not judged. Launches from before K6 have no browser_link step and fail |
+| Links in a plain panel, from the shell's Playlist page, with Local split | S43 (K6): the same for plain_link in launch 6, shell_link in launch 7 and split_link in launch 4. `spans=0` (no album in both sources) passes and is said |
 | Empty Return | the empty step ok: the Browser's list and origin unchanged, no notice, no resolve |
 | Return in the Browser | the fork step ok: the recorder's start at Now Playing's row 3, Now Playing the Browser's list, nothing playing |
 | A drag | the drag step ok: 5 captured, 5 read back, 5 the same in order |
@@ -5368,24 +5419,30 @@ that drags, no entity read with other text, a promise, K4's file-URL read (no ty
 and no link passing, a launch from before it), and no row_drag step; S43's Back: the evidence, each case failing in its own
 way (a track removed, a repeat that deleted or wasn't swallowed, a second Return that wrote, one refused after a rebuild, the wrong row or focus, Cmd+Backspace not taken,
 Remove in the menu, a hash after a sort and none after a track was put back, a Back with a track out or over another Show, the
-control), a missing case, the last Show not put back and no browser_back step; the shell launch's four checks, derived
+control), a missing case, the last Show not put back and no browser_back step; S43's links: the evidence of each launch's step,
+the plain, shell and split ones derived from `flowok`, the cases failing in their own ways (a Show after a double-click or too
+soon, a hover beside the text or under the results, another count, a held album shown again, a wait not dropped, a heading with a link in a plain panel, the
+Browser page left behind), a missing case, no step, and the report's table; the shell launch's five checks, derived
 from `flowok`; and U3-1 P6's split launch, derived from `flowok` (each key line a split line, Library holding 12 of pick 3's
-hits): its five checks and their evidence, a part off the index's, parts not summing, the mark on Elsewhere, a Local line,
+hits): its six checks and their evidence, a part off the index's, parts not summing, the mark on Elsewhere, a Local line,
 one header, a pick not comparable counted and not failed, no lines, a Show all short, a Library with no hits and no Show
 all passing, one Show all missing, no split_show step, the menu unchecked, the split read as 0, a launch not split that
 read 1, the report's table, and a split plan on a probe that refused the pin or didn't split, failing from the plan; and S43's Instant launch, derived from `flowok`: its checks and their evidence, each step failing in its
 own way, a step missing, a pass of 17 ms, no settle lines, the ceiling's cost over 8 ms and from too few hits, the mode read
 wrong in either kind of launch, a plan on a probe from before it, and the report's table. It also covers
 the command line and the `# search_idle` exemption. `Tests/OpenPathProbeCoreTests.cpp` holds the strip line's count, its
-counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the six plans and layouts (the shell launch's
-`--add-component foo_jl_shell` and `"shell": 1`, the split launch's `"split_local": 1` and the Instant launch's `"instant": 1`,
-each with its pin), the quit-check, the owned copy, the report's sections (the P3 rows in
+counts by kind (`flowStripCounts`) and the candidates' choice. `probe_sandbox_selftest.sh` holds the driver's refusals, the dry run, the seven plans and layouts (the shell launch's
+`--add-component foo_jl_shell`, `--seed-browsing 1` and `"shell": 1`, the plain launch's `"plain": 1`, the split launch's
+`"split_local": 1` and the Instant launch's `"instant": 1`, the last two with their pins), the quit-check, the owned copy, the report's sections (the P3 rows in
 the Browsing-on launches, the Glass and row verb rows in launches 1 and 3, whose fake writes its PNGs as files, the
-field and strip row in launches 1, 3 and 4, the row drag and Back to the results in launches 1 and 3, and the row verb with Browsing off in
-launch 2, the split rows in launch 4, the Instant rows in launch 5), slow draws failing the Browsing-on launches, and slow
-Shows near the ceiling failing launch 5.
+field and strip row in launches 1, 3 and 7, the row drag, Back to the results and the links in launches 1 and 3, the other
+launches' links, and the row verb with Browsing off in
+launch 2, the split rows in launch 4, the Instant rows in launch 5), slow draws failing the Browsing-on launches, slow
+Shows near the ceiling failing launch 5, and a double-click that navigates failing launches 1, 3 and 6.
 
-**Not verified in the host**: a held Backspace as the window server repeats it (browser_back makes its own repeat).
+**Not verified in the host**: a held Backspace as the window server repeats it (browser_back makes its own repeat). The links'
+(K6): the cursor on screen and a press as the window server gives it, through the wait's monitor; every case, until
+`--search-flow` runs on an archive from K6 on.
 
 **Before it runs:** a probe build (`./Scripts/build_probe.sh`). Its runs' numbers are in the DEVLOG (U2-1 on; U3-1's
 under 2026-12-19).

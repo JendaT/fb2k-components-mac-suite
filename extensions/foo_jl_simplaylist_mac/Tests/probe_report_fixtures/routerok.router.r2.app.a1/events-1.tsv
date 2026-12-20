@@ -40,8 +40,9 @@ t_ns	event	thread	a	b	c
 # router_step	5000000000	index=0 step=key_show ok=1 why=- playing=0 guard_stops=0 panel=1 browser_panel=1 show_item=1 selected=3 shows=1 result=0 count=3 same=1 label=1 kind=1 gen_new=1 holds=1 fixture_active=1 browser_active=0 fixture_same=1 undo_ok=1 undo_before=1 redo_ok=1 redo_shown=1 starts_delta=0 menu_keys=0
 # router_step	5000000001	index=0 step=key_delete ok=1 why=- playing=0 guard_stops=0 panel=1 selected=3 remove_item=1 removed=3 rest_ok=1 key_undo=1 restored=1 browser_same=1
 # router_step	5000000002	index=0 step=browser_drop ok=1 why=- playing=0 guard_stops=0 panel=1 removed=0 deletes_kept=1 cmd_taken=1 remove_item=0 out_op=copy out_added=1 browser_same=1 out_undo=1 in_op=copy in_added=1 fixture_same=1 in_undo=1
+# router_step	5200000000	index=0 step=no_links ok=1 why=- playing=0 guard_stops=0 panel=1 texts=2 links=0 hover=0 hands=0 items=0 pending=0 selected=1 shows=0 browser_same=1
 # router_step	5300000000	index=0 step=cleanup ok=1 why=- playing=0 guard_stops=0 removed=2 count_back=1 active_back=1 queue=0
-# trial_end	5400000000	index=0 kind=router status=done elapsed_ms=3400 steps=13 passed=13 guard_stops=0
+# trial_end	5400000000	index=0 kind=router status=done elapsed_ms=3400 steps=14 passed=14 guard_stops=0
 # census_pl	9000000000	i=0 gh=1111111111111111 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000001	i=1 gh=2222222222222222 lock=0 mask=0x0 lockname_hash=- role=0 origin=0
 # census_pl	9000000002	i=2 gh=aaaaaaaaaaaaaaaa lock=0 mask=0x0 lockname_hash=- role=0 origin=0

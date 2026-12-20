@@ -906,6 +906,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     });
     [self armSpinner:token];
     [self refreshStrip];
+#if SIMPLAYLIST_PROBE
+    if (self.probeNavigationRuns) self.probeNavigationRuns();
+#endif
 }
 
 // Dropped in silence: the user went on to something else.
@@ -1484,6 +1487,10 @@ uint64_t g_probeRefreshNs = 0;
 
 - (uint64_t)probeSettleLandedNs {
     return _probeSettleLandedNs;
+}
+
+- (BOOL)probeNavigating {
+    return _navigating;
 }
 #endif
 

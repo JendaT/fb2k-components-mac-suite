@@ -222,6 +222,8 @@ NS_ASSUME_NONNULL_BEGIN
 // This panel's track menu for the playlist's first track, as a right-click builds it and not shown (S43, K1); nil with no
 // track or when the host builds none.
 - (nullable NSMenu *)probeTrackMenu;
+// The same for the track at an index of the playlist on screen (K6).
+- (nullable NSMenu *)probeTrackMenuAt:(NSInteger)index;
 @end
 #endif
 

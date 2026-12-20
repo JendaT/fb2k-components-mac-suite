@@ -6084,7 +6084,7 @@ ROUTER_RECORD_KEYS = ("index", "step", "ok", "why")
 # panels: Return, Space and Q through the view's keyDown:, Cmd+Z and Cmd+Shift+Z through performKeyEquivalent:; from S21
 # Option+Return in the plain panel (key_show), the Browser panel in view.
 ROUTER_PANEL_STEPS = ("start", "panels", "show1", "key_return", "key_space", "key_return2", "np_undo", "browser_undo",
-                      "key_queue", "key_show", "key_delete", "browser_drop", "cleanup")
+                      "key_queue", "key_show", "key_delete", "browser_drop", "no_links", "cleanup")
 ROUTER_PANEL_STEP_CHECKS = {
     "start": ROUTER_STEP_CHECKS["start"],
     "panels": "The role panels made Browser and Now Playing at their open, each shown by its panel: the two last playlists, "
@@ -6107,6 +6107,9 @@ ROUTER_PANEL_STEP_CHECKS = {
     "browser_drop": "No track leaves the Browser (S43, K1): Backspace, Forward Delete and Cmd+Backspace in its panel removed "
                     "nothing, its track menu has no Remove, and a drop with no Option held copied each way between it and the "
                     "plain panel; Cmd+Z gave each list back",
+    "no_links": "No artist or album links without a jl_search (S43, K6): in the plain panel and the Browser's no hover, no "
+                "hand and no Go to item in the track menu; a click on an artist or album text selected its row and brought no "
+                "Show",
     "cleanup": ROUTER_STEP_CHECKS["cleanup"],
 }
 # key_queue's queue_map mark: the Browser's 5 tracks queued by handle, each found on a row.
@@ -10427,7 +10430,9 @@ def search_host_report(folder):
 # launch (plan "split_local": 1) checks the trial ran with the split read as pinned, its typing, the Library and Elsewhere
 # lines against the reference split by Local's rule, each source's Show all and the strip's menu. S43 (K2): the Instant
 # launch (plan "instant": 1) checks the trial ran with search_mode read as pinned, its steps, each settle's passes and what
-# a Show near the ceiling costs; every other launch that search_mode was 0.
+# a Show near the ceiling costs; every other launch that search_mode was 0. S43 (K6): the album and artist links, in the
+# Browser's panel in mode 1's launches, across the split in the split launch, from the shell's Playlist page in the shell's,
+# and from a plain panel in a launch of its own (plan "plain": 1), which checks them alone.
 
 SEARCH_FLOW_DRAW_MS = 100.0  # Return to the first grouped draw, p95, the 10k pair's warm Shows
 SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (U3-1 P3, design 3.1, S33's hang rule);
@@ -10500,7 +10505,7 @@ def search_flow_check_ran(launch, trial):
     layout = "embedded Browser" if begin.get("embedded") == "1" else "jl_browser=none beside a Browser panel"
     evidence = "; ".join(problems) if problems else "ended ok; %s; mode %s, engine %s%s%s" % (
         layout, mode, {"0": "core", "1": "own"}.get(engine, engine), "; Local split" if split else "",
-        "; Instant" if instant else "")
+        "; Instant" if instant else "; a plain panel beside it" if search_plan_plain(launch, trial) else "")
     return ("The trial ran: the element, its Browser panel, the plan's mode", not problems, evidence)
 
 
@@ -11358,6 +11363,157 @@ def search_flow_check_browser_back(launch):
         "Return after Local's index was rebuilt; nothing after another Show; no Remove in the track menu") % lines["sorted"].get("by", "-"))
 
 
+# S43's links to the album and the artist (K6), each launch's step with its cases in the probe's order (OpenPathProbe.mm's
+# kFlowLinks), and how the evidence names each case.
+FLOW_LINKS = {
+    "browser_link": (
+        "Album and artist links in the Browser: a hover only over the text and not under the results, a click's one Show past "
+        "the double-click interval, and none after a double-click, a key, an edit, a Cmd-click or a drag",
+        (("list_hover", "the hover"), ("list_covered", "the hover under the results"), ("list_album", "a click on an album"),
+         ("list_held", "the same album again"), ("list_back", "Backspace after it"), ("list_double", "a double-click"),
+         ("list_key", "a key in the wait"), ("list_edit", "an edit in the wait"), ("list_command", "a Cmd-click"),
+         ("list_drag", "a drag"), ("list_header", "a click on a heading"), ("list_menu", "the track menu's Go to Album"),
+         ("rows_artist", "a click on an artist in Rows"))),
+    "plain_link": (
+        "Album and artist links in a plain panel: an artist's Show into the Browser with the panel's playlist kept, no link in "
+        "a heading, a drag and a double-click as on the row's other text, in List and Rows",
+        (("list_artist", "a click on an artist"), ("list_header", "a click on a heading"), ("list_drag", "a drag"),
+         ("list_double", "a double-click"), ("list_key", "a key during the resolve"), ("list_added", "a track just added"),
+         ("rows_artist", "a click on an artist in Rows"), ("rows_header", "a click on a heading in Rows"),
+         ("rows_drag", "a drag in Rows"), ("rows_double", "a double-click in Rows"))),
+    "shell_link": (
+        "A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, and "
+        "nothing when no track has the key",
+        (("page", "the Playlist page"), ("cold", "a click on an artist there"), ("held", "the same artist again"),
+         ("unknown", "a key no track has"))),
+    "split_link": (
+        "With Local split a navigation shows the album's tracks from both Library and Elsewhere",
+        (("album", "a navigation to an album"),)),
+}
+# The flags a case's line may have, with what a 0 means. Not here: what search_flow_link_why reads by its value.
+FLOW_LINK_FLAGS = (
+    ("came", "the Show didn't come"), ("typed", "the text didn't settle"), ("index_ok", "another track hovered"),
+    ("gone", "the hover kept once the mouse left"), ("pending", "no wait began"), ("cancelled", "the wait not dropped"),
+    ("moved", "the focus not one further"), ("added", "the track not added"), ("none_pending", "a click waits"),
+    ("pressed", "the press on no link"), ("began", "didn't begin"), ("sent", "the item not sent"),
+    ("origin_ok", "the Show not that album's or artist's"), ("query_ok", "its query not the field's text"),
+    ("focus_ok", "the focus not on the track alone"), ("text_same", "the field's text changed"),
+    ("np_same", "Now Playing not the Browser's tracks"), ("list_same", "the panel's playlist changed"),
+    ("active_same", "another playlist active"), ("selected_ok", "not the clicked row selected"),
+    ("header_row", "no heading"), ("group_selected", "the group not selected"),
+    ("same_item", "not what a double-click on the row's other text plays"), ("dropped", "the resolve not dropped"),
+    ("hinted", "the new track's tags not hinted"), ("tagged", "the new track without the artist"),
+    ("link", "no link on the new track"), ("taken_out", "the new track not taken out again"),
+    ("page", "the Browser page not up"), ("page_stays", "the Playlist page gone"), ("menu", "no track menu"))
+# The fields that must have a value of their own, by case; a case's line without one isn't judged by it.
+FLOW_LINK_VALUES = {
+    "list_hover": (("hover", "artist"), ("hand", "1"), ("beside", "none"), ("beside_hand", "0"), ("header", "album"),
+                   ("header_hand", "1")),
+    "list_header": (("header", "album"),), "list_menu": (("items", "2"),),
+    "list_key": (("ran", "1"), ("focus", "field")),
+    "plain header": (("header", "none"),),
+    "page": (("reach", "page"), ("hover", "artist"), ("hand", "1"), ("items", "2")),
+}
+FLOW_LINK_WHY = {
+    "no_panel": "no panel", "no_track": "no track with a name and an album of two or more", "no_show": "the Show before it "
+    "didn't come", "not_ready": "the panel didn't settle", "no_artist_link": "no link on the artist",
+    "no_album_link": "no link on the album", "no_header_link": "no link in the heading", "no_album": "no album in Local",
+    "no_playlist_page": "the shell didn't show its Playlist page (a JL Shell from before its Browser page's follow rule?)",
+}
+
+
+def search_flow_link_shows(r):
+    """Whether the line is a case that must bring a Show: it has that Show's count and wait."""
+    return r.get("dbl_interval") is not None
+
+
+def search_flow_link_why(step, case, r):
+    """What failed in one case's line: the case's missing piece, its flags that say 0, its values and its Shows."""
+    if r.get("why"):
+        return FLOW_LINK_WHY.get(r["why"], r["why"])
+    reasons = [words for key, words in FLOW_LINK_FLAGS if r.get(key) == "0"]
+    values = FLOW_LINK_VALUES.get(case, ())
+    if step == "plain_link" and case in ("list_header", "rows_header"):
+        values = FLOW_LINK_VALUES["plain header"]
+    if case == "list_covered":
+        embedded = r.get("embedded") == "1"
+        values = (("hover", "none" if embedded else "artist"), ("hand", "0" if embedded else "1"))
+        if embedded and r.get("covers") != "1":
+            reasons.append("the results don't cover")
+    reasons += ["%s %s, not %s" % (key, r[key], want) for key, want in values if key in r and r[key] != want]
+    if case == "list_back":
+        return search_flow_back_why("field", r)
+    want = "1" if search_flow_link_shows(r) else "0"
+    if r.get("shows", want) != want:
+        reasons.append("%s Shows, not %s" % (r["shows"], want))
+    if r.get("up_shows", "0") != "0":
+        reasons.append("a Show at the mouse-up")
+    if r.get("kept") == "0" and case != "list_edit":
+        reasons.append("the Browser changed")
+    waited, interval = to_float(r.get("waited_ms")), to_float(r.get("dbl_interval"))
+    if waited is not None and interval is not None and waited < interval:
+        reasons.append("the Show %.0f ms after the click, within the double-click interval" % waited)
+    if r.get("count_ok") == "0":
+        reasons.append("%s tracks, not the index's %s" % (r.get("count", "-"), r.get("want", "-")))
+    if r.get("starts_delta", "1") != "1" or r.get("direct", "1") != "1":
+        reasons.append("not one Play (%s)" % r.get("start", "-"))
+    if r.get("responder", "browser") != "browser":
+        reasons.append("the focus in %s, not browser" % r["responder"])
+    if r.get("playing") == "1":
+        reasons.append("playing")
+    if r.get("guard_stops") not in (None, "0"):
+        reasons.append("guard stops %s" % r.get("guard_stops"))
+    return ", ".join(reasons) or "failed"
+
+
+def search_flow_link_words(step, lines):
+    """What a step's lines say when all passed: the Shows' waits, and the passes and counts the spec asks to report."""
+    shown = [r for r in lines.values() if search_flow_link_shows(r)]
+    waits = [to_float(r.get("waited_ms")) or 0.0 for r in shown if to_float(r.get("dbl_interval"))]
+    words = ["%d cases" % len(lines)]
+    if waits:
+        words.append("%s by a click, %s ms after it, the double-click interval %.0f ms" % (
+            "1 Show" if len(waits) == 1 else "%d Shows" % len(waits),
+            "%.0f" % waits[0] if len(waits) == 1 else "%.0f to %.0f" % (min(waits), max(waits)),
+            max(to_float(r.get("dbl_interval")) or 0.0 for r in shown)))
+    if step == "browser_link":
+        words.append("longest pass with the mouse over a heading of the new list %s ms" % (
+            lines["list_header"].get("link_pass_max_ms", "-")))
+    if step == "plain_link":
+        added = lines["list_added"]
+        words.append("the track just added in a Show of %s (Local's corpus %s at the click)" % (
+            added.get("count", "-"), "old" if added.get("stale") == "1" else "already new"))
+    if step == "shell_link":
+        cold = lines["cold"]
+        words.append("the Show %s ms after the wait with Local's corpus let go, longest pass %s ms" % (
+            cold.get("nav_cold_ms", "-"), cold.get("link_pass_max_ms", "-")))
+    if step == "split_link":
+        album = lines["album"]
+        words = ["%s of %s tracks, %s" % (album.get("count", "-"), album.get("want", "-"),
+                 "in both Library and Elsewhere" if album.get("spans") == "1" else "none of the albums is in both")]
+    return "; ".join(words)
+
+
+def search_flow_check_links(launch, step_name):
+    """S43 (K6): each of a step's cases has its line, ok, and the step came."""
+    what, cases = FLOW_LINKS[step_name]
+    lines = {r.get("case"): r for r in search_records(launch, "search_flow_link") if r.get("step") == step_name}
+    step = search_flow_steps(launch).get(step_name)
+    if not lines and step is None:
+        return (what, False, "no %s step" % step_name)
+    problems = []
+    missing = [case for case, _ in cases if case not in lines]
+    if missing:
+        problems.append("no %s line" % ", ".join(missing))
+    problems += ["%s: %s" % (words, search_flow_link_why(step_name, case, lines[case])) for case, words in cases
+                 if case in lines and lines[case].get("ok") != "1"]
+    if step is None:
+        problems.append("no %s step" % step_name)
+    elif step.get("ok") != "1" and not problems:
+        problems.append("the step failed (%s of %s)" % (step.get("cases_ok", "-"), step.get("cases", "-")))
+    return (what, not problems, "; ".join(problems) if problems else search_flow_link_words(step_name, lines))
+
+
 # S43's Instant (K2), in the probe's order (OpenPathProbe.mm's kFlowInstants): each check, its steps, and how the evidence
 # names each step.
 SEARCH_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
@@ -11418,6 +11574,14 @@ def search_plan_instant(launch, trial):
     if trial is None:
         return False
     return plan_trial(launch, trial).get("instant") == 1 or trial.fields.get("instant_plan") == "1"
+
+
+def search_plan_plain(launch, trial):
+    """Whether the launch is the one with a plain panel beside the element (S43, K6): its trial's "plain": 1 in plan.json,
+    or the probe's echo of it."""
+    if trial is None:
+        return False
+    return plan_trial(launch, trial).get("plain") == 1 or trial.fields.get("plain_plan") == "1"
 
 
 def search_instant_why(step, r):
@@ -11534,14 +11698,17 @@ def search_flow_checks(launch):
     if search_plan_split(launch, trial):
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
-                search_flow_check_split_menu(launch)]
+                search_flow_check_split_menu(launch), search_flow_check_links(launch, "split_link")]
+    if search_plan_plain(launch, trial):
+        return [search_flow_check_ran(launch, trial), search_flow_check_links(launch, "plain_link")]
     if search_plan_instant(launch, trial):
         return [search_flow_check_ran(launch, trial)] + [
             search_flow_check_instant(launch, what, steps) for what, steps in FLOW_INSTANTS] + [
             search_flow_check_instant_passes(launch), search_flow_check_instant_cost(launch)]
     if trial.fields.get("shell") == "1":
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
-                search_flow_check_sections(launch, trial), search_flow_check_strip(launch)]
+                search_flow_check_sections(launch, trial), search_flow_check_strip(launch),
+                search_flow_check_links(launch, "shell_link")]
     checks = [search_flow_check_ran(launch, trial), search_flow_check_typing(launch), search_flow_check_groups(launch)]
     if trial.fields.get("mode") == "0":
         return checks + [search_flow_check_verb_off(launch), search_flow_check_prompt(launch),
@@ -11550,7 +11717,8 @@ def search_flow_checks(launch):
                      search_flow_check_strip(launch), search_flow_check_focus(launch),
                      search_flow_check_show(launch), search_flow_check_uncover(launch), search_flow_check_undo(launch),
                      search_flow_check_verbs(launch), search_flow_check_row_drag(launch),
-                     search_flow_check_browser_back(launch), search_flow_check_empty(launch), search_flow_check_fork(launch),
+                     search_flow_check_browser_back(launch), search_flow_check_links(launch, "browser_link"),
+                     search_flow_check_empty(launch), search_flow_check_fork(launch),
                      search_flow_check_drag(launch), search_flow_check_find(launch),
                      search_flow_check_draw(launch)]
 
@@ -11677,6 +11845,16 @@ def search_flow_report(folder):
             lines.append("| %s | %s | %s | %s | %s | %s | %s |" % (
                 named.get(r.get("case"), r.get("case", "-")), r.get("ok", "-"), r.get("cover", "-"), r.get("focus", "-"),
                 r.get("removed", "-"), r.get("hashes", "-"), r.get("again_shows", "-")))
+    links = search_records(launch, "search_flow_link")
+    if links:
+        named = {(step, case): words for step, (_, cases) in FLOW_LINKS.items() for case, words in cases}
+        lines += ["", "| Link | Ok | Shows | After the click ms | Tracks | Index's | Focus | Longest pass ms |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for r in links:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                named.get((r.get("step"), r.get("case")), r.get("case", "-")), r.get("ok", "-"), r.get("shows", "-"),
+                r.get("waited_ms", "-"), r.get("count", "-"), r.get("want", "-"), r.get("responder", "-"),
+                r.get("link_pass_max_ms", "-")))
     settles = search_flow_settles(launch)
     if settles:
         texts = search_host_one(launch, "search_flow_instant_texts") or {}

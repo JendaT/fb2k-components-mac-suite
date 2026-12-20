@@ -4260,9 +4260,9 @@ check_true("router panels: both launches in the label's report, the second named
            router_text.count("The router verdict: pass.") == 2 and router_text.count("(with role-trio.txt's panels)") == 1)
 # S21 (U2-2): key_show in both launches, judged by whether a Browser panel was in view: none in launch 1, one in launch 2.
 ROUTER_PANEL_KEY_SHOW = report.ROUTER_PANEL_STEP_CHECKS["key_show"]
-check("router panels: key_show after key_queue (S21), then S43's two, before cleanup",
+check("router panels: key_show after key_queue (S21), then S43's three, before cleanup",
       report.ROUTER_PANEL_STEPS[report.ROUTER_PANEL_STEPS.index("key_queue") + 1:],
-      ("key_show", "key_delete", "browser_drop", "cleanup"))
+      ("key_show", "key_delete", "browser_drop", "no_links", "cleanup"))
 check("router: launch 1's key_show with a Browser panel in view fails (S21)",
       router_case(router_step_field("key_show", "browser_panel", "1")), "fail: " + ROUTER_KEY_SHOW)
 check("router: a launch 1 key_show record from before S21 fails", router_case(router_events(
@@ -4291,6 +4291,13 @@ check("router panels: a drop that moved fails browser_drop", router_panels_case(
 check("router panels: no browser_drop record", router_panels_case(router_events(
     lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=browser_drop " in l)])),
       "fail: The trial ran each of its steps; " + ROUTER_BROWSER_DROP)
+# S43's K6: no links in a window without a jl_search.
+ROUTER_NO_LINKS = report.ROUTER_PANEL_STEP_CHECKS["no_links"]
+check("router panels: a link with no jl_search fails no_links", router_panels_case(router_step_field("no_links", "ok", "0")),
+      "fail: " + ROUTER_NO_LINKS)
+check("router panels: a launch from before S43's K6 has no no_links", router_panels_case(router_events(
+    lambda lines: [l for l in lines if not (l.startswith("# router_step") and "step=no_links " in l)])),
+      "fail: The trial ran each of its steps; " + ROUTER_NO_LINKS)
 check("router: the host's menus, in words", report.router_menu_line(panels_launch),
       "The host's menus, not gated (menu_keys, S43): main-menu items on Backspace or Forward Delete: Remove:cmd+backspace. With "
       "the Browser active and its panel focused, Remove, Cut and Crop in the main menu (1 enabled): Remove:1, Cut:1, Crop:1; the "
@@ -8296,6 +8303,13 @@ SF_STRIP = "Field and strip drawn in every shot: the typed text in the field, th
 SF_ROW_DRAG = "A result-row drag: a track row's one item, Local's entity and its file, Copy; no album drag"
 SF_BACK = ("Back to the results: Backspace in the Browser brings a held Show's results back, the Browser as it was, and the same "
            "Return then writes nothing")
+SF_LINKS = ("Album and artist links in the Browser: a hover only over the text and not under the results, a click's one Show past "
+            "the double-click interval, and none after a double-click, a key, an edit, a Cmd-click or a drag")
+SF_PLAIN_LINKS = ("Album and artist links in a plain panel: an artist's Show into the Browser with the panel's playlist kept, no "
+                  "link in a heading, a drag and a double-click as on the row's other text, in List and Rows")
+SF_SHELL_LINKS = ("A link from the shell's Playlist page brings up the Browser page with its Show, also when the Browser holds it, "
+                  "and nothing when no track has the key")
+SF_SPLIT_LINK = "With Local split a navigation shows the album's tracks from both Library and Elsewhere"
 
 
 def sf_copy(folder, change=None, name=SF_OK):
@@ -8328,7 +8342,7 @@ with tempfile.TemporaryDirectory() as folder:
     checked_off = report.search_flow_checks(report.verdict_launch(sf_copy(folder, name=SF_OFF)))
 check("search flow: mode 1's checks", [what for what, _, _ in checked],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_SECTIONS, SF_GLASS, SF_STRIP, SF_FOCUS, SF_SHOW, SF_UNCOVER, SF_UNDO, SF_VERBS,
-       SF_ROW_DRAG, SF_BACK, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
+       SF_ROW_DRAG, SF_BACK, SF_LINKS, SF_EMPTY, SF_FORK, SF_DRAG, SF_FIND, SF_DRAW])
 check("search flow: mode 0's checks", [what for what, _, _ in checked_off],
       [SF_RAN, SF_TYPING, SF_GROUPS, SF_VERB_OFF, SF_PROMPT, SF_TURN_ON, SF_FIRST_PLAY])
 check("search flow: the turn-on's evidence", sf_evidence(SF_TURN_ON, name=SF_OFF),
@@ -9014,8 +9028,34 @@ check("search flow: Shows from before U3-1 P3 fail it", sf_evidence(SF_UNCOVER, 
       ["no uncovered field on the Shows (a probe from before U3-1 P3)"])
 
 
-# The shell launch (plan "shell": 1): one pick, its sections and a PNG; its checks are the trial, the typing and the
-# sections.
+# S43 (K6): the link steps of the launches that flowok isn't: their cases' fields, and the lines they come in.
+SF_LINK_SHOWN = ("came=1 up_shows=0 shows=1 waited_ms=%s dbl_interval=500.0 count=52 want=52 count_ok=1 origin_ok=1 query_ok=1 "
+                 "focus_ok=1 text_same=1 responder=browser")
+SF_PLAIN_LINK_CASES = [(style + case, fields) for style in ("list_", "rows_") for case, fields in (
+    ("artist", SF_LINK_SHOWN % "571.2" + " list_same=1 active_same=1 selected_ok=1"),
+    ("header", "header=none header_row=1 group_selected=1 shows=0 kept=1"),
+    ("drag", "pressed=1 began=1 none_pending=1 shows=0 kept=1"),
+    ("double", "other_plays=1 link_plays=1 same_item=1 shows=0 kept=1"))]
+SF_PLAIN_LINK_CASES[4:4] = [
+    ("list_key", "shows=0 kept=1 ran=1 dropped=1 focus=field"),
+    ("list_added", "hinted=1 tagged=1 stale=1 link=1 taken_out=1 " + (SF_LINK_SHOWN % "640.0").replace("=52", "=53"))]
+SF_SHELL_LINK_CASES = [
+    ("page", "reach=page hover=artist hand=1 menu=1 items=2"),
+    ("cold", SF_LINK_SHOWN % "812.5" + " page=1 active_same=1 nav_cold_ms=312.5 link_pass_max_ms=11.20"),
+    ("held", "shows=0 kept=1 page=1 focus_ok=1 responder=browser"),
+    ("unknown", "began=1 shows=0 kept=1 page_stays=1")]
+SF_SPLIT_LINK_CASES = [("album", "spans=1 " + (SF_LINK_SHOWN % "60.0").replace("=500.0", "=0.0"))]
+
+
+def sf_link_lines(step, cases):
+    return ["# search_flow_link\t2230000000\tindex=0 step=%s case=%s ok=1 playing=0 guard_stops=0 %s" % (step, case, fields)
+            for case, fields in cases] + [
+        "# search_flow_step\t2230000000\tindex=0 step=%s ok=1 playing=0 guard_stops=0 cases=%d cases_ok=%d dbl_interval=500.0"
+        % (step, len(cases), len(cases))]
+
+
+# The shell launch (plan "shell": 1): one pick, its sections and a PNG, then the links from the shell's Playlist page; its
+# checks are the trial, the typing, the sections and the links.
 def sf_shell(lines):
     out, typed = [], False
     for line in lines:
@@ -9032,6 +9072,7 @@ def sf_shell(lines):
                        "shown=1 glass=1 fill=0 own_blur=0 reduce=0 appearance=light bar_view=1 strip_view=1 strip_lines=1 "
                        "field_text_ok=1 bar_spread=218 strip_spread=222 bar_drawn=1 strip_drawn=1 results_clips=1 "
                        "capture=window")
+            out.extend(sf_link_lines("shell_link", SF_SHELL_LINK_CASES))
             continue
         if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
                 and not line.startswith("# search_idle\t"):
@@ -9046,8 +9087,8 @@ with tempfile.TemporaryDirectory() as folder:
     shell_launch = report.verdict_launch(sf_copy(folder, sf_events(sf_shell)))
     shell_checks = report.search_flow_checks(shell_launch)
     check("search flow: the shell launch's checks", [what for what, _, _ in shell_checks],
-          [SF_RAN, SF_TYPING, SF_SECTIONS, SF_STRIP])
-    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True, True, True, True])
+          [SF_RAN, SF_TYPING, SF_SECTIONS, SF_STRIP, SF_SHELL_LINKS])
+    check("search flow: and they pass", [passed for _, passed, _ in shell_checks], [True] * 5)
     check("search flow: its sections' evidence", [evidence for what, _, evidence in shell_checks if what == SF_SECTIONS],
           ["1 pick shown, covering (alpha 0), 1 with rows the index's; longest pass 6.10 ms; last pick: 4 tracks, 3 albums, "
            "2 artists, Show all shown"])
@@ -9097,6 +9138,7 @@ def sf_splitlocal(lines):
                        "shows_ok=2 best_pick=3 best_lib=12")
             out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=4 "
                        "title_ok=1 on=1 tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1")
+            out.extend(sf_link_lines("split_link", SF_SPLIT_LINK_CASES))
             continue
         if typed and line.startswith("# ") and not line.startswith("# trial_end\t") and not line.startswith("# trial\t") \
                 and not line.startswith("# search_idle\t"):
@@ -9111,8 +9153,8 @@ SF_SPLITLOCAL = sf_events(sf_splitlocal)
 with tempfile.TemporaryDirectory() as folder:
     split_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_SPLITLOCAL)))
     check("search flow: the split launch's checks", [what for what, _, _ in split_checks],
-          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU])
-    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 5)
+          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK])
+    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 6)
 check("search flow: the split launch passes", sf_case(SF_SPLITLOCAL), "pass")
 check("search flow: its run says so", sf_evidence(SF_RAN, SF_SPLITLOCAL),
       ["ended ok; embedded Browser; mode 1, engine own; Local split"])
@@ -9187,13 +9229,130 @@ with tempfile.TemporaryDirectory() as folder:
 # U3-1 P6 review: the split launch's plan on a probe that refused the pin (split_plan and split_refused, above).
 SF_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
 check("search flow: a split plan on a probe that refused the pin fails", sf_case(SF_SPLIT_REFUSED),
-      "fail: %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+      "fail: %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK))
 check("search flow: and says why", sf_evidence(SF_RAN, SF_SPLIT_REFUSED),
       ["the probe refused the split's pin; search_split_local -, not 1 as pinned"])
 check("search flow: its split checks, from the plan", sf_evidence(SF_SPLIT_LINES, SF_SPLIT_REFUSED), ["no split lines"])
 check("search flow: a split plan with the pin taken but Local not split fails", sf_case(lambda f: (
     split_plan(f), pf_field("trial_begin", "shell", "0 split_plan=1 split_local=0")(f))),
-      "fail: %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+      "fail: %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK))
+# S43's links to the album and the artist (K6): in the Browser's panel (flowok), then the other launches' own steps.
+check("search flow: the link check names the report holds", [report.FLOW_LINKS[step][0] for step in (
+    "browser_link", "plain_link", "shell_link", "split_link")], [SF_LINKS, SF_PLAIN_LINKS, SF_SHELL_LINKS, SF_SPLIT_LINK])
+
+
+def sf_link(case, *edits):
+    """One link case failing: its line ok=0, these field=value edits on it."""
+    def change(folder):
+        for field, value in (("ok", "0"),) + edits:
+            pf_field("search_flow_link", field, value, "case=%s " % case)(folder)
+    return change
+
+
+def sf_plain(lines):
+    out = []
+    for line in lines:
+        if line.startswith("# trial_begin\t"):
+            out.append(line.replace(" shell=0", " shell=0 split_plan=0 split_local=0 instant_plan=0 search_mode=0 plain_plan=1"))
+            out.extend(sf_link_lines("plain_link", SF_PLAIN_LINK_CASES))
+        elif any(l.startswith("# trial_begin\t") for l in out) and not line.startswith(
+                ("# trial_end\t", "# trial\t", "# search_idle\t")):
+            continue
+        else:
+            out.append(line)
+    return out
+
+
+def sf_then(first, second):
+    return lambda f: (first(f), second(f))
+
+
+SF_PLAIN = sf_events(sf_plain)
+SF_SHELL_EVENTS = sf_events(sf_shell)
+check("search flow: the links' evidence", sf_evidence(SF_LINKS),
+      ["13 cases; 3 Shows by a click, 560 to 602 ms after it, the double-click interval 500 ms; longest pass with the mouse over "
+       "a heading of the new list 7.40 ms"])
+check("search flow: a Show after a double-click fails", sf_case(sf_link("list_double", ("shows", "1"), ("kept", "0"))),
+      "fail: " + SF_LINKS)
+for named, case, edits, why in (
+        ("and says so", "list_double", (("shows", "1"), ("kept", "0")), "a double-click: 1 Shows, not 0, the Browser changed"),
+        ("a double-click that plays nothing", "list_double", (("starts_delta", "0"), ("start", "-"), ("np_same", "0")),
+         "a double-click: Now Playing not the Browser's tracks, not one Play (-)"),
+        ("a hover beside the text", "list_hover", (("beside", "artist"), ("beside_hand", "1")),
+         "the hover: beside artist, not none, beside_hand 1, not 0"),
+        ("a hover under the results", "list_covered", (("hover", "artist"), ("hand", "1")),
+         "the hover under the results: hover artist, not none, hand 1, not 0"),
+        ("none where nothing covers", "list_covered", (("embedded", "0"), ("covers", "0")),
+         "the hover under the results: hover none, not artist, hand 0, not 1"),
+        ("no Show", "list_album", (("came", "0"), ("shows", "0"), ("origin_ok", "0")),
+         "a click on an album: the Show didn't come, the Show not that album's or artist's, 0 Shows, not 1"),
+        ("a Show too soon", "list_album", (("up_shows", "1"), ("waited_ms", "12.0")),
+         "a click on an album: a Show at the mouse-up, the Show 12 ms after the click, within the double-click interval"),
+        ("another count", "list_album", (("count", "13"), ("count_ok", "0")), "a click on an album: 13 tracks, not the index's 14"),
+        ("a focus left in the field", "rows_artist", (("responder", "field"),),
+         "a click on an artist in Rows: the focus in field, not browser"),
+        ("a held album shown again", "list_held", (("shows", "1"), ("kept", "0")),
+         "the same album again: 1 Shows, not 0, the Browser changed"),
+        ("a Back that did nothing", "list_back", (("cover", "0"), ("focus", "browser"), ("swallowed", "0")),
+         "Backspace after it: the results don't cover, the focus in browser, not field, a repeat not swallowed"),
+        ("a wait a key didn't drop", "list_key", (("cancelled", "0"), ("shows", "1")),
+         "a key in the wait: the wait not dropped, 1 Shows, not 0"),
+        ("an edit's own change isn't one", "list_edit", (("cancelled", "0"),), "an edit in the wait: the wait not dropped"),
+        ("a drag that went", "list_drag", (("none_pending", "0"),), "a drag: a click waits"),
+        ("no items in the menu", "list_menu", (("items", "0"),), "the track menu's Go to Album: items 0, not 2"),
+        ("a heading with no link after the Show", "list_header", (("header", "none"),),
+         "a click on a heading: header none, not album"),
+        ("no link to click", "list_album", (("came", "1 why=no_album_link"),), "a click on an album: no link on the album"),
+        ("a guard stop", "list_command", (("guard_stops", "1"),), "a Cmd-click: guard stops 1")):
+    check("search flow links: " + named, sf_evidence(SF_LINKS, sf_link(case, *edits)), [why])
+check("search flow links: a missing case fails", sf_evidence(SF_LINKS, pf_drop("case=list_key ")), ["no list_key line"])
+check("search flow links: the lines without their step", sf_evidence(SF_LINKS, pf_drop("step=browser_link ok=")),
+      ["no browser_link step"])
+check("search flow links: a probe from before S43's K6 fails", sf_evidence(SF_LINKS, pf_drop("step=browser_link ")),
+      ["no browser_link step"])
+with tempfile.TemporaryDirectory() as folder:
+    plain_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_PLAIN)))
+    check("search flow: the plain launch's checks", [what for what, _, _ in plain_checks], [SF_RAN, SF_PLAIN_LINKS])
+check("search flow: the plain launch passes", sf_case(SF_PLAIN), "pass")
+check("search flow: its run says so", sf_evidence(SF_RAN, SF_PLAIN),
+      ["ended ok; embedded Browser; mode 1, engine own; a plain panel beside it"])
+check("search flow: its links' evidence", sf_evidence(SF_PLAIN_LINKS, SF_PLAIN),
+      ["10 cases; 3 Shows by a click, 571 to 640 ms after it, the double-click interval 500 ms; the track just added in a Show of "
+       "53 (Local's corpus old at the click)"])
+for named, case, edits, why in (
+        ("a heading with a link", "list_header", (("header", "album"),), "a click on a heading: header album, not none"),
+        ("a heading that doesn't select", "rows_header", (("group_selected", "0"),),
+         "a click on a heading in Rows: the group not selected"),
+        ("another track played", "rows_double", (("same_item", "0"),),
+         "a double-click in Rows: not what a double-click on the row's other text plays"),
+        ("the panel's playlist changed", "list_artist", (("list_same", "0"), ("active_same", "0")),
+         "a click on an artist: the panel's playlist changed, another playlist active"),
+        ("a key that didn't drop the resolve", "list_key", (("dropped", "0"), ("shows", "1"), ("focus", "browser")),
+         "a key during the resolve: the resolve not dropped, focus browser, not field, 1 Shows, not 0"),
+        ("a Show without the new track", "list_added", (("count", "52"), ("count_ok", "0"), ("focus_ok", "0")),
+         "a track just added: the focus not on the track alone, 52 tracks, not the index's 53")):
+    check("search flow plain links: " + named, sf_evidence(SF_PLAIN_LINKS, sf_then(SF_PLAIN, sf_link(case, *edits))), [why])
+check("search flow: the shell's links' evidence", sf_evidence(SF_SHELL_LINKS, SF_SHELL_EVENTS),
+      ["4 cases; 1 Show by a click, 812 ms after it, the double-click interval 500 ms; the Show 312.5 ms after the wait "
+       "with Local's corpus let go, longest pass 11.20 ms"])
+for named, case, edits, why in (
+        ("a shell that never shows its Playlist page", "page", (("reach", "page why=no_playlist_page"),),
+         "the Playlist page: the shell didn't show its Playlist page (a JL Shell from before its Browser page's follow rule?)"),
+        ("the Browser page left behind", "held", (("page", "0"), ("responder", "other")),
+         "the same artist again: the Browser page not up, the focus in other, not browser"),
+        ("a page taken for nothing", "unknown", (("page_stays", "0"),), "a key no track has: the Playlist page gone")):
+    check("search flow shell links: " + named, sf_evidence(SF_SHELL_LINKS, sf_then(SF_SHELL_EVENTS, sf_link(case, *edits))), [why])
+check("search flow: the split link's evidence", sf_evidence(SF_SPLIT_LINK, SF_SPLITLOCAL),
+      ["52 of 52 tracks, in both Library and Elsewhere"])
+check("search flow: one source's tracks alone fail it", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, sf_link(
+    "album", ("count", "12"), ("count_ok", "0")))), ["a navigation to an album: 12 tracks, not the index's 52"])
+check("search flow: no album in both says so", sf_evidence(SF_SPLIT_LINK, sf_then(SF_SPLITLOCAL, pf_field(
+    "search_flow_link", "spans", "0", "case=album "))), ["52 of 52 tracks, none of the albums is in both"])
+with tempfile.TemporaryDirectory() as folder:
+    links_report = report.search_flow_report(sf_copy(folder))
+check_true("search flow: the report's links, a row a case",
+           "| a click on an album | 1 | 1 | 560.4 | 14 | 14 | browser | - |" in links_report and
+           "| a click on a heading | 1 | 1 | 571.9 | 14 | 14 | browser | 7.40 |" in links_report)
 # S43 (K2): the Instant launch (plan "instant": 1): flowok's begin and end with the Instant steps between them, and each
 # settle's line with the panel's flush on main after its Show.
 SF_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key, in Local's order, once, with the results "
