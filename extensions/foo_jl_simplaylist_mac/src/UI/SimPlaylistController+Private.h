@@ -13,7 +13,8 @@
 //  (SimPlaylistController+Binding.mm) sets the band and asks a role panel's target through these too, the header sort
 //  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
 //  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill, and the find category
-//  (SimPlaylistController+Find.mm, H4) its bar and state.
+//  (SimPlaylistController+Find.mm, H4) its bar and state, and the links category
+//  (SimPlaylistController+Links.mm, K6) its count of the list's changes.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -112,6 +113,9 @@ class SdkPlaylistHost;
     uint64_t _findGeneration;
     uint64_t _findRebuildSerial;
     BOOL _findRevealOnReady;
+    // The links' (K6, SimPlaylistController+Links.h): moves on with each open and each flush that moved the tracks of the
+    // playlist on screen, after which an index no longer names the track that was clicked.
+    uint64_t _linkListSerial;
 }
 
 @end

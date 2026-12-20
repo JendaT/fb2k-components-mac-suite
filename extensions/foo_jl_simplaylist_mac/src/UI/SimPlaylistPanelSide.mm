@@ -9,6 +9,7 @@
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+Find.h"
 #import "SimPlaylistController+HeaderSort.h"
+#import "SimPlaylistController+Links.h"
 #import "SimPlaylistController+Styles.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
@@ -330,6 +331,8 @@ void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef>
     // A header sort's mark ends when the panel shows another playlist, or none: a switch, a bound panel's target, a role's
     // rebind (P9-D14).
     [m_controller headerSortNoteShowing:ref];
+    // So does a clicked link's wait, and the panel's links are the new playlist's (K6).
+    [m_controller linksNoteShowing:ref];
     // An open find bar searches the playlist now on screen (H4).
     [m_controller findNoteShowing];
     if (!m_session->followsActive()) {

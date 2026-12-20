@@ -22,12 +22,20 @@
 //  whose Show the Browser holds (backOwner), on a hidden shell page too: the page is then asked for as above, and the
 //  element tried again on the next run-loop turn (backStep). It never runs foobar2000's search.
 //
+//  Go to the album or artist (S43, K6): the element that runs a navigation from a panel (navigationOwner), among those the
+//  user can reach (searchReachable), by Core/BrowserLinks.h's order.
+//
 //  AppKit only, no SDK. Main thread.
 //
 
 #pragma once
 
 #import <AppKit/AppKit.h>
+
+#include "../Core/BrowserLinks.h"
+
+#include <optional>
+#include <vector>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -75,6 +83,9 @@ inline SearchPageStep searchPageStep(bool hasSearchInWindow, bool pageRequested)
 @optional
 - (BOOL)canGoBackFromBrowser;  // the Browser holds its last Show (S43)
 - (void)backFromBrowser;       // its results again, with the focus where the Show came from; nothing unless it can
+- (void)navigateTo:(const BrowserLinks::Navigation &)navigation;  // the album's or artist's tracks into the Browser (K6)
+// Its page was asked for and no Browser panel came up, and the user hasn't seen it since (K6).
+- (BOOL)pageUnanswered;
 @end
 
 namespace simplaylist {
@@ -130,6 +141,45 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable backOwner(NSWindow *_Nullable w
         if ([owner respondsToSelector:@selector(canGoBackFromBrowser)] && [owner canGoBackFromBrowser]) return owner;
     }
     return nil;
+}
+
+// Whether a navigation may go through that element (S43, K6): its view is in a visible window, and the user can see a
+// Browser panel, or the view is hidden there, as the shell hides the pages that aren't selected, so it can bring the
+// element's page up. One whose page was asked for in vain counts again once the user has seen it.
+inline bool searchReachable(id<SimPlaylistSearchFieldOwner> _Nullable owner, bool browserVisible) {
+    if (![owner respondsToSelector:@selector(navigateTo:)]) return false;
+    NSView *view = [owner searchFieldOwnerView];
+    if (!view.window.isVisible) return false;
+    if (browserVisible) return true;
+    return view.isHiddenOrHasHiddenAncestor && !([owner respondsToSelector:@selector(pageUnanswered)] && [owner pageUnanswered]);
+}
+
+inline bool anySearchReachable(bool browserVisible) {
+    for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {
+        if (searchReachable(owner, browserVisible)) return true;
+    }
+    return false;
+}
+
+// The element that runs a navigation from that panel, by BrowserLinks::pickElement's order; nil for none reachable.
+// showsBrowser: the panel shows the Browser playlist. browserVisible: the user can see a Browser panel, that one included.
+inline id<SimPlaylistSearchFieldOwner> _Nullable navigationOwner(NSView *_Nullable panel, bool showsBrowser, bool browserVisible) {
+    NSArray<id<SimPlaylistSearchFieldOwner>> *owners = searchFieldOwners().allObjects;
+    std::vector<BrowserLinks::ElementPlace> places;
+    for (id<SimPlaylistSearchFieldOwner> owner in owners) {
+        BrowserLinks::ElementPlace place;
+        place.reachable = searchReachable(owner, browserVisible);
+        if (place.reachable) {
+            NSView *view = [owner searchFieldOwnerView];
+            place.embedsPanel = view && [panel isDescendantOf:view];
+            place.holdsShow = [owner respondsToSelector:@selector(canGoBackFromBrowser)] && [owner canGoBackFromBrowser];
+            place.inPanelWindow = panel.window && view.window == panel.window;
+            place.visible = searchFieldOwnerShowsIn(view, panel.window);
+        }
+        places.push_back(place);
+    }
+    const std::optional<size_t> at = BrowserLinks::pickElement(places, showsBrowser);
+    return at ? owners[*at] : nil;
 }
 
 // Back's next step, from whether there is such an element, whether the user can see it, and whether the shell has been

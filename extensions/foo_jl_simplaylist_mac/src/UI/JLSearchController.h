@@ -32,6 +32,12 @@
 //    Browser holds this element's Show. The results cover again, the Browser untouched, and the focus goes to the row the
 //    Show came from, or to the field, the caret at its end: after Return or Show all, after an edit, or with the row gone.
 //    The key's repeats are swallowed until it is let go.
+//  - Go to the album or artist (S43, K6): a link or a Go to item in any panel shows that album's or artist's tracks in the
+//    Browser through the element the registry picks (SimPlaylistMenuSearch.h's navigationOwner), as a container row's Show
+//    over all of Local whatever the split, with the Browser's focus on the track it came from and the focus on screen in
+//    the embedded Browser, or left in a clicked panel that shows the Browser. The field, its text and its results stay;
+//    Back goes to the field. With no Browser panel on screen the shell is asked for the element's page before anything is
+//    written. Nothing found beeps.
 //  - Esc clears the text; on an empty field it focuses the embedded Browser.
 //  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
 //    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown; never while

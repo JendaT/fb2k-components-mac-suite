@@ -13,7 +13,9 @@
 //  alive), Cmd+F in jl_search's field (isSearchKeyEquivalent) and the Cmd+Shift+F shortcut (isSearchPageShortcut). The
 //  windows here are never ordered in: their visibility is a property the test sets.
 //
-//  S43: Back's key (isBackKey, isDeleteKeyEvent), its element in a window (backOwner) and its steps (backStep).
+//  S43: Back's key (isBackKey, isDeleteKeyEvent), its element in a window (backOwner) and its steps (backStep); and for a
+//  navigation (K6), which elements the user can reach (searchReachable, anySearchReachable) and which one runs it from a
+//  panel (navigationOwner; the order itself is Tests/BrowserLinksTests.cpp's).
 //
 // TEST_FRAMEWORKS: AppKit
 
@@ -60,6 +62,16 @@
     return self.held;
 }
 - (void)backFromBrowser {
+}
+@end
+
+// One that goes to an album or artist, as every jl_search does, with whether its page was asked for in vain.
+@interface MenuSearchTestNavigator : MenuSearchTestBackOwner
+@property (nonatomic) BOOL pageUnanswered;
+@end
+
+@implementation MenuSearchTestNavigator
+- (void)navigateTo:(const BrowserLinks::Navigation &)navigation {
 }
 @end
 
@@ -420,6 +432,66 @@ int main(void) {
         [second.view removeFromSuperview];
         [page removeFromSuperview];
         CHECK(visibleSearchFieldOwner(window) == nil, "both views out of the window: none");
+    }
+
+    g_context = "which elements a navigation can reach";
+    @autoreleasepool {
+        MenuSearchTestWindow *window = testWindow(YES);
+        MenuSearchTestWindow *other = testWindow(YES);
+        const auto element = [](NSView *parent) {
+            MenuSearchTestNavigator *made = [[MenuSearchTestNavigator alloc] init];
+            made.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+            [parent addSubview:made.view];
+            registerSearchFieldOwner(made);
+            return made;
+        };
+        CHECK(!anySearchReachable(true), "none registered: none");
+        MenuSearchTestNavigator *unloaded = [[MenuSearchTestNavigator alloc] init];
+        CHECK(!searchReachable(unloaded, true), "one whose view isn't loaded: no");
+        NSView *page = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 200, 200)];
+        [window.contentView addSubview:page];
+        MenuSearchTestNavigator *first = element(page);
+        CHECK(searchReachable(first, true), "on screen with a Browser panel: yes");
+        CHECK(!searchReachable(first, false), "on screen with none, so nothing would bring one up: no");
+        page.hidden = YES;
+        CHECK(searchReachable(first, false), "on a hidden page of a visible window: the shell can show it");
+        first.pageUnanswered = YES;
+        CHECK(!searchReachable(first, false), "but not once its page was asked for in vain");
+        CHECK(searchReachable(first, true), "while a Browser panel shows, it counts");
+        first.pageUnanswered = NO;
+        window.shown = NO;
+        CHECK(!searchReachable(first, false) && !searchReachable(first, true), "in a closed window: no");
+        window.shown = YES;
+        CHECK(anySearchReachable(false), "and any reachable one makes links live");
+        MenuSearchTestOwner *plain = [[MenuSearchTestOwner alloc] init];
+        plain.view = page;
+        CHECK(!searchReachable(plain, true), "an owner that doesn't navigate: no");
+        CHECK(!searchReachable(nil, true), "nor nil");
+
+        g_context = "which element runs a navigation";
+        page.hidden = NO;
+        MenuSearchTestNavigator *second = element(window.contentView);
+        MenuSearchTestNavigator *far = element(other.contentView);
+        NSView *embedded = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 50, 50)];
+        [second.view addSubview:embedded];
+        NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(200, 0, 50, 50)];
+        [window.contentView addSubview:panel];
+        CHECK(navigationOwner(embedded, true, true) == second, "the one that embeds the panel");
+        CHECK(navigationOwner(panel, false, true) == first, "from a plain panel, the first seen in its window");
+        page.hidden = YES;
+        CHECK(navigationOwner(panel, false, true) == second, "not one on a hidden page while another shows");
+        far.held = YES;
+        CHECK(navigationOwner(panel, true, true) == far, "from a panel showing the Browser, the one whose Show it holds");
+        CHECK(navigationOwner(panel, false, true) == second, "from a plain one, its own window's first");
+        second.view.hidden = YES;
+        CHECK(navigationOwner(panel, false, true) == first, "with none seen there, the first in it");
+        [first.view removeFromSuperview];
+        [second.view removeFromSuperview];
+        CHECK(navigationOwner(panel, false, true) == far, "with none there, the holder elsewhere");
+        CHECK(navigationOwner(panel, false, false) == nil, "none reachable: none");
+        [far.view removeFromSuperview];
+        [page removeFromSuperview];
+        [panel removeFromSuperview];
     }
 
     }

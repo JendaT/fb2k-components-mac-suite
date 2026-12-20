@@ -1,0 +1,137 @@
+//
+//  SimPlaylistController+Links.mm
+//  foo_simplaylist_mac
+//
+//  See SimPlaylistController+Links.h.
+//
+
+#import "SimPlaylistController+Links.h"
+#import "SimPlaylistController+Binding.h"
+#import "SimPlaylistController+Private.h"
+#import "SimPlaylistMenuSearch.h"
+#import "SimPlaylistView.h"
+#include "../Core/PlaylistViewportSession.h"
+#import "../Integration/PlaylistCallbacks.h"
+#include "../Integration/PlayRouterService.h"
+#include "../Integration/SdkPlaylistHost.h"
+
+#include <string>
+#include <vector>
+
+using BrowserLinks::LinkKind;
+using simplaylist::PlaylistRef;
+
+namespace {
+
+// The fields a key is made of, in the script Local's album and artist rows use, so a link's key finds what theirs does.
+// Compiled once; main thread.
+LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
+    static const titleformat_object::ptr script = [] {
+        titleformat_object::ptr compiled;
+        titleformat_compiler::get()->compile_safe(compiled, LocalGroups::kScript);
+        return compiled;
+    }();
+    pfc::string8 text;
+    if (track.is_empty() || script.is_empty() || !track->format_title(nullptr, text, script, nullptr)) return {};
+    return LocalGroups::split(text.c_str());
+}
+
+}  // namespace
+
+@implementation SimPlaylistController (Links)
+
+- (void)offerLinksFor:(const std::optional<PlaylistRef> &)ref {
+    const BOOL offered = simplaylist::browsingOn() && ref.has_value();
+    self->_playlistView.showsBrowser = offered && self->_host->roleOf(*ref) == simplaylist::PlaylistRole::Browser;
+    self->_playlistView.linksOffered = offered;
+}
+
+- (void)linksNoteShowing:(const std::optional<PlaylistRef> &)ref {
+    self->_linkListSerial++;
+    [self->_playlistView cancelPendingLink];
+    [self offerLinksFor:ref];
+}
+
+- (void)linksNoteBrowsing {
+    [self offerLinksFor:self->_session->current()];
+}
+
+- (void)linksNoteChanges:(const simplaylist::PlaylistChanges &)changes {
+    const std::optional<PlaylistRef> &current = self->_session->current();
+    if (!current) return;
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (delta.ref != *current || !delta.movesTracks) continue;
+        self->_linkListSerial++;
+        [self->_playlistView cancelPendingLink];
+        return;
+    }
+}
+
+// Whether the user can see a Browser panel: this one, by whatever binding it shows the Browser, or any bound to it (S21).
+- (BOOL)browserPanelVisible {
+    return self->_playlistView.showsBrowser || SimPlaylistVisibleBrowserPanelExists();
+}
+
+- (BOOL)linksLive {
+    if (!self->_playlistView.linksOffered || simplaylist::searchFieldOwners().count == 0 || !simplaylist::browsingOn()) return NO;
+    return simplaylist::anySearchReachable([self browserPanelVisible]);
+}
+
+// The track at an index of the playlist on screen; none when there is none there.
+- (metadb_handle_ptr)linkTrackAt:(NSInteger)index {
+    metadb_handle_ptr track;
+    const std::optional<PlaylistRef> &current = self->_session->current();
+    const t_size playlist = current ? self->_host->indexOf(*current) : SIZE_MAX;
+    if (playlist != SIZE_MAX && index >= 0) playlist_manager::get()->playlist_get_item_handle(track, playlist, (t_size)index);
+    return track;
+}
+
+- (nullable NSString *)linkKeyOfKind:(LinkKind)kind atIndex:(NSInteger)index {
+    const std::string key = BrowserLinks::linkTarget(kind, fieldsOf([self linkTrackAt:index])).key;
+    return [NSString stringWithUTF8String:key.c_str()];
+}
+
+- (LinkKind)linkKindForRange:(NSRange)range {
+    if (range.length > BrowserLinks::kGroupLinkMaxTracks) return LinkKind::None;
+    std::vector<LocalGroups::Fields> fields;
+    fields.reserve(range.length);
+    for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
+        const metadb_handle_ptr track = [self linkTrackAt:(NSInteger)i];
+        if (track.is_empty()) return LinkKind::None;  // the list has changed since: its reload asks again
+        fields.push_back(fieldsOf(track));
+    }
+    return BrowserLinks::groupLink(fields);
+}
+
+// The wait is over. An edit the callbacks noted and no flush has brought yet would have cancelled it, so it is brought
+// first: the index is the clicked track's only while the list is as it was.
+- (void)goToLink:(LinkKind)kind atIndex:(NSInteger)index {
+    const uint64_t list = self->_linkListSerial;
+    SimPlaylistCallbackManager::instance().flushPendingNow();
+    if (self->_linkListSerial != list) return;
+    [self goTo:kind fromTrack:[self linkTrackAt:index]];
+}
+
+- (nullable NSString *)goToTitleOfKind:(LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
+    if (track.is_empty() || ![self linksLive]) return nil;
+    const std::string title = BrowserLinks::goToTitle(kind, BrowserLinks::linkTarget(kind, fieldsOf(track)).label);
+    return title.empty() ? nil : [NSString stringWithUTF8String:title.c_str()] ?: @"";
+}
+
+- (void)goTo:(LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
+    BrowserLinks::Navigation go;
+    go.kind = kind;
+    go.target = BrowserLinks::linkTarget(kind, fieldsOf(track));
+    go.fromBrowserPanel = self->_playlistView.showsBrowser;
+    id<SimPlaylistSearchFieldOwner> element =
+        simplaylist::navigationOwner(self.view, go.fromBrowserPanel, [self browserPanelVisible]);
+    if (!element || go.target.key.empty()) {
+        NSBeep();
+        return;
+    }
+    go.location = track->get_path();
+    go.subsong = track->get_subsong_index();
+    [element navigateTo:go];
+}
+
+@end

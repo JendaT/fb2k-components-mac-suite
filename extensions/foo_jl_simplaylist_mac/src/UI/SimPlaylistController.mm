@@ -14,9 +14,9 @@
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistController+Find.h"
 #import "SimPlaylistController+HeaderSort.h"
+#import "SimPlaylistController+Links.h"
 #import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
-#include "../Core/BrowserLinks.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
 #import "SimPlaylistColumnsController.h"
@@ -781,6 +781,8 @@
     if (removed) [CATransaction commit];
     // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
     [self headerSortNoteChanges:*changes];
+    // So does a clicked link's wait (K6).
+    [self linksNoteChanges:*changes];
     // A role panel's band reads its playlist's origin again after an edit of it (W14, K18).
     [self refreshRoleBandForChanges:*changes];
     // And with Browsing on, a panel showing the Browser its echo after an edit of another playlist, Now Playing (W17).
@@ -890,6 +892,7 @@
 - (void)handleBrowsingChangedEcho:(NSNotification *)notification {
     _panel.updateEchoIndicator();
     simplaylist::runGuarded("Browsing change", ^{
+        [self linksNoteBrowsing];  // K6: off with it, on again in every panel with a playlist
         simplaylist::refreshPlaylistKinds();
         const simplaylist::KindPin pin = [self kindPinFor:[self kindShown]];
         if (pin.style == _kindPin.style) {
@@ -935,24 +938,39 @@
     [_commands activateIndex:playlistIndex preserveQueue:preserveQueue];
 }
 
-// The links (K6): none yet, and never asked, as nothing sets the view's linksOffered.
+// The links (K6): SimPlaylistController+Links.h's.
 - (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
-    return NO;
+    __block BOOL live = NO;
+    simplaylist::runGuarded("Links", ^{
+        live = [self linksLive];
+    });
+    return live;
 }
 
 - (nullable NSString *)playlistView:(SimPlaylistView *)view
                       linkKeyOfKind:(BrowserLinks::LinkKind)kind
                     atPlaylistIndex:(NSInteger)playlistIndex {
-    return nil;
+    __block NSString *key = nil;
+    simplaylist::runGuarded("Link key", ^{
+        key = [self linkKeyOfKind:kind atIndex:playlistIndex];
+    });
+    return key;
 }
 
 - (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
-    return BrowserLinks::LinkKind::None;
+    __block BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    simplaylist::runGuarded("Group link", ^{
+        kind = [self linkKindForRange:range];
+    });
+    return kind;
 }
 
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
      atPlaylistIndex:(NSInteger)playlistIndex {
+    simplaylist::runGuarded("Go to link", ^{
+        [self goToLink:kind atIndex:playlistIndex];
+    });
 }
 
 - (void)playlistView:(SimPlaylistView *)view
@@ -963,8 +981,10 @@
     t_size activePlaylist;
     const BOOL active = [self resolvePanelPlaylist:&activePlaylist];
     metadb_handle_list handles;
+    metadb_handle_ptr clicked;  // the track under the mouse, which the Go to items are for (K6): none on empty space
     if (active) {
         auto pm = playlist_manager::get();
+        if (clickedIndex >= 0) pm->playlist_get_item_handle(clicked, activePlaylist, (t_size)clickedIndex);
         t_size itemCount = pm->playlist_get_item_count(activePlaylist);
 
         // Collect indices to array first (can't modify C++ objects in blocks)
@@ -1004,7 +1024,7 @@
 
     // Build context menu. Its Display Style submenu's live preview keeps the right-clicked track in place.
     [self pinStylePreviewAtPoint:point];
-    [_contextMenu showForHandles:handles atPoint:point inView:view];
+    [_contextMenu showForHandles:handles clickedTrack:clicked atPoint:point inView:view];
     [self styleMenuTrackingDidReturn];
 }
 
@@ -1132,6 +1152,15 @@
     simplaylist::runGuarded("Show in Browser", ^{
         [self->_commands showIndices:selection];
     });
+}
+
+// The menu's Go to items (K6): SimPlaylistController+Links.h's.
+- (nullable NSString *)contextMenuGoToTitleOfKind:(BrowserLinks::LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
+    return [self goToTitleOfKind:kind forTrack:track];
+}
+
+- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
+    [self goTo:kind fromTrack:track];
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
@@ -1290,7 +1319,7 @@
         if (playlist < 0 || !playlist_manager::get()->playlist_get_item_handle(first, (t_size)playlist, 0)) return;
         metadb_handle_list handles;
         handles.add_item(first);
-        menu = [self->_contextMenu menuForHandles:handles];
+        menu = [self->_contextMenu menuForHandles:handles clickedTrack:first];
     });
     return menu;
 }

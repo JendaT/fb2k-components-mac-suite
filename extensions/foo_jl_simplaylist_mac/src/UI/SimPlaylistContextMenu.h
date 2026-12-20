@@ -2,7 +2,8 @@
 //  SimPlaylistContextMenu.h
 //  foo_simplaylist_mac
 //
-//  The track context menu: with Browsing on, Show in Browser (W16); Reload Info
+//  The track context menu: with Browsing on, Go to Album and Go to Artist of
+//  the clicked track (K6) and Show in Browser (W16); Reload Info
 //  and its progress rows, Remove, the Sort submenu, the host's Display Style
 //  submenu, the host's commands, decorator actions and Focus Playing Now, which
 //  a bound panel offers only for its own playlist. SimPlaylist's own items and
@@ -16,6 +17,7 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
+#include "../Core/BrowserLinks.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -24,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol SimPlaylistContextMenuHost <NSObject>
 - (void)contextMenuRemoveSelection;
+// Go to Album and Go to Artist (S43, K6) for the clicked track: the item's title, nil to leave it out; and its action.
+- (nullable NSString *)contextMenuGoToTitleOfKind:(BrowserLinks::LinkKind)kind forTrack:(const metadb_handle_ptr &)track;
+- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind fromTrack:(const metadb_handle_ptr &)track;
 // Show in Browser (W16): the view's selection at the click into the router's Browser, through the commands. The menu
 // offers it only while the commands' -mayShowInBrowser holds and a Browser panel the user can see exists (S21).
 - (void)contextMenuShowSelectionInBrowser;
@@ -48,11 +53,16 @@ NS_ASSUME_NONNULL_BEGIN
                     commands:(PlaylistCommands *)commands NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
 
-- (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view;
+// handles: the tracks the menu acts on, the selection. clickedTrack: the one under the mouse, which the Go to items are
+// for; null on empty space.
+- (void)showForHandles:(metadb_handle_list_cref)handles
+          clickedTrack:(const metadb_handle_ptr &)clickedTrack
+               atPoint:(NSPoint)point
+                inView:(NSView *)view;
 
 #if SIMPLAYLIST_PROBE
-// The menu -showForHandles:atPoint:inView: pops up, built and not shown.
-- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles;
+// The menu -showForHandles:clickedTrack:atPoint:inView: pops up, built and not shown.
+- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles clickedTrack:(const metadb_handle_ptr &)clickedTrack;
 #endif
 
 @end

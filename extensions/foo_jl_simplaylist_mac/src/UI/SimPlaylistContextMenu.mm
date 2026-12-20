@@ -37,6 +37,8 @@ struct ReloadOperation {
     menu_tree_item::ptr _contextMenuRoot;
     // Store handles for custom menu actions (Reload Info)
     metadb_handle_list _contextMenuHandles;
+    // The track under the mouse, for the Go to items (K6); null for none
+    metadb_handle_ptr _clickedTrack;
     // Active reload operations for progress tracking
     std::vector<ReloadOperation> _reloadOperations;
 }
@@ -53,9 +55,13 @@ struct ReloadOperation {
     return self;
 }
 
-- (void)showForHandles:(metadb_handle_list_cref)handles atPoint:(NSPoint)point inView:(NSView *)view {
+- (void)showForHandles:(metadb_handle_list_cref)handles
+          clickedTrack:(const metadb_handle_ptr &)clickedTrack
+               atPoint:(NSPoint)point
+                inView:(NSView *)view {
+    const metadb_handle_ptr clicked = clickedTrack;
     simplaylist::runGuarded("Context menu build", ^{
-        NSMenu *menu = [self menuForHandles:handles];
+        NSMenu *menu = [self menuForHandles:handles clickedTrack:clicked];
         if (!menu) return;
 
         // Show menu
@@ -66,7 +72,7 @@ struct ReloadOperation {
 }
 
 // The track menu for these tracks, its manager and handles kept for the click handlers; nil when the host builds none.
-- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles {
+- (nullable NSMenu *)menuForHandles:(metadb_handle_list_cref)handles clickedTrack:(const metadb_handle_ptr &)clickedTrack {
     // Clear previous managers
     _contextMenuRoot.release();
     _contextMenuManager.release();
@@ -74,6 +80,7 @@ struct ReloadOperation {
 
     // Store handles for custom menu actions
     _contextMenuHandles = handles;
+    _clickedTrack = clickedTrack;
 
     // Create context menu manager
     auto cmm = contextmenu_manager_v2::tryGet();
@@ -119,6 +126,27 @@ struct ReloadOperation {
 }
 
 #pragma mark - SimPlaylistTrackMenuSource
+
+// K6: the clicked track's album and artist, as the links have them.
+- (nullable NSString *)trackMenuGoToAlbumTitle {
+    return [_host contextMenuGoToTitleOfKind:BrowserLinks::LinkKind::Album forTrack:_clickedTrack];
+}
+
+- (nullable NSString *)trackMenuGoToArtistTitle {
+    return [_host contextMenuGoToTitleOfKind:BrowserLinks::LinkKind::Artist forTrack:_clickedTrack];
+}
+
+- (void)goToAlbumClicked:(NSMenuItem *)sender {
+    simplaylist::runGuarded("Go to album", ^{
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Album fromTrack:self->_clickedTrack];
+    });
+}
+
+- (void)goToArtistClicked:(NSMenuItem *)sender {
+    simplaylist::runGuarded("Go to artist", ^{
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Artist fromTrack:self->_clickedTrack];
+    });
+}
 
 // W16: Show in Browser applies here (Browsing on, not the Browser); NO with Browsing off, with nothing read past the mode.
 - (BOOL)trackMenuShowsShowInBrowser {

@@ -15,6 +15,8 @@
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
     [menu setAutoenablesItems:NO];
 
+    [self appendGoToSectionToMenu:menu source:source];
+
     [self appendBrowsingSectionToMenu:menu source:source];
 
     [self appendReloadSectionToMenu:menu source:source];
@@ -26,6 +28,23 @@
 
     [self appendFocusPlayingNowItemToMenu:menu source:source];
     return menu;
+}
+
+// S43, K6: the clicked track's album and artist, each left out with no title, and a separator after whichever there is.
++ (void)appendGoToSectionToMenu:(NSMenu *)menu source:(id<SimPlaylistTrackMenuSource>)source {
+    NSString *album = [source trackMenuGoToAlbumTitle];
+    NSString *artist = [source trackMenuGoToArtistTitle];
+    if (album) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:album action:@selector(goToAlbumClicked:) keyEquivalent:@""];
+        item.target = source;
+        [menu addItem:item];
+    }
+    if (artist) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:artist action:@selector(goToArtistClicked:) keyEquivalent:@""];
+        item.target = source;
+        [menu addItem:item];
+    }
+    if (album || artist) [menu addItem:[NSMenuItem separatorItem]];
 }
 
 // W16, K14: Show in Browser, with Browsing on, in any panel but the Browser's, and a separator. Its key is the view's

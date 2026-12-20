@@ -4,7 +4,9 @@
 //
 //  The track context menu's own items and their order, around the host's commands, which UI/SimPlaylistContextMenu.mm
 //  appends from the SDK where they go:
-//  - with Browsing on, outside the Browser, Show in Browser and a separator first (p7-design W16, K14);
+//  - where links are live (unified-search design S43, K6), Go to Album "X" and Go to Artist "Y" of the clicked track, the
+//    ones it has, and a separator first;
+//  - with Browsing on, outside the Browser, Show in Browser and a separator (p7-design W16, K14);
 //  - Reload Info, Remove but for the Browser's panel with Browsing on (S43, K1), a disabled row for each reload still
 //    running, a separator;
 //  - the Sort submenu ("Sort", or "Sort Selection" with two or more tracks selected) and the Display Style item, then a
@@ -40,6 +42,10 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 // What the menu is built from, and where its items' actions go.
 @protocol SimPlaylistTrackMenuSource <NSObject>
 // Each read once a build, in this order.
+// The titles of Go to Album and Go to Artist, for the clicked track (K6); nil leaves the item out. Both nil with Browsing
+// off, with no jl_search element that can be reached and with no track clicked.
+- (nullable NSString *)trackMenuGoToAlbumTitle;
+- (nullable NSString *)trackMenuGoToArtistTitle;
 // Show in Browser applies in this panel (PlaylistCommands' -mayShowInBrowser): NO with Browsing off.
 - (BOOL)trackMenuShowsShowInBrowser;
 // Remove is in the menu: NO in a panel showing the router's Browser with Browsing on, where nothing is removed.
@@ -54,6 +60,8 @@ inline constexpr NSInteger kSortSelectionOnlyFlag = 1 << 16;
 - (BOOL)trackMenuFocusPlayingNowEnabled;
 
 // The items' actions, each sent to the source.
+- (void)goToAlbumClicked:(NSMenuItem *)sender;
+- (void)goToArtistClicked:(NSMenuItem *)sender;
 - (void)showInBrowserClicked:(NSMenuItem *)sender;
 - (void)reloadInfoClicked:(NSMenuItem *)sender;
 - (void)removeSelectedTracksClicked:(NSMenuItem *)sender;

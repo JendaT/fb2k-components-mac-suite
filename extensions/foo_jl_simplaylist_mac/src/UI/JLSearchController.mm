@@ -26,6 +26,7 @@
 #include "../Core/LocalScope.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
+#import "../Core/PlaylistCommands.h"
 #include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchRowVerbs.h"
@@ -33,9 +34,11 @@
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #include "../Integration/SourceHost.h"
+#include "../../../../shared/jl_search_page.h"
 
 #include <memory>
 #include <optional>
@@ -132,6 +135,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // A child kept out of the accessibility tree, with all it holds: the embedded Browser while the results cover it (U3-1
 // M11; at alpha 0 it would stay in the tree). nil for none.
 @property (nonatomic, weak, nullable) NSView *accessibilityHiddenView;
+@property (nonatomic, copy, nullable) void (^onUnhide)(void);  // shown again after it or an ancestor was hidden
 @end
 
 @implementation JLSearchRootView
@@ -146,6 +150,11 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         }
     }
     return self;
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if (_onUnhide) _onUnhide();
 }
 
 - (BOOL)isFlipped {
@@ -226,8 +235,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     BOOL _typing;                           // an edit came less than kInstantShowDelayMs ago, with no Down since
     uint64_t _settledEdits;                 // the text (_edits) and the source whose settle or Show came last
     std::optional<size_t> _settledSource;   // none before one
-    uint64_t _browserInput;                 // mouse-downs and key-downs in a panel showing the Browser so far
-    id _inputMonitor;                       // the event monitor that counts them, in Instant only
+    uint64_t _browserInput;                 // mouse-downs and key-downs in a panel showing the Browser so far, and navigations
+    id _inputMonitor;                       // the event monitor that counts them: in Instant, and while a navigation runs
+    // Go to the album or artist (S43, K6).
+    BOOL _navigating;                       // a navigation's outcome is awaited
+    BOOL _navigatingFromBrowser;            // it came from a panel showing the Browser
+    BOOL _pageUnanswered;                   // pageUnanswered's, until the element is next seen
 #if SIMPLAYLIST_PROBE
     NSUInteger _probeRepeatsSwallowed;
     NSUInteger _probeCovers;
@@ -380,6 +393,10 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     root.onSearchKey = ^{
         [weakSelf focusField];
     };
+    root.onUnhide = ^{
+        JLSearchController *strongSelf = weakSelf;
+        if (strongSelf) strongSelf->_pageUnanswered = NO;
+    };
     root.searchKeyScope = _bar;
     root.resultsKeyScope = _results;
     self.view = root;
@@ -441,9 +458,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _mode = mode;
     if (instant) {
         [self watchBrowserInput];
-    } else if (_inputMonitor) {
-        [NSEvent removeMonitor:_inputMonitor];
-        _inputMonitor = nil;
+    } else {
+        [self stopWatchingInput];
     }
     if (_session && _session->splitLocal() != split) {
         [self reopenSession];
@@ -481,6 +497,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _pending.reset();
     _showToken++;
     _spinnerDue = NO;
+    [self forgetNavigation];  // it went with the old session
     _focusedItem.reset();
     _results.selectedIndex = -1;
     if (_results.hasFocus) [_bar focusKeepingText];
@@ -776,16 +793,29 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self noteSettled];
 }
 
-// In Instant, the mouse-downs and key-downs of the app counted when they go to a panel showing the Browser.
+// The mouse-downs and key-downs of the app, counted when they go to a panel showing the Browser: in Instant always, and in
+// either mode while a navigation runs, which some of them drop.
 - (void)watchBrowserInput {
     if (_inputMonitor) return;
     __weak JLSearchController *weakSelf = self;
     _inputMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown |
                                                                   NSEventMaskOtherMouseDown | NSEventMaskKeyDown
                                                           handler:^NSEvent *_Nullable(NSEvent *event) {
-        [weakSelf countBrowserInput:event];
+        [weakSelf inputSeen:event];
         return event;
     }];
+}
+
+// Not from inside the monitor's own block.
+- (void)stopWatchingInput {
+    if (!_inputMonitor || _mode == SearchMode::Instant || _navigating) return;
+    [NSEvent removeMonitor:_inputMonitor];
+    _inputMonitor = nil;
+}
+
+- (void)inputSeen:(NSEvent *)event {
+    if (_navigating && !_navigatingFromBrowser) [self dropNavigation];
+    [self countBrowserInput:event];
 }
 
 - (void)countBrowserInput:(NSEvent *)event {
@@ -827,6 +857,109 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         return;
     }
     [self focusBrowserAtFirstItem:![self browserHasFocusItem]];
+}
+
+#pragma mark - Go to the album or artist (S43, K6)
+
+- (BOOL)pageUnanswered {
+    NSView *view = [self searchFieldOwnerView];
+    if (_pageUnanswered && simplaylist::searchFieldOwnerShowsIn(view, view.window)) _pageUnanswered = NO;
+    return _pageUnanswered;
+}
+
+// A link or a Go to item in any panel, as the registry picked this element for it. A container Show by Local's key, in the
+// session every other Show goes through; the field's text, its results and their dismissal stay. It is input in the
+// Browser, so a settle pending is cancelled and a running one's write dropped, and so is its own write by any input there
+// after it. From a panel that doesn't show the Browser any press or key in the app drops it, as it would otherwise change
+// the page and take the focus from what the user went on to.
+- (void)navigateTo:(const BrowserLinks::Navigation &)navigation {
+    _browserInput++;
+    [self cancelSettle];
+    [self noteSettled];
+    const uint64_t input = _browserInput;
+    const bool fromBrowser = navigation.fromBrowserPanel;
+    const uint64_t token = ++_showToken;
+    _spinnerDue = NO;
+    _navigating = YES;
+    _navigatingFromBrowser = fromBrowser;
+    [self watchBrowserInput];
+
+    simplaylist::search::HostNavigation ask;
+    ask.kind = navigation.kind == BrowserLinks::LinkKind::Album ? SearchSession::EntityKind::Album
+                                                                : SearchSession::EntityKind::Artist;
+    ask.key = navigation.target.key;
+    ask.label = navigation.target.label;
+    ask.location = navigation.location;
+    ask.subsong = navigation.subsong;
+    __weak JLSearchController *weakSelf = self;
+    ask.wanted = [weakSelf, input] {
+        JLSearchController *strongSelf = weakSelf;
+        return strongSelf && strongSelf->_browserInput == input;
+    };
+    ask.browserVisible = [fromBrowser] { return fromBrowser || SimPlaylistVisibleBrowserPanelExists(); };
+    ask.askForPage = [weakSelf] {
+        NSWindow *window = [weakSelf searchFieldOwnerView].window;
+        if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
+    };
+    [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place) {
+        [weakSelf navigationEnded:outcome place:place token:token];
+    });
+    [self armSpinner:token];
+    [self refreshStrip];
+}
+
+// Dropped in silence: the user went on to something else.
+- (void)dropNavigation {
+    if (_session) _session->cancelNavigation();
+    _showToken++;
+    _spinnerDue = NO;
+    [self forgetNavigation];
+    [self refreshStrip];
+}
+
+// Over, or its session's Show is another's now. The monitor goes a turn later, as this may run in its block.
+- (void)forgetNavigation {
+    if (!_navigating) return;
+    _navigating = NO;
+    __weak JLSearchController *weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf stopWatchingInput];
+    });
+}
+
+// A navigation's outcome. The Browser's focus and selection go to the track it came from, or the first; the focus on
+// screen to the embedded Browser, but a clicked panel that shows the Browser keeps it. Back goes to the field. Nothing
+// found, no panel to show it in and a failure beep; one the user's own input dropped is silent.
+- (void)navigationEnded:(ShowOutcome)outcome place:(std::optional<size_t>)place token:(uint64_t)token {
+    if (token != _showToken) return;
+    const BOOL fromBrowser = _navigatingFromBrowser;
+    _showToken++;
+    _spinnerDue = NO;
+    [self forgetNavigation];
+    if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
+        _shownFrom = ShowOrigin{_edits, std::nullopt, std::string()};
+        [self selectInBrowser:place.value_or(0)];
+        NSWindow *window = self.view.window;
+        if (!fromBrowser && _browser && window) [window makeFirstResponder:_browser.playlistView];
+    } else if (outcome != ShowOutcome::Nothing) {
+        if (outcome == ShowOutcome::NoPanel) _pageUnanswered = YES;
+        NSBeep();
+    }
+    [self refresh];
+}
+
+// The Browser playlist's focus and its whole selection, at one track; its panels scroll to it.
+- (void)selectInBrowser:(size_t)place {
+    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
+    if (!browser) return;
+    auto manager = playlist_manager::get();
+    if (place >= manager->playlist_get_item_count(*browser)) return;
+    // From outside for every panel, the clicked one too, whose press may have pushed the same index in the list before.
+    if (const std::optional<simplaylist::PlaylistRef> ref = simplaylist::SdkPlaylistHost().refAt(*browser)) {
+        [PlaylistCommands forgetPushedFocusIn:ref];
+    }
+    manager->playlist_set_selection(*browser, pfc::bit_array_true(), pfc::bit_array_one(place));
+    manager->playlist_set_focus_item(*browser, place);
 }
 
 #pragma mark - The results
@@ -887,6 +1020,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (!(_session && _session->showing())) {
         _showToken++;
         _spinnerDue = NO;
+        [self forgetNavigation];
     }
     if (_mode == SearchMode::Instant) [self noteTyping];
     [self followInstant:YES];
@@ -965,6 +1099,7 @@ uint64_t g_probeRefreshNs = 0;
     _askedFrom = ShowOrigin{_edits, std::nullopt, std::string()};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
+    [self forgetNavigation];
     __weak JLSearchController *weakSelf = self;
     [self session].returnPressed([weakSelf, token](ShowOutcome outcome, std::string message) {
         [weakSelf showEnded:outcome message:message token:token];
@@ -1022,6 +1157,7 @@ uint64_t g_probeRefreshNs = 0;
     _askedFrom = ShowOrigin{_edits, item, [self rowIdOf:item]};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
+    [self forgetNavigation];
     __weak JLSearchController *weakSelf = self;
     _session->rowVerb(item, verb, [weakSelf, token, shows](ShowOutcome outcome, std::string message) {
         [weakSelf verbEnded:outcome message:message token:token shows:shows];
