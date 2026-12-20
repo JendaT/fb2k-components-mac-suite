@@ -228,6 +228,13 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
     return @[];
 }
 
++ (BOOL)showsQueuePosition:(nullable NSArray<ColumnDefinition *> *)columns {
+    for (ColumnDefinition *column in columns) {
+        if (column.kind == ColumnKindQueuePosition) return YES;
+    }
+    return NO;
+}
+
 + (BOOL)rowsAlwaysShows:(ColumnDefinition *)column {
     return [@[@"builtin.playing", @"builtin.title", @"builtin.artist"] containsObject:column.identifier ?: @""];
 }

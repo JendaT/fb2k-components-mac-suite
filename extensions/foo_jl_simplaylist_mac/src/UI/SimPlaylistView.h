@@ -37,6 +37,10 @@ namespace BrowserLinks { enum class LinkKind; }
 // Column definitions. Setting them sizes the document (-updateDocumentSize), as setting groupColumnWidth or
 // decorationGutterWidth does: each changes its width only.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
+// What the Rows style draws right of a row's title and artist, in order (K3; Core/RowsBand.h says where). nil, the default,
+// is the built-in Duration alone; an empty list is no columns. Setting it drops Rows' texts and the link under the mouse,
+// and redraws a view drawing Rows.
+@property (nonatomic, copy, nullable) NSArray<ColumnDefinition *> *rowsColumns;
 
 // SPARSE GROUP MODEL - O(G) storage for G groups instead of O(N) for N tracks. What the view
 // shows, not what detection found: the controller holds that. These change only through
@@ -223,6 +227,12 @@ namespace BrowserLinks { enum class LinkKind; }
 // Clear cached data (call when playlist changes)
 - (void)clearFormattedValuesCache;
 
+// The queue changed (K3): each style keeps its texts over a switch to another, so both styles' go when either set shows the
+// queue position, whichever is drawn, and it redraws when the drawn one does.
+- (void)queuePositionsChanged;
+// Whether what's drawn has rowsColumns: Rows does, and List and Grid, whose open group is List's, have columns.
+@property (nonatomic, readonly) BOOL drawsRowsColumns;
+
 // Says which groups' art it needs now rather than at the next draw, for when what's in view has
 // changed. Does nothing until it's in a window.
 - (void)prepareArt;
@@ -247,10 +257,10 @@ namespace BrowserLinks { enum class LinkKind; }
 // -clearFormattedValuesCache makes it ask again for every row. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex;
 
-// The Rows style's text for a track (p6-design Y5): title, artist and length, always three strings, artist and length
-// possibly empty. Asked only by a Rows draw, never by List's. The view caches it as it does the column values, in an
-// NSCache of its own that -clearFormattedValuesCache empties too. nil draws the row with no text and asks again at the
-// next draw.
+// The Rows style's text for a track (p6-design Y5, K3): title, artist, then one string for each of rowsColumns, as drawn, any
+// of them possibly empty (with rowsColumns nil, the length). Asked only by a Rows draw, never by List's. The view caches it
+// as it does the column values, in an NSCache of its own that -clearFormattedValuesCache empties too, and takes a string
+// that isn't there as empty. nil draws the row with no text and asks again at the next draw.
 - (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex;
 
 // Album art for the group whose first track is at playlistIndex, from memory: the image, the placeholder while it's

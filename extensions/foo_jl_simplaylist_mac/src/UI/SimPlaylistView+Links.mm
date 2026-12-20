@@ -193,17 +193,20 @@ constexpr CGFloat kHoverMargin = 2;
     link.index = index;
     NSRect text = NSZeroRect;
     NSString *drawn = nil;
-    if (rowsStyle) {
+    const NSInteger column = rowsStyle ? [self rows_columnAtX:point.x index:index] : [self columnAtX:point.x];
+    if (column >= 0) {
+        ColumnDefinition *definition = (rowsStyle ? [self rows_shownColumns] : self.columns)[(NSUInteger)column];
+        link.kind = BrowserLinks::columnLink(definition.identifier.UTF8String ?: "", definition.pattern.UTF8String ?: "");
+        link.place = (int)column;
+        if (link && rowsStyle) {
+            text = [self rows_columnTextRectForIndex:index column:column text:&drawn];
+        } else if (link) {
+            text = [self cellTextRectForIndex:index column:column text:&drawn];
+        }
+    } else if (rowsStyle) {
         link.kind = LinkKind::Artist;
         link.place = BrowserLinks::kArtistLinePlace;
         text = [self rows_artistTextRectForIndex:index text:&drawn];
-    } else {
-        const NSInteger column = [self columnAtX:point.x];
-        if (column < 0) return Link{};
-        ColumnDefinition *definition = self.columns[(NSUInteger)column];
-        link.kind = BrowserLinks::columnLink(definition.identifier.UTF8String ?: "", definition.pattern.UTF8String ?: "");
-        link.place = (int)column;
-        if (link) text = [self cellTextRectForIndex:index column:column text:&drawn];
     }
     if (!link || !NSPointInRect(point, text)) return Link{};
     NSString *key = [self.delegate playlistView:self linkKeyOfKind:link.kind atPlaylistIndex:index];

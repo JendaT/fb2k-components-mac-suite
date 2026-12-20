@@ -48,8 +48,8 @@ inline LinkKind patternLink(std::string_view pattern) {
     return LinkKind::None;
 }
 
-// A List column's: the built-in Artist and Album, and a custom column by its pattern. No other links: not Album Artist,
-// Artist/album, an SDK column, nor another built-in whose pattern the user changed to one of these.
+// A column's, List's or Rows': the built-in Artist and Album, and a custom column by its pattern. No other links: not Album
+// Artist, Artist/album, an SDK column, nor another built-in whose pattern the user changed to one of these.
 inline LinkKind columnLink(std::string_view id, std::string_view pattern) {
     constexpr std::string_view kCustom = "custom.";
     if (id == "builtin.artist") return LinkKind::Artist;
@@ -135,7 +135,7 @@ inline constexpr int kArtistLinePlace = -3;  // the Rows style's artist line
 struct Link {
     LinkKind kind = LinkKind::None;
     int64_t index = -1;  // the playlist index
-    int place = -1;      // a List column's number, or one of the two above
+    int place = -1;      // a shown column's number, or one of the two above
     explicit operator bool() const { return kind != LinkKind::None; }
     friend bool operator==(const Link &a, const Link &b) {
         return a.kind == b.kind && a.index == b.index && a.place == b.place;

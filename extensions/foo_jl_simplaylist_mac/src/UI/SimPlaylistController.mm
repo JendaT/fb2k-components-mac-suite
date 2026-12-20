@@ -259,6 +259,7 @@
     // Configure scroll view and set document view
     _scrollView.documentView = _playlistView;
     [container addSubview:_scrollView];
+    [self loadRowsColumnsIfShown];
     // With both subviews in, the blur layer goes beneath them.
     [self applyViewSettings];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
@@ -370,6 +371,13 @@
     return simplaylist::showsHeader(_hostParams) && simplaylist::styleShowsColumnHeader(settings.displayStyle);
 }
 
+// Rows' columns (K3), as the panel's style becomes Rows and before the view takes the settings that draw it. While a Display
+// Style preview is what shows Rows, the load only reads; the panel's next ordinary one comes after the choice or the end.
+- (void)loadRowsColumnsIfShown {
+    if (_settings.displayStyle != simplaylist::kDisplayStyleRows) return;
+    [_columnsController loadRowsColumnsReadOnly:_stylePreview.active() && !_stylePreview.committed()];
+}
+
 // Only the controller knows whether the shell owns the backdrop. A style preview and an
 // accessibility change must make the same decision as the initial load and a live toggle.
 - (void)applyViewSettings {
@@ -443,6 +451,8 @@
         simplaylist::withLayoutStyle(_stylePreview.overlay(stored), _hostParams.style);
     const unsigned classes = simplaylist::diffSettings(_settings, next);
     if (classes != 0) [self applySettings:next classes:classes];
+    // A style this panel showed as a preview and is now its own finds nothing to apply, and may owe the ordinary load.
+    [self loadRowsColumnsIfShown];
     return classes;
 }
 
@@ -513,11 +523,15 @@
 #if SIMPLAYLIST_PROBE
     simplaylist::notePlaylistKindsAdopt(adopted.has_value());
 #endif
-    if (!adopted) return;
+    if (!adopted) {
+        [self loadRowsColumnsIfShown];  // a welcome session that ended here had only read them
+        return;
+    }
     // The style-change half of -applySettings:classes:anchor:, while the view still has the outgoing rows: the group
     // column and the header, then the view. The open's push derives from _settings, so it derives once, in this style.
     const BOOL styleChanged = adopted->displayStyle != _settings.displayStyle;
     _settings = *adopted;
+    [self loadRowsColumnsIfShown];
     if (styleChanged) {
         [_columnsController setGroupColumnHiddenDeferringPost:!simplaylist::styleShowsGroupColumn(_settings.displayStyle)];
         [self layoutHeaderAndScrollView];
@@ -556,6 +570,7 @@
     const BOOL styleChanged = next.displayStyle != _settings.displayStyle;
     const simplaylist::SimPlaylistSettings previous = _settings;
     _settings = next;
+    [self loadRowsColumnsIfShown];
     const BOOL headerWasShown = [self showsColumnHeaderFor:previous];
     const BOOL headerShown = [self showsColumnHeaderFor:_settings];
     if (styleChanged) {
@@ -1198,7 +1213,7 @@
 
 - (void)columnsControllerDidChangeColumns:(SimPlaylistColumnsController *)controller {
     [_playlistView clearFormattedValuesCache];
-    [_playlistView setNeedsDisplay:YES];
+    if (!_playlistView.drawsRowsColumns) [_playlistView setNeedsDisplay:YES];
     // The header sort's mark goes with its column (P9-D14).
     [self headerSortNoteColumnsChanged];
 }

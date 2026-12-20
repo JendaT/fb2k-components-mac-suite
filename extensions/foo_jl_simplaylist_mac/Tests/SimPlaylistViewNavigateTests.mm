@@ -5,8 +5,8 @@
 //  The Artist and Album links (unified-search design S43, K6; SimPlaylistView+Links.h), window-less as the other view
 //  suites are (Tests/ViewFixtures.h), apart from the cover case, which needs a window to hit-test in and never shows it.
 //  - Where a link is: the drawn text alone, for each alignment and cut by its column; the ink of a draw lies in it, so the
-//    draw and the hit test agree; none over an empty key, an empty text or "?"; Rows' artist line; List's headings in every
-//    header style and Rows', in a panel showing the Browser only.
+//    draw and the hit test agree; none over an empty key, an empty text or "?"; Rows' artist line and its columns (K3), none
+//    for one a narrow panel leaves out; List's headings in every header style and Rows', in a panel showing the Browser only.
 //  - Hover: the underline's pixels under the hovered text and nowhere else, only its own rects redrawn, the cursor set by
 //    the mouse's move and by its entry; nothing under a view on top; links that come and go with the delegate's answer; a
 //    header's kind asked once, by a mouse move or a main-queue turn after a scroll or a reload, never in that pass; none
@@ -41,8 +41,9 @@ using namespace fixtures;
 using BrowserLinks::LinkKind;
 
 // Title, Artist, Album and a custom column, each track's values "Title 3", "Artist 3", "Album 3" and "Other 3", unless a
-// test sets a column's text for every track. Rows' text has the same artist.
+// test sets a column's text for every track. Rows' text has the same artist, and for its columns rowsTexts.
 @interface LinkSource : FakeViewDataSource
+@property (nonatomic, copy) NSArray<NSString *> *rowsTexts;
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, copy) NSString *album;
 @end
@@ -56,7 +57,8 @@ using BrowserLinks::LinkKind;
 }
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
     const long i = (long)playlistIndex;
-    return @[[NSString stringWithFormat:@"Title %ld", i], _artist ?: [NSString stringWithFormat:@"Artist %ld", i], @"3:21"];
+    return [@[[NSString stringWithFormat:@"Title %ld", i], _artist ?: [NSString stringWithFormat:@"Artist %ld", i]]
+        arrayByAddingObjectsFromArray:_rowsTexts ?: @[@"3:21"]];
 }
 @end
 
@@ -315,6 +317,68 @@ void testRowsArtistLine() {
     LinkHost plain = rowsHost(false);
     plain.move(plain.headingMiddle(1));
     CHECK(!plain.view()->_links.hover, "and not in a panel that doesn't show the Browser");
+}
+
+// The columns of a Rows row (K3): Album at the middle of the slot's height, an empty one of codec, and a custom artist one.
+// 600 wide, so the slots end at 592: 100, then 60, then 120.
+void testRowsColumns() {
+    g_context = "Rows' columns";
+    LinkHost in = rowsHost();
+    in.source.rowsTexts = @[@"Album name", @"FLAC", @"Artist name"];
+    in.view().rowsColumns = @[column(@"builtin.album", @"%album%", 120, ColumnAlignmentLeft),
+                              column(@"builtin.codec", @"%codec%", 60, ColumnAlignmentLeft),
+                              column(@"custom.1", @"[%artist%]", 100, ColumnAlignmentRight)];
+    const NSRect album = [in.view() rows_columnTextRectForIndex:2 column:0 text:nil];
+    CHECK_DOUBLE_EQ(NSMinX(album), 592 - 100 - 12 - 60 - 12 - 120, "at its slot's left");
+    CHECK(NSWidth(album) > 20 && NSWidth(album) < 110, "the text's width, not the slot's");
+    const Bitmap before = drawSlice(in.view(), kSlice, kLight);
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    CHECK(inkCount(before, std::floor(NSMinX(album)), std::ceil(NSMinY(album)), std::ceil(NSMaxX(album)),
+                   std::floor(NSMaxY(album)), background, 24) > 20,
+          "drawn there");
+    in.move(NSMakePoint(NSMidX(album), NSMidY(album)));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Album && in.view()->_links.hover.index == 2, "links to the album");
+    CHECK_EQ(in.view()->_links.hover.place, 0, "by the column's index among the shown ones");
+    const Bitmap hovered = drawSlice(in.view(), kSlice, kLight);
+    int outside = 0, inside = 0;
+    for (CGFloat y = 0; y < 300; y++) {
+        for (CGFloat x = 0; x < 600; x++) {
+            if (sameRGB(hovered.at(x, y), before.at(x, y), 0)) continue;
+            (NSPointInRect(NSMakePoint(x, y), NSInsetRect(album, -2, -2)) ? inside : outside)++;
+        }
+    }
+    CHECK(inside > 10 && outside == 0, "underlined, and nothing else drawn differently");
+
+    in.move(NSMakePoint(NSMaxX(album) + 8, NSMidY(album)));
+    CHECK(!in.view()->_links.hover, "its slot's empty part doesn't link");
+    in.move(NSMakePoint(592 - 100 - 12 - 50, NSMidY(album)));
+    CHECK(!in.view()->_links.hover, "nor a column of another field");
+    const NSRect custom = [in.view() rows_columnTextRectForIndex:2 column:2 text:nil];
+    CHECK_DOUBLE_EQ(NSMaxX(custom), 592, "a right-aligned text at its slot's right");
+    in.move(NSMakePoint(NSMidX(custom), NSMidY(custom)));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Artist && in.view()->_links.hover.place == 2,
+          "a custom column that is the artist does");
+    const NSRect line = [in.view() rows_artistTextRectForIndex:2 text:nil];
+    in.move(NSMakePoint(NSMidX(line), NSMidY(line)));
+    CHECK_EQ(in.view()->_links.hover.place, BrowserLinks::kArtistLinePlace, "and the artist line as before");
+
+    g_context = "Rows' columns, a changed set";
+    in.move(NSMakePoint(NSMidX(album), NSMidY(album)));
+    CHECK((bool)in.view()->_links.hover, "hovered");
+    in.view().rowsColumns = @[column(@"builtin.codec", @"%codec%", 60, ColumnAlignmentLeft)];
+    CHECK(!in.view()->_links.hover, "the place it had is another column's now");
+
+    g_context = "Rows' columns, a dropped one";
+    in.source.rowsTexts = @[@"Album name", @"FLAC"];
+    in.view().rowsColumns = @[column(@"builtin.album", @"%album%", 400, ColumnAlignmentLeft),
+                              column(@"builtin.codec", @"%codec%", 60, ColumnAlignmentLeft)];
+    CHECK(NSIsEmptyRect([in.view() rows_columnTextRectForIndex:2 column:0 text:nil]), "has no place");
+    int links = 0;
+    for (CGFloat x = 250; x < 600; x += 2) {
+        in.move(NSMakePoint(x, NSMidY(album)));
+        if (in.view()->_links.hover) links++;
+    }
+    CHECK_EQ(links, 0, "and no link anywhere right of the text block");
 }
 
 void testListHeadings() {
@@ -871,6 +935,7 @@ int main() {
         testTheTextAlone();
         testWhichTextLinks();
         testRowsArtistLine();
+        testRowsColumns();
         testListHeadings();
         testHoverDraws();
         testCursor();

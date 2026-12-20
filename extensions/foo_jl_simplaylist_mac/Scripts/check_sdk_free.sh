@@ -14,6 +14,7 @@
 # Local's split into Library and Elsewhere, src/Core/LocalScope.h (U3-1 P6),
 # the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, src/Core/ShowHold.h (S43),
 # the Artist and Album links' rules, src/Core/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
+# where a Rows row's columns go, src/Core/RowsBand.h (S44, K3),
 # and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
@@ -106,6 +107,7 @@ ROW_VERBS=build/tests/check_sdk_free_row_verbs.cpp
 SHOW_HOLD=build/tests/check_sdk_free_show_hold.cpp
 BROWSER_LINKS=build/tests/check_sdk_free_browser_links.cpp
 SEARCH_NAVIGATION=build/tests/check_sdk_free_search_navigation.cpp
+ROWS_BAND=build/tests/check_sdk_free_rows_band.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
@@ -167,6 +169,7 @@ CXX_FILES=(
     "$SHOW_HOLD"
     "$BROWSER_LINKS"
     "$SEARCH_NAVIGATION"
+    "$ROWS_BAND"
     src/Core/PlaylistFind.cpp
     src/Core/FileInfoModel.cpp
 )
@@ -203,6 +206,7 @@ printf '#include "../../src/Core/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS
 printf '#include "../../src/Core/ShowHold.h"\n' > "$PROJECT_DIR/$SHOW_HOLD"
 printf '#include "../../src/Core/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
 printf '#include "../../src/Core/SearchNavigation.h"\n' > "$PROJECT_DIR/$SEARCH_NAVIGATION"
+printf '#include "../../src/Core/RowsBand.h"\n' > "$PROJECT_DIR/$ROWS_BAND"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"

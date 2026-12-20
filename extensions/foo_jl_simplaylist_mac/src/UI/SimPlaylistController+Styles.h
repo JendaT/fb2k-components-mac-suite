@@ -70,6 +70,9 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // In SimPlaylistController.mm.
 // The settings the panel shows: what it last applied, a preview's included.
 - (const simplaylist::SimPlaylistSettings &)appliedSettings;
+// Rows' column set, loaded if the panel shows Rows and hasn't it yet (K3): only read while a preview that could still be
+// taken back shows it, so a session's end calls this again, for the copy or the repair that load left out.
+- (void)loadRowsColumnsIfShown;
 // The settings path past its capture: the view, the header and group column, and the session take these settings, and
 // the session applies this anchor where the classes move rows. -applySettings:classes: captures, then calls this.
 - (void)applySettings:(const simplaylist::SimPlaylistSettings &)next

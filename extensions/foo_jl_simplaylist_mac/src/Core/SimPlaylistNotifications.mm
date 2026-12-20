@@ -10,9 +10,20 @@
 NSString *const SimPlaylistSettingsChangedNotification = @"SimPlaylistSettingsChanged";
 NSString *const SimPlaylistRedrawNeededNotification = @"SimPlaylistRedrawNeeded";
 NSString *const SimPlaylistColumnsChangedNotification = @"SimPlaylistCustomColumnsChanged";
+NSString *const SimPlaylistColumnsChangedSetKey = @"set";
+NSString *const SimPlaylistColumnsChangedList = @"list";
+NSString *const SimPlaylistColumnsChangedRows = @"rows";
 NSString *const SimPlaylistArtChangedNotification = @"SimPlaylistArtChanged";
 NSString *const SimPlaylistArtChangedKey = @"key";
 NSString *const SimPlaylistBrowsingChangedNotification = @"SimPlaylistBrowsingChanged";
 NSString *const SimPlaylistViewRevealedNotification = @"SimPlaylistViewRevealed";
 NSString *const SimPlaylistShellSwitchedNotification = @"SimPlaylistShellSwitched";
 NSString *const SimPlaylistShellSwitchRestartFailedKey = @"restartFailed";
+
+BOOL SimPlaylistColumnsChangedIn(NSNotification *notification, NSString *set) {
+    id named = notification.userInfo[SimPlaylistColumnsChangedSetKey];
+    if ([named isEqual:SimPlaylistColumnsChangedList] || [named isEqual:SimPlaylistColumnsChangedRows]) {
+        return [named isEqual:set];
+    }
+    return YES;
+}

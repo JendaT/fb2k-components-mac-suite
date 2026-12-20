@@ -388,6 +388,17 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     [self updateDocumentSize];
 }
 
+- (void)setRowsColumns:(NSArray<ColumnDefinition *> *)rowsColumns {
+    _rowsColumns = [rowsColumns copy];
+    [_rowsTextCache removeAllObjects];
+    if (_linksOffered) [self links_layoutReloaded];
+    if (self.drawsRowsColumns) [self setNeedsDisplay:YES];
+}
+
+- (BOOL)drawsRowsColumns {
+    return _displayStyle == simplaylist::kDisplayStyleRows;
+}
+
 - (void)setGroupColumnWidth:(CGFloat)groupColumnWidth {
     _groupColumnWidth = groupColumnWidth;
     [self updateDocumentSize];
@@ -641,6 +652,14 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 - (void)clearFormattedValuesCache {
     [_formattedValuesCache removeAllObjects];
     [_rowsTextCache removeAllObjects];
+}
+
+- (void)queuePositionsChanged {
+    const BOOL list = [ColumnDefinition showsQueuePosition:_columns];
+    const BOOL rows = [ColumnDefinition showsQueuePosition:_rowsColumns];
+    if (!list && !rows) return;
+    [self clearFormattedValuesCache];
+    if (self.drawsRowsColumns ? rows : list) [self setNeedsDisplay:YES];
 }
 
 - (NSRange)playlistIndexRangeForGroup:(NSInteger)groupIndex {

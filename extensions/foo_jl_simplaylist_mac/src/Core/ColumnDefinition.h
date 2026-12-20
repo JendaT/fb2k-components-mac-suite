@@ -118,6 +118,9 @@ extern NSString *const ColumnIdPrefixLegacy;
 // length out. Worked out here and never written as such.
 + (NSArray<ColumnDefinition *> *)defaultRowsColumns;
 
+// Whether any of these shows the queue position: a queue change then leaves what's been formatted stale.
++ (BOOL)showsQueuePosition:(nullable NSArray<ColumnDefinition *> *)columns;
+
 // Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns.
 + (BOOL)rowsAlwaysShows:(ColumnDefinition *)column;
 

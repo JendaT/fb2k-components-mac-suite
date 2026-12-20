@@ -219,6 +219,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
     _switchPinHeldAtPreview = NO;
     _stylePreview.end(simplaylist::StylePreviewOwner::Welcome);
     [_columnsController releaseColumnWidthsForPreview];
+    [self loadRowsColumnsIfShown];
 }
 
 // The welcome sheet's session lasts as long as the sheet is up, and the panels stay in use meanwhile: Preferences' sheet
@@ -265,6 +266,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
     if (!step) return;
     [self applyStylePreviewStep:*step kind:simplaylist::StylePreviewKind::Revert choice:-1];
     [_columnsController releaseColumnWidthsForPreview];
+    [self loadRowsColumnsIfShown];
     // The switch pin outlives a preview that left the viewport where it found it, though the applies moved the layout's
     // generation on, in the playlist it was held in.
     if (_switchPinHeldAtPreview) {

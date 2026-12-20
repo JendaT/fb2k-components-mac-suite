@@ -418,20 +418,20 @@ static BOOL isRemotePath(const char *path) {
 
 #pragma mark - Rows text
 
-// The Rows style's title, artist and length (p6-design Y5), in the column values' shape: the panel's text playlist (the
-// active one, or a bound panel's), a plain try, and on a throw an answer the view caches (three empty strings), so a
-// throwing row isn't formatted and thrown again on every frame.
+// The Rows style's title, artist and column texts (p6-design Y5, K3), in the column values' shape: the panel's text
+// playlist (the active one, or a bound panel's), a plain try, and on a throw an answer the view caches, so a throwing row
+// isn't formatted and thrown again on every frame: no strings at all, and the view takes one that isn't there as empty.
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
     try {
         t_size activePlaylist = [self textPlaylist];
         if (activePlaylist == SIZE_MAX) return nil;
-        return [_columns rowsTextForIndex:playlistIndex inPlaylist:activePlaylist];
+        return [_columns rowsTextForIndex:playlistIndex inPlaylist:activePlaylist queueStyle:_view.queueDisplayStyle];
     } catch (const std::exception &e) {
         FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: " << e.what();
     } catch (...) {
         FB2K_console_formatter() << "[SimPlaylist] Rows text formatting failed: unknown exception";
     }
-    return @[@"", @"", @""];
+    return @[];
 }
 
 #pragma mark - Row decorations

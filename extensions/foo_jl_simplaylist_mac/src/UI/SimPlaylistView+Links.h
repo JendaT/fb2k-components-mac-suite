@@ -9,8 +9,8 @@
 //  - With linksOffered off, the default, nothing here runs but a test of a flag or of an empty link: no tracking area, no
 //    hover, no cursor, no monitor, and every draw is as before.
 //  - Where a text is drawn comes from one method a place, which the draw and the hit test share: a List cell's
-//    (-cellTextRectForIndex:column:), List's headings in every header style (-headingTextRectForGroup:), Rows' artist line
-//    and heading (-rows_artistTextRectForIndex:, -rows_headingTextRectForGroup:).
+//    (-cellTextRectForIndex:column:), List's headings in every header style (-headingTextRectForGroup:), Rows' artist line,
+//    columns and heading (-rows_artistTextRectForIndex:, -rows_columnTextRectForIndex:, -rows_headingTextRectForGroup:).
 //
 //  SDK-free, as the view is.
 //

@@ -163,7 +163,7 @@ struct GroupCovers {
 // Rows. Rows has no geometry of its own: the layout model has Rows' metrics (DisplayStyle.h's styledViewSettings) and
 // the styled derive's rows, so row mapping, hit testing, keys, selection and drops are List's.
 @interface SimPlaylistView (Rows)
-// -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and length.
+// -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and columns.
 - (void)rows_drawModelInRect:(NSRect)dirtyRect;
 // -prepareArtForDraw's plan: the groups in view and a screen each way, with no group column to gate it.
 - (void)rows_prepareArtForDraw;
@@ -175,6 +175,15 @@ struct GroupCovers {
 // Empty for none.
 - (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist;
 - (NSRect)rows_headingTextRectForGroup:(NSInteger)groupIndex;
+// rowsColumns, or Duration for its nil.
+- (NSArray<ColumnDefinition *> *)rows_shownColumns;
+// The shown column, by its index among those, whose slot in that track's row holds x: -1 for the text block and the gaps,
+// and for a column the panel has no room for. And where its text is drawn in the slot, the text alone, and the text (K3).
+// Empty for none.
+- (NSInteger)rows_columnAtX:(CGFloat)x index:(NSInteger)playlistIndex;
+- (NSRect)rows_columnTextRectForIndex:(NSInteger)playlistIndex
+                               column:(NSInteger)column
+                                 text:(NSString *_Nullable *_Nullable)text;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected
 // group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.

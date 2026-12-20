@@ -4,7 +4,8 @@
 //
 //  A panel's column list: the header bar's delegate, the column menu, persistence,
 //  fitting the columns to the panel (Core/ColumnFitter.h), and formatting row values
-//  with the compiled column scripts. A click on a column's cell and the menu's sort items
+//  with the compiled column scripts. Rows' own set too (K3), from its first use on:
+//  loaded, shown and formatted here, changed only in the Preferences. A click on a column's cell and the menu's sort items
 //  go to the host, which sorts (p9-design P9-7); the bar's chevron is set here.
 //
 
@@ -75,11 +76,18 @@ NS_ASSUME_NONNULL_BEGIN
 // the caller guards.
 - (nullable NSArray<NSString *> *)valuesForIndex:(NSInteger)index inPlaylist:(t_size)playlist queueStyle:(NSInteger)style;
 
-// One row's text for the Rows style (p6-design Y5): its title, artist and length, formatted with %title%, [%artist%]
-// and [%length%] in playlist context, so always three strings, artist and length empty when the track has none. The
-// scripts compile on first use and again after a column change. nil if the index is out of range. May throw from the
-// SDK: the caller guards.
-- (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)index inPlaylist:(t_size)playlist;
+// Rows' set (K3), for a panel whose style is becoming Rows, before its view takes the settings: the view gets what it
+// shows (rowsColumns), and from then on every change of the set. The first call reads the stored layout and saves the
+// repair it may need. readOnly, for a Display Style preview, which promises no config write, makes neither that repair nor
+// a malformed document's copy; the next call without it does. Any other call does nothing.
+- (void)loadRowsColumnsReadOnly:(BOOL)readOnly;
+
+// One row's text for the Rows style (p6-design Y5, K3): its title and artist, formatted with %title% and [%artist%] in
+// playlist context, then one string for each column the set shows, as Rows draws it. The scripts compile on first use and
+// again after a change of the set. nil if the index is out of range. May throw from the SDK: the caller guards.
+- (nullable NSArray<NSString *> *)rowsTextForIndex:(NSInteger)index
+                                        inPlaylist:(t_size)playlist
+                                        queueStyle:(NSInteger)style;
 
 // The queue changed: queue positions are stale.
 - (void)invalidateQueueMap;
