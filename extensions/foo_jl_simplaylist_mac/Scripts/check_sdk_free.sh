@@ -13,6 +13,7 @@
 # src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, src/Core/LocalGroups.h (U3-1),
 # Local's split into Library and Elsewhere, src/Core/LocalScope.h (U3-1 P6),
 # the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, src/Core/ShowHold.h (S43),
+# the Artist and Album links' rules, src/Core/BrowserLinks.h (S43, K6),
 # and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
@@ -102,6 +103,7 @@ LOCAL_GROUPS=build/tests/check_sdk_free_local_groups.cpp
 LOCAL_SCOPE=build/tests/check_sdk_free_local_scope.cpp
 ROW_VERBS=build/tests/check_sdk_free_row_verbs.cpp
 SHOW_HOLD=build/tests/check_sdk_free_show_hold.cpp
+BROWSER_LINKS=build/tests/check_sdk_free_browser_links.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
@@ -160,6 +162,7 @@ CXX_FILES=(
     "$LOCAL_SCOPE"
     "$ROW_VERBS"
     "$SHOW_HOLD"
+    "$BROWSER_LINKS"
     src/Core/PlaylistFind.cpp
     src/Core/FileInfoModel.cpp
 )
@@ -194,6 +197,7 @@ printf '#include "../../src/Core/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS
 printf '#include "../../src/Core/LocalScope.h"\n' > "$PROJECT_DIR/$LOCAL_SCOPE"
 printf '#include "../../src/Core/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS"
 printf '#include "../../src/Core/ShowHold.h"\n' > "$PROJECT_DIR/$SHOW_HOLD"
+printf '#include "../../src/Core/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"
