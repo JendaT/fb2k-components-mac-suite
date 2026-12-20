@@ -14,7 +14,8 @@
 //  existed, a row from x 0 in the playing tint at half its alpha with the title's mark, unlike a plain or the playing row;
 //  a decorator's row icon (p9s-design G1): inked in the 16-point slot just left of the length's gap and nowhere else, in
 //  its own colour or the text's, the title cut where the slot starts, none with decorations off (today's bytes) or for no
-//  or an unknown icon, and none where the row has no room for the slot. Art is at scale 1, as a view with no window has it.
+//  or an unknown icon, and none where the row has no room for the slot; the title's, the artist's and the length's ends
+//  with Duration alone, against fixed numbers (K3). Art is at scale 1, as a view with no window has it.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
@@ -78,6 +79,48 @@ using namespace fixtures;
     NSArray<NSString *> *values = [super playlistView:view rowsTextForIndex:playlistIndex];
     if (!_longTitles) return values;
     return @[[@"" stringByPaddingToLength:200 withString:@"l" startingAtIndex:0], values[1], values[2]];
+}
+@end
+
+// A text that keeps where it was last drawn, to the point: the draw hands the data source's own strings to
+// -drawInRect:withAttributes:.
+@interface DrawnText : NSString
+@property (nonatomic) NSRect drawn;  // NSZeroRect: not drawn
+@property (nonatomic, copy) NSDictionary *attributes;
+@property (nonatomic) NSInteger draws;
+@end
+
+@implementation DrawnText {
+    NSString *_text;
+}
++ (instancetype)text:(NSString *)text {
+    DrawnText *drawn = [[self alloc] init];
+    drawn->_text = [text copy];
+    return drawn;
+}
+- (NSUInteger)length {
+    return _text.length;
+}
+- (unichar)characterAtIndex:(NSUInteger)index {
+    return [_text characterAtIndex:index];
+}
+- (void)drawInRect:(NSRect)rect withAttributes:(NSDictionary<NSAttributedStringKey, id> *)attributes {
+    self.drawn = rect;
+    self.attributes = attributes;
+    self.draws++;
+    [super drawInRect:rect withAttributes:attributes];
+}
+@end
+
+// The same texts for every row, DrawnText or not.
+@interface FixedTextSource : FakeViewDataSource
+@property (nonatomic, copy) NSArray<NSString *> *texts;
+@end
+
+@implementation FixedTextSource
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
+    [self.rowsAsked addObject:@(playlistIndex)];
+    return _texts;
 }
 @end
 
@@ -710,6 +753,61 @@ void testNoRoomForTheSlot() {
     CHECK(coverInCell(bitmap, trackRect(host, 0)), "the cover in its cell");
 }
 
+// Where a row's title, artist and length go with Duration alone, today's set: numbers taken from the draw as it was before
+// Rows had columns (20d82b70), so what drew then draws the same now. A title that ends elsewhere moves every row's text.
+void testDurationAloneStaysPut() {
+    struct Row {
+        const char *what;
+        long size;
+        CGFloat width;
+        bool grouped;
+        bool slot;
+        const char *length;
+        CGFloat textLeft, textRight;      // the title's and the artist's; 0, 0: not drawn
+        CGFloat lengthLeft, lengthRight;  // 0, 0: not drawn
+    };
+    const Row rows[] = {
+        {"compact", 0, 400, true, false, "4:32", 48, 353, 365, 392},
+        {"compact, none", 0, 400, true, false, "", 48, 392, 0, 0},
+        {"normal", 1, 400, true, false, "4:32", 56, 351, 363, 392},
+        {"normal, long", 1, 400, true, false, "1:02:03", 56, 331, 343, 392},
+        {"normal, none", 1, 400, true, false, "", 56, 392, 0, 0},
+        {"normal, slot", 1, 400, true, true, "4:32", 56, 335, 363, 392},
+        {"normal, slot, none", 1, 400, true, true, "", 56, 376, 0, 0},
+        {"normal, ungrouped", 1, 400, false, false, "4:32", 8, 351, 363, 392},
+        {"normal, ungrouped, none", 1, 400, false, false, "", 8, 392, 0, 0},
+        {"large", 2, 400, true, false, "4:32", 64, 349, 361, 392},
+        {"large, slot, long", 2, 400, true, true, "1:02:03", 64, 312, 340, 392},
+        {"narrow", 1, 180, true, false, "4:32", 56, 131, 143, 172},
+        {"narrow, slot", 1, 180, true, true, "4:32", 56, 115, 143, 172},
+        {"narrow, slot, none", 1, 180, true, true, "", 56, 156, 0, 0},
+        {"very narrow", 1, 120, true, false, "4:32", 56, 71, 83, 112},
+        {"very narrow, slot", 1, 120, true, true, "4:32", 0, 0, 83, 112},
+    };
+    for (const Row &row : rows) {
+        g_context = std::string("Duration alone: ") + row.what;
+        HostedView host = hostedView(NSMakeSize(row.width, 300));
+        FixedTextSource *source = [[FixedTextSource alloc] init];
+        DrawnText *title = [DrawnText text:[@"" stringByPaddingToLength:200 withString:@"l" startingAtIndex:0]];
+        DrawnText *artist = [DrawnText text:title];
+        DrawnText *length = [DrawnText text:@(row.length)];
+        source.texts = @[title, artist, length];
+        host.source = source;
+        host.view.dataSource = source;
+        simplaylist::SimPlaylistSettings s = rowsSettings(0, row.size);
+        s.dimParentheses = false;  // or the title is drawn from an attributed string of the view's
+        showRows(host, s, row.grouped ? rawGrouped() : rawFlat(24));
+        if (row.slot) decorate(host);
+        drawSlice(host.view, NSMakeRect(0, 0, row.width, 20), kLight);
+        CHECK_DOUBLE_EQ(NSMinX(title.drawn), row.textLeft, "the title's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(title.drawn), row.textRight, "its right end");
+        CHECK_DOUBLE_EQ(NSMinX(artist.drawn), row.textLeft, "the artist's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(artist.drawn), row.textRight, "its right end");
+        CHECK_DOUBLE_EQ(NSMinX(length.drawn), row.lengthLeft, "the length's left end");
+        CHECK_DOUBLE_EQ(NSMaxX(length.drawn), row.lengthRight, "its right end");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -731,6 +829,7 @@ int main() {
         testNoIconWithDecorationsOff();
         testIconSlotCutsTheTitle();
         testNoRoomForTheSlot();
+        testDurationAloneStaysPut();
     }
     TEST_MAIN_END();
 }
