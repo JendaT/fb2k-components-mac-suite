@@ -11,7 +11,8 @@
 //  (UI/SimPlaylistPreferences.mm) keeps loading, saving and the handlers. Every control of Core/PrefsControls.h carries
 //  its row's id as its identifier, so the unit tests and the probe's prefs trial find it by that id; the pattern fields,
 //  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildCustomColumnsInto:target:
-//  lays out the Custom Columns page in the same frame: one full-width card around the table.
+//  lays out the Custom Columns page in the same frame: one full-width card around the table. +buildColumnsInto:target:
+//  lays out the Columns page (K3): that card with a lower table, and under it List Columns and Rows Columns side by side.
 //
 //  Grouping holds, under the header pattern, "Use different pattern for the group" (P9-6, after PR #26 by Scannou): its
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
@@ -107,6 +108,8 @@ extern NSString *const SimPlaylistPrefsCopyNowPlayingLineId;     // [Copy Now Pl
 extern NSString *const SimPlaylistPrefsCopyFileInfoLineId;       // [Copy File Info Panel Line]
 extern NSString *const SimPlaylistPrefsCustomColumnsTableId;     // the Custom Columns table
 extern NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId;  // its +/- control
+extern NSString *const SimPlaylistPrefsListColumnsTableId;       // the Columns page's table of List's columns
+extern NSString *const SimPlaylistPrefsRowsColumnsTableId;       // and of Rows'
 extern NSString *const SimPlaylistPrefsShellGateId;              // Try JL Shell's install gate, as given
 extern NSString *const SimPlaylistPrefsShellSwitchId;            // [Switch to JL Shell…]
 extern NSString *const SimPlaylistPrefsShellBackId;              // [Back to My Layout…]
@@ -181,7 +184,7 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)replacePatternTypo:(id)sender;
 @end
 
-// The actions the Custom Columns page sends its target: SimPlaylistCustomColumnsController's.
+// The actions the Custom Columns and Columns pages send their target: SimPlaylistColumnsPage's.
 @protocol SimPlaylistCustomColumnsPageActions <NSObject>
 - (void)showComponentInfo:(NSButton *)sender;
 - (void)addRemoveClicked:(NSSegmentedControl *)sender;
@@ -365,7 +368,13 @@ typedef struct {
 
 @end
 
-// The Custom Columns page, as laid out.
+// One of the Columns page's two lists (K3), as laid out: table columns "shown" (a checkbox), "name", and in Rows' "width".
+@interface SimPlaylistColumnListControls : NSObject
+@property (nonatomic, readonly) NSTextField *hintLabel;  // two lines high, for either the hint or kColumnsUnavailable
+@property (nonatomic, readonly) NSTableView *tableView;  // in a scroll view, with no data source
+@end
+
+// The Custom Columns page, or the Columns page, as laid out.
 @interface SimPlaylistCustomColumnsControls : NSObject
 
 @property (nonatomic, readonly) NSView *page;
@@ -374,8 +383,11 @@ typedef struct {
 @property (nonatomic, readonly) NSTextField *titleLabel;
 @property (nonatomic, readonly) NSButton *infoButton;
 @property (nonatomic, readonly) NSScrollView *tableScrollView;
+@property (nonatomic, readonly) NSTextField *hintLabel;
 @property (nonatomic, readonly) NSTableView *tableView;  // its columns, no data source: the controller is that
 @property (nonatomic, readonly) NSSegmentedControl *addRemoveControl;
+@property (nonatomic, readonly, nullable) SimPlaylistColumnListControls *listColumns;  // nil on the Custom Columns page
+@property (nonatomic, readonly, nullable) SimPlaylistColumnListControls *rowsColumns;
 
 - (SimPlaylistPrefsLayoutReport)layoutReport;
 
@@ -408,6 +420,8 @@ typedef struct {
 
 // The Custom Columns page the same way.
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(nullable id)target;
+// And the Columns page.
++ (SimPlaylistCustomColumnsControls *)buildColumnsInto:(NSView *)page target:(nullable id)target;
 
 @end
 

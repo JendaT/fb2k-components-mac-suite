@@ -181,7 +181,7 @@ RowsText makeRowsText(SimPlaylistView *view) {
     }
 
     NSArray<ColumnDefinition *> *columns = [view rows_shownColumns];
-    text.durationAlone = columns.count == 1 && columns[0].presentation == ColumnPresentationDuration;
+    text.durationAlone = [ColumnDefinition rowsSizesToText:columns];
     std::vector<double> widths;
     for (ColumnDefinition *definition in columns) {
         RowsColumn column;

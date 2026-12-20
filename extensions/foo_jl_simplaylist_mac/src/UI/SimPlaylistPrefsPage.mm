@@ -44,6 +44,8 @@ NSString *const SimPlaylistPrefsCopyNowPlayingLineId = @"copy_nowplaying_line";
 NSString *const SimPlaylistPrefsCopyFileInfoLineId = @"copy_fileinfo_line";
 NSString *const SimPlaylistPrefsCustomColumnsTableId = @"custom_columns_table";
 NSString *const SimPlaylistPrefsCustomColumnsAddRemoveId = @"custom_columns_add_remove";
+NSString *const SimPlaylistPrefsListColumnsTableId = @"list_columns_table";
+NSString *const SimPlaylistPrefsRowsColumnsTableId = @"rows_columns_table";
 NSString *const SimPlaylistPrefsShellGateId = @"shell_gate";
 NSString *const SimPlaylistPrefsShellSwitchId = @"shell_switch";
 NSString *const SimPlaylistPrefsShellBackId = @"shell_back";
@@ -64,6 +66,8 @@ constexpr int kPatternLineLines = 2;         // a pattern's line at least: its p
 constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
 constexpr CGFloat kCustomColumnsTableHeight = 300;
+constexpr CGFloat kColumnsPageCustomTableHeight = 140;  // the same table on the Columns page, above the two lists
+constexpr CGFloat kColumnListTableHeight = 280;
 constexpr CGFloat kAddRemoveGap = 6;  // between the table and the +/- under it
 constexpr CGFloat kFieldUnderCheckbox = 4;  // a field that belongs to the checkbox above it sits this much closer
 constexpr CGFloat kBadgeGap = 1;            // between Try JL Shell's title and its badge: with the labels' insets, a space
@@ -860,6 +864,14 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
 @end
 
+@interface SimPlaylistColumnListControls ()
+@property (nonatomic, readwrite) NSTextField *hintLabel;
+@property (nonatomic, readwrite) NSTableView *tableView;
+@end
+
+@implementation SimPlaylistColumnListControls
+@end
+
 @interface SimPlaylistCustomColumnsControls ()
 @property (nonatomic, readwrite) NSView *page;
 @property (nonatomic, readwrite) CGFloat pageHeight;
@@ -867,8 +879,11 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSTextField *titleLabel;
 @property (nonatomic, readwrite) NSButton *infoButton;
 @property (nonatomic, readwrite) NSScrollView *tableScrollView;
+@property (nonatomic, readwrite) NSTextField *hintLabel;
 @property (nonatomic, readwrite) NSTableView *tableView;
 @property (nonatomic, readwrite) NSSegmentedControl *addRemoveControl;
+@property (nonatomic, readwrite, nullable) SimPlaylistColumnListControls *listColumns;
+@property (nonatomic, readwrite, nullable) SimPlaylistColumnListControls *rowsColumns;
 @end
 
 @implementation SimPlaylistCustomColumnsControls
@@ -1482,12 +1497,118 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - 4 width:kColumnWidth];
 }
 
+// A table as these pages have them: 20 pt rows, no gaps, one selection. Its columns go in before -addTable:inFrame: puts
+// it on the page, in a bordered scroll view.
+static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier) {
+    NSTableView *table = [[NSTableView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
+    table.rowHeight = 20;
+    table.intercellSpacing = NSMakeSize(0, 0);
+    table.usesAlternatingRowBackgroundColors = NO;
+    table.allowsColumnReordering = NO;
+    table.allowsMultipleSelection = NO;
+    table.identifier = identifier;
+    return table;
+}
+
+- (NSScrollView *)addTable:(NSTableView *)table inFrame:(NSRect)frame {
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:frame];
+    scroll.hasVerticalScroller = YES;
+    scroll.hasHorizontalScroller = NO;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSLineBorder;
+    scroll.documentView = table;
+    [_page addSubview:scroll];
+    return scroll;
+}
+
 // The Custom Columns page: one full-width card around the table.
 - (SimPlaylistCustomColumnsControls *)buildCustomColumns {
     SimPlaylistCustomColumnsControls *c = [[SimPlaylistCustomColumnsControls alloc] init];
+    const CGFloat bottom = [self addCustomColumnsCardTo:c
+                                              pageTitle:prefs_text::kCustomColumnsPageTitle
+                                                   hint:prefs_text::kCustomColumnsHint
+                                            tableHeight:kCustomColumnsTableHeight];
+    return [self finishColumnsPage:c bottom:bottom];
+}
+
+// The Columns page (K3): that card, and the two sets' lists side by side under it.
+- (SimPlaylistCustomColumnsControls *)buildColumns {
+    SimPlaylistCustomColumnsControls *c = [[SimPlaylistCustomColumnsControls alloc] init];
+    const CGFloat top = [self addCustomColumnsCardTo:c
+                                           pageTitle:prefs_text::kColumnsPageTitle
+                                                hint:prefs_text::kColumnsPageCustomHint
+                                         tableHeight:kColumnsPageCustomTableHeight] + kCardGap;
+    CGFloat listBottom = 0, rowsBottom = 0;
+    c.listColumns = [self addColumnListAtX:kMargin
+                                       top:top
+                                     title:prefs_text::kListColumnsCard
+                                      hint:prefs_text::kListColumnsHint
+                                identifier:SimPlaylistPrefsListColumnsTableId
+                                    widths:NO
+                                    bottom:&listBottom];
+    c.rowsColumns = [self addColumnListAtX:kMargin + kColumnWidth + kColumnGap
+                                       top:top
+                                     title:prefs_text::kRowsColumnsCard
+                                      hint:prefs_text::kRowsColumnsHint
+                                identifier:SimPlaylistPrefsRowsColumnsTableId
+                                    widths:YES
+                                    bottom:&rowsBottom];
+    return [self finishColumnsPage:c bottom:std::max(listBottom, rowsBottom)];
+}
+
+- (SimPlaylistCustomColumnsControls *)finishColumnsPage:(SimPlaylistCustomColumnsControls *)c bottom:(CGFloat)bottom {
+    c.cards = [_cardBoxes copy];
+    c.pageHeight = bottom + kMargin;
+    _page.frame = NSMakeRect(0, 0, pageWidth(2), c.pageHeight);
+    return c;
+}
+
+// One set's list in a card of its own: a checkbox and the column's name, and with widths a width in points.
+- (SimPlaylistColumnListControls *)addColumnListAtX:(CGFloat)cardX
+                                                top:(CGFloat)top
+                                              title:(const char *)title
+                                               hint:(const char *)hint
+                                         identifier:(NSString *)identifier
+                                             widths:(BOOL)widths
+                                             bottom:(CGFloat *)bottom {
+    SimPlaylistColumnListControls *c = [[SimPlaylistColumnListControls alloc] init];
+    const CGFloat x = cardX + kCardPad;
+    CGFloat y = top + kCardPad;
+    [self addCardTitle:title x:x y:&y];
+    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:kInnerWidth lines:2];
+    y += kRowGap - 4;
+
+    NSTableView *table = newTable(kInnerWidth, kColumnListTableHeight, identifier);
+    // The name takes what the others, of a fixed width, leave.
+    table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
+    const auto add = [&](NSString *key, NSString *columnTitle, CGFloat width, BOOL fixed) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:key];
+        column.title = columnTitle;
+        column.width = width;
+        column.minWidth = fixed ? width : 60;
+        if (fixed) column.maxWidth = width;
+        column.resizingMask = fixed ? NSTableColumnNoResizing : NSTableColumnAutoresizingMask;
+        [table addTableColumn:column];
+        return column;
+    };
+    add(@"shown", @"", 24, YES);
+    add(@"name", @"Column", widths ? 144 : 240, NO);
+    if (widths) add(@"width", @"Width", 100, YES).headerToolTip = ns(prefs_text::kRowsWidthTooltip);
+    [self addTable:table inFrame:NSMakeRect(x, y, kInnerWidth, kColumnListTableHeight)];
+    [table sizeToFit];
+    c.tableView = table;
+    *bottom = [self closeCardAtX:cardX top:top bottom:y + kColumnListTableHeight width:kColumnWidth];
+    return c;
+}
+
+// The page's title and the card around the custom columns' table. Returns the card's bottom.
+- (CGFloat)addCustomColumnsCardTo:(SimPlaylistCustomColumnsControls *)c
+                        pageTitle:(const char *)pageTitle
+                             hint:(const char *)hint
+                      tableHeight:(CGFloat)tableHeight {
     c.page = _page;
     NSButton *info = nil;
-    c.titleLabel = [self addTitle:prefs_text::kCustomColumnsPageTitle info:&info];
+    c.titleLabel = [self addTitle:pageTitle info:&info];
     c.infoButton = info;
 
     const CGFloat cardX = kMargin;
@@ -1496,25 +1617,13 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     const CGFloat top = kCardsTop;
     CGFloat y = top + kCardPad;
     [self addCardTitle:prefs_text::kCustomColumnsCard x:x y:&y];
-    [_cards addHint:ns(prefs_text::kCustomColumnsHint) x:x y:&y width:w lines:1];
+    c.hintLabel = [_cards addHint:ns(hint) x:x y:&y width:w lines:1];
     y += kRowGap - 4;
 
-    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(x, y, w, kCustomColumnsTableHeight)];
-    scroll.hasVerticalScroller = YES;
-    scroll.hasHorizontalScroller = NO;
-    scroll.autohidesScrollers = YES;
-    scroll.borderType = NSLineBorder;
-
     // The table as the page had it before P9-4: its columns, widths, row height and grid.
-    NSTableView *table = [[NSTableView alloc] initWithFrame:scroll.bounds];
-    table.rowHeight = 20;
-    table.intercellSpacing = NSMakeSize(0, 0);
-    table.usesAlternatingRowBackgroundColors = NO;
-    table.allowsColumnReordering = NO;
-    table.allowsMultipleSelection = NO;
+    NSTableView *table = newTable(w, tableHeight, SimPlaylistPrefsCustomColumnsTableId);
     table.gridStyleMask = NSTableViewSolidVerticalGridLineMask;
     table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
-    table.identifier = SimPlaylistPrefsCustomColumnsTableId;
 
     NSTableColumn *nameColumn = [[NSTableColumn alloc] initWithIdentifier:@"name"];
     nameColumn.title = @"Name";
@@ -1536,11 +1645,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     patternColumn.minWidth = 100;
     [table addTableColumn:patternColumn];
 
-    scroll.documentView = table;
-    [_page addSubview:scroll];
-    c.tableScrollView = scroll;
+    c.tableScrollView = [self addTable:table inFrame:NSMakeRect(x, y, w, tableHeight)];
     c.tableView = table;
-    y += kCustomColumnsTableHeight + kAddRemoveGap;
+    y += tableHeight + kAddRemoveGap;
 
     // +/- under the table's bottom-left corner
     NSSegmentedControl *addRemove = [[NSSegmentedControl alloc] initWithFrame:NSMakeRect(x, y, 48, 24)];
@@ -1559,11 +1666,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     c.addRemoveControl = addRemove;
     y += 24;
 
-    const CGFloat bottom = [self closeCardAtX:cardX top:top bottom:y width:cardWidth];
-    c.cards = [_cardBoxes copy];
-    c.pageHeight = bottom + kMargin;
-    _page.frame = NSMakeRect(0, 0, pageWidth(2), c.pageHeight);
-    return c;
+    return [self closeCardAtX:cardX top:top bottom:y width:cardWidth];
 }
 
 @end
@@ -1607,6 +1710,10 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
 + (SimPlaylistCustomColumnsControls *)buildCustomColumnsInto:(NSView *)page target:(id)target {
     return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildCustomColumns];
+}
+
++ (SimPlaylistCustomColumnsControls *)buildColumnsInto:(NSView *)page target:(id)target {
+    return [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildColumns];
 }
 
 + (CGFloat)shellCardInnerWidth {

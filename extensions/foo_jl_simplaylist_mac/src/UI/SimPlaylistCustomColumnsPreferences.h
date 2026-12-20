@@ -2,20 +2,15 @@
 //  SimPlaylistCustomColumnsPreferences.h
 //  foo_simplaylist_mac
 //
-//  Custom Columns preferences page (child of SimPlaylist preferences)
+//  The Columns and Custom Columns preferences pages (children of SimPlaylist preferences): UI/SimPlaylistColumnsPage over
+//  the stored documents, and their registration
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 
-@class SimPlaylistCustomColumnsControls;
+@class SimPlaylistColumnsPage;
 
-@interface SimPlaylistCustomColumnsController : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
-
-#if SIMPLAYLIST_PROBE
-// The page's controls as laid out (UI/SimPlaylistPrefsPage.h), for the probe's prefs trial: nil until the view loads.
-- (SimPlaylistCustomColumnsControls *)probeControls;
-#endif
-
-@end
+// A page as Preferences makes it: Columns (K3) with showsLists, otherwise Custom Columns.
+SimPlaylistColumnsPage *SimPlaylistMakeColumnsPage(BOOL showsLists);

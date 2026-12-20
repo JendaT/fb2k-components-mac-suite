@@ -36,6 +36,7 @@ namespace simplaylist::prefs_text {
 // The page titles (JLCreatePreferencesTitle)
 inline constexpr const char *kPageTitle = "SimPlaylist";
 inline constexpr const char *kCustomColumnsPageTitle = "Custom Columns";
+inline constexpr const char *kColumnsPageTitle = "Columns";  // right before it: foobar2000 sorts sibling pages by name
 
 // Card titles
 inline constexpr const char *kGroupingCard = "Grouping";
@@ -45,6 +46,8 @@ inline constexpr const char *kTrackLinesCard = "Track Lines";
 inline constexpr const char *kBehaviorCard = "Behavior";
 inline constexpr const char *kLayoutLinesCard = "Layout Lines";
 inline constexpr const char *kCustomColumnsCard = "Custom Columns";
+inline constexpr const char *kListColumnsCard = "List Columns";
+inline constexpr const char *kRowsColumnsCard = "Rows Columns";
 inline constexpr const char *kTryShellCard = "Try JL Shell";
 inline constexpr const char *kTryShellBadge = "· Experimental";  // shown after the title, in capitals as the title is
 
@@ -125,6 +128,17 @@ inline constexpr const char *kLayoutLinesNote =
     "A panel with this line always shows the playlist chosen here, whichever playlist is active.";
 inline constexpr const char *kCustomColumnsHint =
     "Columns added here appear in the column header's right-click menu, under Custom.";
+// The Columns page (K3)
+inline constexpr const char *kColumnsPageCustomHint =
+    "Columns added here appear in both lists below, and under Custom in the column header's right-click menu.";
+inline constexpr const char *kListColumnsHint = "Drag to reorder. Widths are set in the column header of a panel.";
+inline constexpr const char *kRowsColumnsHint =
+    "Drag to reorder. A narrow panel shows fewer, keeping the last ones of this list.";
+inline constexpr const char *kColumnsUnavailable =
+    "These columns can't be read or saved now, so they can't be changed here. The console says why.";
+inline constexpr const char *kAlwaysShown = "Always shown";
+inline constexpr const char *kAutoWidth = "Auto";
+inline constexpr const char *kRowsWidthTooltip = "20 to 400 points. Duration alone is as wide as its text.";
 
 // Button titles
 inline constexpr const char *kClearButton = "Clear";
@@ -368,6 +382,7 @@ struct PrefsTextEntry {
 inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kPageTitle", kPageTitle, false},
     {"kCustomColumnsPageTitle", kCustomColumnsPageTitle, false},
+    {"kColumnsPageTitle", kColumnsPageTitle, false},
     {"kGroupingCard", kGroupingCard, false},
     {"kAlbumArtCard", kAlbumArtCard, false},
     {"kDisplayStyleCard", kDisplayStyleCard, false},
@@ -375,6 +390,8 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kBehaviorCard", kBehaviorCard, false},
     {"kLayoutLinesCard", kLayoutLinesCard, false},
     {"kCustomColumnsCard", kCustomColumnsCard, false},
+    {"kListColumnsCard", kListColumnsCard, false},
+    {"kRowsColumnsCard", kRowsColumnsCard, false},
     {"kGroupHeadersSubsection", kGroupHeadersSubsection, false},
     {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
     {"kPanelSubsection", kPanelSubsection, false},
@@ -430,6 +447,13 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},
     {"kLayoutLinesNote", kLayoutLinesNote, false},
     {"kCustomColumnsHint", kCustomColumnsHint, false},
+    {"kColumnsPageCustomHint", kColumnsPageCustomHint, false},
+    {"kListColumnsHint", kListColumnsHint, false},
+    {"kRowsColumnsHint", kRowsColumnsHint, false},
+    {"kColumnsUnavailable", kColumnsUnavailable, false},
+    {"kAlwaysShown", kAlwaysShown, false},
+    {"kAutoWidth", kAutoWidth, false},
+    {"kRowsWidthTooltip", kRowsWidthTooltip, false},
     {"kClearButton", kClearButton, false},
     {"kCopyLineButton", kCopyLineButton, false},
     {"kPatternSyntaxTopic", kPatternSyntaxTopic, false},

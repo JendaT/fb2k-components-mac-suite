@@ -121,8 +121,14 @@ extern NSString *const ColumnIdPrefixLegacy;
 // Whether any of these shows the queue position: a queue change then leaves what's been formatted stale.
 + (BOOL)showsQueuePosition:(nullable NSArray<ColumnDefinition *> *)columns;
 
+// Whether Rows gives these the width of their text: Duration alone. Any other set has a slot of the stored width for each
+// column (RowsBand.h).
++ (BOOL)rowsSizesToText:(NSArray<ColumnDefinition *> *)columns;
+
 // Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns.
 + (BOOL)rowsAlwaysShows:(ColumnDefinition *)column;
+// The three, in that order.
++ (NSArray<ColumnDefinition *> *)rowsAlwaysShownColumns;
 
 // Config-backed and SDK-backed accessors (the layout loader, +customColumns,
 // +columnsFromSDKProviders and the catalogue's save) live in ColumnDefinitionStore.h,
@@ -139,6 +145,24 @@ extern NSString *const ColumnIdPrefixLegacy;
 + (NSArray<ColumnDefinition *> *)columns:(NSArray<ColumnDefinition *> *)layout
                             movingColumn:(ColumnDefinition *)moved
                                   before:(nullable ColumnDefinition *)before;
+
+// What a set's chooser offers, in order: the built-in columns, those of other components, the custom ones. Rows' has none
+// that its rows always show, and its Duration has +defaultRowsColumns' pattern.
++ (NSArray<ColumnDefinition *> *)chooserItemsOfSet:(ColumnSet)set
+                                        components:(NSArray<ColumnDefinition *> *)components
+                                            custom:(NSArray<ColumnDefinition *> *)custom;
+
+// A set's layout with one of its chooser's items, or one of its own shown columns, taken on or off: the header menu's
+// choice and the Columns page's check alike. Off takes out the column it stands for; on adds a copy after the others, with
+// none of a catalogue entry's fields from a later version (storedFields). nil for the last column List shows, which stays.
++ (nullable NSArray<ColumnDefinition *> *)layout:(NSArray<ColumnDefinition *> *)layout
+                                    togglingItem:(ColumnDefinition *)item
+                                        allItems:(NSArray<ColumnDefinition *> *)items
+                                           ofSet:(ColumnSet)set;
+
+// Where a column read earlier is among these, read since: by its id, or, with none that says which column it is, by name
+// and pattern. NSNotFound if it has gone.
++ (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns;
 
 // Which of the shown columns a column chooser item stands for, NSNotFound if none: one with
 // its id, so two columns of one name are separate. Failing that, a column with no id to go

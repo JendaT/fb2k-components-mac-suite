@@ -63,7 +63,8 @@ fi
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
 # BrowsingPrefs.h, the button title it takes from there, and Core/ShellTrialCard.h with ShellTrial.h and ShellTrialFiles.h,
-# the Try JL Shell card's rows (P9-10). SimPlaylistShellPreview.mm, the card's drawing of JL Shell's layout (P16), covers
+# the Try JL Shell card's rows (P9-10). SimPlaylistColumnsPage.mm, the Columns and Custom Columns pages (K3), covers its
+# header and Core/ColumnMigration.h. SimPlaylistShellPreview.mm, the card's drawing of JL Shell's layout (P16), covers
 # its header and Core/ShellPreviewLayout.h. SimPlaylistShellSetConfirmView.mm, the install confirmation's table (P17),
 # covers its header and Core/ShellDependencyRules.h with the shared jl_dependency core it includes.
 # SimPlaylistHeaderSortMenu.mm, the header menu's sort items
@@ -126,6 +127,7 @@ FILES=(
     src/UI/SimPlaylistWelcomeSheet.mm
     src/UI/SimPlaylistPrefsCards.mm
     src/UI/SimPlaylistPrefsPage.mm
+    src/UI/SimPlaylistColumnsPage.mm
     src/UI/SimPlaylistShellPreview.mm
     src/UI/SimPlaylistShellSetConfirmView.mm
     src/UI/SimPlaylistHeaderSortMenu.mm

@@ -51,6 +51,7 @@
 #import "../UI/SimPlaylistController+Binding.h"
 #import "../UI/SimPlaylistController+Find.h"
 #import "../UI/SimPlaylistController+Status.h"
+#import "../UI/SimPlaylistColumnsPage.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistFindBar.h"
@@ -12984,7 +12985,7 @@ struct PrefsRun {
     uint64_t writesAtStart = 0;
     SimPlaylistPreferencesController *controller = nil;
     NSWindow *window = nil;
-    SimPlaylistCustomColumnsController *columns = nil;
+    SimPlaylistColumnsPage *columns = nil;
     NSWindow *columnsWindow = nil;
     id observer = nil;
     unsigned ended = 0;
@@ -13743,7 +13744,7 @@ void prefsStartDrive(PrefsRunPtr run) {
 void prefsOpenEnd(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
-        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
+        SimPlaylistCustomColumnsControls *columns = run->columns.controls;
         if (controls) notePrefsLayout(*run, "main", [controls layoutReport]);
         if (columns) notePrefsLayout(*run, "columns", [columns layoutReport]);
         if (NSView *page = prefsPageOf(run->controller)) {
@@ -13772,7 +13773,7 @@ void prefsOpenEnd(PrefsRunPtr run) {
 void prefsOpenClose(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
-        SimPlaylistCustomColumnsControls *columns = [run->columns probeControls];
+        SimPlaylistCustomColumnsControls *columns = run->columns.controls;
         if (run->observer) {
             [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
             run->observer = nil;
@@ -13839,9 +13840,9 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             run->editor = took && [responder isKindOfClass:[NSText class]] && ((NSText *)responder).delegate == (id)field;
             [run->window makeFirstResponder:nil];
         }
-        run->columns = [[SimPlaylistCustomColumnsController alloc] init];
+        run->columns = SimPlaylistMakeColumnsPage(NO);
         (void)run->columns.view;
-        run->columnsWindow = prefsWindow(run->columns, [run->columns probeControls].pageHeight);
+        run->columnsWindow = prefsWindow(run->columns, run->columns.controls.pageHeight);
         afterMs(kPrefsSettleMs, ^{
             prefsOpenEnd(run);
         });

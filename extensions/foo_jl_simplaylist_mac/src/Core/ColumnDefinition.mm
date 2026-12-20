@@ -235,8 +235,26 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
     return NO;
 }
 
++ (BOOL)rowsSizesToText:(NSArray<ColumnDefinition *> *)columns {
+    return columns.count == 1 && columns[0].presentation == ColumnPresentationDuration;
+}
+
+static NSArray<NSString *> *rowsAlwaysShownIds() {
+    return @[@"builtin.playing", @"builtin.title", @"builtin.artist"];
+}
+
 + (BOOL)rowsAlwaysShows:(ColumnDefinition *)column {
-    return [@[@"builtin.playing", @"builtin.title", @"builtin.artist"] containsObject:column.identifier ?: @""];
+    return [rowsAlwaysShownIds() containsObject:column.identifier ?: @""];
+}
+
++ (NSArray<ColumnDefinition *> *)rowsAlwaysShownColumns {
+    NSMutableArray<ColumnDefinition *> *columns = [NSMutableArray array];
+    for (NSString *identifier in rowsAlwaysShownIds()) {
+        for (ColumnDefinition *column in [self availableColumnTemplates]) {
+            if ([column.identifier isEqualToString:identifier]) [columns addObject:column];
+        }
+    }
+    return columns;
 }
 
 #pragma mark - Pure transforms
@@ -284,6 +302,54 @@ static BOOL hasOwnId(ColumnDefinition *col) {
     for (NSUInteger i = 0; i < columns.count; i++) {
         ColumnDefinition *col = columns[i];
         if (!col.hidden && (!hasOwnId(col) || !hasOwnId(item)) && [col.name isEqualToString:item.name]) return i;
+    }
+    return NSNotFound;
+}
+
++ (NSArray<ColumnDefinition *> *)chooserItemsOfSet:(ColumnSet)set
+                                        components:(NSArray<ColumnDefinition *> *)components
+                                            custom:(NSArray<ColumnDefinition *> *)custom {
+    NSMutableArray<ColumnDefinition *> *items = [NSMutableArray array];
+    for (ColumnDefinition *item in [self availableColumnTemplates]) {
+        if (set == ColumnSetRows) {
+            if ([self rowsAlwaysShows:item]) continue;
+            if (item.presentation == ColumnPresentationDuration) item.pattern = kRowsDurationPattern;
+        }
+        [items addObject:item];
+    }
+    [items addObjectsFromArray:components];
+    [items addObjectsFromArray:custom];
+    return items;
+}
+
++ (nullable NSArray<ColumnDefinition *> *)layout:(NSArray<ColumnDefinition *> *)layout
+                                    togglingItem:(ColumnDefinition *)item
+                                        allItems:(NSArray<ColumnDefinition *> *)items
+                                           ofSet:(ColumnSet)set {
+    NSArray<ColumnDefinition *> *shown = [self shownColumns:layout];
+    NSUInteger at = [shown indexOfObjectIdenticalTo:item];
+    if (at == NSNotFound) at = [self indexOfColumnForChooserItem:item inColumns:shown allItems:items];
+
+    NSMutableArray<ColumnDefinition *> *changed = [layout mutableCopy];
+    if (at == NSNotFound) {
+        ColumnDefinition *added = [item copy];
+        added.storedFields = nil;
+        [changed addObject:added];
+        return changed;
+    }
+    if (set == ColumnSetList && shown.count == 1) return nil;
+    [changed removeObjectIdenticalTo:shown[at]];
+    return changed;
+}
+
++ (NSUInteger)indexOfColumn:(ColumnDefinition *)column inColumns:(NSArray<ColumnDefinition *> *)columns {
+    const BOOL byId = hasOwnId(column);
+    for (NSUInteger i = 0; i < columns.count; i++) {
+        if (byId ? [columns[i].identifier isEqualToString:column.identifier]
+                 : !hasOwnId(columns[i]) && [columns[i].name isEqualToString:column.name] &&
+                       [columns[i].pattern isEqualToString:column.pattern]) {
+            return i;
+        }
     }
     return NSNotFound;
 }

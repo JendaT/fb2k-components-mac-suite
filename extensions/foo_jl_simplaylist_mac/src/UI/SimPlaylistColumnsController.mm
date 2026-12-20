@@ -801,22 +801,12 @@ static NSString *formattedText(t_size playlist, NSInteger index, const titleform
     if (templateIndex < 0 || templateIndex >= (NSInteger)templates.count) return;
 
     ColumnDefinition *colTemplate = templates[templateIndex];
-    // The panel's columns can have changed since the menu opened.
-    if (![ColumnDefinition canToggleChooserItem:colTemplate inColumns:_columns allItems:templates]) return;
-
-    const NSUInteger shownIndex = [ColumnDefinition indexOfColumnForChooserItem:colTemplate
-                                                                      inColumns:_columns
-                                                                       allItems:templates];
-    NSMutableArray<ColumnDefinition *> *newLayout = [_layout mutableCopy];
-    if (shownIndex != NSNotFound) {
-        [newLayout removeObjectIdenticalTo:_columns[shownIndex]];
-    } else {
-        // Add the column (at end). A catalogue entry's fields from a later version stay in the catalogue: the layout's
-        // entry starts with none (ColumnDefinition.h, storedFields).
-        ColumnDefinition *added = [colTemplate copy];
-        added.storedFields = nil;
-        [newLayout addObject:added];
-    }
+    // Over the panel's columns as they are, which can have changed since the menu opened.
+    NSArray<ColumnDefinition *> *newLayout = [ColumnDefinition layout:_layout
+                                                         togglingItem:colTemplate
+                                                             allItems:templates
+                                                                ofSet:ColumnSetList];
+    if (!newLayout) return;
 
     [self applyColumns:newLayout reason:"panel column layout" persist:YES];
     [self notifyPanels];
