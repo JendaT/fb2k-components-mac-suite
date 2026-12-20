@@ -1203,7 +1203,7 @@ def search_flow_trial(index, trial):
         if search_mode != 1:
             note("trial_end", "kind=search_flow status=not_instant elapsed_ms=100 steps=0 passed=0 guard_stops=0")
             return
-        note("search_flow_instant_texts", "candidates=40 ceiling=30000 fill_hits=9000 other_hits=8000 near_hits=28000 "
+        note("search_flow_instant_texts", "candidates=40 ceiling=15000 fill_hits=9000 other_hits=8000 near_hits=14000 "
              "over_hits=52000")
         # A settle's Show, its flush 1 ms after it, and its line stamped at the Show.
         def settle(case, hits, wait=301.0):
@@ -1213,6 +1213,7 @@ def search_flow_trial(index, trial):
             at = now
             now += int(show_ms * 1000000)
             ev("cb_flush_b")
+            ev("delta_e", 1, 0, hits)
             ev("cb_flush_e")
             lines.append("# search_flow_settle\t%d\tindex=%d case=%s ok=1 hits=%d count=%d shows=1 order_ok=1 origin_ok=1 "
                          "wait_ms=%.1f resolve_ms=20.0 hash_us=150.0 hash_tracks=%d show_ms=%.3f busy_max_ms=6.20 passes=40 "
@@ -1231,8 +1232,8 @@ def search_flow_trial(index, trial):
         step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 count_ok=1 "
              "uncovered=1 first_row=1")
         for turn in range(5):
-            settle("near" if turn % 2 == 0 else "near_between", 28000 if turn % 2 == 0 else 9000)
-        step("instant_near", "turns=5 turns_ok=5 hits=28000")
+            settle("near" if turn % 2 == 0 else "near_between", 14000 if turn % 2 == 0 else 9000)
+        step("instant_near", "turns=5 turns_ok=5 hits=14000")
         step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
              settle("ime", 9000))
         step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
@@ -6189,7 +6190,7 @@ output_has "the off launch has no Shows to time" "Search flow, search_flow_off: 
 output_has "and exits" "a check of the search flow trial failed"
 echo flow_instant_slow > "$FAKE/app_mode"
 expect_measure "slow Shows near the ceiling fail the Instant launch" 2 -- --search-flow --label sf3
-output_has "says which" "Search flow, search_flow_instant: fail: Instant: at 30,000 hits a Show and the panel's flush take under 8 ms, from the texts near it"
+output_has "says which" "Search flow, search_flow_instant: fail: Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
 output_has "the launch in Preview has none of them" "Search flow, search_flow: pass"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"

@@ -10435,9 +10435,9 @@ SEARCH_FLOW_PASS_MS = 16.0   # the longest main-thread pass of a pick's typing (
 SEARCH_FLOW_WALL_MS = 33.0   # U3-2 P1 (S41): the ceiling on a pass's wall time, two frames at 60 Hz
 SEARCH_FLOW_OFFCPU_MEDIAN_MS = 4.0  # U3-2 P1: the bound on a launch's median time off the CPU in its picks' longest passes
 SEARCH_FLOW_MEDIAN_PICKS = 5        # the picks a launch needs for that median to count
-SEARCH_INSTANT_MAX_HITS = 30000     # S43: Instant's ceiling (Core/SearchElementPolicy.h's kInstantMaxHits)
-SEARCH_INSTANT_SHOW_MS = 8.0        # what a Show of that many and the panel's flush may take: half of a 16 ms pass
-SEARCH_INSTANT_NEAR_HITS = 15000    # the fewest hits whose cost says anything of the ceiling's
+SEARCH_INSTANT_MAX_HITS = 15000     # S43: Instant's ceiling (Core/SearchElementPolicy.h's kInstantMaxHits)
+SEARCH_INSTANT_SHOW_MS = 8.0        # what a Show of that many and the panel's refresh may take: half of a 16 ms pass
+SEARCH_INSTANT_NEAR_HITS = 7500    # the fewest hits whose cost says anything of the ceiling's
 
 
 def search_flow_trial_of(launch):
@@ -11358,12 +11358,12 @@ SEARCH_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last 
                        "never covering; an edit and back fills it again")
 SEARCH_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first "
                        "row, Esc drops it")
-SEARCH_INSTANT_OVER = ("Instant: over 30,000 hits nothing is written, the results cover, the line ends in \"to show\" and "
+SEARCH_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and "
                        "Return shows them")
 SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser")
 SEARCH_INSTANT_PASSES = ("Instant: every settle's passes: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
     SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
-SEARCH_INSTANT_COST = ("Instant: at 30,000 hits a Show and the panel's flush take under %.0f ms, from the texts near it" %
+SEARCH_INSTANT_COST = ("Instant: at 15,000 hits a Show and the panel's refresh take under %.0f ms, from the texts near it" %
                        SEARCH_INSTANT_SHOW_MS)
 FLOW_INSTANTS = (
     (SEARCH_INSTANT_FILL, (("instant_fill", "a text at once"), ("instant_again", "no second Show"),
@@ -11444,15 +11444,18 @@ def search_flow_check_instant(launch, what, steps):
 
 def search_flow_settles(launch):
     """Each settle's line (S43), with the panel's flush after its Show: the first cb_flush on main from the Show's start
-    to the next settle's, in ms, None with none."""
+    to the next settle's, in ms, None with none. And its refresh: the flush up to its last delta_e, None with none. What
+    follows in the flush is the commit of a removal's transaction, which draws the panel there and then, at any count."""
     records = search_records(launch, "search_flow_settle")
     flushes = [(b, e) for b, e in spans_of(launch.events, "cb_flush") if b.thread == launch.main_thread]
+    applied = [e.t for e in launch.events if e.name == "delta_e" and e.thread == launch.main_thread]
     out = []
     for i, r in enumerate(records):
         t = to_int(r.get("t"))
         stop = to_int(records[i + 1].get("t")) if i + 1 < len(records) else None
         own = next(((b, e) for b, e in flushes if t is not None and b.t >= t and (stop is None or b.t < stop)), None)
-        out.append((r, None if own is None else (own[1].t - own[0].t) / 1e6))
+        ends = [] if own is None else [at for at in applied if own[0].t <= at <= own[1].t]
+        out.append((r, None if own is None else (own[1].t - own[0].t) / 1e6, (ends[-1] - own[0].t) / 1e6 if ends else None))
     return out
 
 
@@ -11473,11 +11476,13 @@ def search_flow_check_instant_passes(launch):
 
 
 def search_flow_check_instant_cost(launch):
-    """S43: what a settle at the ceiling costs on main. Each Show near it: the router's call and the panel's flush after
-    it, in proportion to the hits taken up to 30,000. The median is under SEARCH_INSTANT_SHOW_MS, or the ceiling comes
-    down in proportion. Texts with too few hits say nothing of it, and fail."""
+    """S43: what a settle at the ceiling costs on main by its tracks. Each Show near it: the router's call and the panel's
+    refresh after it, in proportion to the hits taken up to the ceiling. The median is under SEARCH_INSTANT_SHOW_MS, or
+    the ceiling comes down in proportion. The draw and the commit after the refresh cost the same at any count, so no
+    ceiling changes them: they are said beside it, and the passes' check holds the whole. Texts with too few hits say
+    nothing of it, and fail."""
     costs, problems = [], []
-    for r, flush in search_flow_settles(launch):
+    for r, flush, refresh in search_flow_settles(launch):
         if r.get("case") != "near":
             continue
         hits, show = to_int(r.get("hits")) or 0, to_float(r.get("show_ms"))
@@ -11485,17 +11490,18 @@ def search_flow_check_instant_cost(launch):
             problems.append("the text nearest the ceiling has %s hits, under %s" % (
                 "{:,}".format(hits), "{:,}".format(SEARCH_INSTANT_NEAR_HITS)))
             break
-        if show is None or flush is None:
-            problems.append("a Show with no %s" % ("span" if show is None else "flush after it"))
+        if show is None or refresh is None:
+            problems.append("a Show with no %s" % ("span" if show is None else "refresh after it"))
             continue
-        costs.append((hits, show, flush, (show + flush) * SEARCH_INSTANT_MAX_HITS / hits))
+        costs.append((hits, show, refresh, flush - refresh, (show + refresh) * SEARCH_INSTANT_MAX_HITS / hits))
     if not costs and not problems:
         problems.append("no Show near the ceiling")
     if problems:
         return (SEARCH_INSTANT_COST, False, "; ".join(problems))
-    median = statistics.median(c[3] for c in costs)
-    evidence = "%s: a median %.2f ms at 30,000" % ("; ".join(
-        "%s hits: Show %.2f ms, flush %.2f ms" % ("{:,}".format(hits), show, flush) for hits, show, flush, _ in costs), median)
+    median = statistics.median(c[4] for c in costs)
+    evidence = "%s: a median %.2f ms at %s" % ("; ".join(
+        "%s hits: Show %.2f ms, refresh %.2f ms (draw and commit %.2f ms)" % ("{:,}".format(hits), show, refresh, rest)
+        for hits, show, refresh, rest, _ in costs), median, "{:,}".format(SEARCH_INSTANT_MAX_HITS))
     if median >= SEARCH_INSTANT_SHOW_MS:
         evidence += "; the ceiling that fits is about %s" % "{:,}".format(
             int(SEARCH_INSTANT_MAX_HITS * SEARCH_INSTANT_SHOW_MS / median // 1000 * 1000))
@@ -11658,12 +11664,13 @@ def search_flow_report(folder):
         lines += ["", "Instant's texts: %s candidates; hits %s and %s, near the ceiling %s, over it %s." % (
             texts.get("candidates", "-"), texts.get("fill_hits", "-"), texts.get("other_hits", "-"),
             texts.get("near_hits", "-"), texts.get("over_hits", "-")), "",
-            "| Settle | Ok | Hits | Wait ms | Resolve ms | Set hash us | Show ms | Flush ms | Longest pass ms | Judged max ms |",
-            "|---|---|---|---|---|---|---|---|---|---|"]
-        for r, flush in settles:
-            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            "| Settle | Ok | Hits | Wait ms | Resolve ms | Set hash us | Show ms | Refresh ms | Flush ms | Longest pass ms | Judged max ms |",
+            "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for r, flush, refresh in settles:
+            lines.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
                 r.get("case", "-"), r.get("ok", "-"), r.get("hits", "-"), r.get("wait_ms", "-"), r.get("resolve_ms", "-"),
-                r.get("hash_us", "-"), r.get("show_ms", "-"), "-" if flush is None else "%.3f" % flush,
+                r.get("hash_us", "-"), r.get("show_ms", "-"), "-" if refresh is None else "%.3f" % refresh,
+                "-" if flush is None else "%.3f" % flush,
                 r.get("busy_max_ms", "-"), r.get("judged_max_ms", "-")))
     draws = search_flow_draws(launch)
     if draws:

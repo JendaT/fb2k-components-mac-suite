@@ -109,7 +109,7 @@ void testSearchMode() {
     for (int64_t other : {int64_t(-1), int64_t(2), INT64_MAX, INT64_MIN}) {
         CHECK(searchModeOf(other) == SearchMode::Preview, "any other value: Preview");
     }
-    CHECK(kInstantMaxHits == 30000, "the ceiling");
+    CHECK(kInstantMaxHits == 15000, "the ceiling");
     CHECK(kInstantShowDelayMs == 300, "the pause");
     CHECK(kInstantMinChars == 2, "the shortest text");
 }
@@ -119,9 +119,9 @@ void testInstantApplies() {
     CHECK(instantHits(true, std::nullopt) == InstantHits::Pending, "not said yet");
     CHECK(instantHits(false, std::nullopt) == InstantHits::Over, "ended with no exact total: over");
     CHECK(instantHits(false, 0) == InstantHits::Under, "no tracks");
-    CHECK(instantHits(false, 30000) == InstantHits::Under, "at the ceiling");
-    CHECK(instantHits(false, 30001) == InstantHits::Over, "one more");
-    CHECK(instantHits(true, 30000) == InstantHits::Under, "an exact total counts while the search runs");
+    CHECK(instantHits(false, 15000) == InstantHits::Under, "at the ceiling");
+    CHECK(instantHits(false, 15001) == InstantHits::Over, "one more");
+    CHECK(instantHits(true, 15000) == InstantHits::Under, "an exact total counts while the search runs");
 
     g_context = "instantApplies";
     InstantConditions now;

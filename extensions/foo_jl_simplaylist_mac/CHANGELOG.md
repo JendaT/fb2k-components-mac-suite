@@ -31,7 +31,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
 - **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
-- **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 30,000 tracks. Preview while typing stays the default.
+- **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
 - **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
 
 ### Fixed

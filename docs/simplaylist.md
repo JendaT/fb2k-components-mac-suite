@@ -288,7 +288,7 @@ The ↵ mark follows the source of the row you are on; click a source's line to 
 - **Preview while typing** - The default, as described above: nothing is written until you act on a result.
 - **Fill the Browser as you type** - 0.3 seconds after the last key, from two characters on, every match goes to the Browser and the results sections stay away. The focus stays in the field; **Return** or **Down** goes to the Browser. Each fill is one step in the Browser's Undo, and it replaces what the Browser held, also in a panel you are reading.
 
-Filling needs Browsing on, a visible Browser panel and a local source marked ↵. With more than 30,000 matches the results show as in Preview and the line ends in "↵ to show": Return shows them. Nothing is written while an input method is composing, and a click or a key in the Browser stops a fill that is under way.
+Filling needs Browsing on, a visible Browser panel and a local source marked ↵. With more than 15,000 matches the results show as in Preview and the line ends in "↵ to show": Return shows them. Nothing is written while an input method is composing, and a click or a key in the Browser stops a fill that is under way.
 
 **Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
 

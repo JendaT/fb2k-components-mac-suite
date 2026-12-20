@@ -9200,11 +9200,11 @@ SF_INSTANT_FILL = ("Instant: a text fills the Browser 300 ms after its last key,
                    "never covering; an edit and back fills it again")
 SF_INSTANT_KEYS = ("Instant: Return and Backspace write nothing, Down shows what is pending at once and goes to the first row, "
                    "Esc drops it")
-SF_INSTANT_OVER = ("Instant: over 30,000 hits nothing is written, the results cover, the line ends in \"to show\" and Return "
+SF_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results cover, the line ends in \"to show\" and Return "
                    "shows them")
 SF_INSTANT_HELD = "Instant: nothing is written while an input method composes, nor once the user clicked in the Browser"
 SF_INSTANT_PASSES = "Instant: every settle's passes: CPU and waits < 16 ms, wall < 33 ms (S41)"
-SF_INSTANT_COST = "Instant: at 30,000 hits a Show and the panel's flush take under 8 ms, from the texts near it"
+SF_INSTANT_COST = "Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
 SF_INSTANT_ALL = [SF_RAN, SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD, SF_INSTANT_PASSES,
                   SF_INSTANT_COST]
 check("search flow: the Instant check names the report holds",
@@ -9227,14 +9227,15 @@ def sf_instant(lines):
                    "unpaged_max_ms=5.20 busy_cpu_ms=5.00 sampler=1" % (now[0], case, hits, hits, wait, hits, show_ms))
         flush = now[0] + int(show_ms * 1000000)
         out.append("%d\tcb_flush_b\t259\t0\t0\t0" % flush)
-        out.append("%d\tcb_flush_e\t259\t0\t0\t0" % (flush + 1000000))
+        out.append("%d\tdelta_e\t259\t1\t0\t%d" % (flush + 1000000, hits))
+        out.append("%d\tcb_flush_e\t259\t0\t0\t0" % (flush + 3000000))
         return "came=1 shows=1 count_ok=1 origin_ok=1 order_ok=1 wait_ms=%.1f" % wait
 
     for line in lines:
         if line.startswith("# trial_begin\t"):
             out.append(line.replace(" shell=0", " shell=0 split_plan=0 split_local=0 instant_plan=1 search_mode=1"))
-            out.append("# search_flow_instant_texts\t2090000000\tindex=0 candidates=40 ceiling=30000 fill_hits=9000 "
-                       "other_hits=8000 near_hits=28000 over_hits=52000")
+            out.append("# search_flow_instant_texts\t2090000000\tindex=0 candidates=40 ceiling=15000 fill_hits=9000 "
+                       "other_hits=8000 near_hits=14000 over_hits=52000")
             step("instant_fill", settle("fill", 9000, 2.0) + " waited=1 covers=0 uncovered=1 field=1")
             step("instant_again", "shows=0 kept=1")
             step("instant_edit_back", settle("edit_back", 9000, 2.0) + " back=1 same_tracks=1 waited=1")
@@ -9247,8 +9248,8 @@ def sf_instant(lines):
             step("instant_over", "hits=52000 settled=1 shows=0 kept=1 covers=1 to_show=1 return_shown=1 return_shows=1 "
                  "count_ok=1 uncovered=1 first_row=1")
             for turn, show_ms in enumerate((4.6, 2.0, 5.0, 2.0, 4.8)):
-                settle("near_between" if turn % 2 else "near", 9000 if turn % 2 else 28000, show_ms)
-            step("instant_near", "turns=5 turns_ok=5 hits=28000")
+                settle("near_between" if turn % 2 else "near", 9000 if turn % 2 else 14000, show_ms)
+            step("instant_near", "turns=5 turns_ok=5 hits=14000")
             step("instant_ime", "pending=1 marked=1 marked_shows=0 none_pending=1 still_marked=1 committed=1 waited=1 " +
                  settle("ime", 9000, 2.0))
             step("instant_mouse", "settled=1 ran=1 counted=1 shows=0 kept=1 focus=browser")
@@ -9281,7 +9282,7 @@ check("search flow: its run names the mode", sf_evidence(SF_RAN, SF_INSTANT),
       ["ended ok; embedded Browser; mode 1, engine own; Instant"])
 check("search flow: the fills' evidence", sf_evidence(SF_INSTANT_FILL, SF_INSTANT),
       ["a text at once (301 ms after the last key); no second Show; an edit and back (301 ms after the last key); a key every "
-       "80 ms (301 ms after the last key); near the ceiling (28,000 hits)"])
+       "80 ms (301 ms after the last key); near the ceiling (14,000 hits)"])
 check("search flow: a Show too soon fails", sf_evidence(SF_INSTANT_FILL, sf_in(*sf_step_wrong("instant_fill", waited="0"))),
       ["a text at once: shown too soon"])
 check("search flow: and fails the launch", sf_case(sf_in(*sf_step_wrong("instant_fill", waited="0"))),
@@ -9315,17 +9316,19 @@ check_true("search flow: and names the settle", "a pass of 17.00 ms of CPU and w
 check("search flow: no settle lines fail", sf_case(sf_in(pf_drop("# search_flow_settle\t"))),
       "fail: %s; %s" % (SF_INSTANT_PASSES, SF_INSTANT_COST))
 check("search flow: the ceiling's cost, in proportion", sf_evidence(SF_INSTANT_COST, SF_INSTANT),
-      ["28,000 hits: Show 4.60 ms, flush 1.00 ms; 28,000 hits: Show 5.00 ms, flush 1.00 ms; 28,000 hits: Show 4.80 ms, flush "
-       "1.00 ms: a median 6.21 ms at 30,000"])
+      ["14,000 hits: Show 4.60 ms, refresh 1.00 ms (draw and commit 2.00 ms); 14,000 hits: Show 5.00 ms, refresh 1.00 ms (draw "
+       "and commit 2.00 ms); 14,000 hits: Show 4.80 ms, refresh 1.00 ms (draw and commit 2.00 ms): a median 6.21 ms at 15,000"])
+check("search flow: a flush that refreshed nothing says nothing of it", sf_evidence(SF_INSTANT_COST, sf_in(
+    pf_drop("\tdelta_e\t259\t1\t0\t14000"))), ["; ".join(["a Show with no refresh after it"] * 3)])
 SF_INSTANT_SLOW = sf_in(edit_file("events-1.tsv", lambda lines: [
     " ".join("show_ms=9.000" if w.startswith("show_ms=") else w for w in l.split(" ")) if " case=near " in l else l
     for l in lines]))
 check("search flow: a Show of 9 ms near the ceiling fails", sf_case(SF_INSTANT_SLOW), "fail: " + SF_INSTANT_COST)
 check_true("search flow: and says the ceiling that fits", sf_evidence(SF_INSTANT_COST, SF_INSTANT_SLOW)[0].endswith(
-    "a median 10.71 ms at 30,000; the ceiling that fits is about 22,000"))
+    "a median 10.71 ms at 15,000; the ceiling that fits is about 11,000"))
 check("search flow: a text far from the ceiling says nothing of it", sf_evidence(SF_INSTANT_COST, sf_in(edit_file(
-    "events-1.tsv", lambda lines: [l.replace("case=near ok=1 hits=28000", "case=near ok=1 hits=9000") for l in lines]))),
-      ["the text nearest the ceiling has 9,000 hits, under 15,000"])
+    "events-1.tsv", lambda lines: [l.replace("case=near ok=1 hits=14000", "case=near ok=1 hits=7000") for l in lines]))),
+      ["the text nearest the ceiling has 7,000 hits, under 7,500"])
 check("search flow: Instant read as Preview fails the run", sf_evidence(SF_RAN, sf_in(
     pf_field("trial_begin", "search_mode", "0"))), ["search_mode 0, not 1 as pinned"])
 check("search flow: a Preview launch that read Instant fails the run", sf_evidence(SF_RAN, pf_field(
@@ -9351,8 +9354,8 @@ with tempfile.TemporaryDirectory() as folder:
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-flow-report", copied], stdout=subprocess.PIPE,
                           text=True)
     check_true("search flow: the Instant launch's table, a row a settle",
-               "| near | 1 | 28000 | 301.0 | 20.0 | 150.0 | 4.600 | 1.000 | 6.20 | 5.20 |" in done.stdout)
-    check_true("search flow: and its texts", "hits 9000 and 8000, near the ceiling 28000, over it 52000." in done.stdout)
+               "| near | 1 | 14000 | 301.0 | 20.0 | 150.0 | 4.600 | 1.000 | 3.000 | 6.20 | 5.20 |" in done.stdout)
+    check_true("search flow: and its texts", "hits 9000 and 8000, near the ceiling 14000, over it 52000." in done.stdout)
 check("search idle: a search flow launch ran it on purpose",
       report.search_idle_flags([report.verdict_launch(os.path.join(FIXTURES, SF_OK))]), [])
 

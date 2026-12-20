@@ -5254,7 +5254,7 @@ them as the key lines), then three steps, and the trial ends:
 **Instant (launch 5, S43's K2).** `trial_begin` adds `instant_plan=` (1 with the plan's `"instant": 1`) and `search_mode=` (the
 setting as read) in every launch. The texts are counted on the reference first (`search_flow_instant_texts candidates=
 ceiling= fill_hits= other_hits= near_hits= over_hits=`): the picks' first characters and a few letter groups; `near` the one
-with the most hits up to the ceiling (30,000), `over` the one with the fewest above it, `fill` and `other` the two nearest
+with the most hits up to the ceiling (15,000), `over` the one with the fewest above it, `fill` and `other` the two nearest
 10,000 of the rest (`flowInstantPicks`). A text is put in at once, so no shorter text is settled or covers on the way, except
 in instant_keys. Each step ends 400 ms after what it waits for:
 
@@ -5329,10 +5329,10 @@ keys" and the three split checks; the Instant launch: "The trial ran" and the si
 | The strip's menu | U3-1 P6: the split_menu step ok |
 | Instant: a text fills the Browser | S43: instant_fill, instant_again, instant_edit_back, instant_keys and instant_near ok |
 | Instant: Return, Backspace, Down, Esc | S43: instant_return, instant_back, instant_down and instant_esc ok |
-| Instant: over 30,000 hits | S43: instant_over ok. A run whose texts have none over the ceiling fails |
+| Instant: over 15,000 hits | S43: instant_over ok. A run whose texts have none over the ceiling fails |
 | Instant: composing, and a click in the Browser | S43: instant_ime and instant_mouse ok |
 | Instant: every settle's passes | S43: the sections check's rule (S41) over the settle lines: CPU and waits under 16 ms, wall under 33 ms |
-| Instant: at 30,000 hits | S43: for each `near` settle, `show_ms` and the panel's first `cb_flush` span on main after it, in proportion to the hits up to 30,000; the median under 8 ms. At 8 ms or more the ceiling (`kInstantMaxHits`) must come down before K2 ships; the evidence says what fits. A `near` text under 15,000 hits fails: it says too little |
+| Instant: at 15,000 hits | S43: for each `near` settle, `show_ms` and the panel's refresh after it (its first `cb_flush` on main, up to its last `delta_e`), in proportion to the hits up to 15,000; the median under 8 ms. The rest of the flush is the commit of a removal's transaction, which draws the panel: the same at any count, said beside it and held by the passes' check. At 8 ms or more the ceiling (`kInstantMaxHits`) must come down before K2 ships; the evidence says what fits. A `near` text under 7,500 hits fails: it says too little |
 | Return to the first grouped draw | p95 under 100 ms over the 10k pair's warm Shows: from each `search_flow_return` to the first visible draw after the Show's flush (`h_added` and the other flush marks) whose rows in view are grouped and not estimated, by the timing tables' rule. A Show with no such draw before the next Return counts as infinite |
 
 The 50k and largest Shows are reported, not judged. The label's own report has a "Search flow" section with each launch's

@@ -114,9 +114,10 @@ enum class SearchMode { Preview = 0, Instant = 1 };
 
 inline SearchMode searchModeOf(int64_t value) { return value == 1 ? SearchMode::Instant : SearchMode::Preview; }
 
-// The most tracks a settle writes. A Show and its panel's flush take about 0.27 us a track on main (D545, at 200k), so
-// this many take about 8 ms, half of a pass's 16 ms: the rest is for other components' playlist callbacks.
-inline constexpr uint64_t kInstantMaxHits = 30000;
+// The most tracks a settle writes. On main a Show and the panel's refresh take about 0.26 us a track (S43), so this many
+// take about 4 ms; drawing the panel and committing it take about 8 ms more at any count. What is left of a pass's 16 ms
+// is for other components' playlist callbacks.
+inline constexpr uint64_t kInstantMaxHits = 15000;
 inline constexpr int64_t kInstantShowDelayMs = 300;  // from the last edit to the settle
 inline constexpr size_t kInstantMinChars = 2;        // of the trimmed text, as composed characters
 

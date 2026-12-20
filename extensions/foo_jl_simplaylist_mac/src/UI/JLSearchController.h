@@ -10,7 +10,7 @@
 //  - Typing reads: each change goes to the element's source-host session (Integration/SourceHost.h), opened at the first
 //    character typed, and the strip shows the lines the host words. In Preview, the default search mode, it only reads.
 //  - Instant (S43, K2; search_mode 1): the Browser fills as the user types. It applies while Browsing is on, a Browser
-//    panel is visible, the marked source is Local's and its exact track total is at most 30,000
+//    panel is visible, the marked source is Local's and its exact track total is at most 15,000
 //    (Core/SearchElementPolicy.h's instantApplies); otherwise the element is as in Preview, and over that ceiling the
 //    marked line ends in "↵ to show". While it applies the results never cover the Browser. A settle comes 300 ms after
 //    the last edit, from 2 characters: the marked source's tracks shown by Return's key and hold (a held key writes
