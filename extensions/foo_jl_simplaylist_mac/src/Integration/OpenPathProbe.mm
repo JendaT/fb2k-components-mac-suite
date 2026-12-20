@@ -20359,7 +20359,6 @@ void hostBusyLine(const HostRun &run) {
          run.busyKey,
          stats.deliverMaxUs, since(stats.deliverMaxAtNs), stats.deliverMaxHop, (double)g_mainBusy.max.cpuNs / 1e6,
          mainBusyMoreFields().c_str());
-    mainBlockedNotes();
 }
 
 void hostFinish(const HostRunPtr &run, const char *status) {
@@ -21792,6 +21791,7 @@ void flowPickSettled(FlowRunPtr run) {
                      sections.shown ? 1 : 0, sections.covers ? 1 : 0, sections.alpha, sections.tracks, sections.albums,
                      sections.artists, sections.stale, sections.placeholders, sections.showAll ? 1 : 0, rowsOk, busyMs,
                      passes, pillSame ? 1 : 0, busyFields.c_str());
+                mainBlockedNotes();
                 if (window) {
                     run->windowPick = false;
                 } else {
