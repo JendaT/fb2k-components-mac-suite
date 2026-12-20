@@ -1060,7 +1060,7 @@ def search_offmain_trial(index, trial):
     note("trial_end", "kind=search_offmain status=ok elapsed_ms=900 keys=0 key_aborted=0 key_errors=0 corpora=0 picks=2 "
                       "guard_stops=0")
 
-# U1-4: the search host trial, as the probe writes it with the fake sources registered (launch --fake-source, recorded in
+# U1-4: the search host trial, as the probe writes it with the fake sources registered (launch --fake-source 1, recorded in
 # fake_source_env) and the engine pinned (U3-1 P0: the plan's engine echoed as engine_pinned): Local first, the keys, the
 # storm (Fake B's racy late pages dropped), the flood, the hang read at its deadline, the two throws, each step's longest
 # main pass. Under the core engine (search_engine 0) Local's debounce swallows each pick's first key (started=0) and every
@@ -6112,6 +6112,14 @@ if report_of se2 | grep -q "^- search, search r1 os: the trial no_filter"; then 
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 
+section "launch: --fake-source (U1-4, U3-2)"
+expect "it needs a spec" 1 -- launch fs1 --fake-source
+output_has "says so" "--fake-source needs 1 or stream"
+expect "one of the two, nothing else" 1 -- launch fs1 --fake-source 2
+output_has "says so" "--fake-source takes 1 or stream: '2'"
+expect "nor the next option" 1 -- launch fs1 --fake-source --status
+output_has "says so" "--fake-source takes 1 or stream: '--status'"
+
 section "measure_open_path.sh: search host (U1-4)"
 plan_search_host() { python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); t = p["trials"][0]; print([x["kind"] for x in p["trials"]], sorted(t), t.get("engine"), p.get("pin_settings"), p["matrix"], p["phase"])' "$1"; }
 expect_measure "it needs a label" 1 -- --search-host
@@ -6130,7 +6138,7 @@ expect_measure "nor a style" 1 -- --search-host --style rows --label sh0
 expect_measure "nor a matrix" 1 -- --search-host --matrix hit --label sh0
 expect_measure "a dry run" 0 -- --search-host --label shdry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
-output_has "the fake sources registered" "--plan-file $ROOT/out/shdry.search_host.r1.app.a1/plan-input.json --fake-source"
+output_has "the fake sources registered" "--plan-file $ROOT/out/shdry.search_host.r1.app.a1/plan-input.json --fake-source 1"
 output_has "the launch" "shdry.search_host.r1.app.a1: search_host: one host session over Local (own engine) and the three fake sources"
 output_has "the quit's check" "probe_sandbox.sh quit-check shdry.search_host.r1.app.a1"
 output_has "the verdict to come" "probe_report.py --search-host-verdict"

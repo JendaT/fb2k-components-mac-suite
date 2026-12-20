@@ -521,7 +521,7 @@
 #   --search-host  U1-4, the source host driven through Local and the probe's fake sources (docs/design/
 #                  2026-11-17-unified-search.md, 5.5 and section 6): one launch on a fresh copy with the 10k fixture
 #                  active, the engine pinned (own unless --engine says core: search_engine 1 or 0, and the same in the
-#                  trial's plan) and the three fake sources registered (probe_sandbox.sh launch --fake-source). The
+#                  trial's plan) and the three fake sources registered (probe_sandbox.sh launch --fake-source 1). The
 #                  trial opens one host session, as a jl_search element would, lets Local build its corpus, types the
 #                  search trial's picks through the host a character every 80 ms, then a cancel storm (300 keys 2 ms
 #                  apart, one fake a racy provider), a flood past the limit, a hang to the 15 s deadline and two throws
@@ -3454,7 +3454,7 @@ search_host_attempt() {
     ART_EXPECT=any
     engine="$(search_host_engine_value)"
     QUIT_CHECK=1
-    FAKE_SOURCE_PROVIDER=(--fake-source)
+    FAKE_SOURCE_PROVIDER=(--fake-source 1)
     if [ "$SEARCH_HOST_SPLIT" = 1 ]; then
         STYLE_PIN_JSON="{\"search_engine\": $engine, \"search_split_local\": 1}"
         TRIALS_JSON="{\"kind\": \"search_host\", \"engine\": $engine, \"split_local\": 1, \"f10k\": {$(target_fields 10k)}}"

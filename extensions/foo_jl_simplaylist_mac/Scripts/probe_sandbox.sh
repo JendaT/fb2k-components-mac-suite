@@ -63,7 +63,7 @@
 #   manifest-before <name>  Stat the daily files that must not change during a launch.
 #   prefs-before <name>     Export the prefs domain the two instances share.
 #   launch <name> [--trials smoke,probes | --plan-file <file>] [--direct] [--no-daily-ok] [--decorator] [--status]
-#          [--fields] [--fake-source]
+#          [--fields] [--fake-source <spec>]
 #                           Start the second process. --plan-file takes the plan from a JSON
 #                           object with a "trials" array; this script sets where it runs.
 #                           --direct execs the binary instead of using open. --no-daily-ok
@@ -75,7 +75,10 @@
 #                           --fields registers the probe's own title-formatting field
 #                           provider there (SPL_PROBE_FIELDS=1), for the fields trial (P9S-F).
 #                           --fake-source registers the probe's three fake search sources there
-#                           (SPL_PROBE_FAKE_SOURCE=1), for the search_host trial (U1-4).
+#                           (SPL_PROBE_FAKE_SOURCE=<spec>): 1, three plain track sources, for the
+#                           search_host trial (U1-4); stream, one with albums, one Enter-only and
+#                           one Single with a debounce, for the search_flow trial's stream launch
+#                           (U3-2).
 #                           First it takes the mount census (K19): the music share's smbfs
 #                           mounts, into mounts-before.txt, by a filter it picks then and
 #                           keeps for wait (mounts-filter.txt).
@@ -2038,7 +2041,14 @@ cmd_launch() {
             --decorator) decorator=1 ;;
             --status) status=1 ;;
             --fields) fields=1 ;;
-            --fake-source) fake_source=1 ;;
+            --fake-source)
+                [ $# -ge 2 ] || die "--fake-source needs 1 or stream"
+                case "$2" in
+                    1|stream) fake_source="$2" ;;
+                    *) die "--fake-source takes 1 or stream: '$2'" ;;
+                esac
+                shift
+                ;;
             *) die "unknown option: $1" ;;
         esac
         shift

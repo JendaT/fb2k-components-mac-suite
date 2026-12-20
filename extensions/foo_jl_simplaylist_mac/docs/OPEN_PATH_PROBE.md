@@ -5040,15 +5040,27 @@ and Local through the host meets its engine's target (S30): under the own engine
 core engine 600 ms at p95 over each pick's last key, its 150 ms debounce included (U3-1 P0). Probe only: none of it is in a
 normal build (the `nm` rows above).
 
-**The fake sources.** `probe_sandbox.sh launch --fake-source` sets `SPL_PROBE_FAKE_SOURCE=1`, and the probe's arming then
-registers three `jl_source_provider`s, Fake A, Fake B and Fake C (`SearchProbeFake.mm`, a GUID each), as local statics, as the
-status and field providers are: the core takes a component's services as it loads it, and the host lists providers once,
-at the first session, so they are there or not for the whole launch, and every other launch has none. Each is a track source,
-debounce 0, answering whatever script the trial sets for it: pages (how many, rows each, total, the first page's delay, the
-gap), a hang (never answers), an error, signed out, a racy provider (`Late`: a page still goes out after a cancel), or a throw
-from `search()`, C++ (`std::runtime_error`) or Objective-C (`NSException`). Every answer comes on main and a hop later, as the
-contract asks; `on_done` goes once per task. They ignore the text they are given: their rows are "Fake row" with ids
-`fake-<slot>-<n>`.
+**The fake sources.** `probe_sandbox.sh launch --fake-source <spec>` sets `SPL_PROBE_FAKE_SOURCE=<spec>`, and the probe's
+arming then registers three `jl_source_provider`s, Fake A, Fake B and Fake C (`SearchProbeFake.mm`, a GUID each), as local
+statics, as the status and field providers are: the core takes a component's services as it loads it, and the host lists
+providers once, at the first session, so they are there or not for the whole launch, and every other launch has none. The
+spec says who the three are, for the whole launch, as the contract wants a provider's kinds and context constant (U3-2 P2);
+any other text registers none:
+
+| Spec | Fake A | Fake B | Fake C |
+|---|---|---|---|
+| `1`, this trial | tracks, list, no resolve, debounce 0 | the same | the same |
+| `stream`, the search flow trial's stream launch | tracks and albums, list, resolves | tracks, Enter-only, resolves | tracks, Single, resolves, debounce 400 ms |
+
+Each answers whatever script the trial sets for it: pages (how many, track and album rows each, the tracks' total, the first
+page's delay, the gap), those pages and then an error (`ErrorAfter`), a hang (never answers), an error, signed out, a racy
+provider (`Late`: a page still goes out after a cancel), or a throw from `search()`, C++ (`std::runtime_error`) or Objective-C
+(`NSException`). Every answer comes on main and a hop later, as the contract asks; `on_done` goes once per task. They ignore the
+text they are given: their rows are "Fake row <n>" with ids `fake-<slot>-<n>` and "Fake album <n>" with ids
+`fake-<slot>-album-<n>`. A trial may put real tracks behind them (`setTracks`, `setAlbumTracks`): track row n then has the
+location of track n, counted round, but never its handle, as a remote source's rows have none, so every verb on it asks
+`resolve()`. That answers a hop later: track rows with their tracks in order, an album row with the tracks set for it, a
+query with every track the source holds.
 
 **The host's record.** In a probe build `SourceHost.mm` records each task (the session source it searched for, its start,
 cancel, first track page and `on_done`, its pages, those after the cancel, those that changed the session, its rows and last
@@ -5059,7 +5071,7 @@ afresh at each step. The record is the probe's only: the session behaves the sam
 `measure_open_path.sh --search-host [--engine own|core] [--split-local] --label <name>` runs it: one launch on a fresh run
 copy owned by the label, the 10k fixture active (its picks are the search trial's, seed and prefixes), the engine pinned
 (`{"search_engine": 1}`, own, unless `--engine core` pins `{"search_engine": 0}`) and named in the trial's plan,
-`--fake-source` to the launch, a quit-check after it. A label, `--engine`, `--split-local`, `--component`, `--dry-run` and
+`--fake-source 1` to the launch, a quit-check after it. A label, `--engine`, `--split-local`, `--component`, `--dry-run` and
 `--no-daily-ok`, nothing else; `--engine` or `--split-local` with any other mode is refused. About 1 min (U3-1's runs: 51-58 s; the hang
 step alone is 15 s). The plan (`"engine": 0` under core):
 
@@ -5157,7 +5169,7 @@ or aborted fails; a slow key before the last isn't judged; a setting other than 
 neither own nor core, fails the trial's check; Local's one storm task passes and none fails; the report names the engine.
 Then the command line, and the `# search_idle` flag (no line, a quiet one, providers listed, a corpus built, the search host
 launch exempt). `probe_sandbox_selftest.sh` holds the driver's refusals (`--engine` without `--search-host`, a value
-neither own nor core, none), the dry run, the plan, `--fake-source` on that launch alone, the quit-check, the owned copy,
+neither own nor core, none), the dry run, the plan, `--fake-source 1` on that launch alone, the quit-check, the owned copy,
 the report's section, a late page taken failing the run, and a core launch: its dry run, its plan (`"engine": 0` and
 `{"search_engine": 0}`), its pass by the core's row, `engine_pinned=0` in its events; and a split launch: `--split-local`
 refused without `--search-host`, its dry run, its plan (`"split_local": 1` and `{"search_engine": 1, "search_split_local":
