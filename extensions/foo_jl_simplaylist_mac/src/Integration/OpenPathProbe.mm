@@ -25754,7 +25754,12 @@ void flowLinks(FlowRunPtr run, const char *step) {
 //   stream_collapse   the same, ended before C's first page: A's empty slots go, and what C has not drawn yet moves up
 //   stream_enter      B not searched by any typing, its line "Press Return to search Fake B"; then Return in the field, the
 //                     mark on Local: B searched once. What moves from the Return until the cover lifts is reported alone
-// keep and collapse are typed once more when their two events came in the other order, or under kStreamApartMs apart.
+//   stream_single     C 2 pages of 1 track: Return on its track row 1 plays that track alone (Single), found by its location
+//   stream_album      A 2 tracks and 2 albums: Return on its album row 0 shows the tracks the trial set for that album
+//   stream_list       A 4 pages of 2 tracks: Return on its track row 1 plays all 8 held rows from that one
+// The last three send their key to the rows view, as the search flow's verbs do; the rows carry no handle, so each goes
+// through the fake's resolve(). keep and collapse are typed once more when their two events came in the other order, or
+// under kStreamApartMs apart.
 //
 // Lines, one of each a step: "# search_stream_step" (the host's record of the step's searches, the fakes' pages, what the
 // step checks), "# search_stream_frames" (judged), "# search_stream_soft" (reported), and "# search_stream_sections" twice,
@@ -25765,6 +25770,9 @@ void flowLinks(FlowRunPtr run, const char *step) {
 constexpr int64_t kStreamAfterMs = 5000;    // how long past its script a step waits for its searches' ends
 constexpr int64_t kStreamDebounceMs = 400;  // Fake C's
 constexpr size_t kStreamTracks = 12;        // behind each fake's rows, every one another file or subsong
+constexpr uint32_t kStreamAlbums = 2;       // Fake A's with tracks of their own, none of them behind its rows
+constexpr size_t kStreamAlbumTracks = 5;
+constexpr size_t kStreamAllTracks = kStreamTracks * fake::kSlots + kStreamAlbums * kStreamAlbumTracks;
 
 static_assert((int)SearchSession::ItemType::SourceHeader == (int)spl_probe::StreamLine::Header &&
               (int)SearchSession::ItemType::SectionTitle == (int)spl_probe::StreamLine::Title &&
@@ -25788,6 +25796,8 @@ struct StreamRun {
     std::vector<std::string> keys;      // the step's text, key by key (never logged)
     uint64_t lastKeyNs = 0;
     unsigned tries = 0;                 // keep's and collapse's
+    metadb_handle_list tracks[fake::kSlots];   // what streamSetTracks gave the fakes: behind their rows, and A's albums
+    metadb_handle_list albums[kStreamAlbums];
 };
 using StreamRunPtr = std::shared_ptr<StreamRun>;
 
@@ -26237,8 +26247,161 @@ void streamEnter(FlowRunPtr run) {
     });
 }
 
+// --- U3-2 P4's verbs ---
+
+const FlowVerb kStreamSingle = {"stream_single", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+const FlowVerb kStreamAlbum = {"stream_album", "Albums", 0, '\r', 36, 0, FlowVerbThen::Show, "album"};
+const FlowVerb kStreamList = {"stream_list", "Tracks", 1, '\r', 36, 0, FlowVerbThen::Play, nullptr};
+
+// A fake's GUID as the host writes it into an origin's entity (SourceHost.mm's textOfGuid).
+std::string streamEntity(size_t slot) { return formatted("{%s}", pfc::print_guid(fake::guid(slot)).c_str()); }
+
+// The result item of a fake's row'th filled row of the verb's section, as the element shows it now. -1 for none.
+NSInteger streamItem(const FlowRun &run, size_t slot, const FlowVerb &verb) {
+    NSArray<JLSearchResultItem *> *items = run.element.resultsView.items;
+    NSInteger seen = 0;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        JLSearchResultItem *item = items[i];
+        if (item.source != (NSInteger)run.streamRun->fakes[slot] || item.type != JLSearchResultItemRow || !item.usable ||
+            ![item.section isEqualToString:@(verb.section)]) {
+            continue;
+        }
+        if (seen++ == verb.row) return (NSInteger)i;
+    }
+    return -1;
+}
+
+// A Return on a track row: Now Playing holds want, in order, as a search of the typed text with the fake's GUID as its
+// entity, and starts at `start`, the row's own track; the results still cover and nothing plays.
+std::string streamPlayed(FlowRun &run, size_t slot, const simplaylist::RouterProbeCounts &at, const metadb_handle_list &want,
+                         size_t start, bool *ok) {
+    RouterRun &router = *run.router;
+    const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
+    if (nowPlaying != SIZE_MAX) {
+        router.nowPlaying = playlist_manager_v5::get()->playlist_get_guid(nowPlaying);
+        router.haveNowPlaying = true;
+    }
+    const simplaylist::RouterProbeCounts counts = simplaylist::routerProbeCounts();
+    const std::string started = routerStartText(router, counts);
+    const unsigned starts = counts.starts - at.starts;
+    const unsigned plays = counts.foundPlays - at.foundPlays;
+    const unsigned lock = counts.lockReached - at.lockReached;
+    const RouterList np = routerList(nowPlaying);
+    const std::optional<jl_router::Origin> origin = routerOrigin(nowPlaying);
+    const bool startOk = started == formatted("nowplaying:%zu", start);
+    const bool listOk = sameList(np, routerListOf(want));
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && origin->label == LocalQuery::searchLabel(run.fieldText);
+    const bool entityOk = origin && origin->entity == streamEntity(slot);
+    metadb_handle_ptr track;
+    const bool itemOk = nowPlaying != SIZE_MAX && counts.lastStartItem != SIZE_MAX && start < want.get_count() &&
+                        playlist_manager::get()->playlist_get_item_handle(track, nowPlaying, counts.lastStartItem) &&
+                        flowTrackId(track) == flowTrackId(want[start]);
+    const bool coverKept = run.element.resultsCover;
+    *ok = starts == 1 && plays == 1 && lock == 0 && counts.lastForkResult == (int)jl_router::Result::Done && startOk && listOk &&
+          kindOk && labelOk && entityOk && itemOk && coverKept;
+    return formatted("start=%s start_ok=%d starts_delta=%u plays_delta=%u lock_reached=%u result=%d np_count=%zu want=%zu "
+                     "list_ok=%d kind_ok=%d label_ok=%d entity_ok=%d item_ok=%d cover_kept=%d",
+                     started.c_str(), startOk ? 1 : 0, starts, plays, lock, counts.lastForkResult, np.count,
+                     (size_t)want.get_count(), listOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0,
+                     itemOk ? 1 : 0, coverKept ? 1 : 0);
+}
+
+// Return on an album row: the Browser holds want, in order, its origin's entity the fake's GUID with the album's id, its
+// label the row's title; the results uncovered; one undo point.
+std::string streamShown(FlowRun &run, size_t slot, uint32_t album, const std::string &title, const RouterList &before,
+                        uint64_t genBefore, const metadb_handle_list &want, bool *ok) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const RouterList after = routerList(browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    const std::string entity = streamEntity(slot) + "/album/" + fake::albumId(slot, album);
+    const bool listOk = sameList(after, routerListOf(want));
+    const bool kindOk = origin && origin->kind == "search";
+    const bool labelOk = origin && !title.empty() && origin->label == title;
+    const bool entityOk = origin && origin->entity == entity;
+    const bool genOk = origin && origin->gen != 0 && origin->gen != genBefore;
+    const bool uncovered = flowUncovered(run);
+    const auto [undoOk, undoFields] = flowVerbUndo(run, before, after);
+    *ok = listOk && kindOk && labelOk && entityOk && genOk && uncovered && undoOk;
+    return formatted("count=%zu want=%zu list_ok=%d kind_ok=%d label_ok=%d entity_ok=%d gen_ok=%d uncovered=%d %s", after.count,
+                     (size_t)want.get_count(), listOk ? 1 : 0, kindOk ? 1 : 0, labelOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
+                     uncovered ? 1 : 0, undoFields.c_str());
+}
+
+// A verb's step: the text typed and its searches ended, the key on the fake's row, its outcome awaited and checked a quiet
+// moment later. refs: what the fake's one resolve() must have been asked for. play: what Now Playing must hold (empty for
+// a Show) and the row it starts at.
+void streamVerb(FlowRunPtr run, FlowVerb verb, size_t slot, fake::Script a, fake::Script c, size_t refs,
+                metadb_handle_list play, size_t start) {
+    const std::string step = verb.name;
+    streamType(run, step, a, c, 0, ^{
+        streamEnded(run, step, 2 * kStreamDebounceMs + kStreamAfterMs, ^(bool settled) {
+            const NSInteger index = streamItem(*run, slot, verb);
+            if (index < 0) {
+                streamStep(run, step, false, "why=no_row " + streamStepFields(*run, settled));
+                return;
+            }
+            const std::string title = run->element.resultsView.items[(NSUInteger)index].title.UTF8String ?: "";
+            const size_t browser = rolePlaylist(jl_router::Role::Browser);
+            const RouterList before = routerList(browser);
+            const std::optional<jl_router::Origin> originBefore = routerOrigin(browser);
+            const uint64_t genBefore = originBefore ? originBefore->gen : 0;
+            const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
+            const bool shows = verb.then == FlowVerbThen::Show;
+            const uint64_t actNs = nowNs();
+            const bool pressed = flowVerbPress(*run, index, verb);
+            flowWait(run, actNs, kFlowShowWaitNs, ^bool {
+                if (!pressed) return true;
+                if ([run->element probeShowing]) return false;
+                if (!shows) return simplaylist::routerProbeCounts().foundPlays != at.foundPlays;
+                const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+                return origin && origin->gen != genBefore;
+            }, ^(bool came) {
+                const double resolveMs = (double)(nowNs() - actNs) / 1e6;
+                flowAfter(run, kFlowQuietMs, ^{
+                    const fake::Stats asked = fake::stats(slot);
+                    const uint64_t sent = verb.container ? asked.albumRefs : asked.trackRefs;
+                    const bool refsOk = asked.resolves == 1 && sent == refs &&
+                                        asked.trackRefs + asked.albumRefs + asked.queryRefs == refs;
+                    bool ok = false;
+                    const std::string fields =
+                        shows ? streamShown(*run, slot, 0, title, before, genBefore, run->streamRun->albums[0], &ok)
+                              : streamPlayed(*run, slot, at, play, start, &ok);
+                    streamStep(run, step, settled && pressed && came && refsOk && ok,
+                               formatted("pressed=%d came=%d resolve_ms=%.2f resolves=%llu track_refs=%llu album_refs=%llu "
+                                         "refs_ok=%d %s %s",
+                                         pressed ? 1 : 0, pressed && came ? 1 : 0, resolveMs, (unsigned long long)asked.resolves,
+                                         (unsigned long long)asked.trackRefs, (unsigned long long)asked.albumRefs, refsOk ? 1 : 0,
+                                         fields.c_str(), streamStepFields(*run, settled).c_str()));
+                });
+            });
+        });
+    });
+}
+
+void streamSingle(FlowRunPtr run) {
+    metadb_handle_list play;
+    play.add_item(run->streamRun->tracks[2][1]);
+    streamVerb(run, kStreamSingle, 2, streamScript(1, 2, 1, 50, 0), streamScript(2, 1, 0, 50, 100), 1, play, 0);
+}
+
+void streamAlbum(FlowRunPtr run) {
+    streamVerb(run, kStreamAlbum, 0, streamScript(1, 2, kStreamAlbums, 50, 0), streamScript(1, 1, 0, 50, 0), 1,
+               metadb_handle_list(), 0);
+}
+
+void streamList(FlowRunPtr run) {
+    constexpr uint32_t kPages = 4;
+    constexpr uint32_t kRows = 2;
+    metadb_handle_list play;
+    for (size_t i = 0; i < kPages * kRows; i++) play.add_item(run->streamRun->tracks[0][i]);
+    streamVerb(run, kStreamList, 0, streamScript(kPages, kRows, 1, 50, 100), streamScript(1, 1, 0, 50, 0), kPages * kRows, play,
+               (size_t)kStreamList.row);
+}
+
 void (*const kStreamSteps[])(FlowRunPtr) = {streamPages50, streamPages200, streamPages1000, streamCancel,
-                                            streamError,   streamKeep,     streamCollapse,  streamEnter};
+                                            streamError,   streamKeep,     streamCollapse,  streamEnter,
+                                            streamSingle,  streamAlbum,    streamList};
 constexpr size_t kStreamStepCount = sizeof(kStreamSteps) / sizeof(kStreamSteps[0]);
 
 void flowStreamNext(FlowRunPtr run) {
@@ -26255,7 +26418,8 @@ void flowStreamNext(FlowRunPtr run) {
     });
 }
 
-// The fakes' tracks, from the 10k fixture: kStreamTracks behind each one's rows, no file and subsong twice.
+// The fakes' tracks, from the 10k fixture: kStreamTracks behind each one's rows, then those of A's albums, no file and
+// subsong twice. How many it found.
 size_t streamSetTracks(const FlowRun &run) {
     metadb_handle_list items;
     if (const size_t playlist = playlistIndexOfGuidText(run.f10k); playlist != SIZE_MAX) {
@@ -26263,14 +26427,20 @@ size_t streamSetTracks(const FlowRun &run) {
     }
     std::set<std::string> seen;
     metadb_handle_list distinct;
-    for (size_t i = 0; i < items.get_count() && distinct.get_count() < kStreamTracks * fake::kSlots; i++) {
+    for (size_t i = 0; i < items.get_count() && distinct.get_count() < kStreamAllTracks; i++) {
         if (seen.insert(flowTrackId(items[i])).second) distinct.add_item(items[i]);
     }
-    if (distinct.get_count() < kStreamTracks * fake::kSlots) return distinct.get_count();
+    if (distinct.get_count() < kStreamAllTracks) return distinct.get_count();
+    size_t next = 0;
     for (size_t slot = 0; slot < fake::kSlots; slot++) {
-        metadb_handle_list tracks;
-        for (size_t i = 0; i < kStreamTracks; i++) tracks.add_item(distinct[slot * kStreamTracks + i]);
+        metadb_handle_list &tracks = run.streamRun->tracks[slot];
+        for (size_t i = 0; i < kStreamTracks; i++) tracks.add_item(distinct[next++]);
         fake::setTracks(slot, tracks);
+    }
+    for (uint32_t album = 0; album < kStreamAlbums; album++) {
+        metadb_handle_list &tracks = run.streamRun->albums[album];
+        for (size_t i = 0; i < kStreamAlbumTracks; i++) tracks.add_item(distinct[next++]);
+        fake::setAlbumTracks(0, album, tracks);
     }
     return distinct.get_count();
 }
@@ -26286,12 +26456,12 @@ void flowStream(FlowRunPtr run) {
         flowFinish(run, "not_preview");
         return;
     }
+    run->streamRun = std::make_shared<StreamRun>();
     const size_t tracks = streamSetTracks(*run);
-    if (tracks < kStreamTracks * fake::kSlots) {
+    if (tracks < kStreamAllTracks) {
         flowFinish(run, "no_tracks");
         return;
     }
-    run->streamRun = std::make_shared<StreamRun>();
     for (size_t slot = 0; slot < fake::kSlots; slot++) fake::setScript(slot, hostQuiet());
     if (!flowClear(*run) || !flowType(*run, spl_probe::kFlowWindowPick)) {
         flowFinish(run, "no_field");

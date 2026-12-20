@@ -11942,11 +11942,13 @@ def search_flow_lines(launches):
 # search_flow trial with the plan's "stream": 1, its texts typed while the probe's three fake sources send pages, end, fail
 # and are cancelled. S40: a filled row keeps its place until the text changes, at every redraw; what else moves is said, not
 # judged. Each search ends once and nothing late is taken; an error, an early end and an Enter-only source do as the design
-# says. The passes by S41's rule: one over it on its CPU, its waits or the median is noted (D561), one over the wall ceiling fails.
+# says; a Single source's track, a fake album and a fake's list of tracks play or show through resolve(). The passes by S41's
+# rule: one over it on its CPU, its waits or the median is noted (D561), one over the wall ceiling fails.
 
 SEARCH_STREAM_PAGES = ("stream_pages_50", "stream_pages_200", "stream_pages_1000")
+SEARCH_STREAM_VERBS = ("stream_single", "stream_album", "stream_list")
 SEARCH_STREAM_STEPS = SEARCH_STREAM_PAGES + ("stream_cancel", "stream_error", "stream_keep", "stream_collapse",
-                                            "stream_enter")
+                                            "stream_enter") + SEARCH_STREAM_VERBS
 SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
 SEARCH_STREAM_NOTED = "noted"
 SEARCH_STREAM_PARTS = ("typing", "after")
@@ -11960,6 +11962,9 @@ SEARCH_STREAM_ONCE = "Each search ends once"
 SEARCH_STREAM_ERROR = "An error stays on its source"
 SEARCH_STREAM_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
 SEARCH_STREAM_ENTER = "Enter-only waits for Return"
+SEARCH_STREAM_SINGLE = "A Single source plays one track"
+SEARCH_STREAM_ALBUM = "A fake's album shows its tracks"
+SEARCH_STREAM_LIST = "A fake's track row plays its section"
 SEARCH_STREAM_SECTIONS = ("Sections while streaming: each pass's CPU and waits < %.0f ms and wall < %.0f ms (S41)" % (
     SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
 
@@ -12198,6 +12203,34 @@ def search_stream_check_enter(launch):
     return (what, passed, evidence)
 
 
+def search_stream_check_single(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_SINGLE,
+        lambda step: (("settled", "1"), ("came", "1"), ("np_count", "1"), ("start_ok", "1"), ("list_ok", "1"), ("item_ok", "1"),
+                      ("entity_ok", "1"), ("starts_delta", "1"), ("lock_reached", "0"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake C's row 1: Now Playing holds that track alone and starts there; one resolve, %s track; "
+                        "%s ms" % (r.get("track_refs", "-"), r.get("resolve_ms", "-")), ("stream_single",))
+
+
+def search_stream_check_album(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_ALBUM,
+        lambda step: (("settled", "1"), ("came", "1"), ("list_ok", "1"), ("entity_ok", "1"), ("label_ok", "1"), ("uncovered", "1"),
+                      ("undo", "1"), ("redo", "1"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake A's album row 0: the Browser holds its %s tracks, named by the row, one undo point; one "
+                        "resolve, %s album; %s ms" % (r.get("count", "-"), r.get("album_refs", "-"), r.get("resolve_ms", "-")),
+        ("stream_album",))
+
+
+def search_stream_check_list(launch):
+    return search_stream_step_check(
+        launch, SEARCH_STREAM_LIST,
+        lambda step: (("settled", "1"), ("came", "1"), ("np_count", "8"), ("start_ok", "1"), ("list_ok", "1"), ("item_ok", "1"),
+                      ("entity_ok", "1"), ("starts_delta", "1"), ("lock_reached", "0"), ("refs_ok", "1")),
+        lambda step, r: "Return on Fake A's row 1: Now Playing holds its 8 held rows and starts at that one; one resolve, %s "
+                        "tracks; %s ms" % (r.get("track_refs", "-"), r.get("resolve_ms", "-")), ("stream_list",))
+
+
 def search_stream_check_sections(launch):
     """Each step's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
     waits or the median it is noted, not failed (D561): the product's cost with three more sources, for the user to weigh. A
@@ -12231,7 +12264,8 @@ def search_stream_checks(launch):
         return [(SEARCH_STREAM_RAN, False, "no search_flow trial with the plan's stream in this launch")]
     return [search_stream_check_ran(launch, trial), search_stream_check_pages(launch), search_stream_check_frames(launch),
             search_stream_check_cancel(launch), search_stream_check_once(launch), search_stream_check_error(launch),
-            search_stream_check_partial(launch), search_stream_check_enter(launch), search_stream_check_sections(launch)]
+            search_stream_check_partial(launch), search_stream_check_enter(launch), search_stream_check_single(launch),
+            search_stream_check_album(launch), search_stream_check_list(launch), search_stream_check_sections(launch)]
 
 
 def search_stream_summary(launch, fail):

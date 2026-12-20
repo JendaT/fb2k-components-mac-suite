@@ -9630,8 +9630,12 @@ SS_ONCE = "Each search ends once"
 SS_ERROR = "An error stays on its source"
 SS_PARTIAL = "An ended source keeps or collapses its slots as S40 says"
 SS_ENTER = "Enter-only waits for Return"
+SS_SINGLE = "A Single source plays one track"
+SS_ALBUM = "A fake's album shows its tracks"
+SS_LIST = "A fake's track row plays its section"
 SS_SECTIONS = "Sections while streaming: each pass's CPU and waits < 16 ms and wall < 33 ms (S41)"
-SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SECTIONS]
+SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SINGLE, SS_ALBUM, SS_LIST,
+          SS_SECTIONS]
 
 
 def ss_case(*changes):
@@ -9690,8 +9694,8 @@ for what, change, words in (
          "the sources Fake_A,Local,Fake_B,Fake_C"),
         ("a cold start", pf_field("search_stream_sources", "warm", "0"), "Local not warm")):
     check("search stream: %s fails the run" % what, (ss_case(change), ss_evidence(SS_RAN, change)), ("fail: " + SS_RAN, words))
-check("search stream: a missing step fails the run and its own check", ss_case(ss_drop_step("stream_keep")),
-      "fail: %s; %s; %s" % (SS_RAN, SS_ONCE, SS_PARTIAL))
+check("search stream: a missing step fails the run and its own check", ss_case(ss_drop_step("stream_list")),
+      "fail: %s; %s; %s" % (SS_RAN, SS_ONCE, SS_LIST))
 check("search stream: a launch with no stream in its plan", ss_case(pf_field("trial_begin", "stream_plan", "0"), edit_file(
     "plan.json", lambda lines: [l.replace(', "stream": 1', "") for l in lines])), "fail: " + SS_RAN)
 
@@ -9743,7 +9747,7 @@ for what, fields, words in (
 # Each search ends once.
 for what, step, fields, words in (
         ("a search with two ends or none", "stream_pages_50", (("done_once", "0"),), "stream_pages_50: done_once 0, not 1"),
-        ("one that never ended", "stream_keep", (("settled", "0"),), "stream_keep: settled 0, not 1"),
+        ("one that never ended", "stream_list", (("settled", "0"),), "stream_list: settled 0, not 1"),
         ("a late page taken anywhere", "stream_error", (("late_taken", "2"),), "stream_error: late_taken 2, not 0"),
         ("a page after a cancel from a source that isn't racy", "stream_pages_50",
          (("violations", "Fake_C.page_after_cancel:1"),), "stream_pages_50: Fake C.page after cancel 1"),
@@ -9753,7 +9757,7 @@ for what, step, fields, words in (
          "stream_keep: Fake A.page after cancel 1"),
         ("the Return's search with no end", "stream_enter", (("return_done_once", "0"),),
          "stream_enter: return_done_once 0, not 1"),
-        ("no search at all", "stream_collapse", (("tasks", "0"),), "stream_collapse: no search")):
+        ("no search at all", "stream_album", (("tasks", "0"),), "stream_album: no search")):
     change = ss_step(step, *fields)
     check("search stream: %s" % what, ss_evidence(SS_ONCE, change), words)
     check_true("search stream: %s fails" % what, SS_ONCE in ss_case(change))
@@ -9790,6 +9794,29 @@ SS_NO_COLLAPSE = ss_step("stream_collapse", ("collapse_moved", "0"))
 check("search stream: a collapse that moved nothing wasn't one", (ss_case(SS_NO_COLLAPSE), ss_evidence(SS_PARTIAL, SS_NO_COLLAPSE)),
       ("fail: " + SS_PARTIAL, "stream_collapse: nothing moved up"))
 
+# The verbs.
+for what, step, where, fields, words in (
+        ("two tracks from a Single source", "stream_single", SS_SINGLE, (("np_count", "2"), ("list_ok", "0"), ("ok", "0")),
+         "stream_single: np_count 2, not 1, list_ok 0, not 1"),
+        ("another track", "stream_single", SS_SINGLE, (("item_ok", "0"), ("ok", "0")), "stream_single: item_ok 0, not 1"),
+        ("a start the guard had to stop", "stream_single", SS_SINGLE, (("lock_reached", "1"), ("ok", "0")),
+         "stream_single: lock_reached 1, not 0"),
+        ("more refs than the row", "stream_single", SS_SINGLE, (("refs_ok", "0"), ("ok", "0")),
+         "stream_single: refs_ok 0, not 1"),
+        ("no row to press", "stream_single", SS_SINGLE, (("gap_ms", "0"), ("pressed", "1 why=no_row"), ("ok", "0")),
+         "stream_single: no row for it"),
+        ("another album's tracks", "stream_album", SS_ALBUM, (("list_ok", "0"), ("ok", "0")), "stream_album: list_ok 0, not 1"),
+        ("an origin with no album", "stream_album", SS_ALBUM, (("entity_ok", "0"), ("ok", "0")),
+         "stream_album: entity_ok 0, not 1"),
+        ("a Show in two undo points", "stream_album", SS_ALBUM, (("undo", "0"), ("ok", "0")), "stream_album: undo 0, not 1"),
+        ("not the row's title", "stream_album", SS_ALBUM, (("label_ok", "0"), ("ok", "0")), "stream_album: label_ok 0, not 1"),
+        ("the row alone played from a list", "stream_list", SS_LIST, (("np_count", "1"), ("list_ok", "0"), ("ok", "0")),
+         "stream_list: np_count 1, not 8, list_ok 0, not 1"),
+        ("a start at another row", "stream_list", SS_LIST, (("start_ok", "0"), ("ok", "0")), "stream_list: start_ok 0, not 1"),
+        ("no Play", "stream_list", SS_LIST, (("came", "0"), ("ok", "0")), "stream_list: came 0, not 1")):
+    change = ss_step(step, *fields)
+    check("search stream: %s" % what, (ss_case(change), ss_evidence(where, change)), ("fail: " + where, words))
+
 # The passes: over S41's CPU rule noted (D561), at the ceiling a fail.
 SS_OVER = ss_pass("stream_cancel", "after", busy_max_ms="19.00", busy_cpu_ms="18.20", judged_wall_ms="19.00",
                   judged_cpu_ms="18.20", judged_probe_ms="0.80", judged_max_ms="17.40", unpaged_max_ms="17.40")
@@ -9802,8 +9829,8 @@ check("search stream: a pass at the ceiling fails", ss_case(SS_WALL), "fail: " +
 check_true("search stream: and says so", "a pass of 34.10 ms by the clock, over 33 (stream_cancel typing" in ss_evidence(
     SS_SECTIONS, SS_WALL))
 check("search stream: both at once fail", ss_case(SS_OVER, SS_WALL), "fail: " + SS_SECTIONS)
-check("search stream: noted beside another check's fail", ss_case(SS_OVER, ss_step("stream_error", ("line_ok", "0"))),
-      "fail: %s; noted: %s" % (SS_ERROR, SS_SECTIONS))
+check("search stream: noted beside another check's fail", ss_case(SS_OVER, ss_step("stream_album", ("undo", "0"))),
+      "fail: %s; noted: %s" % (SS_ALBUM, SS_SECTIONS))
 SS_OFF = edit_file("events-1.tsv", lambda lines: [re.sub(r"busy_cpu_ms=[0-9.]+", "busy_cpu_ms=1.00", l)
                                                   if l.startswith("# search_stream_sections\t") else l for l in lines])
 check("search stream: a median off the CPU over 4 ms is noted", ss_case(SS_OFF), "pass; noted: " + SS_SECTIONS)
@@ -9837,11 +9864,11 @@ with tempfile.TemporaryDirectory() as folder:
     check("search stream: the label report says so", report.search_stream_lines(launches_here)[-2],
           "- search_stream r1 app: pass; noted: " + SS_SECTIONS + ".")
     check("search stream: and not as a search flow launch", report.search_flow_lines(launches_here), [])
-    ss_step("stream_error", ("line_ok", "0"))(copied)
+    ss_step("stream_single", ("np_count", "2"))(copied)
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--search-stream-verdict", copied], stdout=subprocess.PIPE,
                           text=True)
     check("search stream: a fail exits 2", (done.returncode, done.stdout),
-          (2, "fail: %s; noted: %s\n" % (SS_ERROR, SS_SECTIONS)))
+          (2, "fail: %s; noted: %s\n" % (SS_SINGLE, SS_SECTIONS)))
 with tempfile.TemporaryDirectory() as folder:
     check("search stream: a search flow launch isn't one", report.search_stream_lines(
         report.load_launches(os.path.dirname(sf_copy(folder)), "flowok")[0]), [])

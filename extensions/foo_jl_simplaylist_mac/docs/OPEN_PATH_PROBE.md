@@ -5501,8 +5501,8 @@ holds each redraw to the one before, while the normalized text stays the same:
   moved as a source came or went; and any line that moved between a Return and its outcome (an Enter-only source's sections
   come above a later source's rows then, D561).
 
-**The steps.** First, not judged: the fakes given 12 tracks each from the fixture, every one another file or subsong, then
-the window pick's letter typed till Local is warm, and the sources read from the results' headers. Each step then empties the
+**The steps.** First, not judged: the fakes given 12 tracks each from the fixture and Fake A 5 for each of 2 albums, every
+one another file or subsong, so a row's track is found by its location alone; then the window pick's letter typed till Local is warm, and the sources read from the results' headers. Each step then empties the
 field and types the next pick's first keys (up to 6), a character every 80 ms, and waits till Local's, Fake A's and Fake C's
 last searches have ended (5 s past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most pages come after
 the last key: each step has two sections lines, `part=typing` up to a hop after the last key and `part=after` from there.
@@ -5515,6 +5515,13 @@ the last key: each step has two sections lines, `part=typing` up to a hop after 
 | `stream_keep` | Fake A 1 track and no album, ended at least 300 ms after Fake C's first page: its unfilled slots stay, blank | `tries= order_ok= collapse_moved=` and the end's |
 | `stream_collapse` | the same, ended at least 300 ms before it: the unfilled slots go, and what Fake C has not drawn yet moves up. Either is typed once more when the two came otherwise | the same |
 | `stream_enter` | Fake B Enter-only: never searched by any step's typing, its line "Press Return to search Fake B". Then Return in the field, the mark on Local: Local's Show, and Fake B searched once | `line_ok= marked_local= shown= searches_after= return_done_once=`; the fields below as before the Return |
+| `stream_single` | Fake C 2 pages of 1 track: Return on its track row 1, Single's natural context: Now Playing holds that track alone, started there | `pressed= came= resolve_ms= resolves= track_refs= album_refs= refs_ok=` (what Fake C's one `resolve()` was asked for) `start= start_ok= starts_delta= plays_delta= lock_reached= result= np_count= want= list_ok= kind_ok= label_ok= entity_ok= item_ok= cover_kept=` |
+| `stream_album` | Fake A 2 tracks and 2 albums: Return on its album row 0: the Browser holds the 5 tracks set for that album, in order, its origin's entity `{Fake A's GUID}/album/<id>`, its label the row's title, one undo point | the first seven, then `count= want= list_ok= kind_ok= label_ok= entity_ok= gen_ok= uncovered= undo= redo=` |
+| `stream_list` | Fake A 4 pages of 2 tracks: Return on its track row 1: Now Playing holds all 8 held rows, started at row 1 | as `stream_single`'s |
+
+The last three (P4) send Return to the rows view once their searches have ended, as the flow trial's verbs do, on rows with no
+handle, so each goes through the fake's `resolve()`. The recorder takes the start: nothing plays. A step with no such row
+says `why=no_row`.
 
 The end's fields: `later_first=` (Fake C's first page before Fake A's end, by the host's record), `apart_ms=`, `a_filled=
 a_blank= a_waiting=` (Fake A's rows as last drawn) and `rule_ok=` (as S40 has them for that order).
@@ -5549,6 +5556,9 @@ Local, the cover, the probe's own) and the refresh's cost by lines drawn (the dr
 | An error stays on its source | `stream_error`'s fields, `rule_ok=1` |
 | An ended source keeps or collapses its slots as S40 says | `stream_keep` with no line moved by Fake A's end; `stream_collapse` with some, and no blank left |
 | Enter-only waits for Return | `searches_b=0` in every step, `searches_after=1` after the Return, whose Show was Local's |
+| A Single source plays one track | `stream_single`: one resolve of 1 track, `np_count=1`, that row's track, the recorder's one start at `nowplaying:0` |
+| A fake's album shows its tracks | `stream_album`: one resolve of 1 album, the list, entity, label and undo point |
+| A fake's track row plays its section | `stream_list`: one resolve of 8 tracks, `np_count=8` in order, the start at `nowplaying:1` |
 | Sections while streaming | S41's rule over both parts of every step ("Search flow trial", Sections while typing). Over it on CPU, waits or the median: **noted**, not failed (D561), with the probe's own share printed, as it is the product's cost with three more sources. A pass of 33 ms or more by the clock fails, as does a part with no line or no sampled line at all |
 
 `Tests/probe_report_check.py` holds the verdict on `streamok` (synthetic) with each check broken in turn, the noted pass and

@@ -1160,6 +1160,14 @@ STREAM_STEPS = (
     ("stream_keep", "tries=1 order_ok=1 collapse_moved=0 later_first=1 apart_ms=600.0 a_filled=1 a_blank=6 a_waiting=0 rule_ok=1"),
     ("stream_collapse", "tries=1 order_ok=1 collapse_moved=5 later_first=0 apart_ms=440.0 a_filled=1 a_blank=0 a_waiting=0 rule_ok=1"),
     ("stream_enter", "line_ok=1 marked_local=1 shown=1 searches_after=1 return_done_once=1"),
+    ("stream_single", "pressed=1 came=1 resolve_ms=14.0 resolves=1 track_refs=1 album_refs=0 refs_ok=1 start=nowplaying:0 start_ok=1 "
+     "starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=1 want=1 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 "
+     "cover_kept=1"),
+    ("stream_album", "pressed=1 came=1 resolve_ms=16.0 resolves=1 track_refs=0 album_refs=1 refs_ok=1 count=5 want=5 list_ok=1 "
+     "kind_ok=1 label_ok=1 entity_ok=1 gen_ok=1 uncovered=1 undo=1 redo=1"),
+    ("stream_list", "pressed=1 came=1 resolve_ms=15.0 resolves=1 track_refs=8 album_refs=0 refs_ok=1 start=nowplaying:1 start_ok=1 "
+     "starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=8 want=8 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 "
+     "cover_kept=1"),
 )
 def search_stream_trial(index, note):
     spec = os.environ.get("SPL_PROBE_FAKE_SOURCE", "unset")
@@ -6372,6 +6380,7 @@ same "and no other launch has them" "$(grep -c 'SPL_PROBE_FAKE_SOURCE=stream' "$
 same "its quit checked" "$(inflight_status ss1.search_stream.r1.app.a1)" "clean"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "ss1.search_stream"
 if grep -q '^| No filled row moves | pass |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers have no row for the rows' places"; fi
+if [ "$(grep -cE "^\| (A Single source plays one track|A fake's album shows its tracks|A fake's track row plays its section) \| pass \|" "$ROOT/out/ss1.search_stream.md")" = 3 ]; then ok; else bad "the numbers don't have the verbs' three rows"; fi
 if grep -q '^| 28 | 96 | 3600.0 | 5100.0 |' "$ROOT/out/ss1.search_stream.md"; then ok; else bad "the numbers don't say what a refresh costs"; fi
 if report_of ss1 | grep -q '^- search_stream r1 app: pass\.$'; then ok; else bad "the label report has no search stream line"; fi
 same "and not as a search flow launch" "$(report_of ss1 | grep -c '^## Search flow')" "0"
