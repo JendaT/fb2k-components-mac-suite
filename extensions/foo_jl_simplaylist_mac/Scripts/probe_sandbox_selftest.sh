@@ -1861,7 +1861,9 @@ for index, trial in enumerate(plan["trials"]):
         # default_action), with its record still saying ok. From W16 the first launch's key_show step, after its
         # "# menu_keys" line; router_menu_keys: a main-menu item bound to Option+Return, which fails the step. Since S21
         # (U2-2) key_show runs in both launches, browser_panel=0 in the first and 1 in the second, before its cleanup. From
-        # S43's K1 key_delete follows it in both and browser_drop in the second, from its K6 no_links after that.
+        # S43's K1 key_delete follows it in both and browser_drop in the second, from its K6 no_links after that. Since W18b
+        # browser_undo says whether the panel's band showed each list after its flush, "-" in the first launch, whose panel
+        # has no band.
         now += 1000000
         panels = trial.get("panels") == 1
         lines.append("# trial_begin\t%d\tindex=%d kind=router f10k=1 f50k=1 playlists=6 mode=%d panels=%d"
@@ -1905,7 +1907,9 @@ for index, trial in enumerate(plan["trials"]):
                             (" browser_panel=%d menu_keys=%d" % (1 if panels else 0, 1 if menu_bound else 0))
                             if step == "key_show" else
                             " panels=1 echoes=0" if step == "mode_off" else
-                            " label_second=1 holds_after_undo=0 band=plain" if step == "browser_undo" else ""))
+                            (" panel=1 key_undo=1 undo_first=1 label_second=1 holds_after_undo=0 band=plain key_redo=1 redo_second=1 "
+                             "holds_after_redo=1 band_undo_ok=%s band_redo_ok=%s" % (("1", "1") if panels else ("-", "-")))
+                            if step == "browser_undo" else ""))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=router status=done elapsed_ms=1 steps=%d passed=%d guard_stops=0"
                      % (now, index, len(router_steps), passed))
@@ -1977,13 +1981,15 @@ for index, trial in enumerate(plan["trials"]):
         # W18's browser variant: five Shows into the Browser, which roles-browser.txt's role:browser panel shows, each a
         # flush on the bound callback (b_edits) that opens the list again: a window then the whole list, or with the count
         # kept the old layout up and validated. The fixtures have 100 and 200 tracks, so the scratch Browser has 800, each
-        # track four times. browser_bad: the 10k Show's first grouped draw comes 60 ms late, over X1's 50.
+        # track four times. browser_bad: the 10k Show's first grouped draw comes 60 ms late, over X1's 50. Since W18b each
+        # Show's band is read with no hash of the list, and the same-count Show's undo and redo have their own record.
         now += 1000000
         lines.append("# trial_begin\t%d\tindex=%d kind=edits label=%s anchor=%s visit=%s expect=%s expect_art=any target=8 items=0 resolved_by=role\tloadavg=1.00 1.00 1.00"
                      % (now, index, trial["label"], trial["anchor"], trial["visit"], trial["expect"]))
         record = ("# browser_show\t%d\tindex=%d step=%s result=%s show_us=%s count=%d expected=%s same=%s holds=%s undo=%s "
-                  "panel_ref=browser panel_count=%d panel_opens=1 active=f10k active_same=1 browser_active=0 distinct=%s repeats=%s")
-        lines.append(record % (now, index, "0", "-", "-", 0, "-", "-", "-", "-", 0, "-", "-"))
+                  "panel_ref=browser panel_count=%d panel_opens=1 active=f10k active_same=1 browser_active=0 distinct=%s repeats=%s "
+                  "band_ok=%s hash_us=%s")
+        lines.append(record % (now, index, "0", "-", "-", 0, "-", "-", "-", "-", 0, "-", "-", "-", "-"))
         for step, before, after, distinct in ((10, 0, 200, 200), (11, 200, 100, 100), (12, 100, 100, 100), (13, 100, 200, 200),
                                               (14, 200, 800, 200)):
             kept = step == 12
@@ -1999,6 +2005,8 @@ for index, trial in enumerate(plan["trials"]):
             else:
                 ev("sync_e", 40, 4, after)
             ev("rebuild_e")
+            ev("band_b")
+            ev("band_e", 0, 1, after)
             ev("delta_e", 1, 0, after)
             if mode == "browser_bad" and step == 11:
                 now += 60000000
@@ -2011,7 +2019,12 @@ for index, trial in enumerate(plan["trials"]):
             ev("val_main_e" if kept else "cont_hop_e", 1 if kept else 0)
             ev("groups_complete", 3 if kept else 1)
             ev("edit_e", step, 1, after)
-            lines.append(record % (now, index, step, "0", "1000", after, after, "1", "1", "1", after, distinct, 4 if step == 14 else 1))
+            lines.append(record % (now, index, step, "0", "1000", after, after, "1", "1", "1", after, distinct, 4 if step == 14 else 1,
+                                   "1", "500"))
+            if kept:
+                lines.append("# browser_band\t%d\tindex=%d step=12 undo=1 undo_settled=1 undo_changed=1 undo_count_kept=1 undo_holds=0 "
+                             "undo_band_ok=1 undo_hashes=2 redo=1 redo_settled=1 redo_same=1 redo_holds=1 redo_band_ok=1 redo_hashes=1"
+                             % (now, index))
         now += 1000000
         lines.append("# trial_end\t%d\tindex=%d kind=edits status=settled elapsed_ms=1 steps=5 timeouts=0 skipped=0 active_ok=1" % (now, index))
         continue
@@ -4541,8 +4554,11 @@ section "measure_open_path.sh: refusals and the dry run"
 MEASURE="$(dirname "$DRIVER")/measure_open_path.sh"
 MEASURE_BODY="$(grep -v '^[[:space:]]*#' "$MEASURE")"
 same "it deletes nothing itself" "$(grep -cE 'rm -|mv |killall|pkill|osascript|xcodebuild' <<< "$MEASURE_BODY")" "0"
-same "it has no SQL of its own" "$(grep -c 'sqlite3' <<< "$MEASURE_BODY")" "0"
+same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vcE '/usr/bin/sqlite3 -readonly "[^"]+" "SELECT ')" "0"
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
+
+# How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
+REUSE_TAIL="--search-host, --search-flow, --kinds or --fileinfo): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -5453,7 +5469,7 @@ same "the other replaces shown, not judged" "$(report_of be1 | grep -cE '^\| bou
 expect_measure "a rerun has nothing to do" 0 -- --edits --bound --label be1
 same "no second launch" "$(launch_folders be1)" "1"
 expect_measure "no timing on that copy, which holds bound-one's layout" 1 -- --matrix hit --label be1x --reuse-run
-output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow)"
+output_has "says so" "a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo bound_follow > "$FAKE/app_mode"
 expect_measure "a panel that shows the active playlist fails it" 2 -- --edits --bound --label be2
 output_has "says which" "Bound edits: fail: The trial ran to its end, every step settled; The panel showed the 10k fixture, and all of it, with the 50k fixture active throughout; The full replace held X1's rule (D11)"
@@ -5497,7 +5513,7 @@ same "nothing left ungated (W13)" "$(report_of ro1 | grep -c 'not gated yet')" "
 expect_measure "a rerun has nothing to do" 0 -- --router --label ro1
 same "no third launch" "$(launch_folders ro1)" "2"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label ro1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo router_bad > "$FAKE/app_mode"
 expect_measure "a fork that fails fails it" 2 -- --router --label ro2
 output_has "says which" "Router: fail: The lock's default action forked a hop later"
@@ -5580,7 +5596,7 @@ output_has "three launches" "Launch 3 of 3 on a fresh run copy with roles-browse
 output_has "roles-browser.txt and the 10k fixture active" "probe_sandbox.sh prepare-run --layout $PL/roles-browser.txt --active"
 same "its layout in each" "$(printf '%s\n' "$OUTPUT" | grep -c "prepare-run --layout $PL/roles-browser.txt")" "3"
 if printf '%s\n' "$OUTPUT" | grep -q -e '--anchor'; then bad "no anchor for the browser trial"; else ok; fi
-output_has "the launch" "brdry.browser.r1.app.a1: browser with roles-browser.txt: Shows cold 50k, 10k, same count, 50k, 200k"
+output_has "the launch" "brdry.browser.r1.app.a1: browser with roles-browser.txt: Shows cold 50k, 10k, same count (its undo and redo), 50k, 200k"
 output_has "the verdict to come" "probe_report.py --browser-verdict"
 same "it writes nothing" "$(launch_folders brdry)" "0"
 expect_measure "the launches" 0 -- --browser --label br1
@@ -5597,7 +5613,7 @@ same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")"
 expect_measure "a rerun has nothing to do" 0 -- --browser --label br1
 same "no fourth launch" "$(launch_folders br1)" "3"
 expect_measure "no timing on that copy, which holds the router's keys" 1 -- --matrix hit --label br1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo browser_bad > "$FAKE/app_mode"
 expect_measure "a 10k Show grouped too late fails it" 2 -- --browser --label br2
 output_has "says which" "Browser r1: fail: Show 50k to 10k held X1's rule (D11)"
@@ -5676,7 +5692,7 @@ expect_measure "a rerun has nothing to do" 0 -- --welcome skip --label wsk
 output_has "says so" "Nothing to run."
 same "no fourth launch" "$(launch_folders wsk)" "3"
 expect_measure "no timing on that copy, which holds the answer" 1 -- --matrix hit --label wskx --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "done" 0 -- --welcome done --label wdo
 output_has "its verdict" "Welcome (done): pass"
 output_has "the listops comparison to run, against a run of the same shape (D292)" "--label wdo --compare <that label>"
@@ -5828,7 +5844,7 @@ if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has 
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-run
-output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
 output_has "says which" "Preferences: fail: Opening both pages writes nothing, the header field's end of editing included (P9-D8)"
@@ -5925,7 +5941,7 @@ if report_of stl1 | grep -q '^## Status line'; then ok; else bad "the report has
 expect_measure "a rerun has nothing to do" 0 -- --status --label stl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stl1x --reuse-run
-output_has "says so" "--sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "no provider" 0 -- --status --no-provider --label stl2
 output_has "its verdict" "Status line (no provider): pass"
 same "none asked for" "$(cat "$FAKE/status_env")" "0"
@@ -6013,7 +6029,7 @@ if report_of fl1 | grep -q '^Storm over 10 rounds: main ms p50 1.20, max 1.20'; 
 expect_measure "a rerun has nothing to do" 0 -- --fields --label fl1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label fl1x --reuse-run
-output_has "says so" "--shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo fields_stale > "$FAKE/app_mode"
 expect_measure "a round whose headers never showed its value fails it" 2 -- --fields --label fl2
 output_has "says which" "Fields refresh: fail: Every round's headers showed its new value within the cap"
@@ -6088,7 +6104,7 @@ expect_measure "a rerun after the crash has nothing to do" 0 -- --search --label
 output_has "says so" "Nothing to run."
 /bin/rm -f "${FAKE_HOME:?}"/Library/Logs/DiagnosticReports/foobar2000-*
 expect_measure "no timing on that copy" 1 -- --matrix hit --label se1x --reuse-run
-output_has "says so" "--shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo search_nofilter > "$FAKE/app_mode"
 expect_measure "a core with no filter manager ends the trial early, and the run fails" 2 -- --search --label se2
 output_has "says so" "a search launch's trial didn't end ok"
@@ -6133,7 +6149,7 @@ if report_of sh1 | grep -q '^- search_host r1 app: pass\.$'; then ok; else bad "
 expect_measure "a rerun has nothing to do" 0 -- --search-host --label sh1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label sh1x --reuse-run
-output_has "says so" "--shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--shell-trial, --status, --fields, --search, $REUSE_TAIL"
 # U3-1 P0: the core engine through the host, pinned in the overlay and the trial's plan, judged by its last keys.
 expect_measure "a core dry run" 0 -- --search-host --engine core --label shcdry --dry-run
 output_has "the core engine pinned" "the core engine pinned and the probe's fake sources"
@@ -6251,7 +6267,7 @@ same "and no search idle flag for its launches" "$(report_of sf1 | grep -c 'with
 expect_measure "a rerun has nothing to do" 0 -- --search-flow --label sf1
 output_has "says so" "search_flow_shell: nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label sf1x --reuse-run
-output_has "says so" "--search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "$REUSE_TAIL"
 echo flow_slow > "$FAKE/app_mode"
 expect_measure "slow grouped draws fail the Browsing-on launches" 2 -- --search-flow --label sf2
 output_has "says which" "Search flow, search_flow: fail: Return to the first grouped draw: p95 < 100 ms near 10k hits, warm"
@@ -6349,7 +6365,7 @@ same "and with the arms the wrong way round, no gain" \
 expect_measure "a rerun has nothing to do" 0 -- --sort --label so1
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label so1x --reuse-run
-output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo sort_bad > "$FAKE/app_mode"
 expect_measure "an unverified sort fails it" 2 -- --sort --label so2
 output_has "says which" "Header sort (main): fail: 10k: a click sorts ascending, verified by the host's own sort; the mark and the chevron on its column"
@@ -6435,7 +6451,7 @@ if report_of stm | grep -q '^- the shell trial run'; then bad "the report flags 
 expect_measure "a rerun has nothing to do" 0 -- --shell-trial main --label stm
 output_has "says so" "Nothing to run."
 expect_measure "no timing on that copy" 1 -- --matrix hit --label stmx --reuse-run
-output_has "says so" "--sort, --shell-trial, --status, --fields, --search, --search-host or --search-flow): no timing runs on its layout or with its keys"
+output_has "says so" "--sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 expect_measure "edited" 0 -- --shell-trial edited --label ste
 output_has "its verdict" "Shell trial (edited): pass"
 same_file "the edit kept as UI-Layout.shell-edited.txt" "$PL/shell-trial-edited.txt" "$RUN_SHELL/simplaylist_shell/UI-Layout.shell-edited.txt"
