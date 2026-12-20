@@ -7,7 +7,7 @@
 //  the same album or artist already (holdsTarget). Integration/SourceHost.mm reads the facts and does the steps; the
 //  links and clicks that start one are Core/BrowserLinks.h's.
 //
-//  Header-only, no SDK: CoreFoundation through TrackPathKey.h. Tested by Tests/SearchNavigationTests.cpp; compiled as
+//  Header-only, no SDK: CoreFoundation through TrackPathKey.h. Tested by Tests/SearchNavigationTests.mm; compiled as
 //  plain C++ by Scripts/check_sdk_free.sh.
 //
 

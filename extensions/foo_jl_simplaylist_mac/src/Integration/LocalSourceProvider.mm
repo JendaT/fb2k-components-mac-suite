@@ -1517,7 +1517,8 @@ jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_res
 
 bool localCorpusStale() {
     const State &s = state();
-    return s.current && s.current->changes < s.changes;
+    const Build *answers = s.current ? s.current.get() : s.snapshot ? s.snapshot->build.get() : nullptr;
+    return answers && answers->changes < s.changes;
 }
 
 jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,

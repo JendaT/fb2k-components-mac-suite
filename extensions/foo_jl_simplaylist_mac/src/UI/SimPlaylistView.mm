@@ -292,6 +292,13 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [_links.timer invalidate];
+    // A turn later, as this may run within the monitor's own block, which holds the view for its call (K6).
+    if (id monitor = _links.monitor) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSEvent removeMonitor:monitor];
+        });
+    }
 }
 
 - (void)takeSettings:(const simplaylist::SimPlaylistSettings &)settings {
@@ -550,7 +557,13 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     SPL_END(frame);
 }
 
-#pragma mark - Shown again
+#pragma mark - Hidden and shown again
+
+// The view or an ancestor hidden, as JL Shell hides a page, under a mouse that may never leave it: no link is under it (K6).
+- (void)viewDidHide {
+    [super viewDidHide];
+    if (_linksOffered) [self links_mouseGone];
+}
 
 // The view can be seen where it couldn't: a hidden ancestor shown again, which reaches every descendant's viewDidUnhide (a
 // shell page selected, which only toggles hidden), or the view put back into a window while nothing above it is hidden (a
@@ -2192,10 +2205,10 @@ static const CGFloat kAlbumGlowScale = 4.5;
     [self links_mouseAt:event.locationInWindow asksHeaders:YES cursor:NO];
 }
 
-// Only on the way into the links' tracking area (K6); -mouseMoved: sets the cursor from there on.
+// Only on the way into the links' tracking area (K6); -mouseMoved: sets the cursor from there on. With no link to reach,
+// AppKit's own.
 - (void)cursorUpdate:(NSEvent *)event {
-    if (!_linksOffered) return [super cursorUpdate:event];
-    [self links_mouseAt:event.locationInWindow asksHeaders:NO cursor:YES];
+    if (![self links_mouseAt:event.locationInWindow asksHeaders:NO cursor:YES]) [super cursorUpdate:event];
 }
 
 - (void)mouseExited:(NSEvent *)event {
@@ -2291,7 +2304,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
     }
 
     if (_isDragging) return;  // Already started drag
-    [self links_dropPressed];  // a drag from a link is a drag (K6)
+    [self links_dragBegan];  // a drag from a link is a drag (K6)
     _isDragging = YES;
     [_selection dropHeldClick];  // Cancel pending selection change since drag started
 
@@ -2917,9 +2930,9 @@ static BOOL isDeleteKey(unichar key) {
 }
 
 - (SimPlaylistDragStart *)probeBeginDrag:(NSIndexSet *)indices {
-    // -mouseDragged:'s order past its threshold: the pressed link dropped, dragging, the held click dropped, and no drag
-    // with nothing selected.
-    [self links_dropPressed];
+    // -mouseDragged:'s order past its threshold: the links told, dragging, the held click dropped, and no drag with nothing
+    // selected.
+    [self links_dragBegan];
     _isDragging = YES;
     [_selection dropHeldClick];
     if (indices.count == 0) {

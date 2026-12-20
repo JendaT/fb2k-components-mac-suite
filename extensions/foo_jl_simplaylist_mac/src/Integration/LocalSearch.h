@@ -47,7 +47,8 @@ jl_source_task::ptr localResolve(const jl_entity_ref *refs, size_t count, jl_res
                                  LocalScope scope);
 
 // Whether a resolve started now would read a corpus that the library or a playlist has changed since: Local answers from
-// the one it has while its rebuild waits or runs. False before the first, which is built from things as they are. Main.
+// the one it has while its rebuild waits or runs, and from the first while that is still being taken, which may have read
+// a playlist before its change. False with neither: the first is then taken from things as they are. Main.
 bool localCorpusStale();
 // localResolve on a corpus that holds every change so far, the rebuild started, or waited for, when the current one
 // doesn't (K6's one more resolve). Main.

@@ -112,8 +112,8 @@ constexpr CGFloat kHoverMargin = 2;
     return hit == self || [hit isDescendantOf:self];
 }
 
-- (void)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor {
-    if (!self.linksOffered) return;
+- (BOOL)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor {
+    if (!self.linksOffered || self.isDragging) return NO;
     _links.mouseInside = true;
     _links.mouseInWindow = inWindow;
     const BOOL live = [self.delegate playlistViewLinksLive:self];
@@ -133,6 +133,7 @@ constexpr CGFloat kHoverMargin = 2;
     } else {
         _links.handShown = false;  // under another view the cursor is that one's
     }
+    return live;
 }
 
 - (void)links_mouseGone {
@@ -258,6 +259,11 @@ constexpr CGFloat kHoverMargin = 2;
     _links.pressed = Link{};
 }
 
+- (void)links_dragBegan {
+    _links.pressed = Link{};
+    if (self.linksOffered) [self links_mouseGone];
+}
+
 - (void)links_mouseUp:(NSEvent *)event {
     const Link pressed = _links.pressed;
     _links.pressed = Link{};
@@ -356,11 +362,14 @@ constexpr CGFloat kHoverMargin = 2;
         [self links_armTimerFrom:now];
         return;
     }
+    // Asked while the link still waits: the look at the queue may run what is due on main, and what cancels a wait there,
+    // such as an edit of the playlist, must find this one.
     const Link link = _links.pending;
+    const bool goes = !BrowserLinks::fireCancels([self links_buttonsDown], [self links_pressOrKeyQueued]) &&
+                      [self.delegate playlistViewLinksLive:self];  // NO once the last element has gone
+    if (_links.pending != link) return;
     [self links_cancelPending];
-    if (BrowserLinks::fireCancels([self links_buttonsDown], [self links_pressOrKeyQueued])) return;
-    if (![self.delegate playlistViewLinksLive:self]) return;  // the last element went during the wait
-    [self.delegate playlistView:self navigateLink:link.kind atPlaylistIndex:(NSInteger)link.index];
+    if (goes) [self.delegate playlistView:self navigateLink:link.kind atPlaylistIndex:(NSInteger)link.index];
 }
 
 @end

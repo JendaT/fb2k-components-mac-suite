@@ -71,16 +71,19 @@ struct LinkState {
 - (void)links_offeredChanged;
 
 // The mouse: a move or an entry, its going away, and its place read again after a scroll (at once, with the header kinds
-// there are) or a reload (a main-queue turn later). cursor: set the cursor whatever it was, as an entry does.
-- (void)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor;
+// there are) or a reload (a main-queue turn later). cursor: set the cursor whatever it was, as an entry does. NO when
+// there are no links now, with no element to reach or during a drag from this view: the cursor is then as without links.
+- (BOOL)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor;
 - (void)links_mouseGone;
 - (void)links_viewportMoved;
 - (void)links_layoutReloaded;
 
-// A press and the mouse coming up, after what they do today; and a press that is no longer a click.
+// A press and the mouse coming up, after what they do today; a press that is no longer a click; and one that has become a
+// drag, whose text isn't underlined, nor the hand shown, until the mouse next moves over the view.
 - (void)links_pressedAt:(NSPoint)inWindow;
 - (void)links_mouseUp:(NSEvent *)event;
 - (void)links_dropPressed;
+- (void)links_dragBegan;
 // A wheel event during the wait.
 - (void)links_scrolled:(NSEvent *)event;
 // The wait dropped, when there is one: -cancelPendingLink's.

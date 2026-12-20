@@ -9,9 +9,10 @@
 //    header style and Rows', in a panel showing the Browser only.
 //  - Hover: the underline's pixels under the hovered text and nowhere else, only its own rects redrawn, the cursor set by
 //    the mouse's move and by its entry; nothing under a view on top; links that come and go with the delegate's answer; a
-//    header's kind asked once, by a mouse move or a main-queue turn after a scroll or a reload, never in that pass.
+//    header's kind asked once, by a mouse move or a main-queue turn after a scroll or a reload, never in that pass; none
+//    during a drag, nor once the page was hidden, until the mouse moves; with no link to reach, AppKit's own cursor.
 //  - Clicks: a plain one navigates once due and not before; a drag, a modifier, a release elsewhere and a double-click
-//    don't; what cancels the wait does, and what doesn't count doesn't; the press selects as before.
+//    don't; what cancels the wait does, up to its very end, and what doesn't count doesn't; the press selects as before.
 //  - The right-clicked track in List and Rows (SimPlaylistViewGridTests has Grid's).
 //  - Links off: the same bytes drawn, no question asked, no tracking area. Grid has none.
 //  Run by Scripts/build.sh.
@@ -33,6 +34,7 @@
 #include "../src/Core/DisplayStyle.h"
 
 #include <cmath>
+#include <objc/runtime.h>
 #include <string>
 
 using namespace fixtures;
@@ -90,6 +92,7 @@ using BrowserLinks::LinkKind;
 @interface LinkView : CountingPlaylistView
 @property (nonatomic) BOOL buttonsDown;
 @property (nonatomic) BOOL queued;
+@property (nonatomic, copy) void (^duringQueueLook)(void);  // what the look at the queue runs on main
 @property (nonatomic) NSInteger cursorSets;
 @property (nonatomic) BOOL hand;
 @end
@@ -99,6 +102,7 @@ using BrowserLinks::LinkKind;
     return _buttonsDown;
 }
 - (BOOL)links_pressOrKeyQueued {
+    if (_duringQueueLook) _duringQueueLook();
     return _queued;
 }
 - (void)links_setCursor:(NSCursor *)cursor {
@@ -405,6 +409,88 @@ void testCursor() {
     CHECK(in.view().cursorSets == 4 && !in.view().hand, "an entry elsewhere: the arrow, whatever it was");
 }
 
+// Runs body with NSView's own -cursorUpdate: replaced, and gives how often the view passed an event on to it.
+int cursorUpdatesPassedOn(void (^body)(void)) {
+    __block int passed = 0;
+    Method method = class_getInstanceMethod([NSView class], @selector(cursorUpdate:));
+    const IMP counting = imp_implementationWithBlock(^(id, NSEvent *) {
+        passed++;
+    });
+    const IMP before = method_setImplementation(method, counting);
+    body();
+    method_setImplementation(method, before);
+    imp_removeBlock(counting);
+    return passed;
+}
+
+void testCursorWithNoLinks() {
+    g_context = "an entry with no element to reach";
+    LinkHost in = linkHost();
+    in.delegate.linksLive = NO;
+    NSEvent *entry = in.mouse(NSEventTypeMouseMoved, in.cellMiddle(3, kArtist));
+    const auto passedOn = [&] {
+        return cursorUpdatesPassedOn(^{
+            [in.view() cursorUpdate:entry];
+        });
+    };
+    CHECK_EQ(passedOn(), 1, "is AppKit's, as without links");
+    CHECK_EQ(in.view().cursorSets, 0, "no cursor set here");
+    in.delegate.linksLive = YES;
+    CHECK_EQ(passedOn(), 0, "with one it is the link's");
+    CHECK(in.view().cursorSets == 1 && in.view().hand, "the hand");
+    in.delegate.linksLive = NO;
+    CHECK_EQ(passedOn(), 1, "the last one gone: AppKit's again");
+    CHECK(!in.view().hand, "with no hand left");
+    in.view().linksOffered = NO;
+    CHECK_EQ(passedOn(), 1, "and with links off");
+}
+
+void testDragHasNoHover() {
+    g_context = "a drag begun on a hovered link";
+    LinkHost in = linkHost();
+    const NSPoint artist = in.cellMiddle(3, kArtist);
+    in.move(artist);
+    in.press(artist);
+    CHECK((bool)in.view()->_links.hover && in.view().hand, "hovered at the press");
+    [in.view() mouseDragged:in.mouse(NSEventTypeLeftMouseDragged, NSMakePoint(artist.x + 20, artist.y))];
+    CHECK(!in.view()->_links.hover && !in.view().hand, "no underline and no hand from its start");
+    // The fixture gives nothing to drag, so no session began: on as in one.
+    [in.view() setIsDragging:YES];
+    const NSInteger sets = in.view().cursorSets;
+    scrollTo(in.host, 20);
+    [in.view() viewportDidMove];
+    CHECK(!in.view()->_links.hover, "a scroll in it: none");
+    in.move(in.cellMiddle(5, kArtist));
+    CHECK(!in.view()->_links.hover, "a move: none");
+    [in.view() reloadData];
+    drainMain();
+    CHECK(!in.view()->_links.hover, "a reload: none a turn later");
+    NSEvent *entry = in.mouse(NSEventTypeMouseMoved, in.cellMiddle(5, kArtist));
+    CHECK_EQ(cursorUpdatesPassedOn(^{
+                 [in.view() cursorUpdate:entry];
+             }), 1, "an entry is AppKit's");
+    CHECK_EQ(in.view().cursorSets, sets, "and no cursor was set");
+    [in.view() setIsDragging:NO];
+    in.move(in.cellMiddle(5, kArtist));
+    CHECK(in.view()->_links.hover.index == 5 && in.view().hand, "over, the next move links");
+}
+
+void testHiddenUnderTheMouse() {
+    g_context = "the page hidden under the mouse";
+    LinkHost in = linkHost();
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK((bool)in.view()->_links.hover && in.view().hand, "hovered");
+    in.host.scrollView.hidden = YES;
+    CHECK(!in.view()->_links.hover && !in.view().hand, "no underline, the arrow back");
+    in.host.scrollView.hidden = NO;
+    [in.view() viewportDidMove];
+    [in.view() reloadData];
+    drainMain();
+    CHECK(!in.view()->_links.hover, "shown again: none until the mouse moves");
+    in.move(in.cellMiddle(3, kArtist));
+    CHECK((bool)in.view()->_links.hover, "then it links");
+}
+
 void testUnderAnotherView() {
     g_context = "under another view";
     @autoreleasepool {
@@ -430,6 +516,9 @@ void testUnderAnotherView() {
         const NSInteger sets = in.view().cursorSets;
         [in.view() mouseMoved:event(NSEventTypeMouseMoved)];
         CHECK(!in.view()->_links.hover, "covered, it has no hover");
+        CHECK_EQ(cursorUpdatesPassedOn(^{
+                     [in.view() cursorUpdate:event(NSEventTypeMouseMoved)];
+                 }), 0, "an entry isn't passed on either");
         CHECK_EQ(in.view().cursorSets, sets, "and leaves the cursor to the view on top");
         [in.view() mouseDown:event(NSEventTypeLeftMouseDown)];
         CHECK(!in.view()->_links.pressed, "nor does a press there record a link");
@@ -669,6 +758,22 @@ void testWhatCancels() {
     [in.view() scrollWheel:wheel(-3)];
     CHECK(!in.waiting(), "together they do");
 
+    g_context = "an edit that comes while the wait's end looks at the queue";
+    LinkHost last = linkHost();
+    last.click(last.cellMiddle(3, kArtist));
+    LinkView *view = last.view();
+    __weak LinkView *weakView = view;
+    view.duringQueueLook = ^{
+        [weakView cancelPendingLink];
+    };
+    last.fire();
+    CHECK_EQ(last.navigations(), 0, "cancels it");
+    CHECK(!last.waiting() && !view->_links.monitor && !view->_links.timer, "and nothing is left of it");
+    view.duringQueueLook = nil;
+    last.click(last.cellMiddle(3, kArtist));
+    last.fire();
+    CHECK_EQ(last.navigations(), 1, "the next click goes");
+
     g_context = "an event the monitor hands on";
     LinkHost seen = linkHost();
     seen.click(seen.cellMiddle(3, kArtist));
@@ -769,6 +874,9 @@ int main() {
         testListHeadings();
         testHoverDraws();
         testCursor();
+        testCursorWithNoLinks();
+        testDragHasNoHover();
+        testHiddenUnderTheMouse();
         testUnderAnotherView();
         testLinksComeAndGo();
         testHeaderKinds();

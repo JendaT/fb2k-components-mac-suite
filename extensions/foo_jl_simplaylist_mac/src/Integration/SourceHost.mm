@@ -1100,6 +1100,8 @@ void HostSession::navigate(HostNavigation navigation, std::function<void(ShowOut
     size_t source = 0;
     while (source < impl.providerOf.size() && !impl.isLocal(source)) source++;
     if (source < impl.providerOf.size()) impl.readStates(nowMs());
+    // The poll alone, not pump(): no search starts or ends in a navigation's pass.
+    if (!impl.text.empty() && impl.notReady) impl.setTimer(nowMs() + kStatePollMs);
     if (source == impl.providerOf.size() || nav->ask.key.empty() || (impl.provider(source).caps & jl_cap_resolve) == 0 ||
         impl.provider(source).broken || impl.states[source] != jl_state_ready) {
         impl.showLater(std::move(landed), ShowOutcome::Failed, std::string());

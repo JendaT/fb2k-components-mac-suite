@@ -77,11 +77,16 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
     return simplaylist::anySearchReachable([self browserPanelVisible]);
 }
 
+// The index of the playlist on screen; SIZE_MAX for none.
+- (t_size)linkPlaylist {
+    const std::optional<PlaylistRef> &current = self->_session->current();
+    return current ? self->_host->indexOf(*current) : SIZE_MAX;
+}
+
 // The track at an index of the playlist on screen; none when there is none there.
 - (metadb_handle_ptr)linkTrackAt:(NSInteger)index {
     metadb_handle_ptr track;
-    const std::optional<PlaylistRef> &current = self->_session->current();
-    const t_size playlist = current ? self->_host->indexOf(*current) : SIZE_MAX;
+    const t_size playlist = [self linkPlaylist];
     if (playlist != SIZE_MAX && index >= 0) playlist_manager::get()->playlist_get_item_handle(track, playlist, (t_size)index);
     return track;
 }
@@ -93,10 +98,14 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
 
 - (LinkKind)linkKindForRange:(NSRange)range {
     if (range.length > BrowserLinks::kGroupLinkMaxTracks) return LinkKind::None;
+    const t_size playlist = [self linkPlaylist];
+    if (playlist == SIZE_MAX) return LinkKind::None;
+    auto manager = playlist_manager::get();
     std::vector<LocalGroups::Fields> fields;
     fields.reserve(range.length);
     for (NSUInteger i = range.location; i < NSMaxRange(range); i++) {
-        const metadb_handle_ptr track = [self linkTrackAt:(NSInteger)i];
+        metadb_handle_ptr track;
+        manager->playlist_get_item_handle(track, playlist, (t_size)i);
         if (track.is_empty()) return LinkKind::None;  // the list has changed since: its reload asks again
         fields.push_back(fieldsOf(track));
     }
