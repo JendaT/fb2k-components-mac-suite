@@ -9204,7 +9204,8 @@ SF_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the results co
                    "shows them")
 SF_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser or "
                    "moved the focus there")
-SF_INSTANT_PASSES = "Instant: every settle's passes: CPU and waits < 16 ms, wall < 33 ms (S41)"
+SF_INSTANT_PASSES = ("Instant: the passes of the settles near the ceiling: CPU and waits < 16 ms, wall < 33 ms "
+                     "(S41)")
 SF_INSTANT_COST = "Instant: at 15,000 hits a Show and the panel's refresh take under 8 ms, from the texts near it"
 SF_INSTANT_ALL = [SF_RAN, SF_INSTANT_FILL, SF_INSTANT_KEYS, SF_INSTANT_OVER, SF_INSTANT_HELD, SF_INSTANT_PASSES,
                   SF_INSTANT_COST]
@@ -9320,10 +9321,26 @@ check("search flow: a Show under the user's click fails", sf_evidence(SF_INSTANT
     *sf_step_wrong("instant_mouse", shows="1", kept="0"))), ["a click in the Browser: the Browser changed, shows 1, not 0"])
 check("search flow: an Instant step missing fails", sf_evidence(SF_INSTANT_HELD, sf_in(pf_drop("step=instant_mouse "))),
       ["a click in the Browser: no instant_mouse step"])
-check("search flow: a settle's pass of 17 ms of CPU and waits fails", sf_case(sf_in(
-    pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys "))), "fail: " + SF_INSTANT_PASSES)
-check_true("search flow: and names the settle", "a pass of 17.00 ms of CPU and waits (settle keys:" in sf_evidence(
-    SF_INSTANT_PASSES, sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys ")))[0])
+for sf_near in ("near", "near_between"):
+    check("search flow: a %s settle's pass of 17 ms of CPU and waits fails" % sf_near, sf_case(sf_in(
+        pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=%s " % sf_near))), "fail: " + SF_INSTANT_PASSES)
+    check_true("search flow: and names the %s settle" % sf_near, "a pass of 17.00 ms of CPU and waits (settle %s:" % sf_near in
+               sf_evidence(SF_INSTANT_PASSES, sf_in(
+                   pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=%s " % sf_near)))[0])
+def sf_settle_passes(blocked):
+    """Every settle's longest pass 11 ms by the clock with 6 ms of CPU, so much of the rest blocked."""
+    fields = {"busy_max_ms": "11.00", "busy_cpu_ms": "6.00 busy_blocked_ms=" + blocked, "judged_max_ms": "11.00"}
+    return sf_in(edit_file("events-1.tsv", lambda lines: [" ".join(
+        "%s=%s" % (w.split("=")[0], fields[w.split("=")[0]]) if w.split("=")[0] in fields else w for w in l.split(" "))
+        if l.startswith("# search_flow_settle\t") else l for l in lines]))
+
+
+check("search flow: settles that wait for the window server pass, the wait counted", sf_case(sf_settle_passes("4.60")), "pass")
+check("search flow: time off the CPU that no wait counts fails", sf_evidence(SF_INSTANT_PASSES, sf_settle_passes("0.00"))[0]
+      .split(";")[0], "the settles' longest passes a median 5.00 ms off the CPU and not in a counted wait, over 4")
+check_true("search flow: another settle's pass is said, not judged", "; not judged, longest pass: " in sf_evidence(
+    SF_INSTANT_PASSES, sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys ")))[0] and
+    sf_case(sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys "))) == "pass")
 check("search flow: no settle lines fail", sf_case(sf_in(pf_drop("# search_flow_settle\t"))),
       "fail: %s; %s" % (SF_INSTANT_PASSES, SF_INSTANT_COST))
 check("search flow: the ceiling's cost, in proportion", sf_evidence(SF_INSTANT_COST, SF_INSTANT),

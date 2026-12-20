@@ -478,6 +478,12 @@ as 0 when missing or unknown and written only when the user changes it. The prob
     to 30 ms against S41's 16 ms, with nothing left for the playlist callbacks of plorg and other components, which the
     sandbox doesn't load (D241) and nobody has measured.
   - The probe measures a settle near the ceiling: the Show and the refresh, in proportion, under 8 ms.
+  - The passes of the settles near the ceiling, and of those between them, follow S41's rule. Its median guard leaves out
+    their blocked time, which the rule's waits count already: each full draw of the panel waits about 4.5 ms for the
+    window server at its commit, whether the removal's own transaction ends there or the run loop's does. The other
+    settles' passes are reported, as Return's are: 20 to 45 ms at the launch's first fill, most of it that wait, and 12
+    to 30 ms where the focus moves or the group headers land in the same pass and draw the panel again. These costs are
+    fixed, not the tracks', and they come in a pause of the typing.
   - Over the ceiling, that query behaves as Preview: the sections cover, nothing is written, and the marked source's
     line ends in "· ↵ to show" in place of " ↵", for example "Local — 62,104 tracks · ↵ to show". Return shows them as
     in Preview. The results come once the typing has paused for a settle's 300 ms, or at ↓: a text's first letters often

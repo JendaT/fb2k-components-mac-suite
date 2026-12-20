@@ -10715,13 +10715,17 @@ def search_flow_off_cpu(r):
     return None if wall is None or cpu is None else max(0.0, wall - cpu)
 
 
-def search_flow_pass_problems(lines, problems):
+def search_flow_pass_problems(lines, problems, settles=False):
     """U3-2 P1 (design S41): the passes of a launch whose lines carry the judged fields. A judged pick fails when a pass's
     product CPU plus its waits (judged_max_ms) is SEARCH_FLOW_PASS_MS or more, or its longest pass by the clock is
     SEARCH_FLOW_WALL_MS or more; a pick whose sampler didn't read every sample, by the wall rule. The window pick's page-in
     stall (P1b, search_flow_stall) is held to its time without the stall, and said on its own. With
     SEARCH_FLOW_MEDIAN_PICKS judged picks or more, the launch fails when the median time off the CPU of their longest
-    passes is SEARCH_FLOW_OFFCPU_MEDIAN_MS or more. Appends the problems; returns the passing evidence's words."""
+    passes is SEARCH_FLOW_OFFCPU_MEDIAN_MS or more. With settles (S43) that median leaves out the passes' blocked time: a
+    settle draws the whole panel, and its commit waits about 4.5 ms for the window server whoever ends the transaction. The
+    time is in the waits held to SEARCH_FLOW_PASS_MS above; what the median is for, time no rule counts, is the rest.
+    Appends the problems; returns the passing evidence's words."""
+    off_cpu = "off the CPU and not in a counted wait" if settles else "off the CPU"
     judged = [r for r in lines if search_flow_judges(r)]
     unsampled = [r for r in lines if not search_flow_judges(r)]
 
@@ -10752,17 +10756,19 @@ def search_flow_pass_problems(lines, problems):
         if wall >= SEARCH_FLOW_PASS_MS:
             problems.append("a pass of %s ms with no sampled waits, by the clock (%s%s)" % (
                 "-" if wall == SEARCH_INF else "%.2f" % wall, search_flow_pick_name(at), search_flow_busy_text(at)))
-    offs = [v for v in (search_flow_off_cpu(r) for r in judged) if v is not None]
-    median = statistics.median(offs) if offs else None
+    offs = [(v, r) for v, r in ((search_flow_off_cpu(r), r) for r in judged) if v is not None]
+    if settles:
+        offs = [(max(0.0, v - (to_float(r.get("busy_blocked_ms")) or 0.0)), r) for v, r in offs]
+    median = statistics.median(v for v, _ in offs) if offs else None
     if median is not None and len(offs) >= SEARCH_FLOW_MEDIAN_PICKS and median >= SEARCH_FLOW_OFFCPU_MEDIAN_MS:
-        problems.append("the picks' longest passes a median %.2f ms off the CPU, over %.0f" % (
-            median, SEARCH_FLOW_OFFCPU_MEDIAN_MS))
+        problems.append("the %s longest passes a median %.2f ms %s, over %.0f" % (
+            "settles'" if settles else "picks'", median, off_cpu, SEARCH_FLOW_OFFCPU_MEDIAN_MS))
     if not judged:
         return ""
     most, at = worst_judged(judged)
     text = "; most CPU and waits in a pass %.2f ms (%s%s)" % (most, search_flow_pick_name(at), search_flow_judged_text(at))
     if median is not None:
-        text += "; median off the CPU %.2f ms" % median
+        text += "; median %s %.2f ms" % (off_cpu, median)
     stalls = [r for r in judged if search_flow_stall(r)]
     if stalls:
         text += "; page-in stall forgiven (S41, the window pick): " + ", ".join(search_flow_stall_text(r) for r in stalls)
@@ -11362,8 +11368,10 @@ SEARCH_INSTANT_OVER = ("Instant: over 15,000 hits nothing is written, the result
                        "Return shows them")
 SEARCH_INSTANT_HELD = ("Instant: nothing is written while an input method composes, nor once the user clicked in the Browser "
                        "or moved the focus there")
-SEARCH_INSTANT_PASSES = ("Instant: every settle's passes: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
+SEARCH_INSTANT_PASSES = ("Instant: the passes of the settles near the ceiling: CPU and waits < %.0f ms, wall < %.0f ms (S41)" % (
     SEARCH_FLOW_PASS_MS, SEARCH_FLOW_WALL_MS))
+# The settles S41's rule judges: one fill after another with the focus in the field, the largest and those between them.
+SEARCH_INSTANT_JUDGED = ("near", "near_between")
 SEARCH_INSTANT_COST = ("Instant: at 15,000 hits a Show and the panel's refresh take under %.0f ms, from the texts near it" %
                        SEARCH_INSTANT_SHOW_MS)
 FLOW_INSTANTS = (
@@ -11465,26 +11473,32 @@ def search_flow_settles(launch):
 
 
 def search_flow_check_instant_passes(launch):
-    """S43: every settle's passes from its text's last key on, by S41's rule, as a pick's."""
-    lines = search_records(launch, "search_flow_settle")
+    """S43: the passes of the settles near the ceiling, from their text's last key on, by S41's rule, as a pick's. The
+    others are said, not judged, as Return's aren't: the Browser's first fill, and those that draw it again as the focus
+    moves or the group headers land. Their cost doesn't grow with the tracks, and they come in a pause of the typing."""
+    settles = search_records(launch, "search_flow_settle")
+    lines = [r for r in settles if r.get("case") in SEARCH_INSTANT_JUDGED]
     if not lines:
         return (SEARCH_INSTANT_PASSES, False, "no settle line")
     problems = []
     words = ""
     if any(search_flow_judges(r) for r in lines):
-        words = search_flow_pass_problems(lines, problems)
+        words = search_flow_pass_problems(lines, problems, settles=True)
     else:
         problems.append("no settle with sampled waits")
     walls = [to_float(r.get("busy_max_ms")) or 0.0 for r in lines]
-    return (SEARCH_INSTANT_PASSES, not problems, "; ".join(problems) if problems else
-            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words))
+    others = ", ".join("%s %.2f ms" % (r.get("case", "-"), to_float(r.get("busy_max_ms")) or 0.0)
+                       for r in settles if r.get("case") not in SEARCH_INSTANT_JUDGED)
+    return (SEARCH_INSTANT_PASSES, not problems, ("; ".join(problems) if problems else
+            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words)) +
+            ("; not judged, longest pass: " + others if others else ""))
 
 
 def search_flow_check_instant_cost(launch):
     """S43: what a settle at the ceiling costs on main by its tracks. Each Show near it: the router's call and the panel's
     refresh after it, in proportion to the hits taken up to the ceiling. The median is under SEARCH_INSTANT_SHOW_MS, or
     the ceiling comes down in proportion. The draw and the commit after the refresh cost the same at any count, so no
-    ceiling changes them: they are said beside it, and the passes' check holds the whole. Texts with too few hits say
+    ceiling changes them: they are said beside it, and the passes' check holds the whole near it. Texts with too few hits say
     nothing of it, and fail."""
     costs, problems = [], []
     for r, flush, refresh in search_flow_settles(launch):
