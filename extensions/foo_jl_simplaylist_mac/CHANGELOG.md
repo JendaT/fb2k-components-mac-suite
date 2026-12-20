@@ -17,6 +17,8 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **File Info panel (`jl_fileinfo`)**: Every tag, the technical details and the location of the selected track, or the playing one when nothing is selected; copy any value, Show in Finder. Add it to any layout with Preferences' **Copy File Info Panel Line**.
 - **Album and artist links**: With Browsing on and a Search panel in the layout, a click on an Artist or Album text shows that artist or album in the Browser; a double-click still plays.
 - **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
+- **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
+- **Columns page**: Preferences has List's columns, Rows' columns and your custom columns on one page; check, drag to reorder, set Rows' widths.
 
 ### Changed
 - **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.

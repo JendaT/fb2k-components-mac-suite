@@ -39,6 +39,8 @@ Unified search, first cut; untested in the app.
 - **File Info panel (`jl_fileinfo`)**: All tags, technical details and location of the selected or playing track, in any layout.
 - **Album and artist links**: With Browsing on and a Search panel in the layout, a click on an Artist or Album text shows that artist or album in the Browser; a double-click still plays.
 - **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
+- **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
+- **Columns page**: List's columns, Rows' columns and your custom columns on one page of Preferences.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.

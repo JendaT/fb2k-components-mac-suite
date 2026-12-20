@@ -18,7 +18,7 @@ Three ways to show a playlist:
 | Style | What it shows |
 |-------|---------------|
 | **List (Classic SimPlaylist)** | The default: your columns, with the album art and a group header in one of four header styles (below) |
-| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and the duration on the right; with or without group headers |
+| **Rows (Experimental)** | Taller rows with the album cover in each, title over artist and columns of your choice on the right, the duration unless you change them; with or without group headers |
 | **Grid (Prototype)** | One tile per album, small, medium or large. A click opens the album's tracks under its row of tiles, a double-click plays it from its first track |
 
 Choose a style from the **Display Style** submenu of the track menu or the column header menu. Rows and Grid have no column header, so there a right-click on empty space opens the same menu. Resting on an option previews it in the panel around the right-clicked track; leaving the menu puts the panel back. The **Display Style** card in Preferences holds the same choices, and the welcome sheet offers them on the first launch of 2.0.
@@ -104,6 +104,14 @@ Click a column header to sort the whole playlist by that column; click it again 
 
 Right-click the column header to show or hide columns: built-in ones, ones other components provide, and your own from the **Custom Columns** page. **Stretch “Column” to Fill** in the same menu makes that column follow the panel's width, sharing the spare width with any other stretched column in proportion to their widths; the choice is saved with the columns. Stretch to Fill is untested in the app.
 
+Rows has columns of its own, to the right of the title and artist. Choose them in **Preferences > Display > SimPlaylist > Columns**, which holds three cards:
+
+- **Custom Columns** - Your own columns, for List and Rows alike
+- **List Columns** - The same choice and order as the column header's menu
+- **Rows Columns** - Which columns Rows shows, their order and their widths in points
+
+Check a column to show it and drag a shown one to move it. List keeps at least one column; Rows can show none. Duration alone is as wide as its text; with any other choice each column keeps its width, so values line up from row to row. In a narrow panel Rows leaves out columns from the left, so the title keeps its room.
+
 ### Status Line
 
 Components that report progress, such as Intake, show one line of status in a small pill at the bottom right of a playlist panel; a click on it lists their operations. With no such component installed, nothing changes.
@@ -179,7 +187,7 @@ The picture shows an earlier version of the page, before the cards.
 | **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose (see Layout Parameters) |
 | **Try JL Shell** | Experimental: see Try JL Shell below |
 
-Custom columns have their own page, **Custom Columns**, beside it.
+Columns have their own pages beside it: **Columns**, for List's and Rows' columns and your custom ones, and **Custom Columns**, for the custom ones alone.
 
 ### Available Settings
 
@@ -284,7 +292,7 @@ The ↵ mark follows the source of the row you are on; click a source's line to 
 
 **Go to an album or artist.** With Browsing on and a Search panel in the layout, the artist and album names in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
 - **List** - The Artist and Album columns, and a custom column that shows only `%artist%` or `%album%`
-- **Rows** - The artist under the title
+- **Rows** - The artist under the title, and the Artist and Album columns if you show them
 - **Headings** - In a panel that shows the Browser: the album, or the artist when the group holds several albums of one artist. In other playlists a click on a heading selects its group, as before. A group of more than 200 tracks has no link
 - **Grid** - No links; use the track menu
 - **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked

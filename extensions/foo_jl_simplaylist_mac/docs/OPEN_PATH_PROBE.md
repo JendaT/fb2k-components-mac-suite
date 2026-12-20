@@ -595,8 +595,13 @@ takes it but `--fixtures`, `--styles` and `--decorated`, whose steps set the sty
 a build from before Y9 reads it as List, as the loader reads a style it doesn't accept yet. Rows here has light group
 headers; a Rows run with none, or Grid at another tile size, is a plan the driver doesn't write.
 
+`--rows-columns` (K3, unified-search S44), with `--style rows` only, puts five columns for Rows into every plan as
+`rows_columns`: Album, Date, Codec, BPM and Duration, the document in `Scripts/fixtures/rows_columns_five.json`. Without it
+Rows draws Duration alone, as the probe pins nothing stored ("Settings: the config overlay").
+
 ```bash
 $M --matrix hit --label p6-b-rows-flick --rows 10k-deep,50k-deep --flick --style rows   # Rows' flick, per fixture
+$M --matrix hit --label k3-rows5-flick --rows 10k-deep,50k-deep --flick --style rows --rows-columns   # with five columns
 $M --matrix hit --label p6-b-list-flick --rows 10k-deep,50k-deep --flick                # List's, for the same sitting
 $M --matrix hit --label p6-c-grid-flick --rows 10k-deep,50k-deep --flick --style grid   # Grid's (Y10)
 $M --matrix hit --label p6-c-grid-hit --style grid                                       # Grid's first paint on a hit
@@ -1215,6 +1220,11 @@ undrawn for 300 ms, with the same 60 s timeout. It stays out of the timing table
 report's `## Flick` table has, per target, how long the scrolling took, the time from the last step to
 all art on screen, by Visible art's rule, the longest draw, how many draws the trial made, how many loads started in view and for
 overscan, and what marking the art column outside the view took (`art_mark`), median / highest in us over all the marks. Aborted is 0 since a started load runs to its end (S28), and has a number only on older labels.
+
+Under the table, for launches pinned to Rows (K3, unified-search S44), a line per target and number of columns drawn: the
+longest draw of all their flicks, and whether it stayed under 8.3 ms, a frame at 120 Hz. One that didn't says the number goes
+to the user. The number drawn is `trial_end`'s `rows_columns=`; where the panel was too narrow for the plan's set, the line
+says it tells nothing of that set.
 
 A scroll draws only the strip it brings in, so no draw need cover the view, and the last step's draw comes
 before `flick_e`. So 0.0 in Last step to all art is a final screen already done by then, as when it's all in
@@ -2630,6 +2640,18 @@ $C --identity --set styles                                  # what bisect names 
 - **Grid's art rects** (`.art.tsv`) are the tiles' cover rects as the draw notes them, one a tile, so `--masked` leaves out
   each cover.
 
+### The columns set
+
+`--set columns` (K3, unified-search S44): one shot, `cached-saved-rows-columns`, Rows with light headers and the five columns of
+`Scripts/fixtures/rows_columns_five.json` in its settings' `rows_columns`. It is for the eye: no reference holds it, and it is a
+set of its own so that the styles set keeps its shots and its name. Its spec's `rows_drawn` is how many columns its rows must
+draw, 5; another number drawn is the status `rows_columns`, and the shot isn't ok. The `# shot` line's `rows_columns=` is the
+number drawn, in every set: 1 in Rows with nothing stored, -1 outside Rows.
+
+```bash
+$C --label k3-columns --set columns
+```
+
 ### Roles sets
 
 The band's states and the echo (p7-design W17, D224, D225): `--set roles`, 14 shots of one panel bound to the cached
@@ -2729,7 +2751,7 @@ only, and from Y3 an int read also takes the overlay's lock to look among the pi
 Settings come from the plan: numbers go in as ints and strings as strings, under the key without
 `foo_simplaylist_mac.`. Base settings first, `glass_background=0` and `display_style=0`, otherwise the user's. Then
 `SimPlaylistSettingsChangedNotification`, the path the preferences page takes, with
-`SimPlaylistColumnsChangedNotification` first if `columns` changed.
+`SimPlaylistColumnsChangedNotification` first if `columns` or `rows_columns` (K3) changed.
 
 **The style pin** (D183, from Y3). The sandbox clones the daily profile, so once the display style is tried there every
 timing trial and classic shot would run in that style. So the three style keys, `display_style`, `rows_group_headers` and
@@ -2743,6 +2765,10 @@ reads don't see. Table-tested in `OpenPathProbeCoreTests.cpp` ("config overlay p
 `base_settings` has `display_style: 0` as well, outside the set's identity, so the classic sets keep their names. From Y7
 `measure_open_path.sh --style` sets the pin for a whole run ("Display style" under Timing), and the styles set's shots set
 the keys in their own settings ("Styles sets").
+
+**Rows' columns** (K3, unified-search S44) are pinned too, by `ConfigOverlay::pinString`: `rows_columns` reads as nothing stored,
+so Rows draws Duration alone whatever the daily profile chose, in every launch whose plan has no `rows_columns` of its own
+("Plan file").
 
 ### Comparing
 
@@ -2861,6 +2887,9 @@ Browser"), and from Z6 `--welcome` writes each run's unpins into its launches 1 
 `--kinds` writes `{"jl.browsing.enabled": 1, "search_display_style": 1}` into its search launch's plan ("Kinds trial").
 `--search-host --split-local` and `--search-flow`'s launch 4 write `"search_split_local": 1` beside their engine pin, and
 its launch 5 `"search_mode": 1`.
+`rows_columns` is optional, from K3: Rows' column set as the string the key would hold, a JSON document, pinned for the whole run
+in place of nothing stored. The probe logs `# rows_columns status=pinned columns=<n>`, or `status=refused` for what isn't such a
+document, which keeps nothing stored and which the report flags. Only `--rows-columns` writes it.
 `welcome_fault` is optional, from Z6: `"extra_write"`, the welcome trial's negative control ("Welcome trial"). The probe logs
 `# welcome_fault extra_write`, and `# welcome_fault_error reason=unknown_fault` for any other value, which runs no fault and
 which the report flags.
@@ -3019,7 +3048,7 @@ begin line:
 ```
 # trial_begin  <t_ns>  index= kind= label= anchor= visit= expect= expect_art= target= items= resolved_by=  loadavg=<1> <5> <15>
 # trial_end    <t_ns>  index= kind= status=settled|timeout elapsed_ms= draws= rebuilds= completions= art_pending= ordered_front= active_ok= anchor_ok= anchor_index= anchor_offset=
-# trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok=
+# trial_end    <t_ns>  index= kind=flick status=settled|timeout elapsed_ms= draws= art_pending= active_ok= rows_columns=
 # trial_end    <t_ns>  index= kind=edits status=settled|timeout elapsed_ms= steps= timeouts= skipped= active_ok=
 # trial_end    <t_ns>  index= kind=browser status=done|exception elapsed_ms= steps= passed= guard_stops=
 # edits_put_back <t_ns> index= same=0|1 count= focus_same=0|1 top= offset= top_before= offset_before= at_start=0|1 timed=0|1
@@ -3085,7 +3114,7 @@ two:
 ```
 # shots      <t_ns>  detached_panels=
 # shots      <t_ns>  host_params=shell=0|1 slot=<jl_slot>|- chrome=full|minimal|none bind=active|browser|nowplaying|guid|unknown
-# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_grid_open|bad_name|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms= classes= rebuilds= style= grid_open=
+# shot       <t_ns>  name= status=ok|unstable|blank|layout_timeout|art_timeout|write_failed|no_playlist|no_saved_anchor|no_subgroup|bad_position|bad_select|bad_playing|bad_queue|bad_grid_open|bad_name|rows_columns|error written= no_image= loading= art= art_rects= art_bucket= art_px= top_index= top_offset= groups= subgroups= selected= playing= queue= perturbed= pending= elapsed_ms= classes= rebuilds= style= grid_open= rows_columns=
 # trial_end  <t_ns>  index= kind=shots status=ok|failed shots= written= failed=
 ```
 
@@ -3766,7 +3795,8 @@ the control must.
 
 P9-4 (`code-reviews/2026-11-05-v2/p9-design.md`, P9-D7, P9-D8, N14): the Preferences page in cards, laid out by the
 SDK-free `UI/SimPlaylistPrefsPage` with every control of `Core/PrefsControls.h` carrying its row's id as its identifier, and
-the Custom Columns page in the same 660 pt frame. Since P10-2 (D339) SimPlaylist's page shows two, three or four columns as
+the Custom Columns page in the same 660 pt frame, as is the Columns page from K3 on (unified-search S44). Since P10-2
+(D339) SimPlaylist's page shows two, three or four columns as
 the pane's width allows (`columnsForWidth`: the scroll view's width less a legacy scroller's, a column more 16 pt past
 where it fits, one fewer once it doesn't), and a change of count only moves its views. Opening the page writes nothing:
 loading only reads, and a pattern field's end of editing saves only text that differs from the preset as stored (the
@@ -3784,11 +3814,13 @@ active, its plan `{"kind": "prefs", "drive": true}`. From the first draw the tri
    builds (0014d62a three times of three) the panel's continuation saved its anchor 64 ms into it: the launch's write, not
    the page's. A timeout or an error goes on to the count all the same, and nothing is left out of the count: a write the
    pages cause, an anchor's included, still fails the open.
-1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController` and
-   `SimPlaylistCustomColumnsController`, each in a borderless window far off screen at its page's size (never ordered in),
+1. With the overlay off and `g_recordConfigWrites` on, makes `SimPlaylistPreferencesController`, the Custom Columns page and
+   the Columns page (K3; both `SimPlaylistColumnsPage`), each in a borderless window far off screen at its page's size
+   (never ordered in),
    makes the header pattern field first responder and lets it go (`makeFirstResponder:nil`), watching for its
    `NSControlTextDidEndEditingNotification`. 1 s later (past the 0.5 s debounced save) it writes each page's layout report and
-   the renders `prefs-main-light.png`, `prefs-main-dark.png` and `prefs-columns-light.png` next to the plan, then lets both
+   the renders `prefs-main-light.png`, `prefs-main-dark.png`, `prefs-columns-light.png`, `prefs-columns-page-light.png` and
+   `prefs-columns-page-dark.png` next to the plan, then lets the
    controllers go and counts every config write the hooks saw since the first was made. The renders show the clone's
    playlist names and a track preview: they stay in the probe's out folder and are never committed or quoted.
    Before the controllers go, Try JL Shell (P9-10's Sandbox part), all of it inside that count:
@@ -3849,7 +3881,7 @@ again.
 # prefs_settle   <t_ns>  index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1
                          (or status=error waited_ms=, after a trial_error)
 # trial_begin    <t_ns>  index= kind=prefs drive=0|1
-# prefs_layout   <t_ns>  index= page=main|columns page_w= page_h= columns= cards= help= help_texts= overlaps= outside=
+# prefs_layout   <t_ns>  index= page=main|columns|columns_page page_w= page_h= columns= cards= help= help_texts= overlaps= outside=
                          cut= preview_cut=
 # prefs_png      <t_ns>  status=ok file=<name> w= h=          (or status=failed reason= file=)
 # prefs_shell    <t_ns>  index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
@@ -3865,7 +3897,7 @@ again.
 # prefs_columns  <t_ns>  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 # prefs_dep      <t_ns>  index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
                          folder_after= folder_h_before=<hash>|- folder_h_after=
-# prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1
+# prefs_open     <t_ns>  index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1 columns_page=0|1
 # prefs_control  <t_ns>  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 # prefs_control  <t_ns>  index= id= kind= skipped=acts_beyond_config
 # prefs_click    <t_ns>  index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
@@ -3905,7 +3937,7 @@ buttons in order (`-` for none) against `want_buttons`; `card_h` the card's heig
 date and no version reaches the events file. A case's `prefs_layout` line is the whole page's report after the card was
 laid out in that case: the rest of the page doesn't move (the card is the page's last), so what it counts is the card's.
 
-In `prefs_layout`, `columns` is the columns the page showed (2 for Custom Columns; a line without it is from a build
+In `prefs_layout`, `columns` is the columns the page showed (2 for Custom Columns and Columns; a line without it is from a build
 before P10-2), and since P10-2 `outside` counts, on SimPlaylist's page, every view of a card outside its own card, hidden
 ones included, and any view of no card (the title row aside), so a view moved with the wrong card, left behind or added
 after the build shows. In `prefs_columns`, `want` is the columns the step must show and `columns` those shown;
@@ -3918,9 +3950,10 @@ responder and was enabled before (`enabled`, set back), and `ended` counts the n
 
 `probe_report.py --prefs-verdict <folder>` passes when: the trial ended `ok`; the launch settled before the count
 (`prefs_settle` with `status=ok`; a launch with no such line, from a build before P9-PQ, fails); the open wrote nothing,
-with `field=1 editor=1`, `ended` at least 1 and `columns=1`; the census reads untouched; SimPlaylist's page is 660 wide with no overlap,
-nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card; the three renders were
-written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
+with `field=1 editor=1`, `ended` at least 1, `columns=1` and, from K3, `columns_page=1`; the census reads untouched;
+SimPlaylist's page is 660 wide with no overlap,
+nothing outside and nothing cut, and a text in every (?); Custom Columns the same with one card and Columns with three; the
+five renders were written; both layout lines carry `preview_cut` (a line without it comes from a build whose `cut` was blind to a label cut at
 its last line); Try JL Shell opened on the page with its row's lines, texts and buttons and the gate as its inputs give; the
 cases show every mode of `SHELL_TRIAL_MODES` and every note, and each case's layout line passes the main page's check with
 the main page's cards, its card is on the page with its row and gate as its inputs give, and both its renders were
@@ -3939,7 +3972,7 @@ shown in the field, the tick storing `flag=1` with the field taking input and th
 least 1, `settle=ok`), the untick storing `flag=0` with the pattern kept and the field taking none; Inline showed `album`
 and back, at another item than Inline, `group`; nothing played. A plan whose trial doesn't drive fails it.
 
-The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on both pages, offscreen with no window, for every
+The unit side is `Tests/SimPlaylistPrefsPageTests.mm`: the same report on every page, offscreen with no window, for every
 List header and at 2, 3 and 4 columns, the group pattern block in its place, and a report that fails on a
 control moved onto another, off the page, between the columns, into another card, or narrowed past its title, a hidden
 view out of its card and a view added after the build; in a borderless window as the host holds the scroll view, the
@@ -5306,6 +5339,7 @@ playlist), `no_track`, `not_ready` (the panel didn't settle), `no_artist_link`, 
 | list_header | a click on the heading, the mouse then over the new list's heading | the Show's, `header=album`, and reported: `link_pass_max_ms`, the longest main-thread pass from the click to 400 ms after the Show |
 | list_menu | the track's menu, built and not shown: Go to Album and Go to Artist first, then a separator; the album item's action sent | `menu= items=2 sent=` and the Show's, with no wait |
 | plain_link list_artist, rows_artist | in the plain panel on the 10k fixture, a click on the artist: the Show, the fixture, its selection and the active playlist as the click left them, the embedded Browser focused. In Rows the track's album is shown first, as a link to what the Browser holds only moves its focus | the Show's, `list_same= active_same= selected_ok=` |
+| rows_album | the same for a click on Rows' Album column (K3), right after rows_artist: the album's Show. The cases' look has Album as Rows' only column | the same |
 | list_header, rows_header | a heading there has no link; a click on it selects its group | `header=none header_row= group_selected= shows= kept=` |
 | list_drag, rows_drag | as list_drag above | the same |
 | list_double, rows_double | a double-click beside the artist's text, then one on it: one Play each, recorded (`default_action`), of the same track | `other_plays= link_plays= same_item= shows= kept=` |
