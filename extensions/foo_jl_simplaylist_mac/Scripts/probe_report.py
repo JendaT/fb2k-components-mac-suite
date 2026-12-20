@@ -10788,6 +10788,16 @@ def search_flow_pass_problems(lines, problems, settles=False):
     return text
 
 
+def search_flow_saves_text(lines):
+    """macOS's window-state saves in the lines' passes (K6): how many and the longest, left out of every pass's times. Empty
+    with none, or for lines from before the probe timed them."""
+    saves = sum(to_int(r.get("state_saves")) or 0 for r in lines)
+    if not saves:
+        return ""
+    return "; macOS saved its windows' state %s, %.2f ms at most, left out" % (
+        "once" if saves == 1 else "%d times" % saves, max(to_float(r.get("state_save_max_ms")) or 0.0 for r in lines))
+
+
 def search_flow_judged_text(r):
     """U3-2 P1: the judged pass's parts: its wall time, when it began from the pick's first key, its CPU, the probe's own
     CPU in it (left out) and its waits."""
@@ -11676,7 +11686,7 @@ def search_flow_check_instant_passes(launch):
     others = ", ".join("%s %.2f ms" % (r.get("case", "-"), to_float(r.get("busy_max_ms")) or 0.0)
                        for r in settles if r.get("case") not in SEARCH_INSTANT_JUDGED)
     return (SEARCH_INSTANT_PASSES, not problems, ("; ".join(problems) if problems else
-            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words)) +
+            "%d settles; longest pass %.2f ms%s" % (len(lines), max(walls), words)) + search_flow_saves_text(lines) +
             ("; not judged, longest pass: " + others if others else ""))
 
 

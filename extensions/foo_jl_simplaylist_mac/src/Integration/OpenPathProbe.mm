@@ -19841,6 +19841,42 @@ struct MainSampler {
 };
 MainSampler g_sampler;
 
+// macOS saving the windows' state for its "reopen windows" (NSPersistentUIManager), on a timer of its own: it asks the
+// window server for the window list and waits for it, 4 to 26 ms with under 2 ms of CPU, in whatever pass comes. Timed
+// apart, so a judged pass is the product's. Main's, but the flag, which the sampler reads.
+struct StateSaves {
+    uint64_t count = 0;  // totals since the swizzle
+    uint64_t wallNs = 0;
+    uint64_t cpuNs = 0;
+};
+StateSaves g_stateSaves;
+std::atomic<bool> g_stateSaveOpen{false};
+void (*g_flushAllChanges)(id, SEL) = nullptr;
+
+void splFlushAllChanges(id manager, SEL command) {
+    const bool main = pthread_main_np() != 0;
+    const uint64_t from = nowNs();
+    const uint64_t cpu = threadCpuNs();
+    if (main) g_stateSaveOpen.store(true, std::memory_order_relaxed);
+    g_flushAllChanges(manager, command);
+    if (!main) return;
+    g_stateSaveOpen.store(false, std::memory_order_relaxed);
+    g_stateSaves.count++;
+    g_stateSaves.wallNs += nowNs() - from;
+    g_stateSaves.cpuNs += threadCpuNs() - cpu;
+}
+
+// Once; false where AppKit has no such method, and its time then counts as any pass's.
+bool timeStateSaves() {
+    if (g_flushAllChanges) return true;
+    const Class cls = objc_getClass("NSPersistentUIManager");
+    const Method method = cls ? class_getInstanceMethod(cls, sel_registerName("flushAllChanges")) : nullptr;
+    if (!method) return false;
+    g_flushAllChanges = (void (*)(id, SEL))method_getImplementation(method);
+    method_setImplementation(method, (IMP)splFlushAllChanges);
+    return true;
+}
+
 // What the main thread waits on in a pass: its stack at 6 ms of blocked time and every 4 ms more, 5 at most a pass. The
 // thread is suspended while its frame pointers are followed, which only reads its stack: nothing in there may allocate or
 // take a lock. The sampler writes a slot and then the count; main reads them (mainBlockedNotes). arm64 alone: empty on Intel.
@@ -19920,6 +19956,10 @@ void *mainSamplerRun(void *) {
                 g_sampler.samples.fetch_add(1, std::memory_order_relaxed);
                 const uint64_t from = std::max(last, woke);
                 if ((info.run_state == TH_STATE_WAITING || info.run_state == TH_STATE_UNINTERRUPTIBLE) && now > from) {
+                    if (g_stateSaveOpen.load(std::memory_order_relaxed)) {
+                        last = now;
+                        continue;  // macOS's, timed by itself
+                    }
                     const bool own = g_probeOwnOpen.load(std::memory_order_relaxed);
                     (own ? g_sampler.probeBlockedNs : g_sampler.blockedNs).fetch_add(now - from, std::memory_order_relaxed);
                     if (passWoke != woke) {
@@ -19984,6 +20024,7 @@ struct MainBusyCounters {
     simplaylist::probe_time::Totals spans[simplaylist::probe_time::kKinds];
     simplaylist::probe_time::LockWaits gate;
     uint64_t pageins = 0;
+    StateSaves saves;  // macOS's
     uint64_t workersStarted = 0;
     int workersRunning = 0;  // as taken; in a difference, whether a worker ran at any time in the pass (0 or 1)
     static MainBusyCounters now() {
@@ -20003,6 +20044,7 @@ struct MainBusyCounters {
         for (int k = 0; k < simplaylist::probe_time::kKinds; k++) c.spans[k] = spans.totals[k];
         c.gate = spans.gate;
         c.pageins = taskPageins();
+        c.saves = g_stateSaves;
         c.workersStarted = g_probeWorkersStarted.load(std::memory_order_relaxed);
         c.workersRunning = g_probeWorkersRunning.load(std::memory_order_relaxed);
         return c;
@@ -20029,6 +20071,9 @@ struct MainBusyCounters {
         d.gate.count = gate.count - start.gate.count;
         d.gate.ns = gate.ns - start.gate.ns;
         d.pageins = pageins >= start.pageins ? pageins - start.pageins : 0;
+        d.saves.count = saves.count - start.saves.count;
+        d.saves.wallNs = saves.wallNs - start.saves.wallNs;
+        d.saves.cpuNs = saves.cpuNs - start.saves.cpuNs;
         d.workersStarted = workersStarted - start.workersStarted;
         d.workersRunning = (d.workersStarted > 0 || workersRunning > 0 || start.workersRunning > 0) ? 1 : 0;
         return d;
@@ -20036,7 +20081,10 @@ struct MainBusyCounters {
     // Off the CPU inside the timed lock calls: the aborts' and the gate's waits.
     uint64_t lockWaitNs() const { return spans[simplaylist::probe_time::kAbort].offNs + gate.ns; }
     uint64_t waitNs() const { return std::max(blockedNs, lockWaitNs()); }
-    uint64_t productCpuNs() const { return cpuNs > probeNs ? cpuNs - probeNs : 0; }
+    uint64_t productCpuNs() const {
+        const uint64_t others = probeNs + saves.cpuNs;
+        return cpuNs > others ? cpuNs - others : 0;
+    }
     uint64_t judgedNs() const { return productCpuNs() + waitNs(); }
     // U3-2 P1b (S41): a pass that paged in, with no lock call and no gate wait: its blocked time can only be the page-ins
     // (or the scheduler), so the window pick's rule leaves it out. The judged time without it: CPU and the lock waits.
@@ -20071,6 +20119,8 @@ struct MainBusyWatch {
     // page-in stall's blocked time left out (MainBusyCounters::unpagedNs).
     uint64_t resetSamples = 0;
     double unpagedMaxMs = -1;
+    uint64_t resetSaves = 0;   // macOS's state saves at the reset
+    double saveMaxMs = 0;      // the most of their time in a pass, which maxMs and the judged wall time leave out
     void reset() {
         wokeNs = 0;
         maxMs = 0;
@@ -20090,6 +20140,8 @@ struct MainBusyWatch {
         resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
         resetSamples = g_sampler.samples.load(std::memory_order_relaxed);
         unpagedMaxMs = -1;
+        resetSaves = g_stateSaves.count;
+        saveMaxMs = 0;
     }
 };
 
@@ -20110,8 +20162,10 @@ void mainBusyActivity(CFRunLoopObserverRef, CFRunLoopActivity activity, void *) 
     }
     g_sampler.passWokeNs.store(0, std::memory_order_release);
     if (g_mainBusy.wokeNs == 0) return;
-    const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6;
     const MainBusyCounters pass = MainBusyCounters::now().since(g_mainBusy.woke);
+    const double saves = (double)pass.saves.wallNs / 1e6;
+    const double busy = (double)(now - g_mainBusy.wokeNs) / 1e6 - saves;
+    g_mainBusy.saveMaxMs = std::max(g_mainBusy.saveMaxMs, saves);
     g_mainBusy.cpuMaxMs = std::max(g_mainBusy.cpuMaxMs, (double)pass.cpuNs / 1e6);
     const double judged = (double)pass.judgedNs() / 1e6;
     if (judged > g_mainBusy.judgedMaxMs) {
@@ -20171,14 +20225,16 @@ std::string mainBusyMoreFields() {
         "busy_lock_ms=%.2f busy_lock_wait_ms=%.2f busy_gate_waits=%llu busy_host_ms=%.2f busy_local_ms=%.2f "
         "busy_cover_ms=%.2f busy_pageins=%llu busy_ref=%d judged_max_ms=%.2f judged_wall_ms=%.2f judged_at_ms=%.1f "
         "judged_cpu_ms=%.2f judged_probe_ms=%.2f judged_wait_ms=%.2f judged_blocked_ms=%.2f judged_lock_calls=%llu "
-        "judged_gate_waits=%llu judged_pageins=%llu unpaged_max_ms=%.2f draw_max_ms=%.2f load1=%.2f sampler=%d",
+        "judged_gate_waits=%llu judged_pageins=%llu unpaged_max_ms=%.2f draw_max_ms=%.2f state_saves=%llu "
+        "state_save_max_ms=%.2f load1=%.2f sampler=%d",
         ms(m.probeNs), ms(m.blockedNs), ms(m.probeBlockedNs), (unsigned long long)m.samples,
         (unsigned long long)m.spans[pt::kAbort].calls, ms(m.spans[pt::kAbort].wallNs + m.gate.ns), ms(m.lockWaitNs()),
         (unsigned long long)m.gate.count, ms(m.spans[pt::kHost].cpuNs), ms(m.spans[pt::kLocal].cpuNs),
         ms(m.spans[pt::kCover].cpuNs), (unsigned long long)m.pageins, m.workersRunning, std::max(0.0, w.judgedMaxMs),
         w.judgedWallMs, judgedAt, ms(j.cpuNs), ms(j.probeNs), ms(j.waitNs()), ms(j.blockedNs),
         (unsigned long long)j.spans[pt::kAbort].calls, (unsigned long long)j.gate.count, (unsigned long long)j.pageins,
-        std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, load[0], sampler ? 1 : 0);
+        std::max(0.0, w.unpagedMaxMs), w.drawMaxMs, (unsigned long long)(g_stateSaves.count - w.resetSaves), w.saveMaxMs,
+        load[0], sampler ? 1 : 0);
 }
 
 // The stacks taken since the last call, as "# main_blocked" lines: when their pass began from the reset, as busy_at_ms, the
@@ -20201,6 +20257,7 @@ void mainBlockedNotes() {
 void mainBusyStart(void (*onLonger)()) {
     g_mainBusy.reset();
     g_mainBusy.onLonger = onLonger;
+    timeStateSaves();
     mainSamplerStart();
     g_mainBusy.resetSampleFailures = g_sampler.failures.load(std::memory_order_relaxed);
     g_mainBusy.resetSamples = g_sampler.samples.load(std::memory_order_relaxed);

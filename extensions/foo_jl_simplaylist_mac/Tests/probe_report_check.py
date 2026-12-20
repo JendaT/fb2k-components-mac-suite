@@ -9523,6 +9523,27 @@ check("search flow: time off the CPU that no wait counts fails", sf_evidence(SF_
 check_true("search flow: another settle's pass is said, not judged", "; not judged, longest pass: " in sf_evidence(
     SF_INSTANT_PASSES, sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys ")))[0] and
     sf_case(sf_in(pf_field("search_flow_settle", "judged_max_ms", "17.00", "case=keys "))) == "pass")
+def sf_settle_saves(*saves):
+    """Every settle with no state save of macOS's, then the first judged ones with these (count, longest in ms)."""
+    left = list(saves)
+
+    def lines_of(lines):
+        out = []
+        for l in lines:
+            if l.startswith("# search_flow_settle\t"):
+                count, longest = left.pop(0) if "case=near" in l and left else (0, 0)
+                l += " state_saves=%d state_save_max_ms=%.2f" % (count, longest)
+            out.append(l)
+        return out
+    return sf_in(edit_file("events-1.tsv", lines_of))
+
+
+check_true("search flow: a state save of macOS's is said", "; macOS saved its windows' state once, 21.02 ms at most, left out; "
+           "not judged" in sf_evidence(SF_INSTANT_PASSES, sf_settle_saves((1, 21.02)))[0])
+check_true("search flow: and two are counted", "macOS saved its windows' state 3 times, 25.90 ms at most" in sf_evidence(
+    SF_INSTANT_PASSES, sf_settle_saves((1, 21.02), (2, 25.9)))[0])
+check_true("search flow: with none nothing is said of it", "macOS saved" not in sf_evidence(
+    SF_INSTANT_PASSES, sf_settle_saves())[0])
 check("search flow: no settle lines fail", sf_case(sf_in(pf_drop("# search_flow_settle\t"))),
       "fail: %s; %s" % (SF_INSTANT_PASSES, SF_INSTANT_COST))
 check("search flow: the ceiling's cost, in proportion", sf_evidence(SF_INSTANT_COST, SF_INSTANT),

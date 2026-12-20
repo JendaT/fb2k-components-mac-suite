@@ -345,6 +345,11 @@ OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the
 - **Guards:** a launch with 5 judged picks or more fails when the median time off the CPU of their longest passes is 4 ms
   or more (run21-run22's launches read 1.28-1.87 ms). A pick forgiven in both of two runs fails
   (`--search-flow-recur`), a page-in stall included.
+- **macOS's own state save (K6, D587):** AppKit saves the windows' state for "reopen windows" on a timer of its own
+  (`NSPersistentUIManager`), in whatever pass comes: 4 to 26 ms of waiting for the window server, under 2 ms of CPU. The
+  probe times it apart, leaves it out of the pass's CPU, waits and wall time, and the Instant check's evidence names it.
+  Why: run in turn, 3 of 4 launches before K6 and 3 of 4 with it had a pass near the ceiling that waited 9 to 26 ms with
+  1 to 2 ms of CPU. The stacks taken with K6 all show this save and no SimPlaylist code.
 - **Fallback:** a pick whose sampler missed a read or read nothing (P1b), and every line from before U3-2 P1, keeps the
   wall rule. A line from P1's build has no time without stalls, so its window pick is judged as P1 judged it.
 - **Unchanged:** U1's exit row "hang → no main-thread block over 16 ms" (U1-4's exit) and
