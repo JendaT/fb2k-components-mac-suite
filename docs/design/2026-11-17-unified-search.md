@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S41, S43 and S44 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S44 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S41, S43, S44)
+## Corrections after 2.0.0 (S15-S44)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -359,9 +359,34 @@ OPEN_PATH_PROBE.md's sections check. U3-2's "Sections while streaming" takes the
   which no check judges on passes, read 18.48 ms of CPU (22.97 ms wall). Run23 (a96cbe03): the split launch's window
   pick 20.19 ms by the clock, 3.81 ms of CPU, 16.61 ms blocked with 4 page-ins (P1b's case).
 
+**S42 (2026-12-20, U3-2 as built; D561, D597-D599): the results while sources stream.**
+U3-2 changed no product code: the Release binary at its last commit is the same file, byte for byte, as the one before
+it. It added the probe's streaming fake sources and a trial, `measure_open_path.sh --search-stream` (OPEN_PATH_PROBE.md,
+"Search stream trial"). Two launches on 2935007d pass every check, with one noted.
+- **S40's promise holds:** at 50, 200 and 1000 ms between pages, 758 filled rows and 108 Show all kept their place and
+  their row over about 280 redraws a launch. A cancelled search's late page is refused, each search ends once, an error
+  stays on its source, and an Enter-only source waits for Return.
+- **`resolve()` works end to end,** which no shipped source but Local uses yet: a Single source's track alone, an album's
+  tracks in the Browser, a track row's whole section, each through one resolve, about 104 ms from the key.
+- **S40, made exact:** "no drawn row moves" holds for a later source's rows. A source's own rows can move up once, at its
+  own end, when no later source has drawn rows: an album row under empty track slots, and Show all.
+  - In the trial that came 7-8 ms after the row was drawn, under a frame at 60 Hz, as the fake ends right after its last
+    page. A source that ends later, after another request, would show the jump.
+  - So a provider should send `on_done` with its last page, or right after it. No adopter has been told yet: the rule goes
+    into `jl_source_api.h`'s comments and to both adopters at the freeze (U3-3), before any provider is registered in a
+    release. Keeping the slots instead would leave one to three blank lines in every such result.
+- **At a Return that starts an Enter-only source** nothing moved on screen: the results uncover the Browser first.
+- **The noted check:** in each launch 2 of 22 parts had a pass over 16 ms of CPU and waits, the most 18.8 and 27.5 ms, none
+  over the 33 ms ceiling. D561 takes that as a finding about the product, not a failure.
+  - A refresh itself is about 1.5 ms at 25-34 lines, 4.0 at most, against the 1 ms this design hoped for (3.1).
+  - The long waits are Core Animation's: all 20 stacks of passes that waited 6 ms or more are in its commit or display,
+    waiting for a layer's drawing surface. Several redraws within a frame are the likely reason (inference). Redrawing
+    the results once a frame at most is the thing to try; it is in the backlog with "Sections while typing" (D591).
+- **Not shown by it:** a real provider's threads, network and row contents. The fakes deliver from main.
+
 **S43 (2026-12-19; D564, D565, D567, D569, D570, D571, D572, D574-D576): back to the results, no removal from the Browser, the search mode, and going to an album or artist.**
 The user's hands-on of U3-1 (D564, D569; the hands-on plan's K1, K2, K5 and K6), with its fresh review's answers (D567).
-The user approved it with the plan before K1's code (D574). K6's part, added after that review, had its own (D572). S42 stays reserved for U3-2's exit (D561).
+The user approved it with the plan before K1's code (D574). K6's part, added after that review, had its own (D572).
 - **What it amends:** 3.1 ("keystrokes never write the Browser"); section 0 item 2 ("No keystroke ever writes a
   playlist"); 2.3's cover ("the sections cover the Browser"); 3.2 screen 3's "one undo point" on every Enter; the key
   table in 3.3; 3.4's "typing" row; 3.5's empty-field text; section 7's rows "Typing writes nothing" and "Enter = one
@@ -973,6 +998,9 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D584:** The trial holds S41's rule to the fills near the ceiling, as S43 says, and reports the others (2026-12-20): a full draw waits for the window server at its commit, whoever ends the transaction, and the first fill, Down and key-by-key typing draw twice or wait longer, 12-45 ms at any count (S43).
 - **D594:** S44 drafted for columns in Rows (2026-12-20), the plan's gaps filled: a Width field in Rows' list, a missing built-in value blank, Rows' Duration always `[%length%]`, Playing, Title and Artist stored but not shown, custom ids recovered from both layouts (S44).
 - **D595:** S44's fresh review answered (2026-12-20: 0 critical, 6 important, 10 minor, 1 question): only Duration alone is sized to its text; a queue change clears both styles' caches; the last column shrinks, then goes, before the title does; Rows' set loads as the style becomes Rows, read-only in a preview; its document is read for lost ids only when the catalogue needs repair; both Preferences pages follow posts and change by id over a fresh read (S44).
+- **D597:** U3-2 P2-P4's fresh review (2026-12-20: 1 critical, 2 important, 6 minor, 2 questions) and first run (8 of 12 checks failed, most as the fakes' identities were built over at load) answered in one round; a source's own rows moving at its end is wanted in one step and fails elsewhere (S42).
+- **D598:** U3-2 accepted on 2935007d (2026-12-20): the stream trial twice, the host trial and seven search-flow launches pass; "Sections while streaming" noted. Own rows may move at their source's end: providers end with their last page, the layout stays (S42).
+- **D599:** U3-2's regression rows (reference shots, benchmark, the other trials) run once, on K3's final build, since U3-2's Release binary is the one before it byte for byte (2026-12-20).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.

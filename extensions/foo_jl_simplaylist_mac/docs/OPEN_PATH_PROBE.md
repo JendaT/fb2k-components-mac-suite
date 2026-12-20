@@ -5584,8 +5584,9 @@ The first run (u32stream1) typed at the wrong fakes: the stream spec's identitie
 probe's constructor sets must be constant-initialized or made at its first use; `# search_stream_sources` now says what the
 host read.
 
-**Not verified in the host:** the steps with the spec's fakes, until `--search-stream` passes on an archive with that fix. A
-real provider's threads, network and row contents it can't show: the fakes deliver from main.
+**Runs on record:** u32bstream1 and u32bstream2 on 2935007d pass, with "Sections while streaming" noted; a launch takes about
+50 s. Design S42 and `docs/DEVLOG.md` (2026-12-20) have the numbers. A real provider's threads, network and row contents it
+can't show: the fakes deliver from main.
 
 ## Kinds trial
 

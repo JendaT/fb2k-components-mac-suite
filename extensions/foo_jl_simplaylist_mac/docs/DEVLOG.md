@@ -6147,3 +6147,25 @@ the second all but "Sections while typing" (below); reference shots and the benc
   it fills and draws the sections, 12.5-13.4 ms of CPU (17.6 once) and 3.8-5.3 ms of waits against 16. Open, in the backlog.
 - **The sandbox can't judge** the underline's look, the hand cursor or the feel of a real double-click. "Local split shows
   an album from both sources" is not tested: no album or artist of the clone is in both.
+
+## 2026-12-20: The results while sources stream (U3-2)
+
+Design S42. Probe only: commits bc67982f-ad5bd437, the fixes in 2935007d; the Release binary is unchanged. Sandbox runs
+u32b* on 2935007d: the stream trial twice, the host trial and the search flow's seven launches pass.
+
+| In the stream trial | Launch 1 | Launch 2 |
+|---|---|---|
+| Filled rows that kept their place, over redraws | 758 over 280 | 758 over 278 |
+| A source's own rows moved up at its end | 6, at most 7.1 ms after they were drawn | 6, 7.9 ms |
+| Return on a row to its tracks, through `resolve()` | 103-105 ms | 104-104 ms |
+| The pass with the most CPU and waits | 18.81 ms | 27.47 ms |
+| A refresh of 34 lines, mean and most | 1.50, 3.98 ms | 1.54, 3.95 ms |
+
+- **What a constructor at load sets must not be a plain global of another file.** The fakes' identities were set from
+  `OpenPathProbe.mm`'s initializer, and `SearchProbeFake.mm`'s own then built the array over them. The host read three
+  plain sources, and 8 of 12 checks failed in the first run. No unit test could see it. The slots are made at first use
+  now, and the trial prints what the host read of each fake.
+- **A retry can hide the failure it retries.** Two steps are typed again when their events come in the wrong order. Now every
+  try has its own lines and all of them are judged.
+- **The long passes wait for Core Animation,** not for SimPlaylist: all 20 stacks of waits over 6 ms are in a commit or a
+  display, for a layer's drawing surface (`CABackingStoreGetFrontTexture` in 16).
