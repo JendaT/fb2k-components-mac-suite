@@ -10652,7 +10652,7 @@ def search_flow_check_sections(launch, trial):
 
 def search_flow_pick_name(r):
     if r.get("part") is not None:  # a stream step's line (U3-2)
-        return "%s %s" % (r.get("step", "-"), r.get("part"))
+        return "%s %s" % (search_stream_name(r), r.get("part"))
     if r.get("case") is not None:  # a settle's line (S43)
         return "settle %s" % r.get("case")
     return "the window pick" if r.get("window") == "1" else "pick %s" % r.get("pick")
@@ -11940,9 +11940,11 @@ def search_flow_lines(launches):
 
 # The search stream trial (U3-2; measure_open_path.sh --search-stream, "Search stream trial" in docs/OPEN_PATH_PROBE.md): the
 # search_flow trial with the plan's "stream": 1, its texts typed while the probe's three fake sources send pages, end, fail
-# and are cancelled. S40: a filled row keeps its place until the text changes, at every redraw; what else moves is said, not
-# judged. Each search ends once and nothing late is taken; an error, an early end and an Enter-only source do as the design
-# says; a Single source's track, a fake album and a fake's list of tracks play or show through resolve(). The passes by S41's
+# and are cancelled. S40: a filled row keeps its place until the text changes, at every redraw, but for a source's own at its
+# own end, which one step wants; what else moves is said, not judged. Each search ends once and nothing late is taken; an
+# error, an early end and an Enter-only source do as the design says; a Single source's track, a fake album and a fake's list
+# of tracks play or show through resolve(). A step typed twice has a line of each kind for each try: the last one's says how
+# the step went, and every try's frames, record and passes are judged. The passes by S41's
 # rule: one over it on its CPU, its waits or the median is noted (D561), one over the wall ceiling fails.
 
 SEARCH_STREAM_PAGES = ("stream_pages_50", "stream_pages_200", "stream_pages_1000")
@@ -11953,6 +11955,13 @@ SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
 SEARCH_STREAM_NOTED = "noted"
 SEARCH_STREAM_PARTS = ("typing", "after")
 SEARCH_STREAM_LATE = "Fake_A.page_after_cancel"  # what its Late script does on purpose, in stream_cancel alone
+SEARCH_STREAM_RETURN = "stream_enter_return"  # stream_enter's frames and soft lines again, after its Return
+SEARCH_STREAM_OWN = ("stream_collapse", "Fake_A")  # the step and source whose end moves filled rows of its own up, as S40 has it
+# Who the host must have read the three fakes to be: the stream spec's (SearchProbeFake.mm's setStreamIdentities).
+SEARCH_STREAM_READ = (
+    ("Fake A", "a", (("kinds", "track,album"), ("enter", "0"), ("single", "0"), ("resolve", "1"), ("debounce", "0"))),
+    ("Fake B", "b", (("kinds", "track"), ("enter", "1"), ("single", "0"), ("resolve", "1"), ("debounce", "0"))),
+    ("Fake C", "c", (("kinds", "track"), ("enter", "0"), ("single", "1"), ("resolve", "1"), ("debounce", "400"))))
 
 SEARCH_STREAM_RAN = "The stream trial ran: Local and the three stream fakes, every step"
 SEARCH_STREAM_PAGED = "Pages at 50, 200 and 1000 ms: every row of the last text drawn"
@@ -11976,8 +11985,38 @@ def search_plan_stream(launch, trial):
     return plan_trial(launch, trial).get("stream") == 1 or trial.fields.get("stream_plan") == "1"
 
 
+def search_stream_tries(launch):
+    """{step: its tries' lines, in order}."""
+    out = {}
+    for r in search_records(launch, "search_stream_step"):
+        out.setdefault(r.get("step"), []).append(r)
+    return out
+
+
 def search_stream_steps(launch):
-    return {r.get("step"): r for r in search_records(launch, "search_stream_step")}
+    """{step: its last try's line}."""
+    return {step: tries[-1] for step, tries in search_stream_tries(launch).items()}
+
+
+def search_stream_name(r):
+    """A line's step, with its try when it isn't the first."""
+    return (r.get("step") or "-") + ("" if r.get("try", "1") == "1" else " try " + r.get("try"))
+
+
+def search_stream_lines_wanted(launch):
+    """The (step, try) each kind of a step's lines must have: every try there is a step line of, the first of one with none."""
+    tries = search_stream_tries(launch)
+    return [(step, r.get("try", "1")) for step in SEARCH_STREAM_STEPS for r in tries.get(step) or [{}]]
+
+
+def search_stream_counts(text):
+    """{name: count} of "Fake_A:2,Local:1"; {} of "none"."""
+    out = {}
+    for item in (text or "none").split(","):
+        name, _, count = item.rpartition(":")
+        if name:
+            out[name] = out.get(name, 0) + (to_int(count) or 0)
+    return out
 
 
 def search_stream_reasons(r, *wants):
@@ -12030,11 +12069,16 @@ def search_stream_check_ran(launch, trial):
         problems.append("the sources %s" % sources.get("order", "-"))
     if sources.get("warm") != "1":
         problems.append("Local not warm")
+    if sources:
+        problems += ["the host read %s with %s %s, not %s" % (name, field, sources.get("%s_%s" % (key, field), "-"), want)
+                     for name, key, wants in SEARCH_STREAM_READ for field, want in wants
+                     if sources.get("%s_%s" % (key, field)) != want]
     found = search_stream_steps(launch)
     missing = [step for step in SEARCH_STREAM_STEPS if step not in found]
     if missing:
         problems.append("no %s" % ", ".join(missing))
-    evidence = "; ".join(problems) if problems else "ended ok; %s; %d steps; %s tracks behind the fakes; warm in %s ms" % (
+    evidence = "; ".join(problems) if problems else (
+        "ended ok; %s, each fake read by the host as the spec has it; %d steps; %s tracks behind the fakes; warm in %s ms") % (
         sources.get("order").replace("_", " ").replace(",", ", "), len(found), sources.get("tracks", "-"),
         sources.get("warm_ms", "-"))
     return (SEARCH_STREAM_RAN, not problems, evidence)
@@ -12050,53 +12094,59 @@ def search_stream_check_pages(launch):
 
 def search_stream_soft_text(launch):
     """What moved without breaking S40's promise, over the steps, and the most at stream_enter's Return (D561)."""
-    total = {"placeholders_moved": 0, "stale_moved": 0, "show_all_moved": 0, "source_moved": 0}
+    total = {"placeholders_moved": 0, "stale_moved": 0, "show_all_moved": 0}
     causes, collapsed, returned = {}, {}, None
     for r in search_records(launch, "search_stream_soft"):
-        if r.get("step") == "stream_enter_return":
+        if r.get("step") == SEARCH_STREAM_RETURN:
             # the second line of one step: its counts go on from the first's
             returned = r
             continue
         for field in total:
             total[field] += to_int(r.get(field)) or 0
         for into, field in ((causes, "cause"), (collapsed, "collapsed_by")):
-            for item in (r.get(field) or "none").split(","):
-                name, _, count = item.partition(":")
-                if count:
-                    into[name] = into.get(name, 0) + (to_int(count) or 0)
-    text = "moved, not judged: %d placeholders, %d stale rows%s%s, %d Show all at their own source's end, %d as a source came or went" % (
+            for name, count in search_stream_counts(r.get(field)).items():
+                into[name] = into.get(name, 0) + count
+    text = "moved, not judged: %d placeholders, %d stale rows%s%s, %d Show all at their own source's end" % (
         total["placeholders_moved"], total["stale_moved"],
         " (%s" % ", ".join("%s %d" % item for item in sorted(causes.items())) if causes else "",
         ("; collapsed: %s)" % ", ".join("%s %d" % (name.replace("_", " "), count) for name, count in sorted(collapsed.items()))
-         if collapsed else ")") if causes else "", total["show_all_moved"], total["source_moved"])
+         if collapsed else ")") if causes else "", total["show_all_moved"])
     if returned is not None:
         text += "; at the Return %s lines moved, %s pt at most" % (returned.get("return_moved", "-"), returned.get("return_most", "-"))
     return text
 
 
 def search_stream_check_frames(launch):
-    """S40's promise over every step's redraws: no filled row or Show all moved, changed its id or went while its text stood,
-    and there were some to watch. What else moved is in the evidence."""
-    lines = {r.get("step"): r for r in search_records(launch, "search_stream_frames")}
+    """S40's promise over every try's redraws: no filled row or Show all moved, changed its id or went while its text stood,
+    whatever moved it, and there were some to watch. A filled row its own source's end moved up counts too, but for Fake A's in
+    stream_collapse, which search_stream_check_partial wants. What else moved is in the evidence."""
+    lines = {(r.get("step"), r.get("try", "1")): r for r in search_records(launch, "search_stream_frames")}
+    wanted = search_stream_lines_wanted(launch)
     problems = []
-    for step in SEARCH_STREAM_STEPS:
-        r = lines.get(step)
+    for key in wanted + [(SEARCH_STREAM_RETURN, "1")]:
+        r = lines.get(key)
+        name = search_stream_name({"step": key[0], "try": key[1]})
         if r is None:
-            problems.append("%s: no frames line" % step)
+            problems.append("%s: no frames line" % name)
             continue
         counts = [(to_int(r.get(field)), words) for field, words in (
-            ("moved", "moved"), ("id_changed", "changed their row"), ("gone", "went"))]
+            ("moved", "moved"), ("id_changed", "changed their row"), ("gone", "went"),
+            ("source_moved", "moved or went as a source came, went or grew"), ("own_moved", None))]
         if any(count is None for count, _ in counts):
-            problems.append("%s: no counts" % step)
-        bad = ["%d %s" % (count, words) for count, words in counts if count]
+            problems.append("%s: no counts" % name)
+        bad = ["%d %s" % (count, words) for count, words in counts if count and words]
+        by = search_stream_counts(r.get("own_by"))
+        own = (to_int(r.get("own_moved")) or 0) - (by.pop(SEARCH_STREAM_OWN[1], 0) if key[0] == SEARCH_STREAM_OWN[0] else 0)
+        if own:
+            bad.append("%d moved up at their own source's end (%s)" % (own, ", ".join(sorted(by)).replace("_", " ") or "-"))
         if bad:
-            problems.append("%s: %s (first: %s)" % (step, ", ".join(bad), r.get("first_move", "-").replace("_", " ")))
+            problems.append("%s: %s (first: %s)" % (name, ", ".join(bad), r.get("first_move", "-").replace("_", " ")))
         elif (to_int(r.get("filled")) or 0) == 0 or (to_int(r.get("refreshes")) or 0) < 2:
             problems.append("%s: nothing to watch (%s filled rows in %s redraws)" % (
-                step, r.get("filled", "-"), r.get("refreshes", "-")))
+                name, r.get("filled", "-"), r.get("refreshes", "-")))
     if problems:
         return (SEARCH_STREAM_FRAMES, False, "; ".join(problems) + "; " + search_stream_soft_text(launch))
-    kept = [lines[step] for step in SEARCH_STREAM_STEPS]
+    kept = [lines[key] for key in wanted]  # the Return's counts go on from stream_enter's
     return (SEARCH_STREAM_FRAMES, True, "%d filled rows and %d Show all kept their places over %d redraws; %s" % (
         sum(to_int(r.get("filled")) or 0 for r in kept), sum(to_int(r.get("show_alls")) or 0 for r in kept),
         sum(to_int(r.get("refreshes")) or 0 for r in kept), search_stream_soft_text(launch)))
@@ -12110,8 +12160,8 @@ def search_stream_check_cancel(launch):
     reasons = search_stream_reasons(r, ("settled", "1"), ("second_page", "1"), ("late_taken", "0"), ("stale_kept", "1"),
                                     ("filled_in", "1"))
     if not r.get("why"):
-        if (to_int(r.get("late_offered")) or 0) < 1:
-            reasons.append("no late page offered, so none was refused")
+        if (to_int(r.get("late_after_key")) or 0) < 1:
+            reasons.append("no late page offered after the key, so none was refused")
         if (to_int(r.get("drawn")) or 0) < 1 or (to_int(r.get("stale_refreshes")) or 0) < 1:
             reasons.append("no stale row seen")
         if not any(name == SEARCH_STREAM_LATE for name, _ in search_stream_violations(r)):
@@ -12120,33 +12170,23 @@ def search_stream_check_cancel(launch):
     if not reasons and r.get("ok") != "1":
         reasons = ["the probe's word is not ok"]
     return (what, not reasons, "; ".join(reasons) if reasons else
-            "%s late pages of Fake A's offered, none taken; its %s drawn rows stale in their places over %s redraws, then the new "
-            "text's in them" % (r.get("late_offered"), r.get("drawn"), r.get("stale_refreshes")))
+            "%s late pages of Fake A's offered after the key, none taken; its %s drawn rows stale in their places over %s "
+            "redraws, then the new text's in them" % (r.get("late_after_key"), r.get("drawn"), r.get("stale_refreshes")))
 
 
 def search_stream_violations(r):
     """A step's contract violations: [(source.rule, count)]."""
-    out = []
-    for item in (r.get("violations") or "none").split(","):
-        name, _, count = item.rpartition(":")
-        if name:
-            out.append((name, to_int(count) or 0))
-    return out
+    return list(search_stream_counts(r.get("violations")).items())
 
 
 def search_stream_check_once(launch):
-    """Every step's searches ended, one on_done each, no late page taken, and no contract rule broken but the one Fake A
-    breaks on purpose in stream_cancel."""
-    found = search_stream_steps(launch)
-    problems, tasks = [], 0
-    for step in SEARCH_STREAM_STEPS:
-        r = found.get(step)
-        if r is None:
-            problems.append("no %s step" % step)
-            continue
+    """Every try's searches ended, one on_done each, no late page taken, and no contract rule broken but the one Fake A
+    breaks on purpose in stream_cancel. stream_enter's line is of after its Return, Fake B's search in it."""
+    found = search_stream_tries(launch)
+    problems = ["no %s step" % step for step in SEARCH_STREAM_STEPS if step not in found]
+    tasks = 0
+    for step, r in [(step, r) for step in SEARCH_STREAM_STEPS for r in found.get(step, [])]:
         wants = [("settled", "1"), ("done_once", "1"), ("late_taken", "0")]
-        if step == "stream_enter":
-            wants.append(("return_done_once", "1"))  # Fake B's, after its line's own record
         reasons = ["%s %s, not %s" % (name, r.get(name, "-"), want) for name, want in wants if r.get(name) != want]
         if r.get("violations") is None:
             reasons.append("no contract record")
@@ -12155,7 +12195,7 @@ def search_stream_check_once(launch):
         if (to_int(r.get("tasks")) or 0) < 1:
             reasons.append("no search")
         if reasons:
-            problems.append("%s: %s" % (step, ", ".join(reasons)))
+            problems.append("%s: %s" % (search_stream_name(r), ", ".join(reasons)))
         tasks += to_int(r.get("tasks")) or 0
     return (SEARCH_STREAM_ONCE, not problems, "; ".join(problems) if problems else
             "%d searches in %d steps, one on_done each; no contract rule broken but Fake A's late page in stream_cancel, "
@@ -12171,22 +12211,44 @@ def search_stream_end_words(r):
 def search_stream_check_error(launch):
     return search_stream_step_check(
         launch, SEARCH_STREAM_ERROR,
-        lambda step: (("settled", "1"), ("line_ok", "1"), ("rule_ok", "1"), ("a_filled", "1"), ("c_filled", "2")),
-        lambda step, r: "\"Fake A \u2014 Fake failed\"; its row stays, Fake C's 2 come; " + search_stream_end_words(r), ("stream_error",))
+        lambda step: (("settled", "1"), ("line_ok", "1"), ("later_first", "1"), ("rule_ok", "1"), ("a_filled", "2"),
+                      ("c_filled", "2")),
+        lambda step, r: "\"Fake A \u2014 Fake failed\"; its 2 rows stay, and Fake C's 2; " + search_stream_end_words(r),
+        ("stream_error",))
 
 
 def search_stream_check_partial(launch):
+    """Each step's last try, its two events in the step's order. One before it only for their order: settled, and by the rule
+    for the order they came in. And Fake A's own album row moved up at its end in stream_collapse, as S40's layout has it."""
     wants = {"stream_keep": (("order_ok", "1"), ("later_first", "1"), ("rule_ok", "1"), ("collapse_moved", "0")),
              "stream_collapse": (("order_ok", "1"), ("later_first", "0"), ("rule_ok", "1"), ("a_blank", "0"))}
+    tries = search_stream_tries(launch)
     what, passed, evidence = search_stream_step_check(
         launch, SEARCH_STREAM_PARTIAL, lambda step: (("settled", "1"),) + wants[step],
-        lambda step, r: "%s: %s, %s lines moved up" % (step, search_stream_end_words(r), r.get("collapse_moved", "-")),
+        lambda step, r: "%s (%s): %s, %s lines of the others moved up" % (
+            step, "1 try" if len(tries[step]) == 1 else "%d tries" % len(tries[step]), search_stream_end_words(r),
+            r.get("collapse_moved", "-")),
         ("stream_keep", "stream_collapse"))
-    r = search_stream_steps(launch).get("stream_collapse")
-    if r is not None and not (to_int(r.get("collapse_moved")) or 0):
-        evidence = ("" if passed else evidence + "; ") + "stream_collapse: nothing moved up"
-        passed = False
-    return (what, passed, evidence)
+    problems = [] if passed else [evidence]
+    for step in wants:
+        for r in tries.get(step, [])[:-1]:
+            reasons = search_stream_reasons(r, ("settled", "1"), ("order_ok", "0"), ("rule_ok", "1")) + search_stream_quiet(r)
+            if reasons:
+                problems.append("%s: typed again after a try that failed (%s)" % (search_stream_name(r), ", ".join(reasons)))
+    step, source = SEARCH_STREAM_OWN
+    if step in tries:
+        r = tries[step][-1]
+        if not (to_int(r.get("collapse_moved")) or 0):
+            problems.append("%s: nothing moved up" % step)
+        frames = [f for f in search_records(launch, "search_stream_frames")
+                  if (f.get("step"), f.get("try", "1")) == (step, r.get("try", "1"))]
+        own = search_stream_counts(frames[-1].get("own_by")).get(source, 0) if frames else 0
+        if not own:
+            problems.append("%s: no filled row of Fake A's own moved up at its end" % step)
+        else:
+            evidence += "; %d filled rows of its own moved up too, %s ms at most after they were drawn" % (
+                own, frames[-1].get("own_stood_ms", "-"))
+    return (what, not problems, "; ".join(problems) if problems else evidence)
 
 
 def search_stream_check_enter(launch):
@@ -12196,8 +12258,8 @@ def search_stream_check_enter(launch):
         lambda step: (("settled", "1"), ("line_ok", "1"), ("marked_local", "1"), ("shown", "1"), ("searches_after", "1")),
         lambda step, r: "\"Press Return to search Fake B\" till the Return, then one search; the Return's Show was Local's",
         ("stream_enter",))
-    typed = ["%s: Fake B searched %s times by typing" % (step, r.get("searches_b", "-"))
-             for step, r in search_stream_steps(launch).items() if not r.get("why") and r.get("searches_b") != "0"]
+    typed = ["%s: Fake B searched %s times by typing" % (search_stream_name(r), r.get("searches_b", "-"))
+             for r in search_records(launch, "search_stream_step") if r.get("searches_b") != "0"]
     if typed:
         return (what, False, "; ".join(([] if passed else [evidence]) + typed))
     return (what, passed, evidence)
@@ -12232,12 +12294,14 @@ def search_stream_check_list(launch):
 
 
 def search_stream_check_sections(launch):
-    """Each step's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
+    """Each try's passes, its typing's and those after, by S41's rule (search_flow_pass_problems). Over it on its CPU, its
     waits or the median it is noted, not failed (D561): the product's cost with three more sources, for the user to weigh. A
     pass at the wall ceiling fails, as does a step with no line, or no line with sampled waits."""
     lines = search_records(launch, "search_stream_sections")
-    parts = {(r.get("step"), r.get("part")) for r in lines}
-    missing = ["%s %s" % (step, part) for step in SEARCH_STREAM_STEPS for part in SEARCH_STREAM_PARTS if (step, part) not in parts]
+    parts = {(r.get("step"), r.get("try", "1"), r.get("part")) for r in lines}
+    missing = ["%s %s" % (search_stream_name({"step": step, "try": number}), part)
+               for step, number in search_stream_lines_wanted(launch) for part in SEARCH_STREAM_PARTS
+               if (step, number, part) not in parts]
     if missing:
         return (SEARCH_STREAM_SECTIONS, False, "no line for " + ", ".join(missing))
     if not any(search_flow_judges(r) for r in lines):
@@ -12299,28 +12363,31 @@ def search_stream_report(folder):
             return []
         return ["", "| %s |" % " | ".join(head), "|" + "---|" * len(head)] + [
             "| %s |" % " | ".join((r.get(field) or "-").replace("_", " ") if field in ("step", "first_move", "violations", "cause",
-                                                                                    "collapsed_by") else r.get(field, "-")
+                                                                                    "collapsed_by", "own_by") else r.get(field, "-")
                                   for field in fields) for r in records]
 
-    lines += table("search_stream_step", ("Step", "Ok", "Settled", "Keys", "Searches", "One end each", "Fake A's pages",
+    lines += table("search_stream_step", ("Step", "Try", "Ok", "Settled", "Keys", "Searches", "One end each", "Fake A's pages",
                                           "Fake C's pages", "Redraws", "Late offered", "Late taken", "Violations",
                                           "Fake B's searches by typing"),
-                   ("step", "ok", "settled", "keys", "tasks", "done_once", "pages_a", "pages_c", "refreshes", "late_offered",
+                   ("step", "try", "ok", "settled", "keys", "tasks", "done_once", "pages_a", "pages_c", "refreshes", "late_offered",
                     "late_taken", "violations", "searches_b"))
-    lines += table("search_stream_frames", ("Step", "Redraws", "Filled rows", "Show all", "Moved", "Other row", "Gone", "First"),
-                   ("step", "refreshes", "filled", "show_alls", "moved", "id_changed", "gone", "first_move"))
-    lines += table("search_stream_soft", ("Step", "Placeholders moved", "Stale moved", "Cause", "Collapsed", "Show all moved by "
-                                          "its own source", "Moved at the Return", "Most pt", "Moved as a source came or went"),
-                   ("step", "placeholders_moved", "stale_moved", "cause", "collapsed_by", "show_all_moved", "return_moved",
-                    "return_most", "source_moved"))
+    lines += table("search_stream_frames", ("Step", "Try", "Redraws", "Filled rows", "Show all", "Moved", "Other row", "Gone",
+                                            "Moved as a source came, went or grew", "Moved up at their own source's end", "Whose",
+                                            "Stood there ms at most", "First"),
+                   ("step", "try", "refreshes", "filled", "show_alls", "moved", "id_changed", "gone", "source_moved",
+                    "own_moved", "own_by", "own_stood_ms", "first_move"))
+    lines += table("search_stream_soft", ("Step", "Try", "Placeholders moved", "Stale moved", "Cause", "Collapsed", "Show all "
+                                          "moved by its own source", "Moved at the Return", "Most pt"),
+                   ("step", "try", "placeholders_moved", "stale_moved", "cause", "collapsed_by", "show_all_moved", "return_moved",
+                    "return_most"))
     # The refresh's parts in each part's two passes (D591): the longest by the clock, and the one with the most CPU and waits.
     for title, kind in (("longest pass", "busy"), ("pass with the most CPU and waits", "judged")):
         wall = "busy_max_ms" if kind == "busy" else "judged_wall_ms"
         lines += ["", "Each part's %s:" % title] + table(
-            "search_stream_sections", ("Step", "Part", "Lines drawn", "Wall ms", "At ms", "CPU ms", "Probe's own ms", "Blocked ms",
+            "search_stream_sections", ("Step", "Part", "Try", "Lines drawn", "Wall ms", "At ms", "CPU ms", "Probe's own ms", "Blocked ms",
                                        "Refreshes", "Refresh ms", "Local's deliveries ms", "Keys", "Typing ms", "Host ms",
                                        "Local ms", "Cover ms", "CPU and waits ms", "Draw ms", "Load"),
-            ("step", "part", "lines", wall) + tuple(kind + "_" + field for field in (
+            ("step", "part", "try", "lines", wall) + tuple(kind + "_" + field for field in (
                 "at_ms", "cpu_ms", "probe_ms", "blocked_ms", "refreshes", "refresh_ms", "deliver_ms", "keys", "type_ms",
                 "host_ms", "local_ms", "cover_ms")) + ("judged_max_ms", "draw_max_ms", "load1"))
     costs = table("search_stream_refresh", ("Lines drawn", "Refreshes", "Mean us", "Most us"),

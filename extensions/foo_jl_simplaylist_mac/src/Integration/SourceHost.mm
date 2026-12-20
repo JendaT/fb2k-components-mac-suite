@@ -69,6 +69,7 @@ struct Provider {
     bool broken = false;  // threw once: hidden for the process
 #if SIMPLAYLIST_PROBE
     size_t throwLogs = 0;
+    uint32_t probeDebounce = 0;  // as readStates last read it
 #endif
 };
 
@@ -561,6 +562,9 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
                 continue;
             }
             session.setDebounce(i, debounce);
+#if SIMPLAYLIST_PROBE
+            p.probeDebounce = debounce;
+#endif
             session.setState(now, i, stateOf(state), reason.c_str());
             states[i] = state;
             if (state != jl_state_ready) waiting = true;
@@ -1357,6 +1361,19 @@ std::vector<std::pair<std::string, size_t>> hostProbeViolations(size_t provider)
     for (uint8_t i = 0; i < kRules; i++) {
         if (counts[i] > 0) out.emplace_back(jl_source_contract::ruleName((jl_source_contract::Rule)i), counts[i]);
     }
+    return out;
+}
+
+HostProbeProvider hostProbeProvider(size_t provider) {
+    HostProbeProvider out;
+    Registry &r = registry();
+    if (provider >= r.providers.size()) return out;
+    Provider &p = r.providers[provider];
+    out.kinds = p.kinds;
+    out.enterOnly = (p.caps & jl_cap_enter_only) != 0;
+    out.resolve = (p.caps & jl_cap_resolve) != 0;
+    out.debounceMs = p.probeDebounce;
+    guarded(p, "natural_context", [&] { out.single = p.service->natural_context(jl_kind_track) == jl_context_single; });
     return out;
 }
 #endif

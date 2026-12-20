@@ -9663,6 +9663,36 @@ def ss_step(step, *fields):
     return change
 
 
+def ss_frames(step, *fields, try_=1):
+    """A step's frames line with each (field, value) set."""
+    def change(folder):
+        for field, value in fields:
+            pf_field("search_stream_frames", field, value, "step=%s try=%s " % (step, try_))(folder)
+    return change
+
+
+def ss_twice(step, *fields, frames=(), drop=""):
+    """The step typed twice: its lines once more as try 2, and the first try's step line with fields set, its frames line
+    with frames. drop: a kind of line the first try lacks."""
+    def again(lines):
+        out = []
+        for l in lines:
+            if l.startswith("# search_stream_") and " step=%s try=1 " % step in l or " step=%s part=" % step in l:
+                if not (drop and l.startswith("# search_stream_%s\t" % drop)):
+                    out.append(l)
+                out.append(l.replace(" try=1 ", " try=2 "))
+            else:
+                out.append(l)
+        return out
+
+    def change(folder):
+        edit_file("events-1.tsv", again)(folder)
+        for field, value in fields:
+            pf_field("search_stream_step", field, value, "step=%s try=1 " % step)(folder)
+        ss_frames(step, *frames)(folder)
+    return change
+
+
 def ss_drop_step(step):
     return edit_file("events-1.tsv", lambda lines: [
         l for l in lines if not (l.startswith("# search_stream_step\t") and "step=%s " % step in l)])
@@ -9694,6 +9724,22 @@ for what, change, words in (
          "the sources Fake_A,Local,Fake_B,Fake_C"),
         ("a cold start", pf_field("search_stream_sources", "warm", "0"), "Local not warm")):
     check("search stream: %s fails the run" % what, (ss_case(change), ss_evidence(SS_RAN, change)), ("fail: " + SS_RAN, words))
+# Who the host read the fakes to be: u32stream1, whose fakes were built over what the spec had set at dlopen, read the
+# defaults.
+for field, value, words in (
+        ("a_kinds", "track", "the host read Fake A with kinds track, not track,album"),
+        ("a_resolve", "0", "the host read Fake A with resolve 0, not 1"),
+        ("b_enter", "0", "the host read Fake B with enter 0, not 1"),
+        ("b_kinds", "track,album", "the host read Fake B with kinds track,album, not track"),
+        ("c_single", "0", "the host read Fake C with single 0, not 1"),
+        ("c_debounce", "0", "the host read Fake C with debounce 0, not 400")):
+    change = pf_field("search_stream_sources", field, value)
+    check("search stream: the host read another %s" % field, (ss_case(change), ss_evidence(SS_RAN, change)),
+          ("fail: " + SS_RAN, words))
+SS_UNREAD = edit_file("events-1.tsv", lambda lines: [re.sub(r" a_kinds=.*", "", l) if l.startswith(
+    "# search_stream_sources\t") else l for l in lines])
+check("search stream: a probe that doesn't say what the host read", ss_case(SS_UNREAD), "fail: " + SS_RAN)
+check("search stream: each of its 15 fields missed", ss_evidence(SS_RAN, SS_UNREAD).count("the host read Fake "), 15)
 check("search stream: a missing step fails the run and its own check", ss_case(ss_drop_step("stream_list")),
       "fail: %s; %s; %s" % (SS_RAN, SS_ONCE, SS_LIST))
 check("search stream: a launch with no stream in its plan", ss_case(pf_field("trial_begin", "stream_plan", "0"), edit_file(
@@ -9710,31 +9756,51 @@ check("search stream: playing fails a step", ss_case(ss_step("stream_pages_50", 
 
 # No filled row moves: each judged count alone, the soft ones never.
 SS_FRAMES_LINE = "search_stream_frames"
-for field, words in (("moved", "1 moved"), ("id_changed", "1 changed their row"), ("gone", "1 went")):
+for field, words in (("moved", "1 moved"), ("id_changed", "1 changed their row"), ("gone", "1 went"),
+                     ("source_moved", "1 moved or went as a source came, went or grew")):
     change = lambda folder, field=field: (pf_field(SS_FRAMES_LINE, field, "1", "step=stream_error ")(folder),
                                           pf_field(SS_FRAMES_LINE, "first_move", "Fake_C/tracks/0/502.0/480.0",
                                                    "step=stream_error ")(folder))
     check("search stream: a filled row that %s" % field, ss_case(change), "fail: " + SS_FRAMES)
     check_true("search stream: and where (%s)" % field, ss_evidence(SS_FRAMES, change).startswith(
         "stream_error: %s (first: Fake C/tracks/0/502.0/480.0); moved, not judged: " % words))
+check_true("search stream: a list that grew over a later source's filled rows", ss_evidence(SS_FRAMES, ss_frames(
+    "stream_pages_200", ("source_moved", "4"), ("first_move", "Fake_C/tracks/0/480.0/458.0"))).startswith(
+        "stream_pages_200: 4 moved or went as a source came, went or grew (first: Fake C/tracks/0/480.0/458.0); "))
+check("search stream: and at the Return's own line", ss_case(ss_frames("stream_enter_return", ("source_moved", "1"))),
+      "fail: " + SS_FRAMES)
+for what, step, fields, words in (
+        ("its own source's end in another step", "stream_album", (("own_moved", "2"), ("own_by", "Fake_A:2")),
+         "stream_album: 2 moved up at their own source's end (Fake A)"),
+        ("Local's own end in the step for Fake A's", "stream_collapse", (("own_moved", "5"), ("own_by", "Local:1,Fake_A:4")),
+         "stream_collapse: 1 moved up at their own source's end (Local)"),
+        ("one whose source isn't said", "stream_pages_50", (("own_moved", "1"),),
+         "stream_pages_50: 1 moved up at their own source's end (-)")):
+    change = ss_frames(step, *fields)
+    check("search stream: %s moved a filled row" % what, ss_case(change), "fail: " + SS_FRAMES)
+    check_true("search stream: and says so (%s)" % what, ss_evidence(SS_FRAMES, change).startswith(words + " (first: "))
+check("search stream: a probe with no such count isn't a pass", ss_case(edit_file("events-1.tsv", lambda lines: [
+    l.replace(" source_moved=0", "") for l in lines])), "fail: " + SS_FRAMES)
 check("search stream: no redraw seen isn't a pass", ss_case(pf_field(SS_FRAMES_LINE, "refreshes", "0", "step=stream_keep ")),
       "fail: " + SS_FRAMES)
 check("search stream: nor no filled row", ss_case(pf_field(SS_FRAMES_LINE, "filled", "0", "step=stream_keep ")),
       "fail: " + SS_FRAMES)
-check("search stream: nor no frames line", ss_case(edit_file("events-1.tsv", lambda lines: [
-    l for l in lines if not (l.startswith("# search_stream_frames\t") and "step=stream_enter " in l)])), "fail: " + SS_FRAMES)
+for step in ("stream_enter", "stream_enter_return"):
+    check("search stream: nor no frames line (%s)" % step, ss_case(edit_file("events-1.tsv", lambda lines, step=step: [
+        l for l in lines if not (l.startswith("# search_stream_frames\t") and "step=%s " % step in l)])), "fail: " + SS_FRAMES)
 SS_SOFT = (pf_field("search_stream_soft", "stale_moved", "9", "step=stream_pages_50 "),
            pf_field("search_stream_soft", "cause", "other:9", "step=stream_pages_50 "))
 check("search stream: a stale row that moved isn't judged", ss_case(*SS_SOFT), "pass")
-check_true("search stream: but said, with its cause", "14 placeholders, 9 stale rows (collapse 14, other 9; collapsed: Fake A "
-           "14), 3 Show all at their own source's end" in ss_evidence(SS_FRAMES, *SS_SOFT))
+check_true("search stream: but said, with its cause", "9 placeholders, 9 stale rows (collapse 9, other 9; collapsed: Fake A "
+           "9), 2 Show all at their own source's end" in ss_evidence(SS_FRAMES, *SS_SOFT))
 check_true("search stream: and what the Return moved", ss_evidence(SS_FRAMES).endswith(
     "; at the Return 6 lines moved, 132.0 pt at most"))
 
 # Cancel.
 for what, fields, words in (
         ("a late page taken", (("late_taken", "1"), ("ok", "0")), "late_taken 1, not 0"),
-        ("no late page to refuse", (("late_offered", "0"), ("ok", "0")), "no late page offered, so none was refused"),
+        ("late pages while typing alone", (("late_after_key", "0"), ("ok", "0")),
+         "no late page offered after the key, so none was refused"),
         ("a stale row out of its place", (("stale_kept", "0"), ("ok", "0")), "stale_kept 0, not 1"),
         ("the new text's rows elsewhere", (("filled_in", "0"), ("ok", "0")), "filled_in 0, not 1"),
         ("no stale row seen", (("stale_refreshes", "0"),), "no stale row seen"),
@@ -9752,11 +9818,12 @@ for what, step, fields, words in (
         ("a page after a cancel from a source that isn't racy", "stream_pages_50",
          (("violations", "Fake_C.page_after_cancel:1"),), "stream_pages_50: Fake C.page after cancel 1"),
         ("another rule broken in the cancel step", "stream_cancel",
-         (("violations", "Fake_A.page_after_cancel:2,Fake_A.on_done_twice:1"),), "stream_cancel: Fake A.on done twice 1"),
+         (("violations", "Fake_A.page_after_cancel:2,Fake_A.extra_completion:1"),), "stream_cancel: Fake A.extra completion 1"),
         ("Fake A's late page outside the cancel step", "stream_keep", (("violations", "Fake_A.page_after_cancel:1"),),
          "stream_keep: Fake A.page after cancel 1"),
-        ("the Return's search with no end", "stream_enter", (("return_done_once", "0"),),
-         "stream_enter: return_done_once 0, not 1"),
+        ("the Return's search with no end", "stream_enter", (("done_once", "0"),), "stream_enter: done_once 0, not 1"),
+        ("a rule Fake B broke after the Return", "stream_enter", (("violations", "Fake_B.extra_completion:1"),),
+         "stream_enter: Fake B.extra completion 1"),
         ("no search at all", "stream_album", (("tasks", "0"),), "stream_album: no search")):
     change = ss_step(step, *fields)
     check("search stream: %s" % what, ss_evidence(SS_ONCE, change), words)
@@ -9766,7 +9833,9 @@ for what, step, fields, words in (
 for what, step, where, fields, words in (
         ("no error line", "stream_error", SS_ERROR, (("line_ok", "0"), ("ok", "0")), "stream_error: line_ok 0, not 1"),
         ("the failed source's row gone", "stream_error", SS_ERROR, (("a_filled", "0"), ("ok", "0")),
-         "stream_error: a_filled 0, not 1"),
+         "stream_error: a_filled 0, not 2"),
+        ("a failure before any later row", "stream_error", SS_ERROR, (("later_first", "0"), ("ok", "0")),
+         "stream_error: later_first 0, not 1"),
         ("another source's rows missing", "stream_error", SS_ERROR, (("c_filled", "1"), ("ok", "0")),
          "stream_error: c_filled 1, not 2"),
         ("slots not as S40 after the error", "stream_error", SS_ERROR, (("rule_ok", "0"), ("ok", "0")),
@@ -9793,6 +9862,43 @@ for what, step, where, fields, words in (
 SS_NO_COLLAPSE = ss_step("stream_collapse", ("collapse_moved", "0"))
 check("search stream: a collapse that moved nothing wasn't one", (ss_case(SS_NO_COLLAPSE), ss_evidence(SS_PARTIAL, SS_NO_COLLAPSE)),
       ("fail: " + SS_PARTIAL, "stream_collapse: nothing moved up"))
+SS_NO_OWN = ss_frames("stream_collapse", ("own_moved", "0"), ("own_by", "none"))
+check("search stream: nor one that left its own album row", (ss_case(SS_NO_OWN), ss_evidence(SS_PARTIAL, SS_NO_OWN)),
+      ("fail: " + SS_PARTIAL, "stream_collapse: no filled row of Fake A's own moved up at its end"))
+check_true("search stream: else says how long it had stood there", ss_evidence(SS_PARTIAL).endswith(
+    "; 4 filled rows of its own moved up too, 3.1 ms at most after they were drawn"))
+
+# A step typed twice, its first try's events in the other order: the last try says how the step went, every try is judged.
+SS_LATE = (("ok", "0"), ("order_ok", "0"), ("later_first", "1"), ("a_blank", "5"), ("collapse_moved", "0"))
+SS_AGAIN = ss_twice("stream_collapse", *SS_LATE)
+check("search stream: a second try for the order alone passes", ss_case(SS_AGAIN), "pass")
+check_true("search stream: and says there were two", "; stream_collapse (2 tries): Fake A ended 440.0 ms before" in ss_evidence(
+    SS_PARTIAL, SS_AGAIN))
+check_true("search stream: one says one", ss_evidence(SS_PARTIAL).startswith("stream_keep (1 try): "))
+for what, where, change, words in (
+        ("a filled row that moved in the first try", SS_FRAMES, ss_twice("stream_collapse", *SS_LATE, frames=(("moved", "1"),)),
+         "stream_collapse: 1 moved (first: -)"),
+        ("a first try with no frames line", SS_FRAMES, ss_twice("stream_collapse", *SS_LATE, drop="frames"),
+         "stream_collapse: no frames line"),
+        ("a rule broken in the first try", SS_ONCE, ss_twice("stream_collapse", *SS_LATE, (
+            "violations", "Fake_C.extra_completion:1")), "stream_collapse: Fake C.extra completion 1"),
+        ("a second try after slots not as S40", SS_PARTIAL, ss_twice("stream_collapse", *SS_LATE, ("rule_ok", "0")),
+         "stream_collapse: typed again after a try that failed (rule_ok 0, not 1)"),
+        ("a second try after one in order", SS_PARTIAL, ss_twice("stream_keep"),
+         "stream_keep: typed again after a try that failed (order_ok 1, not 0)"),
+        ("the last try out of order too", SS_PARTIAL, lambda folder: (SS_AGAIN(folder), pf_field(
+            "search_stream_step", "order_ok", "0", "step=stream_collapse try=2 ")(folder)),
+         "stream_collapse: order_ok 0, not 1"),
+        ("Fake B typed to in the first try", SS_ENTER, ss_twice("stream_keep", ("order_ok", "0"), ("searches_b", "3")),
+         "stream_keep: Fake B searched 3 times by typing"),
+        ("a first try with no passes' line", SS_SECTIONS, ss_twice("stream_collapse", *SS_LATE, drop="sections"),
+         "no line for stream_collapse typing, stream_collapse after")):
+    check("search stream: %s" % what, ss_case(change), "fail: " + where)
+    check_true("search stream: and says so: %s" % what, ss_evidence(where, change).startswith(words))
+check_true("search stream: a second try that never settled fails", SS_PARTIAL in ss_case(ss_twice(
+    "stream_collapse", *SS_LATE, ("settled", "0"))))
+check_true("search stream: the second try's line is named", ss_evidence(SS_FRAMES, SS_AGAIN, ss_frames(
+    "stream_collapse", ("gone", "1"), try_=2)).startswith("stream_collapse try 2: 1 went (first: -); "))
 
 # The verbs.
 for what, step, where, fields, words in (
@@ -9851,7 +9957,7 @@ with tempfile.TemporaryDirectory() as folder:
     check("search stream: the report exits 0", done.returncode, 0)
     check_true("search stream: its table has every check", all("| %s | pass |" % what in done.stdout for what in SS_ALL))
     check_true("search stream: the refresh's parts by step, longest and judged", done.stdout.count(
-        "\n| stream cancel | typing | 25 | 9.30 | 100.0 | 7.80 | 0.20 | 0.00 | 1 | 3.10 | 0.05 | 1 | 4.00 | 0.30 | 0.40 | 0.00 | "
+        "\n| stream cancel | typing | 1 | 25 | 9.30 | 100.0 | 7.80 | 0.20 | 0.00 | 1 | 3.10 | 0.05 | 1 | 4.00 | 0.30 | 0.40 | 0.00 | "
         "7.60 | 1.50 | 2.10 |") == 2)
     check_true("search stream: what a refresh costs by its lines", "\n| 28 | 96 | 3600.2 | 5100.0 |" in done.stdout)
     check_true("search stream: no path or playlist in it", not any(

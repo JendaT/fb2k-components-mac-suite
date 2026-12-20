@@ -35,7 +35,6 @@ struct Slot {
     std::map<uint32_t, metadb_handle_list> albums;  // by the album row's number
 };
 
-Slot g_slots[kSlots];  // main's, but for the identity, set before the host reads it
 bool g_registered = false;
 bool g_streaming = false;
 bool g_quitting = false;
@@ -49,6 +48,14 @@ const GUID kGuids[kSlots] = {
     {0x2bfab4ec, 0x5fc8, 0x49c9, {0x8d, 0x9a, 0xe4, 0x4b, 0xd5, 0x39, 0xa0, 0x7c}},
     {0x90ebb00d, 0xc63e, 0x4cd7, {0xae, 0x4e, 0x6a, 0xf8, 0x2f, 0xbb, 0xa3, 0x1a}},
 };
+
+// The three. Main's, but for the identity, set before the host reads it. Made at the first use and never destroyed, as the
+// host's registry is: registerFromEnvironment runs at dlopen from OpenPathProbe.mm's initializer, which comes before this
+// file's own, so a plain array here was built over the identities it had set (U3-2, u32stream1).
+Slot *slots() {
+    static Slot *const made = new Slot[kSlots];
+    return made;
+}
 
 uint64_t nowNs() { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
@@ -74,7 +81,7 @@ using RunPtr = std::shared_ptr<Run>;
 void finish(const RunPtr &run, jl_source_status status, const char *message) {
     if (run->done) return;
     run->done = true;
-    Stats &stats = g_slots[run->slot].stats;
+    Stats &stats = slots()[run->slot].stats;
     stats.dones++;
     if (stats.open > 0) stats.open--;
     jl_search_sink::ptr sink = std::move(run->sink);
@@ -91,7 +98,7 @@ std::string trackId(size_t slot, uint64_t row) {
 // never its handle (setTracks).
 void sendRows(const RunPtr &run, jl_entity_kind kind, uint64_t first, uint32_t count, uint32_t total) {
     const bool album = kind == jl_kind_album;
-    const metadb_handle_list &tracks = g_slots[run->slot].tracks;
+    const metadb_handle_list &tracks = slots()[run->slot].tracks;
     std::vector<std::string> ids(count), titles(count);
     std::vector<jl_entity_view> views(count);
     for (uint32_t i = 0; i < count; i++) {
@@ -125,7 +132,7 @@ void sendPage(const RunPtr &run) {
     const Script &script = run->script;
     const uint64_t sent = run->sent;
     run->sent++;
-    Stats &stats = g_slots[run->slot].stats;
+    Stats &stats = slots()[run->slot].stats;
     stats.pages++;
     if (run->cancelled) stats.pagesAfterCancel++;
     const bool cancelled = run->cancelled;
@@ -165,7 +172,7 @@ public:
         RunPtr run = m_run;
         if (!run || run->done || run->cancelled) return;
         run->cancelled = true;
-        Stats &stats = g_slots[run->slot].stats;
+        Stats &stats = slots()[run->slot].stats;
         stats.cancels++;
         stats.lastCancelNs = nowNs();
         const bool late = run->script.mode == Mode::Late;
@@ -200,7 +207,7 @@ private:
 // The refs' tracks: a track row's own, an album row's slice, every track of the slot for a query. False for a ref that
 // names none of them.
 bool resolveRef(size_t slot, const jl_entity_ref &ref, metadb_handle_list &out) {
-    Slot &state = g_slots[slot];
+    Slot &state = slots()[slot];
     const std::string id = ref.id ? ref.id : "";
     if (ref.kind == jl_kind_track) {
         state.stats.trackRefs++;
@@ -227,10 +234,10 @@ bool resolveRef(size_t slot, const jl_entity_ref &ref, metadb_handle_list &out) 
 }
 
 jl_source_task::ptr startResolve(size_t slot, const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) {
-    g_slots[slot].stats.resolves++;
+    slots()[slot].stats.resolves++;
     auto resolve = std::make_shared<Resolve>();
     resolve->notify = notify;
-    bool found = g_slots[slot].identity.resolve && count > 0;
+    bool found = slots()[slot].identity.resolve && count > 0;
     for (size_t i = 0; i < count && found; i++) found = resolveRef(slot, refs[i], resolve->tracks);
     if (found) {
         resolve->status = jl_source_ok;
@@ -251,7 +258,7 @@ jl_source_task::ptr startResolve(size_t slot, const jl_entity_ref *refs, size_t 
 }
 
 jl_source_task::ptr startSearch(size_t slot, jl_search_sink::ptr sink) {
-    Slot &state = g_slots[slot];
+    Slot &state = slots()[slot];
     state.stats.searches++;
     if (state.script.mode == Mode::ThrowCpp) throw std::runtime_error("the fake source threw");
     if (state.script.mode == Mode::ThrowObjc) {
@@ -286,19 +293,19 @@ public:
     GUID get_guid() override { return kGuids[S]; }
     void get_name(pfc::string_base &out) override { out = kNames[S]; }
     uint32_t get_capabilities() override {
-        const Identity &identity = g_slots[S].identity;
+        const Identity &identity = slots()[S].identity;
         return (identity.enterOnly ? (uint32_t)jl_cap_enter_only : 0u) | (identity.resolve ? (uint32_t)jl_cap_resolve : 0u);
     }
-    uint32_t get_kinds() override { return g_slots[S].identity.kinds; }
+    uint32_t get_kinds() override { return slots()[S].identity.kinds; }
     jl_context natural_context(jl_entity_kind) override {
-        return g_slots[S].identity.single ? jl_context_single : jl_context_list;
+        return slots()[S].identity.single ? jl_context_single : jl_context_list;
     }
-    uint32_t debounce_ms() override { return g_slots[S].identity.debounceMs; }
-    uint32_t search_deadline_ms() override { return g_slots[S].identity.searchDeadlineMs; }
+    uint32_t debounce_ms() override { return slots()[S].identity.debounceMs; }
+    uint32_t search_deadline_ms() override { return slots()[S].identity.searchDeadlineMs; }
     uint32_t resolve_deadline_ms() override { return 0; }
     jl_source_state get_state(pfc::string_base &reason) override {
         reason = "";
-        return g_slots[S].script.mode == Mode::SignedOut ? jl_state_signed_out : jl_state_ready;
+        return slots()[S].script.mode == Mode::SignedOut ? jl_state_signed_out : jl_state_ready;
     }
     void open_settings() override {}
     jl_source_task::ptr search(const jl_search_query &, jl_search_sink::ptr sink) override {
@@ -316,16 +323,16 @@ void setStreamIdentities() {
     Identity a;
     a.kinds = jl_kind_bit(jl_kind_track) | jl_kind_bit(jl_kind_album);
     a.resolve = true;
-    g_slots[0].identity = a;
+    slots()[0].identity = a;
     Identity b;
     b.enterOnly = true;
     b.resolve = true;
-    g_slots[1].identity = b;
+    slots()[1].identity = b;
     Identity c;
     c.single = true;
     c.resolve = true;
     c.debounceMs = 400;  // TIDAL's shape: the Waiting phase, its rows stale
-    g_slots[2].identity = c;
+    slots()[2].identity = c;
 }
 
 }  // namespace
@@ -352,29 +359,30 @@ const char *name(size_t slot) { return slot < kSlots ? kNames[slot] : ""; }
 GUID guid(size_t slot) { return slot < kSlots ? kGuids[slot] : pfc::guid_null; }
 
 void setIdentity(size_t slot, const Identity &identity) {
-    if (slot < kSlots) g_slots[slot].identity = identity;
+    if (slot < kSlots) slots()[slot].identity = identity;
 }
 
 void setScript(size_t slot, const Script &script) {
-    if (slot < kSlots) g_slots[slot].script = script;
+    if (slot < kSlots) slots()[slot].script = script;
 }
 
 void setTracks(size_t slot, metadb_handle_list_cref tracks) {
-    if (slot < kSlots) g_slots[slot].tracks = tracks;
+    if (slot < kSlots) slots()[slot].tracks = tracks;
 }
 
 void setAlbumTracks(size_t slot, uint32_t album, metadb_handle_list_cref tracks) {
-    if (slot < kSlots) g_slots[slot].albums[album] = tracks;
+    if (slot < kSlots) slots()[slot].albums[album] = tracks;
 }
 
 std::string albumId(size_t slot, uint32_t album) {
     return "fake-" + std::to_string(slot) + "-album-" + std::to_string(album);
 }
 
-Stats stats(size_t slot) { return slot < kSlots ? g_slots[slot].stats : Stats{}; }
+Stats stats(size_t slot) { return slot < kSlots ? slots()[slot].stats : Stats{}; }
 
 void resetStats() {
-    for (Slot &slot : g_slots) {
+    for (size_t i = 0; i < kSlots; i++) {
+        Slot &slot = slots()[i];
         const uint64_t open = slot.stats.open;
         slot.stats = Stats{};
         slot.stats.open = open;  // runs still going stay counted
@@ -383,7 +391,8 @@ void resetStats() {
 
 void quit() {
     g_quitting = true;
-    for (Slot &slot : g_slots) {
+    for (size_t i = 0; i < kSlots; i++) {
+        Slot &slot = slots()[i];
         slot.tracks.remove_all();
         slot.albums.clear();
     }

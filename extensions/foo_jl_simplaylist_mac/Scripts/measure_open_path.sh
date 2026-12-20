@@ -3364,7 +3364,7 @@ run_search_stream() {
     if launch_done "$LABEL.search_stream.r1.app"; then
         say "Nothing to run."
     else
-        say "The search stream run: one launch on a fresh run copy with the 10k fixture active, the own engine pinned and the probe's streaming fake sources. Estimate: about 3 min, not measured yet."
+        say "The search stream run: one launch on a fresh run copy with the 10k fixture active, the own engine pinned and the probe's streaming fake sources. Estimate: about 2 min."
         with_retry search_stream_attempt
     fi
     run_report
@@ -3379,6 +3379,7 @@ run_search_stream() {
     [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $latest"
     say "Search stream: $verdict"
     "$REPORT" --search-stream-report "$latest" > "$OUTS/$LABEL.search_stream.md"
+    [ "$?" = "$code" ] || fail_exit "the numbers couldn't be written to $OUTS/$LABEL.search_stream.md"
     say "The numbers: $OUTS/$LABEL.search_stream.md"
     [ "$code" = 0 ] || fail_exit "a check of the search stream trial failed. See the verdict above."
 }

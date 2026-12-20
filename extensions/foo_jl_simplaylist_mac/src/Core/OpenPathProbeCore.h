@@ -2360,15 +2360,21 @@ struct StreamCounts {
     size_t showAlls = 0;    // Show alls drawn with their count, each once a text
     // Judged, S40's promise: from its first drawing until the text changes, a filled row keeps its id and its frame, and a
     // Show all with its count keeps its frame, but when its own source ends part-filled (showAllMoved). gone: one no longer
-    // drawn at all.
+    // drawn at all. sourceMoved: one that moved or went as a source up to its own came, went, turned ready or grew.
     size_t moved = 0;
     size_t idChanged = 0;
     size_t gone = 0;
-    StreamMove first;       // the first of moved
+    size_t sourceMoved = 0;
+    StreamMove first;       // the first of moved and sourceMoved
+    // Filled rows their own source's end moved up, its unfilled slots over them gone: an album's under three empty track
+    // slots. S40's layout does it when no later source has rows, so the trial wants it in one step and nowhere else. By
+    // source, and how long such a row had stood where it was, at most: under a frame's time nobody saw it there.
+    size_t ownMoved = 0;
+    std::map<size_t, size_t> ownBy;
+    double ownStoodMs = 0;
     // Reported: placeholders and stale rows that moved, by cause and by the source whose collapse it was; a Show all with
     // its count moved up by its own source's end, as S40's layout has it once the unfilled slots over it go; any line that
-    // moved between a Return and its outcome, and the farthest; filled rows that moved or went as a source came, went or
-    // turned ready.
+    // moved between a Return and its outcome, and the farthest.
     size_t placeholdersMoved = 0;
     size_t staleMoved = 0;
     size_t softCauses[kStreamCauses] = {};
@@ -2376,7 +2382,6 @@ struct StreamCounts {
     size_t showAllMoved = 0;
     size_t returnMoved = 0;
     double returnMost = 0;
-    size_t sourceMoved = 0;
 };
 
 class StreamFrames {
@@ -2390,9 +2395,9 @@ public:
     // From a Return until its outcome: an Enter-only source's sections appear, and what moves then is reported alone.
     void setReturn(bool open) { m_return = open; }
 
-    // One refresh: the field's normalized text, whether the results show, and every line. Nothing is compared while they
-    // don't show; a text's first refresh only notes where its rows are.
-    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows) {
+    // One refresh: the field's normalized text, whether the results show, every line, and when. Nothing is compared while
+    // they don't show; a text's first refresh only notes where its rows are.
+    void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows, double atMs = 0) {
         if (!shown || text.empty()) return;
         const bool same = text == m_text;
         if (!same) {
@@ -2406,14 +2411,15 @@ public:
             const Key key{row.source, row.line == StreamLine::ShowAll ? -1 : row.section, row.slot};
             const auto found = m_places.find(key);
             if (found == m_places.end()) {
-                m_places[key] = Place{row, true};
+                m_places[key] = Place{row, true, atMs};
                 if (row.state == StreamState::Filled) countFilled(row);
                 continue;
             }
             Place &place = found->second;
-            compare(place.row, row, rows);
+            compare(place.row, row, rows, atMs - place.sinceMs);
             if (row.state == StreamState::Filled && place.row.state != StreamState::Filled) countFilled(row);
-            place = Place{row, true};
+            const bool stands = row.state == place.row.state && !movedFrom(place.row, row);
+            place = Place{row, true, stands ? place.sinceMs : atMs};
         }
         for (auto it = m_places.begin(); it != m_places.end();) {
             if (it->second.seen) {
@@ -2450,6 +2456,7 @@ private:
     struct Place {
         StreamRow row;
         bool seen = false;
+        double sinceMs = 0;  // in this state and place
     };
 
     static bool movedFrom(const StreamRow &was, const StreamRow &now) {
@@ -2488,7 +2495,12 @@ private:
         return {};
     }
 
-    void compare(const StreamRow &was, const StreamRow &now, const std::vector<StreamRow> &rows) {
+    void noteFirst(const StreamRow &was, const StreamRow &now) {
+        if (m_counts.first.any) return;
+        m_counts.first = StreamMove{true, now.line == StreamLine::ShowAll, now.source, now.section, now.slot, was.top, now.top};
+    }
+
+    void compare(const StreamRow &was, const StreamRow &now, const std::vector<StreamRow> &rows, double stoodMs) {
         const bool filled = was.state == StreamState::Filled;
         // A Show all's number may grow in place (an unknown total); a row may not become another row.
         if (filled && now.line == StreamLine::Row && (now.state != StreamState::Filled || now.id != was.id)) m_counts.idChanged++;
@@ -2500,18 +2512,21 @@ private:
         }
         const Cause why = causeOf(now.source, rows);
         if (filled) {
+            if (why.cause == StreamCause::Collapse && why.source == now.source) {
+                if (now.line == StreamLine::ShowAll) {
+                    m_counts.showAllMoved++;
+                    return;
+                }
+                m_counts.ownMoved++;
+                m_counts.ownBy[now.source]++;
+                m_counts.ownStoodMs = std::max(m_counts.ownStoodMs, stoodMs);
+                return;
+            }
+            noteFirst(was, now);
             if (why.cause == StreamCause::Source) {
                 m_counts.sourceMoved++;
-                return;
-            }
-            if (now.line == StreamLine::ShowAll && why.cause == StreamCause::Collapse && why.source == now.source) {
-                m_counts.showAllMoved++;
-                return;
-            }
-            m_counts.moved++;
-            if (!m_counts.first.any) {
-                m_counts.first = StreamMove{true,     now.line == StreamLine::ShowAll, now.source, now.section, now.slot,
-                                            was.top, now.top};
+            } else {
+                m_counts.moved++;
             }
             return;
         }
@@ -2536,6 +2551,7 @@ private:
 struct StreamStaleWatch {
     size_t source = SIZE_MAX;
     std::string oldText;  // never logged
+    bool oldDrawn = false;      // a refresh of the old text came: what was typed before it doesn't count
     std::vector<std::pair<int, uint32_t>> drawn;  // the old text's filled places, section and slot, as last drawn
     size_t staleRefreshes = 0;  // of the new text before its first page
     bool staleKept = true;      // in each of them the drawn places were stale, and no other
@@ -2549,6 +2565,8 @@ struct StreamStaleWatch {
     }
     void refreshed(const std::string &text, bool shown, const std::vector<StreamRow> &rows) {
         if (source == SIZE_MAX || !shown || filled) return;
+        oldDrawn = oldDrawn || text == oldText;
+        if (!oldDrawn) return;
         std::vector<std::pair<int, uint32_t>> full, stale;
         for (const StreamRow &row : rows) {
             if (row.source != source || row.line != StreamLine::Row) continue;
@@ -2601,12 +2619,16 @@ inline constexpr size_t kStreamKeys = 6;
 inline constexpr int64_t kStreamApartMs = 300;
 
 // A pick's texts as a stream step types them: its first most keys, cut back to a last key that changes the query, so
-// the step's last search is that key's. Empty when fewer than two keys change it.
+// the step's last search is that key's. Empty when fewer than two keys change it, or when any of them is query syntax by
+// the product's own test ("WHO IS" on the way to a name): syntax has another debounce, and goes to no source that doesn't
+// take it.
 inline std::vector<std::string> streamTexts(const std::vector<std::string> &typed, size_t most,
-                                            const std::function<std::string(const std::string &)> &normalize) {
+                                            const std::function<std::string(const std::string &)> &normalize,
+                                            const std::function<bool(const std::string &)> &syntax) {
     std::vector<std::string> out(typed.begin(), typed.begin() + (std::ptrdiff_t)std::min(typed.size(), most));
     while (out.size() >= 2 && normalize(out[out.size() - 1]) == normalize(out[out.size() - 2])) out.pop_back();
     if (out.size() < 2 || normalize(out[out.size() - 2]).empty()) return {};
+    if (std::any_of(out.begin(), out.end(), syntax)) return {};
     return out;
 }
 

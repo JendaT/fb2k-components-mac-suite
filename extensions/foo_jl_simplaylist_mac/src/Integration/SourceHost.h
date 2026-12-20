@@ -231,6 +231,17 @@ const std::vector<HostProbeTask> &hostProbeTasks();
 // A provider's recorded calls checked by shared/jl_source_contract.h (kinds as declared, the host's limit): each broken
 // rule's name and count, in the header's rule order.
 std::vector<std::pair<std::string, size_t>> hostProbeViolations(size_t provider);
+
+// A provider as the host has read it (U3-2): its kinds and capabilities from when it listed the providers, its debounce
+// from the last query (0 before one). single is its natural context for a track, asked now as the host asks it at each verb.
+struct HostProbeProvider {
+    uint32_t kinds = 0;
+    bool enterOnly = false;
+    bool resolve = false;
+    bool single = false;
+    uint32_t debounceMs = 0;
+};
+HostProbeProvider hostProbeProvider(size_t provider);
 #endif
 
 }  // namespace simplaylist::search

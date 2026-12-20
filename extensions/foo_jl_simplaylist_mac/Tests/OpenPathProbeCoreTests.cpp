@@ -6,6 +6,7 @@
 //  shots' config overlay and art rects. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
+#include "../src/Core/LocalQuery.h"
 #include "../src/Core/OpenPathProbeCore.h"
 #include "TestHarness.h"
 
@@ -2560,7 +2561,50 @@ static void testStreamFrames() {
     frames.begin();
     frames.refreshed("ab", true, lines(std::nullopt, std::nullopt, F));
     frames.refreshed("ab", true, lines(P, P, F));
-    CHECK(frames.counts().moved == 0 && frames.counts().sourceMoved == 1, "a source turned ready is counted, not judged");
+    CHECK(frames.counts().moved == 0 && frames.counts().sourceMoved == 1, "a source turned ready is told from a collapse");
+
+    // An earlier source whose list grows over a later one's filled row: judged as well, and named.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    frames.refreshed("ab", true, lines(F, F, F));
+    CHECK(frames.counts().sourceMoved == 1 && frames.counts().moved == 0, "a growing list pushed a filled row down");
+    CHECK(frames.counts().first.any && frames.counts().first.source == 2 && frames.counts().first.from == 368 &&
+              frames.counts().first.to == 346,
+          "and which, from where to where");
+
+    // A source's own end under four tracks: its album row moves up over the empty track slots.
+    const auto withAlbum = [](bool slots, StreamState album, StreamState later) {
+        Lines out;
+        out.header(1);
+        out.row(1, 0, F, "a0");
+        if (slots) {
+            for (uint32_t slot = 1; slot < 4; slot++) out.row(1, slot, P);
+        }
+        out.add(StreamLine::Title, 1, 2, 0, F, "");
+        out.add(StreamLine::Row, 1, 2, 0, album, "album");
+        out.header(2);
+        out.row(2, 0, later, "c0");
+        return out.rows;
+    };
+    frames.begin();
+    frames.refreshed("ab", true, withAlbum(true, P, P), 100);
+    frames.refreshed("ab", true, withAlbum(true, F, P), 140);
+    frames.refreshed("ab", true, withAlbum(true, F, P), 150);
+    frames.refreshed("ab", true, withAlbum(false, F, P), 152);
+    CHECK(frames.counts().ownMoved == 1 && frames.counts().ownBy.at(1) == 1 && frames.counts().moved == 0,
+          "its own end's is a count of its own, by source");
+    CHECK(frames.counts().ownStoodMs == 12, "with how long the row had stood there, filled");
+    CHECK(frames.counts().placeholdersMoved == 1 && !frames.counts().first.any, "the later source's placeholder is soft, as before");
+    frames.begin();
+    frames.refreshed("ab", true, withAlbum(true, F, F), 100);
+    frames.refreshed("ab", true, withAlbum(false, F, F), 101);
+    CHECK(frames.counts().ownMoved == 1 && frames.counts().moved == 1 && frames.counts().first.source == 2,
+          "a later source's filled row it moves is judged");
+    // Another source's end is never a row's own.
+    frames.begin();
+    frames.refreshed("ab", true, lines(F, P, F));
+    frames.refreshed("ab", true, lines(F, std::nullopt, F));
+    CHECK(frames.counts().ownMoved == 0 && frames.counts().ownBy.empty(), "none where an earlier source collapsed");
 }
 
 static void testStreamStaleWatch() {
@@ -2588,6 +2632,16 @@ static void testStreamStaleWatch() {
     watch.refreshed("ab", true, lines(F, P, P));
     watch.refreshed("abc", true, lines(F, P, P));
     CHECK(!watch.ok(), "never stale");
+    // The prefixes typed before the old text: neither stale rows of the new one nor its first page.
+    watch.begin(1, "ab");
+    watch.refreshed("a", true, lines(P, P, P));
+    watch.refreshed("a", true, lines(F, F, P));
+    CHECK(!watch.filled && watch.staleRefreshes == 0, "nothing counts until the old text is drawn");
+    watch.refreshed("ab", true, lines(S, S, P));
+    watch.refreshed("ab", true, lines(F, F, P));
+    watch.refreshed("abc", true, lines(S, S, P));
+    watch.refreshed("abc", true, lines(F, P, P));
+    CHECK(watch.ok() && watch.staleRefreshes == 1 && watch.drawn.size() == 2, "then one stale redraw, and the new text's page");
 }
 
 static void testStreamTexts() {
@@ -2596,10 +2650,17 @@ static void testStreamTexts() {
         while (!out.empty() && out.back() == ' ') out.pop_back();
         return out;
     };
+    const auto syntax = [](const std::string &text) { return LocalQuery::needsCore(LocalQuery::parse(text)); };
     const std::vector<std::string> typed = {"a", "ab", "ab ", "ab c", "ab cd"};
-    CHECK(spl_probe::streamTexts(typed, 6, normalize) == typed, "all of a short pick");
-    CHECK((spl_probe::streamTexts(typed, 3, normalize) == std::vector<std::string>{"a", "ab"}), "cut back to a key that searches");
-    CHECK(spl_probe::streamTexts({"a", "a "}, 6, normalize).empty(), "none with one search");
+    CHECK(spl_probe::streamTexts(typed, 6, normalize, syntax) == typed, "all of a short pick");
+    CHECK((spl_probe::streamTexts(typed, 3, normalize, syntax) == std::vector<std::string>{"a", "ab"}),
+          "cut back to a key that searches");
+    CHECK(spl_probe::streamTexts({"a", "a "}, 6, normalize, syntax).empty(), "none with one search");
+    // Every typed prefix by the product's test, not the last alone: "WHO IS" is syntax, "WHO IST" no more.
+    const std::vector<std::string> who = {"W", "WH", "WHO", "WHO ", "WHO I", "WHO IS", "WHO IST"};
+    CHECK(!syntax("WHO IST") && spl_probe::streamTexts(who, 7, normalize, syntax).empty(), "none with syntax on the way");
+    CHECK(spl_probe::streamTexts(who, 5, normalize, syntax).size() == 5, "but when the syntax is past its keys");
+    CHECK(spl_probe::streamTexts({"a", "al", "album:x", "album:xy"}, 4, normalize, syntax).empty(), "nor with a field's prefix");
     spl_probe::StreamRefreshCosts costs;
     costs.add(17, 1000);
     costs.add(17, 3000);

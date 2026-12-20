@@ -5494,35 +5494,45 @@ there. That is the probe's own CPU (`ProbeOwn`), in no pass's judged time. `spl_
 holds each redraw to the one before, while the normalized text stays the same:
 
 - **judged**: a filled row keeps its row id and its frame from its first drawing, and is still drawn; a Show all with its
-  count the same;
+  count the same. `moved`, `id_changed` and `gone` count what broke it, `source_moved` what did as a source up to the row's
+  own came, went, turned ready or grew;
+- **judged by step**: `own_moved`, a filled row its own source's end moved up, its unfilled slots over it gone (an album
+  row under empty track slots, S40's layout when no later source has rows). Wanted of Fake A's in `stream_collapse`, a
+  fail anywhere else, so Fake A has four tracks in every other step that ends it early. `own_stood_ms` is how long such a row
+  had stood where it was, at most: a redraw is no proof of a frame on the glass, and under a frame's time it was hardly seen;
 - **reported**: a Show all moved up as its own source ended part-filled (S40's layout drops the unfilled slots over it when no
   later source has drawn rows); placeholders and stale rows that moved, with the cause (`collapse`: an earlier or the own
-  source ended part-filled; `source`: one came, went or turned ready; `other`) and whose collapse it was; filled rows that
-  moved as a source came or went; and any line that moved between a Return and its outcome (an Enter-only source's sections
-  come above a later source's rows then, D561).
+  source ended part-filled; `source`: one came, went, turned ready or grew; `other`) and whose collapse it was; and any line
+  that moved between a Return and its outcome (an Enter-only source's sections come above a later source's rows then, D561).
 
 **The steps.** First, not judged: the fakes given 12 tracks each from the fixture and Fake A 5 for each of 2 albums, every
 one another file or subsong, so a row's track is found by its location alone; then the window pick's letter typed till
-Local is warm, and the sources read from the results' headers. Each step then empties the field and types the next pick's
-first keys (up to 6), a character every 80 ms, and waits till Local's, Fake A's and Fake C's last searches have ended (5 s
-past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most pages come after the last key: each step
-has two sections lines, `part=typing` up to a hop after the last key and `part=after` from there.
+Local is warm, the sources read from the results' headers, and each fake's kinds, capabilities, natural context and debounce
+as the host read them. Each step then empties the field and types the next pick's first keys (up to 6; a pick with query
+syntax on the way is passed over, by the host's own test), a character every 80 ms, and waits till Local's, Fake A's and
+Fake C's last searches have ended (5 s past the script at most). Keys at 80 ms cancel the fakes' earlier searches, so most
+pages come after the last key: each step has two sections lines, `part=typing` up to a hop after the last key and
+`part=after` from there.
 
 | Step | What | Its fields |
 |---|---|---|
 | `stream_pages_50`, `_200`, `_1000` | Fake A 4 pages of 2 tracks and 1 album, Fake C 4 of 1 track, the first a gap after the search, then one every gap: all 4 track and 3 album slots, and Fake C's 4, filled | `gap_ms= a_filled= c_filled=` |
-| `stream_cancel` | Fake A 5 pages at 200 ms, one more going out after each cancel (`Late`). After its second page one more key: the late page offered and not taken, its rows stale in their places until the new text's first page fills them | `gap_ms= second_page= drawn= stale_refreshes= stale_kept= filled_in=` |
-| `stream_error` | Fake A 1 track at 200 ms, then failed: its strip line "Fake A — Fake failed", its row kept, Fake C's 2 rows there | `gap_ms= line_ok= c_filled=` and the end's |
-| `stream_keep` | Fake A 1 track and no album, ended at least 300 ms after Fake C's first page: its unfilled slots stay, blank | `tries= order_ok= collapse_moved=` and the end's |
-| `stream_collapse` | the same, ended at least 300 ms before it: the unfilled slots go, and what Fake C has not drawn yet moves up. Either is typed once more when the two came otherwise | the same |
-| `stream_enter` | Fake B Enter-only: never searched by any step's typing, its line "Press Return to search Fake B". Then Return in the field, the mark on Local: Local's Show, and Fake B searched once | `line_ok= marked_local= shown= searches_after= return_done_once=`; the fields below as before the Return |
+| `stream_cancel` | Fake A 5 pages at 200 ms, one more going out after each cancel (`Late`). After its second page one more key: the late page offered and not taken, its rows stale in their places until the new text's first page fills them | `gap_ms= second_page= late_after_key=` (late `on_page` calls from that key on, the typing's own cancels left out) `drawn= stale_refreshes= stale_kept= filled_in=` |
+| `stream_error` | Fake A 1 track at 200 ms and another at 1100 ms, then failed, Fake C's rows there since 500 ms: its strip line "Fake A — Fake failed", its 2 rows kept, its empty slots blank | `gap_ms= line_ok= c_filled=` and the end's |
+| `stream_keep` | Fake A 1 track and no album, ended at least 300 ms after Fake C's first page: its unfilled slots stay, blank | `order_ok= collapse_moved=` and the end's |
+| `stream_collapse` | Fake A 1 track and 1 album, ended at least 300 ms before it: the unfilled slots go, and its album row and what Fake C has not drawn yet move up | the same |
+| `stream_enter` | Fake B Enter-only: never searched by any step's typing, its line "Press Return to search Fake B". Then Return in the field, the mark on Local: Local's Show, and Fake B searched once | `line_ok= marked_local= shown= searches_after=`; the record below is from after the Return, `searches_b=` from before it |
 | `stream_single` | Fake C 2 pages of 1 track: Return on its track row 1, Single's natural context: Now Playing holds that track alone, started there | `pressed= came= resolve_ms= resolves= track_refs= album_refs= refs_ok=` (what Fake C's one `resolve()` was asked for) `start= start_ok= starts_delta= plays_delta= lock_reached= result= np_count= want= list_ok= kind_ok= label_ok= entity_ok= item_ok= cover_kept=` |
-| `stream_album` | Fake A 2 tracks and 2 albums: Return on its album row 0: the Browser holds the 5 tracks set for that album, in order, its origin's entity `{Fake A's GUID}/album/<id>`, its label the row's title, one undo point | the first seven, then `count= want= list_ok= kind_ok= label_ok= entity_ok= gen_ok= uncovered= undo= redo=` |
+| `stream_album` | Fake A 4 tracks and 2 albums: Return on its album row 0: the Browser holds the 5 tracks set for that album, in order, its origin's entity `{Fake A's GUID}/album/<id>`, its label the row's title, one undo point | the first seven, then `count= want= list_ok= kind_ok= label_ok= entity_ok= gen_ok= uncovered= undo= redo=` |
 | `stream_list` | Fake A 4 pages of 2 tracks: Return on its track row 1: Now Playing holds all 8 held rows, started at row 1 | as `stream_single`'s |
 
 The last three (P4) send Return to the rows view once their searches have ended, as the flow trial's verbs do, on rows with no
 handle, so each goes through the fake's `resolve()`. The recorder takes the start: nothing plays. A step with no such row
 says `why=no_row`.
+
+`stream_keep` and `stream_collapse` are typed once more when the first try settled, its slots by the rule, and only its two
+events came in the other order or under 300 ms apart. Every line of a step names its try (`try=1`, `try=2`), a step line for
+each: the last one's says how the step went, and the frames, the contract record and the passes of both are judged.
 
 The end's fields: `later_first=` (Fake C's first page before Fake A's end, by the host's record), `apart_ms=`, `a_filled=
 a_blank= a_waiting=` (Fake A's rows as last drawn) and `rule_ok=` (as S40 has them for that order).
@@ -5530,11 +5540,11 @@ a_blank= a_waiting=` (Fake A's rows as last drawn) and `rule_ok=` (as S40 has th
 | Line | Fields |
 |---|---|
 | `# trial_begin` | the flow trial's, with `stream_plan=1 fake=stream` (`plain` with spec 1, `none` without) |
-| `# search_stream_sources` | `warm= order=Local,Fake_A,Fake_B,Fake_C tracks= warm_ms=` |
-| `# search_stream_sections` | `step= part= lines=` (drawn at its end), then `# search_flow_sections`' pass fields from `busy_max_ms=` on, and the judged pass's own parts: `judged_refreshes= judged_refresh_ms= judged_deliver_ms= judged_keys= judged_type_ms= judged_host_ms= judged_local_ms= judged_cover_ms=` |
-| `# search_stream_frames` | `step= refreshes= filled= show_alls= moved= id_changed= gone= first_move=<source>/<section>/<slot>/<from y>/<to y>` |
-| `# search_stream_soft` | `step= placeholders_moved= stale_moved= cause=<cause>:<n>,... collapsed_by=<source>:<n>,... show_all_moved= return_moved= return_most= source_moved=`. `stream_enter` has a second one, `step=stream_enter_return`, after its Return, its counts going on from the first's |
-| `# search_stream_step` | `step= ok= playing= guard_stops=`, the step's fields, then `settled= keys= tasks= done_once= pages_a= pages_c=` (sent in the step) `last_a= last_c=` (the last search's, from the host's record) `refreshes= late_offered= late_taken= violations=<source>.<rule>:<n>,... searches_b=` |
+| `# search_stream_sources` | `warm= order=Local,Fake_A,Fake_B,Fake_C tracks= warm_ms=`, then what the host read of each fake: `a_kinds=track,album a_enter= a_single= a_resolve= a_debounce=`, `b_...`, `c_...` (the kinds and capabilities from its list of the providers, the debounce from the warm-up's query, Single by the same call its verbs make) |
+| `# search_stream_sections` | `step= part= try= lines=` (drawn at its end), then `# search_flow_sections`' pass fields from `busy_max_ms=` on, and the judged pass's own parts: `judged_refreshes= judged_refresh_ms= judged_deliver_ms= judged_keys= judged_type_ms= judged_host_ms= judged_local_ms= judged_cover_ms=` |
+| `# search_stream_frames` | `step= try= refreshes= filled= show_alls= moved= id_changed= gone= source_moved= own_moved= own_by=<source>:<n>,... own_stood_ms= first_move=<source>/<section>/<slot>/<from y>/<to y>` (of `moved` and `source_moved`). `stream_enter` has a second one, `step=stream_enter_return`, after its Return, its counts going on from the first's |
+| `# search_stream_soft` | `step= try= placeholders_moved= stale_moved= cause=<cause>:<n>,... collapsed_by=<source>:<n>,... show_all_moved= return_moved= return_most=`, with `stream_enter_return`'s as above |
+| `# search_stream_step` | `step= try= ok= playing= guard_stops=`, the step's fields, then `settled= keys= tasks= done_once= pages_a= pages_c=` (sent in the step) `last_a= last_c=` (the last search's, from the host's record) `refreshes= late_offered= late_taken= violations=<source>.<rule>:<n>,... searches_b=` |
 | `# search_stream_refresh` | at the end, a line a count of lines drawn: `lines= refreshes= mean_us= max_us=`, `refresh`'s own time without the probe's |
 
 `trial_end` is the flow trial's, with `status=ok`, `no_stream_fakes` (the launch had no `--fake-source stream`), `not_preview`
@@ -5549,27 +5559,33 @@ Local, the cover, the probe's own) and the refresh's cost by lines drawn (the dr
 
 | Check | Pass |
 |---|---|
-| The stream trial ran | `status=ok`, `stream_plan=1`, `fake=stream`, an element and a Browser panel, Browsing on, the own engine, Preview, no split; the four sources in their order, Local warm; every step there |
+| The stream trial ran | `status=ok`, `stream_plan=1`, `fake=stream`, an element and a Browser panel, Browsing on, the own engine, Preview, no split; the four sources in their order, each fake read by the host as the spec has it, Local warm; every step there |
 | Pages at 50, 200 and 1000 ms | `a_filled=7 c_filled=4` at each |
-| No filled row moves | every step's `moved`, `id_changed` and `gone` 0, over at least two redraws and a filled row. The soft lines are in its evidence, never a fail: whether a dimmed row that jumps a line matters is the user's to judge |
-| A cancelled stream delivers nothing more | `late_offered` over 0, `late_taken=0`, the contract's record has the late page, stale rows seen, kept and filled in |
-| Each search ends once | in every step `settled=1 done_once=1 late_taken=0`, and no contract violation but `Fake_A.page_after_cancel` in `stream_cancel`, its script's |
-| An error stays on its source | `stream_error`'s fields, `rule_ok=1` |
-| An ended source keeps or collapses its slots as S40 says | `stream_keep` with no line moved by Fake A's end; `stream_collapse` with some, and no blank left |
+| No filled row moves | every try's `moved`, `id_changed`, `gone` and `source_moved` 0, and `own_moved` but for Fake A's in `stream_collapse`, over at least two redraws and a filled row. The soft lines are in its evidence, never a fail: whether a dimmed row that jumps a line matters is the user's to judge |
+| A cancelled stream delivers nothing more | `late_after_key` over 0, `late_taken=0`, the contract's record has the late page, stale rows seen, kept and filled in |
+| Each search ends once | in every try `settled=1 done_once=1 late_taken=0`, and no contract violation but `Fake_A.page_after_cancel` in `stream_cancel`, its script's |
+| An error stays on its source | `stream_error`'s fields, `later_first=1 rule_ok=1` |
+| An ended source keeps or collapses its slots as S40 says | `stream_keep` with no line moved by Fake A's end; `stream_collapse` with some, some of Fake A's own among the filled ones, and no blank left. A try before the last only for its order: `settled=1 order_ok=0 rule_ok=1` |
 | Enter-only waits for Return | `searches_b=0` in every step, `searches_after=1` after the Return, whose Show was Local's |
 | A Single source plays one track | `stream_single`: one resolve of 1 track, `np_count=1`, that row's track, the recorder's one start at `nowplaying:0` |
 | A fake's album shows its tracks | `stream_album`: one resolve of 1 album, the list, entity, label and undo point |
 | A fake's track row plays its section | `stream_list`: one resolve of 8 tracks, `np_count=8` in order, the start at `nowplaying:1` |
-| Sections while streaming | S41's rule over both parts of every step ("Search flow trial", Sections while typing). Over it on CPU, waits or the median: **noted**, not failed (D561), with the probe's own share printed, as it is the product's cost with three more sources. A pass of 33 ms or more by the clock fails, as does a part with no line or no sampled line at all |
+| Sections while streaming | S41's rule over both parts of every try ("Search flow trial", Sections while typing). Over it on CPU, waits or the median: **noted**, not failed (D561), with the probe's own share printed, as it is the product's cost with three more sources. A pass of 33 ms or more by the clock fails, as does a part with no line or no sampled line at all |
 
 `Tests/probe_report_check.py` holds the verdict on `streamok` (synthetic) with each check broken in turn, the noted pass and
 its exit code, the report's tables and the label report's line. `Tests/OpenPathProbeCoreTests.cpp` holds what counts as a move
 (`StreamFrames`), the stale rows (`StreamStaleWatch`) and the steps' texts (`streamTexts`). `probe_sandbox_selftest.sh` holds the
 driver's refusals, the dry run, the plan and its pins, `--fake-source stream` on that launch alone, the quit-check, the owned
-copy, the report, a moved row failing the run and a long pass noted.
+copy, the report, a moved row failing the run, a fake the host read as another, numbers that can't be written and a long pass
+noted.
 
-**Not verified in the host:** all of it, until `--search-stream` runs on an archive from U3-2 P3 on. A real provider's threads,
-network and row contents it can't show: the fakes deliver from main.
+The first run (u32stream1) typed at the wrong fakes: the stream spec's identities, set at dlopen, were built over when
+`SearchProbeFake.mm`'s own initializer ran after `OpenPathProbe.mm`'s, so the host read three plain track sources. What the
+probe's constructor sets must be constant-initialized or made at its first use; `# search_stream_sources` now says what the
+host read.
+
+**Not verified in the host:** the steps with the spec's fakes, until `--search-stream` passes on an archive with that fix. A
+real provider's threads, network and row contents it can't show: the fakes deliver from main.
 
 ## Kinds trial
 

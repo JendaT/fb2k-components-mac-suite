@@ -1151,15 +1151,16 @@ def search_host_trial(index, trial):
 # the split launch finds nothing in both sources.
 # U3-2: the stream launch (plan "stream": 1, launch --fake-source stream, recorded in fake_source_env) is search_stream_trial's:
 # each stream step's passes, rows on record, soft moves and record of its searches. With app_mode stream_moved a filled row
-# moves in stream_error; with stream_slow a pass of stream_cancel is over the CPU rule.
+# moves in stream_error; with stream_slow a pass of stream_cancel is over the CPU rule; with stream_plain the host read Fake B
+# as no Enter-only source.
 STREAM_STEPS = (
     ("stream_pages_50", "gap_ms=50 a_filled=7 c_filled=4"), ("stream_pages_200", "gap_ms=200 a_filled=7 c_filled=4"),
     ("stream_pages_1000", "gap_ms=1000 a_filled=7 c_filled=4"),
-    ("stream_cancel", "gap_ms=200 second_page=1 drawn=6 stale_refreshes=3 stale_kept=1 filled_in=1"),
-    ("stream_error", "gap_ms=200 line_ok=1 c_filled=2 later_first=0 apart_ms=280.0 a_filled=1 a_blank=0 a_waiting=0 rule_ok=1"),
-    ("stream_keep", "tries=1 order_ok=1 collapse_moved=0 later_first=1 apart_ms=600.0 a_filled=1 a_blank=6 a_waiting=0 rule_ok=1"),
-    ("stream_collapse", "tries=1 order_ok=1 collapse_moved=5 later_first=0 apart_ms=440.0 a_filled=1 a_blank=0 a_waiting=0 rule_ok=1"),
-    ("stream_enter", "line_ok=1 marked_local=1 shown=1 searches_after=1 return_done_once=1"),
+    ("stream_cancel", "gap_ms=200 second_page=1 late_after_key=2 drawn=6 stale_refreshes=3 stale_kept=1 filled_in=1"),
+    ("stream_error", "gap_ms=200 line_ok=1 c_filled=2 later_first=1 apart_ms=600.0 a_filled=2 a_blank=5 a_waiting=0 rule_ok=1"),
+    ("stream_keep", "order_ok=1 collapse_moved=0 later_first=1 apart_ms=600.0 a_filled=1 a_blank=6 a_waiting=0 rule_ok=1"),
+    ("stream_collapse", "order_ok=1 collapse_moved=5 later_first=0 apart_ms=440.0 a_filled=2 a_blank=0 a_waiting=0 rule_ok=1"),
+    ("stream_enter", "line_ok=1 marked_local=1 shown=1 searches_after=1"),
     ("stream_single", "pressed=1 came=1 resolve_ms=14.0 resolves=1 track_refs=1 album_refs=0 refs_ok=1 start=nowplaying:0 start_ok=1 "
      "starts_delta=1 plays_delta=1 lock_reached=0 result=0 np_count=1 want=1 list_ok=1 kind_ok=1 label_ok=1 entity_ok=1 item_ok=1 "
      "cover_kept=1"),
@@ -1176,10 +1177,12 @@ def search_stream_trial(index, note):
     if spec != "stream":
         note("trial_end", "kind=search_flow status=no_stream_fakes elapsed_ms=0 steps=0 passed=0 guard_stops=0")
         return
-    note("search_stream_sources", "warm=1 order=Local,Fake_A,Fake_B,Fake_C tracks=46 warm_ms=400.0")
+    note("search_stream_sources", "warm=1 order=Local,Fake_A,Fake_B,Fake_C tracks=46 warm_ms=400.0 a_kinds=track,album a_enter=0 "
+         "a_single=0 a_resolve=1 a_debounce=0 b_kinds=track b_enter=%d b_single=0 b_resolve=1 b_debounce=0 c_kinds=track c_enter=0 "
+         "c_single=1 c_resolve=1 c_debounce=400" % (0 if mode == "stream_plain" else 1))
     for name, fields in STREAM_STEPS:
         for part, wall in (("typing", 8.0), ("after", 19.0 if mode == "stream_slow" and name == "stream_cancel" else 6.0)):
-            note("search_stream_sections", "step=%s part=%s lines=28 busy_max_ms=%.2f passes=40 busy_at_ms=80.0 busy_key=1 "
+            note("search_stream_sections", "step=%s part=%s try=1 lines=28 busy_max_ms=%.2f passes=40 busy_at_ms=80.0 busy_key=1 "
                  "busy_keys=1 busy_cpu_ms=%.2f busy_refreshes=1 busy_refresh_ms=3.00 busy_deliver_ms=0.10 busy_type_ms=4.00 "
                  "cpu_max_ms=%.2f busy_probe_ms=0.30 busy_blocked_ms=0.00 judged_max_ms=%.2f judged_wall_ms=%.2f "
                  "judged_at_ms=80.0 judged_cpu_ms=%.2f judged_probe_ms=0.30 judged_wait_ms=0.00 judged_blocked_ms=0.00 "
@@ -1187,12 +1190,15 @@ def search_stream_trial(index, note):
                  "state_save_max_ms=0.00 load1=1.00 sampler=1 judged_refreshes=1 judged_refresh_ms=3.00" % (
                      name, part, wall, wall - 0.5, wall - 0.5, wall - 0.8, wall, wall - 0.5, wall - 0.8))
         moved = 1 if mode == "stream_moved" and name == "stream_error" else 0
-        note("search_stream_frames", "step=%s refreshes=20 filled=13 show_alls=4 moved=%d id_changed=0 gone=0 first_move=%s" % (
-            name, moved, "Fake_C/tracks/0/502.0/480.0" if moved else "-"))
-        note("search_stream_soft", "step=%s placeholders_moved=0 stale_moved=0 cause=none collapsed_by=none show_all_moved=0 "
-             "return_moved=0 return_most=0.0 source_moved=0" % name)
+        for line in (name, name + "_return") if name == "stream_enter" else (name,):
+            note("search_stream_frames", "step=%s try=1 refreshes=20 filled=13 show_alls=4 moved=%d id_changed=0 gone=0 "
+                 "source_moved=0 %s first_move=%s" % (
+                     line, moved, "own_moved=4 own_by=Fake_A:4 own_stood_ms=3.0" if name == "stream_collapse"
+                     else "own_moved=0 own_by=none own_stood_ms=0.0", "Fake_C/tracks/0/502.0/480.0" if moved else "-"))
+            note("search_stream_soft", "step=%s try=1 placeholders_moved=0 stale_moved=0 cause=none collapsed_by=none "
+                 "show_all_moved=0 return_moved=0 return_most=0.0" % line)
         late = name == "stream_cancel"
-        note("search_stream_step", "step=%s ok=1 playing=0 guard_stops=0 %s settled=1 keys=6 tasks=13 done_once=1 pages_a=4 "
+        note("search_stream_step", "step=%s try=1 ok=1 playing=0 guard_stops=0 %s settled=1 keys=6 tasks=13 done_once=1 pages_a=4 "
              "pages_c=4 last_a=8 last_c=4 refreshes=20 late_offered=%d late_taken=0 violations=%s searches_b=0" % (
                  name, fields, 2 if late else 0, "Fake_A.page_after_cancel:2" if late else "none"))
     note("search_stream_refresh", "lines=28 refreshes=96 mean_us=3600.0 max_us=5100.0")
@@ -6396,7 +6402,15 @@ output_has "and exits" "a check of the search stream trial failed"
 echo stream_slow > "$FAKE/app_mode"
 expect_measure "a pass over the CPU rule is noted, not failed" 0 -- --search-stream --label ss3
 output_has "says so" "Search stream: pass; noted: Sections while streaming"
+echo stream_plain > "$FAKE/app_mode"
+expect_measure "a fake the host read as another than the spec's fails it" 2 -- --search-stream --label ss4
+output_has "says which" "Search stream: fail: The stream trial ran"
+if grep -q 'the host read Fake B with enter 0, not 1' "$ROOT/out/ss4.search_stream.md"; then ok; else bad "the numbers don't say what the host read"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
+mkdir -p "$ROOT/out/ss5.search_stream.md"
+expect_measure "numbers that can't be written fail it, whatever the verdict" 2 -- --search-stream --label ss5
+output_has "the verdict was a pass" "Search stream: pass"
+output_has "says so" "the numbers couldn't be written to $ROOT/out/ss5.search_stream.md"
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"
