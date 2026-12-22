@@ -1,9 +1,9 @@
 # Search source API v1: writing a provider
 
 **Created**: 2026-12-22
-**Status**: v1 frozen on `dev/simplaylist` (unified search, step U3-3). Not on main yet.
+**Status**: v1 frozen (unified search, step U3-3), on main since 2026-12-22.
 **Headers**: `shared/jl_source_api.h` (the API), `shared/jl_source_contract.h` (checks a provider in unit tests, no SDK)
-**Design**: `docs/design/2026-11-17-unified-search.md`
+**Design**: `docs/design/2026-11-17-unified-search.md` (on `dev/simplaylist` until 2.1 is merged)
 
 A component that registers a `jl_source_provider` gets its own lines, counts and rows in SimPlaylist's search element.
 The header holds the rules. This page says what the host does with what you send, as built in SimPlaylist 2.1.
@@ -17,7 +17,7 @@ The header holds the rules. This page says what the host does with what you send
 - **Anything more** is a `jl_source_provider_v2` with its own GUID. A v1 provider keeps working.
 - Comments may still be made clearer.
 
-Until the headers are on main, take them from nowhere else. A provider ships in a release only after SimPlaylist 2.1.
+Take the headers from main only. A provider ships in a release only after SimPlaylist 2.1.
 
 ## What the host does
 
