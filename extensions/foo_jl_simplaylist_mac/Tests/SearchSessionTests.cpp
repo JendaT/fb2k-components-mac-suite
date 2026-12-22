@@ -12,7 +12,8 @@
 //  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
 //  markSource; the syntax debounce. S43 (K2): a source's track total as the search goes, and the marked line's "↵ to show".
-//  S47: the sources' order; a search that ends signed out, and the states read after it.
+//  S47: the sources' order; a search that ends signed out, and the states read after it; Show all
+//  counting mixes.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -666,7 +667,7 @@ void testLayout() {
     const uint64_t m = mixes.due(0)[0].generation;
     pageOf(mixes, 0, m, EntityKind::Mix, 2, 2);
     mixes.done(0, m, Status::Ok);
-    CHECK_STR(describe(mixes.layout()), "T:Tracks F F", "mixes in Tracks; Show all counts tracks only");
+    CHECK_STR(describe(mixes.layout()), "T:Tracks F F A:Show all (2)", "mixes in Tracks, and Show all counts them");
     Session cloud({Source{"SoundCloud", 0, true, false, 0}});
     cloud.typed(0, "x", false);
     CHECK_STR(describe(cloud.layout()), "", "Return awaited: nothing yet");
@@ -735,20 +736,36 @@ void testKeepSlots() {
 
 void testShowAll() {
     g_context = "show all";
-    const auto shown = [](uint32_t rows, uint32_t total) {
-        Session one({Source{"Fake", 0, false, false, 0, 0, kindBit(EntityKind::Track)}});
+    const auto shownOf = [](EntityKind kind, uint32_t kinds, uint32_t rows, uint32_t total) {
+        Session one({Source{"Fake", 0, false, false, 0, 0, kinds}});
         one.typed(0, "x", false);
         const uint64_t g = one.due(0)[0].generation;
-        pageOf(one, 0, g, EntityKind::Track, rows, total);
+        pageOf(one, 0, g, kind, rows, total);
         one.done(0, g, Status::Ok);
         const std::vector<LayoutItem> items = one.layout();
         return items.empty() || items.back().type != ItemType::ShowAll ? std::string("none") : items.back().text;
+    };
+    const auto shown = [&shownOf](uint32_t rows, uint32_t total) {
+        return shownOf(EntityKind::Track, kindBit(EntityKind::Track), rows, total);
     };
     CHECK_STR(shown(10, 1204), "Show all (1,204)", "the track total");
     CHECK_STR(shown(10, kTotalUnknown), "Show all (10+)", "unknown at the limit");
     CHECK_STR(shown(3, kTotalUnknown), "Show all (3)", "unknown under the limit");
     CHECK_STR(shown(0, 0), "none", "no tracks: none");
     CHECK_STR(shown(0, 12), "Show all (12)", "a total with no rows");
+
+    // S47: a source of mixes and no tracks counts its mixes; one with both counts its tracks, as before.
+    const uint32_t mixes = kindBit(EntityKind::Mix), both = mixes | kindBit(EntityKind::Track);
+    CHECK_STR(shownOf(EntityKind::Mix, mixes, 10, 1204), "Show all (1,204)", "the mix total");
+    CHECK_STR(shownOf(EntityKind::Mix, mixes, 10, kTotalUnknown), "Show all (10+)", "mixes unknown at the limit");
+    CHECK_STR(shownOf(EntityKind::Mix, mixes, 3, kTotalUnknown), "Show all (3)", "mixes unknown under the limit");
+    CHECK_STR(shownOf(EntityKind::Mix, mixes, 0, 0), "none", "no mixes: none");
+    CHECK_STR(shownOf(EntityKind::Mix, mixes | kindBit(EntityKind::Artist), 2, 2), "Show all (2)", "mixes and artists");
+    CHECK_STR(shownOf(EntityKind::Track, both, 5, 40), "Show all (40)", "tracks and mixes: the tracks");
+    CHECK_STR(shownOf(EntityKind::Mix, both, 5, 40), "none", "tracks and mixes, no tracks found: none");
+    Session waiting({Source{"Fake", 0, false, false, 0, 0, mixes}});
+    waiting.typed(0, "x", false);
+    CHECK_STR(describe(waiting.layout()), "T:Tracks P P P P A:P", "mixes on their way: a placeholder");
 }
 
 // D24: a source whose unknown total is partial (Local's albums and artists, grouped from its first hits) prints its

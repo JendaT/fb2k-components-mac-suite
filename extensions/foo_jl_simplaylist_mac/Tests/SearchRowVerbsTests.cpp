@@ -133,6 +133,17 @@ void testPlayableMix() {
           "Mixcloud's Return plays that mix alone");
 }
 
+// S47: a row drags when it is one track with a location.
+void testDrags() {
+    g_context = "drags";
+    for (EntityKind kind : {EntityKind::Track, EntityKind::Album, EntityKind::Artist, EntityKind::Playlist, EntityKind::Mix,
+                            EntityKind::Query}) {
+        const bool oneTrack = kind == EntityKind::Track || kind == EntityKind::Mix;
+        CHECK(drags(kind, true) == oneTrack, (nameOf(kind) + " with a location").c_str());
+        CHECK(!drags(kind, false), (nameOf(kind) + " without one").c_str());
+    }
+}
+
 void testShowAll() {
     g_context = "Show all";
     for (Verb verb : {Verb::Return, Verb::Show}) {
@@ -163,6 +174,7 @@ int main() {
     testTable();
     testDesignRows();
     testPlayableMix();
+    testDrags();
     testShowAll();
     testShows();
     TEST_MAIN_END();

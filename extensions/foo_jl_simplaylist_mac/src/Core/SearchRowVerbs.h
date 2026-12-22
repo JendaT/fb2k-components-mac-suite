@@ -7,7 +7,8 @@
 //  - A track row: Return plays the section's held rows of its kind (at most 10, "loaded") from this row, in the
 //    provider's natural context for the kind (Single: that one row); Show shows them in the Browser; Queue queues this
 //    track.
-//    A mix with a location is one playable track (S45), and does the same among the source's mixes.
+//    A mix with a location is one playable track (S45), and does the same among the source's mixes. Both can be dragged
+//    (drags, S47).
 //  - A container row (album, artist, playlist, a mix with no location), which stands for its tracks: Return and Show
 //    show them in the Browser; Queue queues them. Always through the provider's resolve().
 //  - Show all: Return and Show are Return in the field for its source; Queue does nothing.
@@ -16,7 +17,7 @@
 //  A track verb needs no resolve when every row it takes has a handle (Local's); otherwise the rows go through
 //  resolve() as track refs, in order.
 //
-//  Users: Integration/SourceHost.mm (HostSession::verbPlan and rowVerb) and UI/JLSearchController.mm. Tested by
+//  Users: Integration/SourceHost.mm (HostSession::verbPlan, rowVerb and dragTrack) and UI/JLSearchController.mm. Tested by
 //  Tests/SearchRowVerbsTests.cpp; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  Header-only, no SDK and no Foundation.
@@ -73,6 +74,14 @@ inline bool isContainer(EntityKind kind) {
            kind == EntityKind::Mix;
 }
 
+// A row that is one track: a track, or a mix with a location (playable, S45).
+inline bool isOneTrack(EntityKind kind, bool playable) {
+    return kind == EntityKind::Track || (kind == EntityKind::Mix && playable);
+}
+
+// Whether a row can be dragged (U3-1 P5, S47): one track, with the location a drop takes.
+inline bool drags(EntityKind kind, bool playable) { return playable && isOneTrack(kind, playable); }
+
 // target, and for a row its kind and index (its place among the held rows of its kind, SlotRef::index); context the
 // provider's for that kind; usable whether the item is still usable (SearchSession::stillUsable); hasHandles whether every
 // held row of the kind has a handle; playable whether the row has a location, which makes a mix a track.
@@ -83,7 +92,7 @@ inline Plan rowVerbPlan(Target target, EntityKind kind, uint32_t index, Verb ver
     if (target == Target::ShowAll) {
         if (verb == Verb::Queue) return plan;
         plan.action = Action::ShowAll;
-    } else if (kind == EntityKind::Track || (kind == EntityKind::Mix && playable)) {
+    } else if (isOneTrack(kind, playable)) {
         plan.resolve = hasHandles ? Resolve::None : Resolve::TrackRefs;
         switch (verb) {
             case Verb::Return:

@@ -415,10 +415,10 @@ std::optional<jl_pb::OrderedDrop> readBack(id value) {
     return drop;
 }
 
-NSArray *oneTrack(NSString *location, uint32_t subsong) {
+NSArray *oneTrack(NSString *location, uint32_t subsong, NSString *kind = @"track") {
     jl_pb::Entity entity;
     entity.source = @"{0732080C-0000-0000-0000-000000000000}";
-    entity.kind = @"track";
+    entity.kind = kind;
     entity.identifier = location;
     entity.location = location;
     entity.subsong = subsong;
@@ -480,6 +480,19 @@ void testTrackItems() {
           "a remote track's item: its location and the entities");
     drop = readBack([bare propertyListForType:jl_pb::kEntities]);
     CHECK(drop && drop->locations.count == 1 && !drop->allLocal, "read back");
+
+    // A mix with a location (S47): as a remote track, its kind on the entity.
+    NSString *mix = @"mixcloud://someone/some-mix/";
+    item = simplaylist::trackDragItem(mix, nil, oneTrack(mix, 0, @"mix"));
+    bare = [(NSObject *)item isKindOfClass:[NSPasteboardItem class]] ? (NSPasteboardItem *)item : nil;
+    CHECK(bare && [[bare stringForType:NSPasteboardTypeURL] isEqualToString:mix] &&
+              [[bare stringForType:NSPasteboardTypeString] isEqualToString:mix],
+          "a mix's item: its location");
+    NSArray *written = [bare propertyListForType:jl_pb::kEntities];
+    CHECK(written.count == 1 && [written[0][@"kind"] isEqual:@"mix"], "its entity a mix");
+    drop = readBack(written);
+    CHECK(drop && drop->locations.count == 1 && [drop->locations[0] isEqualToString:mix] && !drop->allLocal,
+          "read back as one location");
 
     // A missing file (leaveOut): the entities alone, no URL of any kind.
     item = simplaylist::trackDragItem(local, nil, oneTrack(local, 0));

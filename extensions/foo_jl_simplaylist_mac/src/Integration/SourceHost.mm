@@ -1289,11 +1289,12 @@ std::optional<HostDragTrack> HostSession::dragTrack(const SearchSession::LayoutI
         return std::nullopt;
     }
     const SearchSession::RowData *row = impl.session.rowOf(item);
-    if (!row || row->kind != SearchSession::EntityKind::Track || row->location.empty()) return std::nullopt;
+    if (!row || !SearchRowVerbs::drags(row->kind, !row->location.empty())) return std::nullopt;
     HostDragTrack out;
     out.location = row->location;
     out.subsong = row->subsong;
     out.id = row->id;
+    out.kind = jl_kind_name((jl_entity_kind)row->kind);
     out.providerGuid = registry().providers[impl.providerOf[item.source]].guid;
     const metadb_handle_ptr handle = impl.handleOf(item.source, item.ref);
     if (handle.is_valid()) {

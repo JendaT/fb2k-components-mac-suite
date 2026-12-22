@@ -23,8 +23,8 @@
 //    their handles, or through resolve() as track refs when a row has none; a container row's tracks through resolve()
 //    of {kind, id}, shown with the row's title as the label, or queued. One resolve at a time, Enter's or a verb's: the
 //    next of either, or a keystroke that changes the text, cancels the running one.
-//  - Drags (U3-1 P5): a usable track row's location, subsong and id, its provider's GUID, and its handle's file stats
-//    (dragTrack), for the element's drag item. A container, a stale row or Show all has none.
+//  - Drags (U3-1 P5): a usable track row's, or playable mix row's (S47), location, subsong, id and kind, its provider's
+//    GUID, and its handle's file stats (dragTrack), for the element's drag item. A container, a stale row or Show all has none.
 //  - The last Show (S43): its key (Core/SearchElementPolicy.h's ShowKey) and its hold (Core/ShowHold.h). While the Browser
 //    holds it, Return, Show all or a row's Show with the same key writes nothing (Held). A session that replaces this one
 //    takes the hold over and not the key, which names this session's searches.
@@ -68,13 +68,14 @@ struct HostLine {
     bool marked = false;
 };
 
-// What a track row's drag carries (U3-1 P5, D26): the row's playable location and subsong, the provider's id for it, the
-// provider's GUID as text (the entity's src), and what the host keeps for the track's file, from its handle's
+// What a track's or playable mix's row's drag carries (U3-1 P5, D26, S47): its location and subsong, the provider's id for
+// it, its kind as jl_kind_name has it ("track", "mix"), the provider's GUID as text (the entity's src), and what the host keeps for the track's file, from its handle's
 // get_filestats (memory, no file read; none for a row with no handle).
 struct HostDragTrack {
     std::string location;
     uint32_t subsong = 0;
     std::string id;
+    std::string kind;
     std::string providerGuid;
     HostFileStats stats;
 };
@@ -181,7 +182,7 @@ public:
 
     // How many rows of a kind a source holds now (SearchSession's heldRows).
     size_t heldRows(size_t source, SearchSession::EntityKind kind) const;
-    // A usable track row's drag; nothing for a container, a stale or placeholder row, Show all, or a row with no
+    // A usable track or playable mix row's drag; nothing for a container, a stale or placeholder row, Show all, or a row with no
     // location.
     std::optional<HostDragTrack> dragTrack(const SearchSession::LayoutItem &item) const;
 

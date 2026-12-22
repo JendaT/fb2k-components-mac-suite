@@ -1258,15 +1258,15 @@ uint64_t g_probeRefreshNs = 0;
 // A result row's drag (U3-1 P5, D26): one pasteboard item, as a one-track panel drag. The track's file as a panel's drag
 // offers it (DragNativePath.h, as DragSourceBuilder.mm does): a URL for a file on a local volume that is there, a promise
 // for every mac-volume track (its handle's stats from the session) and for one off the local volumes, nothing for a missing
-// file; beside it the JL entity list of the one track, its provider's GUID as src (SimPlaylistDragItem.h's
+// file; beside it the JL entity list of the one track or playable mix, its provider's GUID as src (SimPlaylistDragItem.h's
 // trackDragItem). nil for a container, a stale row or Show all: no drag.
 - (nullable id<NSPasteboardWriting>)dragWriterAt:(NSInteger)index {
     if (!_session || index < 0 || (size_t)index >= _layout.size()) return nil;
     const std::optional<HostDragTrack> track = _session->dragTrack(_layout[(size_t)index]);
     NSString *location = track ? [NSString stringWithUTF8String:track->location.c_str()] : nil;
     if (!location) return nil;
-    NSArray *entities = simplaylist::dragTrackEntities(stringOf(track->providerGuid), @[location], {track->subsong},
-                                                       @[stringOf(track->id)]);
+    NSArray *entities = simplaylist::dragTrackEntities(stringOf(track->providerGuid), stringOf(track->kind), @[location],
+                                                       {track->subsong}, @[stringOf(track->id)]);
     const std::string hostPath = track->location;
     const simplaylist::HostFileStats stats = track->stats;
     __block id<NSPasteboardWriting> fileWriter = nil;

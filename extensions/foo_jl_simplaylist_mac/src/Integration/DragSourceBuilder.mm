@@ -63,20 +63,20 @@ NSArray<NSString *> *dragPathsOf(const simplaylist::DragCapture &capture, std::v
 // kEntities.
 NSArray *dragEntitiesOf(NSArray<NSString *> *paths, const std::vector<uint32_t> &subsongs) {
     NSString *source = [NSString stringWithUTF8String:simplaylist::componentGuidText().c_str()];
-    return simplaylist::dragTrackEntities(source, paths, subsongs, nil);
+    return simplaylist::dragTrackEntities(source, @"track", paths, subsongs, nil);
 }
 
 }  // namespace
 
-NSArray *simplaylist::dragTrackEntities(NSString *source, NSArray<NSString *> *locations, const std::vector<uint32_t> &subsongs,
-                                        NSArray<NSString *> *ids) {
+NSArray *simplaylist::dragTrackEntities(NSString *source, NSString *kind, NSArray<NSString *> *locations,
+                                        const std::vector<uint32_t> &subsongs, NSArray<NSString *> *ids) {
     if (locations.count == 0 || locations.count != subsongs.size() || (ids && ids.count != locations.count)) return nil;
     std::vector<jl_pb::Entity> entities;
     entities.reserve(locations.count);
     for (NSUInteger at = 0; at < locations.count; at++) {
         jl_pb::Entity entity;
         entity.source = source;
-        entity.kind = @"track";
+        entity.kind = kind;
         if (ids && ids[at].length > 0) entity.identifier = ids[at];
         entity.location = locations[at];
         entity.subsong = subsongs[at];

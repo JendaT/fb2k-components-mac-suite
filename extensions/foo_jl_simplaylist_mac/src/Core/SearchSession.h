@@ -164,7 +164,7 @@ struct RowData {
     EntityKind kind = EntityKind::Track;
     uint32_t flags = 0;     // jl_entity_explicit, jl_entity_unavailable
     std::string id;         // the provider's
-    std::string location;   // a track's playable path; "" for a container
+    std::string location;   // a track's or playable mix's path; "" for a container
     uint32_t subsong = 0;
     std::string title;
     std::string subtitle;   // the artist
@@ -618,8 +618,8 @@ public:
     //   - once it ended, its filled slots only, and a section with none is left out; unless at its end a later source
     //     showed rows of this text, when every slot stays, unfilled ones blank, so none of those rows moves;
     //   - before it searches (Return awaited, not ready, syntax it doesn't take), nothing;
-    // - Show all, for a source that declares tracks: "Show all (N)" with N the track total, or the rows with "+" at the
-    //   limit when the total is unknown; while the source waits or searches with no count yet, a placeholder; once it
+    // - Show all, for a source that declares tracks, or mixes and no tracks (S47): "Show all (N)" with N the total of that
+    //   kind, or its rows with "+" at the limit when the total is unknown; while the source waits or searches with no count yet, a placeholder; once it
     //   ended with none, left out, or blank where its slots stay.
     std::vector<LayoutItem> layout() const {
         std::vector<LayoutItem> items;
@@ -672,11 +672,12 @@ public:
                     add(std::move(row));
                 }
             }
-            if ((m_sources[i].kinds & kindBit(EntityKind::Track)) == 0) continue;
+            const std::optional<EntityKind> counted = showAllKind(m_sources[i].kinds);
+            if (!counted) continue;
             LayoutItem all;
             all.type = ItemType::ShowAll;
             all.source = i;
-            const std::string count = showAllCount(run, m_sources[i].unknownIsPartial);
+            const std::string count = showAllCount(run, *counted, m_sources[i].unknownIsPartial);
             if (!count.empty()) {
                 all.state = RowState::Filled;
                 all.generation = run.rowsGeneration;
@@ -817,10 +818,18 @@ private:
         run.dueAt = now + (int64_t)debounce;
     }
 
-    // Show all's count: the track total, or with it unknown the track rows, "+" at the limit (S31) or, for a source
-    // whose unknown total is partial (D24), at any count; empty for none.
-    static std::string showAllCount(const Run &run, bool partial) {
-        const size_t k = (size_t)EntityKind::Track;
+    // The kind Show all counts, of a source's kinds: tracks, else mixes (S47); none with neither, and no Show all.
+    static std::optional<EntityKind> showAllKind(uint32_t kinds) {
+        for (EntityKind kind : {EntityKind::Track, EntityKind::Mix}) {
+            if ((kinds & kindBit(kind)) != 0) return kind;
+        }
+        return std::nullopt;
+    }
+
+    // Show all's count: the kind's total, or with it unknown its rows, "+" at the limit (S31) or, for a source whose
+    // unknown total is partial (D24), at any count; empty for none.
+    static std::string showAllCount(const Run &run, EntityKind kind, bool partial) {
+        const size_t k = (size_t)kind;
         const uint32_t total = run.totals[k];
         const uint32_t rows = (uint32_t)run.held[k].size();
         if (total != kTotalUnknown) return total > 0 ? groupDigits(total) : std::string();
