@@ -11280,8 +11280,10 @@ def nearest_rank_value(values, share):
 SEARCH_FLOW_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's "
                            "rule, together its hits; the mark on Library, no Local line, two headers")
 SEARCH_FLOW_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
-SEARCH_FLOW_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, and Split Local Results (Test), checked, "
-                          "its tooltip; anywhere on the strip, none outside it")
+SEARCH_FLOW_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, Split Local Results (Test), checked, its "
+                          "tooltip, and Preferences; anywhere on the strip, none outside it")
+SEARCH_FLOW_SPLIT_KEYS = ("Right in the field, Left and Right in the Browser and a click on a source's line show that source's "
+                          "tracks; a new search starts at the first source")
 
 
 def search_flow_check_split_lines(launch):
@@ -11334,6 +11336,15 @@ def search_flow_check_split_show(launch):
                                                           "" if r.get("ok") == "1" else ", NOT ok"))
     passed = step.get("ok") == "1" and len(shows) == 2 and all(r.get("ok") == "1" for r in shows)
     return (SEARCH_FLOW_SPLIT_SHOW, passed, "; ".join(words) if words else "no Show all")
+
+
+def search_flow_check_split_keys(launch):
+    """S46: not tested, and no failure, where the pick has no hits in one of the sources."""
+    return search_flow_step_check(launch, "split_keys", SEARCH_FLOW_SPLIT_KEYS, lambda r: (
+        "Library %s, Elsewhere %s: Right %s, Return %s, the Browser's Left %s and Right %s, the click %s, the new search %s" % (
+            r.get("lib"), r.get("else"), r.get("right"), r.get("return"), r.get("browser_left"), r.get("browser_right"),
+            r.get("click"), r.get("fresh")) if r.get("tested") == "1" else
+        "NOT TESTED: Library %s hits, Elsewhere %s" % (r.get("lib"), r.get("else"))))
 
 
 def search_flow_check_split_menu(launch):
@@ -11782,7 +11793,8 @@ def search_flow_checks(launch):
     if search_plan_split(launch, trial):
         return [search_flow_check_ran(launch, trial), search_flow_check_typing(launch),
                 search_flow_check_split_lines(launch), search_flow_check_split_show(launch),
-                search_flow_check_split_menu(launch), search_flow_check_links(launch, "split_link")]
+                search_flow_check_split_keys(launch), search_flow_check_split_menu(launch),
+                search_flow_check_links(launch, "split_link")]
     if search_plan_plain(launch, trial):
         return [search_flow_check_ran(launch, trial), search_flow_check_links(launch, "plain_link")]
     if search_plan_instant(launch, trial):

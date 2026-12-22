@@ -9160,11 +9160,14 @@ check("search flow: the shell launch's one pick 9.45 ms off the CPU (u31x-flow's
 SF_SPLIT_LINES = ("Split lines: Library and Elsewhere at every settled pick, each the index's part by Local's rule, "
                   "together its hits; the mark on Library, no Local line, two headers")
 SF_SPLIT_SHOW = "Show all under Library and Elsewhere: the Browser holds that source's count"
-SF_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, and Split Local Results (Test), checked, its "
-                 "tooltip; anywhere on the strip, none outside it")
+SF_SPLIT_MENU = ("The strip's menu: the two search modes, Preview checked, Split Local Results (Test), checked, its "
+                 "tooltip, and Preferences; anywhere on the strip, none outside it")
+SF_SPLIT_KEYS = ("Right in the field, Left and Right in the Browser and a click on a source's line show that source's "
+                 "tracks; a new search starts at the first source")
 check("search flow: the split check names the report holds", (report.SEARCH_FLOW_SPLIT_LINES, report.SEARCH_FLOW_SPLIT_SHOW,
-                                                              report.SEARCH_FLOW_SPLIT_MENU),
-      (SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU))
+                                                              report.SEARCH_FLOW_SPLIT_MENU,
+                                                              report.SEARCH_FLOW_SPLIT_KEYS),
+      (SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_KEYS))
 
 
 def sf_splitlocal(lines):
@@ -9192,7 +9195,9 @@ def sf_splitlocal(lines):
                        "came=1 count=491 count_ok=1 entity_ok=1 gen_ok=1 ok=1")
             out.append("# search_flow_step\t2210000000\tindex=0 step=split_show ok=1 playing=0 guard_stops=0 shows=2 "
                        "shows_ok=2 best_pick=3 best_lib=12")
-            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=4 "
+            out.append("# search_flow_step\t2215000000\tindex=0 step=split_keys ok=1 playing=0 guard_stops=0 tested=1 lib=12 "
+                       "else=491 right=1 return=1 browser_left=1 browser_right=1 click=1 fresh=1")
+            out.append("# search_flow_step\t2220000000\tindex=0 step=split_menu ok=1 playing=0 guard_stops=0 menu=1 items=6 "
                        "title_ok=1 on=1 tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1")
             out.extend(sf_link_lines("split_link", SF_SPLIT_LINK_CASES))
             continue
@@ -9209,8 +9214,8 @@ SF_SPLITLOCAL = sf_events(sf_splitlocal)
 with tempfile.TemporaryDirectory() as folder:
     split_checks = report.search_flow_checks(report.verdict_launch(sf_copy(folder, SF_SPLITLOCAL)))
     check("search flow: the split launch's checks", [what for what, _, _ in split_checks],
-          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK])
-    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 6)
+          [SF_RAN, SF_TYPING, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK])
+    check("search flow: and they pass", [passed for _, passed, _ in split_checks], [True] * 7)
 check("search flow: the split launch passes", sf_case(SF_SPLITLOCAL), "pass")
 check("search flow: its run says so", sf_evidence(SF_RAN, SF_SPLITLOCAL),
       ["ended ok; embedded Browser; mode 1, engine own; Local split"])
@@ -9220,7 +9225,7 @@ check("search flow: its lines' evidence", sf_evidence(SF_SPLIT_LINES, SF_SPLITLO
 check("search flow: its Show alls' evidence", sf_evidence(SF_SPLIT_SHOW, SF_SPLITLOCAL),
       ["Library 12 of 12; Elsewhere 491 of 491"])
 check("search flow: its menu's evidence", sf_evidence(SF_SPLIT_MENU, SF_SPLITLOCAL),
-      ["menu 1, 4 items; modes 1; the split's title 1, checked 1, tooltip 1; off the lines 1; outside none 1"])
+      ["menu 1, 6 items; modes 1; the split's title 1, checked 1, tooltip 1; off the lines 1; outside none 1"])
 
 
 def sf_split(*edits):
@@ -9266,6 +9271,13 @@ check("search flow: a Library with no hits has no Show all, which passes", sf_ev
 check("search flow: one Show all missing fails", sf_case(sf_split(pf_drop("source=Elsewhere settled="))),
       "fail: " + SF_SPLIT_SHOW)
 check("search flow: no split_show step fails", sf_case(sf_split(pf_drop("step=split_show "))), "fail: " + SF_SPLIT_SHOW)
+check("search flow: a source key that showed nothing fails", sf_case(sf_split(
+    pf_field("search_flow_step", "ok", "0", "step=split_keys"), pf_field("search_flow_step", "browser_left", "0", "step=split_keys"))),
+      "fail: " + SF_SPLIT_KEYS)
+check("search flow: no source keys step fails", sf_case(sf_split(pf_drop("step=split_keys "))), "fail: " + SF_SPLIT_KEYS)
+check("search flow: source keys with no hits in one say so", sf_evidence(SF_SPLIT_KEYS, sf_split(
+    pf_field("search_flow_step", "tested", "0", "step=split_keys"), pf_field("search_flow_step", "lib", "0", "step=split_keys"))),
+      ["NOT TESTED: Library 0 hits, Elsewhere 491"])
 check("search flow: the menu unchecked fails", sf_case(sf_split(pf_field("search_flow_step", "ok", "0", "step=split_menu"),
                                                                pf_field("search_flow_step", "on", "0", "step=split_menu"))),
       "fail: " + SF_SPLIT_MENU)
@@ -9285,13 +9297,13 @@ with tempfile.TemporaryDirectory() as folder:
 # U3-1 P6 review: the split launch's plan on a probe that refused the pin (split_plan and split_refused, above).
 SF_SPLIT_REFUSED = lambda f: (split_plan(f), edit_file("events-1.tsv", split_refused)(f))
 check("search flow: a split plan on a probe that refused the pin fails", sf_case(SF_SPLIT_REFUSED),
-      "fail: %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK))
+      "fail: %s; %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK))
 check("search flow: and says why", sf_evidence(SF_RAN, SF_SPLIT_REFUSED),
       ["the probe refused the split's pin; search_split_local -, not 1 as pinned"])
 check("search flow: its split checks, from the plan", sf_evidence(SF_SPLIT_LINES, SF_SPLIT_REFUSED), ["no split lines"])
 check("search flow: a split plan with the pin taken but Local not split fails", sf_case(lambda f: (
     split_plan(f), pf_field("trial_begin", "shell", "0 split_plan=1 split_local=0")(f))),
-      "fail: %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_MENU, SF_SPLIT_LINK))
+      "fail: %s; %s; %s; %s; %s; %s" % (SF_RAN, SF_SPLIT_LINES, SF_SPLIT_SHOW, SF_SPLIT_KEYS, SF_SPLIT_MENU, SF_SPLIT_LINK))
 # S43's links to the album and the artist (K6): in the Browser's panel (flowok), then the other launches' own steps.
 check("search flow: the link check names the report holds", [report.FLOW_LINKS[step][0] for step in (
     "browser_link", "plain_link", "shell_link", "split_link")], [SF_LINKS, SF_PLAIN_LINKS, SF_SHELL_LINKS, SF_SPLIT_LINK])

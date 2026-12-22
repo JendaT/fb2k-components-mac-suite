@@ -23937,6 +23937,103 @@ void flowSplitShowOne(FlowRunPtr run, const char *name, bool settled) {
     });
 }
 
+// S46's keys, on the pick with the most Library hits: Right at the text's end marks Elsewhere; Return shows its tracks; in
+// the Browser Left shows Library's and Right Elsewhere's; a click on Library's line shows Library's; and the text typed
+// anew has the mark on Library, after a choice of Elsewhere. tested=0 where the pick has no hits in one of them.
+struct FlowSplitKeys {
+    size_t library = 0;
+    size_t elsewhere = 0;
+    bool right = false;
+    bool shown[4] = {false, false, false, false};  // Return, Left, Right, the click
+    size_t at = 0;
+};
+
+void flowSplitKeysEnd(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, bool tested, bool fresh) {
+    const bool ok = !tested || (keys->right && keys->shown[0] && keys->shown[1] && keys->shown[2] && keys->shown[3] && fresh);
+    flowStep(run, "split_keys", ok,
+             formatted("tested=%d lib=%zu else=%zu right=%d return=%d browser_left=%d browser_right=%d click=%d fresh=%d",
+                       tested ? 1 : 0, keys->library, keys->elsewhere, keys->right ? 1 : 0, keys->shown[0] ? 1 : 0,
+                       keys->shown[1] ? 1 : 0, keys->shown[2] ? 1 : 0, keys->shown[3] ? 1 : 0, fresh ? 1 : 0));
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowSplitMenu(run);
+    });
+}
+
+void flowSplitKeysNext(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, std::string text) {
+    if (keys->at >= 4) {
+        // Elsewhere chosen, then the text typed anew.
+        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        [view keyDown:flowKeyEvent(view, NSRightArrowFunctionKey, 124)];
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool chosen = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).marked;
+            const uint64_t typedNs = nowNs();
+            if (!flowClear(*run) || !flowType(*run, text)) {
+                flowFinish(run, "no_field");
+                return;
+            }
+            run->fieldText = text;
+            flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+                return flowLocalSourcesSettled(typedNs, 2);
+            }, ^(bool settled) {
+                flowAfter(run, kFlowHopMs, ^{
+                    flowSplitKeysEnd(run, keys, true, chosen && settled && flowSplitLine(*run, "Library").marked);
+                });
+            });
+        });
+        return;
+    }
+    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    const size_t want = keys->at == 0 || keys->at == 2 ? keys->elsewhere : keys->library;
+    switch (keys->at) {
+        case 0: flowReturn(*run); break;
+        case 1: [view keyDown:flowKeyEvent(view, NSLeftArrowFunctionKey, 123)]; break;
+        case 2: [view keyDown:flowKeyEvent(view, NSRightArrowFunctionKey, 124)]; break;
+        default: run->element.strip.onLineClick(0); break;
+    }
+    JLSearchController *element = run->element;
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return ![element probeShowing] && routerList(rolePlaylist(jl_router::Role::Browser)).count == want;
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            // Each leaves the focus in the Browser, for the next key.
+            keys->shown[keys->at] = came && view.window.firstResponder == view;
+            keys->at++;
+            flowSplitKeysNext(run, keys, text);
+        });
+    });
+}
+
+void flowSplitKeys(FlowRunPtr run) {
+    flowGuard(run, ^{
+        const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
+        const std::string text = at < run->prefixes.size() && !run->prefixes[at].empty() ? run->prefixes[at].back() : "";
+        const uint64_t typedNs = nowNs();
+        if (text.empty() || !flowClear(*run) || !flowType(*run, text)) {
+            flowFinish(run, "no_field");
+            return;
+        }
+        run->fieldText = text;
+        flowWait(run, typedNs, kFlowSettleWaitNs, ^bool {
+            return flowLocalSourcesSettled(typedNs, 2);
+        }, ^(bool settled) {
+            flowAfter(run, kFlowHopMs, ^{
+                auto keys = std::make_shared<FlowSplitKeys>();
+                keys->library = flowSplitLine(*run, "Library").count.value_or(0);
+                keys->elsewhere = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).count.value_or(0);
+                if (settled && (keys->library == 0 || keys->elsewhere == 0 || keys->library == keys->elsewhere)) {
+                    flowSplitKeysEnd(run, keys, false, false);
+                    return;
+                }
+                NSText *editor = run->element.searchBar.field.currentEditor;
+                [editor doCommandBySelector:@selector(moveRight:)];
+                keys->right = settled && flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).marked &&
+                              !flowSplitLine(*run, "Library").marked;
+                flowSplitKeysNext(run, keys, text);
+            });
+        });
+    });
+}
+
 // The pick with the most Library hits typed again for each source, Library then Elsewhere, and its Show all pressed.
 void flowSplitShowAll(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -23944,7 +24041,7 @@ void flowSplitShowAll(FlowRunPtr run) {
             flowStep(run, "split_show", run->splitShows > 0 && run->splitShowsOk == run->splitShows,
                      formatted("shows=%u shows_ok=%u best_pick=%ld best_lib=%zu", run->splitShows, run->splitShowsOk,
                                run->splitBestPick, run->splitBestLib));
-            flowSplitMenu(run);
+            flowSplitKeys(run);
             return;
         }
         const char *name = run->splitShowAt == 0 ? "Library" : simplaylist::kPlaylistsOnlyName;

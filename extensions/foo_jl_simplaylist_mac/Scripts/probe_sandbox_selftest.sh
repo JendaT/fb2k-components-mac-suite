@@ -1274,7 +1274,8 @@ def search_flow_trial(index, trial):
         note("search_flow_split_show", "source=Elsewhere settled=1 item=21 want=38 pressed=1 came=1 count=38 count_ok=1 "
              "entity_ok=1 gen_ok=1 ok=1")
         step("split_show", "shows=2 shows_ok=2 best_pick=3 best_lib=2")
-        step("split_menu", "menu=1 items=4 title_ok=1 on=%d tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1" % split)
+        step("split_keys", "tested=1 lib=2 else=38 right=1 return=1 browser_left=1 browser_right=1 click=1 fresh=1")
+        step("split_menu", "menu=1 items=6 title_ok=1 on=%d tooltip_ok=1 modes_ok=1 off_lines=1 outside_none=1" % split)
         links("split_link", (("container", "kind=album spans=%d " % (0 if mode == "flow_links_bad" else 1) +
                               link_shown(14, 60.0, 0.0)),))
         note("trial_end", "kind=search_flow status=ok elapsed_ms=8000 steps=4 passed=4 guard_stops=0")
