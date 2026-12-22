@@ -5825,7 +5825,7 @@ S47: in-place tag editing in List and Rows (`docs/TAG_EDITING.md`). The trial pr
 what was asked and nothing else, and checks the assumptions in that document's "To prove in the sandbox". It is the only
 trial that writes to media files. Three locks keep it off any other:
 
-- The files are generated. `Scripts/fixtures/make_tag_fixture.py` makes the fixture once, in `<root>/fixtures/tags/`, and for
+- The files are generated. `Scripts/fixtures/make_tag_fixture.py` makes the fixture once, in `<root>/fixtures/tag-edit/`, and for
   each launch copies in that launch's own out folder, `out/<launch>/tags/`.
 - No volume can be reached: the run copy has no volume bookmarks, and `check_volume_cut` ends the run if it does.
 - `TagWriter` in a probe build refuses every file outside the folder given to `setProbeTagFolder`, links resolved. The trial
@@ -5836,7 +5836,8 @@ the fields trial's provider registered (`--fields`) and a quit-check. A label, `
 nothing else. About 4 min, not measured yet.
 
 The fixture: `full.flac` and `full.mp3` (ID3v2.4) with TITLE, two ARTIST and two GENRE values, ALBUM, DATE, TRACKNUMBER 3,
-TOTALTRACKS, COMMENT, a custom field, BPM, INITIALKEY, LYRICS of 100,000 characters and a picture; `bare.flac` and `bare.mp3`
+TOTALTRACKS, COMMENT, a custom field, BPM, the key (INITIALKEY in the FLAC, TKEY in the MP3), LYRICS of 100,000 characters
+and a picture; `keys.mp3`, which has the key a second time as a custom INITIALKEY; `bare.flac` and `bare.mp3`
 with only ALBUM ARTIST and ALBUM; `readonly.flac`; `sheet.cue` on a WAV. `bare.flac` has no padding, so a write has to move
 its audio.
 
@@ -5860,10 +5861,11 @@ prints them as the launch's trial; the probe and the verdict read them from the 
 | 13 | removed | the track leaves the playlist with the field open | closed, untouched |
 | 14 | moved | a track put in above right after Return | the right file written |
 | 16 | leave | the focus goes to the list | written |
-| 17 | switch | another playlist made active with text typed, then back | closed, untouched |
+| 17 | switch | the trial's second playlist made active with text typed, then back | closed, untouched |
 | 18 | provider | a column with another component's field, empty for this track | no field opens |
 | 19 | custom, custom_new | a tag foobar2000 has no name of its own for | written |
 | 20 | already | the file gets the wanted title from the probe before Return | no write, no message, the row up to date |
+| 22 | key_both_mp3 | the key changed in a file that has the same one under both names | both written |
 
 And once each, asked of `writeTag` itself, the only way to see its result:
 
@@ -5871,6 +5873,12 @@ And once each, asked of `writeTag` itself, the only way to see its result:
 |---|---|---|
 | 15 | no_folder, outside, link | refused: no folder given; a file beside the folder; that file through a link in the folder |
 | 21 | write, same, stale | step write with code 0; already; changed, with a message |
+
+From its first step to the quit the trial shows only its own two playlists, of generated files: a cloned one would have its
+tracks' covers looked for on their volume. Both stay in the run copy, the first one active, so the launch's census says
+`changed` for two playlists added. What the launch shows before the trial starts, up to the first draw, is the host's choice.
+The custom columns are pinned in the layout and in the catalogue (`custom_columns`): a layout's custom column that isn't in
+the catalogue is one the user deleted, and is dropped.
 
 In a styled case the row is made the only one selected through the host, then a press and a release go to the view's own
 `-mouseDown:` and `-mouseUp:` on the column's text, and `-firePendingLinkAt:` ends the double-click wait. Text goes into the
@@ -5884,7 +5892,7 @@ Lines:
 # tag_edit       index= case= n= file= field= style=list|rows|- why=-|<what stopped it> row= hit=0|1 waited=0|1
                  opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after= settled=0|1
                  step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text= console= ms=
-# trial_end      index= kind=tag_edit status=ok|error cases= elapsed_ms= guard_stops=
+# trial_end      index= kind=tag_edit status=ok|error active=scratch|other cases= elapsed_ms= guard_stops=
 ```
 
 Text is in quotes and percent-encoded: the fixture's own words, never a path. `before` and `after` are the metadb's values,
@@ -5909,7 +5917,11 @@ Not covered: a real mouse and keyboard, the real double-click interval, an input
 closed with a save waiting; a file on a network volume, one in use by playback, and other formats; a file with several tracks
 inside other than a cue sheet; and a quit with a write running.
 
-**Runs:** none yet (2026-12-22).
+**Runs:** s47tag (2026-12-22, 4b02e18e), all 68 cases in 132 s, stopped by `check_volume_cut`: at `rows_switch` the trial went
+back to a cloned playlist, and its cover was looked for on the music volume. No tag but the asked one changed and nothing was
+written that shouldn't be, except `list_key_mp3`, which added the key under a second name. Rows' missing BPM and Key couldn't
+be clicked. The custom and provider cases never showed their column, as the trial didn't pin the catalogue. The key, Rows'
+blank slots and the trial have changed since, with no run yet.
 
 ## Census
 

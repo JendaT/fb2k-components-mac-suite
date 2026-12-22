@@ -6239,3 +6239,23 @@ Unit tests only: no tag was written by foobar2000 yet, and the sandbox trial com
   the tag keeps them until its answer, so a key pressed while a slow file is read still cancels.
 - **An empty component field looks like a missing tag.** Both format to nothing. The worker puts a mark under the name in a
   copy of the info and formats it: a tag's name shows the mark. Whether a component's name doesn't is for the trial to show.
+
+## 2026-12-22: The first tag editing trial, and the key's two names (S47)
+
+s47tag on 4b02e18e ran all 68 cases. The fixes below have unit tests only; the trial hasn't run on them.
+
+- **The Key column showed nothing for most MP3s.** foobar2000 gives an ID3 tag's TKEY as `INITIAL KEY`, and `%INITIALKEY%` finds
+  only a field of that very name. In a real library's metadb 10,643 MP3 and 1,616 AIFF tracks have `INITIAL KEY`, 25,963 FLAC
+  and 155 M4A `INITIALKEY`, 18 MP3 `INITIALKEY`, 17 FLAC and 26 WAV `INITIAL KEY`. An edit there started empty and added a
+  second key as a TXXX frame.
+- **A built-in column's pattern is stored with the layout,** so a new template alone reaches nobody who has the column. The old
+  pattern is replaced at load, by id or, from before ids, by name.
+- **The writer picks the name, not the request.** It has the file's own info, so a key another program added under the other
+  name since isn't doubled.
+- **A blank value has no text to click.** Rows draws nothing for one, so the slot takes the click. A dash there would have
+  changed how every row with a missing value looks.
+- **The host says success (0) when the filter writes nothing.** Only the filter's own step tells such a save from a write.
+- **A pinned layout isn't enough for a custom column.** One missing from the catalogue counts as deleted and is dropped, so
+  the trial's never showed. A user's custom columns are in the catalogue and aren't affected.
+- **A trial with no volume may not show a cloned playlist.** With no bookmarks the cover lookup still listed a folder on the
+  mount, by its path.

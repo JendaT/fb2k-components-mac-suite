@@ -2,7 +2,7 @@
 
 A click on the text of the only selected track, in List or Rows, opens a field over it, and Return or leaving the field writes
 the tag to the file. A write can't be undone, so this page is mostly about what isn't written. Unit tests cover the rules and
-the view; the controller and the writer haven't run in foobar2000 yet.
+the view. The controller and the writer ran in one sandbox trial (s47tag, 2026-12-22), before the Key and Rows changes below.
 
 ## The path of an edit
 
@@ -23,10 +23,21 @@ the view; the controller and the writer haven't run in foobar2000 yet.
   partial info isn't relied on: its flag is unused in 2.0 to 2.25 (`SDK/metadb.h`).
 - **No blind overwrite.** On the updater's thread, just before the write, the file's values must be the ones the field started
   from (`TagEdit::filterStep`). Otherwise nothing is written, the user reads both values, and the track is read again.
+- **The key's two names.** foobar2000 calls an ID3 tag's TKEY `INITIAL KEY`; FLAC and M4A files have `INITIALKEY`. The Key
+  column shows the first of the two a file has, and an edit writes that one, by the file as read just before the write
+  (`TagEdit::heldTag`). A key added to a file with neither is `INITIAL KEY` in MP3, AIFF and WAV and `INITIALKEY` elsewhere. With
+  the same key under both names both are written; with two different ones only the shown one, and the other stays. A custom
+  column with one of the names shows and writes that name only.
 - **By the track.** A save goes by the handle the field opened with, so no change of the list can aim it at another file.
 - **Only what the user did saves.** Return and leaving the field do. A playlist switch, the track moved or gone, other columns,
   another style or row size, the view hidden or out of its window and the quit close the field with nothing saved.
 - **Unchanged writes nothing,** by text and by values.
+
+## What can be clicked
+
+The text, at least 24 pt wide. List shows `?` or `–` for a missing value. Rows leaves a built-in column's blank, so there the
+column's whole slot takes the click (`-edit_placeAt:`). A custom column whose pattern gives nothing, such as `[%mood%]`, has no
+place to click in List.
 
 ## Leaving the field
 
@@ -67,8 +78,8 @@ Each rule is in one place. If the trial shows it is wrong, change it there, not 
 
 | Assumption | Where |
 |---|---|
-| The tag behind each of foobar2000's own names, `BPM` and `INITIALKEY` in MP3 among them | `kKnownFields` |
+| The tag behind each of foobar2000's own names. Shown for all but the key, whose rule is new since | `kKnownFields`, `heldTag` |
 | A value put into a copy of the info tells a tag's name from a component's field that is empty for this track. If it doesn't, only names with a tag stored may be allowed | `showsItsTag` |
-| The filter gets a field's values as the metadb gives them, several values included | `tagValues` |
-| What code the host reports when the filter writes nothing | `reportOutcome`, which goes by the filter's own step first for a changed file |
-| Every other field, a very long one included, is unchanged after a write | `setField` |
+| The filter gets a field's values as the metadb gives them, several values included: shown | `tagValues` |
+| What code the host reports when the filter writes nothing: 0, success | `reportOutcome`, which goes by the filter's own step first |
+| Every other field, a very long one included, is unchanged after a write: shown | `setField` |
