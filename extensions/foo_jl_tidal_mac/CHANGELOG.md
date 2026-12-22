@@ -9,9 +9,13 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Browser sign-in**: "Sign in with browser (FLAC)" in preferences opens TIDAL's login page; paste back the address it lands on. Needed for FLAC and hi-res: TIDAL caps the device-code sign-in at AAC 320.
 - **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
 - **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
+- **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
 
 ### Changed
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
+
+### Fixed
+- **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
 
 ### Technical
 - **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.
