@@ -119,7 +119,7 @@ In List and Rows, click the text of a track that is already the only one selecte
 - **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
 - An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again.
 - A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
-- **Editable** - Artist, Album, Title, Date, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%genre%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`, in a custom column only for Genre, Comment, Composer, Publisher, Label, Remixer and Mood, as any other name could be a component's field; Rows leaves missing values blank, and a click in the column's empty place opens the field.
+- **Editable** - Artist, Album, Title, Date, Genre, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%composer%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`, in a custom column only for Genre, Comment, Composer, Publisher, Label, Remixer and Mood, as any other name could be a component's field; Rows leaves missing values blank, and a click in the column's empty place opens the field.
 - **Key** - Shown and changed under the name the file has: `INITIAL KEY` (MP3, AIFF and WAV) or `INITIALKEY` (FLAC and M4A). A file with both shows `INITIAL KEY`.
 - **Not editable** - Calculated and technical columns, columns other components provide, streams, files inside archives, cue sheets, files with several tracks inside, and files that can't be written.
 - One track at a time. The track number's total has a tag of its own, so `4/12` is refused with a beep unless the tag already has that form.
@@ -127,7 +127,7 @@ In List and Rows, click the text of a track that is already the only one selecte
 - If another program has changed the tag since the field opened, nothing is written, and a message shows the file's value and yours.
 - Another playlist, a change that moves or removes the track, other columns, another style or row size, a hidden panel and quitting close the field without saving. Another app coming to the front leaves it open.
 
-Where an artist or album text is a link (see "Go to an album or artist" under Search), a click opens the link and **Option-click** edits the tag. **Click on an artist or album link** under **Preferences > Display > SimPlaylist > Behavior** swaps the two; those texts are then no longer underlined under the mouse. Tag editing is untested in the app.
+Where a text is a link (see "Go to an album, artist, year, genre or BPM" under Search), a click opens the link and **Option-click** edits the tag. **Click on a linked tag** under **Preferences > Display > SimPlaylist > Behavior** swaps the two; those texts are then no longer underlined under the mouse. Tag editing is untested in the app.
 
 ### Status Line
 
@@ -227,7 +227,7 @@ Columns have their own pages beside it: **Columns**, for List's and Rows' column
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
-| Click on an artist or album link | Opens it in the Browser, or edits the tag; Option-click does the other | Opens it in the Browser |
+| Click on a linked tag | Opens it in the Browser, or edits the tag; Option-click does the other | Opens it in the Browser |
 | Stretch “Column” to Fill | In the column header menu, per column: the column follows the panel's width | Per column |
 
 ## Layout Editor
@@ -320,12 +320,15 @@ In the Browser, after a result was shown there:
 
 Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched yet. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
 
-**Go to an album or artist.** With Browsing on and a Search panel in the layout, the artist and album names in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
-- **List** - The Artist and Album columns, and a custom column that shows only `%artist%` or `%album%`
-- **Rows** - The artist under the title, and the Artist and Album columns if you show them
+**Search by genre or BPM.** `genre:house` finds tracks whose genre contains the word, `bpm:128` those of that whole-number BPM and `bpm:125-130` a range; other words beside them narrow it further.
+
+**Go to an album, artist, year, genre or BPM.** With Browsing on and a Search panel in the layout, the artist and album names, dates, genres and BPM in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
+- **List** - The Artist, Album, Date, Genre and BPM columns, and a custom column that shows only one of those tags, such as `%artist%` or `%genre%`
+- **Rows** - The artist under the title, and the same columns if you show them
+- **Date, Genre and BPM** - A date goes to its year, and a BPM to its whole number, so 127.98 goes with 128. With several genres in a tag each is a link of its own. Letter case and extra spaces in a genre make no difference
 - **Headings** - In a panel that shows the Browser: the album, or the artist when the group holds several albums of one artist. In other playlists a click on a heading selects its group, as before. A group of more than 200 tracks has no link
 - **Grid** - No links; use the track menu
-- **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked
+- **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked, then **Go to** with its year, BPM and genres
 
 A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
 
@@ -339,7 +342,7 @@ Filling needs Browsing on, a visible Browser panel and a local source marked ↵
 
 **Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences' Behavior page.
 
-Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000.
+Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000. The date, genre and BPM links and searches are untested in the app.
 
 ## Try JL Shell (Experimental)
 

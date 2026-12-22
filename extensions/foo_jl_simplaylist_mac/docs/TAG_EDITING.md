@@ -39,6 +39,9 @@ The text, at least 24 pt wide. List shows `?` or `–` for a missing value. Rows
 column's whole slot takes the click (`-edit_placeAt:`). A custom column whose pattern gives nothing, such as `[%mood%]`, has no
 place to click in List.
 
+Where the text is a link, `TagEdit::clickAction` says whether a click opens or edits. A Genre cell has a link for each genre
+(S48), but its field holds the whole tag. A press on one genre released on another does neither (`BrowserLinks::sameLink`).
+
 ## Leaving the field
 
 AppKit ends a field's editing in different orders: before an ancestor is removed from the window, but after one is hidden. So

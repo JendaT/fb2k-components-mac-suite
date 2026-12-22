@@ -20,7 +20,10 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
 - **Columns page**: Preferences has List's columns, Rows' columns and your custom columns on one page; check, drag to reorder, set Rows' widths.
 - **Edit tags in the list**: Click the text of the only selected track in List or Rows to change its tag; Return or a click elsewhere saves, Esc cancels.
-- **Link clicks**: Preferences > Behavior chooses whether a click on an artist or album link opens it or edits the tag; Option-click does the other.
+- **Link clicks**: Preferences > Behavior chooses whether a click on a linked tag opens it or edits the tag; Option-click does the other.
+- **Date, genre and BPM links**: A click shows that year, genre or whole-number BPM in the Browser; also in the track menu under Go to.
+- **Genre column**: In List's and Rows' columns, off by default.
+- **Search by genre and BPM**: Type genre:house, bpm:128 or bpm:125-130 in the search field.
 
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.

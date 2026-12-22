@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S47 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S48 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S47)
+## Corrections after 2.0.0 (S15-S48)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -160,7 +160,7 @@ Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted 
   - **`own`, SimPlaylist's text index** (`src/Core/TextIndex.{h,cpp}`, pure C++ with no SDK, tested):
     - Per track, one folded string of artist, album artist, album, title, composer, performer, genre and date, joined by a newline, which no typed word can contain. Folding is lowercase with diacritics removed (the Integration side folds through CoreFoundation; the core part takes folded UTF-8). The query is folded the same way.
     - A match is every whitespace-separated word found as a substring of that string. No quoting and no syntax.
-    - Built off main from the snapshot through `get_info_ref`, which takes any thread (metadb_handle.h:109); about 100 bytes per track, about 8 MB at 80k [inference].
+    - Built off main from the snapshot through `get_info_ref`, which takes any thread (metadb_handle.h:109); about 100 bytes per track, about 8 MB at 80k [inference]. S48 adds a table of years, genres and BPM.
     - Per keystroke a linear scan, narrowed to the last hits while the text only grows. Debounce 0. Target: p95 < 30 ms at N and at the 100k fit [unverified until U1-3's trial].
     - Tag edits: a `metadb_io_callback_dynamic` (metadb_callbacks.h), registered while an element exists, marks the changed handles on main; the worker folds them again before the next search.
     - Its hits differ from the core's: the core's bare words search more fields than artist, album and title (U1-0's `# search_bare`, 20 of 24 words found more), and its exact field set is unknown.
@@ -967,6 +967,22 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **Not updated:** `docs/design/2026-12-22-source-api.md`, kept as main has it, still says "by name", that "Show all" needs
   tracks, and that mixes don't drag. These three change on main once 2.1 is merged.
 
+**S48 (2026-12-23; D618): the year, genre and BPM as links, and typed `genre:` and `bpm:`.**
+- **The values (`Core/TagValues.h`, the one place):** a date's year, each genre of the tag by its folded text, and the BPM
+  rounded to a whole number. A key is that text or number. Nothing else reads a date, genre or BPM for a link or a search.
+- **Links (amends S43's "artist and album only", D569):** Date, Genre and BPM columns in List and Rows, and a custom column of
+  exactly that field. In a Genre cell each genre drawn is a link of its own; the comma belongs to the nearer one. A press on one
+  link and a release on another, or beside it, neither opens nor edits.
+- **The track menu:** one **Go to** item after S43's two, its submenu the year, the BPM and each genre.
+- **Local's table (`Core/TrackFacets.h`, amends 5.5):** a year, a BPM and the genres per track in the corpus's order, for both
+  engines. Made at the first link or `bpm:` search, then with every rebuild before the new corpus takes over, and kept current by
+  tag edits. A link resolves by it over all of Local, as S43's do.
+- **Typed (amends S31):** `genre:` is a clause on the core's index, as `artist:` is. `bpm:128` and `bpm:125-130` are SimPlaylist's own and are
+  taken out of the text before either engine sees it. Both go to Local alone.
+- **`entity` (amends 5.5):** `kind` is also year, genre or bpm, with the key as its id.
+- **Memory (amends S30's "about 100 bytes per track"):** the table is about 8 bytes per track and each genre's name once; the
+  handle-to-row map a tag edit needs is a few MB at 100,000 tracks, which the own engine has already [inference].
+
 ## Decisions this design rests on
 
 One line each. The body cites them by number. P9-Dn labels are P9's decisions, logged as D(255+n), so P9-D2 is D257.
@@ -1597,7 +1613,7 @@ public:
 - `kind` = "search".
 - `label` = the text as typed (trimmed, whitespace collapsed; the router cuts at 256 bytes, JLPlayRouterCore.h:111).
 - `query` = the query actually run (left out if the origin would pass 4,096 bytes, :110).
-- `entity` = the provider GUID text. For a container Show from U3 it is `"{guid}/<kind>/<id>"` with `kind` = album, artist or playlist.
+- `entity` = the provider GUID text. For a container Show from U3 it is `"{guid}/<kind>/<id>"` with `kind` = album, artist or playlist, and from S48 year, genre or bpm.
 - The router header already states this rule: `Origin::source`'s comment (JLPlayRouterCore.h ~:293) names the component file name. That fix landed with U0-2.
 
 **Local provider** (`src/Integration/LocalSourceProvider.mm`, `FB2K_SERVICE_FACTORY`):

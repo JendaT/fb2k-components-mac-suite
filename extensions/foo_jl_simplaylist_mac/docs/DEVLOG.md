@@ -6259,3 +6259,15 @@ s47tag on 4b02e18e ran all 68 cases. The fixes below have unit tests only; the t
   the trial's never showed. A user's custom columns are in the catalogue and aren't affected.
 - **A trial with no volume may not show a cloned playlist.** With no bookmarks the cover lookup still listed a folder on the
   mount, by its path.
+
+## 2026-12-23: Date, genre and BPM links (S48)
+
+Unit tests only. The link, the menu and the two search prefixes haven't run in foobar2000.
+
+- **A cut text is a little narrower than its cell.** `NSStringDrawingTruncatesLastVisibleLine` drops whole glyphs, so a centred or
+  right-aligned text that is cut starts some points into the cell. `drawing::partRects` measures the cut line itself with
+  CoreText. AppKit sometimes keeps a glyph more, so there a genre's place can be a few points off; uncut text is exact.
+- **A Genre cell is several links but one text to edit.** Press and release had to be compared as links, not as places, or a
+  slip from one genre to the next would have opened the tag's field with clicks set to edit.
+- **foobar2000 joins a tag's values with a comma and a space,** and a genre can have a comma in it. So the parts come from the
+  track's values, matched one after another in the drawn text; a text that isn't exactly those has no link.
