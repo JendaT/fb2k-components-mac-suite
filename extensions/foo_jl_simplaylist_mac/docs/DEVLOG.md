@@ -6216,7 +6216,7 @@ Design S47. Unit tests only: no remote source ran against it, and the wiring in 
 Unit tests and offscreen renders only: the page wasn't opened in the app, and the prefs trial wasn't run on it.
 
 - **Why.** SimPlaylist's page keeps what the list looks like; what it does went to a page of its own. At two columns the main
-  page is 1273 pt high with its columns ending 33 pt apart, and Behavior's cards are 524 and 595 pt.
+  page is 1273 pt high with its columns ending 33 pt apart, and Behavior's cards are 655 and 595 pt.
 - **One card a column, at every width.** The Behavior page stays 660 pt wide: two cards have nothing to fill a third column.
 - **Each row of `PrefsControls.h` names its page.** The page tests hold that a row's control is on that page once and on the
   other never, and the prefs trial's drive looks for it there.

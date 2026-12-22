@@ -556,6 +556,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, readwrite) NSButton *preserveQueueCheckbox;
 @property (nonatomic, readwrite) NSButton *keepPlayingPlaylistCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *linkClickPopup;
 @property (nonatomic, readwrite) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readwrite) NSTextField *librarySortPatternField;
 @property (nonatomic, readwrite) NSTextField *librarySortNote;
@@ -1316,7 +1317,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
 }
 
-// The Behavior page's first card: playback, the library selection, Finder, troubleshooting.
+// The Behavior page's first card: playback, clicks on links, the library selection, Finder, troubleshooting.
 - (CGFloat)buildBehaviorAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1336,6 +1337,17 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                                 action:@selector(keepPlayingPlaylistChanged:)
                                             identifier:@"keep_playing_playlist"];
     [self addHelpAfter:_c.keepPlayingPlaylistCheckbox text:prefs_text::kKeepPlayingHelp topic:prefs_text::kKeepPlayingTopic];
+
+    [self addSubsection:prefs_text::kClicksSubsection x:x y:&y];
+    [self addHeading:prefs_text::kLinkClickHeading x:x y:&y width:w];
+    _c.linkClickPopup = [_cards addPopup:itemsOf(prefs_text::kLinkClickItems)
+                                  action:@selector(linkClickChanged:)
+                                       x:x
+                                       y:&y
+                                   width:w];
+    _c.linkClickPopup.identifier = @"link_click";
+    [_cards addHint:ns(prefs_text::kLinkClickHint) x:x y:&y width:w lines:3];
+    y += kRowGap;
 
     [self addSubsection:prefs_text::kLibrarySubsection x:x y:&y];
     _c.sortLibrarySelectionCheckbox = [self addCheckbox:prefs_text::kSortLibraryCheckbox

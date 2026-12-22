@@ -2,13 +2,13 @@
 //  PrefsControls.h
 //  foo_simplaylist_mac
 //
-//  Every pop-up, checkbox and slider that stores one setting on SimPlaylist's Preferences page or the Behavior page under
-//  it (p9-design P9-3, P9-D7; N14 adds album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b linked_display_style
-//  and search_display_style, S43 search_mode and search_split_local; S47 splits off the Behavior page): the control's id,
-//  which the page sets as its identifier so the probe can find it, the key it writes (without ConfigHelper.h's
-//  "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, what the page's handler tells the panels after
-//  the write, and which of the two pages it is on. The handlers keep their own logic; this table names the controls for
-//  the pages, the tests and the probe.
+//  Every pop-up, checkbox and slider that stores one setting on SimPlaylist's Preferences page or the Behavior page
+//  under it (p9-design P9-3, P9-D7; N14 adds album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b
+//  linked_display_style and search_display_style, S43 search_mode and search_split_local; S47 link_click, and splits
+//  off the Behavior page): the control's id, which the page sets as its identifier so the probe can find it, the key it
+//  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, what the
+//  page's handler tells the panels after the write, and which of the two pages it is on. The handlers keep their own
+//  logic; this table names the controls for the pages, the tests and the probe.
 //
 //  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers, grid_tile_size and the two
 //    kind styles are stored through the loader's storeDisplayStyleKeyWrite, as the Display Style menu stores them.
@@ -116,6 +116,9 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings, PrefsControl::Page::Behavior},
     {"search_split_local", "search_split_local", simplaylist_config::kDefaultSearchSplitLocal,
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings, PrefsControl::Page::Behavior},
+    // S47: what a click on an artist or album link does. The view holds it from the last settings it took.
+    {"link_click", "link_click", simplaylist_config::kDefaultLinkClick, PrefsControl::Kind::Popup,
+     PrefsControl::Notify::Redraw, PrefsControl::Page::Behavior},
 };
 inline constexpr std::size_t kPrefsControlCount = std::size(kPrefsControls);
 

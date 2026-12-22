@@ -267,6 +267,12 @@ int main() {
     g_context = "the drag checkbox";
     CHECK(contains(kDragToFinderMoveCheckbox, "\xE2\x8C\xA5"), "names the Option key by its symbol");
 
+    g_context = "a click on a link (S47)";
+    CHECK_EQ(std::size(kLinkClickItems), 2, "one item per stored value");
+    CHECK(std::string(kLinkClickItems[0]) == "Opens it in the Browser" && std::string(kLinkClickItems[1]) == "Edits the tag",
+          "0 opens, 1 edits");
+    CHECK(contains(kLinkClickHint, "\xE2\x8C\xA5-click does the other."), "the hint says what Option does");
+
     g_context = "Try JL Shell (P9-10)";
     CHECK(std::string(kTryShellIntro) ==
               "JL Shell is a new full-window layout for foobar2000 with SimPlaylist at its centre. It's an early test "

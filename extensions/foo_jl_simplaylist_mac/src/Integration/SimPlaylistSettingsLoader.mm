@@ -131,6 +131,7 @@ SimPlaylistSettings loadSettings() {
     s.glass = getConfigBool(kGlassBackground, kDefaultGlassBackground);
     s.debugRendering = getConfigBool(kDebugRendering, kDefaultDebugRendering);
     s.dragToFinderMove = getConfigBool(kDragToFinderMove, kDefaultDragToFinderMove);
+    s.linkClick = acceptedLinkClick(getConfigInt(kLinkClick, kDefaultLinkClick));
     s.albumColors = getConfigBool(kAlbumColors, kDefaultAlbumColors);
     return s;
 }

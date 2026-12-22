@@ -2,8 +2,8 @@
 //  SimPlaylistBehaviorPreferences.h
 //  foo_simplaylist_mac
 //
-//  The Behavior page under SimPlaylist's in Preferences (S47): playback, the library selection, Finder, troubleshooting,
-//  and Browsing and Search.
+//  The Behavior page under SimPlaylist's in Preferences (S47): playback, clicks on links, the library selection, Finder,
+//  troubleshooting, and Browsing and Search.
 //
 
 #pragma once

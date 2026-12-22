@@ -57,6 +57,7 @@ inline constexpr const char *kGroupHeadersSubsection = "Group headers";
 inline constexpr const char *kColumnHeaderSubsection = "Column header";
 inline constexpr const char *kPanelSubsection = "Panel";  // Display Style's last: Glass background, Album colors, Welcome Sheet...
 inline constexpr const char *kPlaybackSubsection = "Playback";
+inline constexpr const char *kClicksSubsection = "Clicks";  // S47
 inline constexpr const char *kLibrarySubsection = "Library";
 inline constexpr const char *kFinderSubsection = "Finder";
 inline constexpr const char *kTroubleshootingSubsection = "Troubleshooting";
@@ -80,6 +81,7 @@ inline constexpr const char *kRowsHeading = "Rows";
 inline constexpr const char *kGridHeading = "Grid";
 inline constexpr const char *kRowSizeHeading = "Row size";
 inline constexpr const char *kQueueColumnHeading = "Queue column";
+inline constexpr const char *kLinkClickHeading = "Click on an artist or album link";
 inline constexpr const char *kOpenFromFinderHeading = "Open from Finder";
 
 // Checkbox titles
@@ -121,6 +123,9 @@ inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
     "Prevents library browsing (ReFacets) from changing which playlist continues playing when the current track ends";
+inline constexpr const char *kLinkClickHint =
+    "⌥-click does the other. Editing needs the track to be the only one selected. Links work with Browsing on and a "
+    "Search panel in the layout.";
 inline constexpr const char *kLibrarySortNote =
     "Re-sorts the ReFacets selection each time it changes, so the order survives switching artists";
 inline constexpr const char *kDragToFinderMoveWarning =
@@ -370,6 +375,7 @@ inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", 
 inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows", "Inset"};
 inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
 inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
+inline constexpr const char *kLinkClickItems[] = {"Opens it in the Browser", "Edits the tag"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
                                                    "Send to named playlist"};
 
@@ -398,6 +404,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kColumnHeaderSubsection", kColumnHeaderSubsection, false},
     {"kPanelSubsection", kPanelSubsection, false},
     {"kPlaybackSubsection", kPlaybackSubsection, false},
+    {"kClicksSubsection", kClicksSubsection, false},
     {"kLibrarySubsection", kLibrarySubsection, false},
     {"kFinderSubsection", kFinderSubsection, false},
     {"kTroubleshootingSubsection", kTroubleshootingSubsection, false},
@@ -417,6 +424,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kGridHeading", kGridHeading, false},
     {"kRowSizeHeading", kRowSizeHeading, false},
     {"kQueueColumnHeading", kQueueColumnHeading, false},
+    {"kLinkClickHeading", kLinkClickHeading, false},
     {"kOpenFromFinderHeading", kOpenFromFinderHeading, false},
     {"kShowFirstSubgroupCheckbox", kShowFirstSubgroupCheckbox, false},
     {"kHideSingleSubgroupCheckbox", kHideSingleSubgroupCheckbox, false},
@@ -445,6 +453,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
     {"kAlbumColorsHint", kAlbumColorsHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},
+    {"kLinkClickHint", kLinkClickHint, false},
     {"kLibrarySortNote", kLibrarySortNote, false},
     {"kDragToFinderMoveWarning", kDragToFinderMoveWarning, false},
     {"kLayoutLinesNote", kLayoutLinesNote, false},
@@ -544,6 +553,7 @@ inline constexpr PrefsItemList kPrefsItemLists[] = {
     {"kAlbumSpacingItems", kAlbumSpacingItems, std::size(kAlbumSpacingItems)},
     {"kAccentItems", kAccentItems, std::size(kAccentItems)},
     {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
+    {"kLinkClickItems", kLinkClickItems, std::size(kLinkClickItems)},
     {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
 };
 

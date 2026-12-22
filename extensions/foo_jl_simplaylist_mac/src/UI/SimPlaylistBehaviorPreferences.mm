@@ -3,8 +3,9 @@
 //  foo_simplaylist_mac
 //
 //  The Behavior page under SimPlaylist's in Preferences (S47): what the list does, in two cards side by side, Behavior
-//  (playback, the library selection, Finder, troubleshooting) and Browsing and Search, laid out by UI/SimPlaylistPrefsPage.
-//  Both cards were on SimPlaylist's page before; every key, default, debounce and notification is as there.
+//  (playback, clicks on links, the library selection, Finder, troubleshooting) and Browsing and Search, laid out by
+//  UI/SimPlaylistPrefsPage. Both cards were on SimPlaylist's page before; every key, default, debounce and notification is
+//  as there. link_click is new.
 //
 
 #import "SimPlaylistBehaviorPreferences.h"
@@ -38,6 +39,7 @@ using simplaylist::prefs_cards::selectClampedItem;
 @property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
 @property (nonatomic, strong) NSButton *preserveQueueCheckbox;
 @property (nonatomic, strong) NSButton *keepPlayingPlaylistCheckbox;
+@property (nonatomic, strong) NSPopUpButton *linkClickPopup;  // link_click (S47)
 @property (nonatomic, strong) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, strong) NSTextField *librarySortPatternField;
 @property (nonatomic, strong) NSTextField *librarySortNote;  // or the pattern's typo warning
@@ -68,6 +70,7 @@ using simplaylist::prefs_cards::selectClampedItem;
 
     _preserveQueueCheckbox = c.preserveQueueCheckbox;
     _keepPlayingPlaylistCheckbox = c.keepPlayingPlaylistCheckbox;
+    _linkClickPopup = c.linkClickPopup;
     _sortLibrarySelectionCheckbox = c.sortLibrarySelectionCheckbox;
     _librarySortPatternField = c.librarySortPatternField;
     _librarySortNote = c.librarySortNote;
@@ -126,6 +129,9 @@ using simplaylist::prefs_cards::selectClampedItem;
         simplaylist_config::kKeepPlayingPlaylist,
         simplaylist_config::kDefaultKeepPlayingPlaylist);
     _keepPlayingPlaylistCheckbox.state = keepPlayingPlaylist ? NSControlStateValueOn : NSControlStateValueOff;
+
+    [_linkClickPopup selectItemAtIndex:simplaylist::acceptedLinkClick(simplaylist_config::getConfigInt(
+                                           simplaylist_config::kLinkClick, simplaylist_config::kDefaultLinkClick))];
 
     bool sortLibrarySelection = simplaylist_config::getConfigBool(
         simplaylist_config::kSortLibrarySelection,
@@ -295,7 +301,7 @@ using simplaylist::prefs_cards::selectClampedItem;
     }
 }
 
-#pragma mark - Playback, library, Finder, troubleshooting
+#pragma mark - Playback, clicks, library, Finder, troubleshooting
 
 - (void)debugRenderingChanged:(id)sender {
     bool enabled = (_debugRenderingCheckbox.state == NSControlStateValueOn);
@@ -323,6 +329,15 @@ using simplaylist::prefs_cards::selectClampedItem;
 - (void)keepPlayingPlaylistChanged:(id)sender {
     bool enabled = (_keepPlayingPlaylistCheckbox.state == NSControlStateValueOn);
     simplaylist_config::setConfigBool(simplaylist_config::kKeepPlayingPlaylist, enabled);
+}
+
+- (void)linkClickChanged:(id)sender {
+    simplaylist_config::setConfigInt(simplaylist_config::kLinkClick,
+                                     simplaylist::acceptedLinkClick(_linkClickPopup.indexOfSelectedItem));
+
+    // The view holds it from the last settings it took, so it has to hear of this.
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
+                                                        object:nil];
 }
 
 - (void)sortLibrarySelectionChanged:(id)sender {

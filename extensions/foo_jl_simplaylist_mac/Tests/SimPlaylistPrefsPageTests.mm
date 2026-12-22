@@ -124,6 +124,7 @@ RECORD(queueDisplayStyleChanged)
 RECORD(preserveQueueChanged)
 RECORD(keepPlayingPlaylistChanged)
 RECORD(sortLibrarySelectionChanged)
+RECORD(linkClickChanged)
 RECORD(finderOpenBehaviorChanged)
 RECORD(dragToFinderMoveChanged)
 RECORD(debugRenderingChanged)
@@ -981,9 +982,11 @@ void checkBehaviorPage() {
         printf("    Behavior page, card at x %.0f: %.0f pt\n", NSMinX(card.frame), NSHeight(card.frame));
     }
     {
-        // The first card, top to bottom: playback, the library selection, Finder, troubleshooting.
+        // The first card, top to bottom: playback, clicks on links (S47), the library selection, Finder, troubleshooting.
         NSView *order[] = {
             findLabel(page, ns(prefs_text::kPlaybackSubsection)), c.preserveQueueCheckbox, c.keepPlayingPlaylistCheckbox,
+            findLabel(page, ns(prefs_text::kClicksSubsection)), findLabel(page, ns(prefs_text::kLinkClickHeading)),
+            c.linkClickPopup, findLabel(page, ns(prefs_text::kLinkClickHint)),
             findLabel(page, ns(prefs_text::kLibrarySubsection)), c.sortLibrarySelectionCheckbox, c.librarySortPatternField,
             c.librarySortNote,
             findLabel(page, ns(prefs_text::kFinderSubsection)), c.finderOpenBehaviorPopup, c.dragToFinderMoveCheckbox,

@@ -1550,7 +1550,7 @@ PREFS_ROWS = [("display_size", "popup"), ("column_header_size", "popup"), ("head
               ("sort_library_selection", "checkbox"), ("show_first_subgroup_header", "checkbox"),
               ("hide_single_subgroup", "checkbox"), ("display_style", "popup"), ("rows_group_headers", "popup"),
               ("grid_tile_size", "popup"), ("album_art_size", "slider"), ("search_mode", "popup"),
-              ("search_split_local", "checkbox")]
+              ("search_split_local", "checkbox"), ("link_click", "popup")]
 def prefs_trial(index, trial):
     global now
     drive = trial.get("drive") is True

@@ -32,6 +32,7 @@ static const int64_t kInlineSpacingInset = 3;
 static const int64_t kDefaultInlineAlbumSpacing = kInlineSpacingInset;
 static const bool kDefaultDebugRendering = false;     // Hide debug diagnostics by default
 static const bool kDefaultDragToFinderMove = false;   // Copy files by default when dragging to Finder
+static const int64_t kDefaultLinkClick = 0;           // A click on a link: 0=opens it in the Browser, 1=edits the tag
 static const int64_t kDefaultQueueDisplayStyle = 0;   // 0=brackets [1], 1=accent color
 static const bool kDefaultDoubleClickPreservesQueue = true;   // Default: preserve queue on double-click
 static const bool kDefaultKeepPlayingPlaylist = true;         // Default: guard playing playlist while browsing library

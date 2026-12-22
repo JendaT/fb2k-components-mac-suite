@@ -42,9 +42,9 @@
 //  the controls in place and preserves pending edits and saves.
 //  (P9-D6).
 //
-//  The Behavior page has two cards side by side, at every pane width: Behavior (Playback, Library, Finder, Troubleshooting)
-//  | Browsing and Search (S20, U2-2: the Browsing checkbox, the search engine, the search mode and Local's split, the panel
-//  lines). No Try JL Shell: it ends under the taller card.
+//  The Behavior page has two cards side by side, at every pane width: Behavior (Playback, Clicks, Library, Finder,
+//  Troubleshooting) | Browsing and Search (S20, U2-2: the Browsing checkbox, the search engine, the search mode and
+//  Local's split, the panel lines). No Try JL Shell: it ends under the taller card.
 //
 //  The column count (P10-D1, Core-free in SimPlaylistPrefsCards.h's columnsForWidth): from the scroll view's frame width
 //  less a legacy vertical scroller's (read from AppKit: 17 pt on macOS 27), whatever scroller style shows, so the page's
@@ -179,6 +179,7 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)showComponentInfo:(NSButton *)sender;
 - (void)preserveQueueChanged:(id)sender;
 - (void)keepPlayingPlaylistChanged:(id)sender;
+- (void)linkClickChanged:(id)sender;
 - (void)sortLibrarySelectionChanged:(id)sender;
 - (void)finderOpenBehaviorChanged:(id)sender;
 - (void)dragToFinderMoveChanged:(id)sender;
@@ -296,6 +297,7 @@ typedef struct {
 // The Behavior page: Behavior
 @property (nonatomic, readonly) NSButton *preserveQueueCheckbox;
 @property (nonatomic, readonly) NSButton *keepPlayingPlaylistCheckbox;
+@property (nonatomic, readonly) NSPopUpButton *linkClickPopup;  // link_click (S47)
 @property (nonatomic, readonly) NSButton *sortLibrarySelectionCheckbox;
 @property (nonatomic, readonly) NSTextField *librarySortPatternField;
 @property (nonatomic, readonly) NSTextField *librarySortNote;  // its note, or its typo warning

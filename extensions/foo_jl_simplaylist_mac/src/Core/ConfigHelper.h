@@ -126,6 +126,10 @@ static const char* const kDebugRendering = "debug_rendering";
 // Drag to Finder: move files by default (instead of copy)
 static const char* const kDragToFinderMove = "drag_to_finder_move";
 
+// A click on an artist or album link (S47): 0 opens it in the Browser, 1 edits the tag; any other value reads as 0
+// (SimPlaylistSettings.h's acceptedLinkClick). Written only when the user changes it.
+static const char* const kLinkClick = "link_click";
+
 // Queue column display style: 0 = brackets [1], 1 = accent color
 static const char* const kQueueDisplayStyle = "queue_display_style";
 

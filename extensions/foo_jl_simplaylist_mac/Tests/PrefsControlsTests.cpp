@@ -72,6 +72,7 @@ const Expected kExpected[] = {
     {"search_mode", simplaylist_config::kDefaultSearchMode, Kind::Popup, Notify::Settings, Page::Behavior},
     {"search_split_local", simplaylist_config::kDefaultSearchSplitLocal, Kind::Checkbox,
      Notify::Settings, Page::Behavior},
+    {"link_click", simplaylist_config::kDefaultLinkClick, Kind::Popup, Notify::Redraw, Page::Behavior},
 };
 
 }  // namespace
@@ -79,9 +80,10 @@ const Expected kExpected[] = {
 int main() {
     g_context = "the rows";
     CHECK_EQ(kPrefsControlCount, std::size(kExpected), "one row per frozen key");
-    CHECK_EQ(kPrefsControlCount, 29,
-             "29 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
-             "linked_display_style and search_display_style (A2b), search_mode and search_split_local (S43)");
+    CHECK_EQ(kPrefsControlCount, 30,
+             "30 controls: 22 from the design's list, album_art_size (N14), album_colors (P13 S1), search_engine (U2-2), "
+             "linked_display_style and search_display_style (A2b), search_mode and search_split_local (S43), "
+             "link_click (S47)");
 
     std::set<std::string> ids;
     std::set<std::string> keys;
@@ -115,6 +117,7 @@ int main() {
     CHECK_EQ(prefsControlById("now_playing_shading")->defaultValue, 1, "highlight on");
     CHECK_EQ(prefsControlById("album_art_size")->defaultValue, 64, "64 px");
     CHECK_EQ(prefsControlById("drag_to_finder_move")->defaultValue, 0, "copy by default");
+    CHECK_EQ(prefsControlById("link_click")->defaultValue, 0, "a click on a link opens it");
     CHECK_EQ(prefsControlById("album_colors")->defaultValue, 0, "album colors off: opt-in");
     CHECK_EQ(prefsControlById("linked_display_style")->defaultValue, 1, "linked playlists in Rows");
     CHECK_EQ(prefsControlById("search_display_style")->defaultValue, -1, "the search view the same as playlists");

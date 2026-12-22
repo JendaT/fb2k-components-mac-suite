@@ -114,6 +114,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // until the next -draggingUpdated:. -performDragOperation: asks again for itself.
 @property (nonatomic, assign) NSInteger dropTargetRow;
 @property (nonatomic, assign) BOOL debugRendering;   // Show diagnostic text on rendering anomalies
+@property (nonatomic, assign) long linkClick;  // A click on a link: 0 opens it, 1 edits the tag (link_click)
 @property (nonatomic, assign) BOOL dragToFinderMove;  // A drag to Finder moves files by default, instead of copying
 @property (nonatomic, strong) NSDictionary *currentDragData;  // Internal drag data, passed via draggingSource
 @property (nonatomic, strong) id currentDragSnapshot;  // Delegate's capture at drag start, read via draggingSource. Never archived.
@@ -319,6 +320,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 
     _debugRendering = settings.debugRendering;
     _dragToFinderMove = settings.dragToFinderMove;
+    _linkClick = settings.linkClick;
     _albumColors = settings.albumColors;
     _displayStyle = (simplaylist::DisplayStyle)settings.displayStyle;
     _gridTileSize = settings.gridTileSize;
