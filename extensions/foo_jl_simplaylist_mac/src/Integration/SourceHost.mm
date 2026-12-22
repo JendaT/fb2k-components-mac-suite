@@ -785,6 +785,7 @@ std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
             source.name = localScopeName(scope, p.name);
             source.enterOnly = (p.caps & jl_cap_enter_only) != 0;
             source.takesSyntax = (p.caps & jl_cap_query_syntax) != 0;
+            source.hasSettings = (p.caps & jl_cap_settings) != 0;
             source.searchDeadlineMs = p.searchDeadline;
             source.kinds = p.kinds;  // jl_kind_bit()s, as SearchSession::kindBit()s
             // Syntax always runs on Local's core: under the own engine too it waits the core's debounce (S36).

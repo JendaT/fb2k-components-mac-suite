@@ -13,7 +13,7 @@
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
 //  markSource; the syntax debounce. S43 (K2): a source's track total as the search goes, and the marked line's "↵ to show".
 //  S47: the sources' order; a search that ends signed out, and the states read after it; Show all
-//  counting mixes.
+//  counting mixes; no button without settings.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -502,6 +502,23 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL is loading…", "loading with no reason");
     states.setState(0, kTidal, SourceState::NeedsSetup);
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
+
+    // S47: a source with no settings to open says the same with no button.
+    for (bool settings : {true, false}) {
+        Source source{"Cloud", 0, false, false, 0};
+        source.hasSettings = settings;
+        Session one({source});
+        one.typed(0, "x", false);
+        one.done(0, one.due(0)[0].generation, Status::SignedOut);
+        CHECK_STR(one.line(0, 0).text, "Sign in to search Cloud ↵", "a search ended signed out");
+        CHECK_STR(one.line(0, 0).action, settings ? "Sign In…" : "", "its button, with settings only");
+        one.setState(0, 0, SourceState::SignedOut);
+        CHECK_STR(one.line(0, 0).text, "Sign in to search Cloud ↵", "signed out");
+        CHECK_STR(one.line(0, 0).action, settings ? "Sign In…" : "", "its button, with settings only");
+        one.setState(0, 0, SourceState::NeedsSetup);
+        CHECK_STR(one.line(0, 0).text, "Cloud needs setting up ↵", "needs setup");
+        CHECK_STR(one.line(0, 0).action, settings ? "Set Up…" : "", "its button, with settings only");
+    }
 }
 
 // U3-1 P1: a page's rows copied, the page's kind kept, at most the limit; room() says how many a page would take.

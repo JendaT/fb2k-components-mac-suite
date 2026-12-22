@@ -156,6 +156,7 @@ struct Source {
     // An unknown total means more than the rows (D24, the host's for Local, whose albums and artists come from its
     // first hits): the count prints its rows with "+" at any count, not only at kRowsPerKind (S31).
     bool unknownIsPartial = false;
+    bool hasSettings = true;  // jl_cap_settings: without it nothing answers a line's button, so it has none (S47)
 };
 
 // A delivered row as the session keeps it: a copy of the jl_entity_view fields the results draw and act on (a view is
@@ -245,7 +246,7 @@ struct TrackTotal {
 struct Line {
     bool visible = false;
     std::string text;    // the marked source's ends in " ↵", or in " · ↵ to show"
-    std::string action;  // a button after the text: "Sign In…", "Set Up…"; empty for none
+    std::string action;  // a button after the text: "Sign In…", "Set Up…"; empty for none, and without hasSettings
     bool marked = false;
 };
 
@@ -606,6 +607,7 @@ public:
         } else {
             out.text = name;
         }
+        if (!m_sources[source].hasSettings) out.action.clear();
         out.marked = marked() == source;
         if (out.marked) out.text += toShow && run.totals[(size_t)EntityKind::Track] != 0 ? " · ↵ to show" : " ↵";
         return out;
