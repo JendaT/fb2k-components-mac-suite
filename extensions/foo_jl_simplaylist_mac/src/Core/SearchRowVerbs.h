@@ -7,8 +7,9 @@
 //  - A track row: Return plays the section's held rows of its kind (at most 10, "loaded") from this row, in the
 //    provider's natural context for the kind (Single: that one row); Show shows them in the Browser; Queue queues this
 //    track.
-//  - A container row (album, artist; playlist and mix too, which stand for their tracks): Return and Show show its
-//    tracks in the Browser; Queue queues them. Always through the provider's resolve().
+//    A mix with a location is one playable track (S45), and does the same among the source's mixes.
+//  - A container row (album, artist, playlist, a mix with no location), which stands for its tracks: Return and Show
+//    show them in the Browser; Queue queues them. Always through the provider's resolve().
 //  - Show all: Return and Show are Return in the field for its source; Queue does nothing.
 //  - An item that isn't usable (stale, placeholder, blank, a title or header) does nothing; with Browsing off any verb
 //    that would act shows Browsing's prompt instead, and nothing is resolved or written. No Play Next (D222's deferral).
@@ -66,7 +67,7 @@ struct Plan {
     }
 };
 
-// A row that stands for its tracks: a Show, never a Play.
+// A row that stands for its tracks: a Show, never a Play. A mix does unless it has a location (rowVerbPlan's playable).
 inline bool isContainer(EntityKind kind) {
     return kind == EntityKind::Album || kind == EntityKind::Artist || kind == EntityKind::Playlist ||
            kind == EntityKind::Mix;
@@ -74,15 +75,15 @@ inline bool isContainer(EntityKind kind) {
 
 // target, and for a row its kind and index (its place among the held rows of its kind, SlotRef::index); context the
 // provider's for that kind; usable whether the item is still usable (SearchSession::stillUsable); hasHandles whether every
-// held row of the kind has a handle.
+// held row of the kind has a handle; playable whether the row has a location, which makes a mix a track.
 inline Plan rowVerbPlan(Target target, EntityKind kind, uint32_t index, Verb verb, Context context, bool browsingOn,
-                        bool usable, bool hasHandles) {
+                        bool usable, bool hasHandles, bool playable = false) {
     Plan plan;
     if (!usable) return plan;
     if (target == Target::ShowAll) {
         if (verb == Verb::Queue) return plan;
         plan.action = Action::ShowAll;
-    } else if (kind == EntityKind::Track) {
+    } else if (kind == EntityKind::Track || (kind == EntityKind::Mix && playable)) {
         plan.resolve = hasHandles ? Resolve::None : Resolve::TrackRefs;
         switch (verb) {
             case Verb::Return:

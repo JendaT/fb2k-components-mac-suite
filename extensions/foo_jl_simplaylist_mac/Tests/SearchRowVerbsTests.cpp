@@ -114,6 +114,25 @@ void testDesignRows() {
           "containers");
 }
 
+void testPlayableMix() {
+    g_context = "a mix with a location (S45)";
+    for (Verb verb : kVerbs) {
+        for (Context context : kContexts) {
+            for (bool handles : {true, false}) {
+                CHECK(rowVerbPlan(Target::Row, EntityKind::Mix, 2, verb, context, true, true, handles, true) ==
+                          expected(EntityKind::Track, 2, verb, context, handles),
+                      "does as a track");
+                CHECK(rowVerbPlan(Target::Row, EntityKind::Album, 2, verb, context, true, true, handles, true) ==
+                          expected(EntityKind::Album, 2, verb, context, handles),
+                      "a location makes no track of an album");
+            }
+        }
+    }
+    CHECK(rowVerbPlan(Target::Row, EntityKind::Mix, 2, Verb::Return, Context::Single, true, true, false, true) ==
+              (Plan{Action::PlaySingle, Resolve::TrackRefs, 0}),
+          "Mixcloud's Return plays that mix alone");
+}
+
 void testShowAll() {
     g_context = "Show all";
     for (Verb verb : {Verb::Return, Verb::Show}) {
@@ -143,6 +162,7 @@ void testShows() {
 int main() {
     testTable();
     testDesignRows();
+    testPlayableMix();
     testShowAll();
     testShows();
     TEST_MAIN_END();

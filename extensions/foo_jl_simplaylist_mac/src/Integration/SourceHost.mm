@@ -402,7 +402,9 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
             return rowVerbPlan(Target::ShowAll, SearchSession::EntityKind::Query, 0, verb, Context::List, on, usable,
                                false);
         }
-        if (item.type != SearchSession::ItemType::Row || !session.rowOf(item)) return Plan{};
+        const SearchSession::RowData *row = item.type == SearchSession::ItemType::Row ? session.rowOf(item) : nullptr;
+        if (!row) return Plan{};
+        const bool playable = !row->location.empty();
         Provider &p = provider(item.source);
         jl_context context = jl_context_list;
         if (!guarded(p, "natural_context", [&] { context = p.service->natural_context((jl_entity_kind)item.ref.kind); })) {
@@ -411,7 +413,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         }
         return rowVerbPlan(Target::Row, item.ref.kind, item.ref.index, verb,
                            context == jl_context_single ? Context::Single : Context::List, on, usable,
-                           allHandles(item.source, item.ref.kind));
+                           allHandles(item.source, item.ref.kind), playable);
     }
 
     // A Show's key (S43) but for what it shows: the source, its scope, the engine as stored now, the search, and for a
@@ -1024,7 +1026,7 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
             use.then = Then::Play;
             use.single = plan.action == Action::PlaySingle;
             use.start = use.single ? 0 : plan.start;
-            use.failText = p.name + " couldn't play this track";
+            use.failText = p.name + " couldn't play this " + noun;
             break;
         case Action::ShowTracks:
             use.then = Then::Show;
@@ -1078,7 +1080,7 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
             if (i < held.size()) rows.push_back(held[i]);
         }
         for (const SearchSession::RowData &r : rows) {
-            refs.push_back(jl_entity_ref{jl_kind_track, r.id.c_str(), r.location.c_str(), r.subsong});
+            refs.push_back(jl_entity_ref{(jl_entity_kind)kind, r.id.c_str(), r.location.c_str(), r.subsong});
         }
         use.refs = refs.size();
         if (use.then == Then::Play) {
