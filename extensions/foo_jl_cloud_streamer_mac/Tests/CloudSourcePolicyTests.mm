@@ -4,7 +4,7 @@
 //
 //  Unit tests for CloudSourcePolicy (provider identity, error and state
 //  mapping, the resolve(query) decision, row mapping and metadata seeding).
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Compiled standalone against Tests/FakeSDK; gating phase of Scripts/build.sh.
 //
 
 #import <Foundation/Foundation.h>
@@ -39,119 +39,125 @@ static std::string g_context;
         }                                                                        \
     } while (0)
 
-static bool isStatus(const CloudSearchStatus& s, cs_status status, const char* message, bool needsSetup) {
-    return s.status == status && s.message == message && s.needsSetup == needsSetup;
+static bool isStatus(const CloudSearchStatus& s, jl_source_status status, const char* message,
+                     const char* resolveMessage) {
+    return s.status == status && s.message == message && s.resolveMessage == resolveMessage;
 }
 
 int main(void) {
     @autoreleasepool {
-
-    // --- Enum values match the jl_source_api.h v1 draft ---
-    {
-        g_context = "draft-values";
-        CHECK(cs_kind_track == 0 && cs_kind_album == 1 && cs_kind_artist == 2 && cs_kind_playlist == 3 &&
-              cs_kind_mix == 4 && cs_kind_query == 5, "kinds");
-        CHECK(cs_kind_bit(cs_kind_mix) == 16u, "kind bit");
-        CHECK(cs_cap_resolve == 1u && cs_cap_enter_only == 2u && cs_cap_query_syntax == 4u &&
-              cs_cap_settings == 8u, "caps");
-        CHECK(cs_state_ready == 0 && cs_state_signed_out == 1 && cs_state_offline == 2 &&
-              cs_state_needs_setup == 3 && cs_state_loading == 4, "states");
-        CHECK(cs_context_list == 0 && cs_context_single == 1, "contexts");
-        CHECK(cs_status_ok == 0 && cs_status_cancelled == 1 && cs_status_failed == 2 &&
-              cs_status_query_error == 3 && cs_status_signed_out == 4 && cs_status_offline == 5 &&
-              cs_status_rate_limited == 6 && cs_status_timeout == 7, "statuses");
-    }
 
     // --- Identity ---
     {
         g_context = "identity-soundcloud";
         CloudSourceIdentity sc = identityFor(CloudService::SoundCloud);
         CHECK(std::strcmp(sc.name, "SoundCloud") == 0, "name");
-        CHECK(sc.caps == (cs_cap_enter_only | cs_cap_resolve), "enter only, resolve");
-        CHECK(sc.kinds == (cs_kind_bit(cs_kind_track) | cs_kind_bit(cs_kind_query)), "track and query");
+        CHECK(sc.caps == (jl_cap_enter_only | jl_cap_resolve | jl_cap_settings), "enter only, resolve, settings");
+        CHECK(sc.kinds == jl_kind_bit(jl_kind_track), "tracks, never the query kind");
         CHECK(sc.debounceMs == 0, "no debounce");
-        CHECK(sc.searchDeadlineMs == 35000, "search deadline above yt-dlp's 30 s");
+        CHECK(sc.searchDeadlineMs == 35000, "search deadline");
         CHECK(sc.resolveDeadlineMs == 0, "resolve deadline: host default");
-        CHECK(naturalContext(CloudService::SoundCloud, cs_kind_track) == cs_context_list, "track plays as list");
-        CHECK(naturalContext(CloudService::SoundCloud, cs_kind_query) == cs_context_list, "query plays as list");
+        CHECK(naturalContext(CloudService::SoundCloud, jl_kind_track) == jl_context_list, "track plays as list");
+        CHECK(naturalContext(CloudService::SoundCloud, jl_kind_query) == jl_context_list, "query plays as list");
 
         g_context = "identity-mixcloud";
         CloudSourceIdentity mc = identityFor(CloudService::Mixcloud);
         CHECK(std::strcmp(mc.name, "Mixcloud") == 0, "name");
-        CHECK(mc.caps == cs_cap_resolve, "resolve only");
-        CHECK(mc.kinds == (cs_kind_bit(cs_kind_mix) | cs_kind_bit(cs_kind_query)), "mix and query");
+        CHECK(mc.caps == jl_cap_resolve, "resolve only: never signed out, never needs setup");
+        CHECK(mc.kinds == jl_kind_bit(jl_kind_mix), "mixes, never the query kind");
         CHECK(mc.debounceMs == 400, "debounce 400");
         CHECK(mc.searchDeadlineMs == 0 && mc.resolveDeadlineMs == 0, "host default deadlines");
-        CHECK(naturalContext(CloudService::Mixcloud, cs_kind_mix) == cs_context_single, "mix plays alone");
-        CHECK(naturalContext(CloudService::Mixcloud, cs_kind_query) == cs_context_list, "query plays as list");
+        CHECK(naturalContext(CloudService::Mixcloud, jl_kind_mix) == jl_context_single, "mix plays alone");
+        CHECK(naturalContext(CloudService::Mixcloud, jl_kind_query) == jl_context_list, "query plays as list");
 
         g_context = "identity-unknown";
         CloudSourceIdentity none = identityFor(CloudService::Unknown);
         CHECK(std::strcmp(none.name, "") == 0 && none.caps == 0 && none.kinds == 0, "empty identity");
     }
 
-    // --- Max results ---
+    // --- Own timeouts end before the host's deadlines ---
     {
-        g_context = "max-results";
-        CHECK(providerMaxResults(0) == 1, "0 -> 1");
-        CHECK(providerMaxResults(1) == 1, "1 -> 1");
-        CHECK(providerMaxResults(10) == 10, "10 -> 10");
-        CHECK(providerMaxResults(50) == 50, "50 -> 50");
-        CHECK(providerMaxResults(51) == 50, "51 -> 50");
-        CHECK(providerMaxResults(UINT32_MAX) == 50, "max -> 50");
+        g_context = "timeouts";
+        CHECK(searchTimeoutSeconds(CloudService::SoundCloud) == 28, "SoundCloud 28 s");
+        CHECK(searchTimeoutSeconds(CloudService::Mixcloud) == 12, "Mixcloud 12 s");
+        CHECK((searchTimeoutSeconds(CloudService::SoundCloud) + 5) * 1000u <
+                  identityFor(CloudService::SoundCloud).searchDeadlineMs, "room for the version check");
+        CHECK(kCloudProviderMaxResults == 50, "always asks for 50");
     }
 
     // --- Error mapping ---
     {
-        g_context = "errors-common";
         for (CloudService s : {CloudService::SoundCloud, CloudService::Mixcloud}) {
-            CHECK(isStatus(mapSearchError(s, JLCloudError::SearchNoResults, false, "No results found"),
-                           cs_status_ok, "", false), "100 -> ok, 0 rows");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::None, false, ""), cs_status_ok, "", false),
-                  "none -> ok");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::SearchCancelled, false, "Search cancelled"),
-                           cs_status_cancelled, "", false), "101 -> cancelled");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::Cancelled, false, "x"), cs_status_cancelled, "", false),
-                  "1 -> cancelled");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::SearchTimeout, false, "timed out"),
-                           cs_status_timeout, "timed out", false), "102 -> timeout");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::Timeout, false, ""),
-                           cs_status_timeout, "Timeout", false), "2 -> timeout, default message");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::RateLimited, false, "HTTP error: 429"),
-                           cs_status_rate_limited, "HTTP error: 429", false), "24 -> rate limited");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::YtDlpFailed, false, "exit 1"),
-                           cs_status_failed, "exit 1", false), "13 -> failed with message");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::YtDlpParseError, false, "bad json"),
-                           cs_status_failed, "bad json", false), "other -> failed with message");
-            CHECK(isStatus(mapSearchError(s, JLCloudError::TrackUnavailable, false, ""),
-                           cs_status_failed, "Track unavailable", false), "other, no message -> default text");
+            const std::string name = identityFor(s).name;
+            const std::string busy = name + " is busy";
+            const std::string offline = name + " is offline";
+            g_context = "errors " + name;
+            for (bool down : {false, true}) {
+                CHECK(isStatus(mapSearchError(s, JLCloudError::None, down), jl_source_ok, "", ""), "none -> ok");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::SearchNoResults, down), jl_source_ok, "", ""),
+                      "100 -> ok, 0 rows");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::Cancelled, down), jl_source_cancelled, "", ""),
+                      "1 -> cancelled");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::SearchCancelled, down), jl_source_cancelled, "", ""),
+                      "101 -> cancelled");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::Timeout, down), jl_source_timeout, "", ""),
+                      "2 -> timeout");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::SearchTimeout, down), jl_source_timeout, "", ""),
+                      "102 -> timeout");
+                CHECK(isStatus(mapSearchError(s, JLCloudError::RateLimited, down), jl_source_rate_limited, "",
+                               busy.c_str()), "24 -> rate limited");
+                for (JLCloudError e : {JLCloudError::YtDlpNotFound, JLCloudError::YtDlpNotExecutable,
+                                       JLCloudError::YtDlpInvalidPath}) {
+                    CHECK(isStatus(mapSearchError(s, e, down), jl_source_failed, "yt-dlp isn't working",
+                                   "yt-dlp isn't working"), "10/11/12 -> failed, short message");
+                }
+            }
+            for (JLCloudError e : {JLCloudError::YtDlpFailed, JLCloudError::YtDlpParseError,
+                                   JLCloudError::NetworkError, JLCloudError::TrackUnavailable}) {
+                CHECK(isStatus(mapSearchError(s, e, false), jl_source_failed, "", ""), "other -> failed, host's words");
+                CHECK(isStatus(mapSearchError(s, e, true), jl_source_offline, "", offline.c_str()),
+                      "other, network down -> offline");
+            }
         }
-
-        g_context = "errors-setup";
-        for (JLCloudError e : {JLCloudError::YtDlpNotFound, JLCloudError::YtDlpNotExecutable,
-                               JLCloudError::YtDlpInvalidPath}) {
-            CHECK(isStatus(mapSearchError(CloudService::SoundCloud, e, false, "yt-dlp not available"),
-                           cs_status_failed, "SoundCloud needs yt-dlp", true), "10/11/12 -> failed, needs setup");
-        }
-
-        g_context = "errors-network";
-        CHECK(isStatus(mapSearchError(CloudService::SoundCloud, JLCloudError::NetworkError, false, "no route"),
-                       cs_status_offline, "no route", false), "SoundCloud 20 -> offline");
-        CHECK(isStatus(mapSearchError(CloudService::Mixcloud, JLCloudError::NetworkError, true, "offline"),
-                       cs_status_offline, "offline", false), "Mixcloud 20, network down -> offline");
-        CHECK(isStatus(mapSearchError(CloudService::Mixcloud, JLCloudError::NetworkError, false, "HTTP error: 500"),
-                       cs_status_failed, "HTTP error: 500", false), "Mixcloud 20 otherwise -> failed");
     }
 
-    // --- State ---
+    // --- State: setup, then offline, then ready ---
     {
         g_context = "state";
-        CloudSourceState missing = stateFor(CloudService::SoundCloud, false);
-        CHECK(missing.state == cs_state_needs_setup, "SoundCloud without yt-dlp needs setup");
-        CHECK_EQ(missing.reason, std::string("SoundCloud needs yt-dlp"), "reason");
-        CloudSourceState ready = stateFor(CloudService::SoundCloud, true);
-        CHECK(ready.state == cs_state_ready && ready.reason.empty(), "SoundCloud with yt-dlp ready");
-        CHECK(stateFor(CloudService::Mixcloud, false).state == cs_state_ready, "Mixcloud never needs yt-dlp");
+        for (bool down : {false, true}) {
+            CloudSourceState missing = stateFor(CloudService::SoundCloud, false, down);
+            CHECK(missing.state == jl_state_needs_setup, "SoundCloud without yt-dlp needs setup, online or not");
+            CHECK_EQ(missing.reason, std::string("SoundCloud needs yt-dlp"), "reason");
+        }
+        CloudSourceState ready = stateFor(CloudService::SoundCloud, true, false);
+        CHECK(ready.state == jl_state_ready && ready.reason.empty(), "SoundCloud with yt-dlp ready");
+        CloudSourceState offline = stateFor(CloudService::SoundCloud, true, true);
+        CHECK(offline.state == jl_state_offline && offline.reason.empty(), "SoundCloud offline, host's words");
+        CHECK(stateFor(CloudService::Mixcloud, false, false).state == jl_state_ready, "Mixcloud never needs yt-dlp");
+        CHECK(stateFor(CloudService::Mixcloud, false, true).state == jl_state_offline, "Mixcloud offline");
+    }
+
+    // --- Playable locations ---
+    {
+        g_context = "playable";
+        CHECK(isPlayableRow("soundcloud://user/track"), "SoundCloud track");
+        CHECK(isPlayableRow("mixcloud://dj/deep-mix"), "Mixcloud mix");
+        CHECK(!isPlayableRow("soundcloud://user"), "profile");
+        CHECK(!isPlayableRow("soundcloud://user/sets/best"), "SoundCloud playlist");
+        CHECK(!isPlayableRow("mixcloud://dj/playlists/best"), "Mixcloud playlist");
+        CHECK(!isPlayableRow("https://api-v2.soundcloud.com/tracks/1"), "API address");
+        CHECK(!isPlayableRow("https://soundcloud.com/user/track"), "web address");
+        CHECK(!isPlayableRow(""), "none");
+    }
+
+    // --- The message for refs that gave no track ---
+    {
+        g_context = "not-found";
+        CHECK_EQ(notFoundMessage(CloudService::SoundCloud, 0), std::string(""), "none");
+        CHECK_EQ(notFoundMessage(CloudService::SoundCloud, 1), std::string("1 track couldn't be found"), "one track");
+        CHECK_EQ(notFoundMessage(CloudService::SoundCloud, 2), std::string("2 tracks couldn't be found"), "tracks");
+        CHECK_EQ(notFoundMessage(CloudService::Mixcloud, 1), std::string("1 mix couldn't be found"), "one mix");
+        CHECK_EQ(notFoundMessage(CloudService::Mixcloud, 3), std::string("3 mixes couldn't be found"), "mixes");
     }
 
     // --- resolve(query) decision ---
@@ -178,7 +184,7 @@ int main(void) {
         in.thumbnailURL = "https://i1.sndcdn.com/a.jpg";
         in.duration = 245.5;
         CloudEntityRow row = mapRow(CloudService::SoundCloud, in);
-        CHECK(row.kind == cs_kind_track, "kind track");
+        CHECK(row.kind == jl_kind_track, "kind track");
         CHECK_EQ(row.id, std::string("123"), "id");
         CHECK_EQ(row.location, std::string("soundcloud://uploader/track"), "location is the internal URL");
         CHECK(row.subsong == 0, "subsong 0");
@@ -203,7 +209,7 @@ int main(void) {
         mix.internalURL = "mixcloud://dj/deep-mix";
         mix.duration = 3600;
         CloudEntityRow mrow = mapRow(CloudService::Mixcloud, mix);
-        CHECK(mrow.kind == cs_kind_mix, "kind mix");
+        CHECK(mrow.kind == jl_kind_mix, "kind mix");
         CHECK_EQ(mrow.id, std::string("dj/deep-mix"), "id username/slug");
         CHECK_EQ(mrow.location, std::string("mixcloud://dj/deep-mix"), "location internal");
     }

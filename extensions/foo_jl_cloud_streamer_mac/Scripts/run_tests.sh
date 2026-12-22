@@ -4,6 +4,8 @@
 #
 # The models under test are Foundation-only (no foobar2000 SDK), so they
 # compile standalone with clang in ~1s — no Xcode target or SDK needed.
+# Tests of code that includes shared/jl_source_api.h get a small stand-in for
+# the SDK header from Tests/FakeSDK.
 # Invoked as a gating phase by build.sh; exits non-zero on any failure.
 
 set -e
@@ -14,7 +16,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-CXXFLAGS=(-x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall -framework Foundation)
+CXXFLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -framework Foundation)
 
 echo "==> Compiling unit tests (URLUtils)..."
 clang++ "${CXXFLAGS[@]}" \
@@ -62,7 +64,7 @@ clang++ "${CXXFLAGS[@]}" \
     -o "$TEST_BUILD_DIR/search_dispatcher_tests"
 
 echo "==> Compiling unit tests (CloudSourcePolicy)..."
-clang++ "${CXXFLAGS[@]}" \
+clang++ "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
     "$PROJECT_DIR/Tests/CloudSourcePolicyTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/source_policy_tests"

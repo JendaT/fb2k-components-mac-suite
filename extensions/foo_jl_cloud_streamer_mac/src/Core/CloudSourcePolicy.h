@@ -2,10 +2,10 @@
 //  CloudSourcePolicy.h
 //  foo_jl_cloud_streamer_mac
 //
-//  Pure decisions for the future SoundCloud and Mixcloud search providers:
-//  source identity, error and state mapping, the resolve(query) join
-//  decision, row mapping and metadata seeding. C++17, header-only, no SDK,
-//  so the unit tests compile it standalone.
+//  Pure decisions for the SoundCloud and Mixcloud search sources: identity,
+//  error and state mapping, the resolve(query) join decision, row mapping and
+//  metadata seeding. Header-only. The enums are jl_source_api.h's; the unit
+//  tests compile it against Tests/FakeSDK.
 //
 
 #pragma once
@@ -13,57 +13,18 @@
 #include "CloudErrors.h"
 #include "TrackInfo.h"
 #include "URLUtils.h"
-#include <algorithm>
+#include "../../../../shared/jl_source_api.h"
 #include <cstdint>
 #include <string>
 
 namespace cloud_streamer {
 
-// Local copies of the shared/jl_source_api.h v1 draft values. Replace with the
-// header's enums when it lands; the numbers must stay equal to the header's.
-enum cs_kind : uint32_t {
-    cs_kind_track = 0,
-    cs_kind_album = 1,
-    cs_kind_artist = 2,
-    cs_kind_playlist = 3,
-    cs_kind_mix = 4,
-    cs_kind_query = 5,
-};
-constexpr uint32_t cs_kind_bit(cs_kind k) { return 1u << (uint32_t)k; }
-
-enum : uint32_t {
-    cs_cap_resolve = 1u << 0,
-    cs_cap_enter_only = 1u << 1,
-    cs_cap_query_syntax = 1u << 2,
-    cs_cap_settings = 1u << 3,
-};
-
-enum cs_state : uint32_t {
-    cs_state_ready = 0,
-    cs_state_signed_out = 1,
-    cs_state_offline = 2,
-    cs_state_needs_setup = 3,
-    cs_state_loading = 4,
-};
-
-enum cs_context : uint32_t {
-    cs_context_list = 0,
-    cs_context_single = 1,
-};
-
-enum cs_status : uint32_t {
-    cs_status_ok = 0,
-    cs_status_cancelled = 1,
-    cs_status_failed = 2,
-    cs_status_query_error = 3,
-    cs_status_signed_out = 4,
-    cs_status_offline = 5,
-    cs_status_rate_limited = 6,
-    cs_status_timeout = 7,
-};
-
 constexpr const char* kSoundCloudNeedsYtDlp = "SoundCloud needs yt-dlp";
-constexpr uint32_t kCloudProviderMaxResults = 50;
+constexpr const char* kYtDlpNotWorking = "yt-dlp isn't working";
+
+// What every search asks its backend for, whatever the host's limit: Return
+// then takes the whole result from the search already made.
+constexpr int kCloudProviderMaxResults = 50;
 
 // ---------------------------------------------------------------------------
 // Identity
@@ -83,15 +44,16 @@ inline CloudSourceIdentity identityFor(CloudService service) {
         case CloudService::SoundCloud:
             identity.name = "SoundCloud";
             // One yt-dlp run per query, so searched on Return only.
-            identity.caps = cs_cap_enter_only | cs_cap_resolve;
-            identity.kinds = cs_kind_bit(cs_kind_track) | cs_kind_bit(cs_kind_query);
-            // Above yt-dlp's own 30 s, so the search reports its own timeout first.
+            identity.caps = jl_cap_enter_only | jl_cap_resolve | jl_cap_settings;
+            identity.kinds = jl_kind_bit(jl_kind_track);
+            // Above searchTimeoutSeconds and a 5 s version check, so the
+            // search reports its own timeout first.
             identity.searchDeadlineMs = 35000;
             break;
         case CloudService::Mixcloud:
             identity.name = "Mixcloud";
-            identity.caps = cs_cap_resolve;
-            identity.kinds = cs_kind_bit(cs_kind_mix) | cs_kind_bit(cs_kind_query);
+            identity.caps = jl_cap_resolve;
+            identity.kinds = jl_kind_bit(jl_kind_mix);
             identity.debounceMs = 400;
             break;
         default:
@@ -100,81 +62,68 @@ inline CloudSourceIdentity identityFor(CloudService service) {
     return identity;
 }
 
-// A Mixcloud mix plays alone instead of rolling on to the next hit.
-inline cs_context naturalContext(CloudService service, cs_kind kind) {
-    return (service == CloudService::Mixcloud && kind == cs_kind_mix) ? cs_context_single : cs_context_list;
+// The one kind of row the service gives.
+inline jl_entity_kind rowKind(CloudService service) {
+    return service == CloudService::Mixcloud ? jl_kind_mix : jl_kind_track;
 }
 
-// Rows to ask a backend for: the host's limit, at least 1, at most 50.
-inline int providerMaxResults(uint32_t limit) {
-    return (int)std::max<uint32_t>(1, std::min<uint32_t>(limit, kCloudProviderMaxResults));
+// A Mixcloud mix plays alone instead of rolling on to the next hit.
+inline jl_context naturalContext(CloudService service, jl_entity_kind kind) {
+    return (service == CloudService::Mixcloud && kind == jl_kind_mix) ? jl_context_single : jl_context_list;
+}
+
+// The search's own limit, below the host's deadline (15 s by default).
+inline int searchTimeoutSeconds(CloudService service) {
+    return service == CloudService::Mixcloud ? 12 : 28;
 }
 
 // ---------------------------------------------------------------------------
 // Errors and state
 
+// How a search ended. Both messages are user-facing, "" where the host's own
+// words are used. The backend's raw text belongs in the console: yt-dlp's is
+// long and repeats the search text.
 struct CloudSearchStatus {
-    cs_status status = cs_status_ok;
-    std::string message;      // user-facing
-    bool needsSetup = false;  // get_state should now report needs_setup
+    jl_source_status status = jl_source_ok;
+    std::string message;         // for on_done
+    std::string resolveMessage;  // for on_resolved
 };
 
-inline CloudSearchStatus mapSearchError(CloudService service, JLCloudError code, bool networkDown,
-                                        const std::string& message) {
-    CloudSearchStatus out;
-    auto withMessage = [&](cs_status status) {
-        out.status = status;
-        out.message = message.empty() ? std::string(errorToString(code)) : message;
-    };
-
+inline CloudSearchStatus mapSearchError(CloudService service, JLCloudError code, bool networkDown) {
+    const std::string name = identityFor(service).name;
     switch (code) {
         case JLCloudError::None:
         case JLCloudError::SearchNoResults:
-            out.status = cs_status_ok;  // 0 rows
-            break;
+            return {jl_source_ok, "", ""};  // 0 rows
         case JLCloudError::SearchCancelled:
         case JLCloudError::Cancelled:
-            out.status = cs_status_cancelled;
-            break;
+            return {jl_source_cancelled, "", ""};
         case JLCloudError::SearchTimeout:
         case JLCloudError::Timeout:
-            withMessage(cs_status_timeout);
-            break;
+            return {jl_source_timeout, "", ""};
         case JLCloudError::RateLimited:
-            withMessage(cs_status_rate_limited);
-            break;
+            return {jl_source_rate_limited, "", name + " is busy"};
         case JLCloudError::YtDlpNotFound:
         case JLCloudError::YtDlpNotExecutable:
         case JLCloudError::YtDlpInvalidPath:
-            out.status = cs_status_failed;
-            out.message = kSoundCloudNeedsYtDlp;
-            out.needsSetup = true;
-            break;
-        case JLCloudError::NetworkError:
-            // Mixcloud's 20 also covers HTTP and parse failures; offline only when the network is known down.
-            withMessage((service == CloudService::SoundCloud || networkDown) ? cs_status_offline
-                                                                             : cs_status_failed);
-            break;
+            return {jl_source_failed, kYtDlpNotWorking, kYtDlpNotWorking};
         default:
-            withMessage(cs_status_failed);
-            break;
+            if (networkDown) return {jl_source_offline, "", name + " is offline"};
+            return {jl_source_failed, "", ""};
     }
-    return out;
 }
 
 struct CloudSourceState {
-    cs_state state = cs_state_ready;
-    std::string reason;
+    jl_source_state state = jl_state_ready;
+    std::string reason;  // "": the host's own words
 };
 
-// ytDlpUsable: a file check only (YtDlpWrapper::isValidYtDlpBinary), never a subprocess.
-inline CloudSourceState stateFor(CloudService service, bool ytDlpUsable) {
-    CloudSourceState out;
-    if (service == CloudService::SoundCloud && !ytDlpUsable) {
-        out.state = cs_state_needs_setup;
-        out.reason = kSoundCloudNeedsYtDlp;
-    }
-    return out;
+// ytDlpUsable: a file check only (YtDlpWrapper::isValidYtDlpBinary), never a
+// subprocess. Setup comes first: it is needed whatever the network does.
+inline CloudSourceState stateFor(CloudService service, bool ytDlpUsable, bool networkDown) {
+    if (service == CloudService::SoundCloud && !ytDlpUsable) return {jl_state_needs_setup, kSoundCloudNeedsYtDlp};
+    if (networkDown) return {jl_state_offline, ""};
+    return {jl_state_ready, ""};
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +147,7 @@ inline ResolveQueryPlan resolveQueryPlan(const std::string& text, const std::str
 // ---------------------------------------------------------------------------
 // Rows and metadata
 
-// A search result as plain strings (CloudTrackSeeder builds it from a CloudTrack).
+// A search result as plain strings (CloudRowMapper builds it from a CloudTrack).
 struct CloudRowInput {
     std::string trackId;
     std::string title;
@@ -209,9 +158,9 @@ struct CloudRowInput {
     double duration = 0.0;
 };
 
-// Mirrors jl_entity_view's fields.
+// jl_entity_view with strings of its own.
 struct CloudEntityRow {
-    cs_kind kind = cs_kind_track;
+    jl_entity_kind kind = jl_kind_track;
     std::string id;
     std::string location;
     uint32_t subsong = 0;
@@ -228,9 +177,23 @@ inline std::string playableLocation(const CloudRowInput& in) {
     return in.internalURL.empty() ? in.webURL : in.internalURL;
 }
 
+// Whether playback takes the location: one track or mix under the internal
+// scheme, not a profile, a playlist or an API address.
+inline bool isPlayableRow(const std::string& location) {
+    return URLUtils::isInternalScheme(location) && URLUtils::isPlayableType(URLUtils::parseURL(location).type);
+}
+
+// on_resolved's message for refs that gave no track; "" for none.
+inline std::string notFoundMessage(CloudService service, size_t count) {
+    if (count == 0) return "";
+    const bool mixes = rowKind(service) == jl_kind_mix;
+    const char* noun = count == 1 ? (mixes ? " mix" : " track") : (mixes ? " mixes" : " tracks");
+    return std::to_string(count) + noun + " couldn't be found";
+}
+
 inline CloudEntityRow mapRow(CloudService service, const CloudRowInput& in) {
     CloudEntityRow row;
-    row.kind = (service == CloudService::Mixcloud) ? cs_kind_mix : cs_kind_track;
+    row.kind = rowKind(service);
     row.id = in.trackId;
     row.location = playableLocation(in);
     row.title = in.title;
