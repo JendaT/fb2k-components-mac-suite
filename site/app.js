@@ -1,5 +1,7 @@
 const $ = selector => document.querySelector(selector);
 const icon = name => `<svg aria-hidden="true"><use href="#${name}"/></svg>`;
+const home = $('#home');
+const about = $('#about');
 const detail = $('#detail');
 const query = $('.find input');
 const modal = $('dialog');
@@ -213,7 +215,7 @@ modal.onclick = e => {
 };
 document.addEventListener('keydown', e => {
   if (e.key==='Escape') toggleMenu(false);
-  if (e.key==='/' && detail.hidden && !e.metaKey && !e.ctrlKey && e.target!==query) {
+  if (e.key==='/' && !home.hidden && !e.metaKey && !e.ctrlKey && e.target!==query) {
     e.preventDefault();
     query.focus();
   }
@@ -226,16 +228,30 @@ $('#results').addEventListener('click', event => {
     history.replaceState({ from: link.hash, y: window.scrollY }, '');
   }
 });
+function showAboutLayout() {
+  const shot = demo.scenes + 'listening-room.webp';
+  const image = about.querySelector('img');
+  image.hidden = !images.has(shot);
+  if (!image.hidden) image.src = 'img/' + shot;
+  else image.removeAttribute('src');
+}
+
 function route() {
   const hash = location.hash.slice(1);
   const c = catalog.find(item=>item.id===hash);
   modal.close();
   detail.hidden = !c;
-  $('#home').hidden = !!c;
-  document.title = c ? c.name+' — JL Components' : homeTitle;
+  about.hidden = hash !== 'about';
+  home.hidden = !!c || !about.hidden;
+  const title = c ? c.name : about.querySelector('h1').textContent;
+  document.title = home.hidden ? title+' — JL Components' : homeTitle;
   if (c) renderDetail(c);
   else detail.replaceChildren();
-  if (!c && history.state?.from) {
+  if (!about.hidden) {
+    showAboutLayout();
+    about.focus({preventScroll:true});
+  }
+  if (!home.hidden && history.state?.from) {
     const link = document.querySelector('#results a[href="'+history.state.from+'"]');
     link?.focus({preventScroll:true});
     window.scrollTo(0,history.state.y);
@@ -272,6 +288,7 @@ for (const button of musicButtons) button.onclick = () => {
     detail.querySelectorAll('details').forEach((d,i) => d.open = !!expanded[i]);
     if (shell) detail.querySelector('shell-demo')?.restore(shell);
   }
+  if (!about.hidden) showAboutLayout();
   document.dispatchEvent(new Event('musicchange'));
   window.scrollTo(0, y);
 };
