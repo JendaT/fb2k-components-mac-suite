@@ -120,6 +120,30 @@ static NSData *JLTidalOAuthFormBody(NSArray<NSString *> *keysAndValues) {
 @property (atomic, strong, readwrite, nullable) JLTidalSession *session;
 @end
 
+/// A request's wait before its next attempt. A cancel ends the request at once,
+/// so its slot isn't held until the timer fires. Ends on another queue: a
+/// completion never runs inside -cancel.
+@interface JLTidalRequestWait : NSObject <JLTidalCancellableTask>
+@property (nonatomic, copy) void (^onCancel)(void);
+@end
+
+@implementation JLTidalRequestWait
+- (void)cancel {
+    if (self.onCancel) dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), self.onCancel);
+}
+@end
+
+/// NO when the request was cancelled already: it has been ended, don't wait.
+/// The timer still fires after a cancel and ends the request a second time,
+/// which the handle ignores.
+static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion ending) {
+    JLTidalRequestWait *wait = [[JLTidalRequestWait alloc] init];
+    wait.onCancel = ^{ ending(nil, nil, JLTidalCancelledError()); };
+    if ([handle beginAttemptWithTask:wait]) return YES;
+    ending(nil, nil, JLTidalCancelledError());
+    return NO;
+}
+
 @implementation JLTidalAPI
 
 + (instancetype)shared {
@@ -1525,6 +1549,7 @@ static std::atomic<long> g_requestSlotsInUse{0};
         // Check rate limiting
         NSTimeInterval delay = [[JLTidalRateLimiter shared] currentDelay];
         if (delay > 0) {
+            if (!beginWait(handle, ending)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 [self performRequestWithURL:url method:method body:body formEncoded:formEncoded
@@ -1659,6 +1684,7 @@ static std::atomic<long> g_requestSlotsInUse{0};
                               @"Retrying %@ %@%@ in %.1fs (attempt %ld of %ld)",
                               method, url.host ?: @"?", url.path ?: @"", delay,
                               (long)(attempt + 2), (long)kTidalMaxRequestAttempts] UTF8String]);
+            if (!beginWait(handle, completion)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                 [self performRequestWithURL:url method:method body:body formEncoded:formEncoded

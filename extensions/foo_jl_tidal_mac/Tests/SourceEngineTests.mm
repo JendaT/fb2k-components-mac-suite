@@ -382,6 +382,16 @@ static void testNotSignedIn(void) {
         CHECK_EQ(resolved->prepares, 0, "signed out %d: nothing prepared", rejected);
         CHECK_EQ(requestCount(), 0u, "signed out %d: no request", rejected);
         checkContract(host, "signed out");
+
+        // A cancel in the same turn, with the signed-out ending on its way.
+        RunPtr dropped = search(host, engine, @"q");
+        dropped->task->cancel();
+        RunPtr droppedResolve = resolve(host, engine, @[]);
+        droppedResolve->task->cancel();
+        CHECK(ended(dropped) && ended(droppedResolve), "signed out %d: cancelled ones complete", rejected);
+        CHECK(dropped->status == ts_status_cancelled && droppedResolve->status == ts_status_cancelled,
+              "signed out %d: a cancel is said, not the earlier ending", rejected);
+        CHECK(dropped->completions == 1 && droppedResolve->completions == 1, "signed out %d: once each", rejected);
     }
 }
 

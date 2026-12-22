@@ -96,14 +96,21 @@ struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
         return task;
     }
 
-    // The one way to complete a task.
+    // The one way to complete a task. After a cancel it says cancelled, also when
+    // an earlier ending was already on its way to main.
     void finish(const TaskPtr &task, ts_status status, const std::string &message) {
         if (task->ended || quitting()) return;
         task->ended = true;
+        const bool cancelled = task->cancelled;
         auto done = std::move(task->done);
         task->clear();
         live.erase(task);
-        if (done) done(status, message);
+        if (!done) return;
+        if (cancelled) {
+            done(ts_status_cancelled, std::string());
+        } else {
+            done(status, message);
+        }
     }
 
     void finishLater(TaskPtr task, ts_status status, std::string message) {

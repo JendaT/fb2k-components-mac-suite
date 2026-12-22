@@ -144,7 +144,8 @@ static void testCancelInRetryWait(void) {
     spin(0.15);  // the 503 has been read; the retry is due at 0.5 s
     CHECK_EQ(o.calls, 0, "retry wait: still waiting to retry");
     [h cancel];
-    CHECK(waitUntil(3, ^BOOL { return o.calls > 0; }), "retry wait: completes");
+    CHECK(waitUntil(0.25, ^BOOL { return o.calls > 0 && [JLTidalAPI requestSlotsInUse] == 0; }),
+          "retry wait: ends and gives its slot back before the retry was due");
     CHECK_EQ(o.error.code, JLTidalErrorCancelled, "retry wait: 901 (%ld)", (long)o.error.code);
     spin(0.7);
     CHECK_EQ([StubURLProtocol requests].count, 1u, "retry wait: the retry was never sent (%lu)",
