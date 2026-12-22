@@ -249,6 +249,37 @@ static void testQuitCancelNotRetried(void) {
     CHECK(slotsBack(), "quit: slots back");
 }
 
+// A transport failure, after its retries, is a network failure that carries
+// NSURLSession's domain and code (a timeout reads as one), never the failing
+// URL.
+static void testTransportFailureCarriesCode(void) {
+    const NSInteger codes[] = {NSURLErrorTimedOut, NSURLErrorNotConnectedToInternet};
+    for (NSInteger code : codes) {
+        [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply failWithCode:code];
+        }];
+        JLTidalAPI *api = makeStubbedAPI();
+        Outcome *o = [Outcome new];
+        [api requestWithURL:apiURL(@"/v1/search?query=secret") method:@"GET" body:nil
+                 completion:^(NSDictionary *json, NSError *error) {
+            [o record:json error:error];
+        }];
+        CHECK(waitUntil(6, ^BOOL { return o.calls > 0; }), "transport %ld: completes", (long)code);
+        CHECK_EQ([StubURLProtocol requests].count, 3u, "transport %ld: retried twice", (long)code);
+        CHECK([o.error.domain isEqualToString:JLTidalErrorDomain] && o.error.code == JLTidalErrorNetworkFailure,
+              "transport %ld: still a network failure (%ld)", (long)code, (long)o.error.code);
+        CHECK(o.error.localizedDescription.length > 0, "transport %ld: the transport error's message", (long)code);
+        NSError *underlying = o.error.userInfo[NSUnderlyingErrorKey];
+        CHECK([underlying.domain isEqualToString:NSURLErrorDomain] && underlying.code == code,
+              "transport %ld: carries NSURLSession's code (%ld)", (long)code, (long)underlying.code);
+        CHECK(underlying.userInfo.count == 0, "transport %ld: and nothing else of it, no failing URL", (long)code);
+        NSSet *keys = [NSSet setWithArray:o.error.userInfo.allKeys];
+        NSSet *expected = [NSSet setWithObjects:NSLocalizedDescriptionKey, NSUnderlyingErrorKey, nil];
+        CHECK([keys isEqualToSet:expected], "transport %ld: message and code only", (long)code);
+        CHECK(slotsBack(), "transport %ld: slots back", (long)code);
+    }
+}
+
 // Paged album fetch: page 1 full, page 2 hangs. Cancelling the operation
 // aborts page 2 and starts no page 3.
 static void testPagedFetchCancel(void) {
@@ -509,6 +540,7 @@ int main(void) {
         testCancelDuringRefresh();
         testRefreshReplayUncancelled();
         testQuitCancelNotRetried();
+        testTransportFailureCarriesCode();
         testPagedFetchCancel();
         testSearchURLs();
         testSourceGate();

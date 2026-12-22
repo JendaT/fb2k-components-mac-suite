@@ -109,9 +109,10 @@ std::string artworkURL(NSString *imageID);
 // any request; else ready.
 ts_state sourceState(bool hasSession, TidalRefresh lastRefresh);
 
-// TIDAL error codes (TidalErrors.h) to a status: 200 offline, 202
-// rate_limited, 901 cancelled, 105 signed_out, anything else failed. nil is
-// ok. The sign-in errors depend on why:
+// TIDAL error codes (TidalErrors.h) to a status: 200 offline, or timeout
+// when its underlying error is NSURLErrorTimedOut; 202 rate_limited, 901
+// cancelled, 105 signed_out, anything else failed. nil is ok. The sign-in
+// errors depend on why:
 // - 100/104 without a session or after a rejected refresh: signed_out;
 // - 100/104 after a refresh that failed transiently, and any other 104:
 //   offline, since signing in again would not help;

@@ -40,6 +40,7 @@ static void testNumbers(void) {
     CHECK_EQ((uint32_t)ts_status_signed_out, 4u, "status signed_out");
     CHECK_EQ((uint32_t)ts_status_offline, 5u, "status offline");
     CHECK_EQ((uint32_t)ts_status_rate_limited, 6u, "status rate_limited");
+    CHECK_EQ((uint32_t)ts_status_timeout, 7u, "status timeout");
 }
 
 static void testTrackView(void) {
@@ -214,6 +215,47 @@ static void testStateAndStatus(void) {
     CHECK(f.message == "foreign", "another domain keeps its message");
 }
 
+// A network failure carries NSURLSession's domain and code (TidalAPI.mm):
+// a timeout is timeout, anything else offline.
+static NSError *networkFailure(NSError *underlying) {
+    NSMutableDictionary *info = [@{NSLocalizedDescriptionKey: @"the message"} mutableCopy];
+    if (underlying) info[NSUnderlyingErrorKey] = underlying;
+    return [NSError errorWithDomain:JLTidalErrorDomain code:JLTidalErrorNetworkFailure userInfo:info];
+}
+
+static void testTimeout(void) {
+    NSError *timedOut = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil];
+    TidalSourceStatus t = sourceStatus(networkFailure(timedOut), true, TidalRefresh::ok);
+    CHECK_EQ(t.status, ts_status_timeout, "timed out: timeout (%u)", t.status);
+    CHECK(t.message == "the message" && t.shown.empty(), "timed out: its message for the log, the host's words");
+
+    struct Row { NSString *domain; NSInteger code; };
+    const Row offline[] = {
+        {NSURLErrorDomain, NSURLErrorNotConnectedToInternet},
+        {NSURLErrorDomain, NSURLErrorCannotFindHost},
+        {NSURLErrorDomain, NSURLErrorNetworkConnectionLost},
+        {NSPOSIXErrorDomain, NSURLErrorTimedOut},  // -1001 of another domain is no timeout
+    };
+    for (const Row &row : offline) {
+        NSError *underlying = [NSError errorWithDomain:row.domain code:row.code userInfo:nil];
+        TidalSourceStatus s = sourceStatus(networkFailure(underlying), true, TidalRefresh::ok);
+        CHECK_EQ(s.status, ts_status_offline, "%s %ld: offline (%u)", row.domain.UTF8String, (long)row.code, s.status);
+    }
+    CHECK_EQ(sourceStatus(networkFailure(nil), true, TidalRefresh::ok).status, ts_status_offline,
+             "no underlying error: offline");
+    NSError *notAnError = [NSError errorWithDomain:JLTidalErrorDomain code:JLTidalErrorNetworkFailure
+                                          userInfo:@{NSUnderlyingErrorKey: @"timed out"}];
+    CHECK_EQ(sourceStatus(notAnError, true, TidalRefresh::ok).status, ts_status_offline,
+             "an underlying value that is no error: offline");
+    // Whatever the sign-in state: the request itself never got an answer.
+    CHECK_EQ(sourceStatus(networkFailure(timedOut), true, TidalRefresh::rejected).status, ts_status_timeout,
+             "timed out after a rejected refresh: timeout");
+    // Only a network failure looks at its underlying error.
+    NSError *server = [NSError errorWithDomain:JLTidalErrorDomain code:JLTidalErrorServerError
+                                      userInfo:@{NSUnderlyingErrorKey: timedOut}];
+    CHECK_EQ(sourceStatus(server, true, TidalRefresh::ok).status, ts_status_failed, "a server error stays failed");
+}
+
 // Why a sign-in error happened decides what the user is told.
 static void testSignInErrors(void) {
     struct Row { NSInteger code; bool hasSession; TidalRefresh refresh; ts_status status; const char *shown; };
@@ -258,6 +300,7 @@ static void testResolveMessages(void) {
     CHECK(resolveMessage(ts_status_signed_out) == "Sign in to TIDAL in Preferences", "resolve: signed_out");
     CHECK(resolveMessage(ts_status_offline) == "TIDAL is offline", "resolve: offline");
     CHECK(resolveMessage(ts_status_rate_limited) == "TIDAL is busy. Try again in a moment.", "resolve: rate_limited");
+    CHECK(resolveMessage(ts_status_timeout) == "TIDAL isn't answering", "resolve: timeout");
     CHECK(resolveMessage(ts_status_failed).empty(), "resolve: failed, the host's words");
     CHECK(resolveMessage(ts_status_ok).empty() && resolveMessage(ts_status_cancelled).empty(),
           "resolve: ok and cancelled say nothing");
@@ -272,6 +315,7 @@ int main(void) {
         testAlbumArtistPlaylistViews();
         testArtworkValidation();
         testStateAndStatus();
+        testTimeout();
         testSignInErrors();
         testTotals();
         testResolveMessages();

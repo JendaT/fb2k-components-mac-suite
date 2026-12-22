@@ -53,6 +53,14 @@ bool shownHiRes(NSString *audioQuality, NSArray<NSString *> *mediaTags) {
     return [shown isEqualToString:@"HI_RES_LOSSLESS"] || [shown isEqualToString:@"HI_RES"];
 }
 
+// A network failure whose transport error, carried under
+// NSUnderlyingErrorKey (TidalAPI.mm), was NSURLSession's timeout.
+bool timedOut(NSError *error) {
+    NSError *underlying = error.userInfo[NSUnderlyingErrorKey];
+    return [underlying isKindOfClass:[NSError class]] && [underlying.domain isEqualToString:NSURLErrorDomain] &&
+           underlying.code == NSURLErrorTimedOut;
+}
+
 } // namespace
 
 std::string artworkURL(NSString *imageID) {
@@ -165,7 +173,7 @@ TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh las
             out.status = ts_status_signed_out;
             break;
         case JLTidalErrorNetworkFailure:
-            out.status = ts_status_offline;
+            out.status = timedOut(error) ? ts_status_timeout : ts_status_offline;
             break;
         case JLTidalErrorRateLimited:
             out.status = ts_status_rate_limited;
@@ -195,6 +203,7 @@ std::string resolveMessage(ts_status status) {
         case ts_status_signed_out: return "Sign in to TIDAL in Preferences";
         case ts_status_offline: return "TIDAL is offline";
         case ts_status_rate_limited: return "TIDAL is busy. Try again in a moment.";
+        case ts_status_timeout: return "TIDAL isn't answering";
         default: return std::string();
     }
 }

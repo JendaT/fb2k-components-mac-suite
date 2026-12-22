@@ -477,6 +477,17 @@ static void testSearchErrors(void) {
     CHECK_EQ(offline->status, ts_status_offline, "network error: offline (%u)", offline->status);
     CHECK_EQ(offlineResolve->status, ts_status_offline, "network error: resolve offline");
     CHECK(offlineResolve->message == "TIDAL is offline", "network error: resolve message");
+
+    // A timeout is said as one, not as offline.
+    reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply failWithCode:NSURLErrorTimedOut]; });
+    RunPtr slow = search(host, engine, @"q");
+    RunPtr slowResolve = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    CHECK(ended(slow, 10) && ended(slowResolve, 10), "timeout: completed");
+    CHECK(slow->status == ts_status_timeout && slow->message.empty() && slow->pages.empty(),
+          "timeout: search timeout, the host's words (%u)", slow->status);
+    CHECK_EQ(slowResolve->status, ts_status_timeout, "timeout: resolve timeout (%u)", slowResolve->status);
+    CHECK(slowResolve->message == "TIDAL isn't answering", "timeout: resolve message (%s)",
+          slowResolve->message.c_str());
     checkContract(host, "errors");
 }
 

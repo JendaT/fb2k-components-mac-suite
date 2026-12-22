@@ -34,6 +34,20 @@ static NSError *JLTidalCancelledError(void) {
     return JLTidalError(JLTidalErrorCancelled, @"Cancelled");
 }
 
+// JLTidalErrorNetworkFailure with the transport error's message, as before,
+// and its domain and code under NSUnderlyingErrorKey, so a reader can tell a
+// timeout from no network. Only those two: the transport error's userInfo
+// holds the failing URL, query string included, which must never reach a log.
+static NSError *JLTidalTransportError(NSError *transportError) {
+    NSMutableDictionary *userInfo = [NSMutableDictionary dictionary];
+    if (transportError.localizedDescription) userInfo[NSLocalizedDescriptionKey] = transportError.localizedDescription;
+    if (transportError.domain) {
+        userInfo[NSUnderlyingErrorKey] = [NSError errorWithDomain:transportError.domain code:transportError.code
+                                                         userInfo:nil];
+    }
+    return [NSError errorWithDomain:JLTidalErrorDomain code:JLTidalErrorNetworkFailure userInfo:userInfo];
+}
+
 #pragma mark - Pagination
 
 // Hard cap per collection. Hitting it fails the fetch (see
@@ -1758,7 +1772,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
                                                              retryAfterSeconds:-1]);
                 return;
             }
-            completion(nil, nil, JLTidalError(JLTidalErrorNetworkFailure, error.localizedDescription));
+            completion(nil, nil, JLTidalTransportError(error));
             return;
         }
 
