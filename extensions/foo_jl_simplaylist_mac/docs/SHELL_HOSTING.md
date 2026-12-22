@@ -199,7 +199,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 | Browsing | The role's playlist | Band | The panel asks for it (ensure, PanelOpen) |
 |---|---|---|---|
 | not known yet (before the router's start hop) | - | empty | no |
-| off | - | "Browsing is off" [Turn On…], which opens Preferences' "Browsing and Search" card (since U2-2; 2.0, where Browsing was hidden, said "Browsing isn't available yet" with no button, D250, P9-D4) | no: nothing is read or made (D226) |
+| off | - | "Browsing is off" [Turn On…], which opens Preferences' Behavior page at "Browsing and Search" (since U2-2, a page of its own since S47; 2.0, where Browsing was hidden, said "Browsing isn't available yet" with no button, D250, P9-D4) | no: nothing is read or made (D226) |
 | on | found | "Browser" or "Now Playing", with the label of the list it holds (K18); for Now Playing while it plays "Playing from" and the label, plain "Now Playing" with none (W17, D224); [Save] while it has tracks | no |
 | on | none, no owner ever recorded | empty, while it's made | yes, one hop later (K17) |
 | on | none, its owner recorded and gone | "Browser was removed" or "Now Playing was removed" [Create] | no: a panel open never makes it again (D211) |
@@ -211,7 +211,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 - **What it reads.** In mode 0 only the router's cached mode. In mode 1 the router's `find` (every playlist's role property;
   it may write the owner record, as the router's own refresh would), and for the band one origin read, its count, and its
   order hash over the list when the count matches.
-- **The buttons.** [Turn On…] opens Preferences at SimPlaylist's page (`ui_control::show_preferences`), only while
+- **The buttons.** [Turn On…] opens Preferences at the Behavior page (`SimPlaylistShowBehaviorPage`), only while
   Browsing is offered (none while it is hidden, D250). [Create] calls
   `ensure(UserAsked)`, which makes the role's playlist at the end whatever was recorded. [Save] (W17) copies the playlist
   into a new one at the end, named after the label the band shows, or "Browser copy" or "Now Playing copy" with none
@@ -226,7 +226,7 @@ panel asks the router for its playlist is `Core/RolePanelPlan.h`'s table (tests 
 - **The switch.** `jl.browsing.enabled` (renamed in P9-1, N16; the old key a tester's profile may hold is never read).
   2.0 hid Browsing (D250). Since U2-2 it is offered (`kBrowsingOffered` true in `Core/BrowsingOffered.h`): the router reads
   the switch from the store unless a probe pins it (`Core/BrowsingPrefs.h`, `effectiveBrowsingMode`; `browsingModeRead` in
-  `Integration/PlayRouterService.mm`). Preferences' "Browsing and Search" card and jl_search's prompt write it through
+  `Integration/PlayRouterService.mm`). The Behavior page's "Browsing and Search" card and jl_search's prompt write it through
   `storeBrowsingMode` (checked at 1 only, a click writes 1 or 0). Show in Browser and Option+Return's Show ask
   `browsingOn()`, and since S21 also need a Browser panel in view.
 
@@ -263,7 +263,7 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
   the embedded Browser's own element, or for any other Browser panel the one in its window. On a hidden shell page the
   element is reached as Cmd+Shift+F reaches it: SimPlaylist posts `JLSearchPageRequest` and tries once more on the next
   run-loop turn; not shown then, nothing happens. The page has to stay in the window while hidden, as it does now.
-- **Panel lines**: Preferences' "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
+- **Panel lines**: the Behavior page's "Browsing and Search" card copies `jl_search`, `simplaylist jl_bind=role:browser`,
   `simplaylist jl_bind=role:nowplaying` and, since B1, `jl_fileinfo`.
 - **In JL Shell** (design S36, D501, D503; branch `dev/shell-search`, not released): the Playlist page's third choice,
   "SimPlaylist with Browser" (`playlist_element=jl_search`; called "with Search" before S38), keeps SimPlaylist as the

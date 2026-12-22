@@ -6210,3 +6210,15 @@ Design S47. Unit tests only: no remote source ran against it, and the wiring in 
   searches signed out and reads ready stays as it is. If another source's poll read it as signed out while its search ran, it
   gets one more search. A provider whose state goes back and forth would be searched at each change to ready.
 - **The order's rule is in `SearchSession.h`,** by GUID text, so a table test reaches it with no SDK.
+
+## 2026-12-22: The Behavior preferences page (S47)
+
+Unit tests and offscreen renders only: the page wasn't opened in the app, and the prefs trial wasn't run on it.
+
+- **Why.** SimPlaylist's page keeps what the list looks like; what it does went to a page of its own. At two columns the main
+  page is 1273 pt high with its columns ending 33 pt apart, and Behavior's cards are 524 and 595 pt.
+- **One card a column, at every width.** The Behavior page stays 660 pt wide: two cards have nothing to fill a third column.
+- **Each row of `PrefsControls.h` names its page.** The page tests hold that a row's control is on that page once and on the
+  other never, and the prefs trial's drive looks for it there.
+- **An observer left on a field counts later edits too.** The trial's 1c step now edits the header field, which the open's
+  end-of-editing count already watched. The count is taken off before 1c, or 1c's end of editing would pass for the open's.

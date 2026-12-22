@@ -8,7 +8,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 
 ### Added
 - **Search element (`jl_search`)**: A search field over an embedded Browser; typing shows match counts per source, Return shows the results in the Browser.
-- **Browsing and Search card**: Preferences turns Browsing on or off, picks the search engine (SimPlaylist's own faster index by default, or foobar2000's) and copies the Search, Browser and Now Playing panel lines.
+- **Browsing and Search card**: Preferences > Behavior turns Browsing on or off, picks the search engine (SimPlaylist's own faster index by default, or foobar2000's) and copies the Search, Browser and Now Playing panel lines.
 - **Turn On prompt**: Return in the search field with Browsing off explains what Browsing adds and offers to turn it on.
 - **Cmd+F**: Finds in the panel's playlist: matches are highlighted with "n of m", Return or Cmd+G goes to the next, Esc selects the current one. Replaces foobar2000's search dialog, which stays in its menu.
 - **Cmd+Shift+F**: Goes to the window's search field, asking JL Shell for its Browser page if needed; otherwise runs foobar2000's search.
@@ -44,6 +44,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
 - **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
 - **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
+- **Behavior page**: Playback, library, Finder and search settings moved from SimPlaylist's page to their own page.
 - **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
 
 ### Fixed

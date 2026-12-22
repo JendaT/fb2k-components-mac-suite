@@ -170,7 +170,7 @@ To see the selection in SimPlaylist on a single click, turn on **Enabled** and *
 
 ## Configuration
 
-Access settings via **Preferences > Display > SimPlaylist**. The page is cards in two columns, or three or four in a wide window, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, Keep playback in its playlist, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
+Access settings via **Preferences > Display > SimPlaylist**. The page is cards in two columns, or three or four in a wide window, scrolling vertically; the **(?)** buttons explain the pattern syntax (with a link to the Title Formatting Reference on the foobar2000 wiki), the group pattern, how to try a layout line and Try JL Shell. Opening the page changes nothing: a setting is saved only when you change it.
 
 <!-- Screenshot: Settings panel -->
 ![SimPlaylist Settings](images/simplaylist-settings.png)
@@ -183,9 +183,15 @@ The picture shows an earlier version of the page, before the cards.
 | **Display Style** | List, Rows or Grid with Rows' and Grid's options; List's group headers (header display, spacing, album duration) and column header (size, accent); Glass background, Album colors (experimental), and **Welcome Sheet…** to show the welcome sheet again. Settings the chosen style doesn't use are dimmed |
 | **Album Art** | The art size, and the size of the local cover cache with a Clear button |
 | **Track Lines** | Row size, the now playing highlight, dimmed text in parentheses and brackets, and how the Queue # column shows a position |
-| **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
 | **Layout Lines** | Copies a layout line for a panel that always shows the playlist you choose (see Layout Parameters) |
 | **Try JL Shell** | Experimental: see Try JL Shell below |
+
+The **Behavior** page under it has two cards:
+
+| Card | What it holds |
+|------|---------------|
+| **Behavior** | Playback (the double-click queue rule, Keep playback in its playlist), Library (Sort library selection by), Finder (open and drag behaviour) and a troubleshooting switch |
+| **Browsing and Search** | The Browsing switch, the search engine and how results show, Split Local Results (Test), and the buttons that copy the Search, Browser, Now Playing and File Info panel lines |
 
 Columns have their own pages beside it: **Columns**, for List's and Rows' columns and your custom ones, and **Custom Columns**, for the custom ones alone.
 
@@ -244,7 +250,7 @@ splitter horizontal
 
 A line `jl_fileinfo` adds a File Info panel: every tag of one track, its technical details (length, codec, bitrate, sample rate, channels, ReplayGain and the rest) and its location (path, folder, file name, size, modified). It shows the selected track, or the playing one when nothing is selected; with several selected, the focused one if it is among them, else the first, and the caption says which ("Selected: 2 of 12"). It shows what foobar2000 already knows about the track and never opens the file, so a track whose tags haven't been read yet shows only its location. It never changes the selection.
 
-To add it, click **Copy File Info Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist**, open **View → Layout → Edit Layout...**, paste the line where you want the panel, and click **Apply**. For example, beside the playlist:
+To add it, click **Copy File Info Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist > Behavior**, open **View → Layout → Edit Layout...**, paste the line where you want the panel, and click **Apply**. For example, beside the playlist:
 ```
 splitter horizontal
   simplaylist
@@ -258,7 +264,7 @@ The File Info panel is untested in the app.
 
 ## Search
 
-A line `jl_search` adds a Search panel: a search field, a line per source under it ("Local — 1,204 tracks, 12 albums, 7 artists"), and a Browser below them. Local searches your Media Library and every playlist. Typing only reads; nothing is written until you act on a result. To add it, click **Copy Search Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist** and paste the line in **View → Layout → Edit Layout...**, as for the File Info panel.
+A line `jl_search` adds a Search panel: a search field, a line per source under it ("Local — 1,204 tracks, 12 albums, 7 artists"), and a Browser below them. Local searches your Media Library and every playlist. Typing only reads; nothing is written until you act on a result. To add it, click **Copy Search Panel Line** in the **Browsing and Search** card of **Preferences > Display > SimPlaylist > Behavior** and paste the line in **View → Layout → Edit Layout...**, as for the File Info panel.
 
 **Results while you type.** The first matches show over the Browser in three sections, then a **Show all (N)** row:
 - **Tracks**: up to 4.
@@ -307,13 +313,13 @@ A click still selects the row. The Browser changes a moment later, once a second
 
 **Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
 
-**Fill the Browser as you type.** Right-click anywhere on the lines under the search field, or use **Search results** in the **Browsing and Search** card of Preferences, to choose between two modes:
+**Fill the Browser as you type.** Right-click anywhere on the lines under the search field, or use **Search results** in the **Browsing and Search** card of Preferences' Behavior page, to choose between two modes:
 - **Preview while typing** - The default, as described above: nothing is written until you act on a result.
 - **Fill the Browser as you type** - 0.3 seconds after the last key, from two characters on, every match goes to the Browser and the results sections stay away. The focus stays in the field; **Return** or **Down** goes to the Browser. Each fill is one step in the Browser's Undo, and it replaces what the Browser held, also in a panel you are reading.
 
 Filling needs Browsing on, a visible Browser panel and a local source marked ↵. With more than 15,000 matches the results show as in Preview and the line ends in "↵ to show": Return shows them. Nothing is written while an input method is composing, and a click or a key in the Browser stops a fill that is under way.
 
-**Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
+**Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences' Behavior page.
 
 Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000.
 
