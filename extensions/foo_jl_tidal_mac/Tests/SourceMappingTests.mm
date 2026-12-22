@@ -4,7 +4,7 @@
 //
 //  TIDAL models, sign-in state and errors mapped to the source provider
 //  shapes: view fields per kind, the quality badge and its note, artwork
-//  URLs, state and status, and the draft enum numbers.
+//  URLs, state, status, totals and resolve messages, and the API's numbers.
 //
 
 #import <Foundation/Foundation.h>
@@ -31,7 +31,7 @@ static JLTidalTrack *track(NSDictionary *extra) {
     return [[JLTidalTrack alloc] initWithDictionary:d];
 }
 
-static void testDraftNumbers(void) {
+static void testNumbers(void) {
     CHECK_EQ((uint32_t)ts_kind_track, 0u, "kind track");
     CHECK_EQ((uint32_t)ts_kind_playlist, 3u, "kind playlist");
     CHECK_EQ((uint32_t)ts_kind_query, 5u, "kind query");
@@ -56,7 +56,13 @@ static void testTrackView(void) {
     CHECK(v.artwork == "https://resources.tidal.com/images/ab12/cd34/320x320.jpg", "artwork (%s)",
           v.artwork.c_str());
     CHECK(v.isExplicit, "explicit");
+    CHECK(!v.isUnavailable, "no availability fields: available");
     CHECK(v.badge.empty(), "lossless: no badge");
+
+    CHECK(entityViewForTrack(track(@{@"allowStreaming": @NO})).isUnavailable, "allowStreaming false: unavailable");
+    CHECK(entityViewForTrack(track(@{@"streamReady": @NO})).isUnavailable, "streamReady false: unavailable");
+    CHECK(!entityViewForTrack(track(@{@"allowStreaming": @YES, @"streamReady": @YES})).isUnavailable,
+          "both true: available");
 
     TidalEntityView bare = entityViewForTrack([[JLTidalTrack alloc] initWithDictionary:@{@"id": @"9"}]);
     CHECK(bare.title == "Unknown Title", "bare track title");
@@ -168,13 +174,16 @@ static void testArtworkValidation(void) {
 }
 
 static void testStateAndStatus(void) {
-    CHECK_EQ(sourceState(false), ts_state_signed_out, "no session: signed_out");
-    CHECK_EQ(sourceState(true), ts_state_ready, "session: ready");
+    CHECK_EQ(sourceState(false, TidalRefresh::ok), ts_state_signed_out, "no session: signed_out");
+    CHECK_EQ(sourceState(false, TidalRefresh::failed), ts_state_signed_out, "no session, failed refresh: signed_out");
+    CHECK_EQ(sourceState(true, TidalRefresh::ok), ts_state_ready, "session: ready");
+    CHECK_EQ(sourceState(true, TidalRefresh::failed), ts_state_ready, "transient refresh failure: still ready");
+    CHECK_EQ(sourceState(true, TidalRefresh::rejected), ts_state_signed_out, "rejected refresh: signed_out");
 
     struct Row { NSInteger code; ts_status status; bool hasMessage; };
     const Row rows[] = {
-        {JLTidalErrorNotAuthenticated, ts_status_signed_out, true},
-        {JLTidalErrorTokenRefreshFailed, ts_status_signed_out, true},
+        {JLTidalErrorNotAuthenticated, ts_status_failed, true},
+        {JLTidalErrorTokenRefreshFailed, ts_status_offline, true},
         {JLTidalErrorInvalidGrant, ts_status_signed_out, true},
         {JLTidalErrorNetworkFailure, ts_status_offline, true},
         {JLTidalErrorRateLimited, ts_status_rate_limited, true},
@@ -188,29 +197,84 @@ static void testStateAndStatus(void) {
         {JLTidalErrorDeviceCodeExpired, ts_status_failed, true},
     };
     for (const Row &row : rows) {
-        TidalSourceStatus s = sourceStatus(JLTidalError((JLTidalErrorCode)row.code, @"the message"));
+        TidalSourceStatus s = sourceStatus(JLTidalError((JLTidalErrorCode)row.code, @"the message"),
+                                           true, TidalRefresh::ok);
         CHECK_EQ(s.status, row.status, "code %ld -> status %u (%u)", (long)row.code, row.status, s.status);
         CHECK_EQ(s.message == "the message", row.hasMessage, "code %ld message", (long)row.code);
+        CHECK_EQ(s.shown.empty(), row.code != JLTidalErrorNotAuthenticated, "code %ld shown", (long)row.code);
     }
-    CHECK_EQ(sourceStatus(nil).status, ts_status_ok, "nil error: ok");
-    CHECK(sourceStatus(nil).message.empty(), "ok has no message");
+    TidalSourceStatus none = sourceStatus(nil, true, TidalRefresh::ok);
+    CHECK_EQ(none.status, ts_status_ok, "nil error: ok");
+    CHECK(none.message.empty() && none.shown.empty(), "ok has no message");
 
     NSError *foreign = [NSError errorWithDomain:NSURLErrorDomain code:JLTidalErrorNetworkFailure
                                        userInfo:@{NSLocalizedDescriptionKey: @"foreign"}];
-    TidalSourceStatus f = sourceStatus(foreign);
+    TidalSourceStatus f = sourceStatus(foreign, true, TidalRefresh::ok);
     CHECK_EQ(f.status, ts_status_failed, "another domain's code 200 is not offline");
     CHECK(f.message == "foreign", "another domain keeps its message");
 }
 
+// Why a sign-in error happened decides what the user is told.
+static void testSignInErrors(void) {
+    struct Row { NSInteger code; bool hasSession; TidalRefresh refresh; ts_status status; const char *shown; };
+    const Row rows[] = {
+        {JLTidalErrorNotAuthenticated, false, TidalRefresh::ok, ts_status_signed_out, ""},
+        {JLTidalErrorNotAuthenticated, false, TidalRefresh::failed, ts_status_signed_out, ""},
+        {JLTidalErrorNotAuthenticated, true, TidalRefresh::rejected, ts_status_signed_out, ""},
+        {JLTidalErrorNotAuthenticated, true, TidalRefresh::failed, ts_status_offline, ""},
+        {JLTidalErrorNotAuthenticated, true, TidalRefresh::ok, ts_status_failed, "TIDAL refused the sign-in"},
+        {JLTidalErrorTokenRefreshFailed, false, TidalRefresh::failed, ts_status_signed_out, ""},
+        {JLTidalErrorTokenRefreshFailed, true, TidalRefresh::rejected, ts_status_signed_out, ""},
+        {JLTidalErrorTokenRefreshFailed, true, TidalRefresh::failed, ts_status_offline, ""},
+        {JLTidalErrorTokenRefreshFailed, true, TidalRefresh::ok, ts_status_offline, ""},
+        {JLTidalErrorInvalidGrant, true, TidalRefresh::ok, ts_status_signed_out, ""},
+        {JLTidalErrorInvalidGrant, true, TidalRefresh::failed, ts_status_signed_out, ""},
+        {JLTidalErrorNetworkFailure, true, TidalRefresh::rejected, ts_status_offline, ""},
+    };
+    int i = 0;
+    for (const Row &row : rows) {
+        TidalSourceStatus s = sourceStatus(JLTidalError((JLTidalErrorCode)row.code, @"m"), row.hasSession, row.refresh);
+        CHECK_EQ(s.status, row.status, "sign-in row %d: status %u", i, s.status);
+        CHECK(s.shown == row.shown, "sign-in row %d: shown (%s)", i, s.shown.c_str());
+        ++i;
+    }
+}
+
+static void testTotals(void) {
+    CHECK_EQ(sourceTotal(-1, 0), ts_total_unknown, "absent: unknown");
+    CHECK_EQ(sourceTotal(-1, 10), ts_total_unknown, "absent with rows: unknown");
+    CHECK_EQ(sourceTotal(9, 10), ts_total_unknown, "below the rows: unknown");
+    CHECK_EQ(sourceTotal(0, 1), ts_total_unknown, "zero with a row: unknown");
+    CHECK_EQ(sourceTotal(300, 10), ts_total_unknown, "300: unknown");
+    CHECK_EQ(sourceTotal(0, 0), 0u, "zero without rows: zero");
+    CHECK_EQ(sourceTotal(10, 10), 10u, "as many as the rows");
+    CHECK_EQ(sourceTotal(299, 10), 299u, "299");
+    CHECK_EQ(sourceTotal(301, 10), 301u, "301");
+    CHECK_EQ(sourceTotal(1204, 10), 1204u, "1204");
+    CHECK_EQ(sourceTotal((NSInteger)UINT32_MAX + 5, 10), ts_total_unknown, "past 32 bits: unknown");
+}
+
+static void testResolveMessages(void) {
+    CHECK(resolveMessage(ts_status_signed_out) == "Sign in to TIDAL in Preferences", "resolve: signed_out");
+    CHECK(resolveMessage(ts_status_offline) == "TIDAL is offline", "resolve: offline");
+    CHECK(resolveMessage(ts_status_rate_limited) == "TIDAL is busy. Try again in a moment.", "resolve: rate_limited");
+    CHECK(resolveMessage(ts_status_failed).empty(), "resolve: failed, the host's words");
+    CHECK(resolveMessage(ts_status_ok).empty() && resolveMessage(ts_status_cancelled).empty(),
+          "resolve: ok and cancelled say nothing");
+}
+
 int main(void) {
     @autoreleasepool {
-        testDraftNumbers();
+        testNumbers();
         testTrackView();
         testBadges();
         testBadgeNotes();
         testAlbumArtistPlaylistViews();
         testArtworkValidation();
         testStateAndStatus();
+        testSignInErrors();
+        testTotals();
+        testResolveMessages();
     }
     return testHarnessFinish("SourceMapping");
 }

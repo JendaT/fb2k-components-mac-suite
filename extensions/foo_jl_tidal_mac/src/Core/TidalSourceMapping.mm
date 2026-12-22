@@ -94,6 +94,8 @@ TidalEntityView entityViewForTrack(JLTidalTrack *track) {
     view.badgeNote = qualityBadgeNote(track.audioQuality, track.mediaTags);
     view.artwork = artworkURL(track.coverID);
     view.isExplicit = track.isExplicit;
+    // The test playback uses (TidalStreamResolver.mm).
+    view.isUnavailable = track && (!track.allowStreaming || !track.streamReady);
     return view;
 }
 
@@ -130,11 +132,15 @@ TidalEntityView entityViewForPlaylist(JLTidalPlaylist *playlist) {
     return view;
 }
 
-ts_state sourceState(bool hasSession) {
-    return hasSession ? ts_state_ready : ts_state_signed_out;
+static bool isSignedIn(bool hasSession, TidalRefresh lastRefresh) {
+    return hasSession && lastRefresh != TidalRefresh::rejected;
 }
 
-TidalSourceStatus sourceStatus(NSError *error) {
+ts_state sourceState(bool hasSession, TidalRefresh lastRefresh) {
+    return isSignedIn(hasSession, lastRefresh) ? ts_state_ready : ts_state_signed_out;
+}
+
+TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh lastRefresh) {
     TidalSourceStatus out;
     if (!error) return out;
     NSString *message = error.localizedDescription;
@@ -146,6 +152,15 @@ TidalSourceStatus sourceStatus(NSError *error) {
     switch ((JLTidalErrorCode)error.code) {
         case JLTidalErrorNotAuthenticated:
         case JLTidalErrorTokenRefreshFailed:
+            if (!isSignedIn(hasSession, lastRefresh)) {
+                out.status = ts_status_signed_out;
+            } else if (lastRefresh == TidalRefresh::failed || error.code == JLTidalErrorTokenRefreshFailed) {
+                out.status = ts_status_offline;
+            } else {
+                out.status = ts_status_failed;
+                out.shown = "TIDAL refused the sign-in";
+            }
+            break;
         case JLTidalErrorInvalidGrant:
             out.status = ts_status_signed_out;
             break;
@@ -164,6 +179,24 @@ TidalSourceStatus sourceStatus(NSError *error) {
     }
     out.message = utf8(message);
     return out;
+}
+
+uint32_t sourceTotal(NSInteger reported, size_t rows) {
+    static const NSInteger kSearchCountCeiling = 300;
+    if (reported < 0 || (size_t)reported < rows || reported == kSearchCountCeiling ||
+        reported >= (NSInteger)ts_total_unknown) {
+        return ts_total_unknown;
+    }
+    return (uint32_t)reported;
+}
+
+std::string resolveMessage(ts_status status) {
+    switch (status) {
+        case ts_status_signed_out: return "Sign in to TIDAL in Preferences";
+        case ts_status_offline: return "TIDAL is offline";
+        case ts_status_rate_limited: return "TIDAL is busy. Try again in a moment.";
+        default: return std::string();
+    }
 }
 
 } // namespace tidal

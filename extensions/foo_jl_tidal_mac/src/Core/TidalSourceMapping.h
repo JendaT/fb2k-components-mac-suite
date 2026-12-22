@@ -3,10 +3,10 @@
 //  foo_jl_tidal_mac
 //
 //  Pure mappers from TIDAL's models, sign-in state and errors to the shapes
-//  of SimPlaylist's source provider API (shared/jl_source_api.h, not in the
-//  repo yet). Foundation-only, unit-tested standalone
-//  (Tests/SourceMappingTests.mm). When the header lands, the provider shell
-//  maps these 1:1.
+//  of SimPlaylist's source provider API (shared/jl_source_api.h).
+//  Foundation-only, unit-tested standalone (Tests/SourceMappingTests.mm):
+//  the API header needs the SDK, so the provider shell
+//  (Integration/TidalSourceProvider.mm) maps these 1:1.
 //
 
 #pragma once
@@ -18,9 +18,9 @@
 
 namespace tidal {
 
-// Local copies of the jl_source_api.h v1 draft values, the same numbers Cloud
-// Streamer's cs_* enums use. Replace with the header's enums when it lands;
-// the numbers must stay equal to the header's.
+// Copies of jl_source_api.h's v1 values (frozen), so the mapping and the
+// engine build without the SDK. TidalSourceProvider.mm asserts that every
+// number equals the header's.
 enum ts_kind : uint32_t {
     ts_kind_track = 0,
     ts_kind_album = 1,
@@ -64,11 +64,24 @@ struct TidalEntityView {
     std::string badgeNote;  // the badge's hover text; empty when there is none
     std::string artwork;    // image URL, empty when there is none
     bool isExplicit = false;
+    bool isUnavailable = false;  // a track TIDAL can't stream here
+};
+
+// jl_total_unknown.
+inline constexpr uint32_t ts_total_unknown = UINT32_MAX;
+
+// How the last token refresh went (JLTidalAuthService lastRefreshError and
+// lastRefreshWasTerminal).
+enum class TidalRefresh {
+    ok,        // it worked, or none was needed yet
+    failed,    // transiently: network or server
+    rejected,  // TIDAL refused the grant; only a new sign-in helps
 };
 
 struct TidalSourceStatus {
     ts_status status = ts_status_ok;
-    std::string message;    // user-facing; empty for ok and cancelled
+    std::string message;    // the error's own text, for the log; empty for ok and cancelled
+    std::string shown;      // words for the user where the status alone would mislead; else empty
 };
 
 TidalEntityView entityViewForTrack(JLTidalTrack *track);
@@ -92,12 +105,27 @@ std::string qualityBadgeNote(NSString *audioQuality, NSArray<NSString *> *mediaT
 // playlist image); empty for an id that is not hex digits and hyphens.
 std::string artworkURL(NSString *imageID);
 
-// hasSession false is signed_out, decided without any request.
-ts_state sourceState(bool hasSession);
+// signed_out without a session or after a rejected refresh, decided without
+// any request; else ready.
+ts_state sourceState(bool hasSession, TidalRefresh lastRefresh);
 
-// TIDAL error codes (TidalErrors.h) to a status: 100/104/105 signed_out,
-// 200 offline, 202 rate_limited, 901 cancelled, anything else failed with
-// the error's message. nil is ok.
-TidalSourceStatus sourceStatus(NSError *error);
+// TIDAL error codes (TidalErrors.h) to a status: 200 offline, 202
+// rate_limited, 901 cancelled, 105 signed_out, anything else failed. nil is
+// ok. The sign-in errors depend on why:
+// - 100/104 without a session or after a rejected refresh: signed_out;
+// - 100/104 after a refresh that failed transiently, and any other 104:
+//   offline, since signing in again would not help;
+// - 100 although the refresh works: failed, shown as "TIDAL refused the
+//   sign-in".
+TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh lastRefresh);
+
+// What to report as a kind's total, given what TIDAL reported (negative when
+// absent) and how many rows it sent. Unknown when absent, below the rows, or
+// exactly 300, where TIDAL's search is believed to stop counting.
+uint32_t sourceTotal(NSInteger reported, size_t rows);
+
+// The user's words for a resolve that ended this way; empty where the host's
+// own words fit. The host doesn't tell the statuses of a resolve apart.
+std::string resolveMessage(ts_status status);
 
 } // namespace tidal
