@@ -6,6 +6,7 @@ A foobar2000 macOS component for streaming Mixcloud and SoundCloud content direc
 
 - Stream Mixcloud mixes and SoundCloud tracks directly in foobar2000
 - Add tracks by URL, or search SoundCloud and Mixcloud in the Cloud Browser panel
+- Search Mixcloud and SoundCloud from SimPlaylist's search (needs SimPlaylist 2.1 or later)
 - Full metadata display (title, artist, duration, album art)
 - Seeking support for both services
 - Persistent metadata cache

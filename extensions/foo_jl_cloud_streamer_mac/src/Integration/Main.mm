@@ -42,6 +42,7 @@ JL_COMPONENT_ABOUT(
     "Features:\n"
     "- Plays Mixcloud and SoundCloud track and mix links\n"
     "- Search panel for SoundCloud and Mixcloud\n"
+    "- Mixcloud and SoundCloud in SimPlaylist's search\n"
     "- Add results by double-click, Enter or drag to a playlist\n"
     "- Title, artist, date, genre and duration tags\n"
     "- Cover art from track thumbnails\n"

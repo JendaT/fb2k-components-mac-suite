@@ -4,14 +4,21 @@ All notable changes to Cloud Streamer will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Search sources**: SimPlaylist's search can search Mixcloud while you type and SoundCloud on Return; Return shows up to 50 results in the Browser.
+
 ### Fixed
 - **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
 - **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
+- **Mixcloud search text**: Searches with a space, "&" or a quote now find what was typed.
+- **yt-dlp**: Safe when a search, playback and the preferences page use it at once; a running yt-dlp stops when foobar2000 quits.
 
 ### Technical
 - **Search jobs**: Each search has its own cancel flag and runs on one queue per client and service; results arrive once on the main thread, never after quit, and quit cancels every search.
 - **Mixcloud search errors**: Rate limit, timeout, cancel and "network down" now arrive as error codes; result ids are `username/slug` instead of the slug alone.
-- **Unified search prep**: Unit-tested source policy (identity, error and state mapping, `resolve(query)` decision, row mapping) and a metadata seeder for the future SoundCloud and Mixcloud search providers; none is registered yet.
+- **Source engine**: Both sources implement `jl_source_api.h` v1 on one engine, tested on the real search queues against `jl_source_contract.h`; a search and its resolve share one job.
+- **yt-dlp process**: One tested runner for every yt-dlp run, with abort, timeout, kill after 1 s and quit; the validated path has a lock and must match the configured one.
+- **Mixcloud time limit**: A search ends at its timeout even while data still arrives.
 
 ## [0.2.0] - 2026-02-18
 

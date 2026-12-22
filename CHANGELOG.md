@@ -807,9 +807,14 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 ### [Unreleased]
 
+#### Added
+- **Search sources**: SimPlaylist's search can search Mixcloud while you type and SoundCloud on Return; Return shows up to 50 results in the Browser.
+
 #### Fixed
 - **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
 - **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
+- **Mixcloud search text**: Searches with a space, "&" or a quote now find what was typed.
+- **yt-dlp**: Safe when a search, playback and the preferences page use it at once; a running yt-dlp stops when foobar2000 quits.
 
 ### [0.1.0] - 2025-12-30
 
