@@ -621,8 +621,8 @@ public:
     //     showed rows of this text, when every slot stays, unfilled ones blank, so none of those rows moves;
     //   - before it searches (Return awaited, not ready, syntax it doesn't take), nothing;
     // - Show all, for a source that declares tracks, or mixes and no tracks (S47): "Show all (N)" with N the total of that
-    //   kind, or its rows with "+" at the limit when the total is unknown; while the source waits or searches with no count yet, a placeholder; once it
-    //   ended with none, left out, or blank where its slots stay.
+    //   kind, or its rows with "+" at the limit when the total is unknown; while the source waits or searches with no
+    //   count yet, a placeholder; once it ended with none, left out, or blank where its slots stay.
     std::vector<LayoutItem> layout() const {
         std::vector<LayoutItem> items;
         size_t shown = 0;

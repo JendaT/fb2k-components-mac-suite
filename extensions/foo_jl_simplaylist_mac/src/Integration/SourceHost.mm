@@ -262,7 +262,8 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     std::string text;  // normalized, as the sources get it
     std::string label;
     bool enterFlag = false;
-    bool notReady = false;  // some source wasn't ready at the last read (or rereadStates): states are read again every kStatePollMs
+    // Some source wasn't ready at the last read: its state is read again every kStatePollMs. rereadStates sets it too.
+    bool notReady = false;
     std::optional<int64_t> timerAt;
     bool closed = false;
     // The Show: one resolve at a time, Enter's or a row verb's (U3-1 P4).
