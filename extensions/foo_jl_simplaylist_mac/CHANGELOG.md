@@ -36,6 +36,8 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
 - **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
 - **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
+- **Search source order**: Local first, then TIDAL, Mixcloud and SoundCloud, then any others by name.
+- **Mixes in search results**: A source with mixes and no tracks gets a Show all row, and a mix that plays as a track can be dragged.
 - **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Only in Playlists (tracks your playlists hold that aren't in the library), each with its own count and Return; off by default.
 - **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
 - **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
@@ -46,6 +48,8 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 
 ### Fixed
 - **Search duplicates**: A track whose path reaches the library and a playlist in two Unicode forms (as SMB shares list accented names) shows once.
+- **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
+- **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.
 - **Column resizing**: In JL Shell, the divider right of the column that fills the width (usually Title) can be dragged; it resizes the next column.
 
 ## [2.0.1] - 2026-12-16

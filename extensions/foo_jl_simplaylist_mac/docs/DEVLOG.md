@@ -6198,3 +6198,15 @@ They also close U3-2's regression rows (D599).
 
   Both builds fail alike, so it isn't K3's. In the morning 2935007d passed both, at 14.6 and 13.8 ms. What slowed the machine
   isn't known; macOS's `signpost_reporter` and OrbStack each took close to half a core afterwards.
+
+## 2026-12-22: The search host for remote sources (S47)
+
+Design S47. Unit tests only: no remote source ran against it, and the wiring in `SourceHost.mm` has no test of its own.
+
+- **A provider's `on_done` isn't the place to call it back.** The states are read a main-queue turn after a search ended signed
+  out, through the poll's timer. Read at once, the provider's `get_state` would run inside its own `on_done`, and a source due
+  at that moment would start its search there.
+- **Nothing extra stops a loop.** A search starts again only when a source's state changes to ready, so one that ends its
+  searches signed out and reads ready stays as it is. If another source's poll read it as signed out while its search ran, it
+  gets one more search. A provider whose state goes back and forth would be searched at each change to ready.
+- **The order's rule is in `SearchSession.h`,** by GUID text, so a table test reaches it with no SDK.
