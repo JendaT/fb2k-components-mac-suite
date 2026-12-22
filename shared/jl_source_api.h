@@ -36,10 +36,10 @@
 // - on_page's total: the kind's whole count when it is exact, else jl_total_unknown; the kind's last page's stands. An
 //   unknown total shows as the rows, with "+" once they reach the limit ("10+ tracks"). A count known to be too low is
 //   unknown, not a total.
-// - resolve() delivers handles in play order: track refs, and mix refs with a location, one to one; a
-//   container expanded; a query's result in the source's own order. A track that can't be resolved is skipped and counted in on_resolved's
-//   message, with jl_source_ok: with any other status the host drops the tracks. A resolved track keeps its row's
-//   location and subsong.
+// - resolve() delivers handles in play order: track refs, and mix refs with a location, one to one; a container
+//   expanded; a query's result in the source's own order. A track that can't be resolved is skipped and counted in
+//   on_resolved's message, with jl_source_ok: with any other status the host drops the tracks. A resolved track keeps
+//   its row's location and subsong.
 // - resolve() of a jl_kind_query gives the source's whole result for the text, up to a cap of its own, never just the
 //   rows search() was asked for (jl_search_query::limit). For any text, searched before or not.
 //   Where a search costs a subprocess, fetch the whole result in search() and deliver limit rows of it. resolve() of
@@ -85,8 +85,8 @@ enum : uint32_t {                        // get_capabilities()
     jl_cap_resolve      = 1u << 0,       // resolve() works. Without it only rows with a handle play, show or queue
     jl_cap_enter_only   = 1u << 1,       // search() only on Return (SoundCloud: one yt-dlp per query)
     jl_cap_query_syntax = 1u << 2,       // takes foobar2000 query syntax as typed (Local)
-    jl_cap_settings     = 1u << 3,       // open_settings() does something; set it if a state or status can be signed_out
-                                         // or needs_setup, whose button calls it
+    jl_cap_settings     = 1u << 3,       // open_settings() does something; set it if a state or status can be
+                                         // signed_out or needs_setup, whose button calls it
 };
 enum jl_source_state : uint32_t { jl_state_ready = 0, jl_state_signed_out, jl_state_offline, jl_state_needs_setup,
                                   jl_state_loading };
