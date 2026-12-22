@@ -1,0 +1,72 @@
+# In-place tag editing (S47)
+
+A click on the text of the only selected track, in List or Rows, opens a field over it, and Return or leaving the field writes
+the tag to the file. A write can't be undone, so this page is mostly about what isn't written. Unit tests cover the rules and
+the view; the controller and the writer haven't run in foobar2000 yet.
+
+## The path of an edit
+
+| Step | Where |
+|---|---|
+| The press: which text, and was its row the only one selected, in a view that had the focus | `-edit_pressedAt:event:` |
+| The mouse-up: link, edit or nothing, and the wait for the double-click interval | `-links_mouseUp:` by `TagEdit::clickAction` and `startsWait` |
+| The request: a quick look at the path on main, then the file and its stored tag on a worker | `SimPlaylistController+TagEdit.mm` |
+| The field, over the cell | `SimPlaylistView+Edit.mm` |
+| The typed text against the stored one | `TagEdit::changeOf` |
+| The write | `writeTag` in `TagWriter.mm`, and nowhere else |
+
+## What keeps the file safe
+
+- **The stored tag, never the shown text.** What foobar2000 formats can be a fallback or padded: a file name for a missing
+  title, `03` for `3`. The field starts with the stored values, and what the cell shows is only its grey placeholder.
+- **One field.** The filter changes one named field in the info as read from the file (`setField`). What the host keeps of a
+  partial info isn't relied on: its flag is unused in 2.0 to 2.25 (`SDK/metadb.h`).
+- **No blind overwrite.** On the updater's thread, just before the write, the file's values must be the ones the field started
+  from (`TagEdit::filterStep`). Otherwise nothing is written, the user reads both values, and the track is read again.
+- **By the track.** A save goes by the handle the field opened with, so no change of the list can aim it at another file.
+- **Only what the user did saves.** Return and leaving the field do. A playlist switch, the track moved or gone, other columns,
+  another style or row size, the view hidden or out of its window and the quit close the field with nothing saved.
+- **Unchanged writes nothing,** by text and by values.
+
+## Leaving the field
+
+AppKit ends a field's editing in different orders: before an ancestor is removed from the window, but after one is hidden. So
+the end of the editing alone doesn't say whether the user left. The text is taken at once and saved a main-queue turn later,
+if the view is still in the same window and visible. A quit in that turn saves nothing. A refused text closes the field with a
+beep; on Return it leaves the field open.
+
+## What isn't editable
+
+| What | Where it is refused |
+|---|---|
+| A pattern that isn't one field; technical, playback, statistics and component columns | `TagEdit::columnField`, `neverEditable` |
+| A stream, a file in an archive, a path ending in `.cue`, a subsong other than 0 | `mayBeTaggedFile`, on main |
+| A file that can't be written, or doesn't open | `checkedValues`, on the worker |
+| A file with several tracks inside, by the input's own count: a first track can have subsong 0 | `checkedValues` |
+| A custom column's name that isn't known to be a tag and doesn't behave as one | `showsItsTag` |
+| Values the field can't show and give back: control characters, or several values with a `;`, an empty one or white space at an end | `TagEdit::startText` |
+
+A format foobar2000 reads but can't tag isn't told in advance: the field opens, and the save brings the host's error.
+
+## Handles and the quit
+
+The worker's hop to main carries texts alone. The track stays in the request on main, under a serial, and in the open edit's
+token. `-releaseTracksForQuit` closes the field, drops the wait and releases both. The worker's own handle is held through the
+shutdown gate, and a newer request or the quit sends its abort.
+
+## The probe build
+
+`writeTag` refuses every file outside the folder given to `setProbeTagFolder`, with links resolved on both sides, and refuses
+every file while none is given. The result says `refused`, and the host isn't asked. The function isn't in the product.
+
+## To prove in the sandbox
+
+Each rule is in one place. If the trial shows it is wrong, change it there, not in the trial.
+
+| Assumption | Where |
+|---|---|
+| The tag behind each of foobar2000's own names, `BPM` and `INITIALKEY` in MP3 among them | `kKnownFields` |
+| A value put into a copy of the info tells a tag's name from a component's field that is empty for this track. If it doesn't, only names with a tag stored may be allowed | `showsItsTag` |
+| The filter gets a field's values as the metadb gives them, several values included | `tagValues` |
+| What code the host reports when the filter writes nothing | `reportOutcome`, which goes by the filter's own step first for a changed file |
+| Every other field, a very long one included, is unchanged after a write | `setField` |

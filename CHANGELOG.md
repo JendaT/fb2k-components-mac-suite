@@ -41,6 +41,8 @@ Unified search, first cut; untested in the app.
 - **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
 - **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
 - **Columns page**: List's columns, Rows' columns and your custom columns on one page of Preferences.
+- **Edit tags in the list**: Click the text of the only selected track in List or Rows to change its tag; Return or a click elsewhere saves, Esc cancels.
+- **Link clicks**: Preferences > Behavior chooses whether a click on an artist or album link opens it or edits the tag; Option-click does the other.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.

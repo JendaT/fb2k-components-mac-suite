@@ -6222,3 +6222,20 @@ Unit tests and offscreen renders only: the page wasn't opened in the app, and th
   other never, and the prefs trial's drive looks for it there.
 - **An observer left on a field counts later edits too.** The trial's 1c step now edits the header field, which the open's
   end-of-editing count already watched. The count is taken off before 1c, or 1c's end of editing would pass for the open's.
+
+## 2026-12-22: Tags edited in the list (S47)
+
+Unit tests only: no tag was written by foobar2000 yet, and the sandbox trial comes next. `docs/TAG_EDITING.md` has the design.
+
+- **Leaving saves, as Finder's rename does,** and only if the user left. AppKit ends a field's editing before the view is
+  taken out of its window, with the window still set, but after an ancestor is hidden. So the save waits one main-queue turn
+  and then looks whether the view can still be seen.
+- **`-selectText:` on a field that has the focus ends its editing.** Called after `-makeFirstResponder:`, which selects the text
+  already, it sent `controlTextDidEndEditing:`, and the field closed and saved as it opened. The window-less tests passed;
+  only those in a window saw it.
+- **A cell's `drawingRectForBounds:` doesn't place its editor.** AppKit gives the editor the cell's whole frame, so the text
+  moved by a point as the field opened. The cell insets the frame in `editWithFrame:` and `selectWithFrame:` too.
+- **The click waits where a link's does.** One timer, one monitor and one list of what cancels serve both, and the request for
+  the tag keeps them until its answer, so a key pressed while a slow file is read still cancels.
+- **An empty component field looks like a missing tag.** Both format to nothing. The worker puts a mark under the name in a
+  copy of the info and formats it: a tag's name shows the mark. Whether a component's name doesn't is for the trial to show.

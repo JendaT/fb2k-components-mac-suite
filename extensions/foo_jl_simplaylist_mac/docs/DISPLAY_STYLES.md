@@ -29,6 +29,7 @@ Elsewhere:
 | `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's geometry, viewport, input and drops |
 | `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need |
 | `UI/SimPlaylistView+Links.{h,mm}` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
+| `UI/SimPlaylistView+Edit.{h,mm}` | no | In-place tag editing (S47) in List and Rows, none in Grid. Rows' title and artist lines are texts of their own beside its columns: `BrowserLinks::kTitleLinePlace` and `kArtistLinePlace`, placed by `rows_cellForIndex:place:text:` |
 | `UI/SimPlaylistStyleMenu.{h,mm}` | no | The Display Style submenu and the standalone menu; the menus' delegate, which drives the preview |
 | `UI/SimPlaylistController+Styles.{h,mm}` | header no, .mm yes | The menu's host: the preview steps, the pin, the commit's key writes |
 | `Integration/SimPlaylistSettingsLoader.mm` | yes | Reads the three keys; `storeDisplayStyleKeyWrite`, the one key mapping the menu and Preferences write through |

@@ -9,9 +9,9 @@
 //
 //  And each style's entry points, the methods SimPlaylistView.mm's one-line guards call (p6-design section 2.2's
 //  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm,
-//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files and the links' (K6,
-//  SimPlaylistView+Links.mm) too: a missing one compiles and links, then fails at run time with an unrecognized
-//  selector the first time it is called.
+//  SimPlaylistView+Grid.mm). Every target that links SimPlaylistView.mm links those files, the links' (K6,
+//  SimPlaylistView+Links.mm) and tag editing's (S47, SimPlaylistView+Edit.mm) too: a missing one compiles and links, then
+//  fails at run time with an unrecognized selector the first time it is called.
 //
 //  SDK-free, as the view is: check_sdk_free compiles it through SimPlaylistView.mm.
 //

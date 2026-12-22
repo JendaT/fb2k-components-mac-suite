@@ -19,6 +19,8 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Go to Album, Go to Artist**: First in the track menu, in Grid too, for the track you clicked.
 - **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
 - **Columns page**: Preferences has List's columns, Rows' columns and your custom columns on one page; check, drag to reorder, set Rows' widths.
+- **Edit tags in the list**: Click the text of the only selected track in List or Rows to change its tag; Return or a click elsewhere saves, Esc cancels.
+- **Link clicks**: Preferences > Behavior chooses whether a click on an artist or album link opens it or edits the tag; Option-click does the other.
 
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.

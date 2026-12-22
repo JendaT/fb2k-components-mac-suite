@@ -112,6 +112,22 @@ Rows has columns of its own, to the right of the title and artist. Choose them i
 
 Check a column to show it and drag a shown one to move it. List keeps at least one column; Rows can show none. Duration alone is as wide as its text; with any other choice each column keeps its width, so values line up from row to row. In a narrow panel Rows leaves out columns from the left, so the title keeps its room. The Columns page and Rows' columns have been tested only in a separate test copy of foobar2000.
 
+### Edit Tags in the List
+
+In List and Rows, click the text of a track that is already the only one selected. A moment later, once a second click can no longer make it a double-click, a field opens over that text with the tag as the file has it. A double-click still plays. Grid has no editing.
+
+- **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
+- An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again.
+- A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
+- **Editable** - Artist, Album, Title, Date, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%genre%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`; Rows leaves missing values blank, so there is nothing to click there.
+- **Not editable** - Calculated and technical columns, columns other components provide, streams, files inside archives, cue sheets, files with several tracks inside, and files that can't be written.
+- One track at a time. The track number's total has a tag of its own, so `4/12` is refused with a beep unless the tag already has that form.
+- There is no undo for a saved tag: Cmd+Z in the field takes back typing only, and in the list it undoes changes of the playlist.
+- If another program has changed the tag since the field opened, nothing is written, and a message shows the file's value and yours.
+- Another playlist, a change that moves or removes the track, other columns, another style or row size, a hidden panel and quitting close the field without saving. Another app coming to the front leaves it open.
+
+Where an artist or album text is a link (see "Go to an album or artist" under Search), a click opens the link and **Option-click** edits the tag. **Click on an artist or album link** under **Preferences > Display > SimPlaylist > Behavior** swaps the two; those texts are then no longer underlined under the mouse. Tag editing is untested in the app.
+
 ### Status Line
 
 Components that report progress, such as Intake, show one line of status in a small pill at the bottom right of a playlist panel; a click on it lists their operations. With no such component installed, nothing changes.
@@ -210,6 +226,7 @@ Columns have their own pages beside it: **Columns**, for List's and Rows' column
 | Album colors (experimental) | Tint each album group with a color from its cover (List and Rows: the group's rows, evenly, with the cover's own colors glowing around the cover; Grid: the open album's tracks, strongest at the top). Needs album art shown; turning it on reloads the covers once. Also in the Display Style menu | Off |
 | Keep playback in its playlist | Prevent library browsing (ReFacets) from changing what plays next | On |
 | Sort library selection by | Re-sort the ReFacets selection by a pattern each time it changes | On |
+| Click on an artist or album link | Opens it in the Browser, or edits the tag; Option-click does the other | Opens it in the Browser |
 | Stretch “Column” to Fill | In the column header menu, per column: the column follows the panel's width | Per column |
 
 ## Layout Editor
@@ -309,7 +326,7 @@ Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched y
 - **Grid** - No links; use the track menu
 - **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked
 
-A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and so does a click with Cmd, Shift, Option or Ctrl held. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
+A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
 
 **Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
 
