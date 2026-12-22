@@ -33,8 +33,10 @@
 using namespace fixtures;
 using simplaylist::TextPlace;
 
-// "Title 3", "Artist 3", "Album 3", "7", "–", "Codec" for the columns; the title and artist, then "Album 3" and "?" in Rows.
+// "Title 3", "Artist 3", "Album 3", "7", "–", "Codec" for the columns; the title and artist, then "Album 3" and "?" in Rows,
+// or nothing with blank.
 @interface EditSource : FakeViewDataSource
+@property (nonatomic) BOOL blank;
 @end
 
 @implementation EditSource
@@ -45,6 +47,7 @@ using simplaylist::TextPlace;
 }
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view rowsTextForIndex:(NSInteger)playlistIndex {
     const long i = (long)playlistIndex;
+    if (_blank) return @[@"", @"", @"", @"", @""];
     return @[[NSString stringWithFormat:@"Title %ld", i], [NSString stringWithFormat:@"Artist %ld", i],
              [NSString stringWithFormat:@"Album %ld", i], @"?"];
 }
@@ -432,6 +435,46 @@ void testEveryColumn() {
     CHECK((bool)[in.view() edit_placeAt:NSMakePoint(NSMaxX(number) - 22, NSMidY(number))], "leftwards for one on the right");
     const NSRect title = in.text(3, kTitle);
     CHECK(![in.view() edit_placeAt:NSMakePoint(NSMaxX(title) + 10, NSMidY(title))], "a wide text takes its own width");
+}
+
+// A missing value is drawn as nothing in Rows: the column's slot takes the click.
+void testRowsBlankSlot() {
+    EditHost in = rowsHost();
+    ((EditSource *)in.host.source).blank = YES;
+    in.view().rowsColumns = @[column(@"builtin.album", @"%album%", 120), column(@"builtin.bpm", @"%BPM%", 50, ColumnAlignmentRight),
+                              column(@"builtin.codec", @"%codec%", 40), column(@"builtin.key", @"%x%", 40)];
+    const auto cell = [&](int place) { return [in.view() rows_cellForIndex:2 place:place text:nil]; };
+    const auto at = [&](CGFloat x, int place) { return [in.view() edit_placeAt:NSMakePoint(x, NSMidY(cell(place).cell))]; };
+    for (int place : {0, 1}) {
+        g_context = "Rows' blank slot " + std::to_string(place);
+        const NSRect slot = cell(place).cell;
+        CHECK(NSIsEmptyRect(cell(place).text) && !NSIsEmptyRect(slot), "has no text, and its room");
+        const TextPlace want{2, place};
+        CHECK(at(NSMinX(slot) + 1, place) == want && at(NSMidX(slot), place) == want && at(NSMaxX(slot) - 1, place) == want,
+              "all of it is hit");
+        CHECK(!(at(NSMinX(slot) - 2, place) == want) && !(at(NSMaxX(slot) + 2, place) == want), "and nothing beside it");
+        CHECK(![in.view() edit_placeAt:NSMakePoint(NSMidX(slot), NSMinY(slot) - 2)], "nor over its line");
+    }
+    g_context = "Rows' blank slot of a technical column, and of a Key column with a changed pattern";
+    CHECK(!at(NSMidX(cell(2).cell), 2) && !at(NSMidX(cell(3).cell), 3), "none");
+
+    g_context = "Rows' blank slot, clicked";
+    in.select(2);
+    const NSRect slot = cell(1).cell;
+    in.click(NSMakePoint(NSMidX(slot), NSMidY(slot)));
+    CHECK(in.waiting(), "waits");
+    in.fire();
+    CHECK(in.request() == "builtin.bpm %BPM% 2", "asks for its tag");
+    CHECK(in.field() && in.field().alignment == NSTextAlignmentRight && in.field().font == cell(1).font,
+          "and opens in the slot's alignment and font");
+    CHECK_DOUBLE_EQ(NSMidX(in.field().frame), NSMidX(slot), "over the slot");
+
+    g_context = "Rows' blank title and artist";
+    EditHost lines = rowsHost();
+    ((EditSource *)lines.host.source).blank = YES;
+    lines.view().rowsColumns = @[column(@"builtin.album", @"%album%", 120)];
+    const NSRect title = [lines.view() rows_cellForIndex:2 place:BrowserLinks::kTitleLinePlace text:nil].cell;
+    CHECK(![lines.view() edit_placeAt:NSMakePoint(NSMinX(title) + 5, NSMidY(title))], "take none");
 }
 
 void testRowsTitlePlace() {
@@ -878,7 +921,8 @@ int main() {
         testTheOnlySelectedTrack();
         testDragAndDoubleClick();
         testEveryColumn();
-        testRowsTitlePlace();
+        testRowsBlankSlot();
+    testRowsTitlePlace();
         testLinkAndSetting();
         testGridHasNone();
         testWhatCancels();

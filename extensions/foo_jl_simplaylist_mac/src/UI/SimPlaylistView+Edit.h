@@ -74,7 +74,8 @@ struct EditState {
 - (void)edit_dropPressed;
 - (void)edit_userLeft;
 
-// The editable text at a point, where a click counts; none for no text and for a column that shows no one tag.
+// The editable text at a point, where a click counts; none for no text and for a column that shows no one tag. In Rows a
+// column's slot with no text in it counts too, all of it.
 - (simplaylist::TextPlace)edit_placeAt:(NSPoint)point;
 
 // The wait is about to begin for a text, and has ended for it: the delegate is asked.

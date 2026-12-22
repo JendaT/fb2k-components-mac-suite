@@ -119,7 +119,8 @@ In List and Rows, click the text of a track that is already the only one selecte
 - **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
 - An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again.
 - A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
-- **Editable** - Artist, Album, Title, Date, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%genre%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`; Rows leaves missing values blank, so there is nothing to click there.
+- **Editable** - Artist, Album, Title, Date, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%genre%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`; Rows leaves missing values blank, and a click in the column's empty place opens the field.
+- **Key** - Shown and changed under the name the file has: `INITIAL KEY` (MP3, AIFF and WAV) or `INITIALKEY` (FLAC and M4A). A file with both shows `INITIAL KEY`.
 - **Not editable** - Calculated and technical columns, columns other components provide, streams, files inside archives, cue sheets, files with several tracks inside, and files that can't be written.
 - One track at a time. The track number's total has a tag of its own, so `4/12` is refused with a beep unless the tag already has that form.
 - There is no undo for a saved tag: Cmd+Z in the field takes back typing only, and in the list it undoes changes of the playlist.

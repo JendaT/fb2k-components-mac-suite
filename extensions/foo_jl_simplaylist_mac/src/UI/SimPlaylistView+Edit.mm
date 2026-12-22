@@ -198,8 +198,13 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
         const ColumnText column = [self edit_columnAt:place];
         if (!TagEdit::columnField(column.identifier.UTF8String ?: "", column.pattern.UTF8String ?: "")) continue;
         const TextCell cell = [self edit_cellAt:place];
-        if (NSIsEmptyRect(cell.text)) continue;
-        const NSSize hit = NSMakeSize(std::max(NSWidth(cell.text), kHitWidth), NSHeight(cell.text));
+        NSSize hit = NSMakeSize(std::max(NSWidth(cell.text), kHitWidth), NSHeight(cell.text));
+        if (NSIsEmptyRect(cell.text)) {
+            // Rows leaves a column's missing value blank, with nothing to aim at: its whole slot takes the click, so a tag
+            // can be added there.
+            if (self.displayStyle != simplaylist::kDisplayStyleRows || number < 0 || NSIsEmptyRect(cell.cell)) continue;
+            hit = cell.cell.size;
+        }
         if (NSPointInRect(point, simplaylist::drawing::textRectInCell(hit, cell.cell, cell.alignment))) return place;
     }
     return {};
