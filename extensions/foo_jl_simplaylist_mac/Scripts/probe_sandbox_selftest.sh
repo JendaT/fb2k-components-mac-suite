@@ -6461,7 +6461,7 @@ same "it writes nothing" "$(launch_folders tedry)" "0"
 same "nor the fixture" "$([ -e "$ROOT/fixtures" ] && echo there || echo none)" "none"
 expect_measure "the launch" 0 -- --tag-edit --label te1
 output_has "its verdict" "Tag editing: pass"
-same "the fixture is under the probe root" "$(ls "$ROOT/fixtures/tags" | tr '\n' ' ')" "bare.flac bare.mp3 full.flac full.mp3 readonly.flac sheet.cue sheet.wav "
+same "the fixture is under the probe root" "$(ls "$ROOT/fixtures/tag-edit" | tr '\n' ' ')" "bare.flac bare.mp3 full.flac full.mp3 keys.mp3 readonly.flac sheet.cue sheet.wav "
 same "its copies are in the launch's folder" "$(ls -d "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac")" "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac"
 same "with the field provider" "$(cat "$FAKE/tag_env")" "1"
 same "no volume bookmark in its copy" "$(grep '^volume_bookmarks=' "$ROOT/out/te1.tag_edit.r1.app.a1/measure.done")" "volume_bookmarks=0"
@@ -6481,7 +6481,7 @@ expect_measure "an edit that lost another field fails it" 2 -- --tag-edit --labe
 output_has "says which check" "Tag editing: fail: Each file written has the wanted values, and every other field, block and audio byte as before"
 if report_of te2 | grep -q 'rows_bpm_mp3: COMMENT is none, not Fixture comment'; then ok; else bad "the report doesn't name the lost field"; fi
 /bin/rm -f "${FAKE:?}/app_mode"
-printf 'x' >> "$ROOT/fixtures/tags/sheet.cue"
+printf 'x' >> "$ROOT/fixtures/tag-edit/sheet.cue"
 expect_measure "a fixture that differs stops it before a launch" 1 -- --tag-edit --label te3
 same "with none" "$(launch_folders te3)" "0"
 python3 -I "$TAG_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1

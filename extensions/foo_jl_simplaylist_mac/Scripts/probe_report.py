@@ -14963,7 +14963,7 @@ def fileinfo_lines(launches):
 # and what the row shows after; and the files themselves, read here and not by foobar2000, against the fixture they were
 # copied from. tags-before.json, from make_tag_fixture.py, has every copy's hash, size, time and mode from before the launch.
 
-TE_RAN = "The trial ran every case, and nothing ended it early"
+TE_RAN = "The trial ran every case, nothing ended it early, and it ended on a playlist of its own"
 TE_PLAN = "The plan has each case this verdict knows, with a write wanted where one is due and nowhere else"
 TE_OPENED = "The field opened where it may and nowhere else, starting from the stored values"
 TE_ENDED = "Each edit ended as it should: the field closed, the metadb and the row have what the file has, no message but the one due"
@@ -14976,7 +14976,7 @@ TE_LAUNCH = "No volume could be reached, and the guarded files are clean"
 # Every case, by name: those in both styles without the style, and those asked of the writer itself. Written here a second
 # time on purpose: a case the generator lost, or one whose expectation turned round, must not pass.
 TAG_EDIT_WRITES = {"title", "artist", "artist_mp3", "album_removed", "track", "bpm", "key", "bpm_mp3", "key_mp3", "bpm_new", "key_new",
-                   "bpm_new_mp3", "key_new_mp3", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
+                   "bpm_new_mp3", "key_new_mp3", "key_both_mp3", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
 TAG_EDIT_KEEPS = {"unchanged", "escape", "track_total", "bare_title", "bare_artist", "readonly", "cue", "changed", "removed", "switch",
                   "provider", "already"}
 TAG_EDIT_CLOSED = {"readonly", "cue", "provider"}  # those that open no field
@@ -14985,9 +14985,8 @@ TAG_EDIT_FOLDERS = ("tags", "outside")
 
 # ID3v2's text frames by the name the fixture and foobar2000 give the field, and other spellings of a field's name.
 ID3_FIELDS = {"TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUM ARTIST", "TDRC": "DATE", "TCON": "GENRE",
-              "TBPM": "BPM", "TKEY": "INITIALKEY"}
-TAG_FIELD_NAMES = {"ALBUMARTIST": "ALBUM ARTIST", "TRACKTOTAL": "TOTALTRACKS", "INITIAL KEY": "INITIALKEY",
-                   "UNSYNCEDLYRICS": "LYRICS", "UNSYNCED LYRICS": "LYRICS"}
+              "TBPM": "BPM", "TKEY": "INITIAL KEY"}
+TAG_FIELD_NAMES = {"ALBUMARTIST": "ALBUM ARTIST", "TRACKTOTAL": "TOTALTRACKS", "UNSYNCEDLYRICS": "LYRICS", "UNSYNCED LYRICS": "LYRICS"}
 
 
 class TagFile:
@@ -15175,16 +15174,17 @@ def tag_values_text(values):
     return ", ".join(v if len(v) <= 40 else "%d characters" % len(v) for v in values) or "none"
 
 
-def tag_file_differences(name, before, after, field, want):
-    """What differs in a written file from before with that one field as wanted; and the names its field is stored under."""
+def tag_file_differences(name, before, after, fields, want):
+    """What differs in a written file from before with those fields, one or a tag's two names, as wanted; and the names its field is stored under."""
     try:
         was, now = read_tags(name, before), read_tags(name, after)
     except (ValueError, IndexError) as e:  # UnicodeDecodeError is a ValueError
         return ["it can't be read: %s" % e], "-"
     wanted = dict(was.fields)
-    wanted.pop(field, None)
-    if want:
-        wanted[field] = want
+    for field in fields:
+        wanted.pop(field, None)
+        if want:
+            wanted[field] = want
     wrong = []
     for held in sorted(set(wanted) | set(now.fields)):
         if wanted.get(held) != now.fields.get(held):
@@ -15193,7 +15193,7 @@ def tag_file_differences(name, before, after, field, want):
         wrong.append("its other parts are %s, not %s" % (", ".join(sorted(now.others)) or "none", ", ".join(sorted(was.others)) or "none"))
     if was.audio != now.audio:
         wrong.append("its audio differs, %d bytes and not %d" % (len(now.audio), len(was.audio)))
-    return wrong, "+".join(now.sources.get(field, [])) or "-"
+    return wrong, "+".join(source for field in fields for source in now.sources.get(field, [])) or "-"
 
 
 def tag_edit_trial_of(launch):
@@ -15365,7 +15365,8 @@ def tag_edit_files(launch, trial, cases):
             continue
         if case and case["want"] is not None:
             counts[0] += 1
-            wrong, stored = tag_file_differences(source, original, data, case["field"], case["want"])
+            wrong, stored = tag_file_differences(source, original, data, [f for f in (case["field"], case.get("also")) if f],
+                                                 case["want"])
             if state["mode"] != due[name]["mode"]:
                 wrong.append("its mode is %o, not %o" % (state["mode"], due[name]["mode"]))
             written += ["%s: %s" % (case["case"], what) for what in wrong]
@@ -15397,10 +15398,11 @@ def tag_edit_checks(launch):
     missing = [c["case"] for c in cases if c["case"] not in lines]
     fixture = launch.tag_fixture or {}
     ran = (bool(cases) and not missing and len(launch.tag_edits) == len(cases) and trial.fields.get("folder") == "ok" and
-           fixture.get("status") == "ok" and end.get("status") == "ok" and end.get("guard_stops") == "0")
-    checks = [(TE_RAN, ran, "folder %s, files %s; status %s, %d of %d cases, guard_stops %s%s" % (
+           fixture.get("status") == "ok" and end.get("status") == "ok" and end.get("guard_stops") == "0" and
+           end.get("active") == "scratch")
+    checks = [(TE_RAN, ran, "folder %s, files %s; status %s, %d of %d cases, active at the end %s, guard_stops %s%s" % (
         trial.fields.get("folder", "-"), fixture.get("status", "none"), end.get("status", "none"), len(launch.tag_edits),
-        len(cases), end.get("guard_stops", "-"), "; missing " + ", ".join(missing) if missing else ""))]
+        len(cases), end.get("active", "-"), end.get("guard_stops", "-"), "; missing " + ", ".join(missing) if missing else ""))]
 
     def judged(what, problems, good):
         checks.append((what, bool(cases) and not problems, "; ".join(problems) or good))

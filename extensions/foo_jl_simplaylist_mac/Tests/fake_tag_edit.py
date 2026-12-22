@@ -32,7 +32,8 @@ def shown_text(case, values):
         return "Sheet One"
     if case.get("shown") == "fallback":
         return {"TITLE": "bare", "ARTIST": "Fixture Various"}[case["field"]]
-    return ", ".join(values) or "?"
+    # Rows leaves a built-in column's missing value blank.
+    return ", ".join(values) or ("" if case["style"] == "rows" and case["column"].startswith("builtin.") else "?")
 
 
 def write_edit(folder, case, losing):
@@ -40,9 +41,9 @@ def write_edit(folder, case, losing):
     path = os.path.join(folder, case["file"])
     if case["want"] is not None:
         tags = [(name, values) for name, values in fixture.TAGS[case["source"]]
-                if name != case["field"] and not (losing and name == "COMMENT")]
+                if name not in (case["field"], case.get("also")) and not (losing and name == "COMMENT")]
         if case["want"]:
-            tags.append((case["field"], case["want"]))
+            tags += [(name, case["want"]) for name in (case["field"], case.get("also")) if name]
         with open(path, "wb") as f:
             f.write(fixture.tagged_bytes(case["source"], tags))
     elif case.get("disk"):
@@ -65,7 +66,7 @@ def run(trial, index, now, losing=None):
         opened = case["opens"]
         told = case["case"].endswith("_changed") or direct == "stale"
         step = {"write": "write", "same": "already", "stale": "changed"}.get(direct, "none" if direct else "-")
-        code = {"write": "0", "same": "2", "stale": "2"}.get(direct, "-")
+        code = {"write": "0", "same": "0", "stale": "0"}.get(direct, "-")
         lines.append(
             "# tag_edit\t%d\tindex=%d case=%s n=%d file=%s field=%s style=%s why=- row=%d hit=%d waited=%d opened=%d start=%s "
             "placeholder=%s shown=%s kept=%s closed=1 before=%s after=%s shown_after=%s settled=1 step=%s code=%s refused=%s "
@@ -77,6 +78,6 @@ def run(trial, index, now, losing=None):
                 "-" if direct or case["end"] == "remove" else word(shown_text(case, after)), step, code,
                 "-" if not direct else str(int(step == "none")), told, word("SimPlaylist") if told else "-",
                 word("The file has changed.") if told else "-"))
-    lines.append("# trial_end\t%d\tindex=%d kind=tag_edit status=ok cases=%d elapsed_ms=1 guard_stops=0"
+    lines.append("# trial_end\t%d\tindex=%d kind=tag_edit status=ok active=scratch cases=%d elapsed_ms=1 guard_stops=0"
                  % (now, index, len(trial["cases"])))
     return lines

@@ -28346,6 +28346,9 @@ void runFileInfoTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 // file outside the folder given to setProbeTagFolder, which the trial gives only once that folder, links resolved, is
 // inside the folder of this launch's plan.
 //
+// From its first step to the quit only the trial's two playlists are shown, which hold generated files: a cloned one would
+// have the covers of its tracks looked for on their volume. So both stay in the run copy at the end, the first one active.
+//
 // Each case with a style takes the path a user's click takes: the copy's row made the only one selected, a press and a
 // release on the column's text through the view's own mouseDown: and mouseUp:, the wait's end by -firePendingLinkAt:, the
 // text put into the field's editor, and Return, Esc or a leaving by the editor's or the window's own method. The view, the
@@ -28361,13 +28364,14 @@ void runFileInfoTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 //                     opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after=
 //                     settled=0|1 step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text=
 //                     console= ms=
-//   # trial_end       index= kind=tag_edit status=ok|error cases= elapsed_ms= guard_stops=
+//   # trial_end       index= kind=tag_edit status=ok|error active=scratch|other cases= elapsed_ms= guard_stops=
 //
 // row is the row's index when the case began; hit, that the view's own hit test finds the column's text at the click; kept,
 // that a refused Return left the field open; before and after, what the metadb has for the tag; settled, that a wanted write
 // had reached the metadb, and the disk's change the row, within kTagWriteCapNs.
 
 constexpr const char *kTagScratchName = "spl tag edit fixture";
+constexpr const char *kTagOtherName = "spl tag edit other";
 constexpr uint64_t kTagLoadCapNs = 20 * NSEC_PER_SEC;
 constexpr uint64_t kTagReadyCapNs = 8 * NSEC_PER_SEC;
 constexpr uint64_t kTagOpenCapNs = 5 * NSEC_PER_SEC;    // over the view's own wait for the tag, 2 s
@@ -28402,12 +28406,12 @@ struct TagRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
     uint64_t startNs = 0;
-    std::string folder, outside, listColumns;
+    std::string folder, outside, listColumns, customColumns;
     std::vector<TagCase> cases;
     size_t step = 0;
     size_t noted = 0;
-    GUID previous = pfc::guid_null;
     GUID scratch = pfc::guid_null;
+    GUID other = pfc::guid_null;  // what the switch case goes to
     metadb_handle_list items;
     bool loaded = false;
     bool finished = false;
@@ -28483,7 +28487,7 @@ std::vector<TagCase> tagCases(NSDictionary *spec) {
     return cases;
 }
 
-// Every step of the trial runs in this: what throws ends the trial, with the scratch playlist and the look taken back.
+// Every step of the trial runs in this: what throws ends the trial, on its own playlist and with the look taken back.
 void tagFinish(const TagRunPtr &run, const char *status);
 
 void tagGuarded(const TagRunPtr &run, void (^step)(void)) {
@@ -28578,9 +28582,11 @@ TagText tagTextAt(SimPlaylistView *view, const TagCase &one, NSInteger index) {
     }
     NSString *text = nil;
     out.cell = rows ? [view rows_cellForIndex:index place:place text:&text] : [view cellForIndex:index column:place text:&text];
-    if (NSIsEmptyRect(out.cell.text)) return out;
+    // Rows leaves a missing value blank, and its slot takes the click.
+    if (NSIsEmptyRect(out.cell.text) && (!rows || place < 0 || NSIsEmptyRect(out.cell.cell))) return out;
+    if (NSIsEmptyRect(out.cell.text)) out.cell.text = out.cell.cell;
     out.place = {index, place};
-    out.text = text;
+    out.text = text ?: @"";
     return out;
 }
 
@@ -28589,6 +28595,7 @@ void tagApplyLook(TagRun &run, const TagCase &one) {
     run.style = one.style;
     run.rowsColumns = one.rowsColumns;
     configOverlay().setOn(true);
+    configOverlay().writeString(simplaylist_config::kCustomColumns, run.customColumns.c_str());
     configOverlay().writeString(simplaylist_config::kColumns, run.listColumns.c_str());
     configOverlay().writeString(simplaylist_config::kRowsColumns, one.rowsColumns.c_str());
     configOverlay().writeInt(simplaylist_config::kDisplayStyle,
@@ -28604,15 +28611,17 @@ void tagFinish(const TagRunPtr &run, const char *status) {
     g_consoleTaking.store(false, std::memory_order_release);
     g_consoleLines.clear();
     [g_controller.playlistView closeTagEdit];
+    // The playlists stay: with them gone the host would show a cloned one.
+    bool ownActive = false;
     try {
-        auto manager = playlist_manager::get();
-        const size_t previous = tagPlaylist(run->previous), scratch = tagPlaylist(run->scratch);
-        if (previous != SIZE_MAX) manager->set_active_playlist(previous);
-        if (scratch != SIZE_MAX) manager->remove_playlist(scratch);
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch != SIZE_MAX) playlist_manager::get()->set_active_playlist(scratch);
+        ownActive = scratch != SIZE_MAX && playlist_manager::get()->get_active_playlist() == scratch;
     } catch (const std::exception &) {
         note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
     }
-    for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kRowsColumns, simplaylist_config::kDisplayStyle}) {
+    for (const char *key : {simplaylist_config::kCustomColumns, simplaylist_config::kColumns, simplaylist_config::kRowsColumns,
+                            simplaylist_config::kDisplayStyle}) {
         configOverlay().remove(key);
     }
     configOverlay().setOn(false);
@@ -28621,8 +28630,8 @@ void tagFinish(const TagRunPtr &run, const char *status) {
     // A block still queued may hold the run past the quit; the host's handles go now.
     run->items.remove_all();
     run->now = TagNow();
-    note("trial_end", "index=%lu kind=tag_edit status=%s cases=%zu elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index,
-         status, run->noted, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    note("trial_end", "index=%lu kind=tag_edit status=%s active=%s cases=%zu elapsed_ms=%llu guard_stops=%u",
+         (unsigned long)run->index, status, ownActive ? "scratch" : "other", run->noted, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
     dispatch_block_t next = run->next;
     run->next = nil;
     if (next) next();
@@ -28779,9 +28788,9 @@ void tagTypeAndEnd(TagRunPtr run) {
     } else if (one.end == "remove") {
         manager->playlist_remove_items(scratch, pfc::bit_array_one(tagIndexOf(*run, now.track)));
     } else if (one.end == "switch") {
-        manager->set_active_playlist(tagPlaylist(run->previous));
+        manager->set_active_playlist(tagPlaylist(run->other));
         tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
-            return tagIdle() && (size_t)[g_controller probeShownPlaylistIndex] == tagPlaylist(run->previous);
+            return tagIdle() && (size_t)[g_controller probeShownPlaylistIndex] == tagPlaylist(run->other);
         }, ^(bool there) {
             if (!there) run->now.why = "not_switched";
             // Before the way back, which would close the field too.
@@ -28956,13 +28965,14 @@ void tagLoaded(TagRunPtr run, const char *status) {
         const char *why = status;
         if (strcmp(why, "ok") == 0) {
             auto manager = playlist_manager::get();
-            const size_t scratch = manager->create_playlist(kTagScratchName, pfc_infinite, pfc_infinite);
-            if (scratch == SIZE_MAX) {
+            const size_t scratch = tagPlaylist(run->scratch), other = tagPlaylist(run->other);
+            if (scratch == SIZE_MAX || other == SIZE_MAX || run->items.get_count() == 0) {
                 why = "no_playlist";
             } else {
-                run->scratch = playlist_manager_v5::get()->playlist_get_guid(scratch);
+                metadb_handle_list one;
+                one.add_item(run->items[0]);
+                manager->playlist_add_items(other, one, pfc::bit_array_false());
                 manager->playlist_add_items(scratch, run->items, pfc::bit_array_false());
-                manager->set_active_playlist(scratch);
             }
         }
         note("tag_fixture", "index=%lu files=%zu status=%s", (unsigned long)run->index, (size_t)run->items.get_count(), why);
@@ -29013,6 +29023,7 @@ void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->startNs = nowNs();
     run->cases = tagCases(spec);
     run->listColumns = stringField(spec, @"list_columns").UTF8String ?: "";
+    run->customColumns = stringField(spec, @"custom_columns").UTF8String ?: "";
     run->folder = tagLaunchFolder(stringField(spec, @"folder").fileSystemRepresentation ?: "");
     run->outside = tagLaunchFolder(stringField(spec, @"outside").fileSystemRepresentation ?: "");
     const bool folderOk = !run->folder.empty() && !run->outside.empty() && !spl_probe::pathIsUnder(run->outside, run->folder);
@@ -29025,8 +29036,19 @@ void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     }
     simplaylist::setProbeTagFolder(run->folder);
     tagGuarded(run, ^{
-        const size_t active = playlist_manager::get()->get_active_playlist();
-        if (active != SIZE_MAX) run->previous = playlist_manager_v5::get()->playlist_get_guid(active);
+        // Before anything else: the cloned playlist the launch shows goes off the screen.
+        auto manager = playlist_manager_v5::get();
+        const auto made = [&](const char *name) {
+            const size_t at = manager->create_playlist(name, pfc_infinite, pfc_infinite);
+            return at == SIZE_MAX ? pfc::guid_null : manager->playlist_get_guid(at);
+        };
+        run->scratch = made(kTagScratchName);
+        run->other = made(kTagOtherName);
+        if (tagPlaylist(run->scratch) == SIZE_MAX || tagPlaylist(run->other) == SIZE_MAX) {
+            tagLoaded(run, "no_playlist");
+            return;
+        }
+        manager->set_active_playlist(tagPlaylist(run->scratch));
         pfc::string_list_impl paths;
         for (const TagCase &one : run->cases) {
             if (one.end == "direct") continue;

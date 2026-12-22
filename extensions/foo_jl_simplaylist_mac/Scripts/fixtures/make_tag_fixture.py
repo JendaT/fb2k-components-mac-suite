@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """make_tag_fixture.py - the tag_edit trial's fixture (S47), its copies for a launch, and its cases, with no personal data.
 
-The fixture, in <root>/fixtures/tags/, every byte generated:
+The fixture, in <root>/fixtures/tag-edit/, every byte generated:
   full.flac      two silent frames; ARTIST and GENRE with two values each, TITLE, ALBUM, DATE 2001-02-03, TRACKNUMBER 3,
-                 TOTALTRACKS, COMMENT, a custom field, BPM, INITIALKEY, LYRICS of 100,000 characters; a 1 x 1 picture; padding
+                 TOTALTRACKS, COMMENT, a custom field, BPM, the key, LYRICS of 100,000 characters; a 1 x 1 picture; padding
   bare.flac      no TITLE and no ARTIST, only ALBUM ARTIST and ALBUM; no padding, so a write has to move the audio
   full.mp3       silent MPEG frames with an ID3v2.4 tag, the same fields and picture
   bare.mp3       bare.flac's fields
+  keys.mp3       full.mp3 with the key a second time, as a custom INITIALKEY
   readonly.flac  full.flac under another title; each launch's copy of it is made mode 0444
   sheet.cue      two tracks on sheet.wav
 
@@ -57,9 +58,12 @@ FULL_TAGS = [
     ("LYRICS", [LYRICS]),
 ]
 BARE_TAGS = [("ALBUM ARTIST", ["Fixture Various"]), ("ALBUM", ["Fixture Bare Album"])]
+# foobar2000's name for an ID3 tag's key, TKEY, is INITIAL KEY.
+MP3_TAGS = [("INITIAL KEY" if name == "INITIALKEY" else name, values) for name, values in FULL_TAGS]
 READONLY_TAGS = [("TITLE", ["Fixture Read Only"])] + FULL_TAGS[1:]
 
-TAGS = {"full.flac": FULL_TAGS, "bare.flac": BARE_TAGS, "full.mp3": FULL_TAGS, "bare.mp3": BARE_TAGS,
+TAGS = {"full.flac": FULL_TAGS, "bare.flac": BARE_TAGS, "full.mp3": MP3_TAGS, "bare.mp3": BARE_TAGS,
+        "keys.mp3": MP3_TAGS + [("INITIALKEY", ["8A"])],
         "readonly.flac": READONLY_TAGS}
 
 
@@ -125,7 +129,7 @@ def flac_bytes(tags, picture, padding):
 
 
 ID3_FRAMES = {"TITLE": "TIT2", "ARTIST": "TPE1", "ALBUM": "TALB", "ALBUM ARTIST": "TPE2", "DATE": "TDRC", "GENRE": "TCON",
-              "BPM": "TBPM", "INITIALKEY": "TKEY"}
+              "BPM": "TBPM", "INITIAL KEY": "TKEY"}
 
 
 def syncsafe(size):
@@ -196,9 +200,11 @@ def fixture_files():
 #   opens      whether a field may open
 #   typed      null: nothing is typed
 #   end        how the edit ends: return, escape, refused (Return, then Esc), leave (the focus goes to the list), remove (the
-#              track leaves the playlist), insert (Return, then a track put in above), switch (another playlist and back),
+#              track leaves the playlist), insert (Return, then a track put in above), switch (the trial's other
+#              playlist and back),
 #              none (nothing opened), or for a write asked of the writer itself, direct
 #   from       the tag's values as stored                  want     its values after, null for no write
+#   also       another field that has to get the same values
 #   disk       [old, new], the same length: the file's own bytes changed by the probe before the end, as another program would
 #   shown      what the row shows, where that isn't the tag; "fallback": anything, and the empty field shows it in grey
 #   direct     no_folder, outside, link, write, same or stale
@@ -210,16 +216,25 @@ COLUMNS = {
     "DATE": ("builtin.date", "Date", "%date%", 80),
     "TRACKNUMBER": ("builtin.tracknumber", "#", "%tracknumber%", 40),
     "BPM": ("builtin.bpm", "BPM", "%BPM%", 50),
-    "INITIALKEY": ("builtin.key", "Key", "%INITIALKEY%", 50),
+    "INITIAL KEY": ("builtin.key", "Key", "$if2(%INITIAL KEY%,%INITIALKEY%)", 50),
     "FIXTURE MARK": ("custom.tag-trial-mark", "Mark", "%fixture mark%", 80),
     "SPL_PROBE_FIELD": ("custom.tag-trial-provider", "Provider", "%spl_probe_field%", 80),
 }
 
 
+def column_of(field):
+    return COLUMNS["INITIAL KEY" if field == "INITIALKEY" else field]
+
+
 def columns_json(fields):
     return json.dumps({"schema": 1, "columns": [
-        {"id": COLUMNS[f][0], "name": COLUMNS[f][1], "pattern": COLUMNS[f][2], "width": COLUMNS[f][3], "alignment": "left"}
-        for f in fields]})
+        {"id": column[0], "name": column[1], "pattern": column[2], "width": column[3], "alignment": "left"}
+        for column in map(column_of, fields)]})
+
+
+def catalogue_json():
+    """The custom columns' own document: a layout's custom column that isn't in it is one the user deleted."""
+    return columns_json([field for field, column in COLUMNS.items() if column[0].startswith("custom.")])
 
 
 def edit(name, number, source, field, typed, want, end="return", **more):
@@ -241,11 +256,11 @@ STYLED_CASES = [
     edit("bpm", 9, "full.flac", "BPM", "128", ["128"]),
     edit("key", 9, "full.flac", "INITIALKEY", "9A", ["9A"]),
     edit("bpm_mp3", 9, "full.mp3", "BPM", "128", ["128"]),
-    edit("key_mp3", 9, "full.mp3", "INITIALKEY", "9A", ["9A"]),
+    edit("key_mp3", 9, "full.mp3", "INITIAL KEY", "9A", ["9A"]),
     edit("bpm_new", 9, "bare.flac", "BPM", "128", ["128"]),
     edit("key_new", 9, "bare.flac", "INITIALKEY", "9A", ["9A"]),
     edit("bpm_new_mp3", 9, "bare.mp3", "BPM", "128", ["128"]),
-    edit("key_new_mp3", 9, "bare.mp3", "INITIALKEY", "9A", ["9A"]),
+    edit("key_new_mp3", 9, "bare.mp3", "INITIAL KEY", "9A", ["9A"]),
     edit("date", 10, "full.flac", "DATE", "2004-05-06", ["2004-05-06"]),
     edit("date_mp3", 10, "full.mp3", "DATE", "2004-05-06", ["2004-05-06"]),
     edit("readonly", 11, "readonly.flac", "TITLE", None, None, "none"),
@@ -259,6 +274,7 @@ STYLED_CASES = [
     edit("custom", 19, "full.flac", "FIXTURE MARK", "Marked Again", ["Marked Again"]),
     edit("custom_new", 19, "bare.flac", "FIXTURE MARK", "Marked", ["Marked"]),
     edit("already", 20, "full.flac", "TITLE", "Altered Title", None, disk=["Fixture Title", "Altered Title"]),
+    edit("key_both_mp3", 22, "keys.mp3", "INITIAL KEY", "9A", ["9A"], also="INITIALKEY"),
 ]
 DIRECT_CASES = [
     edit("no_folder", 15, "full.flac", "TITLE", "New Title", None, "direct", direct="no_folder"),
@@ -280,14 +296,14 @@ def trial_cases():
         case["file"] = "%s/%s" % (case["case"], "link.flac" if case.get("direct") == "link" else case["source"])
         case["from"] = tag_values(case["source"], case["field"]) if case["source"] in TAGS else []
         case["opens"] = case["end"] not in ("none", "direct")
-        case["column"] = COLUMNS[case["field"]][0]
+        case["column"] = column_of(case["field"])[0]
         case["rows_columns"] = columns_json(["ALBUM" if case["field"] in ("TITLE", "ARTIST") else case["field"]])
     return cases
 
 
 def make_trial(folder, outside, fixture):
     return {"kind": "tag_edit", "folder": folder, "outside": outside, "fixture": fixture,
-            "list_columns": columns_json(list(COLUMNS)), "cases": trial_cases()}
+            "list_columns": columns_json(list(COLUMNS)), "custom_columns": catalogue_json(), "cases": trial_cases()}
 
 
 # --- The folders ---
@@ -347,7 +363,7 @@ def write_new(path, data):
 def make_fixture(target, files):
     parent = os.path.dirname(target)
     os.makedirs(parent, exist_ok=True)
-    temporary = os.path.join(parent, ".tags.tmp.%d" % os.getpid())
+    temporary = os.path.join(parent, ".tag-edit.tmp.%d" % os.getpid())
     if os.path.lexists(temporary):
         refuse("%s is in the way" % temporary)
     os.mkdir(temporary)
@@ -415,7 +431,7 @@ def main():
     repo = repo_root()
     if inside(root, repo) or inside(repo, root):
         refuse("the root is in the repo, or holds it: %s" % root)
-    target = os.path.join(root, "fixtures", "tags")
+    target = os.path.join(root, "fixtures", "tag-edit")
     for kept in ("out", "runs", "refshots"):
         if inside(target, os.path.join(root, kept)):
             refuse("the fixture can't go under the probe's %s/" % kept)

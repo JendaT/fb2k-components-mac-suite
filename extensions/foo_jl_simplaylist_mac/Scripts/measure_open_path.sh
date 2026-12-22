@@ -592,7 +592,7 @@
 #                  and --no-daily-ok, nothing else. See "File Info trial (B1)" in docs/OPEN_PATH_PROBE.md.
 #   --tag-edit     S47, in-place tag editing: one launch on a fresh copy with no volume bookmarks and the probe's field
 #                  provider. The only trial that writes media files, and only generated ones: make_tag_fixture.py makes the
-#                  fixture under fixtures/tags once, and copies for this launch in its own out folder, one a case, the only
+#                  fixture under fixtures/tag-edit once, and copies for this launch in its own out folder, one a case, the only
 #                  files the probe lets the writer touch. The verdict is probe_report.py --tag-edit-verdict over the
 #                  launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Tag editing" in docs/OPEN_PATH_PROBE.md.
@@ -3539,7 +3539,7 @@ tag_fixture() {
         return 0
     fi
     made="$(python3 -I "$SCRIPT_DIR/fixtures/make_tag_fixture.py" --root "$ROOT")" || die "the tag fixture couldn't be made under $ROOT/fixtures"
-    [ "$made" = "$ROOT/fixtures/tags" ] || die "the tag fixture isn't where it should be: $made"
+    [ "$made" = "$ROOT/fixtures/tag-edit" ] || die "the tag fixture isn't where it should be: $made"
 }
 
 # The launch's own copies in its out folder, and the trial over them, as the generator prints it.

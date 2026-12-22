@@ -10477,7 +10477,7 @@ TE_FILES = te_make.fixture_files()
 
 
 def te_launch(root, losing=None):
-    folder, fixture = os.path.join(root, "out", TE_NAME), os.path.join(root, "fixtures", "tags")
+    folder, fixture = os.path.join(root, "out", TE_NAME), os.path.join(root, "fixtures", "tag-edit")
     os.makedirs(folder)
     te_make.make_fixture(fixture, TE_FILES)
     trial = te_make.make_copies(root, fixture, TE_FILES, folder)
@@ -10534,7 +10534,7 @@ def te_new_file(folder):
 
 
 def te_fixture_changed(folder):
-    te_bytes(os.path.join("..", "..", "fixtures", "tags", "bare.mp3"), lambda d: d + b"x")(folder)
+    te_bytes(os.path.join("..", "..", "fixtures", "tag-edit", "bare.mp3"), lambda d: d + b"x")(folder)
 
 
 def te_fails(*names):
@@ -10551,6 +10551,7 @@ with tempfile.TemporaryDirectory() as root:
     check("tag editing: a case a file, all accounted for", len(te_notes),
           len(te_make.trial_cases()) - sum(c.get("direct") == "link" for c in te_make.trial_cases()))
     check("tag editing: the evidence names the MP3's frame", te_notes["list_bpm_mp3"], "as asked, in TBPM")
+    check("tag editing: a key under both names, both", te_notes["rows_key_both_mp3"], "as asked, in TKEY+TXXX:INITIALKEY")
     te_taken = report.verdict_launch(te_ok)
     te_taken.done = {"manifest": "clean", "volume_bookmarks": "0"}
     te_report = report.tag_edit_lines([te_taken])
@@ -10579,6 +10580,12 @@ for te_what, te_name, te_edit in (
         ("the edited field with another value", te_flac, lambda d: d.replace(b"New Title", b"Nev Title")),
         ("an ID3v1 tag put after an MP3's audio", te_mp3, lambda d: d + b"TAG" + b"\0" * 125),
         ("an MP3's custom field renamed", te_mp3, lambda d: d.replace(b"FIXTURE MARK", b"FIXTURE MARX")),
+        ("an MP3's key left in TKEY and added under the FLAC name", "tags/list_key_mp3/full.mp3",
+         lambda d: te_make.mp3_bytes(te_make.MP3_TAGS + [("INITIALKEY", ["9A"])], True)),
+        ("an MP3's key written under the FLAC name alone", "tags/rows_key_new_mp3/bare.mp3",
+         lambda d: te_make.mp3_bytes(te_make.BARE_TAGS + [("INITIALKEY", ["9A"])], False)),
+        ("one of a key's two names left behind", "tags/list_key_both_mp3/keys.mp3",
+         lambda d: te_make.mp3_bytes([(n, ["9A"] if n == "INITIAL KEY" else v) for n, v in te_make.TAGS["keys.mp3"]], True)),
         ("an MP3's track total lost", te_mp3, lambda d: d.replace(b"3/12", b"3/13"))):
     check("tag editing: " + te_what, te_verdict(te_bytes(te_name, te_edit)), te_fails(report.TE_WRITTEN))
 check("tag editing: another program's title under an edit",
@@ -10597,6 +10604,7 @@ for te_what, te_change, te_failed in (
         ("a case with no line", pf_drop("case=rows_date "), (report.TE_RAN, report.TE_OPENED, report.TE_ENDED, report.TE_WRITER)),
         ("the folder refused", pf_field("trial_begin", "folder", "refused"), (report.TE_RAN,)),
         ("a guard's stop", pf_field("trial_end", "guard_stops", "1"), (report.TE_RAN,)),
+        ("a cloned playlist active at the end", pf_field("trial_end", "active", "other"), (report.TE_RAN,)),
         ("a click that wasn't one", te_line("list_title", "waited", "0"), (report.TE_OPENED,)),
         ("a cue track that opened", te_line("list_cue", "opened", "1"), (report.TE_OPENED,)),
         ("a provider's field that opened", te_line("rows_provider", "opened", "1"), (report.TE_OPENED,)),
@@ -10621,7 +10629,15 @@ for te_what, te_change, te_failed in (
 check_true("tag editing: a case the plan lost", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases.pop(0))))
 check_true("tag editing: a write no longer wanted", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases[0].update(want=None))))
 check("tag editing: the plan's fifteen cases, and the later ones", sorted({c["number"] for c in te_make.trial_cases()}),
-      list(range(1, 22)))
+      list(range(1, 23)))
+
+te_catalogue = json.loads(te_make.make_trial("/x", "/y", "/z")["custom_columns"])["columns"]
+check("tag editing: each custom column laid out is in the catalogue, or it counts as deleted",
+      sorted({c["id"] for case in te_make.trial_cases() for c in json.loads(case["rows_columns"])["columns"]
+              if c["id"].startswith("custom.")} - {c["id"] for c in te_catalogue}), [])
+with open(os.path.join(HERE, "..", "src", "Core", "TagEditRules.h"), encoding="utf-8") as f:
+    check_true("tag editing: the trial's Key column has the built-in pattern",
+               'kKeyPattern[] = "%s"' % te_make.COLUMNS["INITIAL KEY"][2] in f.read())
 
 # The readers, on what a writer may do that the fixture doesn't.
 te_v23 = b"ID3\x03\x00\x00" + te_make.syncsafe(61) + b"".join(
