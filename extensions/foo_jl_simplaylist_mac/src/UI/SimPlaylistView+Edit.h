@@ -50,6 +50,7 @@ struct EditState {
     SimPlaylistTagEdit *_Nullable edit = nil;
     TextPlace place;
     CGFloat offsetInRow = 0;
+    uint64_t away = 0;  // times the view left its window or was hidden: a save waiting for its turn is then dropped
 };
 
 }  // namespace simplaylist

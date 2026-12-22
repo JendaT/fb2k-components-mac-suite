@@ -708,6 +708,8 @@ public:
         std::string text = message && *message ? std::string(message) : std::string();
         if (status != jl_source_ok) {
             if (text.empty()) text = status == jl_source_timeout ? name + " isn't answering" : impl->showUse.failText;
+            // The sign-in went after the search: the source's line says so, as after a search that ended this way.
+            if (status == jl_source_signed_out) impl->rereadStates();
             impl->finishShow(ShowOutcome::Failed, std::move(text));
             return;
         }

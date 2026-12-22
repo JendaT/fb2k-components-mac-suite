@@ -515,6 +515,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     [super viewWillMoveToWindow:newWindow];
     if (newWindow == self.window) return;
     [self links_cancelPending];
+    _edit.away++;
     [self closeTagEdit];
     if (_linksOffered) [self links_mouseGone];
 }
@@ -597,6 +598,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)viewDidHide {
     [super viewDidHide];
     [self links_cancelPending];
+    _edit.away++;
     [self closeTagEdit];
     if (_linksOffered) [self links_mouseGone];
 }

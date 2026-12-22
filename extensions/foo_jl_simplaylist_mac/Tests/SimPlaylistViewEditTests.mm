@@ -773,6 +773,15 @@ void testWhatClosesWithoutSaving() {
          true, true},
         {"the page hidden", ^(const EditHost &in) { in.host.scrollView.hidden = YES; }, true, false},
         {"out of its window", ^(const EditHost &in) { [in.host.scrollView removeFromSuperview]; }, true, false},
+        {"out of its window and back in one turn", ^(const EditHost &in) {
+             NSView *scroll = in.host.scrollView, *content = scroll.superview;
+             [scroll removeFromSuperview];
+             [content addSubview:scroll];
+         }, true, false},
+        {"hidden and shown in one turn", ^(const EditHost &in) {
+             in.host.scrollView.hidden = YES;
+             in.host.scrollView.hidden = NO;
+         }, true, true},
         {"the same tracks looked at again", ^(const EditHost &in) { [in.view() tracksMayHaveChanged]; }, false, false},
         {"a clicked link's wait dropped", ^(const EditHost &in) { [in.view() cancelPendingLink]; }, false, false},
         {"the same settings again", ^(const EditHost &in) { [in.view() applySettings:settings()]; }, false, false},
@@ -804,7 +813,7 @@ void testWhatClosesWithoutSaving() {
 
 void testPlacedAgain() {
     g_context = "a column's new width";
-    EditHost in = editHost();
+    EditHost in = editHost(true);
     in.open(3, kArtist);
     in.type(@"New");
     const NSRect before = in.field().frame;
@@ -822,7 +831,9 @@ void testPlacedAgain() {
     const NSRect placed = in.field().frame;
     scrollTo(in.host, 200);
     [in.view() viewportDidMove];
-    CHECK(NSEqualRects(in.field().frame, placed) && [in.field().stringValue isEqualToString:@"New"], "leaves it in the document");
+    CHECK(NSEqualRects(in.field().frame, placed), "leaves it in the document");
+    CHECK(in.field().hasFocus && [in.editor().string isEqualToString:@"New"], "still being edited, with its text");
+    drainMain();
     CHECK_EQ(in.delegate.saves.count, 0, "nothing saved by any of them");
 
     g_context = "Rows' columns resized";

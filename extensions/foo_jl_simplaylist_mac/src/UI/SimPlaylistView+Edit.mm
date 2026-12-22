@@ -411,11 +411,12 @@ bool sameColumns(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefinition *> *b)
     NSString *text = [self edit_typedText];
     SimPlaylistTagField *field = [self edit_detachField];
     NSWindow *window = self.window;
+    const uint64_t away = _edit.away;
     __weak SimPlaylistView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         [field removeFromSuperview];
         SimPlaylistView *view = weakSelf;
-        if (!view || view.window != window || view.isHiddenOrHasHiddenAncestor) return;
+        if (!view || view->_edit.away != away || view.window != window || view.isHiddenOrHasHiddenAncestor) return;
         [view.delegate playlistView:view saveTagEdit:edit text:text];
     });
 }

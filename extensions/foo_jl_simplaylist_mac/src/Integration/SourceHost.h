@@ -7,7 +7,7 @@
 //  each source's line says.
 //
 //  - Discovery: the providers are enumerated on main when the first session opens (components can't appear later), and
-//    kept by GUID. Local first, the others by name.
+//    kept by GUID, in SearchSession::sourceBefore's order.
 //  - Local split (U3-1 P6, H7; search_split_local, a test setting, off by default): read when a session opens. On, Local
 //    is two sources, Library then Elsewhere (Core/LocalScope.h), each searched and resolved in its scope through
 //    LocalSearch.h's localSearch and localResolve; off, one, the service's own calls. The element opens a new session

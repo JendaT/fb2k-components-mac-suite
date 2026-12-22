@@ -30,16 +30,19 @@ struct Outcome {
 // host's keeping of what a partial info leaves out isn't relied on (op_flag_partial_info_aware, SDK/metadb.h: "Unused in
 // 2.0..2.25").
 void setField(file_info &info, const std::string &tag, const std::vector<std::string> &values) {
-    info.meta_remove_field(tag.c_str());
+    // Every entry of that name, as tagValues reads them: meta_remove_field takes only the first away.
+    info.meta_remove_if([&](const char *name) { return pfc::stringCompareCaseInsensitive(name, tag.c_str()) == 0; });
     for (const std::string &value : values) info.meta_add(tag.c_str(), value.c_str());
 }
 
 void reportOutcome(const metadb_handle_ptr &track, const TagEdit::Field &field, const std::vector<std::string> &wanted,
                    const Outcome &outcome, const TagWriteResult &result) {
-    if (result.step == FilterStep::ChangedElsewhere) {
-        const std::string text = TagEdit::changedElsewhereText(TagEdit::displayName(field), outcome.inFile, wanted);
-        popup_message::g_show(text.c_str(), "SimPlaylist");
-        // The row shows what foobar2000 last read, which is out of date.
+    if (result.step == FilterStep::ChangedElsewhere || result.step == FilterStep::AlreadyThere) {
+        if (result.step == FilterStep::ChangedElsewhere) {
+            const std::string text = TagEdit::changedElsewhereText(TagEdit::displayName(field), outcome.inFile, wanted);
+            popup_message::g_show(text.c_str(), "SimPlaylist");
+        }
+        // Another program wrote the file: the row shows what foobar2000 last read, which is out of date.
         metadb_io_v2::get()->load_info_async(pfc::list_single_ref_t<metadb_handle_ptr>(track), metadb_io::load_info_force,
                                              core_api::get_main_window(), metadb_io_v2::op_flag_delay_ui, nullptr);
     } else if (result.code != metadb_io::update_info_success) {
