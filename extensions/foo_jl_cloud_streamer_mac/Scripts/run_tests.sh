@@ -68,7 +68,6 @@ clang++ "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
     "$PROJECT_DIR/Tests/CloudSourcePolicyTests.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/source_policy_tests"
-"$TEST_BUILD_DIR/ytdlp_process_tests"
 
 echo "==> Compiling unit tests (YtDlpProcess)..."
 clang++ "${CXXFLAGS[@]}" \
