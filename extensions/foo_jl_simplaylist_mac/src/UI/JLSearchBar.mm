@@ -4,6 +4,7 @@
 //
 
 #import "JLSearchBar.h"
+#import "PreferencesMenu.h"
 
 namespace {
 
@@ -195,6 +196,14 @@ constexpr CGFloat kSideInset = 8;
     if (self.onComposingChanged) self.onComposingChanged();
 }
 
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onPreferences ? simplaylist::menuWithPreferences(self, event, self, @selector(preferencesChosen:)) : nil;
+}
+
+- (void)preferencesChosen:(id)sender {
+    if (self.onPreferences) self.onPreferences();
+}
+
 // The field's cancel button clears the text through its action, not as an edit.
 - (void)fieldAction:(id)sender {
     [self reportIfChanged];
@@ -214,6 +223,11 @@ constexpr CGFloat kSideInset = 8;
             self.onEscapeWhenEmpty();
         }
         return YES;
+    }
+    if (commandSelector == @selector(moveRight:) || commandSelector == @selector(moveLeft:)) {
+        const NSRange caret = textView.selectedRange;
+        if (caret.length > 0 || caret.location != textView.string.length || textView.hasMarkedText) return NO;
+        return self.onSourceKey && self.onSourceKey(commandSelector == @selector(moveRight:) ? 1 : -1);
     }
     if (commandSelector == @selector(moveDown:)) {
         if (self.onDown) self.onDown();

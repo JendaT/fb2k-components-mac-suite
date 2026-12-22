@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The split of Local's results (U3-1 P6, H7; a test setting, search_split_local, off by default): Library, the tracks
-//  that came from the Media Library, and Elsewhere, the tracks only playlists hold.
+//  that came from the Media Library, and Elsewhere, the tracks only playlists hold, shown as "Only in Playlists" (S46).
 //
 //  The rule is the corpus's own (Core/CorpusDedup.h, as LocalSourceProvider.mm builds it): the library's tracks first,
 //  then the playlists', each track kept at its first place. So a Build's row says its scope: the rows below libraryRows
@@ -43,20 +43,33 @@ inline std::vector<LocalScope> localScopes(bool split) {
     return {LocalScope::All};
 }
 
+// Elsewhere's name as shown (S46: "Elsewhere" didn't say where).
+inline constexpr const char *kPlaylistsOnlyName = "Only in Playlists";
+
 // A Local source's name on its line and header: the provider's for All.
 inline std::string localScopeName(LocalScope scope, const std::string &providerName) {
     switch (scope) {
         case LocalScope::Library: return "Library";
-        case LocalScope::Elsewhere: return "Elsewhere";
+        case LocalScope::Elsewhere: return kPlaylistsOnlyName;
         case LocalScope::All: break;
     }
     return providerName;
 }
 
+// What a Local source searches, its line's tooltip (S46).
+inline const char *localScopeNote(LocalScope scope) {
+    switch (scope) {
+        case LocalScope::Library: return "Tracks in your Media Library.";
+        case LocalScope::Elsewhere: return "Tracks your playlists hold that aren't in your Media Library.";
+        case LocalScope::All: break;
+    }
+    return "Your Media Library and all your playlists.";
+}
+
 // The search strip's right-click menu item that turns the split on and off (D17), and its tooltip (D27).
 inline constexpr const char *kSplitLocalTitle = "Split Local Results (Test)";
 inline constexpr const char *kSplitLocalToolTip =
-    "Splits Local into Library and Elsewhere (tracks only playlists hold). A library file reached through another path, "
-    "such as a link or a /Volumes path, counts as Elsewhere.";
+    "Splits Local into Library and Only in Playlists. A library file reached through another path, such as a link or a "
+    "/Volumes path, counts as Only in Playlists.";
 
 }  // namespace simplaylist

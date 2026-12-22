@@ -157,13 +157,16 @@ public:
     bool browserHoldsShow();
     // The hold of a session this one replaces, which has none from here on.
     void takeHold(HostSession &from);
-    void moveMark(int delta);
-    // The Enter target set directly (U3-1): a click on a source's line, or focus on one of its rows.
-    void markSource(size_t source);
+    // To the next visible source, -1 or +1; whether it moved.
+    bool moveMark(int delta);
+    // The Enter target set directly (U3-1): chosen, a click on a source's line or header; not, focus on one of its rows.
+    void markSource(size_t source, bool chosen = true);
     // A line's button: the provider's open_settings.
     void openSettings(size_t source);
 
     size_t sourceCount() const;
+    // What a source searches, for its line's tooltip (S46); "" for a provider other than Local.
+    std::string sourceNote(size_t source) const;
     // Whether this session lists Local as Library and Elsewhere: search_split_local as open() read it.
     bool splitLocal() const;
     // toShow: SearchSession::line's, the marked line's "↵ to show" (S43).

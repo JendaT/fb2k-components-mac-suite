@@ -8,6 +8,8 @@
 #import "JLSearchBar.h"
 #import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
+#import "PreferencesMenu.h"
+#import "SimPlaylistPreferences.h"
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistMenuSearch.h"
@@ -61,6 +63,7 @@ constexpr int64_t kSpinnerDelayMs = 150;  // design 3.2: the spinner shows when 
 constexpr NSInteger kPreviewItemTag = 1;
 constexpr NSInteger kInstantItemTag = 2;
 constexpr NSInteger kSplitLocalItemTag = 3;
+constexpr NSInteger kPreferencesItemTag = 4;
 
 NSString *const kNoBrowserPanelText = @"Results went to the Browser playlist. This layout has no Browser panel.";
 NSString *const kShowRefusedText = @"The Browser playlist couldn't take the results";
@@ -80,6 +83,7 @@ struct PendingAction {
 // Show; none for Return and Show all.
 struct ShowOrigin {
     uint64_t edits = 0;  // the text changes before it
+    bool wholeSource = false;  // Return's, Show all's or a settle's: Left and Right in the Browser show another's (S46)
     std::optional<SearchSession::LayoutItem> row;
     std::string rowId;
 };
@@ -337,6 +341,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _browser.backToResults = ^{
         [weakSelf backFromBrowser];
     };
+    _browser.switchSource = ^BOOL(NSInteger delta) {
+        return [weakSelf showSourceFromBrowser:delta];
+    };
     _bar.onTextChanged = ^(NSString *text) {
         [weakSelf textChanged:text];
     };
@@ -349,6 +356,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _bar.onDown = ^{
         [weakSelf downFromField];
     };
+    _bar.onSourceKey = ^BOOL(NSInteger delta) {
+        return [weakSelf moveMarkBy:delta];
+    };
+    _bar.onPreferences = ^{
+        SimPlaylistShowPreferencesPage();
+    };
     _bar.onFocusChanged = ^{
         [weakSelf focusMoved];
     };
@@ -359,7 +372,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf stripAction:tag];
     };
     _strip.onLineClick = ^(NSInteger tag) {
-        [weakSelf markSource:tag];
+        [weakSelf sourceLineClicked:tag];
     };
     _results.onFocusChanged = ^{
         [weakSelf focusMoved];
@@ -371,7 +384,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf resultSelected:index];
     };
     _results.onMarkSource = ^(NSInteger source) {
-        [weakSelf markSourceFromResults:source];
+        [weakSelf sourceHeaderClicked:source];
     };
     _results.onVerb = ^(JLSearchResultVerb verb, NSInteger index) {
         [weakSelf resultVerb:rowVerbOf(verb) index:index];
@@ -453,6 +466,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
                                      toolTip:@(simplaylist::kSplitLocalToolTip)
                                          tag:kSplitLocalItemTag
                                           on:split],
+        [JLSearchStripMenuItem separatorItem],
+        [JLSearchStripMenuItem itemWithTitle:simplaylist::kPreferencesMenuTitle toolTip:nil tag:kPreferencesItemTag on:NO],
     ];
     const BOOL modeChanged = mode != _mode;
     _mode = mode;
@@ -473,6 +488,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (tag == kPreviewItemTag) simplaylist::storeSearchMode(SearchMode::Preview);
     if (tag == kInstantItemTag) simplaylist::storeSearchMode(SearchMode::Instant);
     if (tag == kSplitLocalItemTag) simplaylist::storeSearchSplitLocal(!simplaylist::loadSearchSplitLocal());
+    if (tag == kPreferencesItemTag) SimPlaylistShowPreferencesPage();
 }
 
 // A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never
@@ -763,7 +779,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 #endif
     [self noteSettled];
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
-        _shownFrom = ShowOrigin{_edits, std::nullopt, std::string()};
+        _shownFrom = ShowOrigin{_edits, true, std::nullopt, std::string()};
     }
     if (*toBrowser && _bar.hasFocus) {
         [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
@@ -940,7 +956,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _spinnerDue = NO;
     [self forgetNavigation];
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
-        _shownFrom = ShowOrigin{_edits, std::nullopt, std::string()};
+        _shownFrom = ShowOrigin{_edits, false, std::nullopt, std::string()};
         [self selectInBrowser:place.value_or(0)];
         NSWindow *window = self.view.window;
         if (!fromBrowser && _browser && window) [window makeFirstResponder:_browser.playlistView];
@@ -978,22 +994,64 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)resultSelected:(NSInteger)index {
     if (index < 0 || (size_t)index >= _layout.size()) return;
     _focusedItem = _layout[(size_t)index];
-    [self markSourceFromResults:(NSInteger)_layout[(size_t)index].source];
+    [self markSource:(NSInteger)_layout[(size_t)index].source chosen:NO];
 }
 
-// A click on a source's line: Return in the field shows that source, and in Instant it may start or stop filling the
-// Browser (S43).
-- (void)markSource:(NSInteger)source {
-    [self markSourceFromResults:source];
+// A click on a source's line (S46): that source's results where another's are, or the field with that source marked, so
+// Return shows it. In Instant its settle fills the Browser (S43).
+- (void)sourceLineClicked:(NSInteger)source {
+    const BOOL shows = [self canShowOtherSource];
+    [self markSource:source chosen:YES];
     if (_mode == SearchMode::Instant) [self applyCover];
+    if (shows && !instantApplies(_instant)) {
+        [self returnPressed];
+    } else {
+        [_bar focusKeepingText];
+    }
 }
 
-// A click on a source's header, or one of its rows selected, by a click or a key. The results stay as they are: hidden
+// A click on a source's header in the results: marked, and the field has the focus, so Return shows it (S46). In Instant
+// the focus stays, as below.
+- (void)sourceHeaderClicked:(NSInteger)source {
+    [self markSource:source chosen:YES];
+    if (_mode != SearchMode::Instant) [_bar focusKeepingText];
+}
+
+// Right and Left in the field at the text's end (S46): the mark to the next source or the one before; NO at the ends.
+- (BOOL)moveMarkBy:(NSInteger)delta {
+    if (!_session || !_session->moveMark((int)delta)) return NO;
+    [self markMoved];
+    if (_mode == SearchMode::Instant) [self applyCover];
+    return YES;
+}
+
+// Whether the Browser shows what a source's Return, Show all or settle put there for the text as it is, uncovered, and
+// there is another source to show instead (S46).
+- (BOOL)canShowOtherSource {
+    if (_covered || !_shownFrom.wholeSource || _shownFrom.edits != _edits || ![self canGoBackFromBrowser]) return NO;
+    size_t visible = 0;
+    for (size_t source = 0; source < _session->sourceCount(); source++) visible += _session->line(source).visible ? 1 : 0;
+    return visible > 1;
+}
+
+// Left and Right in a panel showing the Browser (S46): the source before or after, shown as Return shows it. At the ends the
+// key is taken and nothing is done.
+- (BOOL)showSourceFromBrowser:(NSInteger)delta {
+    if (![self canShowOtherSource]) return NO;
+    if (_session->moveMark((int)delta)) [self returnPressed];
+    return YES;
+}
+
+// A source marked, by a click or as one of its rows is selected. The results stay as they are: hidden
 // here, they would leave the second press of a double-click to the Browser under them, which plays a track. A header's
 // source fills the Browser at its settle, which uncovers it; a row's not while the focus is in the rows (instantApplies).
-- (void)markSourceFromResults:(NSInteger)source {
+- (void)markSource:(NSInteger)source chosen:(BOOL)chosen {
     if (source < 0 || !_session) return;
-    _session->markSource((size_t)source);
+    _session->markSource((size_t)source, chosen);
+    [self markMoved];
+}
+
+- (void)markMoved {
     if (_mode == SearchMode::Instant) [self followInstant:NO];
     [self refreshStrip];
 }
@@ -1071,10 +1129,14 @@ uint64_t g_probeRefreshNs = 0;
         for (size_t source = 0; source < _session->sourceCount(); source++) {
             const HostLine line = _session->line(source, instantOverCeiling(_instant));
             if (!line.visible) continue;
-            [lines addObject:[JLSearchStripLine lineWithText:stringOf(line.text)
-                                                      action:line.action.empty() ? nil : stringOf(line.action)
-                                                         tag:(NSInteger)source]];
+            JLSearchStripLine *shown = [JLSearchStripLine lineWithText:stringOf(line.text)
+                                                                action:line.action.empty() ? nil : stringOf(line.action)
+                                                                   tag:(NSInteger)source];
+            shown.toolTip = stringOf(_session->sourceNote(source));
+            shown.lit = line.marked;
+            [lines addObject:shown];
         }
+        if (lines.count == 1) lines[0].lit = NO;  // one source: nothing to tell apart
     }
     if (_notice) [lines addObject:_notice];
     _strip.lines = lines;
@@ -1100,7 +1162,7 @@ uint64_t g_probeRefreshNs = 0;
     _settleOwed = NO;
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
-    _askedFrom = ShowOrigin{_edits, std::nullopt, std::string()};
+    _askedFrom = ShowOrigin{_edits, true, std::nullopt, std::string()};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     [self forgetNavigation];
@@ -1147,7 +1209,8 @@ uint64_t g_probeRefreshNs = 0;
             return;
         }
         case SearchRowVerbs::Action::ShowAll:
-            [self markSource:(NSInteger)item.source];
+            [self markSource:(NSInteger)item.source chosen:NO];
+            if (_mode == SearchMode::Instant) [self applyCover];
             [self returnPressed];
             return;
         default:
@@ -1158,7 +1221,7 @@ uint64_t g_probeRefreshNs = 0;
     if (shows) [self cancelSettle];  // the row's Show is what the user asked for: no settle replaces it
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
-    _askedFrom = ShowOrigin{_edits, item, [self rowIdOf:item]};
+    _askedFrom = ShowOrigin{_edits, false, item, [self rowIdOf:item]};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     [self forgetNavigation];

@@ -24,6 +24,7 @@
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
+#import "SimPlaylistPreferences.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -230,6 +231,9 @@
         _band = [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect];
         _band.headerSize = headerSize;
         _band.accentMode = accentMode;
+        _band.onPreferences = ^{
+            SimPlaylistShowPreferencesPage();
+        };
         [container addSubview:_band];
     }
 
@@ -1059,6 +1063,25 @@
         }
     });
     return browser;
+}
+
+// Left or Right in List or Rows, in a panel showing the Browser (S46): the search's other source, while the Browser holds
+// what a source's Return showed. NO anywhere else, and the key goes on as before.
+- (BOOL)playlistView:(SimPlaylistView *)view showsSourceBy:(NSInteger)delta {
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Source key", ^{
+        if (![self->_commands showsBrowser]) return;
+        if (self.switchSource) {
+            taken = self.switchSource(delta);
+            return;
+        }
+        id<SimPlaylistSearchFieldOwner> owner = simplaylist::backOwner(self.view.window);
+        if (simplaylist::searchFieldOwnerShowsIn([owner searchFieldOwnerView], self.view.window) &&
+            [owner respondsToSelector:@selector(showSourceFromBrowser:)]) {
+            taken = [owner showSourceFromBrowser:delta];
+        }
+    });
+    return taken;
 }
 
 // A Move from another playlist copies into the Browser (S43, K1): what the drag's cursor says, as the commands do it.

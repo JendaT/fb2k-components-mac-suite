@@ -20,7 +20,12 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Rows columns**: Rows shows columns of your choice right of the title and artist; Duration alone until you change them.
 - **Columns page**: Preferences has List's columns, Rows' columns and your custom columns on one page; check, drag to reorder, set Rows' widths.
 
+- **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
+- **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+
 ### Changed
+- **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
+- **Save as Playlist**: The Browser's and Now Playing's Save button says what it does.
 - **Browsing**: Can be turned on again; role panels offer Turn On, which opens Preferences.
 - **Show in Browser**: Offered, and Option+Return shows, only while a Browser panel is visible; otherwise Option+Return beeps.
 - **Panel lines**: A (?) explains the Search, Browser, Now Playing and File Info panels and how to add one.
@@ -31,7 +36,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
 - **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
 - **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
-- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Elsewhere (tracks only playlists hold), each with its own count and Return; off by default.
+- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Only in Playlists (tracks your playlists hold that aren't in the library), each with its own count and Return; off by default.
 - **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
 - **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.

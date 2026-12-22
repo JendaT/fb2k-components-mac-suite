@@ -2594,6 +2594,18 @@ static BOOL isDeleteKey(unichar key) {
             [self moveFocusBy:1 extendSelection:hasShift];
             break;
 
+        case NSLeftArrowFunctionKey:
+        case NSRightArrowFunctionKey: {  // S46: the Browser's other source; the key goes on where the delegate has none
+            const NSEventModifierFlags held = modifiers & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                                           NSEventModifierFlagOption | NSEventModifierFlagControl);
+            if (held == 0 && [_delegate respondsToSelector:@selector(playlistView:showsSourceBy:)] &&
+                [_delegate playlistView:self showsSourceBy:key == NSRightArrowFunctionKey ? 1 : -1]) {
+                break;
+            }
+            [super keyDown:event];
+            break;
+        }
+
         case NSPageUpFunctionKey:
             [self moveFocusBy:-[self visibleRowCount] extendSelection:hasShift];
             break;

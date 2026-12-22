@@ -98,7 +98,7 @@ int main() {
         const RoleBandText plain = roleBandText(RoleBandState::Browser, "");
         CHECK_STR(plain.text, "Browser", "with no label, or one naming a list it no longer holds (K18): plain");
         CHECK(plain.button.empty(), "no button unless it can save: an empty Browser");
-        CHECK_STR(roleBandText(RoleBandState::Browser, "", true).button, "Save", "[Save] when it can (W17)");
+        CHECK_STR(roleBandText(RoleBandState::Browser, "", true).button, "Save as Playlist", "[Save] when it can (W17)");
         CHECK_STR(roleBandText(RoleBandState::Browser, "Test Album", true).button, kBandSaveTitle, "with a label too");
         CHECK_STR(roleBandText(RoleBandState::Browser, "Test Album", true).text, "Browser \xC2\xB7 Test Album",
                   "the text as without it");
@@ -113,7 +113,7 @@ int main() {
         const RoleBandText plain = roleBandText(RoleBandState::NowPlaying, "");
         CHECK_STR(plain.text, "Now Playing", "plain");
         CHECK(plain.button.empty(), "no button unless it can save");
-        CHECK_STR(roleBandText(RoleBandState::NowPlaying, "Test Album", true).button, "Save", "[Save] when it can");
+        CHECK_STR(roleBandText(RoleBandState::NowPlaying, "Test Album", true).button, "Save as Playlist", "[Save] when it can");
         CHECK_STR(roleBandText(RoleBandState::NowPlaying, "Test Album").text, "Now Playing \xC2\xB7 Test Album",
                   "with its label");
     }
@@ -122,7 +122,7 @@ int main() {
     {
         const RoleBandText band = roleBandText(RoleBandState::PlayingFrom, "Test Album", true);
         CHECK_STR(band.text, "Playing from Test Album", "D224: while Now Playing plays, its list's label");
-        CHECK_STR(band.button, "Save", "with [Save]");
+        CHECK_STR(band.button, "Save as Playlist", "with [Save]");
         CHECK_STR(roleBandText(RoleBandState::PlayingFrom, "A\nB").text, "Playing from A B", "kept to one line");
         CHECK_STR(roleBandText(RoleBandState::PlayingFrom, accented).text, "Playing from " + accented, "UTF-8 whole");
         const RoleBandText plain = roleBandText(RoleBandState::PlayingFrom, "");

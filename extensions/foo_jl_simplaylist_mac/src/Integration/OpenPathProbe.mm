@@ -60,6 +60,7 @@
 #import "../UI/JLSearchResultsView.h"
 #import "../UI/JLFileInfoController.h"
 #import "../UI/JLSearchStripView.h"
+#import "../UI/PreferencesMenu.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
@@ -23774,8 +23775,11 @@ FlowSplitHeaders flowSplitHeaders(const FlowRun &run) {
             if (sources[k] == item.source) out.showAll[k]++;
         }
     }
-    for (size_t i = 0; i < names.size(); i++) out.names += (i ? "," : "") + names[i];
-    out.ok = grouped && names == std::vector<std::string>{"Library", "Elsewhere"};
+    // Logged by the scope's word, Elsewhere, whatever its shown name (S46): the report reads that.
+    out.ok = grouped && names == std::vector<std::string>{"Library", simplaylist::kPlaylistsOnlyName};
+    for (size_t i = 0; i < names.size(); i++) {
+        out.names += (i ? "," : "") + (names[i] == simplaylist::kPlaylistsOnlyName ? std::string("Elsewhere") : names[i]);
+    }
     return out;
 }
 
@@ -23834,7 +23838,7 @@ void flowSplitSettled(FlowRunPtr run) {
     }, ^(bool settled) {
         flowAfter(run, kFlowHopMs, ^{
             const FlowSplitLine library = flowSplitLine(*run, "Library");
-            const FlowSplitLine elsewhere = flowSplitLine(*run, "Elsewhere");
+            const FlowSplitLine elsewhere = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName);
             const FlowSplitHeaders headers = flowSplitHeaders(*run);
             const bool localLine = flowSplitLine(*run, "Local").shown;
             flowRefSplit(run, typed.back(), pick, ^(FlowRefSplit ref) {
@@ -23922,7 +23926,7 @@ void flowSplitShowOne(FlowRunPtr run, const char *name, bool settled) {
             note("search_flow_split_show",
                  "index=%lu source=%s settled=%d item=%ld want=%s pressed=%d came=%d count=%zu count_ok=%d entity_ok=%d "
                  "gen_ok=%d ok=%d",
-                 (unsigned long)run->index, name, settled ? 1 : 0, (long)index, flowSizeText(line.count).c_str(),
+                 (unsigned long)run->index, run->splitShowAt == 0 ? "Library" : "Elsewhere", settled ? 1 : 0, (long)index, flowSizeText(line.count).c_str(),
                  pressed ? 1 : 0, pressed && came ? 1 : 0, after.count, countOk ? 1 : 0, entityOk ? 1 : 0, genOk ? 1 : 0,
                  ok ? 1 : 0);
             run->splitShowAt++;
@@ -23943,7 +23947,7 @@ void flowSplitShowAll(FlowRunPtr run) {
             flowSplitMenu(run);
             return;
         }
-        const char *name = run->splitShowAt == 0 ? "Library" : "Elsewhere";
+        const char *name = run->splitShowAt == 0 ? "Library" : simplaylist::kPlaylistsOnlyName;
         const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
         if (at >= run->prefixes.size() || run->prefixes[at].empty()) {
             flowFinish(run, "no_picks");
@@ -23972,7 +23976,7 @@ void flowSplitShowAll(FlowRunPtr run) {
 }
 
 // The strip's menu (S43), read where a right-click on its first line would open it: the two modes, Preview checked, a
-// separator, and the split's item, checked, with its tooltip; the same menu at the strip's far corner, off every line; none
+// separator, the split's item, checked, with its tooltip, a separator and Preferences (S46); the same menu at the strip's far corner, off every line; none
 // outside the strip. Then split_link.
 void flowSplitMenu(FlowRunPtr run) {
     flowGuard(run, ^{
@@ -23987,8 +23991,9 @@ void flowSplitMenu(FlowRunPtr run) {
         }
         NSMenu *menu = at.y >= 0 ? [strip menuAtPoint:at] : nil;
         NSArray<NSMenuItem *> *items = menu.itemArray;
-        NSMenuItem *item = items.count == 4 ? items[3] : nil;
-        const bool titleOk = item && [item.title isEqualToString:@(simplaylist::kSplitLocalTitle)];
+        NSMenuItem *item = items.count == 6 ? items[3] : nil;
+        const bool titleOk = item && [items[5].title isEqualToString:simplaylist::kPreferencesMenuTitle] &&
+                             [item.title isEqualToString:@(simplaylist::kSplitLocalTitle)];
         const bool on = item && item.state == NSControlStateValueOn;
         const bool tipOk = item && [item.toolTip isEqualToString:@(simplaylist::kSplitLocalToolTip)];
         const bool modesOk = item && [items[0].title isEqualToString:@(simplaylist::kSearchModeItems[0])] &&
@@ -23996,7 +24001,7 @@ void flowSplitMenu(FlowRunPtr run) {
                              [items[1].title isEqualToString:@(simplaylist::kSearchModeItems[1])] &&
                              items[1].state == NSControlStateValueOff && items[2].isSeparatorItem;
         const NSPoint corner = NSMakePoint(strip.bounds.size.width - 1, height - 1);
-        const bool offLines = [strip menuAtPoint:corner].numberOfItems == 4;
+        const bool offLines = [strip menuAtPoint:corner].numberOfItems == 6;
         const bool outside = [strip menuAtPoint:NSMakePoint(8, height + 10)] == nil;
         flowStep(run, "split_menu", titleOk && on && tipOk && modesOk && offLines && outside,
                  formatted("menu=%d items=%ld title_ok=%d on=%d tooltip_ok=%d modes_ok=%d off_lines=%d outside_none=%d",

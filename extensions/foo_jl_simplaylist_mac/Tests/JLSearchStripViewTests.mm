@@ -194,7 +194,7 @@ void testMenu() {
     JLSearchStripView *strip = [[JLSearchStripView alloc] initWithFrame:NSMakeRect(0, 0, 420, 120)];
     window.contentView = strip;
     strip.lines = @[[JLSearchStripLine lineWithText:@"Library: 12 tracks" action:nil tag:0],
-                    [JLSearchStripLine lineWithText:@"Elsewhere: 40 tracks" action:nil tag:1],
+                    [JLSearchStripLine lineWithText:@"Only in Playlists: 40 tracks" action:nil tag:1],
                     [JLSearchStripLine lineWithText:@"A notice" action:nil tag:-1]];
     CHECK([strip menuForEvent:rightClickAt(strip, NSMakePoint(30, 4 + 10))] == nil, "no items: no menu");
     __block int chosen = 0;

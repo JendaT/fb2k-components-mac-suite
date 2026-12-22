@@ -50,9 +50,12 @@ void testSources() {
           "on: Library then Elsewhere");
     CHECK(localScopeName(LocalScope::All, "Local") == "Local", "All: the provider's name");
     CHECK(localScopeName(LocalScope::Library, "Local") == "Library", "Library");
-    CHECK(localScopeName(LocalScope::Elsewhere, "Local") == "Elsewhere", "Elsewhere");
+    CHECK(localScopeName(LocalScope::Elsewhere, "Local") == "Only in Playlists", "Elsewhere says where (S46)");
+    CHECK(std::string(localScopeNote(LocalScope::All)) != localScopeNote(LocalScope::Library) &&
+              std::string(localScopeNote(LocalScope::Library)) != localScopeNote(LocalScope::Elsewhere),
+          "each scope's own note");
     CHECK(std::string(kSplitLocalTitle) == "Split Local Results (Test)", "the menu item's title");
-    CHECK(std::string(kSplitLocalToolTip).find("counts as Elsewhere") != std::string::npos &&
+    CHECK(std::string(kSplitLocalToolTip).find("counts as Only in Playlists") != std::string::npos &&
               std::string(kSplitLocalToolTip).find("/Volumes") != std::string::npos,
           "the tooltip says a path alias counts as Elsewhere (D27)");
 }

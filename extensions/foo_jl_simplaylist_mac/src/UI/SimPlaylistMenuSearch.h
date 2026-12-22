@@ -82,6 +82,7 @@ inline SearchPageStep searchPageStep(bool hasSearchInWindow, bool pageRequested)
 - (void)focusField;                         // its field first responder, the text selected
 @optional
 - (BOOL)canGoBackFromBrowser;  // the Browser holds its last Show (S43)
+- (BOOL)showSourceFromBrowser:(NSInteger)delta;  // the search's other source into the Browser (S46); NO: not its key
 - (void)backFromBrowser;       // its results again, with the focus where the Show came from; nothing unless it can
 - (void)navigateTo:(const BrowserLinks::Navigation &)navigation;  // the album's or artist's tracks into the Browser (K6)
 // Its page was asked for and no Browser panel came up, and the user hasn't seen it since (K6).

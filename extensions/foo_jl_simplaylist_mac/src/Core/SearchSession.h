@@ -19,7 +19,8 @@
 //    page or end for the new text, so typing doesn't flash placeholders. They are inert: no focus, selection, verb or
 //    drag, and Down skips them. A source that won't search the new text drops them at once.
 //  - The layout: what the results show, line by line (layout()), with no drawn row ever moving for one text.
-//  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource).
+//  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource). A new text
+//    marks the first again (S46), unless the user chose the source and the text only grew or shrank at its end.
 //  - The texts each source's line shows (3.5).
 //  And searchOrigin(), the origin a search Show writes (5.5).
 //
@@ -116,8 +117,8 @@ inline const char *sectionTitle(Section section) {
 
 // instant: the search mode fills the Browser while typing (S43).
 inline const char *emptyFieldText(bool instant = false) {
-    return instant ? "Type to search. The Browser fills as you type."
-                   : "Type to search. Return shows the results in the Browser.";
+    return instant ? "Type to search your library and playlists. The Browser fills as you type."
+                   : "Type to search your library and playlists. Return shows the results in the Browser.";
 }
 
 // "1,204": digits grouped by threes with commas.
@@ -288,6 +289,10 @@ public:
     std::vector<size_t> typed(int64_t now, std::string text, bool syntax) {
         std::vector<size_t> cancel;
         if (text == m_text && syntax == m_syntax) return cancel;
+        if (text != m_text && !(m_markChosen && refines(m_text, text))) {
+            m_mark = 0;
+            m_markChosen = false;
+        }
         m_text = std::move(text);
         m_syntax = syntax;
         for (size_t i = 0; i < m_runs.size(); i++) {
@@ -511,23 +516,32 @@ public:
         }
         return std::nullopt;
     }
-    // The Enter target set directly: a click on a source's line, or focus on one of its rows. A source not visible is
-    // ignored.
-    void markSource(size_t source) {
-        if (source < m_runs.size() && visible(source)) m_mark = source;
+    // Whether one text is the other with more at its end: the same search typed on or taken back, not a new one (S46).
+    static bool refines(const std::string &from, const std::string &to) {
+        if (from.empty() || to.empty()) return false;
+        const size_t common = std::min(from.size(), to.size());
+        return from.compare(0, common, to, 0, common) == 0;
     }
-    // Up (-1) or down (+1) to the next visible source; stays at the ends.
-    void moveMark(int delta) {
+    // The Enter target set directly: chosen, by a click on a source's line or header; not chosen, by the focus on one of
+    // its rows, which the next text forgets (S46). A source not visible is ignored.
+    void markSource(size_t source, bool chosen = true) {
+        if (source >= m_runs.size() || !visible(source)) return;
+        m_mark = source;
+        m_markChosen = chosen;
+    }
+    // Up (-1) or down (+1) to the next visible source, chosen; stays at the ends. Whether it moved.
+    bool moveMark(int delta) {
         const std::optional<size_t> from = marked();
-        if (!from || delta == 0) return;
+        if (!from || delta == 0) return false;
         size_t at = *from;
         while (true) {
-            if (delta < 0 && at == 0) return;
-            if (delta > 0 && at + 1 >= m_runs.size()) return;
+            if (delta < 0 && at == 0) return false;
+            if (delta > 0 && at + 1 >= m_runs.size()) return false;
             at = delta < 0 ? at - 1 : at + 1;
             if (visible(at)) {
                 m_mark = at;
-                return;
+                m_markChosen = true;
+                return true;
             }
         }
     }
@@ -880,6 +894,7 @@ private:
     std::string m_text;
     bool m_syntax = false;
     size_t m_mark = 0;
+    bool m_markChosen = false;  // by the user, so it stays while the text is refined (S46)
     uint64_t m_lastGeneration = 0;
 };
 

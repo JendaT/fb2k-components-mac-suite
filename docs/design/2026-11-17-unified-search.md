@@ -934,6 +934,23 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
   Streamer's gives no total. A capability bit can add it later without a v2.
 - `static_assert`s in the header hold the structs' sizes.
 
+**S46 (2026-12-22, the user's hands-on; D606): the source Return shows, by keyboard, and where a source searches.**
+- **Why:** the mark followed any row the user touched and then stayed through every later search, so Return went on showing
+  Elsewhere's one track. A click on a source's line marked it but left the focus where it was, so Return did nothing.
+- **The mark:** a new text marks the first source again. One the user chose (a line, a header, the arrows) stays while the
+  text only grows or shrinks at its end; one marked by a row's focus doesn't. With several sources the marked line is drawn
+  stronger.
+- **Right and Left, in place of 3.3's Up and Down in the field:** in the field with the caret at the end of the text; at the
+  first source Left moves the caret. In the results they go to the next or previous source's first usable row. In a panel
+  showing the Browser, List and Rows, they show the other source as Return does, only while the Browser holds what a Return, a
+  Show all or a settle put there for the text as it is. Grid keeps its arrows.
+- **A click on a source's line:** shows that source under the same condition; otherwise marks it and focuses the field.
+- **Names:** Elsewhere shows as "Only in Playlists". Each Local line's tooltip says what it searches, and the empty field's
+  text says "your library and playlists". Code and probe logs keep the word Elsewhere.
+- **Preferences:** "SimPlaylist Preferences…" in the strip's menu, and in one for the band and the field's bar, after a
+  copy of the menu the click would have opened there (JL Shell's).
+- **[Save]** reads "Save as Playlist", with a tooltip.
+
 ## Decisions this design rests on
 
 One line each. The body cites them by number. P9-Dn labels are P9's decisions, logged as D(255+n), so P9-D2 is D257.
@@ -1026,6 +1043,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D601:** K3's fresh review (2026-12-20: 0 critical, 0 important, 3 minor, 1 question) answered in b4fa1bf1: two edits in a row of custom columns stored with no ids, and Escape with a change waiting, were lost or stale; the styles trial fails on a preview that writes.
 - **D602:** K3 accepted on b4fa1bf1 and installed (2026-12-20). The same run closes U3-2's regression rows (D599): all pass but the search flow's two timing checks, which fail alike on the build before K3, run in turn with it on a slow hour.
 - **D604:** U3-3 (2026-12-22): `jl_source_api.h` v1 frozen with the draft's layout, GUIDs and values; no lower-bound total; the missing rules in its comments; a mix with a location plays as a track; a provider guide (S45).
+- **D606:** The user (2026-12-22): Return kept showing the source last touched; asked for arrow keys between sources, a visible place for "Elsewhere" and SimPlaylist's Preferences in the Browser's right-click menu (S46).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
@@ -1258,7 +1276,7 @@ Play from a result row writes Now Playing. Typing writes nothing.
 
 | State | Text |
 |---|---|
-| empty field | "Type to search. Return shows the results in the Browser." (S36) |
+| empty field | "Type to search your library and playlists. Return shows the results in the Browser." (S36, S46) |
 | Local corpus empty, or the library has no folders (if Library-only) | "No Media Library folders [Set Up…]" → `library_manager::show_preferences()` (library_manager.h:53) [verified] |
 | library still loading | "Library is loading…" until `library_manager_v4::is_initialized()` (library_manager.h:99-106) [verified] |
 | query syntax typed | Local runs it; remote sections read "Query syntax searches Local only" |

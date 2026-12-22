@@ -425,6 +425,21 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     }
 }
 
+// Left or Right (S46): the first usable row of the source before or after the selected row's that has one; stays at the ends.
+- (void)moveToSource:(int)direction {
+    if (_selectedIndex < 0 || _selectedIndex >= (NSInteger)_items.count) return;
+    const NSInteger from = _items[(NSUInteger)_selectedIndex].source;
+    NSInteger found = -1;
+    for (NSInteger i = _selectedIndex + direction; i >= 0 && i < (NSInteger)_items.count; i += direction) {
+        JLSearchResultItem *item = _items[(NSUInteger)i];
+        if (item.source == from || !item.usable) continue;
+        if (found >= 0 && _items[(NSUInteger)found].source != item.source) break;
+        found = i;
+        if (direction > 0) break;  // going back, on to that source's first
+    }
+    if (found >= 0) [self selectIndex:found notify:YES];
+}
+
 - (void)keyDown:(NSEvent *)event {
     NSString *keys = event.charactersIgnoringModifiers;
     const unichar key = keys.length > 0 ? [keys characterAtIndex:0] : 0;
@@ -439,6 +454,11 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
             return;
         case NSDownArrowFunctionKey:
             [self moveSelection:1];
+            return;
+        case NSLeftArrowFunctionKey:
+        case NSRightArrowFunctionKey:
+            if (flags & (NSEventModifierFlagShift | NSEventModifierFlagOption)) break;
+            [self moveToSource:key == NSRightArrowFunctionKey ? 1 : -1];
             return;
         case 0x1b:  // Esc
             [self moveToField];

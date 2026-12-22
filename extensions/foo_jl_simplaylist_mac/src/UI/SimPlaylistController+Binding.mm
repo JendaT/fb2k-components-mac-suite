@@ -157,6 +157,7 @@ static const int64_t kBandNoteSeconds = 3;
         };
     }
     [_band setButtonTitle:@(title.c_str()) action:action];
+    if (simplaylist::roleBandSaves(state)) _band.buttonToolTip = @(simplaylist::kBandSaveToolTip);
 }
 
 // [Save] (W17, D224): the playlist on screen into a new playlist at the end, named after the label the band shows, or

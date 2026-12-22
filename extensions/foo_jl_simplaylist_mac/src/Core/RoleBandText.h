@@ -86,7 +86,8 @@ inline std::string bandLine(std::string_view text) {
 // The buttons' titles, which the controller tells apart by state, not by text.
 inline constexpr const char *kBandTurnOnTitle = "Turn On\u2026";
 inline constexpr const char *kBandCreateTitle = "Create";
-inline constexpr const char *kBandSaveTitle = "Save";
+inline constexpr const char *kBandSaveTitle = "Save as Playlist";
+inline constexpr const char *kBandSaveToolTip = "Keeps these tracks in a new playlist, before the next search or play replaces them.";
 
 // The states [Save] goes with: the role playlists' own, which hold a list a user may keep (D224).
 inline bool roleBandSaves(RoleBandState state) {

@@ -38,6 +38,8 @@ NS_ASSUME_NONNULL_BEGIN
 // router's Browser calls it. nil in any other panel, which asks for the element in its window (SearchPageShortcut.h's
 // runBackToResults).
 @property (nonatomic, copy, nullable) void (^backToResults)(void);
+// The jl_search element's embedded Browser: Left (-1) or Right (+1) there shows its other source (S46). YES: taken.
+@property (nonatomic, copy, nullable) BOOL (^switchSource)(NSInteger delta);
 // Whether this panel shows the router's Browser playlist now, by whatever binding, with Browsing on. Main thread.
 - (BOOL)showsBrowserPlaylist;
 

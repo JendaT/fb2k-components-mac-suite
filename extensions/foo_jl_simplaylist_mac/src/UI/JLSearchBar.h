@@ -15,6 +15,9 @@
 //  change told it, and counts the text's characters as the user sees them. AppKit tells no text change for marked text, so
 //  onTextChanged comes at the commit.
 //
+//  S46: Right with the caret at the text's end, and Left there, go to the element first, which moves its mark between the
+//  sources; one it doesn't take moves the caret as ever. A right-click beside the field offers Preferences.
+//
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //
 
@@ -37,6 +40,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onReturn)(void);
 @property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
 @property (nonatomic, copy, nullable) void (^onDown)(void);
+// Right (+1) or Left (-1) with the caret at the end and nothing selected or composing. YES: taken, the caret stays.
+@property (nonatomic, copy, nullable) BOOL (^onSourceKey)(NSInteger delta);
+// The right-click menu's "SimPlaylist Preferences…" (UI/PreferencesMenu.h); no such item with none.
+@property (nonatomic, copy, nullable) void (^onPreferences)(void);
 // Focus may have come or gone: the field became first responder, or its editing began or ended.
 @property (nonatomic, copy, nullable) void (^onFocusChanged)(void);
 

@@ -17,6 +17,10 @@ constexpr CGFloat kSpinnerSize = 14;
 constexpr CGFloat kButtonRowHeight = 24;  // a prompt's buttons, under its text
 constexpr CGFloat kPromptTextGap = 2;     // between a prompt's text and its buttons
 
+NSFont *litFont() {
+    return [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall] weight:NSFontWeightMedium];
+}
+
 NSFont *stripFont() {
     return [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
 }
@@ -203,7 +207,6 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     while (_labels.count < _lines.count) {
         NSTextField *label = [NSTextField labelWithString:@""];
         label.font = stripFont();
-        label.textColor = [NSColor secondaryLabelColor];
         [self addSubview:label];
         [_labels addObject:label];
         [_buttons addObject:[self makeButton]];
@@ -215,6 +218,8 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
         NSTextField *label = _labels[i];
         label.stringValue = line.text ?: @"";
         label.hidden = !used;
+        label.textColor = line.lit ? [NSColor labelColor] : [NSColor secondaryLabelColor];
+        label.font = line.lit ? litFont() : stripFont();
         label.cell.wraps = line.prompt;
         label.lineBreakMode = line.prompt ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingTail;
         label.maximumNumberOfLines = line.prompt ? 0 : 1;
@@ -305,9 +310,30 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     return right;
 }
 
+// The lines' tooltips are the strip's, by line: it answers the mouse for its labels.
+- (void)placeToolTips {
+    [self removeAllToolTips];
+    const CGFloat width = self.bounds.size.width;
+    CGFloat top = kPadding;
+    for (NSUInteger i = 0; i < _lines.count && i < _labels.count; i++) {
+        const CGFloat height = [self lineHeight:i width:width];
+        const CGFloat right = width - (i == 0 ? [self styleIconsRoom] : 0);
+        if (_lines[i].toolTip.length > 0 && right > 0) {
+            [self addToolTipRect:NSMakeRect(0, top, right, height) owner:self userData:(void *)(intptr_t)i];
+        }
+        top += height;
+    }
+}
+
+- (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
+    const NSUInteger index = (NSUInteger)(intptr_t)data;
+    return index < _lines.count ? _lines[index].toolTip ?: @"" : @"";
+}
+
 // Each line's label from the left, its button after the text at the right; a prompt's text over the whole width and its
 // buttons under it at the right; at the first line's right end the style icons, and the spinner left of them.
 - (void)placeLines {
+    [self placeToolTips];
     const CGFloat width = self.bounds.size.width;
     const CGFloat iconsRoom = [self styleIconsRoom];
     const CGFloat spinnerRoom = _spinning ? kSpinnerSize + kGap : 0;

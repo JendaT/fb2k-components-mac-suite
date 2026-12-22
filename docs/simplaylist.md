@@ -288,7 +288,13 @@ In the Browser, after a result was shown there:
 - Showing the same result again only moves the focus to the Browser: it isn't rewritten, and Undo gets no extra step
 - With Browsing on, no tracks leave the Browser by these keys, the track menu or a drag: a drag between the Browser and another playlist copies
 
-The ↵ mark follows the source of the row you are on; click a source's line to mark it. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
+**Which source Return shows.** With more than one source, ↵ and stronger text mark it. Every new search starts at the first source; one you choose stays while you type on or delete from the end.
+- **In the field** - Right, with the cursor at the end of the text, marks the next source; Left goes back
+- **In the results** - Right and Left jump to the next or previous source's first row; the mark follows the row you are on
+- **In the Browser, List and Rows** - After Return showed a source's results, Right and Left show the other source's. In Grid the arrows move between tiles; use Backspace, then the field
+- **Mouse** - Click a source's line: its results show if another source's were showing, otherwise it is marked and Return shows it
+
+Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched yet. With Browsing off, Return or any row action first asks to turn Browsing on. In a layout with no visible Browser panel, results still go to the Browser playlist, and the panel offers **Copy Browser Panel Line**.
 
 **Go to an album or artist.** With Browsing on and a Search panel in the layout, the artist and album names in every SimPlaylist panel are links. Point at one and it is underlined; click it, and all its tracks from your library and playlists show in the Browser, with the track you clicked selected there.
 - **List** - The Artist and Album columns, and a custom column that shows only `%artist%` or `%album%`
@@ -307,7 +313,7 @@ A click still selects the row. The Browser changes a moment later, once a second
 
 Filling needs Browsing on, a visible Browser panel and a local source marked ↵. With more than 15,000 matches the results show as in Preview and the line ends in "↵ to show": Return shows them. Nothing is written while an input method is composing, and a click or a key in the Browser stops a fill that is under way.
 
-**Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Elsewhere**, tracks only playlists hold. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Elsewhere. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
+**Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences.
 
 Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000.
 

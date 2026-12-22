@@ -34,6 +34,11 @@ NS_ASSUME_NONNULL_BEGIN
 // The button at the right end: shown with a title, hidden with nil or an empty one. A click calls action once, on main.
 // A guid panel's states have none; a role panel's [Turn On...] and [Create] (W14, RoleBandText.h), and [Save] with W17.
 - (void)setButtonTitle:(nullable NSString *)title action:(nullable void (^)(void))action;
+// The button's tooltip, nil for none. -setButtonTitle:action: clears it.
+@property (nonatomic, copy, nullable) NSString *buttonToolTip;
+// The right-click menu's "SimPlaylist Preferences…" (S46, UI/PreferencesMenu.h), after the host's own items where the
+// panel's host has a menu, JL Shell's say. No menu of the band's with none.
+@property (nonatomic, copy, nullable) void (^onPreferences)(void);
 // The button itself, for the tests: hidden while there's none.
 @property (nonatomic, readonly) NSButton *button;
 

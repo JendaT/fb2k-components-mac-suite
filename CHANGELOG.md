@@ -53,11 +53,15 @@ Unified search, first cut; untested in the app.
 - **Search results**: While you type, the first tracks, albums and artists show over the Browser with a Show all row; Down moves into them.
 - **Result rows**: Return plays a track's section from it, or shows an album or artist in the Browser; Option+Return shows, Q queues.
 - **Result drags**: A track row drags into playlists or Finder as a copy (Playlist Organizer untested).
-- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Elsewhere (tracks only playlists hold), each with its own count and Return; off by default.
+- **Split Local results (test)**: The search strip's right-click menu can split Local into Library and Only in Playlists (tracks your playlists hold that aren't in the library), each with its own count and Return; off by default.
 - **Browser keeps its tracks**: With Browsing on, Delete, Remove and drags take no track out of the Browser; a drag between it and a playlist copies.
 - **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
 - **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
+- **Switch sources by keyboard**: Right and Left at the end of the search text, in the results and in the Browser go between the search's sources.
+- **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+- **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
+- **Save as Playlist**: The Browser's and Now Playing's Save button says what it does.
 - **Search settings**: The search mode and Split Local Results (Test) are also in Preferences, and the strip's menu opens anywhere on the strip.
 - **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
 

@@ -991,7 +991,7 @@ void HostSession::rowVerb(const SearchSession::LayoutItem &item, SearchRowVerbs:
             impl.showLater(std::move(done), ShowOutcome::Refused, std::string());
             return;
         case Action::ShowAll:
-            impl.session.markSource(item.source);
+            impl.session.markSource(item.source, false);
             returnPressed(std::move(done));
             return;
         default:
@@ -1232,9 +1232,9 @@ void HostSession::takeHold(HostSession &from) {
     m_impl->shownKey.reset();
 }
 
-void HostSession::moveMark(int delta) { m_impl->session.moveMark(delta); }
+bool HostSession::moveMark(int delta) { return m_impl->session.moveMark(delta); }
 
-void HostSession::markSource(size_t source) { m_impl->session.markSource(source); }
+void HostSession::markSource(size_t source, bool chosen) { m_impl->session.markSource(source, chosen); }
 
 void HostSession::openSettings(size_t source) {
     Impl &impl = *m_impl;
@@ -1245,6 +1245,11 @@ void HostSession::openSettings(size_t source) {
 }
 
 size_t HostSession::sourceCount() const { return m_impl->providerOf.size(); }
+
+std::string HostSession::sourceNote(size_t source) const {
+    if (source >= m_impl->providerOf.size() || m_impl->provider(source).guid != localSourceGuidText()) return std::string();
+    return localScopeNote(m_impl->scopes[source]);
+}
 
 bool HostSession::splitLocal() const { return m_impl->split; }
 

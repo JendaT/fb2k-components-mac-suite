@@ -118,6 +118,34 @@ void testComposing() {
     CHECK(texts == 4, "and told as a text, once");
 }
 
+// S46: Right and Left at the text's end go to the element; elsewhere, or not taken, they move the caret.
+void testSourceKeys() {
+    g_context = "source keys";
+    const Bar made = makeBar();
+    if (!made.editor) return;
+    __block int asked = 0;
+    __block NSInteger last = 0;
+    __block BOOL takes = YES;
+    made.bar.onSourceKey = ^BOOL(NSInteger delta) {
+        asked++;
+        last = delta;
+        return takes;
+    };
+    [made.editor insertText:@"abc" replacementRange:kAtCaret];
+    [made.editor doCommandBySelector:@selector(moveRight:)];
+    CHECK(asked == 1 && last == 1, "Right at the end");
+    [made.editor doCommandBySelector:@selector(moveLeft:)];
+    CHECK(asked == 2 && last == -1 && made.editor.selectedRange.location == 3, "Left at the end, taken: the caret stays");
+    takes = NO;
+    [made.editor doCommandBySelector:@selector(moveLeft:)];
+    CHECK(asked == 3 && made.editor.selectedRange.location == 2, "not taken: the caret moves");
+    [made.editor doCommandBySelector:@selector(moveLeft:)];
+    CHECK(asked == 3 && made.editor.selectedRange.location == 1, "inside the text: not asked");
+    [made.editor selectAll:nil];
+    [made.editor doCommandBySelector:@selector(moveRight:)];
+    CHECK(asked == 3, "with a selection: not asked");
+}
+
 void testCharacters() {
     g_context = "hasComposedCharacters";
     JLSearchBar *bar = [[JLSearchBar alloc] initWithFrame:NSMakeRect(0, 0, 300, 32)];
@@ -141,6 +169,7 @@ int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
         testComposing();
+        testSourceKeys();
         testCharacters();
     }
     TEST_MAIN_END();

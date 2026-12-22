@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) NSString *secondActionTitle;  // a prompt's second button; nil for none
 @property (nonatomic) NSInteger secondTag;
 @property (nonatomic) BOOL prompt;  // wraps, its buttons on a row under the text
+@property (nonatomic) BOOL lit;     // drawn stronger: the source Return shows, among several (S46)
+@property (nonatomic, copy, nullable) NSString *toolTip;
 + (instancetype)lineWithText:(NSString *)text action:(nullable NSString *)actionTitle tag:(NSInteger)tag;
 + (instancetype)promptWithText:(NSString *)text
                         action:(NSString *)actionTitle

@@ -404,7 +404,7 @@ void testLines() {
 
     Session s = threeSources();
     CHECK(!s.line(kLocal, 0).visible, "no line with an empty field");
-    CHECK_STR(emptyFieldText(), "Type to search. Return shows the results in the Browser.", "the empty field's text");
+    CHECK_STR(emptyFieldText(), "Type to search your library and playlists. Return shows the results in the Browser.", "the empty field's text");
     s.typed(0, "coltr", false);
     const uint64_t g = s.due(0)[0].generation;
     CHECK_STR(s.line(kTidal, 0).text, "TIDAL — searching…", "waiting out the debounce reads as searching");
@@ -809,6 +809,34 @@ void testMarkSource() {
     CHECK(s.marked() == kCloud, "a hidden source is ignored");
 }
 
+// S46: a new search starts at the first source again; a source the user chose stays while the text is refined.
+void testMarkAfterText() {
+    g_context = "the mark after a new text";
+    Session s = threeSources();
+    s.typed(0, "astral", false);
+    s.markSource(kTidal, false);
+    CHECK(s.marked() == kTidal, "a row's focus marks its source");
+    s.typed(1, "astral p", false);
+    CHECK(s.marked() == kLocal, "and the next text forgets it");
+    CHECK(s.moveMark(+1), "a key moves it");
+    s.typed(2, "astral projection", false);
+    CHECK(s.marked() == kTidal, "chosen: kept as the text grows");
+    s.typed(3, "astral", false);
+    CHECK(s.marked() == kTidal, "and as it shrinks");
+    s.typed(4, "kalya", false);
+    CHECK(s.marked() == kLocal, "another text: the first source");
+    s.markSource(kCloud);
+    s.typed(5, "", false);
+    s.typed(6, "kalya", false);
+    CHECK(s.marked() == kLocal, "a cleared field: the first source");
+    CHECK(!s.moveMark(-1), "nothing before the first");
+    CHECK(s.moveMark(+1) && s.moveMark(+1) && !s.moveMark(+1), "nothing after the last");
+    s.markSource(kTidal, true);
+    s.markSource(kCloud, false);
+    s.typed(7, "kalya s", false);
+    CHECK(s.marked() == kLocal, "a row focused after a choice: forgotten too");
+}
+
 // S43's ceiling reads these: what a source says of its tracks, pending until it does.
 void testTrackTotal() {
     g_context = "the track total";
@@ -852,7 +880,7 @@ void testTrackTotal() {
 
 void testToShow() {
     g_context = "the line over the ceiling";
-    CHECK_STR(emptyFieldText(true), "Type to search. The Browser fills as you type.", "the empty field's text in Instant");
+    CHECK_STR(emptyFieldText(true), "Type to search your library and playlists. The Browser fills as you type.", "the empty field's text in Instant");
     Session s = threeSources();
     s.typed(0, "e", false);
     const uint64_t g = s.due(0)[0].generation;
@@ -937,6 +965,7 @@ int main() {
     testSomethingToShow();
     testUsable();
     testMarkSource();
+    testMarkAfterText();
     testTrackTotal();
     testToShow();
     testSyntaxDebounce();

@@ -226,6 +226,27 @@ void testKeys() {
     CHECK(recorder.toField == 2, "Esc: the field");
 }
 
+// S46: Left and Right go between the sources.
+void testSourceKeys() {
+    g_context = "source keys";
+    Recorder recorder;
+    Host host = makeHost(&recorder);
+    NSView *rows = host.view.rowsView;
+    [host.window makeFirstResponder:rows];
+    [rows keyDown:key(character(NSRightArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == -1, "nothing selected: nothing");
+    host.view.selectedIndex = 5;
+    [rows keyDown:key(character(NSRightArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 9, "Right: the next source's first usable item");
+    [rows keyDown:key(character(NSRightArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 9, "at the last source: stays");
+    [rows keyDown:key(character(NSLeftArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 2, "Left: the source before, its first usable item");
+    [rows keyDown:key(character(NSLeftArrowFunctionKey))];
+    CHECK(host.view.selectedIndex == 2 && recorder.toField == 0, "at the first source: stays");
+    CHECK(recorder.selects == std::vector<NSInteger>({9, 2}), "each move told");
+}
+
 void testVerbs() {
     g_context = "verbs";
     Recorder recorder;
@@ -626,6 +647,7 @@ int main() {
         testFrames();
         testSelection();
         testKeys();
+        testSourceKeys();
         testVerbs();
         testMouse();
         testAccessibility();

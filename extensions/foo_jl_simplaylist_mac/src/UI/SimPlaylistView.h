@@ -402,9 +402,11 @@ namespace BrowserLinks { enum class LinkKind; }
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view;
 
 @optional
+// Left (-1) or Right (+1) with no modifier, in List and Rows (S46). YES: taken; NO: the key goes up as ever.
+- (BOOL)playlistView:(SimPlaylistView *)view showsSourceBy:(NSInteger)delta;
 // The view's first draw has ended: once in its life, at the end of the first -drawRect:, an empty list's included, after
-// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. The one
-// optional method: a delegate without it is never asked.
+// everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. Optional: a
+// delegate without it is never asked.
 - (void)playlistViewDidFirstDraw:(SimPlaylistView *)view;
 
 @end

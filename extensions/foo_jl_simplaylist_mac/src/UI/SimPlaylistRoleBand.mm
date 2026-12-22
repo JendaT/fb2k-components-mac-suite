@@ -6,6 +6,7 @@
 //
 
 #import "SimPlaylistRoleBand.h"
+#import "PreferencesMenu.h"
 
 // The text's inset from the left edge, and the button's from the right; the gap between the text's end and the button.
 static const CGFloat kBandInset = 8;
@@ -67,7 +68,24 @@ static const CGFloat kBandInset = 8;
     [self setNeedsDisplay:YES];
 }
 
+- (NSString *)buttonToolTip {
+    return _button.toolTip;
+}
+
+- (void)setButtonToolTip:(NSString *)toolTip {
+    _button.toolTip = toolTip;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onPreferences ? simplaylist::menuWithPreferences(self, event, self, @selector(preferencesChosen:)) : nil;
+}
+
+- (void)preferencesChosen:(id)sender {
+    if (self.onPreferences) self.onPreferences();
+}
+
 - (void)setButtonTitle:(NSString *)title action:(void (^)(void))action {
+    _button.toolTip = nil;
     if (title.length == 0) {
         _button.hidden = YES;
         _button.title = @"";
