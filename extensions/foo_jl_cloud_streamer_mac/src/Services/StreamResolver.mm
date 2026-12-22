@@ -132,9 +132,9 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
     // Extract stream URL using yt-dlp
     YtDlpWrapper& ytdlp = YtDlpWrapper::shared();
 
-    // Validate yt-dlp binary first
-    std::string ytdlpPath = ytdlp.getYtDlpPath();
-    if (ytdlpPath.empty() || !ytdlp.validateBinary(ytdlpPath)) {
+    // Validate yt-dlp binary first (an aborted check is reported as an abort below)
+    bool ytdlpAvailable = ytdlp.isAvailable(abortFlag);
+    if (!ytdlpAvailable && !(abortFlag && abortFlag->load())) {
         result.error = JLCloudError::YtDlpNotFound;
         result.errorMessage = "yt-dlp binary not configured or invalid";
         dispatch_sync(m_queue, ^{

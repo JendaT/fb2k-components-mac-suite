@@ -14,6 +14,7 @@
 #include "../Core/MetadataCache.h"
 #include "../Core/ThumbnailCache.h"
 #include "../Services/StreamResolver.h"
+#include "../Services/YtDlpProcess.h"
 #import "../Services/CloudSearchService.h"
 #import "../UI/CloudPreferencesController.h"
 #import "../UI/CloudBrowserController.h"
@@ -83,6 +84,9 @@ public:
 
         // First, so no search result is delivered or started during the rest of quit
         [[CloudSearchService shared] shutdown];
+
+        // Stops searches and stream lookups; a free function, so quit never waits on the wrapper
+        terminateYtDlpProcessesForQuit();
 
         // Shutdown services
         StreamResolver::shared().shutdown();
