@@ -81,18 +81,19 @@ struct ShowKey {
         Results,    // Return in the field, Show all: the marked source's full result
         Rows,       // a track row's Show: its section's held rows
         Container,  // an album's, artist's, playlist's or mix's tracks
+        Tag,        // a year's, genre's or BPM's tracks (S48)
     };
     What what = What::Results;
     size_t source = 0;        // the session's
     int scope = 0;            // LocalScope, with Local split
     int engine = 0;           // search_engine
     uint64_t generation = 0;  // the source's search: the current text's, or for a row the one it came from; 0 for none
-    uint32_t kind = 0;        // Rows, Container: the row's kind
+    uint32_t kind = 0;        // Rows, Container: the row's kind; Tag: the TagValues::Kind
     size_t count = 0;         // Rows: how many are held; a later page of the same search adds to them
-    std::string id;           // Container: the row's id
+    std::string id;           // Container: the row's id; Tag: its key
     std::string text;         // Results, Rows: normalized
-    // Results, Container, of Local's alone: what its resolve reads past the search. The corpus's id, as a rebuild a search
-    // started takes over only after that search; and the library selection's sort pattern.
+    // Results, Container, Tag, of Local's alone: what its resolve reads past the search. The corpus's id, as a rebuild a
+    // search started takes over only after that search; and the library selection's sort pattern.
     uint64_t corpus = 0;
     std::string sort;
 

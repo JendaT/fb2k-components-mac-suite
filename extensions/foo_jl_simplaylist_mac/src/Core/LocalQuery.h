@@ -3,20 +3,23 @@
 //  foo_simplaylist_mac
 //
 //  What the search field's text means to the Local source (unified-search design 5.5, S30, U1-2): the text trimmed and
-//  collapsed; whether it is foobar2000 query syntax; artist:/album:/title:/year: prefixes made into clauses; the query
-//  the core's index runs; the words SimPlaylist's own index matches; whether a search may narrow the last one's hits;
-//  and the label a Show writes.
+//  collapsed; whether it is foobar2000 query syntax; artist:/album:/title:/year:/genre: prefixes made into clauses, and bpm:
+//  into ranges; the query the core's index runs; the words SimPlaylist's own index matches; whether a search may narrow
+//  the last one's hits; and the label a Show writes.
 //
 //  The rules, in order (parse):
 //  - Syntax: a field reference (a % then a non-space, a later %), an operator keyword in capitals standing alone
 //    (AND OR NOT HAS IS EQUAL GREATER LESS MISSING PRESENT DURING BEFORE AFTER SINCE), SORT followed by BY,
 //    ASCENDING or DESCENDING, or the whole text ALL. Keywords count in capitals only, so "love is all" stays words.
 //    Syntax runs as typed, on the core's index whatever the engine setting; prefixes inside it aren't converted.
-//  - Prefixed: any artist:, album:, title: or year: token (the name in any case) with a value. The value is the rest
-//    of the token, a double-quoted run (spaces kept, the closing quote optional), or, when the token ends at the
-//    colon, the next token. A prefix with no value (typing "artist:" so far) is dropped. Prefixed text runs on the
-//    core's index too, as clauses joined by AND: `artist HAS "v"` (year: is date), and every other word as
-//    `"<the own index's eight fields>" HAS "w"`.
+//  - Prefixed: any artist:, album:, title:, year:, genre: or bpm: token (the name in any case) with a value. The value is
+//    the rest of the token, a double-quoted run (spaces kept, the closing quote optional), or, when the token ends at the
+//    colon, the next token. A prefix with no value (typing "artist:" so far) is dropped. Text with a clause, any prefix but
+//    bpm:, runs on the core's index too, as clauses joined by AND: `artist HAS "v"` (year: is date), and every other word
+//    as `"<the own index's eight fields>" HAS "w"`.
+//    bpm: is no clause (S48): a number or a range (TagValues::bpmRange), whole BPMs, that the Local source compares itself
+//    on either engine, so both give one answer; several must all hold. One that is no number finds nothing. The rest of
+//    such a text is searched as it would be alone, but on the core's index as the words of a Prefixed one.
 //  - Words: anything else. On the core's index the text runs as typed, less any dropped prefix: U1-0's # search_bare
 //    found the core's bare words search more fields than artist, album and title. On the own index each word, folded,
 //    is a substring to find.
@@ -32,7 +35,10 @@
 
 #pragma once
 
+#include "TagValues.h"
+
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,7 +46,7 @@
 namespace LocalQuery {
 
 enum class Kind { Empty, Words, Prefixed, Syntax };
-enum class Field { Artist, Album, Title, Year };
+enum class Field { Artist, Album, Title, Year, Genre };
 
 struct Clause {
     Field field = Field::Artist;
@@ -51,6 +57,7 @@ struct Parsed {
     Kind kind = Kind::Empty;
     std::string text;                // Syntax: normalize()'s; Words: that less any dropped prefix; else empty
     std::vector<Clause> clauses;     // Prefixed only
+    std::vector<TagValues::BpmRange> bpm;  // Prefixed only: each bpm:'s (S48)
     std::vector<std::string> words;  // Words and Prefixed: the tokens that aren't clauses, split at double quotes
 };
 
@@ -121,13 +128,13 @@ inline bool operatorKeyword(const std::string &token) {
     return false;
 }
 
-// The field a token's prefix names and where its value starts, or false.
-inline bool prefix(const std::string &token, Field &field, size_t &valueAt) {
+// The field a token's prefix names, none for bpm:, and where its value starts; or false.
+inline bool prefix(const std::string &token, std::optional<Field> &field, size_t &valueAt) {
     static constexpr struct {
         const char *name;
-        Field field;
-    } kPrefixes[] = {
-        {"artist:", Field::Artist}, {"album:", Field::Album}, {"title:", Field::Title}, {"year:", Field::Year}};
+        std::optional<Field> field;
+    } kPrefixes[] = {{"artist:", Field::Artist}, {"album:", Field::Album}, {"title:", Field::Title},
+                     {"year:", Field::Year},     {"genre:", Field::Genre}, {"bpm:", std::nullopt}};
     for (const auto &entry : kPrefixes) {
         const size_t length = std::char_traits<char>::length(entry.name);
         if (token.size() < length) continue;
@@ -165,6 +172,7 @@ inline const char *fieldName(Field field) {
         case Field::Album: return "album";
         case Field::Title: return "title";
         case Field::Year: return "date";
+        case Field::Genre: return "genre";
     }
     return "title";
 }
@@ -196,7 +204,7 @@ inline Parsed parse(std::string_view typed) {
     const std::vector<std::string> tokens = detail::tokens(parsed.text);
     std::string kept;  // the tokens with a word in them, for Words' text
     for (size_t i = 0; i < tokens.size(); i++) {
-        Field field;
+        std::optional<Field> field;
         size_t valueAt = 0;
         if (!detail::prefix(tokens[i], field, valueAt)) {
             std::vector<std::string> pieces = detail::pieces(tokens[i]);
@@ -208,13 +216,19 @@ inline Parsed parse(std::string_view typed) {
         }
         std::string_view value = std::string_view(tokens[i]).substr(valueAt);
         if (value.empty() && i + 1 < tokens.size()) {
-            Field nextField;
+            std::optional<Field> nextField;
             size_t nextAt = 0;
             if (!detail::prefix(tokens[i + 1], nextField, nextAt)) value = tokens[++i];
         }
-        for (std::string &piece : detail::pieces(value)) parsed.clauses.push_back(Clause{field, std::move(piece)});
+        for (std::string &piece : detail::pieces(value)) {
+            if (field) {
+                parsed.clauses.push_back(Clause{*field, std::move(piece)});
+            } else {
+                parsed.bpm.push_back(TagValues::bpmRange(piece));
+            }
+        }
     }
-    if (!parsed.clauses.empty()) {
+    if (!parsed.clauses.empty() || !parsed.bpm.empty()) {
         parsed.kind = Kind::Prefixed;
         parsed.text.clear();
     } else if (!parsed.words.empty()) {
@@ -226,7 +240,8 @@ inline Parsed parse(std::string_view typed) {
     return parsed;
 }
 
-// The query the core's index runs: Syntax and Words their text, Prefixed clauses joined by AND, Empty nothing.
+// The query the core's index runs: Syntax and Words their text, Prefixed clauses joined by AND, Empty nothing. bpm: is not
+// in it, so for a bpm: alone it is empty.
 inline std::string build(const Parsed &parsed) {
     if (parsed.kind != Kind::Prefixed) return parsed.text;
     std::string out;
@@ -242,8 +257,12 @@ inline std::string build(const Parsed &parsed) {
     return out;
 }
 
-// Whether the text runs on the core's index whatever the engine setting (S30).
-inline bool needsCore(const Parsed &parsed) { return parsed.kind == Kind::Syntax || parsed.kind == Kind::Prefixed; }
+// Whether the text runs on the core's index whatever the engine setting (S30): it does for syntax and for any clause, and a
+// bpm: is none.
+inline bool needsCore(const Parsed &parsed) { return parsed.kind == Kind::Syntax || !parsed.clauses.empty(); }
+
+// Whether only Local understands the text: syntax, or any prefix, bpm: included (S48). No other source searches it.
+inline bool localOnly(const Parsed &parsed) { return parsed.kind == Kind::Syntax || parsed.kind == Kind::Prefixed; }
 
 // Whether next's hits on the own index are all among prev's, so next may search prev's hits alone: every word of prev
 // is inside some word of next (a track holding the longer word holds the shorter). Both are Words texts' words, folded;

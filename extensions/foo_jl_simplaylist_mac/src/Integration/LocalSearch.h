@@ -16,6 +16,7 @@
 #include "../../../../shared/jl_source_api.h"
 #include "../Core/LocalScope.h"
 #include "../Core/ShowHold.h"
+#include "../Core/TagValues.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -54,6 +55,11 @@ bool localCorpusStale();
 // doesn't (K6's one more resolve). Main.
 jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
                                         LocalScope scope);
+
+// Every track of a year, a genre or a BPM (S48), whole values: a genre is compared by its tagKey, so without its case. On
+// either engine from Local's own table, so the engine setting changes nothing. rebuilt: as localResolveRebuilt. Main.
+jl_source_task::ptr localResolveTag(const TagValues::Ref &tag, jl_resolve_notify::ptr notify, LocalScope scope,
+                                    bool rebuilt);
 
 // Inside an on_resolved of Local's, the set of the tracks it delivers (Core/ShowHold.h, S43), hashed on the search queue
 // with the resolve; null for track refs alone, which no queue resolves, and outside one. Main.
@@ -100,6 +106,12 @@ struct LocalSearchStats {
     // its sort included.
     size_t containerResolves = 0;
     double lastContainerResolveMs = 0;
+    // The table of years, genres and BPMs (S48): how often it was made since launch and the last making, on whichever queue;
+    // a year's, genre's or BPM's resolves that completed ok, and the last one's search and sort, the making left out.
+    size_t facetsPasses = 0;
+    double lastFacetsMs = 0;
+    size_t tagResolves = 0;
+    double lastTagMs = 0;
     // The last query or container resolve's set hash (S43), on the search queue: its time, and the tracks hashed.
     double lastSetHashUs = 0;
     size_t lastSetHashTracks = 0;

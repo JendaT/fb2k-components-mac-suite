@@ -2650,7 +2650,7 @@ static void testStreamTexts() {
         while (!out.empty() && out.back() == ' ') out.pop_back();
         return out;
     };
-    const auto syntax = [](const std::string &text) { return LocalQuery::needsCore(LocalQuery::parse(text)); };
+    const auto syntax = [](const std::string &text) { return LocalQuery::localOnly(LocalQuery::parse(text)); };
     const std::vector<std::string> typed = {"a", "ab", "ab ", "ab c", "ab cd"};
     CHECK(spl_probe::streamTexts(typed, 6, normalize, syntax) == typed, "all of a short pick");
     CHECK((spl_probe::streamTexts(typed, 3, normalize, syntax) == std::vector<std::string>{"a", "ab"}),

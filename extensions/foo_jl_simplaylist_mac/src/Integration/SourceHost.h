@@ -49,6 +49,7 @@
 #include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
+#include "../Core/TagValues.h"
 #include "../Core/VolumeLocality.h"
 
 #include <cstddef>
@@ -93,11 +94,12 @@ enum class ShowOutcome {
     NoPanel,    // a navigation (K6): no Browser panel on screen, and the shell brought none: nothing was written
 };
 
-// A navigation (S43, K6): an album's or artist's tracks into the Browser, from a track in any playlist. The element gives
-// the three functions, as this file holds no AppKit; each is called on main.
+// A navigation (S43, K6): an album's or artist's tracks, or a year's, genre's or BPM's (S48), into the Browser, from a
+// track in any playlist. The element gives the three functions, as this file holds no AppKit; each is called on main.
 struct HostNavigation {
     SearchSession::EntityKind kind = SearchSession::EntityKind::Album;  // or Artist
     std::string key;    // Local's id for it: LocalGroups' albumKey or artistKey
+    std::optional<TagValues::Ref> tag;  // a year, genre or BPM; kind and key are then not read
     std::string label;  // its name, the origin's label
     std::string location;  // the track it comes from
     uint32_t subsong = 0;

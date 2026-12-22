@@ -124,25 +124,31 @@ void testHoldsTarget() {
     simplaylist::TrackSet set;
     for (uint64_t track : {11, 22, 33}) set.add(track);
     const std::optional<simplaylist::ShowHold> hold = simplaylist::showHoldOf(5, 3, 3, set.hash, 1);
-    CHECK(holdsTarget(key, hold, album, key.id, set), "the same album, the same tracks");
-    CHECK(!holdsTarget(std::nullopt, hold, album, key.id, set), "no Show before");
-    CHECK(!holdsTarget(key, std::nullopt, album, key.id, set), "nothing left in the Browser");
-    CHECK(!holdsTarget(key, hold, artist, key.id, set), "another kind");
-    CHECK(!holdsTarget(key, hold, album, "Various|Second Album", set), "another album");
-    CHECK(!holdsTarget(key, hold, album, key.id, std::nullopt), "a set not hashed");
+    CHECK(holdsTarget(key, hold, ShowKey::What::Container, album, key.id, set), "the same album, the same tracks");
+    CHECK(!holdsTarget(std::nullopt, hold, ShowKey::What::Container, album, key.id, set), "no Show before");
+    CHECK(!holdsTarget(key, std::nullopt, ShowKey::What::Container, album, key.id, set), "nothing left in the Browser");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Container, artist, key.id, set), "another kind");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, "Various|Second Album", set), "another album");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, std::nullopt), "a set not hashed");
     simplaylist::TrackSet more = set;
     more.add(44);
-    CHECK(!holdsTarget(key, hold, album, key.id, more), "a track more");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, more), "a track more");
     simplaylist::TrackSet other;
     for (uint64_t track : {11, 22, 34}) other.add(track);
-    CHECK(!holdsTarget(key, hold, album, key.id, other), "as many, another among them");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, other), "as many, another among them");
     const std::optional<simplaylist::ShowHold> unhashed = simplaylist::showHoldOf(5, 3, 3, std::nullopt, 1);
-    CHECK(!holdsTarget(key, unhashed, album, key.id, set), "a hold with no hash");
+    CHECK(!holdsTarget(key, unhashed, ShowKey::What::Container, album, key.id, set), "a hold with no hash");
     for (ShowKey::What what : {ShowKey::What::Results, ShowKey::What::Rows}) {
         ShowKey notContainer = key;
         notContainer.what = what;
-        CHECK(!holdsTarget(notContainer, hold, album, key.id, set), "a Show of something else");
+        CHECK(!holdsTarget(notContainer, hold, ShowKey::What::Container, album, key.id, set), "a Show of something else");
     }
+    // S48: a year, genre or BPM, whose kinds are numbers of their own.
+    ShowKey tag = key;
+    tag.what = ShowKey::What::Tag;
+    CHECK(holdsTarget(tag, hold, ShowKey::What::Tag, tag.kind, tag.id, set), "the same tag");
+    CHECK(!holdsTarget(tag, hold, ShowKey::What::Container, tag.kind, tag.id, set), "a container of the same kind and id");
+    CHECK(!holdsTarget(key, hold, ShowKey::What::Tag, key.kind, key.id, set), "nor the other way");
 }
 
 // What SourceHost.mm does with the steps: the facts change as it says, until a step ends the navigation.

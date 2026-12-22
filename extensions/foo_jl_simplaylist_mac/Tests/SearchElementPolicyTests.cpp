@@ -92,6 +92,7 @@ void testShowKey() {
     other("another engine", [](ShowKey &k) { k.engine = 1; });
     other("a new search of the same text", [](ShowKey &k) { k.generation = 6; });
     other("a row's Show", [](ShowKey &k) { k.what = ShowKey::What::Rows; });
+    other("a year's, genre's or BPM's", [](ShowKey &k) { k.what = ShowKey::What::Tag; });
     other("another kind", [](ShowKey &k) { k.kind = 1; });
     other("another id", [](ShowKey &k) { k.id = "x"; });
     other("more rows held", [](ShowKey &k) { k.count = 6; });

@@ -46,6 +46,11 @@
 //  queue and the Build keeps (no cost with the split off). The last hits stay unscoped, so the other scope's search of
 //  the same text reuses them. A container's resolve goes over its scope's rows alone.
 //
+//  Year, genre and BPM (S48; Core/TagValues.h, TrackFacets.h): a table of each track's, made on the search queue the first
+//  time a click on one (localResolveTag) or a typed bpm: needs it, and searched without an engine. A rebuild makes it on
+//  the build queue before it takes over, when the current Build has it, so typing never waits for it twice. Tag edits
+//  since are read again before its next use. Any failure on the way drops the table, and the next use makes it anew.
+//
 
 #include "LocalSearch.h"
 
@@ -64,7 +69,9 @@
 #include "../Core/ShutdownGate.h"
 #include "../Core/TextIndex.h"
 #include "../Core/TitleFormatHelper.h"
+#include "../Core/TrackFacets.h"
 #include "PlayRouterService.h"
+#include "TagRead.h"
 
 #import <Foundation/Foundation.h>
 
@@ -128,6 +135,10 @@ struct Build {
     // The search queue's alone: every track's row, made by the first scoped core search (scopeHits), then kept.
     std::unordered_map<const metadb_handle *, size_t> scopeRowOf;
     bool scopeRowOfMade = false;
+    // Each track's year, BPM and genres (S48), a row a track: the search queue's, but for a rebuild's, which the build queue
+    // makes before the Build takes over.
+    TrackFacets facets;
+    bool facetsMade = false;
     // Main's.
     bool coreReady = false;
     bool coreBuilding = false;
@@ -137,6 +148,9 @@ struct Build {
     bool ownFailed = false;
     std::string coreError;
     metadb_handle_list refold;  // own: tracks whose tags changed, folded again by the next own search
+    bool facetsKept = false;      // the table is made, or its making has been asked for: tag edits are noted for it
+    bool facetsBuilding = false;  // on the build queue, before the Build takes over
+    metadb_handle_list refacet;   // tracks whose tags changed, read again before the table's next use
     uint64_t changes = 0;  // State::changes as its snapshot began: every change up to that one is in it
 };
 using BuildPtr = std::shared_ptr<Build>;
@@ -244,9 +258,14 @@ struct Job {
     jl_entity_kind containerKind = jl_kind_album;
     std::string containerKey;
     double containerMs = 0;  // its pass over the Build, on the search queue
+    std::optional<TagValues::Ref> tag;  // resolve: the tracks of a year, a genre or a BPM (S48)
+    bool facets = false;                // it needs the Build's table
+    double facetsMs = 0;                // the table's making, when this job made it
+    double tagMs = 0;                   // the tag's search and sort
     jl_search_sink::ptr sink;
     jl_resolve_notify::ptr notify;
     metadb_handle_list refold;
+    metadb_handle_list refacet;
     titleformat_object::ptr titleScript, artistScript, albumScript, sortScript, groupScript;
     // The worker's answer.
     jl_source_status status = jl_source_ok;
@@ -415,7 +434,8 @@ public:
     void on_library_initialized() override { markDirty(); }
 };
 
-// Tag edits: the own index folds the tracks again before its next search. A display hook's change (fromhook) leaves the
+// Tag edits: the own index folds the tracks again before its next search, and the table of years, genres and BPMs reads them
+// again before its next use. A display hook's change (fromhook) leaves the
 // tags as they were.
 class LocalMetadbCallback : public metadb_io_callback_dynamic_impl_base {
 public:
@@ -424,6 +444,7 @@ public:
         State &s = state();
         for (const BuildPtr &build : {s.current, s.next}) {
             if (build && (build->ownReady || build->ownBuilding)) build->refold.add_items(items);
+            if (build && build->facetsKept) build->refacet.add_items(items);
         }
     }
 };
@@ -712,17 +733,65 @@ void engineDone(const BuildPtr &build, Engine engine, bool ok, std::string error
     flushPending();
 }
 
-// A rebuild takes over once it has every engine the current Build has, or couldn't build one. An engine the current
-// Build finished after the rebuild began is started on the rebuild here, so it can't wait for it forever. Main.
+// The Build's table of years, genres and BPMs, made once: into a table of its own first, so a stop leaves nothing half
+// made. The search queue, or the build queue before the Build takes over; throws exception_aborted.
+void makeFacets(Build &build, abort_callback &abort) {
+    if (build.facetsMade) return;
+    TrackFacets made;
+    const size_t count = build.tracks.get_count();
+    made.reserve(count);
+    for (size_t i = 0; i < count; i++) {
+        if ((i % kFoldAbortStride) == 0) abort.check();
+        const simplaylist::TagFacts facts = simplaylist::tagFactsOf(simplaylist::tagTextsOf(build.tracks[i]));
+        made.add(facts.year, facts.bpm, facts.genreKeys);
+    }
+    build.facets = std::move(made);
+    build.facetsMade = true;
+}
+
+// The same for a rebuild, on the build queue. One that fails is no reason to wait: the first use makes it. Main.
+void buildFacets(const BuildPtr &build) {
+    if (build->facetsKept) return;
+    build->facetsKept = true;  // before the pass: an edit made during it is read again after it
+    auto work = std::make_shared<GateHeld<BuildPtr>>(hostShutdownGate(), build);
+    if (!*work) return;
+    build->facetsBuilding = true;
+    dispatch_async(state().buildQueue, ^{
+        BuildPtr done = work->value();
+        [[maybe_unused]] const uint64_t start = nowNs();
+        try {
+            makeFacets(*done, *done->abort);
+        } catch (...) {
+        }
+        [[maybe_unused]] const double ms = msSince(start);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            done->facetsBuilding = false;
+#if SIMPLAYLIST_PROBE
+            if (done->facetsMade) {
+                state().stats.facetsPasses++;
+                state().stats.lastFacetsMs = ms;
+            }
+#endif
+            if (g_quitting) return;
+            maybeTakeOver();
+            flushPending();
+        });
+    });
+}
+
+// A rebuild takes over once it has every engine the current Build has, or couldn't build one, and its table of years,
+// genres and BPMs when the current one has that. An engine the current Build finished after the rebuild began is started
+// on the rebuild here, so it can't wait for it forever. Main.
 void maybeTakeOver() {
     State &s = state();
     if (!s.next || !s.current) return;
     const BuildPtr next = s.next;
     if (s.current->coreReady) buildEngine(next, Engine::Core);  // nothing once started, ready or failed
     if (s.current->ownReady) buildEngine(next, Engine::Own);
+    if (s.current->facetsKept) buildFacets(next);
     const bool coreSettled = !s.current->coreReady || next->coreReady || next->coreFailed;
     const bool ownSettled = !s.current->ownReady || next->ownReady || next->ownFailed;
-    if (coreSettled && ownSettled && !next->coreBuilding && !next->ownBuilding) {
+    if (coreSettled && ownSettled && !next->coreBuilding && !next->ownBuilding && !next->facetsBuilding) {
         s.current = next;  // the search queue's last hits are keyed by Build id, so they lapse with the old one
         s.next.reset();
     }
@@ -842,6 +911,100 @@ void applyRefold(Job &job) {
     job.refold.remove_all();
 }
 
+// Every track's row in the Build, by handle, made once and kept. abort: none for a caller that must not stop half way.
+// Search queue; throws exception_aborted.
+const std::unordered_map<const metadb_handle *, size_t> &rowMap(Build &build, abort_callback *abort) {
+    if (!build.scopeRowOfMade) {
+        std::unordered_map<const metadb_handle *, size_t> made;
+        const size_t tracks = build.tracks.get_count();
+        made.reserve(tracks);
+        for (size_t i = 0; i < tracks; i++) {
+            if (abort && (i % kFoldAbortStride) == 0) abort->check();
+            made.emplace(build.tracks[i].get_ptr(), i);
+        }
+        build.scopeRowOf = std::move(made);
+        build.scopeRowOfMade = true;
+    }
+    return build.scopeRowOf;
+}
+
+// The table's tag edits, before its next use, whether or not that job was cancelled meanwhile: the job took them from its
+// Build. With no table made yet there is nothing to change: its pass reads the tags as they are. A failure drops the
+// table, so no old value stays in it. An own job finds the rows in its index's map; the core has none. Search queue; never
+// throws.
+void applyRefacet(Job &job) {
+    if (job.refacet.get_count() == 0) return;
+    Build &build = *job.build;
+    if (build.facetsMade) {
+        try {
+            const auto apply = [&](const auto &rows) {
+                for (size_t i = 0; i < job.refacet.get_count(); i++) {
+                    const auto found = rows.find(job.refacet[i].get_ptr());
+                    if (found == rows.end()) continue;
+                    const simplaylist::TagFacts facts = simplaylist::tagFactsOf(simplaylist::tagTextsOf(job.refacet[i]));
+                    build.facets.replace(found->second, facts.year, facts.bpm, facts.genreKeys);
+                }
+            };
+            if (job.engine == Engine::Own) {
+                apply(build.rowOf);
+            } else {
+                apply(rowMap(build, nullptr));
+            }
+        } catch (...) {
+            build.facetsMade = false;
+            build.facets = TrackFacets();
+        }
+    }
+    job.refacet.remove_all();
+}
+
+// The Build's table, made now if it isn't yet. Search queue; throws exception_aborted.
+const TrackFacets &facetsOf(Job &job, abort_callback &abort) {
+    Build &build = *job.build;
+    if (!build.facetsMade) {
+        const uint64_t start = nowNs();
+        makeFacets(build, abort);
+        job.facetsMs = msSince(start);
+    }
+    return build.facets;
+}
+
+// Whether a BPM is in every bpm: of the text.
+bool inBpmRanges(const LocalQuery::Parsed &parsed, uint16_t bpm) {
+    return std::all_of(parsed.bpm.begin(), parsed.bpm.end(),
+                       [bpm](const TagValues::BpmRange &range) { return range.holds(bpm); });
+}
+
+// A bpm: with nothing else to search (S48): every track in its ranges, on either engine, from the table. rows: theirs.
+// Search queue; throws exception_aborted.
+void bpmHits(Job &job, std::vector<TextIndex::Row> &rows, abort_callback &abort) {
+    const TrackFacets &facets = facetsOf(job, abort);
+    if (!facets.bpm(job.parsed.bpm.front(), rows, [&abort] { return abort.is_aborting(); })) throw exception_aborted();
+    std::erase_if(rows, [&](TextIndex::Row row) { return !inBpmRanges(job.parsed, facets.bpm(row)); });
+    job.hits.remove_all();
+    job.hits.prealloc(rows.size());
+    for (TextIndex::Row row : rows) job.hits.add_item(job.build->tracks[row]);
+}
+
+// A search's hits less those outside its bpm: (S48). The own engine's are looked up in the table by their rows, one a hit,
+// and kept has the rows left; the core's hits have no rows, so each one's tag is read. Search queue; throws
+// exception_aborted.
+void filterByBpm(Job &job, const std::vector<TextIndex::Row> *rows, std::vector<TextIndex::Row> &kept, abort_callback &abort) {
+    const size_t count = job.hits.get_count();
+    if (count == 0) return;
+    const TrackFacets *facets = rows ? &facetsOf(job, abort) : nullptr;
+    metadb_handle_list hits;
+    for (size_t i = 0; i < count; i++) {
+        if ((i % kFoldAbortStride) == 0) abort.check();
+        const uint16_t bpm =
+            facets ? facets->bpm((*rows)[i]) : TagValues::bpmOf(simplaylist::tagTextsOf(job.hits[i]).bpm);
+        if (!inBpmRanges(job.parsed, bpm)) continue;
+        hits.add_item(job.hits[i]);
+        if (rows) kept.push_back((*rows)[i]);
+    }
+    job.hits = hits;
+}
+
 // A scoped job's hits (U3-1 P6): its scope's, in their order. The own engine's by the rows its search gave, one a hit; the
 // core's by each hit's row in the Build, through the map the first scoped core search on the Build makes and the Build
 // keeps. Search queue; throws exception_aborted.
@@ -855,27 +1018,24 @@ void scopeHits(Job &job, Build &build, const std::vector<TextIndex::Row> *rows, 
             if (simplaylist::inScope(job.scope, (*rows)[i], build.libraryRows)) kept.add_item(job.hits[i]);
         }
     } else {
-        if (!build.scopeRowOfMade) {
-            std::unordered_map<const metadb_handle *, size_t> made;
-            const size_t tracks = build.tracks.get_count();
-            made.reserve(tracks);
-            for (size_t i = 0; i < tracks; i++) {
-                if ((i % kFoldAbortStride) == 0) abort.check();
-                made.emplace(build.tracks[i].get_ptr(), i);
-            }
-            build.scopeRowOf = std::move(made);
-            build.scopeRowOfMade = true;
-        }
+        const auto &rowOf = rowMap(build, &abort);
         for (size_t i = 0; i < count; i++) {
             if ((i % kFoldAbortStride) == 0) abort.check();
-            const auto found = build.scopeRowOf.find(job.hits[i].get_ptr());
+            const auto found = rowOf.find(job.hits[i].get_ptr());
             // The index holds the Build's tracks alone: a hit it has no row for is left out.
-            if (found != build.scopeRowOf.end() && simplaylist::inScope(job.scope, found->second, build.libraryRows)) {
+            if (found != rowOf.end() && simplaylist::inScope(job.scope, found->second, build.libraryRows)) {
                 kept.add_item(job.hits[i]);
             }
         }
     }
     job.hits = kept;
+}
+
+// Whether a text has a bpm: and nothing else to search: no clause, and no word left once folded (S48).
+bool bpmAlone(const LocalQuery::Parsed &parsed) {
+    return !parsed.bpm.empty() && parsed.clauses.empty() &&
+           std::all_of(parsed.words.begin(), parsed.words.end(),
+                       [](const std::string &word) { return searchFold(word).empty(); });
 }
 
 // The search queue's part of a job: the search, then the rows or the sort. Never throws.
@@ -885,8 +1045,12 @@ void searchOnQueue(Job &job) {
     try {
         abort.check();
         bool sortedByQuery = false;
-        const std::vector<TextIndex::Row> *rowsOfHits = nullptr;  // own: the rows the hits are, one a hit
-        if (job.engine == Engine::Core) {
+        const std::vector<TextIndex::Row> *rowsOfHits = nullptr;  // own, or the table: the rows the hits are, one a hit
+        std::vector<TextIndex::Row> bpmRows;                       // with a bpm: (S48), what rowsOfHits is then
+        if (bpmAlone(job.parsed)) {
+            bpmHits(job, bpmRows, abort);  // the last hits stay as they are
+            rowsOfHits = &bpmRows;
+        } else if (job.engine == Engine::Core) {
             const std::string &key = job.query;
             // The last hits serve unless a resolve needs the query's own SORT BY order and they came without it.
             const bool same = g_last.valid && g_last.buildId == build.id && g_last.engine == Engine::Core &&
@@ -961,6 +1125,10 @@ void searchOnQueue(Job &job) {
                 g_last.valid = true;
                 rowsOfHits = &g_last.rows;
             }
+        }
+        if (!job.parsed.bpm.empty() && rowsOfHits != &bpmRows) {
+            filterByBpm(job, rowsOfHits, bpmRows, abort);  // the last hits stay whole: a text with another bpm: reuses them
+            if (rowsOfHits) rowsOfHits = &bpmRows;
         }
         scopeHits(job, build, rowsOfHits, abort);  // the last hits stay unscoped: the other scope's search reuses them
         job.total = job.hits.get_count();
@@ -1084,6 +1252,47 @@ void containerOnQueue(Job &job) {
     job.containerMs = msSince(start);
 }
 
+// A year's, genre's or BPM's resolve (S48), on the search queue: the tracks the table has under its key, in the Build's
+// order, its scope's alone, then sorted as a container's are. Never throws.
+void tagOnQueue(Job &job) {
+    Build &build = *job.build;
+    abort_callback &abort = job.task->abort();
+    try {
+        abort.check();
+        job.hits.remove_all();
+        const TrackFacets &facets = facetsOf(job, abort);
+        const uint64_t start = nowNs();
+        const TrackFacets::Aborted aborted = [&abort] { return abort.is_aborting(); };
+        std::vector<uint32_t> rows;
+        bool done = true;
+        switch (job.tag->kind) {
+            case TagValues::Kind::Year: done = facets.year(TagValues::yearOf(job.tag->key), rows, aborted); break;
+            case TagValues::Kind::Genre: done = facets.genre(job.tag->key, rows, aborted); break;
+            case TagValues::Kind::Bpm: done = facets.bpm(TagValues::bpmRange(job.tag->key), rows, aborted); break;
+        }
+        if (!done) throw exception_aborted();
+        for (uint32_t row : rows) {
+            if (simplaylist::inScope(job.scope, row, build.libraryRows)) job.hits.add_item(build.tracks[row]);
+        }
+        job.total = job.hits.get_count();
+        if (job.sortScript.is_valid() && job.hits.get_count() > 1) {
+            metadb_handle_list_helper::sort_by_format_v2(job.hits, job.sortScript, nullptr, 1, abort);
+        }
+        job.tagMs = msSince(start);
+    } catch (const exception_aborted &) {
+        job.status = jl_source_cancelled;
+        job.hits.remove_all();
+    } catch (const std::exception &e) {
+        job.status = jl_source_failed;
+        job.message = e.what();
+        job.hits.remove_all();
+    } catch (...) {
+        job.status = jl_source_failed;
+        job.message = "Local search failed";
+        job.hits.remove_all();
+    }
+}
+
 void deliverGroups(const JobPtr &job);
 
 // A resolve's hits as a set (S43), on the search queue: what a Show of them leaves in the Browser is checked against it.
@@ -1099,13 +1308,21 @@ void runJob(const JobPtr &job) {
         job->refold = job->build->refold;
         job->build->refold.remove_all();
     }
+    if (job->facets) {
+        job->build->facetsKept = true;  // before its pass: an edit made during it is the next job's to read again
+        job->refacet = job->build->refacet;
+        job->build->refacet.remove_all();
+    }
     auto work = std::make_shared<GateHeld<JobPtr>>(hostShutdownGate(), job);
     if (!*work) return;  // quitting: no completion is due
     dispatch_async(s.searchQueue, ^{
         JobPtr j = work->value();
         applyRefold(*j);
+        applyRefacet(*j);
         if (j->task->aborted()) {
             j->status = jl_source_cancelled;
+        } else if (j->tag) {
+            tagOnQueue(*j);
         } else if (j->container) {
             containerOnQueue(*j);
         } else {
@@ -1188,6 +1405,14 @@ void deliverNow(const JobPtr &job) {
     if (job->container && job->status == jl_source_ok) {
         s.stats.containerResolves++;
         s.stats.lastContainerResolveMs = job->containerMs;
+    }
+    if (job->facetsMs > 0) {
+        s.stats.facetsPasses++;
+        s.stats.lastFacetsMs = job->facetsMs;
+    }
+    if (job->tag && job->status == jl_source_ok) {
+        s.stats.tagResolves++;
+        s.stats.lastTagMs = job->tagMs;
     }
     if (job->set && job->status == jl_source_ok) {
         s.stats.lastSetHashUs = job->setHashUs;
@@ -1315,6 +1540,8 @@ LocalTaskPtr submit(JobPtr job) {
 #endif
     job->engine = LocalQuery::needsCore(job->parsed) || setting == Engine::Core ? Engine::Core : Engine::Own;
     job->query = LocalQuery::build(job->parsed);
+    // The table: a tag's, and a bpm:'s but for one that filters the core's hits, whose tags are read one by one.
+    job->facets = job->tag || (!job->parsed.bpm.empty() && (job->engine == Engine::Own || bpmAlone(job->parsed)));
     if (!s.titleScript.is_valid()) {
         s.titleScript = TitleFormatHelper::compileWithFallback("%title%", "%filename%");
         s.artistScript = TitleFormatHelper::compileWithFallback("%artist%", "");
@@ -1427,6 +1654,17 @@ jl_source_task::ptr resolveIn(const jl_entity_ref *refs, size_t count, jl_resolv
     return task;
 }
 
+jl_source_task::ptr resolveTagIn(const TagValues::Ref &tag, jl_resolve_notify::ptr notify, simplaylist::LocalScope scope,
+                                 uint64_t needsChanges) {
+    auto job = std::make_shared<Job>();
+    job->scope = scope;
+    job->needsChanges = needsChanges;
+    job->resolve = true;
+    job->notify = notify;
+    job->tag = tag;
+    return submit(job);
+}
+
 class LocalSourceProvider : public jl_source_provider {
 public:
     GUID get_guid() override { return kLocalGuid; }
@@ -1524,6 +1762,11 @@ bool localCorpusStale() {
 jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify,
                                         LocalScope scope) {
     return resolveIn(refs, count, std::move(notify), scope, state().changes);
+}
+
+jl_source_task::ptr localResolveTag(const TagValues::Ref &tag, jl_resolve_notify::ptr notify, LocalScope scope,
+                                    bool rebuilt) {
+    return resolveTagIn(tag, std::move(notify), scope, rebuilt ? state().changes : 0);
 }
 
 void releaseLocalCorpus() {

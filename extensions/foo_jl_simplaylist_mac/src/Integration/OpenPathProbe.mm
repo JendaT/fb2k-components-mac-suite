@@ -21633,7 +21633,7 @@ void flowElementPng(const FlowRun &run, const char *name) {
 // text Local would send to the core while the reference is the own engine's).
 void flowRefHits(FlowRunPtr run, const std::string &typed, long pick, void (^then)(std::optional<size_t>)) {
     const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
-    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
         then(std::nullopt);
         return;
     }
@@ -21655,7 +21655,7 @@ struct FlowRefCounts {
 
 void flowRefCounts(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefCounts)) {
     const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
-    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
         then(FlowRefCounts{});
         return;
     }
@@ -23850,7 +23850,7 @@ struct FlowRefSplit {
 
 void flowRefSplit(FlowRunPtr run, const std::string &typed, long pick, void (^then)(FlowRefSplit)) {
     const LocalQuery::Parsed parsed = LocalQuery::parse(typed);
-    if (LocalQuery::needsCore(parsed) && !run->refCore) {
+    if (!parsed.bpm.empty() || (LocalQuery::needsCore(parsed) && !run->refCore)) {
         then(FlowRefSplit{});
         return;
     }
@@ -26336,7 +26336,7 @@ void streamTypeNext(FlowRunPtr run, size_t from, size_t to, dispatch_block_t the
 void streamType(FlowRunPtr run, const std::string &name, fake::Script a, fake::Script c, size_t left, dispatch_block_t then) {
     StreamRun &s = *run->streamRun;
     const auto normalize = [](const std::string &text) { return LocalQuery::normalize(text); };
-    const auto syntax = [](const std::string &text) { return LocalQuery::needsCore(LocalQuery::parse(text)); };  // the host's
+    const auto syntax = [](const std::string &text) { return LocalQuery::localOnly(LocalQuery::parse(text)); };  // the host's
     s.tries++;
     s.keys.clear();
     for (size_t tried = 0; tried < run->prefixes.size() && s.keys.empty(); tried++) {

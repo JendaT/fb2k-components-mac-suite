@@ -5,7 +5,7 @@
 //  src/Core/LocalQuery.h (unified-search design 5.5, S30, U1-2): normalizing; syntax detection (field references,
 //  keywords in capitals only, SORT BY, ALL, keywords inside quotes); prefixes (any case, quoted values, the value in
 //  the next token, a dangling prefix dropped, several clauses, a quote inside a value split); Words' text and words;
-//  the core's query for each kind; needsCore; narrows over folded words; the label.
+//  the core's query for each kind; needsCore and localOnly; genre: and bpm: (S48); narrows over folded words; the label.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -106,6 +106,61 @@ void testPrefixes() {
     CHECK(parse("composer:x").kind == Kind::Words, "an unknown prefix is a word");
 }
 
+void testGenre() {
+    g_context = "genre:";
+    CHECK_STR(build(parse("genre:house")), "genre HAS \"house\"", "a clause");
+    CHECK_STR(build(parse("GENRE:\"drum and bass\"")), "genre HAS \"drum and bass\"", "in any case, quoted");
+    CHECK_STR(build(parse("genre: house artist:x")), "genre HAS \"house\" AND artist HAS \"x\"", "the value in the next token");
+    CHECK(parse("genre:").kind == Kind::Empty, "dangling");
+    CHECK(needsCore(parse("genre:house")) && localOnly(parse("genre:house")), "the core's, and Local's alone");
+}
+
+bool rangesAre(const Parsed &parsed, const std::vector<std::pair<int, int>> &expected) {
+    if (parsed.bpm.size() != expected.size()) return false;
+    for (size_t i = 0; i < expected.size(); i++) {
+        if (parsed.bpm[i].from != expected[i].first || parsed.bpm[i].to != expected[i].second) return false;
+    }
+    return true;
+}
+
+void testBpm() {
+    g_context = "bpm:";
+    Parsed p = parse("bpm:128");
+    CHECK(p.kind == Kind::Prefixed, "a prefix");
+    CHECK(rangesAre(p, {{128, 128}}), "one BPM");
+    CHECK(p.clauses.empty() && p.words.empty() && p.text.empty(), "nothing else");
+    CHECK_STR(build(p), "", "nothing for the core");
+    CHECK(!needsCore(p), "either engine");
+    CHECK(localOnly(p), "but Local alone");
+    CHECK(rangesAre(parse("BPM:125-130"), {{125, 130}}), "in any case, a range");
+    CHECK(rangesAre(parse("bpm: 128"), {{128, 128}}), "the value in the next token");
+    CHECK(rangesAre(parse("bpm:\"125 - 130\""), {{125, 130}}), "quoted");
+    CHECK(rangesAre(parse("bpm:120-130 bpm:128-140"), {{120, 130}, {128, 140}}), "two");
+    p = parse("bpm:fast");
+    CHECK(p.kind == Kind::Prefixed && p.bpm.size() == 1 && !p.bpm[0].holds(128), "no number: a range that holds nothing");
+    CHECK(parse("bpm:").kind == Kind::Empty && !localOnly(parse("bpm:")), "dangling alone");
+    CHECK_STR(build(parse("bpm: artist:x")), "artist HAS \"x\"", "the next token a prefix: no value taken from it");
+    CHECK(parse("bpm: artist:x").bpm.empty(), "and none kept");
+    p = parse("artist: bpm:128");
+    CHECK(p.clauses.empty() && rangesAre(p, {{128, 128}}), "nor by another prefix from it");
+    p = parse("love bpm:");
+    CHECK(p.kind == Kind::Words && p.text == "love", "dangling beside a word");
+
+    p = parse("bpm:128 jazz");
+    CHECK(p.kind == Kind::Prefixed && p.words == Words({"jazz"}) && rangesAre(p, {{128, 128}}), "beside a word");
+    CHECK(!needsCore(p) && localOnly(p), "still either engine, and Local alone");
+    CHECK_STR(build(p), std::string("\"") + kWordFields + "\" HAS \"jazz\"", "the word, for the core");
+    p = parse("artist:x bpm:128");
+    CHECK(needsCore(p) && localOnly(p) && rangesAre(p, {{128, 128}}), "beside a clause: the core's");
+    CHECK_STR(build(p), "artist HAS \"x\"", "which gets the clause alone");
+
+    p = parse("bpm:128 AND jazz");
+    CHECK(p.kind == Kind::Syntax && p.bpm.empty(), "inside syntax untouched");
+    CHECK_STR(build(p), "bpm:128 AND jazz", "as typed");
+    CHECK(!localOnly(parse("john coltrane")) && !localOnly(parse("")), "plain words and no text are every source's");
+    CHECK(localOnly(parse("%date% IS 2001")) && localOnly(parse("artist:x")), "syntax and the other prefixes are not");
+}
+
 void testWords() {
     g_context = "words";
     Parsed p = parse("  john   coltrane ");
@@ -155,6 +210,8 @@ int main() {
     testNormalize();
     testSyntax();
     testPrefixes();
+    testGenre();
+    testBpm();
     testWords();
     testNarrows();
     TEST_MAIN_END();

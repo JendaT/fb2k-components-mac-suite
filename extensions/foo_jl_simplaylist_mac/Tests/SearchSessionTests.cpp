@@ -1012,6 +1012,23 @@ void testSyntaxDebounce() {
     CHECK(sourcesOf(s.due(2300)) == std::vector<size_t>({kLocal}), "due after it");
 }
 
+// S48: bpm: is for Local alone, as syntax is, and has no least debounce of its own, as Local compares it itself.
+void testLocalOnly() {
+    g_context = "local only";
+    Session s({Source{"Local", 0, false, true, 0, 150}, Source{"TIDAL", 400, false, false, 0}});
+    s.typed(0, "bpm:128", true, false);
+    CHECK(sourcesOf(s.due(0)) == std::vector<size_t>({kLocal}), "Local at once under own");
+    CHECK(s.due(100000).empty(), "TIDAL isn't searched");
+    CHECK_STR(s.line(kTidal, 0).text, "Query syntax searches Local only", "and its line says so");
+    s.typed(1000, "bpm:128 artist:x", true, true);
+    CHECK(s.due(1149).empty(), "with a clause it runs on the core");
+    CHECK(sourcesOf(s.due(1150)) == std::vector<size_t>({kLocal}), "150 ms after the key");
+    s.setDebounce(kLocal, 150);
+    s.typed(2000, "bpm:128", true, false);
+    CHECK(s.due(2149).empty(), "under core Local's own debounce holds");
+    CHECK(sourcesOf(s.due(2150)) == std::vector<size_t>({kLocal}), "and no more");
+}
+
 // Design 3.2, S47: Local, TIDAL, Mixcloud, SoundCloud, then the others by name, however they were enumerated.
 void testSourceOrder() {
     g_context = "source order";
@@ -1102,6 +1119,7 @@ int main() {
     testTrackTotal();
     testToShow();
     testSyntaxDebounce();
+    testLocalOnly();
     testSourceOrder();
     testOrigin();
     TEST_MAIN_END();

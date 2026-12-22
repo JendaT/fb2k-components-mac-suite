@@ -7,7 +7,8 @@
 //    cancels every running search at once; a source in a state other than ready, or one that takes no query syntax
 //    while syntax is typed, isn't searched. Return starts the enter-only sources and any still waiting out a debounce.
 //    While syntax is typed a source that takes it waits at least its syntaxDebounceMs (S36: Local's 150 ms, the core's,
-//    under either engine, since syntax always runs on the core).
+//    under either engine, since syntax always runs on the core). A bpm: alone (S48) is for Local only as syntax is, but
+//    has no such wait: Local compares it itself.
 //  - Generations. Each start gets a new number; a page or completion counts only for its source's current one.
 //  - Deadlines. 0 means the default, 15 s for a search and 60 s for a resolve; the caps are 60 s and 300 s. Past 15 s a
 //    search's line reads "still searching…"; past its deadline (over it, U3-1: the host's clock is whole milliseconds,
@@ -286,17 +287,19 @@ public:
         m_runs[source].stale = {};
     }
 
-    // The field's text changed (normalized; syntax: LocalQuery::needsCore). Returns the sources whose running search
-    // the host cancels now. The same text again changes nothing.
-    std::vector<size_t> typed(int64_t now, std::string text, bool syntax) {
+    // The field's text changed (normalized). syntax: LocalQuery::localOnly, no source without takesSyntax searches it;
+    // onCore: LocalQuery::needsCore, the least debounce holds. Returns the sources whose running search the host cancels
+    // now. The same text again changes nothing.
+    std::vector<size_t> typed(int64_t now, std::string text, bool syntax, bool onCore) {
         std::vector<size_t> cancel;
-        if (text == m_text && syntax == m_syntax) return cancel;
+        if (text == m_text && syntax == m_syntax && onCore == m_onCore) return cancel;
         if (text != m_text && !(m_markChosen && refines(m_markText, text))) {
             m_mark = 0;
             m_markChosen = false;
         }
         m_text = std::move(text);
         m_syntax = syntax;
+        m_onCore = onCore;
         for (size_t i = 0; i < m_runs.size(); i++) {
             Run &run = m_runs[i];
             if (run.hidden) continue;
@@ -304,6 +307,10 @@ public:
             schedule(i, now);
         }
         return cancel;
+    }
+
+    std::vector<size_t> typed(int64_t now, std::string text, bool syntax) {
+        return typed(now, std::move(text), syntax, syntax);
     }
 
     // Return in the field: enter-only sources waiting for it, and sources still in their debounce, become due now.
@@ -816,7 +823,7 @@ private:
         }
         run.phase = Phase::Waiting;
         uint32_t debounce = m_sources[source].debounceMs;
-        if (m_syntax) debounce = std::max(debounce, m_sources[source].syntaxDebounceMs);
+        if (m_onCore) debounce = std::max(debounce, m_sources[source].syntaxDebounceMs);
         run.dueAt = now + (int64_t)debounce;
     }
 
@@ -907,6 +914,7 @@ private:
     std::vector<std::array<std::vector<SlotRef>, kSectionCount>> m_slots;
     std::string m_text;
     bool m_syntax = false;
+    bool m_onCore = false;
     size_t m_mark = 0;
     bool m_markChosen = false;  // by the user, so it stays while the text is refined (S46)
     std::string m_markText;     // the text it was chosen for: what later ones are held against

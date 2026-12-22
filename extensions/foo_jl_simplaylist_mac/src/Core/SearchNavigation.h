@@ -2,10 +2,10 @@
 //  SearchNavigation.h
 //  foo_simplaylist_mac
 //
-//  Go to the album or artist (unified-search design S43, K6), the host's half: what a navigation does next once its
-//  tracks are resolved (nextStep), where the track it came from is among them (placeOf), and whether the Browser holds
-//  the same album or artist already (holdsTarget). Integration/SourceHost.mm reads the facts and does the steps; the
-//  links and clicks that start one are Core/BrowserLinks.h's.
+//  Go to the album, artist, year, genre or BPM (unified-search design S43, K6, S48), the host's half: what a navigation
+//  does next once its tracks are resolved (nextStep), where the track it came from is among them (placeOf), and whether
+//  the Browser holds the same one already (holdsTarget). Integration/SourceHost.mm reads the facts and does the steps;
+//  the links and clicks that start one are Core/BrowserLinks.h's.
 //
 //  Header-only, no SDK: CoreFoundation through TrackPathKey.h. Tested by Tests/SearchNavigationTests.mm; compiled as
 //  plain C++ by Scripts/check_sdk_free.sh.
@@ -74,11 +74,12 @@ std::optional<size_t> placeOf(size_t count, IsTrack &&isTrack, PathAt &&pathAt, 
     return std::nullopt;
 }
 
-// Whether the last Show was of the same album or artist and left the very tracks this resolve found, by count and set
-// hash (S43). The caller asks whether the Browser still holds that Show.
+// Whether the last Show was of the same album or artist, or the same year, genre or BPM (what says which), and left the
+// very tracks this resolve found, by count and set hash (S43). The caller asks whether the Browser still holds that Show.
 inline bool holdsTarget(const std::optional<ShowKey> &shown, const std::optional<simplaylist::ShowHold> &hold,
-                        uint32_t kind, const std::string &id, const std::optional<simplaylist::TrackSet> &found) {
-    return shown && shown->what == ShowKey::What::Container && shown->kind == kind && shown->id == id && hold &&
+                        ShowKey::What what, uint32_t kind, const std::string &id,
+                        const std::optional<simplaylist::TrackSet> &found) {
+    return shown && shown->what == what && shown->kind == kind && shown->id == id && hold &&
            hold->setHash && found && hold->count == found->count && *hold->setHash == found->hash;
 }
 

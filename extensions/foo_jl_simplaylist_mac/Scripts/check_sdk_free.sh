@@ -13,8 +13,9 @@
 # src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, src/Core/LocalGroups.h (U3-1),
 # Local's split into Library and Elsewhere, src/Core/LocalScope.h (U3-1 P6),
 # the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, src/Core/ShowHold.h (S43),
-# the Artist and Album links' rules, src/Core/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
+# the tag links' rules, src/Core/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
 # in-place tag editing's rules, src/Core/TagEditRules.h (S47),
+# how a date, a genre and a BPM are read, src/Core/TagValues.h, and Local's table of them, src/Core/TrackFacets.h (S48),
 # where a Rows row's columns go, src/Core/RowsBand.h (S44, K3),
 # and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
@@ -110,6 +111,8 @@ ROW_VERBS=build/tests/check_sdk_free_row_verbs.cpp
 SHOW_HOLD=build/tests/check_sdk_free_show_hold.cpp
 BROWSER_LINKS=build/tests/check_sdk_free_browser_links.cpp
 TAG_EDIT_RULES=build/tests/check_sdk_free_tag_edit_rules.cpp
+TAG_VALUES=build/tests/check_sdk_free_tag_values.cpp
+TRACK_FACETS=build/tests/check_sdk_free_track_facets.cpp
 SEARCH_NAVIGATION=build/tests/check_sdk_free_search_navigation.cpp
 ROWS_BAND=build/tests/check_sdk_free_rows_band.cpp
 PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
@@ -175,6 +178,8 @@ CXX_FILES=(
     "$SHOW_HOLD"
     "$BROWSER_LINKS"
     "$TAG_EDIT_RULES"
+    "$TAG_VALUES"
+    "$TRACK_FACETS"
     "$SEARCH_NAVIGATION"
     "$ROWS_BAND"
     src/Core/PlaylistFind.cpp
@@ -213,6 +218,8 @@ printf '#include "../../src/Core/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS
 printf '#include "../../src/Core/ShowHold.h"\n' > "$PROJECT_DIR/$SHOW_HOLD"
 printf '#include "../../src/Core/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
 printf '#include "../../src/Core/TagEditRules.h"\n' > "$PROJECT_DIR/$TAG_EDIT_RULES"
+printf '#include "../../src/Core/TagValues.h"\n' > "$PROJECT_DIR/$TAG_VALUES"
+printf '#include "../../src/Core/TrackFacets.h"\n' > "$PROJECT_DIR/$TRACK_FACETS"
 printf '#include "../../src/Core/SearchNavigation.h"\n' > "$PROJECT_DIR/$SEARCH_NAVIGATION"
 printf '#include "../../src/Core/RowsBand.h"\n' > "$PROJECT_DIR/$ROWS_BAND"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"

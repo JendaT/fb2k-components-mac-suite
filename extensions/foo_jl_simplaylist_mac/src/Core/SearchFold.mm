@@ -6,6 +6,7 @@
 //
 
 #include "SearchFold.h"
+#include "TagValues.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -26,25 +27,38 @@ bool isAscii(std::string_view text) {
     return true;
 }
 
-}  // namespace
+std::string utf8Of(CFStringRef text) {
+    const CFRange all = CFRangeMake(0, CFStringGetLength(text));
+    CFIndex bytes = 0;
+    CFStringGetBytes(text, all, kCFStringEncodingUTF8, 0, false, nullptr, 0, &bytes);
+    std::string out((size_t)bytes, '\0');
+    CFStringGetBytes(text, all, kCFStringEncodingUTF8, 0, false, (UInt8 *)out.data(), bytes, nullptr);
+    return out;
+}
 
-std::string searchFold(std::string_view utf8) {
+// The text folded by these flags, in NFC when asked.
+std::string folded(std::string_view utf8, CFStringCompareFlags flags, bool composed) {
     if (isAscii(utf8)) return asciiLower(utf8);  // most tags: no CoreFoundation round trip
     CFStringRef source = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)utf8.data(), (CFIndex)utf8.size(),
                                                  kCFStringEncodingUTF8, false);
     if (!source) return asciiLower(utf8);
-    CFMutableStringRef folded = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, source);
+    CFMutableStringRef text = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, source);
     CFRelease(source);
-    if (!folded) return asciiLower(utf8);
-    const CFStringCompareFlags flags =
-        kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive;
-    CFStringFold(folded, flags, nullptr);
-    const CFIndex length = CFStringGetLength(folded);
-    CFIndex bytes = 0;
-    CFStringGetBytes(folded, CFRangeMake(0, length), kCFStringEncodingUTF8, 0, false, nullptr, 0, &bytes);
-    std::string out((size_t)bytes, '\0');
-    CFStringGetBytes(folded, CFRangeMake(0, length), kCFStringEncodingUTF8, 0, false, (UInt8 *)out.data(), bytes,
-                     nullptr);
-    CFRelease(folded);
+    if (!text) return asciiLower(utf8);
+    CFStringFold(text, flags, nullptr);
+    if (composed) CFStringNormalize(text, kCFStringNormalizationFormC);
+    const std::string out = utf8Of(text);
+    CFRelease(text);
     return out;
 }
+
+}  // namespace
+
+std::string searchFold(std::string_view utf8) {
+    return folded(utf8, kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive, false);
+}
+
+std::string tagKey(std::string_view utf8) {
+    return folded(TagValues::trimmed(utf8), kCFCompareCaseInsensitive, true);
+}
+

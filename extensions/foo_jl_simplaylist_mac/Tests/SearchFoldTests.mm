@@ -5,6 +5,7 @@
 //  src/Core/SearchFold (unified-search design S30): ASCII lowered; diacritics removed in Latin scripts; full width made
 //  half width; other scripts kept; a newline kept, so TextIndex's field boundary survives; invalid UTF-8 lowered as
 //  ASCII with its other bytes kept; the empty text.
+//  And tagKey (S48), which says when two genres are the same.
 //
 
 #include "../src/Core/SearchFold.h"
@@ -40,5 +41,20 @@ int main() {
                "Greek lowered, its accent removed");
     CHECK_FOLD("Caf\xC3\xA9\nNo\xC3\xABl", "cafe\nnoel", "a newline kept between fields");
     CHECK_FOLD(std::string("AB\xFF") + "C", std::string("ab\xFF") + "c", "invalid UTF-8 lowered as ASCII");
+
+    g_context = "tagKey";
+    const auto same = [](const char *a, const char *b, const char *what) { CHECK(tagKey(a) == tagKey(b), what); };
+    same("House", "hOUSE", "ASCII case");
+    same("  Deep \t House ", "deep house", "white space");
+    same("\xC3\x89lectro", "\xC3\xA9LECTRO", "case past ASCII");
+    same("\xC3\xA9lectro", "e\xCC\x81lectro", "NFC and NFD");
+    same("E\xCC\x81lectro", "\xC3\xA9lectro", "both at once");
+    same("\xD0\xA0\xD0\xBE\xD0\xBA", "\xD1\x80\xD0\xBE\xD0\xBA", "Cyrillic case");
+    CHECK(tagKey("\xC3\xA9lectro") != tagKey("electro"), "a diacritic tells them apart");
+    CHECK(tagKey("Hip-Hop") != tagKey("Hip Hop"), "a hyphen does");
+    CHECK(tagKey("Deep House") != tagKey("House"), "so does another word");
+    CHECK(tagKey("House") == "house", "the key itself");
+    CHECK(tagKey("AB\xFF") == "ab\xFF", "invalid UTF-8 lowered as ASCII");
+    CHECK(tagKey(" \t").empty(), "white space alone has none");
     TEST_MAIN_END();
 }

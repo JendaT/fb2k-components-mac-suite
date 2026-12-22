@@ -833,7 +833,7 @@ void HostSession::setText(const std::string &typed) {
     if (impl.closed || registry().quitting) return;
     const int64_t now = nowMs();
     std::string text = LocalQuery::normalize(typed);
-    const bool syntax = LocalQuery::needsCore(LocalQuery::parse(text));
+    const LocalQuery::Parsed parsed = LocalQuery::parse(text);
     if (text != impl.text) impl.cancelShow();
     impl.label = LocalQuery::searchLabel(typed);
     impl.text = text;
@@ -842,7 +842,10 @@ void HostSession::setText(const std::string &typed) {
     } else {
         impl.notReady = false;
     }
-    for (size_t source : impl.session.typed(now, std::move(text), syntax)) impl.cancelTask(source);
+    for (size_t source : impl.session.typed(now, std::move(text), LocalQuery::localOnly(parsed),
+                                             LocalQuery::needsCore(parsed))) {
+        impl.cancelTask(source);
+    }
     impl.dropOldHandles();
     impl.pump();
 }
@@ -858,7 +861,12 @@ void HostSession::Impl::startResolve(size_t source, const jl_entity_ref *refs, s
     jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), generation);
     jl_source_task::ptr task;
     const LocalScope scope = showUse.scope.value_or(scopes[source]);
+    const std::optional<TagValues::Ref> tag = showUse.navigation ? showUse.navigation->ask.tag : std::nullopt;
     if (!guarded(p, "resolve", [&] {
+            if (tag) {
+                task = localResolveTag(*tag, notify, scope, false);  // S48: no ref says it
+                return;
+            }
             task = scope == LocalScope::All ? p.service->resolve(refs, count, notify)
                                             : localResolve(refs, count, notify, scope);
         })) {
@@ -1121,7 +1129,8 @@ void HostSession::navigate(HostNavigation navigation, std::function<void(ShowOut
     if (source < impl.providerOf.size()) impl.readStates(nowMs());
     // The poll alone, not pump(): no search starts or ends in a navigation's pass.
     if (!impl.text.empty() && impl.notReady) impl.setTimer(nowMs() + kStatePollMs);
-    if (source == impl.providerOf.size() || nav->ask.key.empty() || (impl.provider(source).caps & jl_cap_resolve) == 0 ||
+    if (source == impl.providerOf.size() || (nav->ask.tag ? nav->ask.tag->key : nav->ask.key).empty() ||
+        (impl.provider(source).caps & jl_cap_resolve) == 0 ||
         impl.provider(source).broken || impl.states[source] != jl_state_ready) {
         impl.showLater(std::move(landed), ShowOutcome::Failed, std::string());
         return;
@@ -1135,17 +1144,20 @@ void HostSession::navigate(HostNavigation navigation, std::function<void(ShowOut
     use.show.label = nav->ask.label;
     use.show.query = impl.text;
     use.show.entity = p.guid;
-    use.show.containerKind = jl_kind_name((jl_entity_kind)nav->ask.kind);
-    use.show.containerId = nav->ask.key;
-    use.key = impl.showKey(ShowKey::What::Container, source, 0);
+    const std::optional<TagValues::Ref> &tag = nav->ask.tag;
+    const std::string &key = tag ? tag->key : nav->ask.key;
+    use.show.containerKind = tag ? TagValues::kindName(tag->kind) : jl_kind_name((jl_entity_kind)nav->ask.kind);
+    use.show.containerId = key;
+    use.key = impl.showKey(tag ? ShowKey::What::Tag : ShowKey::What::Container, source, 0);
     use.key.scope = (int)LocalScope::All;
-    use.key.kind = (uint32_t)nav->ask.kind;
-    use.key.id = nav->ask.key;
+    use.key.kind = tag ? (uint32_t)tag->kind : (uint32_t)nav->ask.kind;
+    use.key.id = key;
     use.scope = LocalScope::All;
     use.navigation = nav;
     nav->corpusStale = localCorpusStale();
+    // A tag has no jl_entity_kind, so no ref: startResolve asks Local by the navigation's tag.
     const jl_entity_ref ref{(jl_entity_kind)nav->ask.kind, nav->ask.key.c_str(), "", 0};
-    impl.startResolve(source, &ref, 1, std::move(use), std::move(landed));
+    impl.startResolve(source, &ref, tag ? 0 : 1, std::move(use), std::move(landed));
 }
 
 void HostSession::Impl::navigationStep(metadb_handle_list_cref tracks, const std::optional<simplaylist::TrackSet> &set) {
@@ -1164,7 +1176,8 @@ void HostSession::Impl::navigationStep(metadb_handle_list_cref tracks, const std
     now.browserVisible = nav->ask.browserVisible && nav->ask.browserVisible();
     now.pageAsked = nav->pageAsked;
     now.held = now.browserVisible &&
-               SearchNavigation::holdsTarget(shownKey, hold, showUse.key.kind, showUse.key.id, set) && holdsLastShow();
+               SearchNavigation::holdsTarget(shownKey, hold, showUse.key.what, showUse.key.kind, showUse.key.id, set) &&
+               holdsLastShow();
     switch (SearchNavigation::nextStep(now)) {
         case Step::Drop:
             finishShow(ShowOutcome::Nothing, std::string());
@@ -1224,7 +1237,11 @@ void HostSession::Impl::resolveAgain() {
     const jl_entity_ref ref{(jl_entity_kind)showUse.key.kind, id.c_str(), "", 0};
     jl_resolve_notify::ptr notify = fb2k::service_new<HostResolveNotify>(weak_from_this(), showGeneration);
     jl_source_task::ptr task;
-    if (!guarded(provider(showSource), "resolve", [&] { task = localResolveRebuilt(&ref, 1, notify, LocalScope::All); })) {
+    const std::optional<TagValues::Ref> &tag = showUse.navigation->ask.tag;
+    if (!guarded(provider(showSource), "resolve", [&] {
+            task = tag ? localResolveTag(*tag, notify, LocalScope::All, true)
+                       : localResolveRebuilt(&ref, 1, notify, LocalScope::All);
+        })) {
         hideBroken(showSource);
         finishShow(ShowOutcome::Failed, std::string());
         return;
