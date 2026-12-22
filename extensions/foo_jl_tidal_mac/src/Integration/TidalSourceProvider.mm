@@ -85,7 +85,8 @@ SourceEngine *g_engine = nullptr;
 SourceEngine &engine() {
     if (!g_engine) {
         SourceEngineDeps deps;
-        deps.search = [JLTidalSearchService shared];
+        // Both on the source's own request gate (TidalSharedServices.mm).
+        deps.search = [JLTidalSearchService sharedForSource];
         deps.resolve = [JLTidalResolveService shared];
         deps.hasSession = [] { return (bool)[JLTidalAuthService shared].hasSession; };
         deps.lastRefresh = lastRefresh;

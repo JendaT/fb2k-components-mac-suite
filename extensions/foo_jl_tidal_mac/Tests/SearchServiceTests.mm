@@ -95,8 +95,11 @@ static JLTidalOperationHandle *runSearch(JLTidalSearchService *service, NSString
     }];
 }
 
+// Both gates: the shared one and the search source's.
 static BOOL slotsBack(void) {
-    return waitUntil(2.0, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 0; });
+    return waitUntil(2.0, ^BOOL {
+        return [JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0;
+    });
 }
 
 #pragma mark - Search service
@@ -458,6 +461,7 @@ int main(void) {
         testResolveCancel();
         testNothingDeliveredWhileQuitting();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");
+        CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "no source slot left taken at the end");
     }
     return testHarnessFinish("SearchService");
 }

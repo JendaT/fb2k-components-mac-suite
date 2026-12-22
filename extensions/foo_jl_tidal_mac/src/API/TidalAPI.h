@@ -73,6 +73,16 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 /// valid to a local clock check.
 @property (atomic, copy, nullable) void (^tokenRefreshHandler)(BOOL force, void (^completion)(BOOL success));
 
+/// A client for SimPlaylist's search source (TidalSourceProvider's search and
+/// resolve). Its requests take a gate of 2 slots of their own and never one of
+/// the 4 every other request shares (browser, lookups, album store, sync,
+/// decoder), so a search never waits behind those. Everything else is this
+/// client's: session, token refresh, URL session (this client's
+/// -cancelAllRequests ends its requests too), rate limiter, retry ladder. Set
+/// the session and refresh handler here, never on the client returned. Each
+/// call returns a new client; they all share the one source gate.
+- (JLTidalAPI *)sourceClient;
+
 #pragma mark - OAuth Device Authorization
 
 /// Request device code for OAuth flow

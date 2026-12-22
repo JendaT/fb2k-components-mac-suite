@@ -7,6 +7,10 @@
 //  cache. Kept apart from the services themselves so the unit tests can
 //  build those without the fb2k-bound auth service and resolver.
 //
+//  SimPlaylist's search source gets services on the shared client's
+//  -sourceClient: its requests take a request gate of their own, never one of
+//  the slots the browser, lookups, sync and playback share.
+//
 
 #import "TidalSearchService.h"
 #import "TidalResolveService.h"
@@ -37,6 +41,17 @@ static JLTidalTrackSeeder sharedTrackSeeder(void) {
     return service;
 }
 
++ (instancetype)sharedForSource {
+    static JLTidalSearchService *service;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        service = [[JLTidalSearchService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
+                                               sessionCheck:sharedSessionCheck()
+                                                trackSeeder:sharedTrackSeeder()];
+    });
+    return service;
+}
+
 @end
 
 @implementation JLTidalResolveService (Shared)
@@ -45,7 +60,7 @@ static JLTidalTrackSeeder sharedTrackSeeder(void) {
     static JLTidalResolveService *service;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        service = [[JLTidalResolveService alloc] initWithAPI:[JLTidalAPI shared]
+        service = [[JLTidalResolveService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
                                                 sessionCheck:sharedSessionCheck()
                                                  trackSeeder:sharedTrackSeeder()];
     });

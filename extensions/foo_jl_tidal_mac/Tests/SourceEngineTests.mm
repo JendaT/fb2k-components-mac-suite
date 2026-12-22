@@ -6,7 +6,9 @@
 //  NSURLProtocol stub. A recorder turns every callback into an event of
 //  shared/jl_source_contract.h, and each case checks that the contract holds:
 //  one completion per task, last, on main, never inside a call, no page after
-//  a cancel, no row over the limit, nothing after quitting.
+//  a cancel, no row over the limit, nothing after quitting. The services run
+//  on the API's source client, as the provider's do: the source's own
+//  request gate, free while the shared one is full.
 //
 
 #import <Foundation/Foundation.h>
@@ -169,15 +171,17 @@ static void reset(StubResponder responder) {
     g_seedCalls = 0;
 }
 
+// As TidalSharedServices.mm wires the provider's: on `api`'s source client.
 static SourceEngine makeEngine(JLTidalAPI *api, JLTidalTrackSeeder seeder = nil) {
     JLTidalSessionCheck session = ^BOOL { return g_signedIn; };
     JLTidalTrackSeeder seed = ^(NSArray<JLTidalTrack *> *tracks) {
         if (seeder) seeder(tracks);
         ++g_seedCalls;
     };
+    JLTidalAPI *source = [api sourceClient];
     SourceEngineDeps deps;
-    deps.search = [[JLTidalSearchService alloc] initWithAPI:api sessionCheck:session trackSeeder:seed];
-    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:api sessionCheck:session trackSeeder:seed];
+    deps.search = [[JLTidalSearchService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
+    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
     deps.hasSession = [] { return g_signedIn.load(); };
     deps.lastRefresh = [] { return g_refresh.load(); };
     deps.rateLimitDelay = [] { return g_rateLimitDelay; };
@@ -256,8 +260,11 @@ static NSArray<JLTidalResolveRef *> *trackRefs(void) {
     return @[ref(ts_kind_track, @"1"), ref(ts_kind_track, @"2"), ref(ts_kind_track, @"3")];
 }
 
+// Both gates: the shared one and the source's.
 static bool slotsBack(void) {
-    return waitUntil(2, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 0; });
+    return waitUntil(2, ^BOOL {
+        return [JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0;
+    });
 }
 
 #pragma mark - Search
@@ -422,7 +429,8 @@ static void testRateLimit(void) {
     RunPtr waitingAlbum = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
     spin(0.1);
     CHECK(waiting->completions == 0 && requestCount() == 0, "short delay: waiting");
-    CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "short delay: no slot taken");
+    CHECK(([JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0),
+          "short delay: no slot taken");
     g_rateLimitDelay = 0;
     CHECK(ended(waiting) && ended(waitingAlbum), "short delay: completed");
     CHECK(waiting->status == ts_status_ok && waiting->pages.size() == 4, "short delay: results");
@@ -525,6 +533,9 @@ static void testSearchCancel(void) {
     reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; });
     RunPtr flying = search(host, engine, @"q");
     CHECK(requested(1), "cancel in flight: request sent");
+    CHECK(waitUntil(1, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 1; }),
+          "cancel in flight: the search holds a source slot");
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "cancel in flight: and no shared slot");
     host->cancel(flying);
     host->cancel(flying);
     CHECK(ended(flying, 1), "cancel in flight: completed");
@@ -693,6 +704,41 @@ static void testResolveCancel(void) {
     CHECK(slotsBack(), "resolve cancel: slots back");
 }
 
+#pragma mark - Request gates
+
+// The browser, lookups, sync and playback may hold every shared slot: a search
+// and a resolve still go out, on the source's own gate.
+static void testSharedGateFull(void) {
+    reset(^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [r.URL.path hasPrefix:@"/v1/busy"] ? [StubReply hang] : catalogueReply(r);
+    });
+    JLTidalAPI *api = makeStubbedAPI();
+    auto busy = std::make_shared<std::atomic<int>>(0);
+    for (int i = 0; i < 4; ++i) {
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://api.tidal.com/v1/busy%d", i]];
+        [api requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) { ++*busy; }];
+    }
+    CHECK(requested(4) && waitUntil(2, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 4; }),
+          "shared gate full: four slots held");
+    SourceEngine engine = makeEngine(api);
+    auto host = std::make_shared<Host>();
+    RunPtr run = search(host, engine, @"q");
+    RunPtr album = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    CHECK(ended(run) && ended(album), "shared gate full: search and resolve completed");
+    CHECK(run->status == ts_status_ok && run->pages.size() == 4, "shared gate full: search results (%u, %zu pages)",
+          run->status, run->pages.size());
+    CHECK(album->status == ts_status_ok && album->locations.count == 3, "shared gate full: album resolved (%u)",
+          album->status);
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "shared gate full: still the four, none taken by the source");
+    CHECK(waitUntil(2, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 0; }),
+          "shared gate full: source slots back");
+    CHECK_EQ(busy->load(), 0, "shared gate full: the four still hang");
+    checkContract(host, "shared gate full");
+    [StubURLProtocol releaseHungWithStatus:200 json:@{}];
+    CHECK(waitUntil(5, ^BOOL { return busy->load() == 4; }), "shared gate full: the four answered");
+    CHECK(slotsBack(), "shared gate full: slots back");
+}
+
 #pragma mark - Quit
 
 // shutdown() waits for the prepare that runs and starts none that is queued.
@@ -760,6 +806,7 @@ int main(void) {
         testResolve();
         testSearchedTracksKept();
         testResolveCancel();
+        testSharedGateFull();
         testShutdownDrainsPrepare();
         testQuit();
         CHECK(slotsBack(), "no slot left taken at the end");

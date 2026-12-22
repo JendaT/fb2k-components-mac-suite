@@ -70,6 +70,8 @@ static const NSUInteger kTidalResolveQueryMaxTracks = 300;
 @end
 
 @interface JLTidalResolveService (Shared)
+/// The component's service, on JLTidalAPI shared's -sourceClient: SimPlaylist's
+/// search source is its only user, so its requests take the source gate.
 + (instancetype)shared;
 @end
 

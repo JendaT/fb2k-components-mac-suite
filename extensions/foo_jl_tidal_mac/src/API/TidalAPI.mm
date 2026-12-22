@@ -118,6 +118,16 @@ static NSData *JLTidalOAuthFormBody(NSArray<NSString *> *keysAndValues) {
 @interface JLTidalAPI ()
 @property (nonatomic, strong) NSURLSession *urlSession;
 @property (atomic, strong, readwrite, nullable) JLTidalSession *session;
+- (instancetype)initWithURLSession:(NSURLSession *)urlSession;
+/// YES for a -sourceClient: its requests take the source gate.
+- (BOOL)isSourceClient;
+@end
+
+/// What -sourceClient returns: its owner's session, token refresh handler and
+/// URL session, read through at each request. Only its request gate is its
+/// own.
+@interface JLTidalSourceAPI : JLTidalAPI
+- (instancetype)initWithOwner:(JLTidalAPI *)owner;
 @end
 
 /// A request's wait before its next attempt. A cancel ends the request at once,
@@ -163,11 +173,24 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
 }
 
 - (instancetype)initWithSessionConfiguration:(NSURLSessionConfiguration *)configuration {
+    return [self initWithURLSession:[NSURLSession sessionWithConfiguration:configuration]];
+}
+
+- (instancetype)initWithURLSession:(NSURLSession *)urlSession {
     self = [super init];
     if (self) {
-        _urlSession = [NSURLSession sessionWithConfiguration:configuration];
+        _urlSession = urlSession;
     }
     return self;
+}
+
+- (JLTidalAPI *)sourceClient {
+    if ([self isSourceClient]) return self;
+    return [[JLTidalSourceAPI alloc] initWithOwner:self];
+}
+
+- (BOOL)isSourceClient {
+    return NO;
 }
 
 #pragma mark - Pagination Driver
@@ -1453,19 +1476,39 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 // similarly (music-assistant 4/s, strawberry 3 per queue).
 static const long kMaxInFlightRequests = 4;
 
-static dispatch_semaphore_t inFlightGate(void) {
-    static dispatch_semaphore_t gate;
-    static dispatch_once_t tok;
-    dispatch_once(&tok, ^{ gate = dispatch_semaphore_create(kMaxInFlightRequests); });
+// SimPlaylist's search source (-sourceClient) has a gate of its own, so a
+// keystroke's search or a resolve never waits behind the browser, lookups,
+// the album store, sync or the decoder (shared/jl_source_api.h: "never behind
+// its browser UI's jobs"). Two: a search and a resolve at once.
+static const long kMaxInFlightSourceRequests = 2;
+
+// A ceiling on requests in flight, and its slots taken and not yet given back
+// (tests read those through +requestSlotsInUse and +sourceRequestSlotsInUse; a
+// leak would show there before it deadlocks the gate).
+struct JLTidalRequestGate {
+    explicit JLTidalRequestGate(long slots) : semaphore(dispatch_semaphore_create(slots)) {}
+    dispatch_semaphore_t semaphore;
+    std::atomic<long> inUse{0};
+};
+
+// Both never destroyed: a request may give its slot back while the process
+// exits.
+static JLTidalRequestGate *sharedRequestGate(void) {
+    static JLTidalRequestGate *gate = new JLTidalRequestGate(kMaxInFlightRequests);
     return gate;
 }
 
-// Slots taken and not yet given back (tests read it through
-// +requestSlotsInUse; a leak would show here before it deadlocks the gate).
-static std::atomic<long> g_requestSlotsInUse{0};
+static JLTidalRequestGate *sourceRequestGate(void) {
+    static JLTidalRequestGate *gate = new JLTidalRequestGate(kMaxInFlightSourceRequests);
+    return gate;
+}
 
 + (NSInteger)requestSlotsInUse {
-    return (NSInteger)g_requestSlotsInUse.load();
+    return (NSInteger)sharedRequestGate()->inUse.load();
+}
+
++ (NSInteger)sourceRequestSlotsInUse {
+    return (NSInteger)sourceRequestGate()->inUse.load();
 }
 
 - (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
@@ -1522,12 +1565,12 @@ static std::atomic<long> g_requestSlotsInUse{0};
     // and blocking either one behind four slow requests would stall playback
     // or freeze the UI for as long as their timeouts.
     JLTidalRequestHandle *handle = [[JLTidalRequestHandle alloc] init];
-    dispatch_semaphore_t gate = inFlightGate();
+    JLTidalRequestGate *gate = [self isSourceClient] ? sourceRequestGate() : sharedRequestGate();
     JLTidalDataHeadersCompletion ending = ^(NSDictionary *json, NSDictionary *responseHeaders, NSError *error) {
         JLTidalRequestEnding end = [handle finish];
         if (end.releaseSlot) {
-            g_requestSlotsInUse.fetch_sub(1);
-            dispatch_semaphore_signal(gate);
+            gate->inUse.fetch_sub(1);
+            dispatch_semaphore_signal(gate->semaphore);
         }
         if (!end.deliver) return;
         if (end.asCancelled) {
@@ -1538,8 +1581,8 @@ static std::atomic<long> g_requestSlotsInUse{0};
     };
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);
-        g_requestSlotsInUse.fetch_add(1);
+        dispatch_semaphore_wait(gate->semaphore, DISPATCH_TIME_FOREVER);
+        gate->inUse.fetch_add(1);
         if (![handle slotAcquired]) {
             // Cancelled while queued: give the slot straight back, send nothing.
             ending(nil, nil, nil);
@@ -1849,6 +1892,34 @@ static std::atomic<long> g_requestSlotsInUse{0};
 
 - (void)updateSession:(JLTidalSession *)session {
     self.session = session;
+}
+
+@end
+
+@implementation JLTidalSourceAPI {
+    JLTidalAPI *_owner;
+}
+
+- (instancetype)initWithOwner:(JLTidalAPI *)owner {
+    self = [super initWithURLSession:owner.urlSession];
+    if (self) {
+        _owner = owner;
+    }
+    return self;
+}
+
+- (BOOL)isSourceClient {
+    return YES;
+}
+
+// Read at each request, so a refresh or a new sign-in on the owner applies at
+// once.
+- (JLTidalSession *)session {
+    return _owner.session;
+}
+
+- (void (^)(BOOL, void (^)(BOOL)))tokenRefreshHandler {
+    return _owner.tokenRefreshHandler;
 }
 
 @end

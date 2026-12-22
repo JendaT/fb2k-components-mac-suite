@@ -66,9 +66,12 @@ typedef void (^JLTidalTrackSeeder)(NSArray<JLTidalTrack *> *tracks);
 @end
 
 @interface JLTidalSearchService (Shared)
-/// The component's service: JLTidalAPI shared, the auth service's session,
-/// the stream resolver's metadata cache.
+/// The browser panel's service: JLTidalAPI shared, the auth service's
+/// session, the stream resolver's metadata cache.
 + (instancetype)shared;
+/// SimPlaylist's search source's: the same on JLTidalAPI shared's
+/// -sourceClient, so its requests take the source gate.
++ (instancetype)sharedForSource;
 @end
 
 NS_ASSUME_NONNULL_END

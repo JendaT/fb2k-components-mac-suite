@@ -16,11 +16,15 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// A client whose requests go through `configuration`, e.g. one whose
 /// protocolClasses hold an NSURLProtocol stub. Shares the process-wide
-/// request gate with every other client.
+/// request gates with every other client.
 - (instancetype)initWithSessionConfiguration:(NSURLSessionConfiguration *)configuration;
 
-/// Request slots taken and not yet given back, across all clients.
+/// Slots of the shared request gate (4) taken and not yet given back, across
+/// all clients but source clients.
 + (NSInteger)requestSlotsInUse;
+
+/// The same for the source gate (2), across all -sourceClient clients.
++ (NSInteger)sourceRequestSlotsInUse;
 
 @end
 

@@ -7,7 +7,8 @@
 //  refresh; a quit-time session cancel is never retried; paged fetches stop
 //  on cancel. After every case all request slots must be back (a leaked slot
 //  deadlocks the client after four), and every completion must have run
-//  exactly once.
+//  exactly once. SimPlaylist's search source has a request gate of its own
+//  (-sourceClient): it never takes a shared slot and gets its own back.
 //
 
 #import <Foundation/Foundation.h>
@@ -15,6 +16,7 @@
 #import "../src/Core/TidalModels.h"
 #import "StubURLProtocol.h"
 #include "TestHarness.h"
+#include <atomic>
 
 static NSURL *apiURL(NSString *path) {
     return [NSURL URLWithString:[@"https://api.tidal.com" stringByAppendingString:path]];
@@ -28,8 +30,11 @@ static NSInteger requestsTo(NSString *path) {
     return n;
 }
 
+// Both gates: the shared one and the search source's.
 static BOOL slotsBack(void) {
-    return waitUntil(2.0, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 0; });
+    return waitUntil(2.0, ^BOOL {
+        return [JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0;
+    });
 }
 
 static void testPlainRequest(void) {
@@ -102,6 +107,7 @@ static void testCancelWhileQueued(void) {
     CHECK_EQ([StubURLProtocol requests].count, 4u, "queued: only four sent (%lu)",
              (unsigned long)[StubURLProtocol requests].count);
     CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "queued: four slots taken");
+    CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "queued: no source slot taken");
     for (int i = 4; i < 6; ++i) {
         CHECK_EQ(handles[i].state, JLTidalRequestStateQueued, "queued: request %d queued at cancel time", i);
         [handles[i] cancel];
@@ -320,6 +326,179 @@ static void testSearchURLs(void) {
     CHECK(slotsBack(), "search: slots back");
 }
 
+#pragma mark - The search source's gate
+
+static std::atomic<bool> g_hang{true};
+static std::atomic<int> g_refreshes{0};
+
+static JLTidalRequestHandle *issue(JLTidalAPI *api, NSString *path, Outcome *o) {
+    return [api requestWithURL:apiURL(path) method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+        [o record:json error:error];
+    }];
+}
+
+static BOOL allCalled(NSArray<Outcome *> *outcomes) {
+    for (Outcome *o in outcomes) {
+        if (o.calls == 0) return NO;
+    }
+    return YES;
+}
+
+// The shared four held by hanging requests: two source requests still go out
+// and two more wait for the source gate's two slots. A cancel, queued or
+// running, gives a source slot back once, and the shared four are never
+// touched.
+static void testSourceGate(void) {
+    g_hang = true;
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return g_hang ? [StubReply hang] : [StubReply status:200 json:@{@"ok": @1}];
+    }];
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalAPI *source = [api sourceClient];
+    CHECK(source != api && [source sourceClient] == source, "source gate: a client of its own, made once");
+
+    NSMutableArray<Outcome *> *shared = [NSMutableArray array];
+    for (int i = 0; i < 4; ++i) {
+        Outcome *o = [Outcome new];
+        [shared addObject:o];
+        issue(api, [NSString stringWithFormat:@"/v1/shared%d", i], o);
+    }
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 4; }), "source gate: the shared four sent");
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "source gate: the shared gate is full");
+
+    NSMutableArray<Outcome *> *outcomes = [NSMutableArray array];
+    NSMutableArray<JLTidalRequestHandle *> *handles = [NSMutableArray array];
+    for (int i = 0; i < 4; ++i) {
+        Outcome *o = [Outcome new];
+        [outcomes addObject:o];
+        [handles addObject:issue(source, [NSString stringWithFormat:@"/v1/source%d", i], o)];
+        if (i == 1) {
+            // The first two hold the source slots before the last two are issued.
+            waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 6; });
+        }
+    }
+    spin(0.2);
+    CHECK_EQ(requestsTo(@"/v1/source0") + requestsTo(@"/v1/source1"), 2,
+             "source gate: two source requests sent while the shared gate is full");
+    CHECK_EQ([StubURLProtocol requests].count, 6u, "source gate: no third source request sent (%lu)",
+             (unsigned long)[StubURLProtocol requests].count);
+    CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 2, "source gate: two source slots taken (%ld)",
+             (long)[JLTidalAPI sourceRequestSlotsInUse]);
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "source gate: no shared slot taken (%ld)",
+             (long)[JLTidalAPI requestSlotsInUse]);
+    CHECK(handles[2].state == JLTidalRequestStateQueued && handles[3].state == JLTidalRequestStateQueued,
+          "source gate: the third and fourth wait");
+
+    // One waiting and one running cancelled. The running one's slot goes to a
+    // waiter: the fourth, or first the cancelled third, which gives it
+    // straight back.
+    [handles[2] cancel];
+    [handles[0] cancel];
+    CHECK(waitUntil(2, ^BOOL { return outcomes[0].calls > 0; }), "source gate: the running one ends at once");
+    CHECK(waitUntil(2, ^BOOL { return requestsTo(@"/v1/source3") == 1; }),
+          "source gate: the fourth is sent on the freed slot");
+    CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 2, "source gate: two running again (%ld)",
+             (long)[JLTidalAPI sourceRequestSlotsInUse]);
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "source gate: the shared four untouched by the cancels");
+
+    // The other two cancelled while running; the third, if it still waits,
+    // takes a slot then and gives it straight back.
+    [handles[1] cancel];
+    [handles[3] cancel];
+    CHECK(waitUntil(3, ^BOOL { return allCalled(outcomes); }), "source gate: all four complete");
+    for (int i = 0; i < 4; ++i) {
+        CHECK_EQ(outcomes[i].error.code, JLTidalErrorCancelled, "source gate: request %d reports 901 (%ld)", i,
+                 (long)outcomes[i].error.code);
+    }
+    CHECK_EQ(requestsTo(@"/v1/source2"), 0, "source gate: the cancelled waiter never sent");
+    CHECK(waitUntil(2, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 0; }), "source gate: source slots back");
+    spin(0.1);
+    for (Outcome *o in outcomes) CHECK_EQ(o.calls, 1, "source gate: one completion each");
+    CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "source gate: each slot given back once (%ld)",
+             (long)[JLTidalAPI sourceRequestSlotsInUse]);
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 4, "source gate: the shared four still held, no more, no less (%ld)",
+             (long)[JLTidalAPI requestSlotsInUse]);
+
+    // A slot given back twice would let three through now.
+    const NSUInteger before = [StubURLProtocol requests].count;
+    NSMutableArray<Outcome *> *again = [NSMutableArray array];
+    for (int i = 0; i < 3; ++i) {
+        Outcome *o = [Outcome new];
+        [again addObject:o];
+        issue(source, [NSString stringWithFormat:@"/v1/again%d", i], o);
+    }
+    spin(0.3);
+    CHECK_EQ([StubURLProtocol requests].count - before, 2u, "source gate: still exactly two slots (%lu sent)",
+             (unsigned long)([StubURLProtocol requests].count - before));
+
+    g_hang = false;
+    [StubURLProtocol releaseHungWithStatus:200 json:@{@"ok": @1}];
+    CHECK(waitUntil(5, ^BOOL { return allCalled(shared) && allCalled(again); }), "source gate: the rest answered");
+    for (Outcome *o in again) CHECK(o.error == nil && [o.value[@"ok"] isEqual:@1], "source gate: data delivered");
+    for (Outcome *o in shared) CHECK(o.error == nil, "source gate: the shared four answered");
+    CHECK(slotsBack(), "source gate: slots back (%ld shared, %ld source)", (long)[JLTidalAPI requestSlotsInUse],
+          (long)[JLTidalAPI sourceRequestSlotsInUse]);
+}
+
+// A source client is its owner's in all but the gate: session, token
+// refresh, URL session. Every page of a paged fetch takes the source gate.
+static void testSourceClientShares(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return i == 0 ? [StubReply status:401 json:nil] : [StubReply status:200 json:@{@"ok": @3}];
+    }];
+    JLTidalAPI *api = makeStubbedAPI();
+    g_refreshes = 0;
+    api.tokenRefreshHandler = ^(BOOL force, void (^completion)(BOOL)) {
+        ++g_refreshes;
+        completion(YES);
+    };
+    JLTidalAPI *source = [api sourceClient];
+    Outcome *o = [Outcome new];
+    issue(source, @"/v1/auth", o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "source client: completes");
+    CHECK(o.error == nil && [o.value[@"ok"] isEqual:@3], "source client: replayed after the owner's refresh");
+    CHECK_EQ(g_refreshes.load(), 1, "source client: the owner's refresh handler ran once");
+    CHECK_EQ([StubURLProtocol requests].count, 2u, "source client: sent twice");
+    CHECK_STREQ([StubURLProtocol requests].firstObject.query, @"countryCode=US", "source client: the owner's session");
+    CHECK(slotsBack(), "source client: slots back");
+
+    // A new session on the owner is the source client's at once.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"ok": @4}];
+    }];
+    [api updateSession:[[JLTidalSession alloc] initWithAccessToken:@"test-access-2"
+                                                      refreshToken:@"test-refresh-2"
+                                                         expiresIn:3600
+                                                            userId:@"1"
+                                                          username:nil
+                                                       countryCode:@"SE"]];
+    Outcome *after = [Outcome new];
+    issue(source, @"/v1/after", after);
+    CHECK(waitUntil(5, ^BOOL { return after.calls > 0; }), "new session: completes");
+    CHECK_STREQ([StubURLProtocol requests].firstObject.query, @"countryCode=SE", "new session: read at the request");
+
+    // Paged: page 2 hangs, holding a source slot and no shared one. The
+    // owner's quit-time cancel ends it: one URL session.
+    NSMutableArray *page = [NSMutableArray array];
+    for (int i = 0; i < 100; ++i) [page addObject:@{@"id": @(1000 + i), @"title": @"t"}];
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return i == 0 ? [StubReply status:200 json:@{@"items": page}] : [StubReply hang];
+    }];
+    Outcome *paged = [Outcome new];
+    [source getAlbumTracksForAlbumID:@"77" completion:^(NSArray *tracks, NSError *error) {
+        [paged record:tracks error:error];
+    }];
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 2; }), "source paged: second page requested");
+    CHECK(waitUntil(1, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 1; }),
+          "source paged: the page in flight holds a source slot");
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "source paged: and no shared slot");
+    [api cancelAllRequests];
+    CHECK(waitUntil(3, ^BOOL { return paged.calls > 0; }), "source paged: ended by the owner's cancelAllRequests");
+    CHECK_EQ(paged.error.code, JLTidalErrorNetworkFailure, "source paged: network failure (%ld)",
+             (long)paged.error.code);
+    CHECK(slotsBack(), "source paged: slots back");
+}
+
 int main(void) {
     @autoreleasepool {
         testPlainRequest();
@@ -332,7 +511,10 @@ int main(void) {
         testQuitCancelNotRetried();
         testPagedFetchCancel();
         testSearchURLs();
+        testSourceGate();
+        testSourceClientShares();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");
+        CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "no source slot left taken at the end");
     }
     return testHarnessFinish("RequestCancel");
 }

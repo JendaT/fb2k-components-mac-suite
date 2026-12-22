@@ -27,6 +27,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Quit**: Search and resolve deliver nothing once on_quit has started.
 - **Browser search**: Runs through the search service; same requests, paging, error text and debounce.
 - **Search badge note**: The ATMOS badge carries a note that playback is stereo here.
+- **Search source request gate**: SimPlaylist's TIDAL searches and resolves take 2 request slots of their own and no longer wait behind the browser, lookups, sync or playback for the shared 4.
 
 ## [0.4.1] - 2026-11-15
 
