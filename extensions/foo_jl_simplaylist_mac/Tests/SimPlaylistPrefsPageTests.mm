@@ -4,8 +4,12 @@
 //
 //  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around
 //  a stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
-//  never ordered in). SimPlaylist's page: every row of Core/PrefsControls.h has exactly one control with its id, of its
-//  kind, whose action reaches the target; the other ids are there once; no two shown controls overlap and no two cards,
+//  never ordered in). SimPlaylist's page and the Behavior page: every row of Core/PrefsControls.h has exactly one
+//  control with its id on its own page and none on the other, of its kind, whose action reaches the target; the other
+//  ids are there once. The Behavior page (S47): two cards side by side, 660 wide in any pane, no Try JL Shell, the
+//  Browsing and Search card's controls in order, the library sort field and its note row, which grows its card and moves
+//  nothing beside it, the same report, (?) checks and renders. SimPlaylist's page: no two shown controls overlap and
+//  no two cards,
 //  every control lies inside a card and everything inside the 660 pt page, for every List header; the
 //  cards are where the design puts them, in reading order, Display Style holding List's group headers, the column
 //  header and the panel's settings after the style's own (P10-1, D339), the kinds' style pop-ups under the style
@@ -22,11 +26,12 @@
 //  labels fit (P9-Q): the library sort note shows whole, and every text a pattern's line can show but a preview (each
 //  typo warning of Core/PatternWarnings.h, the library note) fits in each line; the report counts a label cut at its
 //  last line, a one-line label too narrow and a hint too low, and counts a preview longer than its line apart. The note
-//  rows (P11-2, D356), under the four pattern lines at 2, 3 and 4 columns: empty, hidden and of no height as built,
+//  rows (P11-2, D356), under the three pattern lines at 2, 3 and 4 columns, and the library's on Behavior:
+//  empty, hidden and of no height as built,
 //  each inside its own card; each field note of Core/PatternWarnings.h shows whole in each, after the info symbol,
 //  under its line, and each replace button with its title whole and its action reaching the target; the row's card
 //  grows by the row's height and the views under it, the cards under it in its column and Try JL Shell move by as much,
-//  the other cards stay, the report clean; emptied, every view is back where it was; all four shown at once stay with
+//  the other cards stay, the report clean; emptied, every view is back where it was; all three shown at once stay with
 //  their cards across column counts; in a window, a field being edited under a row that grows keeps its editor and text
 //  with no end of editing; renders with notes and a button, light and dark. The Custom Columns page: one card, the
 //  table 592 by 300 with its columns, the +/- under its bottom-left corner. Try JL Shell (P9-10): full width under both
@@ -44,9 +49,9 @@
 //  same views across counts, back where they were at two; the report fails a control moved into another card, a hidden
 //  one out of its own, a view added after the build. In a borderless window, as the host holds the scroll view: its
 //  frame set or the window resized changes the count at the thresholds and only there, built into a wide one it starts
-//  at three, Custom Columns stays 660, a field being edited keeps its editor and text with no end of editing while it
-//  moves, the gate stays on the page, a short page shows from its top and a page scrolled to its bottom stays inside
-//  it, a narrow pane keeps two. Light and dark renders of both pages, light at three and four columns, and of the card
+//  at three, Custom Columns stays 660, a field being edited keeps its editor and text with no end of editing while the
+//  cards move, the gate stays on the page, a short page shows from its top and a page scrolled to its bottom stays inside
+//  it, a narrow pane keeps two. Light and dark renders of the pages, light at three and four columns, and of the card
 //  in some modes, go to the test build folder as PNGs, for eyes only (no pixel goldens: system fonts vary). Run by
 //  Scripts/build.sh.
 //
@@ -77,8 +82,9 @@
 using namespace simplaylist::prefs_cards;
 namespace prefs_text = simplaylist::prefs_text;
 
-// The controllers' stand-in: answers every action of both pages and records each by its selector.
-@interface PrefsPageTestTarget : NSObject <NSTextFieldDelegate, SimPlaylistPrefsPageActions, SimPlaylistCustomColumnsPageActions>
+// The controllers' stand-in: answers every action of the pages and records each by its selector.
+@interface PrefsPageTestTarget : NSObject <NSTextFieldDelegate, SimPlaylistPrefsPageActions,
+                                         SimPlaylistBehaviorPageActions, SimPlaylistCustomColumnsPageActions>
 @property (nonatomic, readonly) NSMutableArray<NSString *> *calls;
 @end
 
@@ -280,16 +286,18 @@ bool writePNG(NSBitmapImageRep *rep, const char *name) {
 
 // The reading order's table (P10-2, P10-D2), copied on purpose from SimPlaylistPrefsPage.mm's kCardColumn: the column
 // cards in build order, and each one's column at 2, 3 and 4 columns.
-const char *const kColumnCardTitles[] = {prefs_text::kGroupingCard,     prefs_text::kDisplayStyleCard,
-                                         prefs_text::kTrackLinesCard,    prefs_text::kBehaviorCard,
-                                         prefs_text::kAlbumArtCard,      prefs_text::kLayoutLinesCard,
-                                         simplaylist::kBrowsingSearchCardTitle};
-constexpr int kColumnCards = 7;
+const char *const kColumnCardTitles[] = {prefs_text::kGroupingCard, prefs_text::kDisplayStyleCard,
+                                         prefs_text::kTrackLinesCard, prefs_text::kAlbumArtCard,
+                                         prefs_text::kLayoutLinesCard};
+constexpr int kColumnCards = 5;
 constexpr int kTableColumn[3][kColumnCards] = {
-    {0, 0, 1, 1, 1, 1, 1},  // Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines, Browsing and Search
-    {0, 1, 2, 2, 0, 0, 2},  // Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior, Browsing and Search
-    {0, 1, 2, 3, 0, 2, 2},  // Grouping, Album Art | Display Style | Track Lines, Layout Lines, Browsing and Search | Behavior
+    {0, 1, 0, 0, 0},  // Grouping, Track Lines, Album Art, Layout Lines | Display Style
+    {0, 1, 2, 0, 0},  // Grouping, Album Art, Layout Lines | Display Style | Track Lines
+    {0, 1, 2, 0, 3},  // Grouping, Album Art | Display Style | Track Lines | Layout Lines
 };
+// The Behavior page's two cards, one a column.
+constexpr int kBehaviorCards = 2;
+constexpr int kBehaviorColumn[kBehaviorCards] = {0, 1};
 
 CGFloat lowestBottom(SimPlaylistPrefsControls *c) {
     CGFloat bottom = 0;
@@ -368,18 +376,14 @@ int differingSamples(NSBitmapImageRep *a, NSBitmapImageRep *b) {
     return differ;
 }
 
-void checkMainPage() {
-    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
-    NSView *page = [SimPlaylistPrefsPage newPage];
-    CHECK(page.isFlipped, "a flipped page");
-    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
-    [page layoutSubtreeIfNeeded];
-
-    g_context = "the controls by id";
+// Every row of Core/PrefsControls.h of that page has exactly one control there with its id, of its kind, whose action
+// reaches the target once, and no row of the other page has one.
+void checkRowControls(NSView *page, PrefsPageTestTarget *target, simplaylist::PrefsControl::Page where) {
     for (const simplaylist::PrefsControl &row : simplaylist::kPrefsControls) {
         NSArray<NSView *> *found = viewsWithIdentifier(page, ns(row.id));
-        CHECK_EQ(found.count, 1u, row.id);
-        if (found.count != 1) continue;
+        const NSUInteger want = row.page == where ? 1 : 0;
+        CHECK_EQ(found.count, want, row.id);
+        if (want == 0 || found.count != 1) continue;
         NSControl *control = (NSControl *)found[0];
         switch (row.kind) {
             case simplaylist::PrefsControl::Kind::Popup:
@@ -401,23 +405,81 @@ void checkMainPage() {
         CHECK([NSApp sendAction:control.action to:control.target from:control], "the action reaches the target");
         CHECK_EQ(target.calls.count, calls + 1, "one call");
     }
+}
+
+// A page's (?) buttons in order: each topic, text and anchor.
+struct Help {
+    const char *topic;
+    const char *text;
+    NSView *anchor;
+};
+
+void checkHelps(SimPlaylistPrefsControls *c, const std::vector<Help> &helps, const char *png) {
+    CHECK_EQ(c.helpButtons.count, helps.size(), "one each");
+    for (size_t i = 0; i < helps.size() && i < c.helpButtons.count; i++) {
+        NSButton *button = c.helpButtons[i];
+        CHECK(button.bezelStyle == NSBezelStyleHelpButton, helps[i].topic);
+        CHECK([button.accessibilityLabel isEqualToString:[@"Help: " stringByAppendingString:ns(helps[i].topic)]],
+              "Help: <topic>");
+        CHECK([popoverText(button) isEqualToString:shownText(helps[i].text)], "its text, formatted");
+        CHECK(popoverFits(button), "its popover shows the whole text");
+        NSTextView *view = popoverTextView(button);
+        CHECK(view.selectable && !view.editable, "selectable, not editable");
+        CHECK(NSWidth(view.superview.frame) == 368 && NSWidth(view.frame) == 340, "the popover 368 wide, its text 340");
+        // For eyes: each popover as it shows, light and dark (no pixel goldens).
+        for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
+            NSView *content = view.superview;
+            NSBitmapImageRep *rep = render(content, appearance);
+            const std::string name = std::string(png) + std::to_string(i + 1) +
+                                     (appearance == NSAppearanceNameAqua ? "-light.png" : "-dark.png");
+            CHECK(rep != nil && writePNG(rep, name.c_str()), "rendered for eyes");
+            content.appearance = nil;
+        }
+        CHECK(helps[i].anchor != nil && NSMinX(button.frame) >= NSMaxX(helps[i].anchor.frame), "right of its anchor");
+    }
+}
+
+// Every typo warning whole in a pattern's line.
+void checkTypoWarningsFit(SimPlaylistPrefsControls *c, NSTextField *line) {
+    NSString *saved = line.stringValue;
+    for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
+        NSString *text = ns(simplaylist::patternTypoWarning(entry.typo).c_str());
+        line.stringValue = text;
+        const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+        CHECK(text.length > 0 && report.cut == 0 && report.previewsCut == 0, text.UTF8String);
+    }
+    line.stringValue = saved;
+    CHECK_EQ([c layoutReport].cut, 0u, "and back");
+}
+
+void checkMainPage() {
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    CHECK(page.isFlipped, "a flipped page");
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildInto:page target:target];
+    [page layoutSubtreeIfNeeded];
+
+    g_context = "the controls by id";
+    checkRowControls(page, target, simplaylist::PrefsControl::Page::Main);
     for (NSString *other in @[SimPlaylistPrefsPresetId, SimPlaylistPrefsHeaderPatternId, SimPlaylistPrefsGroupPatternCheckboxId,
-                              SimPlaylistPrefsGroupPatternId, SimPlaylistPrefsSubgroupPatternId, SimPlaylistPrefsLibrarySortPatternId,
-                              SimPlaylistPrefsClearArtCacheId, SimPlaylistPrefsWelcomeSheetId,
-                              SimPlaylistPrefsLayoutLinePlaylistId, SimPlaylistPrefsCopyLineId]) {
+                              SimPlaylistPrefsGroupPatternId, SimPlaylistPrefsSubgroupPatternId,
+                              SimPlaylistPrefsClearArtCacheId, SimPlaylistPrefsWelcomeSheetId, SimPlaylistPrefsLayoutLinePlaylistId, SimPlaylistPrefsCopyLineId]) {
         CHECK_EQ(viewsWithIdentifier(page, other).count, 1u, other.UTF8String);
     }
+    for (NSString *other in @[SimPlaylistPrefsLibrarySortPatternId, SimPlaylistPrefsBrowsingId, SimPlaylistPrefsCopySearchLineId,
+                              SimPlaylistPrefsCopyBrowserLineId, SimPlaylistPrefsCopyNowPlayingLineId,
+                              SimPlaylistPrefsCopyFileInfoLineId]) {
+        CHECK_EQ(viewsWithIdentifier(page, other).count, 0u, other.UTF8String);  // the Behavior page's
+    }
+    CHECK(c.librarySortPatternField == nil && c.librarySortNoteRow == nil && c.browsingCheckbox == nil,
+          "the Behavior page's controls are nil here");
     CHECK([c viewWithIdentifier:@"display_size"] == c.displaySizePopup, "viewWithIdentifier: finds it");
     CHECK([c viewWithIdentifier:@"no_such_id"] == nil, "and nil for none");
-    CHECK(c.headerPatternField.delegate == target && c.librarySortPatternField.delegate == target,
-          "the fields' delegate is the target");
+    CHECK(c.headerPatternField.delegate == target, "the fields' delegate is the target");
     CHECK([c.headerPatternField.placeholderString isEqualToString:ns(prefs_text::kHeaderPatternPlaceholder)],
           "the header placeholder");
     CHECK([c.subgroupPatternField.placeholderString isEqualToString:ns(prefs_text::kSubgroupPatternPlaceholder)],
           "the subgroup placeholder");
-    CHECK([c.librarySortPatternField.placeholderString
-              isEqualToString:ns(simplaylist_config::kDefaultLibrarySelectionSortPattern)],
-          "the library field's placeholder is the default pattern");
     CHECK_EQ(c.headerStylePopup.numberOfItems, 4, "four header displays");
     CHECK([[c.headerStylePopup itemTitleAtIndex:2] isEqualToString:@"Inline (no header row)"], "Inline at 2");
     CHECK([c.inlineAlbumSpacingPopup.toolTip isEqualToString:ns(prefs_text::kAlbumSpacingTooltip)],
@@ -467,16 +529,15 @@ void checkMainPage() {
     }
 
     g_context = "the cards";
-    CHECK_EQ(c.cards.count, 8u, "eight cards: seven in the columns, Try JL Shell under them");
+    CHECK_EQ(c.cards.count, 6u, "six cards: five in the columns, Try JL Shell under them");
     struct Placed {
         const char *title;
         CGFloat x;
     };
     const CGFloat right = kMargin + kColumnWidth + kColumnGap;
     const Placed placed[] = {
-        {prefs_text::kGroupingCard, kMargin},   {prefs_text::kDisplayStyleCard, kMargin},
-        {prefs_text::kTrackLinesCard, right},   {prefs_text::kBehaviorCard, right},
-        {prefs_text::kAlbumArtCard, right},     {prefs_text::kLayoutLinesCard, right},
+        {prefs_text::kGroupingCard, kMargin}, {prefs_text::kTrackLinesCard, kMargin},  {prefs_text::kAlbumArtCard, kMargin},
+        {prefs_text::kLayoutLinesCard, kMargin}, {prefs_text::kDisplayStyleCard, right},
     };
     NSBox *previous = nil;
     for (const Placed &p : placed) {
@@ -546,111 +607,20 @@ void checkMainPage() {
           "the art size in Album Art");
     CHECK(cardOf(c.cards, c.layoutLineCopyButton) == cardTitled(page, c.cards, prefs_text::kLayoutLinesCard),
           "Copy Line in Layout Lines");
-    {
-        // Browsing and Search (S20, U2-2): the switch, the engine, the search mode and the split under it (S43), shown as
-        // the engine is, and the four panel lines (File Info's, display-profiles B.5) in one card, each control with its id and its action, the buttons at the inner right edge, one width, and in
-        // this order top to bottom.
-        g_context = "Browsing and Search";
-        NSBox *card = cardTitled(page, c.cards, simplaylist::kBrowsingSearchCardTitle);
-        CHECK(card != nil && c.cards.count > 6 && c.cards[6] == card, "the seventh card, the last column card");
-        NSButton *box = c.browsingCheckbox;
-        CHECK(box != nil && cardOf(c.cards, box) == card && [box.title isEqualToString:ns(simplaylist::kBrowsingCheckboxTitle)],
-              "the Browsing checkbox, with D210's wording");
-        CHECK([box.identifier isEqualToString:SimPlaylistPrefsBrowsingId] && box.action == @selector(browsingChanged:),
-              "its id and action");
-        CHECK(findLabel(page, ns(simplaylist::kBrowsingNote)) != nil, "D210's note under it");
-        NSPopUpButton *engine = c.searchEnginePopup;
-        CHECK(engine != nil && cardOf(c.cards, engine) == card && engine.numberOfItems == 2 &&
-                  [engine.itemTitles[0] isEqualToString:@"foobar2000"] &&
-                  [engine.itemTitles[1] isEqualToString:@"SimPlaylist (fast)"] &&
-                  engine.action == @selector(searchEngineChanged:),
-              "the engine pop-up: foobar2000, SimPlaylist (fast)");
-        NSTextField *engineHint = findLabel(page, ns(simplaylist::kSearchEngineHint));
-        CHECK(engineHint != nil, "the engine's hint");
-        NSPopUpButton *mode = c.searchModePopup;
-        CHECK(mode != nil && cardOf(c.cards, mode) == card && mode.numberOfItems == 2 &&
-                  [mode.itemTitles[0] isEqualToString:ns(simplaylist::kSearchModeItems[0])] &&
-                  [mode.itemTitles[1] isEqualToString:ns(simplaylist::kSearchModeItems[1])] &&
-                  [mode.identifier isEqualToString:@"search_mode"] && mode.action == @selector(searchModeChanged:),
-              "the search mode's pop-up, its id and action");
-        NSTextField *modeHeading = findLabel(page, ns(simplaylist::kSearchModeHeading));
-        NSTextField *modeHint = findLabel(page, ns(simplaylist::kSearchModeHint));
-        NSButton *split = c.searchSplitLocalCheckbox;
-        CHECK(split != nil && cardOf(c.cards, split) == card &&
-                  [split.title isEqualToString:ns(simplaylist::kSplitLocalTitle)] &&
-                  [split.toolTip isEqualToString:ns(simplaylist::kSplitLocalToolTip)] &&
-                  [split.identifier isEqualToString:@"search_split_local"] &&
-                  split.action == @selector(searchSplitLocalChanged:),
-              "the split's checkbox, its tooltip, id and action");
-        NSTextField *splitHint = findLabel(page, ns(simplaylist::kSplitLocalHint));
-        NSTextField *linesHeading = findLabel(page, ns(simplaylist::kPanelLinesHeading));
-        const NSArray<NSView *> *order = @[engine, engineHint ?: page, modeHeading ?: page, mode, modeHint ?: page, split,
-                                           splitHint ?: page, linesHeading ?: page];
-        for (NSUInteger i = 1; i < order.count; i++) {
-            CHECK(order[i] != page && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001,
-                  "under the engine, top to bottom: the mode, its hint, the split, its hint, then the panel lines");
-        }
-        for (NSView *view in order) CHECK(view.hidden == engine.hidden, "shown exactly when the engine's pop-up is");
-        CHECK_EQ([NSApp sendAction:mode.action to:mode.target from:mode] ? 1 : 0, 1, "the mode's action reaches the target");
-        CHECK_EQ([NSApp sendAction:split.action to:split.target from:split] ? 1 : 0, 1, "and the split's");
-        struct Expected {
-            NSButton *button;
-            const char *title;
-            NSString *identifier;
-            SEL action;
-        };
-        const Expected lines[] = {
-            {c.searchLineCopyButton, simplaylist::kCopySearchLineTitle, SimPlaylistPrefsCopySearchLineId,
-             @selector(copySearchPanelLine:)},
-            {c.browserLineCopyButton, simplaylist::kCopyBrowserLineTitle, SimPlaylistPrefsCopyBrowserLineId,
-             @selector(copyBrowserPanelLine:)},
-            {c.nowPlayingLineCopyButton, simplaylist::kCopyNowPlayingLineTitle, SimPlaylistPrefsCopyNowPlayingLineId,
-             @selector(copyNowPlayingPanelLine:)},
-            {c.fileInfoLineCopyButton, simplaylist::kCopyFileInfoLineTitle, SimPlaylistPrefsCopyFileInfoLineId,
-             @selector(copyFileInfoPanelLine:)},
-        };
-        CHECK_EQ(std::size(lines), 4u, "four panel lines");
-        CGFloat above = NSMaxY(splitHint ? splitHint.frame : split.frame);
-        for (const Expected &line : lines) {
-            NSButton *button = line.button;
-            CHECK(button != nil && cardOf(c.cards, button) == card && [button.title isEqualToString:ns(line.title)] &&
-                      [button.identifier isEqualToString:line.identifier] && button.action == line.action,
-                  line.title);
-            CHECK(card != nil && std::fabs(NSMaxX(button.frame) - (NSMaxX(card.frame) - kCardPad)) < 0.001,
-                  "at the card's inner right edge");
-            CHECK(NSMinY(button.frame) >= above - 0.001, "under the one before");
-            CHECK(button != nil && lines[0].button != nil &&
-                      std::fabs(NSWidth(button.frame) - NSWidth(lines[0].button.frame)) < 0.001,
-                  "one width, the widest's");
-            CHECK_EQ([NSApp sendAction:line.action to:button.target from:button] ? 1 : 0, 1, "its action reaches the target");
-            above = NSMaxY(button.frame);
-        }
-        g_context = "the cards";
-    }
     CHECK(NSMinY(c.albumArtSizeLabel.frame) == NSMinY(findLabel(page, ns(prefs_text::kAlbumArtSizeHeading)).frame) ||
               findLabel(page, ns(prefs_text::kAlbumArtSizeHeading)) != nil,
           "the value label on the heading's row");
-    CHECK(NSMaxX(c.layoutLineCopyButton.frame) <= right + kColumnWidth - kCardPad + 0.001, "Copy Line right-aligned");
-    {
-        // The longest checkbox title wraps onto a second line rather than being cut (13 pt, 274 wide).
-        NSButton *drag = c.dragToFinderMoveCheckbox;
-        const bool oneLine = std::ceil([drag.cell cellSizeForBounds:NSMakeRect(0, 0, 10000, 100)].width) <= NSWidth(drag.frame);
-        CHECK(oneLine || (drag.cell.wraps && NSHeight(drag.frame) > 18), "Drag to Finder's title on one line or wrapped");
-        NSTextField *warning = findLabel(page, ns(prefs_text::kDragToFinderMoveWarning));
-        CHECK(warning != nil && NSMinY(warning.frame) >= NSMaxY(drag.frame), "its warning under it");
-        CHECK([warning.textColor isEqual:[NSColor systemOrangeColor]], "in orange");
-    }
-
+    CHECK(NSMaxX(c.layoutLineCopyButton.frame) <= kMargin + kColumnWidth - kCardPad + 0.001, "Copy Line right-aligned");
     g_context = "the page";
     CHECK(c.shellCard != nil && [c.cards indexOfObjectIdenticalTo:c.shellCard] == c.cards.count - 1, "Try JL Shell last");
     CHECK(cardTitled(page, c.cards, prefs_text::kTryShellCard) == c.shellCard, "its title in it");
     CHECK(c.shellGate == nil && c.shellGateHint == nil && c.shellRowLines.count == 0 && c.shellButtons.count == 0,
           "no gate and no row until the controller lays it out");
-    CHECK_EQ(c.cardViews.count, 7u, "the seven column cards' views recorded");
+    CHECK_EQ(c.cardViews.count, 5u, "the five column cards' views recorded");
     {
         // Every page view is the title row's, one card's, or Try JL Shell's, once; each card's views hold its box.
         NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
-        bool boxes = c.cardViews.count == 7;
+        bool boxes = c.cardViews.count == 5;
         for (NSUInteger i = 0; i < c.cardViews.count && i < c.cards.count; i++) {
             boxes = boxes && [c.cardViews[i] indexOfObjectIdenticalTo:c.cards[i]] != NSNotFound;
             [seen addObjectsFromArray:c.cardViews[i]];
@@ -679,9 +649,9 @@ void checkMainPage() {
             CHECK_EQ(report.overlaps, 0u, "no overlap");
             CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
             CHECK_EQ(report.cut, 0u, "no text cut");
-            CHECK_EQ(report.cards, 8u, "eight cards");
-            CHECK_EQ(report.help, 6u, "six (?) buttons");
-            CHECK_EQ(report.helpTexts, 6u, "each with a text");
+            CHECK_EQ(report.cards, 6u, "six cards");
+            CHECK_EQ(report.help, 4u, "four (?) buttons");
+            CHECK_EQ(report.helpTexts, 4u, "each with a text");
             CHECK_EQ(report.columns, (NSUInteger)n, "its columns");
             CHECK_DOUBLE_EQ(report.width, pageWidth(n), "as wide as its columns");
             CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the page's height");
@@ -706,8 +676,6 @@ void checkMainPage() {
         CHECK(lines != nil && cardOf(c.cards, c.layoutLineCopyButton) == lines &&
                   std::fabs(NSMaxX(c.layoutLineCopyButton.frame) - (NSMaxX(lines.frame) - kCardPad)) < 0.001,
               "Copy Line in Layout Lines, at its inner right edge");
-        CHECK(cardOf(c.cards, c.librarySortPatternField) == cardTitled(page, c.cards, prefs_text::kBehaviorCard),
-              "the library sort field in Behavior");
 
         g_context = "the info button, " + std::to_string(n) + " columns";
         [page layoutSubtreeIfNeeded];
@@ -715,12 +683,11 @@ void checkMainPage() {
         CHECK(inside(page.bounds, c.infoButton.frame), "on the page");
 
         g_context = "the (?) buttons, " + std::to_string(n) + " columns";
-        CHECK_EQ(c.helpButtons.count, 6u, "six");
+        CHECK_EQ(c.helpButtons.count, 4u, "four");
         const char *const helpTopics[] = {prefs_text::kPatternSyntaxTopic, prefs_text::kGroupPatternTopic,
-                                          prefs_text::kKeepPlayingTopic, prefs_text::kTryALineTopic,
-                                          simplaylist::kPanelLinesTopic, prefs_text::kTryShellTopic};
-        bool helpsInOrder = c.helpButtons.count == 6;
-        for (NSUInteger i = 0; helpsInOrder && i < 6; i++) {
+                                          prefs_text::kTryALineTopic, prefs_text::kTryShellTopic};
+        bool helpsInOrder = c.helpButtons.count == std::size(helpTopics);
+        for (NSUInteger i = 0; helpsInOrder && i < std::size(helpTopics); i++) {
             NSString *label = [@"Help: " stringByAppendingString:ns(helpTopics[i])];
             helpsInOrder = [c.helpButtons[i].accessibilityLabel isEqualToString:label] &&
                            popoverText(c.helpButtons[i]).length > 0;
@@ -866,42 +833,13 @@ void checkMainPage() {
     g_context = "the (?) buttons";
     // Try JL Shell's (?) until the controller lays the card out: the files named inside the profile folder.
     const std::string shellHelp = simplaylist::shellTrialHelpText("", true);
-    struct Help {
-        const char *topic;
-        const char *text;
-        NSView *anchor;
-    };
-    const Help helps[] = {
+    checkHelps(c, {
         {prefs_text::kPatternSyntaxTopic, prefs_text::kPatternSyntaxHelp, findLabel(page, ns(prefs_text::kHeaderPatternHeading))},
         {prefs_text::kGroupPatternTopic, prefs_text::kGroupPatternHelp, c.groupPatternCheckbox},
-        {prefs_text::kKeepPlayingTopic, prefs_text::kKeepPlayingHelp, c.keepPlayingPlaylistCheckbox},
         {prefs_text::kTryALineTopic, prefs_text::kTryALineHelp, findLabel(page, ns(prefs_text::kLayoutLinesCard).uppercaseString)},
-        {simplaylist::kPanelLinesTopic, simplaylist::kPanelLinesHelp, findLabel(page, ns(simplaylist::kPanelLinesHeading))},
         {prefs_text::kTryShellTopic, shellHelp.c_str(), findLabel(page, ns(prefs_text::kTryShellBadge).uppercaseString)},
-    };
-    CHECK_EQ(c.helpButtons.count, std::size(helps), "one each");
+    }, "prefs-help-");
     CHECK(c.helpButtons.lastObject == c.shellHelpButton, "Try JL Shell's last");
-    for (size_t i = 0; i < std::size(helps) && i < c.helpButtons.count; i++) {
-        NSButton *button = c.helpButtons[i];
-        CHECK(button.bezelStyle == NSBezelStyleHelpButton, helps[i].topic);
-        CHECK([button.accessibilityLabel isEqualToString:[@"Help: " stringByAppendingString:ns(helps[i].topic)]],
-              "Help: <topic>");
-        CHECK([popoverText(button) isEqualToString:shownText(helps[i].text)], "its text, formatted");
-        CHECK(popoverFits(button), "its popover shows the whole text");
-        NSTextView *view = popoverTextView(button);
-        CHECK(view.selectable && !view.editable, "selectable, not editable");
-        CHECK(NSWidth(view.superview.frame) == 368 && NSWidth(view.frame) == 340, "the popover 368 wide, its text 340");
-        // For eyes: each popover as it shows, light and dark (no pixel goldens).
-        for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
-            NSView *content = view.superview;
-            NSBitmapImageRep *rep = render(content, appearance);
-            const std::string name = "prefs-help-" + std::to_string(i + 1) +
-                                     (appearance == NSAppearanceNameAqua ? "-light.png" : "-dark.png");
-            CHECK(rep != nil && writePNG(rep, name.c_str()), "rendered for eyes");
-            content.appearance = nil;
-        }
-        CHECK(helps[i].anchor != nil && NSMinX(button.frame) >= NSMaxX(helps[i].anchor.frame), "right of its anchor");
-    }
 
     g_context = "the report can fail";
     {
@@ -921,13 +859,13 @@ void checkMainPage() {
     for (int n : {2, 3, 4}) {
         g_context = "the report can fail, " + std::to_string(n) + " columns";
         [c showColumns:n];
-        NSBox *behavior = cardTitled(page, c.cards, prefs_text::kBehaviorCard);
+        NSBox *art = cardTitled(page, c.cards, prefs_text::kAlbumArtCard);
         NSBox *grouping = cardTitled(page, c.cards, prefs_text::kGroupingCard);
         const NSRect saved = c.dimParenthesesCheckbox.frame;
-        c.dimParenthesesCheckbox.frame = NSMakeRect(NSMinX(behavior.frame) + kCardPad, NSMaxY(behavior.frame) - kCardPad - 20,
-                                                    60, NSHeight(saved));
-        CHECK(inside(behavior.frame, c.dimParenthesesCheckbox.frame) && [c layoutReport].outside > 0,
-              "a Track Lines control moved into Behavior's card is outside its own");
+        c.dimParenthesesCheckbox.frame = NSMakeRect(NSMinX(art.frame) + kCardPad, NSMaxY(art.frame) - kCardPad - 20, 60,
+                                                    NSHeight(saved));
+        CHECK(inside(art.frame, c.dimParenthesesCheckbox.frame) && [c layoutReport].outside > 0,
+              "a Track Lines control moved into Album Art's card is outside its own");
         c.dimParenthesesCheckbox.frame = saved;
         const NSRect help = c.helpButtons[0].frame;
         c.helpButtons[0].hidden = YES;
@@ -946,63 +884,18 @@ void checkMainPage() {
 
     g_context = "each card's labels fit (P9-Q)";
     {
-        // The library sort note, which its line holds from the start (D306: it was cut at its second line).
-        NSTextField *library = c.librarySortNote;
-        CHECK([library.stringValue isEqualToString:ns(prefs_text::kLibrarySortNote)], "the library line holds its note");
-        NSTextField *measure = [NSTextField wrappingLabelWithString:library.stringValue];
-        measure.font = library.font;
-        const CGFloat whole = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(library.frame), 10000)].height;
-        CHECK(NSHeight(library.frame) + 0.5 >= whole, "its line as tall as the whole note");
-        CHECK(library.maximumNumberOfLines * 14.0 + 0.5 >= whole, "and allowed as many lines");
-        CHECK(library.maximumNumberOfLines >= 2 && library.cell.truncatesLastVisibleLine, "at least two, cut at the last");
-        printf("    library note: %ld lines, %.0f pt\n", (long)library.maximumNumberOfLines, NSHeight(library.frame));
-        CHECK_EQ([c layoutReport].cut, 0u, "no text cut with it");
-
-        // Every text a pattern's line can show but a preview, in every pattern line: a typo warning, or the library's
-        // note in its own line. A field's note shows in the row under the line (P11-2, checkNoteRows).
-        NSMutableArray<NSString *> *texts = [NSMutableArray array];
-        for (const simplaylist::PatternTypo &entry : simplaylist::kPatternTypos) {
-            [texts addObject:ns(simplaylist::patternTypoWarning(entry.typo).c_str())];
+        // Every text a pattern's line can show but a preview: a typo warning. A field's note shows in the row under the
+        // line (P11-2, checkNoteRows).
+        for (NSTextField *line in @[c.headerPatternLine, c.groupPatternLine, c.subgroupPatternLine]) {
+            checkTypoWarningsFit(c, line);
         }
-        [texts addObject:ns(prefs_text::kLibrarySortNote)];
-        NSArray<NSTextField *> *lines = @[c.headerPatternLine, c.groupPatternLine, c.subgroupPatternLine, library];
-        for (NSTextField *line in lines) {
-            NSString *saved = line.stringValue;
-            for (NSString *text in texts) {
-                if (line != library && [text isEqualToString:ns(prefs_text::kLibrarySortNote)]) continue;
-                line.stringValue = text;
-                const SimPlaylistPrefsLayoutReport report = [c layoutReport];
-                CHECK(text.length > 0 && report.cut == 0 && report.previewsCut == 0, text.UTF8String);
-            }
-            line.stringValue = saved;
-        }
-        CHECK_EQ([c layoutReport].cut, 0u, "and back");
     }
 
     g_context = "the report sees a label cut at its last line (P9-Q)";
     {
-        NSTextField *library = c.librarySortNote;
-        NSString *saved = library.stringValue;
-        NSString *longer = [NSString stringWithFormat:@"%@ %@", ns(prefs_text::kLibrarySortNote), ns(prefs_text::kCoverCacheHint)];
-        library.stringValue = longer;
-        CHECK_EQ([c layoutReport].cut, 1u, "a note longer than its line's lines");
-        library.stringValue = saved;
-        const NSRect frame = library.frame;
-        const NSInteger lines = library.maximumNumberOfLines;
-        library.frame = NSMakeRect(NSMinX(frame), NSMinY(frame), NSWidth(frame), 28);
-        library.maximumNumberOfLines = 2;
-        NSTextField *measure = [NSTextField wrappingLabelWithString:saved];
-        measure.font = library.font;
-        const bool needsThree = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > 28.5;
-        CHECK(!needsThree || [c layoutReport].cut == 1, "the library note in the two lines it had before P9-Q, when it needs more");
-        library.maximumNumberOfLines = 1;
-        library.frame = frame;
-        CHECK_EQ([c layoutReport].cut, 1u, "a tall label limited to one line");
-        library.maximumNumberOfLines = lines;
-        CHECK_EQ([c layoutReport].cut, 0u, "and back");
-
         NSTextField *header = c.headerPatternLine;
-        header.stringValue = [ns(prefs_text::kPreviewPrefix) stringByAppendingString:longer];
+        header.stringValue = [ns(prefs_text::kPreviewPrefix)
+            stringByAppendingFormat:@"%@ %@", ns(prefs_text::kLibrarySortNote), ns(prefs_text::kCoverCacheHint)];
         SimPlaylistPrefsLayoutReport report = [c layoutReport];
         CHECK(report.cut == 0 && report.previewsCut == 1, "a preview longer than its line is cut on purpose, counted apart");
         header.stringValue = @"Preview: Short";
@@ -1036,6 +929,247 @@ void checkMainPage() {
     CHECK(light.pixelsWide >= (NSInteger)pageWidth(2) && light.pixelsHigh >= (NSInteger)c.pageHeight, "the whole page");
     CHECK(differingSamples(light, dark) > 100, "and they differ");
     CHECK(writePNG(light, "prefs-page-light.png") && writePNG(dark, "prefs-page-dark.png"), "written for eyes");
+}
+
+// The Behavior page (S47): two cards side by side at every pane width.
+void checkBehaviorPlacement(SimPlaylistPrefsControls *c) {
+    NSView *page = c.page;
+    CHECK(c.columns == 2 && c.cards.count == 2 && c.cardViews.count == 2 && c.columnBottoms.count == 2,
+          "two cards, two columns");
+    if (c.cards.count != 2) return;
+    const char *const titles[] = {prefs_text::kBehaviorCard, simplaylist::kBrowsingSearchCardTitle};
+    CGFloat lowest = 0;
+    for (int i = 0; i < kBehaviorCards; i++) {
+        NSBox *card = c.cards[i];
+        // The page's title may read as the first card's does, but not in capitals.
+        CHECK(cardTitled(page, c.cards, titles[i]) == card, titles[i]);
+        CHECK(NSMinX(card.frame) == kMargin + i * (kColumnWidth + kColumnGap) && NSMinY(card.frame) == 52 &&
+                  NSWidth(card.frame) == kColumnWidth,
+              "the only card of its column, under the title row, 302 wide");
+        CHECK(std::fabs(c.columnBottoms[i].doubleValue - NSMaxY(card.frame)) < 0.001, "its column's bottom");
+        lowest = std::max(lowest, NSMaxY(card.frame));
+    }
+    CHECK(c.shellCard == nil && std::fabs(c.pageHeight - (lowest + kMargin)) < 0.001,
+          "no Try JL Shell: the page ends kMargin under the taller card");
+    CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), c.pageHeight)), "660 wide");
+}
+
+void checkBehaviorPage() {
+    PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
+    NSView *page = [SimPlaylistPrefsPage newPage];
+    SimPlaylistPrefsControls *c = [SimPlaylistPrefsPage buildBehaviorInto:page target:target];
+    [page layoutSubtreeIfNeeded];
+
+    g_context = "Behavior: the controls by id";
+    CHECK([c.titleLabel.stringValue isEqualToString:ns(prefs_text::kBehaviorPageTitle)], "the page's title");
+    checkRowControls(page, target, simplaylist::PrefsControl::Page::Behavior);
+    for (NSString *other in @[SimPlaylistPrefsLibrarySortPatternId, SimPlaylistPrefsBrowsingId, SimPlaylistPrefsCopySearchLineId,
+                              SimPlaylistPrefsCopyBrowserLineId, SimPlaylistPrefsCopyNowPlayingLineId,
+                              SimPlaylistPrefsCopyFileInfoLineId]) {
+        CHECK_EQ(viewsWithIdentifier(page, other).count, 1u, other.UTF8String);
+    }
+    CHECK(c.presetPopup == nil && c.headerPatternNoteRow == nil && c.displaySizePopup == nil,
+          "SimPlaylist's page's controls are nil here");
+    CHECK(c.librarySortPatternField.delegate == target, "the field's delegate is the target");
+    CHECK([c.librarySortPatternField.placeholderString
+              isEqualToString:ns(simplaylist_config::kDefaultLibrarySelectionSortPattern)],
+          "the library field's placeholder is the default pattern");
+
+    g_context = "Behavior: the cards";
+    checkBehaviorPlacement(c);
+    for (NSBox *card in c.cards) {
+        printf("    Behavior page, card at x %.0f: %.0f pt\n", NSMinX(card.frame), NSHeight(card.frame));
+    }
+    {
+        // The first card, top to bottom: playback, the library selection, Finder, troubleshooting.
+        NSView *order[] = {
+            findLabel(page, ns(prefs_text::kPlaybackSubsection)), c.preserveQueueCheckbox, c.keepPlayingPlaylistCheckbox,
+            findLabel(page, ns(prefs_text::kLibrarySubsection)), c.sortLibrarySelectionCheckbox, c.librarySortPatternField,
+            c.librarySortNote,
+            findLabel(page, ns(prefs_text::kFinderSubsection)), c.finderOpenBehaviorPopup, c.dragToFinderMoveCheckbox,
+            findLabel(page, ns(prefs_text::kTroubleshootingSubsection)), c.debugRenderingCheckbox,
+        };
+        bool all = true, ordered = true;
+        for (size_t i = 0; i < std::size(order); i++) {
+            all = all && order[i] != nil && cardOf(c.cards, order[i]) == c.cards[0];
+            if (i > 0 && order[i] && order[i - 1]) {
+                ordered = ordered && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001;
+            }
+        }
+        CHECK(all, "each in the first card");
+        CHECK(ordered, "in that order, top to bottom");
+    }
+    {
+        // Browsing and Search (S20, U2-2): the switch, the engine, the search mode and the split under it (S43), shown as
+        // the engine is, and the four panel lines (File Info's, display-profiles B.5) in one card, each control with its id
+        // and its action, the buttons at the inner right edge, one width, and in this order top to bottom.
+        g_context = "Browsing and Search";
+        NSBox *card = cardTitled(page, c.cards, simplaylist::kBrowsingSearchCardTitle);
+        CHECK(card != nil && c.cards.count == 2 && c.cards[1] == card, "the page's second card");
+        NSButton *box = c.browsingCheckbox;
+        CHECK(box != nil && cardOf(c.cards, box) == card && [box.title isEqualToString:ns(simplaylist::kBrowsingCheckboxTitle)],
+              "the Browsing checkbox, with D210's wording");
+        CHECK([box.identifier isEqualToString:SimPlaylistPrefsBrowsingId] && box.action == @selector(browsingChanged:),
+              "its id and action");
+        CHECK(findLabel(page, ns(simplaylist::kBrowsingNote)) != nil, "D210's note under it");
+        NSPopUpButton *engine = c.searchEnginePopup;
+        CHECK(engine != nil && cardOf(c.cards, engine) == card && engine.numberOfItems == 2 &&
+                  [engine.itemTitles[0] isEqualToString:@"foobar2000"] &&
+                  [engine.itemTitles[1] isEqualToString:@"SimPlaylist (fast)"] &&
+                  engine.action == @selector(searchEngineChanged:),
+              "the engine pop-up: foobar2000, SimPlaylist (fast)");
+        NSTextField *engineHint = findLabel(page, ns(simplaylist::kSearchEngineHint));
+        CHECK(engineHint != nil, "the engine's hint");
+        NSPopUpButton *mode = c.searchModePopup;
+        CHECK(mode != nil && cardOf(c.cards, mode) == card && mode.numberOfItems == 2 &&
+                  [mode.itemTitles[0] isEqualToString:ns(simplaylist::kSearchModeItems[0])] &&
+                  [mode.itemTitles[1] isEqualToString:ns(simplaylist::kSearchModeItems[1])] &&
+                  [mode.identifier isEqualToString:@"search_mode"] && mode.action == @selector(searchModeChanged:),
+              "the search mode's pop-up, its id and action");
+        NSTextField *modeHeading = findLabel(page, ns(simplaylist::kSearchModeHeading));
+        NSTextField *modeHint = findLabel(page, ns(simplaylist::kSearchModeHint));
+        NSButton *split = c.searchSplitLocalCheckbox;
+        CHECK(split != nil && cardOf(c.cards, split) == card &&
+                  [split.title isEqualToString:ns(simplaylist::kSplitLocalTitle)] &&
+                  [split.toolTip isEqualToString:ns(simplaylist::kSplitLocalToolTip)] &&
+                  [split.identifier isEqualToString:@"search_split_local"] &&
+                  split.action == @selector(searchSplitLocalChanged:),
+              "the split's checkbox, its tooltip, id and action");
+        NSTextField *splitHint = findLabel(page, ns(simplaylist::kSplitLocalHint));
+        NSTextField *linesHeading = findLabel(page, ns(simplaylist::kPanelLinesHeading));
+        const NSArray<NSView *> *order = @[engine, engineHint ?: page, modeHeading ?: page, mode, modeHint ?: page, split,
+                                           splitHint ?: page, linesHeading ?: page];
+        for (NSUInteger i = 1; i < order.count; i++) {
+            CHECK(order[i] != page && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001,
+                  "under the engine, top to bottom: the mode, its hint, the split, its hint, then the panel lines");
+        }
+        for (NSView *view in order) CHECK(view.hidden == engine.hidden, "shown exactly when the engine's pop-up is");
+        CHECK_EQ([NSApp sendAction:mode.action to:mode.target from:mode] ? 1 : 0, 1, "the mode's action reaches the target");
+        CHECK_EQ([NSApp sendAction:split.action to:split.target from:split] ? 1 : 0, 1, "and the split's");
+        struct Expected {
+            NSButton *button;
+            const char *title;
+            NSString *identifier;
+            SEL action;
+        };
+        const Expected lines[] = {
+            {c.searchLineCopyButton, simplaylist::kCopySearchLineTitle, SimPlaylistPrefsCopySearchLineId,
+             @selector(copySearchPanelLine:)},
+            {c.browserLineCopyButton, simplaylist::kCopyBrowserLineTitle, SimPlaylistPrefsCopyBrowserLineId,
+             @selector(copyBrowserPanelLine:)},
+            {c.nowPlayingLineCopyButton, simplaylist::kCopyNowPlayingLineTitle, SimPlaylistPrefsCopyNowPlayingLineId,
+             @selector(copyNowPlayingPanelLine:)},
+            {c.fileInfoLineCopyButton, simplaylist::kCopyFileInfoLineTitle, SimPlaylistPrefsCopyFileInfoLineId,
+             @selector(copyFileInfoPanelLine:)},
+        };
+        CHECK_EQ(std::size(lines), 4u, "four panel lines");
+        CGFloat above = NSMaxY(splitHint ? splitHint.frame : split.frame);
+        for (const Expected &line : lines) {
+            NSButton *button = line.button;
+            CHECK(button != nil && cardOf(c.cards, button) == card && [button.title isEqualToString:ns(line.title)] &&
+                      [button.identifier isEqualToString:line.identifier] && button.action == line.action,
+                  line.title);
+            CHECK(card != nil && std::fabs(NSMaxX(button.frame) - (NSMaxX(card.frame) - kCardPad)) < 0.001,
+                  "at the card's inner right edge");
+            CHECK(NSMinY(button.frame) >= above - 0.001, "under the one before");
+            CHECK(button != nil && lines[0].button != nil &&
+                      std::fabs(NSWidth(button.frame) - NSWidth(lines[0].button.frame)) < 0.001,
+                  "one width, the widest's");
+            CHECK_EQ([NSApp sendAction:line.action to:button.target from:button] ? 1 : 0, 1, "its action reaches the target");
+            above = NSMaxY(button.frame);
+        }
+    }
+    {
+        // The longest checkbox title wraps onto a second line rather than being cut (13 pt, 274 wide).
+        NSButton *drag = c.dragToFinderMoveCheckbox;
+        const bool oneLine = std::ceil([drag.cell cellSizeForBounds:NSMakeRect(0, 0, 10000, 100)].width) <= NSWidth(drag.frame);
+        CHECK(oneLine || (drag.cell.wraps && NSHeight(drag.frame) > 18), "Drag to Finder's title on one line or wrapped");
+        NSTextField *warning = findLabel(page, ns(prefs_text::kDragToFinderMoveWarning));
+        CHECK(warning != nil && NSMinY(warning.frame) >= NSMaxY(drag.frame), "its warning under it");
+        CHECK([warning.textColor isEqual:[NSColor systemOrangeColor]], "in orange");
+    }
+
+
+    g_context = "Behavior: every view in a card";
+    {
+        NSMutableArray<NSView *> *seen = [NSMutableArray arrayWithObjects:c.titleLabel, c.infoButton, nil];
+        for (NSArray<NSView *> *views in c.cardViews) [seen addObjectsFromArray:views];
+        CHECK_EQ(seen.count, page.subviews.count, "the title row's or one card's, once");
+        const SimPlaylistPrefsLayoutReport report = [c layoutReport];
+        CHECK_EQ(report.overlaps + report.outside + report.cut, 0u, "no overlap, nothing outside, no text cut");
+        CHECK(report.cards == 2 && report.columns == 2 && report.help == 2 && report.helpTexts == 2,
+              "two cards, two (?) with their texts");
+        CHECK(report.width == pageWidth(2) && report.height == c.pageHeight, "the page's size");
+        CHECK_FLOAT_EQ(NSMaxX(c.infoButton.frame), pageWidth(2) - 20, "the info button at the right edge less 20");
+    }
+
+    g_context = "Behavior: two columns at every width";
+    {
+        NSArray<NSValue *> *frames = framesOf(page);
+        for (NSInteger n : {3, 4, 2}) {
+            [c showColumns:n];
+            CHECK(c.columns == 2 && sameFrames(page, frames, 0), "asked for another count: nothing moves");
+        }
+        CHECK(![c fitToUsableWidth:1400] && sameFrames(page, frames, 0), "nor by a pane's width");
+        NSView *other = [SimPlaylistPrefsPage newPage];
+        NSScrollView *scroll = [SimPlaylistPrefsPage scrollViewForPage:other];
+        scroll.frame = NSMakeRect(0, 0, 1400, 800);
+        SimPlaylistPrefsControls *wide = [SimPlaylistPrefsPage buildBehaviorInto:other target:target];
+        CHECK_DOUBLE_EQ(NSWidth(other.frame), pageWidth(2), "built into a 1400 pt pane: 660");
+        scroll.frame = NSMakeRect(0, 0, 1500, 800);
+        CHECK(NSWidth(other.frame) == pageWidth(2) && wide.columns == 2, "and as it widens");
+    }
+
+    g_context = "Behavior: the (?) buttons";
+    checkHelps(c, {
+        {prefs_text::kKeepPlayingTopic, prefs_text::kKeepPlayingHelp, c.keepPlayingPlaylistCheckbox},
+        {simplaylist::kPanelLinesTopic, simplaylist::kPanelLinesHelp, findLabel(page, ns(simplaylist::kPanelLinesHeading))},
+    }, "prefs-behavior-help-");
+
+    g_context = "Behavior: each card's labels fit (P9-Q)";
+    {
+        // The library sort note, which its line holds from the start (D306: it was cut at its second line).
+        NSTextField *library = c.librarySortNote;
+        CHECK([library.stringValue isEqualToString:ns(prefs_text::kLibrarySortNote)], "the library line holds its note");
+        NSTextField *measure = [NSTextField wrappingLabelWithString:library.stringValue];
+        measure.font = library.font;
+        const CGFloat whole = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(library.frame), 10000)].height;
+        CHECK(NSHeight(library.frame) + 0.5 >= whole, "its line as tall as the whole note");
+        CHECK(library.maximumNumberOfLines * 14.0 + 0.5 >= whole, "and allowed as many lines");
+        CHECK(library.maximumNumberOfLines >= 2 && library.cell.truncatesLastVisibleLine, "at least two, cut at the last");
+        printf("    library note: %ld lines, %.0f pt\n", (long)library.maximumNumberOfLines, NSHeight(library.frame));
+        CHECK_EQ([c layoutReport].cut, 0u, "no text cut with it");
+        checkTypoWarningsFit(c, library);
+    }
+
+    g_context = "Behavior: the report sees a label cut at its last line (P9-Q)";
+    {
+        NSTextField *library = c.librarySortNote;
+        NSString *saved = library.stringValue;
+        NSString *longer = [NSString stringWithFormat:@"%@ %@", ns(prefs_text::kLibrarySortNote), ns(prefs_text::kCoverCacheHint)];
+        library.stringValue = longer;
+        CHECK_EQ([c layoutReport].cut, 1u, "a note longer than its line's lines");
+        library.stringValue = saved;
+        const NSRect frame = library.frame;
+        const NSInteger lines = library.maximumNumberOfLines;
+        library.frame = NSMakeRect(NSMinX(frame), NSMinY(frame), NSWidth(frame), 28);
+        library.maximumNumberOfLines = 2;
+        NSTextField *measure = [NSTextField wrappingLabelWithString:saved];
+        measure.font = library.font;
+        const bool needsThree = [measure.cell cellSizeForBounds:NSMakeRect(0, 0, NSWidth(frame), 10000)].height > 28.5;
+        CHECK(!needsThree || [c layoutReport].cut == 1, "the library note in the two lines it had before P9-Q, when it needs more");
+        library.maximumNumberOfLines = 1;
+        library.frame = frame;
+        CHECK_EQ([c layoutReport].cut, 1u, "a tall label limited to one line");
+        library.maximumNumberOfLines = lines;
+        CHECK_EQ([c layoutReport].cut, 0u, "and back");
+    }
+
+    g_context = "Behavior: renders";
+    NSBitmapImageRep *light = render(page, NSAppearanceNameAqua);
+    NSBitmapImageRep *dark = render(page, NSAppearanceNameDarkAqua);
+    CHECK(light && dark && differingSamples(light, dark) > 100, "light and dark, and they differ");
+    CHECK(writePNG(light, "prefs-behavior-light.png") && writePNG(dark, "prefs-behavior-dark.png"), "written for eyes");
 }
 
 void checkCustomColumnsPage() {
@@ -1131,7 +1265,7 @@ void layoutAndCheckShellCard(ShellLayoutCheck &k, const simplaylist::ShellCardIn
     CHECK_EQ(report.overlaps, 0u, "no overlap");
     CHECK_EQ(report.outside, 0u, "nothing outside its card or the page");
     CHECK_EQ(report.cut, 0u, "no text cut");
-    CHECK(report.cards == 8 && report.help == 6 && report.helpTexts == 6, "eight cards, six (?) with their texts");
+    CHECK(report.cards == 6 && report.help == 4 && report.helpTexts == 4, "six cards, four (?) with their texts");
     CHECK_DOUBLE_EQ(report.height, c.pageHeight, "the report's height is the page's");
     CHECK(report.columns == (NSUInteger)c.columns && report.width == pageWidth((int)c.columns), "the page's columns and width");
 
@@ -1582,7 +1716,7 @@ void checkColumnsInScrollView() {
     {
         ColumnsWindow w = columnsWindow(target, pane(pageWidth(2)), 800);
         SimPlaylistPrefsControls *c = w.c;
-        NSTextField *field = c.librarySortPatternField;
+        NSTextField *field = c.headerPatternField;
         __block int ended = 0;
         id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
                                                                         object:field
@@ -1590,12 +1724,11 @@ void checkColumnsInScrollView() {
                                                                     usingBlock:^(NSNotification *) {
                                                                         ended++;
                                                                     }];
-        CHECK([w.window makeFirstResponder:field], "the library sort field takes first responder");
+        CHECK([w.window makeFirstResponder:field], "the header pattern field takes first responder");
         NSResponder *editor = w.window.firstResponder;
         CHECK([editor isKindOfClass:[NSText class]] && ((NSText *)editor).delegate == (id)field, "its field editor");
         if ([editor isKindOfClass:[NSText class]]) ((NSText *)editor).string = @"abc";
         const NSPoint at2 = field.frame.origin;
-        bool moved = false;
         struct Step {
             CGFloat page;
             int columns;
@@ -1612,10 +1745,8 @@ void checkColumnsInScrollView() {
             CHECK([editor isKindOfClass:[NSText class]] && [((NSText *)editor).string isEqualToString:@"abc"],
                   "its text as typed");
             CHECK_EQ(ended, 0, "no end of editing");
-            moved = moved || !NSEqualPoints(field.frame.origin, at2);
+            CHECK(NSEqualPoints(field.frame.origin, at2), "the field where it was: Grouping stays top left");
         }
-        CHECK(moved, "the field did move");
-        CHECK(NSEqualPoints(field.frame.origin, at2), "and is back where it was");
         [w.window makeFirstResponder:nil];
         CHECK_EQ(ended, 1, "let go: one end of editing");
         [[NSNotificationCenter defaultCenter] removeObserver:observer];
@@ -1720,7 +1851,7 @@ bool rowEmpty(SimPlaylistPatternNoteRow *row) {
 
 // What showing something in a row did, against the page as it was (frames, in the page's order) and the cards' frames.
 void checkRowShown(SimPlaylistPrefsControls *c, const NoteRowCase &k, NSArray<NSValue *> *frames,
-                   NSArray<NSValue *> *cardFrames, NSUInteger cardIndex, int n) {
+                   NSArray<NSValue *> *cardFrames, NSUInteger cardIndex, const int *column, int columnCards) {
     NSView *page = c.page;
     SimPlaylistPatternNoteRow *row = k.row;
     const CGFloat lineBottom = NSMaxY(row.line.frame);
@@ -1728,8 +1859,7 @@ void checkRowShown(SimPlaylistPrefsControls *c, const NoteRowCase &k, NSArray<NS
     const SimPlaylistPrefsLayoutReport report = [c layoutReport];
     CHECK(report.overlaps == 0 && report.outside == 0 && report.cut == 0, "the report clean");
     // The row's card grows by its height; the cards under it in its column move down by as much, the others stay.
-    const int *column = kTableColumn[n - 2];
-    for (NSUInteger i = 0; i < (NSUInteger)kColumnCards && i < c.cards.count; i++) {
+    for (NSUInteger i = 0; i < (NSUInteger)columnCards && i < c.cards.count; i++) {
         const NSRect was = cardFrames[i].rectValue, now = c.cards[i].frame;
         NSRect want = was;
         if (i == cardIndex) want.size.height += h;
@@ -1762,6 +1892,83 @@ void checkRowShown(SimPlaylistPrefsControls *c, const NoteRowCase &k, NSArray<NS
           "the row in its card");
 }
 
+// Each case's row showing every note and every replace button in turn, on the page as it is placed now, by column (each
+// card's) of columnCards column cards.
+void checkEachNoteRow(SimPlaylistPrefsControls *c, PrefsPageTestTarget *target, const std::vector<NoteRowCase> &cases,
+                      const int *column, int columnCards) {
+    NSView *page = c.page;
+    NSArray<NSString *> *notes = noteTexts();
+    NSArray<NSString *> *titles = replaceTitles();
+    for (const NoteRowCase &k : cases) {
+        g_context = std::string(k.name) + ", " + std::to_string(c.columns) + " columns";
+        SimPlaylistPatternNoteRow *row = k.row;
+        NSBox *card = cardTitled(page, c.cards, k.card);
+        const NSUInteger cardIndex = card ? [c.cards indexOfObjectIdenticalTo:card] : NSNotFound;
+        CHECK(row != nil && card != nil && cardIndex < (NSUInteger)columnCards, "the row and its card");
+        if (!row || cardIndex >= (NSUInteger)columnCards) continue;
+        CHECK(rowEmpty(row), "empty as built: hidden, no height");
+        CHECK(cardOf(c.cards, row.icon) == card && cardOf(c.cards, row.label) == card &&
+                  cardOf(c.cards, row.replaceButton) == card,
+              "in its card");
+        CHECK(NSMinX(row.icon.frame) == NSMinX(row.line.frame) &&
+                  NSMinX(row.replaceButton.frame) == NSMinX(row.line.frame),
+              "at its line's x");
+        CHECK(row.replaceButton.target == target && row.replaceButton.action == @selector(replacePatternTypo:),
+              "its button's action");
+        NSArray<NSValue *> *frames = framesOf(page);
+        NSMutableArray<NSValue *> *cardFrames = [NSMutableArray array];
+        for (NSBox *box in c.cards) [cardFrames addObject:[NSValue valueWithRect:box.frame]];
+        const CGFloat pageHeight = c.pageHeight;
+
+        for (NSString *note in notes) {
+            [c showNote:note replaceTitle:nil inRow:row];
+            CHECK(row.showsNote && !row.showsReplaceButton && !row.icon.hidden && !row.label.hidden &&
+                      row.replaceButton.hidden && [row.label.stringValue isEqualToString:note],
+                  "a note: the symbol and the text");
+            const NSRect icon = row.icon.frame, label = row.label.frame, line = row.line.frame;
+            CHECK(std::fabs(NSMinY(label) - (NSMaxY(line) + 4)) < 0.001 && NSMinY(icon) == NSMinY(label),
+                  "4 pt under its line, the symbol on the first line");
+            CHECK(NSMaxX(icon) < NSMinX(label) && NSMaxX(label) == NSMaxX(line), "the text right of the symbol");
+            CHECK(std::fabs(row.height - (4 + NSHeight(label))) < 0.001 && NSHeight(label) >= 14,
+                  "as tall as the text");
+            NSImage *image = row.icon.image;
+            CHECK(image != nil && image.isTemplate && row.icon.contentTintColor == [NSColor secondaryLabelColor],
+                  "the info symbol, tinted in the hint colour");
+            checkRowShown(c, k, frames, cardFrames, cardIndex, column, columnCards);
+            [c showNote:nil replaceTitle:nil inRow:row];
+            CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight,
+                  "emptied: every view back where it was");
+        }
+        for (NSString *title in titles) {
+            [c showNote:nil replaceTitle:title inRow:row];
+            NSButton *button = row.replaceButton;
+            CHECK(row.showsReplaceButton && !button.hidden && row.icon.hidden && row.label.hidden &&
+                      [button.title isEqualToString:title],
+                  "the button alone");
+            CHECK(std::ceil(button.cell.cellSize.width) <= NSWidth(button.frame) + 0.5 &&
+                      NSWidth(button.frame) <= NSWidth(row.line.frame),
+                  "its title whole, within the line's width");
+            CHECK(button.controlSize == NSControlSizeSmall &&
+                      std::fabs(row.height - (4 + NSHeight(button.frame))) < 0.001,
+                  "small, the row as tall as it");
+            const NSUInteger calls = target.calls.count;
+            CHECK([NSApp sendAction:button.action to:button.target from:button] &&
+                      target.calls.count == calls + 1 &&
+                      [target.calls.lastObject isEqualToString:@"replacePatternTypo:"],
+                  "its action reaches the target, once");
+            checkRowShown(c, k, frames, cardFrames, cardIndex, column, columnCards);
+        }
+        // From the button to a note and back to nothing: each height in turn, nothing left over.
+        [c showNote:notes[0] replaceTitle:nil inRow:row];
+        checkRowShown(c, k, frames, cardFrames, cardIndex, column, columnCards);
+        [c showNote:notes[0] replaceTitle:titles[0] inRow:row];
+        CHECK(row.showsReplaceButton && row.label.hidden, "the button wins over a note");
+        checkRowShown(c, k, frames, cardFrames, cardIndex, column, columnCards);
+        [c showNote:nil replaceTitle:nil inRow:row];
+        CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight, "and back");
+    }
+}
+
 void checkNoteRows() {
     PrefsPageTestTarget *target = [[PrefsPageTestTarget alloc] init];
     NSView *page = [SimPlaylistPrefsPage newPage];
@@ -1770,7 +1977,6 @@ void checkNoteRows() {
         {"the header pattern's row", c.headerPatternNoteRow, c.headerPatternField, prefs_text::kGroupingCard},
         {"the group pattern's row", c.groupPatternNoteRow, c.groupPatternField, prefs_text::kGroupingCard},
         {"the subgroup pattern's row", c.subgroupPatternNoteRow, c.subgroupPatternField, prefs_text::kGroupingCard},
-        {"the library sort pattern's row", c.librarySortNoteRow, c.librarySortPatternField, prefs_text::kBehaviorCard},
     };
     NSArray<NSString *> *notes = noteTexts();
     NSArray<NSString *> *titles = replaceTitles();
@@ -1779,77 +1985,10 @@ void checkNoteRows() {
     for (int n = kMinColumns; n <= kMaxColumns; n++) {
         [c showColumns:n];
         [page layoutSubtreeIfNeeded];  // the info button follows the page's width at a layout pass
-        for (const NoteRowCase &k : cases) {
-            g_context = std::string(k.name) + ", " + std::to_string(n) + " columns";
-            SimPlaylistPatternNoteRow *row = k.row;
-            NSBox *card = cardTitled(page, c.cards, k.card);
-            const NSUInteger cardIndex = card ? [c.cards indexOfObjectIdenticalTo:card] : NSNotFound;
-            CHECK(row != nil && card != nil && cardIndex < (NSUInteger)kColumnCards, "the row and its card");
-            if (!row || cardIndex >= (NSUInteger)kColumnCards) continue;
-            CHECK(rowEmpty(row), "empty as built: hidden, no height");
-            CHECK(cardOf(c.cards, row.icon) == card && cardOf(c.cards, row.label) == card &&
-                      cardOf(c.cards, row.replaceButton) == card,
-                  "in its card");
-            CHECK(NSMinX(row.icon.frame) == NSMinX(row.line.frame) &&
-                      NSMinX(row.replaceButton.frame) == NSMinX(row.line.frame),
-                  "at its line's x");
-            CHECK(row.replaceButton.target == target && row.replaceButton.action == @selector(replacePatternTypo:),
-                  "its button's action");
-            NSArray<NSValue *> *frames = framesOf(page);
-            NSMutableArray<NSValue *> *cardFrames = [NSMutableArray array];
-            for (NSBox *box in c.cards) [cardFrames addObject:[NSValue valueWithRect:box.frame]];
-            const CGFloat pageHeight = c.pageHeight;
-
-            for (NSString *note in notes) {
-                [c showNote:note replaceTitle:nil inRow:row];
-                CHECK(row.showsNote && !row.showsReplaceButton && !row.icon.hidden && !row.label.hidden &&
-                          row.replaceButton.hidden && [row.label.stringValue isEqualToString:note],
-                      "a note: the symbol and the text");
-                const NSRect icon = row.icon.frame, label = row.label.frame, line = row.line.frame;
-                CHECK(std::fabs(NSMinY(label) - (NSMaxY(line) + 4)) < 0.001 && NSMinY(icon) == NSMinY(label),
-                      "4 pt under its line, the symbol on the first line");
-                CHECK(NSMaxX(icon) < NSMinX(label) && NSMaxX(label) == NSMaxX(line), "the text right of the symbol");
-                CHECK(std::fabs(row.height - (4 + NSHeight(label))) < 0.001 && NSHeight(label) >= 14,
-                      "as tall as the text");
-                NSImage *image = row.icon.image;
-                CHECK(image != nil && image.isTemplate && row.icon.contentTintColor == [NSColor secondaryLabelColor],
-                      "the info symbol, tinted in the hint colour");
-                checkRowShown(c, k, frames, cardFrames, cardIndex, n);
-                [c showNote:nil replaceTitle:nil inRow:row];
-                CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight,
-                      "emptied: every view back where it was");
-            }
-            for (NSString *title in titles) {
-                [c showNote:nil replaceTitle:title inRow:row];
-                NSButton *button = row.replaceButton;
-                CHECK(row.showsReplaceButton && !button.hidden && row.icon.hidden && row.label.hidden &&
-                          [button.title isEqualToString:title],
-                      "the button alone");
-                CHECK(std::ceil(button.cell.cellSize.width) <= NSWidth(button.frame) + 0.5 &&
-                          NSWidth(button.frame) <= NSWidth(row.line.frame),
-                      "its title whole, within the line's width");
-                CHECK(button.controlSize == NSControlSizeSmall &&
-                          std::fabs(row.height - (4 + NSHeight(button.frame))) < 0.001,
-                      "small, the row as tall as it");
-                const NSUInteger calls = target.calls.count;
-                CHECK([NSApp sendAction:button.action to:button.target from:button] &&
-                          target.calls.count == calls + 1 &&
-                          [target.calls.lastObject isEqualToString:@"replacePatternTypo:"],
-                      "its action reaches the target, once");
-                checkRowShown(c, k, frames, cardFrames, cardIndex, n);
-            }
-            // From the button to a note and back to nothing: each height in turn, nothing left over.
-            [c showNote:notes[0] replaceTitle:nil inRow:row];
-            checkRowShown(c, k, frames, cardFrames, cardIndex, n);
-            [c showNote:notes[0] replaceTitle:titles[0] inRow:row];
-            CHECK(row.showsReplaceButton && row.label.hidden, "the button wins over a note");
-            checkRowShown(c, k, frames, cardFrames, cardIndex, n);
-            [c showNote:nil replaceTitle:nil inRow:row];
-            CHECK(rowEmpty(row) && sameFrames(page, frames, 0.001) && c.pageHeight == pageHeight, "and back");
-        }
+        checkEachNoteRow(c, target, cases, kTableColumn[n - 2], kColumnCards);
     }
 
-    g_context = "the note rows: all four at once";
+    g_context = "the note rows: all three at once";
     {
         [c showColumns:2];
         [page layoutSubtreeIfNeeded];
@@ -1859,7 +1998,7 @@ void checkNoteRows() {
         for (const NoteRowCase &k : cases) [c showNote:longest replaceTitle:nil inRow:k.row];
         for (int n : {2, 3, 4, 3, 2}) {
             [c showColumns:n];
-            g_context = "the note rows: all four at once, " + std::to_string(n) + " columns";
+            g_context = "the note rows: all three at once, " + std::to_string(n) + " columns";
             checkPlacement(c, n);
             const SimPlaylistPrefsLayoutReport report = [c layoutReport];
             CHECK(report.overlaps == 0 && report.outside == 0 && report.cut == 0, "the report clean");
@@ -1868,15 +2007,12 @@ void checkNoteRows() {
                       "each row under its line, moved with its card");
             }
         }
-        // For eyes: the rows as the controller shows them, a note, a button, the year note under the library.
+        // For eyes: the rows as the controller shows them, a note, a button, the year note.
         [c showNote:nil replaceTitle:ns(simplaylist::patternTypoFixTitle(simplaylist::kPatternTypos[1]).c_str())
               inRow:c.groupPatternNoteRow];
         [c showNote:ns(simplaylist::patternFieldNote("%year%").c_str())
                replaceTitle:nil
                       inRow:c.subgroupPatternNoteRow];
-        [c showNote:ns(simplaylist::patternFieldNote("%year%", simplaylist::PatternUse::Sorting).c_str())
-               replaceTitle:nil
-                      inRow:c.librarySortNoteRow];
         c.headerPatternLine.stringValue = @"Preview: Artist - Album";
         c.groupPatternLine.stringValue = ns(simplaylist::patternTypoWarning("%trackno%").c_str());
         c.groupPatternLine.textColor = [NSColor systemOrangeColor];
@@ -1892,6 +2028,32 @@ void checkNoteRows() {
         for (const NoteRowCase &k : cases) [c showNote:nil replaceTitle:nil inRow:k.row];
         [page layoutSubtreeIfNeeded];
         CHECK(sameFrames(page, frames, 0.001), "all emptied: every view back where it was at two columns");
+    }
+
+    {
+        // The Behavior page's one row: its card grows, and Browsing and Search beside it stays.
+        NSView *behaviorPage = [SimPlaylistPrefsPage newPage];
+        SimPlaylistPrefsControls *b = [SimPlaylistPrefsPage buildBehaviorInto:behaviorPage target:target];
+        [behaviorPage layoutSubtreeIfNeeded];
+        checkEachNoteRow(b, target,
+                         {{"the library sort pattern's row", b.librarySortNoteRow, b.librarySortPatternField,
+                           prefs_text::kBehaviorCard}},
+                         kBehaviorColumn, kBehaviorCards);
+        g_context = "the note rows: the Behavior page with the year note";
+        NSArray<NSView *> *search = b.cardViews[1];
+        NSMutableArray<NSValue *> *still = [NSMutableArray array];
+        for (NSView *view in search) [still addObject:[NSValue valueWithRect:view.frame]];
+        const CGFloat height = NSHeight(b.cards[0].frame);
+        [b showNote:ns(simplaylist::patternFieldNote("%year%", simplaylist::PatternUse::Sorting).c_str())
+               replaceTitle:nil
+                      inRow:b.librarySortNoteRow];
+        checkBehaviorPlacement(b);
+        CHECK(NSHeight(b.cards[0].frame) > height, "its card grows");
+        bool same = true;
+        for (NSUInteger i = 0; i < search.count; i++) same = same && NSEqualRects(search[i].frame, still[i].rectValue);
+        CHECK(same, "and nothing in the other column moves");
+        NSBitmapImageRep *light = render(behaviorPage, NSAppearanceNameAqua);
+        CHECK(light && writePNG(light, "prefs-behavior-note-light.png"), "written for eyes");
     }
 
     g_context = "the note rows: a field being edited under a row that grows";
@@ -1941,6 +2103,7 @@ int main(int argc, char **argv) {
             if (slash != std::string::npos) g_outDir = self.substr(0, slash);
         }
         checkMainPage();
+        checkBehaviorPage();
         checkCustomColumnsPage();
         checkShellCard();
         checkShellGateRefresh();

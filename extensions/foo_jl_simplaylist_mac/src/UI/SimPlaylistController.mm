@@ -24,6 +24,7 @@
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistPanelSide.h"
 #import "SimPlaylistRoleBand.h"
+#import "SimPlaylistBehaviorPreferences.h"
 #import "SimPlaylistPreferences.h"
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
@@ -231,8 +232,15 @@
         _band = [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect];
         _band.headerSize = headerSize;
         _band.accentMode = accentMode;
+        // A role panel's settings, Browsing and the search, are on the Behavior page (S47).
+        const BOOL role = _hostParams.bind == simplaylist::PanelBindKind::Browser ||
+                          _hostParams.bind == simplaylist::PanelBindKind::NowPlaying;
         _band.onPreferences = ^{
-            SimPlaylistShowPreferencesPage();
+            if (role) {
+                SimPlaylistShowBehaviorPage();
+            } else {
+                SimPlaylistShowPreferencesPage();
+            }
         };
         [container addSubview:_band];
     }

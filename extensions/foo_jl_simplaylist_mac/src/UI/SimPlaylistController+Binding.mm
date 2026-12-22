@@ -9,7 +9,7 @@
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistMenuSearch.h"
-#import "SimPlaylistPreferences.h"
+#import "SimPlaylistBehaviorPreferences.h"
 #import "SimPlaylistRoleBand.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../fb2k_sdk.h"
@@ -128,7 +128,7 @@ static const int64_t kBandNoteSeconds = 3;
 #endif
 }
 
-// [Turn On...] opens SimPlaylist's Preferences, where the switch is (D226), only while Browsing is offered: with it hidden
+// [Turn On...] opens Preferences' Behavior page, where the switch is (D226, S47), only while Browsing is offered: with it hidden
 // (D250) the mode-0 band has no button (Core/RoleBandText.h); [Create] asks the router for the role's playlist as the
 // user's own request (ensure, UserAsked), which makes one whether or not one was recorded before; [Save] copies the
 // playlist into a new one (W17).
@@ -142,7 +142,7 @@ static const int64_t kBandNoteSeconds = 3;
     if (state == simplaylist::RoleBandState::BrowsingOff) {
         if (simplaylist::kBrowsingOffered) {
             action = ^{
-                SimPlaylistShowPreferencesPage();
+                SimPlaylistShowBehaviorPage();
             };
         }
     } else if (simplaylist::roleBandSaves(state)) {

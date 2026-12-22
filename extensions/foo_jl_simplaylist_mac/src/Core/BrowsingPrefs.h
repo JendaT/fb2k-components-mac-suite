@@ -7,8 +7,8 @@
 //  D250 (p9-design P9-1) hid Browsing in 2.0: with kBrowsingOffered (Core/BrowsingOffered.h) false, effectiveBrowsingMode
 //  makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a probe's value when there
 //  is one and as 0 otherwise. Unified search brings it back (U2-2, design 4.2): kBrowsingOffered is true, so the stored
-//  value counts, and Preferences' "Browsing and Search" card (S20) holds the checkbox, the search engine, the search mode
-//  and Local's split (S43), and the panel lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5).
+//  value counts, and the "Browsing and Search" card (S20) of Preferences' Behavior page (S47) holds the checkbox, the
+//  search engine, the search mode and Local's split (S43), and the panel lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5).
 //  Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome Sheet button's
 //  title (p8-design Z7, 4.6) is the page's.
 //
@@ -30,7 +30,7 @@
 
 namespace simplaylist {
 
-// S20: the seventh column card, after the other column cards and before Try JL Shell.
+// S20: the Behavior page's second card (S47).
 inline constexpr const char *kBrowsingSearchCardTitle = "Browsing and Search";
 inline constexpr const char *kBrowsingCheckboxTitle =
     "Play from the Browser in a Now Playing playlist (your playlists stay untouched)";

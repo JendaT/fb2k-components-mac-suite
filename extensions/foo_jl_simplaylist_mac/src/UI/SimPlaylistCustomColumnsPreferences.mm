@@ -67,7 +67,8 @@ static const GUID guid_simplaylist_custom_columns =
 static const GUID guid_simplaylist_columns =
     { 0x6395f319, 0x4d0d, 0x492d, { 0x83, 0x5b, 0xc8, 0x30, 0xc4, 0xeb, 0x19, 0x49 } };
 
-// Both children of SimPlaylist, and of one priority, so foobar2000 sorts them by name.
+// Children of SimPlaylist's page, as Behavior is (UI/SimPlaylistBehaviorPreferences.mm), and of one priority, so foobar2000
+// sorts the three by name.
 class simplaylist_columns_page_base : public preferences_page_v2 {
 public:
     GUID get_parent_guid() override {

@@ -86,25 +86,22 @@ constexpr CGFloat kNoteTextInset = 17;      // the note's text right of the row'
 constexpr CGFloat kWideCardWidth = pageWidth(2) - 2 * kMargin;  // 620
 constexpr CGFloat kWideInnerWidth = kWideCardWidth - 2 * kCardPad;  // 592
 
-// The column cards in build order (the controls' cards, but the last) and each one's column at 2, 3 and 4 columns
-// (P10-D2). Within a column the cards stack in build order from kCardsTop, kCardGap apart. Grouping stays top left, so
-// its three fields never move; Layout Lines and Behavior are the cards that move between 3 and 4. Browsing and Search
-// (S20, U2-2) is built last, so it ends its column: the shortest column's at each count, and at 4 under Layout Lines, the
-// two cards of panel lines together. Try JL Shell stays under every column.
+// The column cards of SimPlaylist's page in build order (the controls' cards, but the last) and each one's column at 2, 3
+// and 4 columns (P10-D2). Within a column the cards stack in build order from kCardsTop, kCardGap apart. Grouping stays
+// top left, so its three fields never move. Try JL Shell stays under every column. The Behavior page's two cards aren't in
+// this table: card i is in column i.
 enum : int {
     kGroupingAt,
     kDisplayStyleAt,
     kTrackLinesAt,
-    kBehaviorAt,
     kAlbumArtAt,
     kLayoutLinesAt,
-    kBrowsingSearchAt,
     kColumnCardCount
 };
 constexpr int kCardColumn[kMaxColumns - kMinColumns + 1][kColumnCardCount] = {
-    {0, 0, 1, 1, 1, 1, 1},  // 2: Grouping, Display Style | Track Lines, Behavior, Album Art, Layout Lines, Browsing and Search
-    {0, 1, 2, 2, 0, 0, 2},  // 3: Grouping, Album Art, Layout Lines | Display Style | Track Lines, Behavior, Browsing and Search
-    {0, 1, 2, 3, 0, 2, 2},  // 4: Grouping, Album Art | Display Style | Track Lines, Layout Lines, Browsing and Search | Behavior
+    {0, 1, 0, 0, 0},  // 2: Grouping, Track Lines, Album Art, Layout Lines | Display Style
+    {0, 1, 2, 0, 0},  // 3: Grouping, Album Art, Layout Lines | Display Style | Track Lines
+    {0, 1, 2, 0, 3},  // 4: Grouping, Album Art | Display Style | Track Lines | Layout Lines
 };
 
 // Every row puts each card in one of its n columns and uses each of them, Grouping in the first.
@@ -255,10 +252,10 @@ bool showsPreview(NSView *view) {
     return field.maximumNumberOfLines > 0 && [field.stringValue hasPrefix:ns(prefs_text::kPreviewPrefix)];
 }
 
-// -layoutReport of either page: the page's own subviews (each card's controls sit on the page, in front of its box), laid
-// out first. groups, when given, holds each card's views, cards[k]'s in groups[k] (SimPlaylist's page, P10-D6): each view
-// of a group, hidden or shown, must lie inside its own card, and a view in no group nor the header counts as outside.
-// Without groups (Custom Columns), a shown control must lie inside some card.
+// -layoutReport of any page: the page's own subviews (each card's controls sit on the page, in front of its box), laid
+// out first. groups, when given, holds each card's views, cards[k]'s in groups[k] (SimPlaylist's page, P10-D6, and the
+// Behavior page): each view of a group, hidden or shown, must lie inside its own card, and a view in no group nor the
+// header counts as outside. Without groups (Columns and Custom Columns), a shown control must lie inside some card.
 SimPlaylistPrefsLayoutReport layoutReportOf(NSView *page, CGFloat height, NSArray<NSBox *> *cards, NSArray<NSView *> *header,
                                             NSArray<NSButton *> *help, NSArray<NSArray<NSView *> *> *groups,
                                             NSUInteger columns) {
@@ -378,17 +375,17 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
 }  // namespace
 
-// Both pages' document view: flipped, so cards lay out from the top.
-// The page. Once it is in a window it has SimPlaylist's page's controls ask Try JL Shell's gate to refresh (P9-L).
+// Every page's document view: flipped, so cards lay out from the top. Once it is in a window it has SimPlaylist's page's
+// controls ask Try JL Shell's gate to refresh (P9-L).
 @interface SimPlaylistPrefsPageView : NSView
-@property (nonatomic, weak) SimPlaylistPrefsControls *controls;  // set by +buildInto:target:, nil for Custom Columns
+@property (nonatomic, weak) SimPlaylistPrefsControls *controls;  // nil for Columns and Custom Columns
 @end
 
 @interface SimPlaylistPrefsControls ()
 - (void)refreshShellGateInWindow;
 @end
 
-// The scroll view around either page (P10-D5): whenever its frame is set, as the host sets it before adding it to the pane
+// The scroll view around any of the pages (P10-D5): whenever its frame is set, as the host sets it before adding it to the pane
 // and as the window's resizes set it, SimPlaylist's page fits its columns to the new width. Both setters, so no call
 // order of AppKit's is assumed: the second finds the count unchanged and does nothing.
 @interface SimPlaylistPrefsScrollView : NSScrollView
@@ -586,6 +583,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSArray<NSButton *> *shellButtons;
 // The builder's helper, kept for Try JL Shell's layouts after it (its target is the page's).
 @property (nonatomic, strong) SimPlaylistPrefsCards *layoutHelper;
+// 0 on SimPlaylist's page. On the Behavior page its column count, 2, at every pane width: card i is column i's only card.
+@property (nonatomic) NSInteger singleColumnCount;
 @end
 
 @implementation SimPlaylistPrefsControls {
@@ -610,14 +609,16 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (void)showColumns:(NSInteger)columns {
-    const int n = (int)std::clamp<NSInteger>(columns, kMinColumns, kMaxColumns);
+    const bool single = _singleColumnCount > 0;
+    const int n = (int)std::clamp<NSInteger>(single ? _singleColumnCount : columns, kMinColumns, kMaxColumns);
     const int *row = kCardColumn[n - kMinColumns];
     CGFloat bottom[kMaxColumns];
     std::fill(bottom, bottom + kMaxColumns, kCardsTop - kCardGap);
-    const NSUInteger count = std::min<NSUInteger>({_cardViews.count, _cards.count, (NSUInteger)kColumnCardCount});
+    const NSUInteger count = std::min<NSUInteger>(
+        {_cardViews.count, _cards.count, (NSUInteger)(single ? n : (int)kColumnCardCount)});
     for (NSUInteger i = 0; i < count; i++) {
         NSBox *box = _cards[i];
-        const int column = row[i];
+        const int column = single ? (int)i : row[i];
         const CGFloat x = kMargin + column * (kColumnWidth + kColumnGap);
         const CGFloat top = bottom[column] + kCardGap;
         moveViews(_cardViews[i], x - NSMinX(box.frame), top - NSMinY(box.frame));
@@ -645,7 +646,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 }
 
 - (BOOL)fitToUsableWidth:(CGFloat)usable {
-    if (_cardViews.count == 0) return NO;
+    if (_cardViews.count == 0 || _singleColumnCount > 0) return NO;
     const int columns = simplaylist::prefs_cards::columnsForWidth(usable, (int)_columns);
     if (columns == _columns) return NO;
     [self showColumns:columns];
@@ -856,7 +857,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 - (SimPlaylistPrefsLayoutReport)layoutReport {
     NSMutableArray<NSView *> *header = [NSMutableArray arrayWithObject:_titleLabel];
     if (_infoButton) [header addObject:_infoButton];
-    // Each card's views, in the cards' order: the column cards', then Try JL Shell's.
+    // Each card's views, in the cards' order: the column cards', then Try JL Shell's if the page has it.
     NSMutableArray<NSArray<NSView *> *> *groups = [_cardViews mutableCopy] ?: [NSMutableArray array];
     if (_shellCard) [groups addObject:[_shellViews copy] ?: @[]];
     return layoutReportOf(_page, _pageHeight, _cards, header, _helpButtons, groups, (NSUInteger)_columns);
@@ -1024,6 +1025,37 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [[SimPlaylistPatternNoteRow alloc] initUnderLine:line page:_page target:_target];
 }
 
+// The column cards, one block each in the page's build order (kCardColumn's on SimPlaylist's page): each built at the first
+// column's top, the views it added to the page recorded (its box, labels, hints, controls, (?) buttons and both spacing
+// pairs), so -showColumns: can move them together (P10-D3). Until they are placed they overlap; nothing reads them in
+// between.
+- (void)buildCards:(NSArray<void (^)(void)> *)blocks {
+    NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray arrayWithCapacity:blocks.count];
+    for (void (^build)(void) in blocks) {
+        NSSet<NSView *> *before = [NSSet setWithArray:_page.subviews];
+        build();
+        NSMutableArray<NSView *> *added = [NSMutableArray array];
+        for (NSView *view in _page.subviews) {
+            if (![before containsObject:view]) [added addObject:view];
+        }
+        [cardViews addObject:[added copy]];
+    }
+    _c.cardViews = [cardViews copy];
+    _c.cards = [_cardBoxes copy];
+    _c.helpButtons = [_help copy];
+    // Each note row's card: the one whose views hold its symbol. A page has only its own fields' rows.
+    NSMutableArray<SimPlaylistPatternNoteRow *> *rows = [NSMutableArray array];
+    if (_c.headerPatternNoteRow) [rows addObject:_c.headerPatternNoteRow];
+    if (_c.groupPatternNoteRow) [rows addObject:_c.groupPatternNoteRow];
+    if (_c.subgroupPatternNoteRow) [rows addObject:_c.subgroupPatternNoteRow];
+    if (_c.librarySortNoteRow) [rows addObject:_c.librarySortNoteRow];
+    for (SimPlaylistPatternNoteRow *row in rows) {
+        for (NSUInteger k = 0; k < cardViews.count; k++) {
+            if ([cardViews[k] indexOfObjectIdenticalTo:row.icon] != NSNotFound) row.cardIndex = (NSInteger)k;
+        }
+    }
+}
+
 - (SimPlaylistPrefsControls *)buildMain {
     _c = [[SimPlaylistPrefsControls alloc] init];
     _c.page = _page;
@@ -1031,40 +1063,15 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     _c.titleLabel = [self addTitle:prefs_text::kPageTitle info:&info];
     _c.infoButton = info;
 
-    // 1-7, in build order (kCardColumn's): each card built at the first column's top, the views it added to the page
-    // recorded (its box, labels, hints, controls, (?) buttons and both spacing pairs), so -showColumns: can move them
-    // together (P10-D3). Until they are placed they overlap; nothing reads them in between.
-    NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray arrayWithCapacity:kColumnCardCount];
-    for (int card = 0; card < kColumnCardCount; card++) {
-        NSSet<NSView *> *before = [NSSet setWithArray:_page.subviews];
-        switch (card) {
-            case kGroupingAt: [self buildGroupingAtX:kMargin y:kCardsTop]; break;
-            case kDisplayStyleAt: [self buildDisplayStyleAtX:kMargin y:kCardsTop]; break;
-            case kTrackLinesAt: [self buildTrackLinesAtX:kMargin y:kCardsTop]; break;
-            case kBehaviorAt: [self buildBehaviorAtX:kMargin y:kCardsTop]; break;
-            case kAlbumArtAt: [self buildAlbumArtAtX:kMargin y:kCardsTop]; break;
-            case kLayoutLinesAt: [self buildLayoutLinesAtX:kMargin y:kCardsTop]; break;
-            case kBrowsingSearchAt: [self buildBrowsingSearchAtX:kMargin y:kCardsTop]; break;
-        }
-        NSMutableArray<NSView *> *added = [NSMutableArray array];
-        for (NSView *view in _page.subviews) {
-            if (![before containsObject:view]) [added addObject:view];
-        }
-        [cardViews addObject:[added copy]];
-    }
-
-    _c.cardViews = [cardViews copy];
-    _c.cards = [_cardBoxes copy];
-    // Each note row's card: the one whose views hold its symbol.
-    for (SimPlaylistPatternNoteRow *row in @[_c.headerPatternNoteRow, _c.groupPatternNoteRow, _c.subgroupPatternNoteRow,
-                                              _c.librarySortNoteRow]) {
-        for (NSUInteger k = 0; k < cardViews.count; k++) {
-            if ([cardViews[k] indexOfObjectIdenticalTo:row.icon] != NSNotFound) row.cardIndex = (NSInteger)k;
-        }
-    }
-    _c.helpButtons = [_help copy];
+    [self buildCards:@[
+        ^{ [self buildGroupingAtX:kMargin y:kCardsTop]; },
+        ^{ [self buildDisplayStyleAtX:kMargin y:kCardsTop]; },
+        ^{ [self buildTrackLinesAtX:kMargin y:kCardsTop]; },
+        ^{ [self buildAlbumArtAtX:kMargin y:kCardsTop]; },
+        ^{ [self buildLayoutLinesAtX:kMargin y:kCardsTop]; },
+    ]];
     [_c showColumns:kMinColumns];
-    // 8. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
+    // 6. Try JL Shell under every column (P9-10, P10-D4): no gate and no row until the controller lays it out with its
     // mode; it sets the page's height and frame.
     _c.layoutHelper = _cards;
     [_c layoutShellCard:simplaylist::ShellCardRow{}
@@ -1072,6 +1079,23 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                    gate:nil
                elements:simplaylist::ShellElements{}];
     [_c showSpacingForHeaderStyle:simplaylist_config::kDefaultHeaderDisplayStyle];
+    return _c;
+}
+
+// The Behavior page (S47): its two cards side by side, two columns at every pane width.
+- (SimPlaylistPrefsControls *)buildBehavior {
+    _c = [[SimPlaylistPrefsControls alloc] init];
+    _c.page = _page;
+    _c.singleColumnCount = 2;
+    NSButton *info = nil;
+    _c.titleLabel = [self addTitle:prefs_text::kBehaviorPageTitle info:&info];
+    _c.infoButton = info;
+    [self buildCards:@[
+        ^{ [self buildBehaviorAtX:kMargin y:kCardsTop]; },
+        ^{ [self buildBrowsingSearchAtX:kMargin y:kCardsTop]; },
+    ]];
+    _c.layoutHelper = _cards;
+    [_c showColumns:2];
     return _c;
 }
 
@@ -1292,7 +1316,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
 }
 
-// 4. Behavior: playback, the library selection, Finder, troubleshooting.
+// The Behavior page's first card: playback, the library selection, Finder, troubleshooting.
 - (CGFloat)buildBehaviorAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1361,7 +1385,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y - kNilHintAdvance width:kColumnWidth];
 }
 
-// 5. Album Art: its size, and the cover cache.
+// 4. Album Art: its size, and the cover cache.
 - (CGFloat)buildAlbumArtAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1394,7 +1418,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// 6. Layout Lines: a line that binds a panel to one playlist, and how to try it.
+// 5. Layout Lines: a line that binds a panel to one playlist, and how to try it.
 - (CGFloat)buildLayoutLinesAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;
@@ -1418,8 +1442,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// 7. Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the search engine, and under it the
-// search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the four panel lines (File Info's since
+// The Behavior page's second card, Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the search
+// engine, and under it the search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the four panel lines (File Info's since
 // display-profiles B.5), each on its own row with its button at the right.
 - (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
@@ -1701,6 +1725,12 @@ static NSTableView *newTable(CGFloat width, CGFloat height, NSString *identifier
     // Built into a scroll view already sized (the controller makes it first): its columns at once (P10-D5).
     NSScrollView *scrollView = page.enclosingScrollView;
     if ([scrollView isKindOfClass:[SimPlaylistPrefsScrollView class]]) [(SimPlaylistPrefsScrollView *)scrollView fitPage];
+    return controls;
+}
+
++ (SimPlaylistPrefsControls *)buildBehaviorInto:(NSView *)page target:(id)target {
+    SimPlaylistPrefsControls *controls = [[[SimPlaylistPrefsBuilder alloc] initWithPage:page target:target] buildBehavior];
+    if ([page isKindOfClass:[SimPlaylistPrefsPageView class]]) ((SimPlaylistPrefsPageView *)page).controls = controls;
     return controls;
 }
 

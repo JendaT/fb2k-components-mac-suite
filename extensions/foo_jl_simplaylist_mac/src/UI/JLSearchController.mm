@@ -9,7 +9,7 @@
 #import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
 #import "PreferencesMenu.h"
-#import "SimPlaylistPreferences.h"
+#import "SimPlaylistBehaviorPreferences.h"
 #import "SimPlaylistController.h"
 #import "SimPlaylistController+Binding.h"
 #import "SimPlaylistMenuSearch.h"
@@ -363,7 +363,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         return [weakSelf moveMarkBy:delta];
     };
     _bar.onPreferences = ^{
-        SimPlaylistShowPreferencesPage();
+        SimPlaylistShowBehaviorPage();
     };
     _bar.onFocusChanged = ^{
         [weakSelf focusMoved];
@@ -491,7 +491,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (tag == kPreviewItemTag) simplaylist::storeSearchMode(SearchMode::Preview);
     if (tag == kInstantItemTag) simplaylist::storeSearchMode(SearchMode::Instant);
     if (tag == kSplitLocalItemTag) simplaylist::storeSearchSplitLocal(!simplaylist::loadSearchSplitLocal());
-    if (tag == kPreferencesItemTag) SimPlaylistShowPreferencesPage();
+    if (tag == kPreferencesItemTag) SimPlaylistShowBehaviorPage();
 }
 
 // A new session, the split as stored now, given the field's text before the old one closes: the host's sessions never

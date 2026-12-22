@@ -35,6 +35,7 @@ namespace simplaylist::prefs_text {
 
 // The page titles (JLCreatePreferencesTitle)
 inline constexpr const char *kPageTitle = "SimPlaylist";
+inline constexpr const char *kBehaviorPageTitle = "Behavior";  // the first of its siblings by name, as below
 inline constexpr const char *kCustomColumnsPageTitle = "Custom Columns";
 inline constexpr const char *kColumnsPageTitle = "Columns";  // right before it: foobar2000 sorts sibling pages by name
 
@@ -381,6 +382,7 @@ struct PrefsTextEntry {
 
 inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kPageTitle", kPageTitle, false},
+    {"kBehaviorPageTitle", kBehaviorPageTitle, false},
     {"kCustomColumnsPageTitle", kCustomColumnsPageTitle, false},
     {"kColumnsPageTitle", kColumnsPageTitle, false},
     {"kGroupingCard", kGroupingCard, false},

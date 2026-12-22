@@ -2,8 +2,9 @@
 //  SimPlaylistPreferences.mm
 //  foo_simplaylist_mac
 //
-//  Preferences page for SimPlaylist: cards in two to four columns as the pane's width allows (p9-design P9-4, P10-2),
-//  laid out by UI/SimPlaylistPrefsPage.
+//  Preferences page for SimPlaylist, what the list looks like: cards in two to four columns as the pane's width allows
+//  (p9-design P9-4, P10-2), laid out by UI/SimPlaylistPrefsPage. What the list does is on the Behavior page
+//  (UI/SimPlaylistBehaviorPreferences.mm, S47).
 //
 
 #import "SimPlaylistPreferences.h"
@@ -17,7 +18,6 @@
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
-#include "../Core/BrowsingPrefs.h"
 #include "../Core/KindStyle.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PatternWarnings.h"
@@ -25,17 +25,18 @@
 #include "../Core/PrefsRules.h"
 #include "../Core/PrefsText.h"
 #include "../Integration/ComponentInfo.h"
-#include "../Integration/LibrarySelectionSort.h"
-#include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
 #import "../Integration/ShellDependency.h"
 #include "../Integration/ShellTrialService.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/WelcomeCoordinator.h"
+#import "SimPlaylistPrefsCards.h"
 #import "SimPlaylistPrefsPage.h"
 
 #include <cmath>
+
+using simplaylist::prefs_cards::selectClampedItem;
 
 // What artDragBaseColumnWidth holds between drags. No width is below 0.
 static const double kNoArtDrag = -1;
@@ -54,7 +55,6 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) SimPlaylistPatternNoteRow *headerPatternNoteRow;
 @property (nonatomic, strong) SimPlaylistPatternNoteRow *subgroupPatternNoteRow;
 @property (nonatomic, strong) SimPlaylistPatternNoteRow *groupPatternNoteRow;
-@property (nonatomic, strong) SimPlaylistPatternNoteRow *librarySortNoteRow;
 @property (nonatomic, copy) NSString *headerPatternPreview;      // the preview last computed (debounced), for the line
 @property (nonatomic, copy) NSString *subgroupPatternPreview;
 // "Use different pattern for the group" (P9-6, after PR #26 by Scannou), its field and the field's line.
@@ -78,28 +78,14 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *inlineAlbumSpacingPopup;
 @property (nonatomic, strong) NSButton *glassBackgroundCheckbox;
 @property (nonatomic, strong) NSButton *albumColorsCheckbox;
-@property (nonatomic, strong) NSButton *debugRenderingCheckbox;
-@property (nonatomic, strong) NSButton *dragToFinderMoveCheckbox;
-@property (nonatomic, strong) NSButton *preserveQueueCheckbox;
-@property (nonatomic, strong) NSButton *keepPlayingPlaylistCheckbox;
-@property (nonatomic, strong) NSButton *sortLibrarySelectionCheckbox;
-@property (nonatomic, strong) NSTextField *librarySortPatternField;
-@property (nonatomic, strong) NSTextField *librarySortNote;  // or the pattern's typo warning
-// The library sort pattern the selection was last sorted by from here, or as stored when the page opened (N14).
-@property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) NSPopUpButton *queueDisplayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *linkedStylePopup;       // linked_display_style (A2b)
 @property (nonatomic, strong) NSPopUpButton *searchStylePopup;       // search_display_style (A2b)
 @property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled while Rows is in use only
 @property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled while Grid is in use only
-@property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
 @property (nonatomic, strong) NSButton *layoutLineCopyButton;
-@property (nonatomic, strong) NSButton *browsingCheckbox;         // jl.browsing.enabled (S20, Core/BrowsingPrefs.h)
-@property (nonatomic, strong) NSPopUpButton *searchEnginePopup;  // search_engine
-@property (nonatomic, strong) NSPopUpButton *searchModePopup;         // search_mode (S43, K2)
-@property (nonatomic, strong) NSButton *searchSplitLocalCheckbox;  // search_split_local (S43, K5)
 @property (nonatomic, strong) NSArray<GroupPreset *> *presets;
 @property (nonatomic, assign) NSInteger currentPresetIndex;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
@@ -187,7 +173,6 @@ static std::string shellDateText(int64_t seconds) {
     _headerPatternNoteRow = c.headerPatternNoteRow;
     _subgroupPatternNoteRow = c.subgroupPatternNoteRow;
     _groupPatternNoteRow = c.groupPatternNoteRow;
-    _librarySortNoteRow = c.librarySortNoteRow;
     _showFirstSubgroupCheckbox = c.showFirstSubgroupCheckbox;
     _hideSingleSubgroupCheckbox = c.hideSingleSubgroupCheckbox;
     _headerStylePopup = c.headerStylePopup;
@@ -210,25 +195,12 @@ static std::string shellDateText(int64_t seconds) {
     _nowPlayingShadingCheckbox = c.nowPlayingShadingCheckbox;
     _dimParenthesesCheckbox = c.dimParenthesesCheckbox;
     _queueDisplayStylePopup = c.queueDisplayStylePopup;
-    _preserveQueueCheckbox = c.preserveQueueCheckbox;
-    _keepPlayingPlaylistCheckbox = c.keepPlayingPlaylistCheckbox;
-    _sortLibrarySelectionCheckbox = c.sortLibrarySelectionCheckbox;
-    _librarySortPatternField = c.librarySortPatternField;
-    _librarySortNote = c.librarySortNote;
-    _finderOpenBehaviorPopup = c.finderOpenBehaviorPopup;
-    _dragToFinderMoveCheckbox = c.dragToFinderMoveCheckbox;
-    _debugRenderingCheckbox = c.debugRenderingCheckbox;
     _layoutLinePlaylistPopup = c.layoutLinePlaylistPopup;
     _layoutLineCopyButton = c.layoutLineCopyButton;
-    _browsingCheckbox = c.browsingCheckbox;
-    _searchEnginePopup = c.searchEnginePopup;
-    _searchModePopup = c.searchModePopup;
-    _searchSplitLocalCheckbox = c.searchSplitLocalCheckbox;
 
     _headerPatternField.delegate = self;
     _subgroupPatternField.delegate = self;
     _groupPatternField.delegate = self;
-    _librarySortPatternField.delegate = self;
     _artDragBaseColumnWidth = kNoArtDrag;
 
     // Load current settings
@@ -246,25 +218,6 @@ static std::string shellDateText(int64_t seconds) {
                                              selector:@selector(shellSwitchedFromInstall:)
                                                  name:SimPlaylistShellSwitchedNotification
                                                object:simplaylistShellDependency()];
-    // The play router's event (p7-design K4): the switch as it is now, whoever changed it (jl_search's prompt, a band's
-    // Turn On, another component).
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(browsingModeApplied:)
-                                                 name:SimPlaylistBrowsingChangedNotification
-                                               object:nil];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(settingsChanged:)
-                                                 name:SimPlaylistSettingsChangedNotification
-                                               object:nil];
-}
-
-// Popup indices come from persisted config; an out-of-range value (corrupt or
-// hand-edited store) would raise NSRangeException on every prefs-page open.
-static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
-    if (popup.numberOfItems == 0) return;
-    if (index < 0) index = 0;
-    if (index >= popup.numberOfItems) index = popup.numberOfItems - 1;
-    [popup selectItemAtIndex:(NSInteger)index];
 }
 
 - (void)loadSettings {
@@ -377,58 +330,10 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
                                                                simplaylist_config::kDefaultAlbumColors);
     _albumColorsCheckbox.state = albumColors ? NSControlStateValueOn : NSControlStateValueOff;
 
-    // Browsing and Search (S20): the switch as the key reads, and the engine. Reads; writes nothing.
-    [self refreshBrowsingCheckbox];
-    selectClampedItem(_searchEnginePopup,
-                      simplaylist::searchEngineItem(simplaylist_config::getConfigInt(
-                          simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine)));
-    [self refreshSearchControls];
-
-    // Load debug rendering
-    bool debugRendering = simplaylist_config::getConfigBool(
-        simplaylist_config::kDebugRendering,
-        simplaylist_config::kDefaultDebugRendering);
-    _debugRenderingCheckbox.state = debugRendering ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load drag to Finder move
-    bool dragToFinderMove = simplaylist_config::getConfigBool(
-        simplaylist_config::kDragToFinderMove,
-        simplaylist_config::kDefaultDragToFinderMove);
-    _dragToFinderMoveCheckbox.state = dragToFinderMove ? NSControlStateValueOn : NSControlStateValueOff;
-
-    // Load behavior settings
-    bool preserveQueue = simplaylist_config::getConfigBool(
-        simplaylist_config::kDoubleClickPreservesQueue,
-        simplaylist_config::kDefaultDoubleClickPreservesQueue);
-    _preserveQueueCheckbox.state = preserveQueue ? NSControlStateValueOn : NSControlStateValueOff;
-
-    bool keepPlayingPlaylist = simplaylist_config::getConfigBool(
-        simplaylist_config::kKeepPlayingPlaylist,
-        simplaylist_config::kDefaultKeepPlayingPlaylist);
-    _keepPlayingPlaylistCheckbox.state = keepPlayingPlaylist ? NSControlStateValueOn : NSControlStateValueOff;
-
-    bool sortLibrarySelection = simplaylist_config::getConfigBool(
-        simplaylist_config::kSortLibrarySelection,
-        simplaylist_config::kDefaultSortLibrarySelection);
-    _sortLibrarySelectionCheckbox.state = sortLibrarySelection ? NSControlStateValueOn : NSControlStateValueOff;
-    std::string librarySortPattern = simplaylist_config::getConfigString(
-        simplaylist_config::kLibrarySelectionSortPattern,
-        simplaylist_config::kDefaultLibrarySelectionSortPattern);
-    _librarySortPatternField.stringValue = @(librarySortPattern.c_str()) ?: @"";
-    _librarySortPatternField.enabled = simplaylist::librarySortFieldEnabled(sortLibrarySelection);
-    _librarySortPatternApplied = [self librarySortPatternOfField];
-    [self refreshLibrarySortNote];
-
     int64_t queueStyle = simplaylist_config::getConfigInt(
         simplaylist_config::kQueueDisplayStyle,
         simplaylist_config::kDefaultQueueDisplayStyle);
     selectClampedItem(_queueDisplayStylePopup, queueStyle);
-
-    // Load Finder-open behavior
-    int64_t finderBehavior = simplaylist_config::getConfigInt(
-        simplaylist_config::kFinderOpenBehavior,
-        simplaylist_config::kDefaultFinderOpenBehavior);
-    selectClampedItem(_finderOpenBehaviorPopup, finderBehavior);
 
     [self loadDisplayStyleControls];
 
@@ -507,71 +412,6 @@ static void selectClampedItem(NSPopUpButton *popup, int64_t index) {
     NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
     [pasteboard clearContents];
     [pasteboard setString:@(simplaylist::bindLayoutLine(*ref).c_str()) forType:NSPasteboardTypeString];
-}
-
-#pragma mark - Browsing and Search (S20, U2-2)
-
-// The checkbox as the key reads (Core/BrowsingPrefs.h: checked at 1 only). Reads; writes nothing.
-- (void)refreshBrowsingCheckbox {
-    const int64_t mode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
-    _browsingCheckbox.state = simplaylist::browsingBoxChecked(mode) ? NSControlStateValueOn : NSControlStateValueOff;
-}
-
-- (void)browsingModeApplied:(NSNotification *)notification {
-    [self refreshBrowsingCheckbox];
-}
-
-// A click: 1 or 0 into jl.browsing.enabled, then the router applies it one hop later (K4), through storeBrowsingMode, the
-// path jl_search's [Turn On Browsing] takes too (design 4.2).
-- (void)browsingChanged:(id)sender {
-    const bool checked = _browsingCheckbox.state == NSControlStateValueOn;
-    simplaylist::storeBrowsingMode(simplaylist::browsingModeOfBox(checked));
-}
-
-// The engine's key alone; Local reads it at its next search and drops the other engine's index then (S30).
-- (void)searchEngineChanged:(id)sender {
-    simplaylist_config::setConfigInt(simplaylist_config::kSearchEngine, _searchEnginePopup.indexOfSelectedItem == 1 ? 1 : 0);
-}
-
-// The search mode and Local's split (S43, K2 and K5) as a jl_search element reads them. Reads; writes nothing.
-- (void)refreshSearchControls {
-    selectClampedItem(_searchModePopup, (int64_t)simplaylist::loadSearchMode());
-    _searchSplitLocalCheckbox.state = simplaylist::loadSearchSplitLocal() ? NSControlStateValueOn : NSControlStateValueOff;
-}
-
-// The search strip's menu changes the same two while the page is open.
-- (void)settingsChanged:(NSNotification *)notification {
-    [self refreshSearchControls];
-}
-
-- (void)searchModeChanged:(id)sender {
-    simplaylist::storeSearchMode(searchModeOf(_searchModePopup.indexOfSelectedItem));
-}
-
-- (void)searchSplitLocalChanged:(id)sender {
-    simplaylist::storeSearchSplitLocal(_searchSplitLocalCheckbox.state == NSControlStateValueOn);
-}
-
-- (void)copyPanelLine:(const std::string &)line {
-    NSPasteboard *pasteboard = [NSPasteboard generalPasteboard];
-    [pasteboard clearContents];
-    [pasteboard setString:@(line.c_str()) forType:NSPasteboardTypeString];
-}
-
-- (void)copySearchPanelLine:(id)sender {
-    [self copyPanelLine:simplaylist::searchLayoutLine()];
-}
-
-- (void)copyBrowserPanelLine:(id)sender {
-    [self copyPanelLine:simplaylist::roleLayoutLine(simplaylist::PanelRole::Browser)];
-}
-
-- (void)copyNowPlayingPanelLine:(id)sender {
-    [self copyPanelLine:simplaylist::roleLayoutLine(simplaylist::PanelRole::NowPlaying)];
-}
-
-- (void)copyFileInfoPanelLine:(id)sender {
-    [self copyPanelLine:simplaylist::fileInfoLayoutLine()];
 }
 
 - (void)updateFieldsForPreset:(GroupPreset *)preset {
@@ -845,10 +685,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 // The end of editing in a pattern field: what leaving the field after typing does.
 - (void)patternEditingEndedInField:(NSTextField *)field {
-    if (field == _librarySortPatternField) {
-        [self librarySortPatternEditingEnded];
-        return;
-    }
     // Cancel the debounced save first: otherwise tabbing out of a field saves
     // here and again when the pending perform fires, for nothing.
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveAndNotify) object:nil];
@@ -866,13 +702,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 // A change of text in a pattern field: what each keystroke does.
 - (void)patternTextChangedInField:(NSTextField *)field {
-    // Not part of the preset: saved on its own, without rebuilding the panels.
-    if (field == _librarySortPatternField) {
-        [self refreshLibrarySortNote];
-        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
-        [self performSelector:@selector(saveLibrarySortPattern) withObject:nil afterDelay:0.5];
-        return;
-    }
     // Live warnings update immediately so the user gets feedback as they type;
     // only the edited field's preview is (re)scheduled.
     if (field == _headerPatternField) {
@@ -909,15 +738,13 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 }
 
 // A note row's button (P11-2): its field's first typo replaced wherever it stands, through the same path as typing it
-// and leaving the field: the line and the row at once, the preview debounced, and the change saved now (the library
-// sort pattern saved and the selection sorted again). An edit in the field ends first, saving what it changed (P9-D8),
-// so its field editor can't put the old text back over the replacement.
+// and leaving the field: the line and the row at once, the preview debounced, and the change saved now. An edit in the
+// field ends first, saving what it changed (P9-D8), so its field editor can't put the old text back over the replacement.
 - (void)replacePatternTypo:(id)sender {
     NSTextField *field = nil;
     if (sender == _headerPatternNoteRow.replaceButton) field = _headerPatternField;
     if (sender == _groupPatternNoteRow.replaceButton) field = _groupPatternField;
     if (sender == _subgroupPatternNoteRow.replaceButton) field = _subgroupPatternField;
-    if (sender == _librarySortNoteRow.replaceButton) field = _librarySortPatternField;
     if (!field || !field.enabled) return;
     if (field.currentEditor) [field.window makeFirstResponder:nil];
     const simplaylist::PatternTypoFix fix = simplaylist::patternTypoFix(field.stringValue.UTF8String ?: "");
@@ -1081,94 +908,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
                                                         object:nil];
 }
 
-- (void)debugRenderingChanged:(id)sender {
-    bool enabled = (_debugRenderingCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kDebugRendering, enabled);
-
-    // Notify views to refresh
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
-                                                        object:nil];
-}
-
-- (void)dragToFinderMoveChanged:(id)sender {
-    bool enabled = (_dragToFinderMoveCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kDragToFinderMove, enabled);
-
-    // The view holds it from the last settings it took, so it has to hear of this.
-    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistRedrawNeededNotification
-                                                        object:nil];
-}
-
-- (void)preserveQueueChanged:(id)sender {
-    bool enabled = (_preserveQueueCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kDoubleClickPreservesQueue, enabled);
-}
-
-- (void)keepPlayingPlaylistChanged:(id)sender {
-    bool enabled = (_keepPlayingPlaylistCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kKeepPlayingPlaylist, enabled);
-}
-
-- (void)sortLibrarySelectionChanged:(id)sender {
-    bool enabled = (_sortLibrarySelectionCheckbox.state == NSControlStateValueOn);
-    simplaylist_config::setConfigBool(simplaylist_config::kSortLibrarySelection, enabled);
-    _librarySortPatternField.enabled = simplaylist::librarySortFieldEnabled(enabled);
-    [self refreshLibrarySortNote];  // its replace button only while the field takes input
-    simplaylist::sortLibrarySelection();
-}
-
-// An empty field deletes the key (the config store's idiom), which brings back
-// the default pattern shown as the placeholder.
-- (void)saveLibrarySortPattern {
-    simplaylist_config::setConfigString(simplaylist_config::kLibrarySelectionSortPattern,
-                                        _librarySortPatternField.stringValue.UTF8String);
-}
-
-// The library sort pattern as stored, the default for none: what -loadSettings puts in the field.
-- (NSString *)storedLibrarySortPattern {
-    const std::string stored = simplaylist_config::getConfigString(simplaylist_config::kLibrarySelectionSortPattern,
-                                                                   simplaylist_config::kDefaultLibrarySelectionSortPattern);
-    return @(stored.c_str()) ?: @"";
-}
-
-// The pattern the field's text stores: an empty field deletes the key, which reads as the default.
-- (NSString *)librarySortPatternOfField {
-    NSString *text = _librarySortPatternField.stringValue;
-    return text.length > 0 ? text : @(simplaylist_config::kDefaultLibrarySelectionSortPattern);
-}
-
-// N14 (P9-D8 for this field): its end of editing saves only a pattern other than the stored one, and sorts the library
-// selection again only when that saves or the pattern differs from the one it last sorted by here, so a field that took
-// focus and lost it writes and sorts nothing. Sort only once editing ends, not on every pause while typing.
-- (void)librarySortPatternEditingEnded {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveLibrarySortPattern) object:nil];
-    NSString *pattern = [self librarySortPatternOfField];
-    const BOOL save = ![pattern isEqualToString:[self storedLibrarySortPattern]];
-    if (save) [self saveLibrarySortPattern];
-    if (save || ![pattern isEqualToString:_librarySortPatternApplied]) {
-        simplaylist::sortLibrarySelection();
-        _librarySortPatternApplied = pattern;
-    }
-}
-
-// The library sort pattern's typo warning in orange, with the button that replaces its first typo in the row under it
-// while the field takes input; otherwise the library sort note in the hint colour, and in the row a note that holds for
-// a sort pattern (%year%'s; the album artist notes speak of headers and groups, D356).
-- (void)refreshLibrarySortNote {
-    NSString *pattern = _librarySortPatternField.stringValue;
-    NSString *warning = [SimPlaylistPreferencesController warningForPattern:pattern];
-    _librarySortNote.stringValue = warning ?: @(simplaylist::prefs_text::kLibrarySortNote);
-    _librarySortNote.textColor = warning ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
-    if (warning) {
-        NSString *title =
-            _librarySortPatternField.enabled ? [SimPlaylistPreferencesController replaceTitleForPattern:pattern] : nil;
-        [_controls showNote:nil replaceTitle:title inRow:_librarySortNoteRow];
-    } else {
-        NSString *note = [SimPlaylistPreferencesController noteForPattern:pattern use:simplaylist::PatternUse::Sorting];
-        [_controls showNote:note replaceTitle:nil inRow:_librarySortNoteRow];
-    }
-}
-
 - (void)queueDisplayStyleChanged:(id)sender {
     int64_t style = [_queueDisplayStylePopup indexOfSelectedItem];
     simplaylist_config::setConfigInt(simplaylist_config::kQueueDisplayStyle, style);
@@ -1223,11 +962,6 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 - (void)gridTileSizeChanged:(id)sender {
     [self storeDisplayStyleItemOf:_gridTileSizePopup control:simplaylist::DisplayStylePrefsControl::GridTileSize];
-}
-
-- (void)finderOpenBehaviorChanged:(id)sender {
-    int64_t behavior = [_finderOpenBehaviorPopup indexOfSelectedItem];
-    simplaylist_config::setConfigInt(simplaylist_config::kFinderOpenBehavior, behavior);
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
