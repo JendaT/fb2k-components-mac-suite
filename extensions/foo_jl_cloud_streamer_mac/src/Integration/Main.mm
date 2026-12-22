@@ -8,6 +8,7 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
+#include "CloudSourceProvider.h"
 #include "../../../../shared/version.h"
 #include "../Core/CloudConfig.h"
 #include "../Core/StreamCache.h"
@@ -82,7 +83,10 @@ public:
     void on_quit() override {
         using namespace cloud_streamer;
 
-        // First, so no search result is delivered or started during the rest of quit
+        // First, so no search source calls its host from here on
+        shutdownCloudSources();
+
+        // Aborts every search; none is delivered or started during the rest of quit
         [[CloudSearchService shared] shutdown];
 
         // Stops searches and stream lookups; a free function, so quit never waits on the wrapper
@@ -107,11 +111,6 @@ FB2K_SERVICE_FACTORY(CloudStreamerInit);
 // Preferences page registration
 namespace {
 
-// Preferences page GUID
-// {C4D5E6F7-8A9B-0C1D-2E3F-4A5B6C7D8E9F}
-static const GUID g_guid_prefs =
-    {0xc4d5e6f7, 0x8a9b, 0x0c1d, {0x2e, 0x3f, 0x4a, 0x5b, 0x6c, 0x7d, 0x8e, 0x9f}};
-
 class cloud_streamer_preferences_page : public preferences_page {
 public:
     service_ptr instantiate() override {
@@ -127,7 +126,7 @@ public:
     }
 
     GUID get_guid() override {
-        return g_guid_prefs;
+        return guid_cloud_streamer_preferences;
     }
 
     GUID get_parent_guid() override {
