@@ -23937,7 +23937,7 @@ void flowSplitShowOne(FlowRunPtr run, const char *name, bool settled) {
     });
 }
 
-// S46's keys, on the pick with the most Library hits: Right at the text's end marks Elsewhere; Return shows its tracks; in
+// S46's keys, on the pick with the most Library hits, or "a" where no pick has any (the sandbox's library is 15 files): Right at the text's end marks Elsewhere; Return shows its tracks; in
 // the Browser Left shows Library's and Right Elsewhere's; a click on Library's line shows Library's; and the text typed
 // anew has the mark on Library, after a choice of Elsewhere. tested=0 where the pick has no hits in one of them.
 struct FlowSplitKeys {
@@ -24006,7 +24006,8 @@ void flowSplitKeysNext(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, std:
 void flowSplitKeys(FlowRunPtr run) {
     flowGuard(run, ^{
         const size_t at = run->splitBestPick >= 0 ? (size_t)run->splitBestPick : 0;
-        const std::string text = at < run->prefixes.size() && !run->prefixes[at].empty() ? run->prefixes[at].back() : "";
+        const bool usable = run->splitBestLib > 0 && at < run->prefixes.size() && !run->prefixes[at].empty();
+        const std::string text = usable ? run->prefixes[at].back() : "a";
         const uint64_t typedNs = nowNs();
         if (text.empty() || !flowClear(*run) || !flowType(*run, text)) {
             flowFinish(run, "no_field");
