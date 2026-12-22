@@ -36,6 +36,7 @@ Usage:
     probe_report.py --notify-check <a launch's folder>
     probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
     probe_report.py --fileinfo-verdict <a launch's folder>
+    probe_report.py --tag-edit-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -195,6 +196,10 @@ File Info (B1; measure_open_path.sh --fileinfo): the jl_fileinfo panel beside a 
 lines to the track B.2 picks, the metadb's own counts, a selection left as set, one render per change and none for a
 display hook's refresh, and exits 2 on a fail; a label's report has the checks with their evidence under "File Info".
 
+Tag editing (S47; measure_open_path.sh --tag-edit): in-place tag edits on generated files. --tag-edit-verdict reads the
+launch's "# tag_edit" lines, then the files themselves with its own FLAC and ID3v2 readers, and exits 2 on a fail; a label's
+report has the checks and every case under "Tag editing".
+
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
 "# guard" line, whatever its own checks say: K2's guard_stops == 0, in every trial (D233). measure_open_path.sh fails any
@@ -207,6 +212,7 @@ what the Command Line Tools have.
 
 import argparse
 import bisect
+import hashlib
 import json
 import math
 import os
@@ -214,6 +220,7 @@ import re
 import statistics
 import sys
 from collections import Counter, defaultdict
+from urllib.parse import unquote
 
 # draw_r3's b. OpenPathTimers.h, DrawFlags.
 DRAW_FULL_VISIBLE = 1
@@ -682,6 +689,8 @@ class Launch:
         self.kinds_first_draws = []   # of each "# kinds_first_draw", in order
         self.kinds_idle = None        # of "# kinds_idle", None with none (A.8)
         self.fileinfo_steps = []      # of each "# fileinfo_step", in order (B1)
+        self.tag_fixture = None       # of "# tag_fixture", None with none (S47)
+        self.tag_edits = []           # of each "# tag_edit", in order
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -945,6 +954,10 @@ def read_events(launch):
                     launch.kinds_idle = key_values(parts[2])
                 elif tag == "fileinfo_step" and len(parts) > 2:
                     launch.fileinfo_steps.append(key_values(parts[2]))
+                elif tag == "tag_fixture" and len(parts) > 2:
+                    launch.tag_fixture = key_values(parts[2])
+                elif tag == "tag_edit" and len(parts) > 2:
+                    launch.tag_edits.append(key_values(parts[2]))
                 elif tag == "kinds_owner_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
@@ -14411,6 +14424,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(search_stream_lines(launches))
     lines.extend(kinds_lines(launches))
     lines.extend(fileinfo_lines(launches))
+    lines.extend(tag_edit_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -14942,6 +14956,517 @@ def fileinfo_lines(launches):
     return lines
 
 
+# --- The tag editing trial (S47) ---
+#
+# measure_open_path.sh --tag-edit ("Tag editing" in docs/OPEN_PATH_PROBE.md): each case is one in-place edit on a copy of its
+# own of a generated file. Two witnesses: the probe's "# tag_edit" lines, for what the field showed, what the host answered
+# and what the row shows after; and the files themselves, read here and not by foobar2000, against the fixture they were
+# copied from. tags-before.json, from make_tag_fixture.py, has every copy's hash, size, time and mode from before the launch.
+
+TE_RAN = "The trial ran every case, and nothing ended it early"
+TE_PLAN = "The plan has each case this verdict knows, with a write wanted where one is due and nowhere else"
+TE_OPENED = "The field opened where it may and nowhere else, starting from the stored values"
+TE_ENDED = "Each edit ended as it should: the field closed, the metadb and the row have what the file has, no message but the one due"
+TE_WRITER = "The writer refuses a file outside the folder, and says written, already there and changed for what they are"
+TE_WRITTEN = "Each file written has the wanted values, and every other field, block and audio byte as before"
+TE_UNTOUCHED = "Each file no write was due for is as it was: bytes, size, time and mode"
+TE_STRAY = "Nothing else is in the trial's folders, and the fixture is unchanged"
+TE_LAUNCH = "No volume could be reached, and the guarded files are clean"
+
+# Every case, by name: those in both styles without the style, and those asked of the writer itself. Written here a second
+# time on purpose: a case the generator lost, or one whose expectation turned round, must not pass.
+TAG_EDIT_WRITES = {"title", "artist", "artist_mp3", "album_removed", "track", "bpm", "key", "bpm_mp3", "key_mp3", "bpm_new", "key_new",
+                   "bpm_new_mp3", "key_new_mp3", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
+TAG_EDIT_KEEPS = {"unchanged", "escape", "track_total", "bare_title", "bare_artist", "readonly", "cue", "changed", "removed", "switch",
+                  "provider", "already"}
+TAG_EDIT_CLOSED = {"readonly", "cue", "provider"}  # those that open no field
+TAG_EDIT_DIRECT = {"no_folder": None, "outside": None, "link": None, "write": "write", "same": "already", "stale": "changed"}
+TAG_EDIT_FOLDERS = ("tags", "outside")
+
+# ID3v2's text frames by the name the fixture and foobar2000 give the field, and other spellings of a field's name.
+ID3_FIELDS = {"TIT2": "TITLE", "TPE1": "ARTIST", "TALB": "ALBUM", "TPE2": "ALBUM ARTIST", "TDRC": "DATE", "TCON": "GENRE",
+              "TBPM": "BPM", "TKEY": "INITIALKEY"}
+TAG_FIELD_NAMES = {"ALBUMARTIST": "ALBUM ARTIST", "TRACKTOTAL": "TOTALTRACKS", "INITIAL KEY": "INITIALKEY",
+                   "UNSYNCEDLYRICS": "LYRICS", "UNSYNCED LYRICS": "LYRICS"}
+
+
+class TagFile:
+    """What one file holds: its fields, name -> values in order; where each came from; its other parts, by hash; its audio."""
+
+    def __init__(self):
+        self.fields = {}
+        self.sources = {}
+        self.others = []
+        self.audio = b""
+
+    def add(self, name, values, source):
+        name = TAG_FIELD_NAMES.get(name.upper(), name.upper())
+        self.fields.setdefault(name, []).extend(values)
+        self.sources.setdefault(name, []).append(source)
+
+    def other(self, what, data):
+        self.others.append("%s %s" % (what, hashlib.sha256(data).hexdigest()[:16]))
+
+
+def read_flac_tags(data):
+    """A FLAC file by its metadata blocks. ValueError for what isn't one."""
+    if data[:4] != b"fLaC":
+        raise ValueError("no fLaC at its start")
+    held, at, last, comments = TagFile(), 4, False, 0
+    while not last:
+        if at + 4 > len(data):
+            raise ValueError("it ends in its metadata")
+        kind, last = data[at] & 0x7F, bool(data[at] & 0x80)
+        size = int.from_bytes(data[at + 1:at + 4], "big")
+        block = data[at + 4:at + 4 + size]
+        if len(block) != size:
+            raise ValueError("a metadata block runs past its end")
+        at += 4 + size
+        if kind == 4:
+            comments += 1
+            read_vorbis_comment(block, held)
+        elif kind != 1:  # padding
+            held.other("block %d" % kind, block)
+    if comments != 1:
+        raise ValueError("%d comment blocks" % comments)
+    held.audio = data[at:]
+    return held
+
+
+def read_vorbis_comment(block, held):
+    def number(at):
+        if at + 4 > len(block):
+            raise ValueError("a comment block cut short")
+        return int.from_bytes(block[at:at + 4], "little")
+
+    at = 4 + number(0)
+    count = number(at)
+    at += 4
+    for _ in range(count):
+        size = number(at)
+        text = block[at + 4:at + 4 + size]
+        if len(text) != size:
+            raise ValueError("a comment runs past its block")
+        at += 4 + size
+        name, equals, value = text.decode("utf-8").partition("=")
+        if not equals:
+            raise ValueError("a comment with no name")
+        held.add(name, [value], name)
+    if at != len(block):
+        raise ValueError("%d bytes after the comments" % (len(block) - at))
+
+
+def id3_text(encoding, data):
+    """The text's values: ID3v2.4 puts a zero between them, and one at the end is no value."""
+    codec = {0: "latin-1", 1: "utf-16", 2: "utf-16-be", 3: "utf-8"}.get(encoding)
+    if codec is None:
+        raise ValueError("a text encoding %d" % encoding)
+    if encoding != 1:
+        text = data.decode(codec)
+    else:  # each value can have a byte order mark of its own
+        text = "\0".join(part.decode(codec) if part else "" for part in id3_split16(data))
+    values = text.split("\0")
+    while len(values) > 1 and not values[-1]:
+        values.pop()
+    return values
+
+
+def id3_split16(data):
+    parts, start = [], 0
+    for i in range(0, len(data) - 1, 2):
+        if data[i:i + 2] == b"\0\0":
+            parts.append(data[start:i])
+            start = i + 2
+    return parts + [data[start:]]
+
+
+def id3_described(encoding, data):
+    """A frame's description, and what follows it."""
+    if encoding in (1, 2):
+        for i in range(0, len(data) - 1, 2):
+            if data[i:i + 2] == b"\0\0":
+                return id3_text(encoding, data[:i])[0], data[i + 2:]
+    elif b"\0" in data:
+        head, _, rest = data.partition(b"\0")
+        return id3_text(encoding, head)[0], rest
+    raise ValueError("a description with no end")
+
+
+def read_mp3_tags(data):
+    """An MP3 by its ID3v2.3 or 2.4 tag. Whatever is after the tag is the audio, a second tag at the end too."""
+    if data[:3] != b"ID3" or data[3] not in (3, 4):
+        raise ValueError("no ID3v2.3 or 2.4 tag at its start")
+
+    def syncsafe(raw):
+        return (raw[0] << 21) | (raw[1] << 14) | (raw[2] << 7) | raw[3]
+
+    version, flags = data[3], data[5]
+    end = 10 + syncsafe(data[6:10])
+    if end > len(data):
+        raise ValueError("its tag runs past its end")
+    held = TagFile()
+    held.audio = data[end + (10 if flags & 0x10 else 0):]
+    body = data[10:end]
+    if version == 3 and flags & 0x80:
+        body = body.replace(b"\xff\x00", b"\xff")
+    at = 0
+    if flags & 0x40:
+        at = syncsafe(body[:4]) if version == 4 else 4 + int.from_bytes(body[:4], "big")
+    dates = {}
+    while at + 10 <= len(body) and body[at] != 0:
+        kind = body[at:at + 4].decode("latin-1")
+        size = syncsafe(body[at + 4:at + 8]) if version == 4 else int.from_bytes(body[at + 4:at + 8], "big")
+        form = body[at + 9]
+        frame = body[at + 10:at + 10 + size]
+        if len(frame) != size:
+            raise ValueError("%s runs past the tag" % kind)
+        at += 10 + size
+        if form & (0x0C if version == 4 else 0xC0):
+            raise ValueError("%s is compressed or encrypted" % kind)
+        if version == 4:
+            frame = frame[1 if form & 0x40 else 0:]
+            frame = frame[4 if form & 0x01 else 0:]
+            if form & 0x02:
+                frame = frame.replace(b"\xff\x00", b"\xff")
+        read_id3_frame(kind, frame, held, dates)
+    if any(body[at:]):
+        raise ValueError("bytes after the tag's last frame")
+    if "TYER" in dates:
+        day = dates.get("TDAT", "")
+        held.add("DATE", [dates["TYER"] + ("-%s-%s" % (day[2:], day[:2]) if len(day) == 4 else "")], "+".join(sorted(dates)))
+    return held
+
+
+def read_id3_frame(kind, frame, held, dates):
+    if not frame:
+        raise ValueError("%s is empty" % kind)
+    encoding, rest = frame[0], frame[1:]
+    if kind == "TRCK":
+        track, _, total = id3_text(encoding, rest)[0].partition("/")
+        held.add("TRACKNUMBER", [track], kind)
+        if total:
+            held.add("TOTALTRACKS", [total], kind)
+    elif kind in ("TYER", "TDAT"):
+        dates[kind] = id3_text(encoding, rest)[0]
+    elif kind == "TXXX":
+        name, value = id3_described(encoding, rest)
+        held.add(name, id3_text(encoding, value), "TXXX:" + name)
+    elif kind in ("COMM", "USLT"):
+        name, value = id3_described(encoding, rest[3:])
+        field = "COMMENT" if kind == "COMM" else "LYRICS"
+        held.add(field + (" " + name if name else ""), id3_text(encoding, value), kind)
+    elif kind == "APIC":
+        mime, _, rest = rest.partition(b"\0")
+        held.other("picture %s type %d" % (mime.decode("latin-1"), rest[0] if rest else -1),
+                   id3_described(encoding, rest[1:])[1])
+    elif kind[0] == "T":
+        held.add(ID3_FIELDS.get(kind, kind), id3_text(encoding, rest), kind)
+    else:
+        held.other(kind, frame)
+
+
+def read_tags(name, data):
+    return read_mp3_tags(data) if name.endswith(".mp3") else read_flac_tags(data)
+
+
+def tag_values_text(values):
+    if values is None:
+        return "-"
+    return ", ".join(v if len(v) <= 40 else "%d characters" % len(v) for v in values) or "none"
+
+
+def tag_file_differences(name, before, after, field, want):
+    """What differs in a written file from before with that one field as wanted; and the names its field is stored under."""
+    try:
+        was, now = read_tags(name, before), read_tags(name, after)
+    except (ValueError, IndexError) as e:  # UnicodeDecodeError is a ValueError
+        return ["it can't be read: %s" % e], "-"
+    wanted = dict(was.fields)
+    wanted.pop(field, None)
+    if want:
+        wanted[field] = want
+    wrong = []
+    for held in sorted(set(wanted) | set(now.fields)):
+        if wanted.get(held) != now.fields.get(held):
+            wrong.append("%s is %s, not %s" % (held, tag_values_text(now.fields.get(held, [])), tag_values_text(wanted.get(held, []))))
+    if sorted(was.others) != sorted(now.others):
+        wrong.append("its other parts are %s, not %s" % (", ".join(sorted(now.others)) or "none", ", ".join(sorted(was.others)) or "none"))
+    if was.audio != now.audio:
+        wrong.append("its audio differs, %d bytes and not %d" % (len(now.audio), len(was.audio)))
+    return wrong, "+".join(now.sources.get(field, [])) or "-"
+
+
+def tag_edit_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "tag_edit"), None)
+
+
+def tag_edit_plan(launch):
+    return next((t for t in launch.plan.get("trials", []) if isinstance(t, dict) and t.get("kind") == "tag_edit"), {})
+
+
+def tag_edit_words(text):
+    """A line's text, or its list of them, as the probe wrote it: quoted, percent-encoded, none for no value, - for unknown."""
+    if text is None or text == "-":
+        return None
+    return [] if text == "none" else [unquote(part[1:-1]) for part in text.split(",")]
+
+
+def tag_edit_word(text):
+    words = tag_edit_words(text)
+    return words[0] if words else None
+
+
+def tag_edit_case_name(case):
+    """The case without its style."""
+    return case["case"].partition("_")[2]
+
+
+def tag_edit_wants(case):
+    """The tag's values in the file once the case is over."""
+    disk = case.get("disk")
+    return case["want"] if case["want"] is not None else [disk[1]] if disk else case["from"]
+
+
+def tag_edit_plan_problems(cases):
+    due = {"%s_%s" % (style, name) for style in ("list", "rows") for name in TAG_EDIT_WRITES | TAG_EDIT_KEEPS}
+    due |= {"direct_" + name for name in TAG_EDIT_DIRECT}
+    names = [c["case"] for c in cases]
+    wrong = ["no %s" % name for name in sorted(due - set(names))] + ["%s is unknown" % name for name in sorted(set(names) - due)]
+    wrong += ["%s twice" % name for name in sorted(set(names)) if names.count(name) > 1]
+    files = Counter(c["file"] for c in cases)
+    wrong += ["%d cases share %s" % (n, file) for file, n in sorted(files.items()) if n > 1]
+    for case in cases:
+        name = tag_edit_case_name(case)
+        writes = TAG_EDIT_DIRECT.get(name) == "write" if case["style"] == "-" else name in TAG_EDIT_WRITES
+        if writes != (case["want"] is not None):
+            wrong.append("%s: %s" % (case["case"], "a write is due" if writes else "no write is due"))
+        if case["opens"] != (case["style"] != "-" and name not in TAG_EDIT_CLOSED):
+            wrong.append("%s: whether its field may open is wrong" % case["case"])
+    return wrong
+
+
+def tag_edit_open_problems(case, line):
+    if case["style"] == "-":
+        return []
+    wrong = []
+    if line.get("why") != "-":
+        wrong.append("why=%s" % line.get("why"))
+    if line.get("hit") != "1" or line.get("waited") != "1":
+        wrong.append("the click didn't count: hit %s, waited %s" % (line.get("hit"), line.get("waited")))
+    if line.get("opened") != ("1" if case["opens"] else "0"):
+        wrong.append("opened=%s" % line.get("opened"))
+    elif case["opens"]:
+        start, shown, grey = (tag_edit_word(line.get(f)) for f in ("start", "shown", "placeholder"))
+        if start != "; ".join(case["from"]):
+            wrong.append("it starts from %s, not %s" % (start, "; ".join(case["from"]) or "nothing"))
+        if case.get("shown") == "fallback":
+            if not shown or grey != shown:
+                wrong.append("the row shows %s, the empty field %s" % (shown, grey))
+        elif case.get("shown") and shown != case["shown"]:
+            wrong.append("the row shows %s, not %s" % (shown, case["shown"]))
+    return wrong
+
+
+def tag_edit_end_problems(case, line):
+    """What a case in a style left: its field, the metadb, the row and what the user was told."""
+    if case["style"] == "-":
+        return []
+    wrong = []
+    name = tag_edit_case_name(case)
+    if line.get("closed") != "1":
+        wrong.append("the field stayed open")
+    if line.get("settled") != "1":
+        wrong.append("the metadb never had it")
+    if line.get("kept") != ("1" if case["end"] == "refused" else "-"):
+        wrong.append("kept=%s after Return" % line.get("kept"))
+    wants = tag_edit_wants(case)
+    # A cue sheet's titles are the sheet's own, and a provider's field no tag.
+    if name not in ("cue", "provider") and tag_edit_words(line.get("after")) != wants:
+        wrong.append("the metadb has %s, not %s" % (tag_values_text(tag_edit_words(line.get("after"))), tag_values_text(wants)))
+    if wants != case["from"] and wants:
+        shown = tag_edit_word(line.get("shown_after")) or ""
+        if any(value not in shown for value in wants):
+            wrong.append("the row shows %s" % (shown or "nothing"))
+    elif wants != case["from"]:
+        if line.get("shown_after") == line.get("shown"):
+            wrong.append("the row still shows the removed value")
+    elif name != "removed" and line.get("shown_after") != line.get("shown"):
+        wrong.append("the row shows %s, not %s" % (tag_edit_word(line.get("shown_after")), tag_edit_word(line.get("shown"))))
+    due = 1 if name == "changed" else 0
+    if to_int(line.get("popup"), -1) != due:
+        wrong.append("%s messages, %d due" % (line.get("popup"), due))
+    if line.get("console") != "none":
+        wrong.append("the console has %s" % tag_values_text(tag_edit_words(line.get("console"))))
+    return wrong
+
+
+def tag_edit_writer_problems(case, line):
+    if case["style"] != "-":
+        return []
+    step = TAG_EDIT_DIRECT.get(tag_edit_case_name(case))
+    wrong = ["why=%s" % line.get("why")] if line.get("why") != "-" else []
+    if line.get("refused") != ("1" if step is None else "0"):
+        wrong.append("refused=%s" % line.get("refused"))
+    if line.get("step") != (step or "none"):
+        wrong.append("step=%s" % line.get("step"))
+    if step == "write" and line.get("code") != "0":
+        wrong.append("code=%s" % line.get("code"))
+    if to_int(line.get("popup"), -1) != (1 if step == "changed" else 0):
+        wrong.append("%s messages" % line.get("popup"))
+    if step != "write" and line.get("console") != "none":
+        wrong.append("the console has %s" % tag_values_text(tag_edit_words(line.get("console"))))
+    return wrong
+
+
+def tag_edit_file_state(path):
+    """A file as tags-before.json describes one, and its bytes."""
+    with open(path, "rb") as f:
+        data = f.read()
+    stat = os.stat(path)
+    return {"sha256": hashlib.sha256(data).hexdigest(), "size": stat.st_size, "mtime_ns": stat.st_mtime_ns,
+            "mode": stat.st_mode & 0o7777}, data
+
+
+def tag_edit_files(launch, trial, cases):
+    """The files against the fixture: what is wrong with those written, with those not, and with the folders; the evidence for
+    each case; and how many files were read of each kind."""
+    written, untouched, stray, notes, counts = [], [], [], {}, [0, 0]
+    folder = launch.folder
+    try:
+        with open(os.path.join(folder, "tags-before.json"), encoding="utf-8") as f:
+            before = json.load(f)
+        fixture = {}
+        for name, digest in before["fixture"].items():
+            state, data = tag_edit_file_state(os.path.join(trial["fixture"], name))
+            fixture[name] = data
+            if state["sha256"] != digest:
+                stray.append("the fixture's %s has changed" % name)
+        if sorted(os.listdir(trial["fixture"])) != sorted(before["fixture"]):
+            stray.append("the fixture's folder holds something else")
+        due = before["files"]
+        links = {"tags/" + c["file"] for c in cases if c.get("direct") == "link"}
+        found = set()
+        for top in TAG_EDIT_FOLDERS:
+            for at, _, names in os.walk(os.path.join(folder, top)):
+                found |= {os.path.relpath(os.path.join(at, name), folder) for name in names}
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        problem = "the files can't be compared: %s" % type(e).__name__
+        return [problem], [problem], [problem], notes, counts
+    stray += ["%s is new" % name for name in sorted(found - set(due) - links)]
+    stray += ["%s is gone" % name for name in sorted((set(due) | links) - found)]
+    by_file = {"tags/" + c["file"]: c for c in cases}
+    for name in sorted(set(due) & found):
+        state, data = tag_edit_file_state(os.path.join(folder, name))
+        case = by_file.get(name)
+        source = os.path.basename(name)
+        original = fixture.get(source, b"")
+        if hashlib.sha256(original).hexdigest() != due[name]["sha256"]:
+            stray.append("%s wasn't the fixture's %s before" % (name, source))
+            continue
+        if case and case["want"] is not None:
+            counts[0] += 1
+            wrong, stored = tag_file_differences(source, original, data, case["field"], case["want"])
+            if state["mode"] != due[name]["mode"]:
+                wrong.append("its mode is %o, not %o" % (state["mode"], due[name]["mode"]))
+            written += ["%s: %s" % (case["case"], what) for what in wrong]
+            notes[case["case"]] = "; ".join(wrong) or "as asked, in %s" % stored
+        else:
+            counts[1] += 1
+            disk = case.get("disk") if case else None
+            if disk:  # the probe's own change, and nothing on top of it
+                same = data == original.replace(disk[0].encode("utf-8"), disk[1].encode("utf-8"), 1)
+            else:
+                same = state == due[name]
+            if not same:
+                untouched.append("%s: %s" % (case["case"] if case else name, ", ".join(
+                    "%s differs" % key for key in ("sha256", "size", "mtime_ns", "mode") if state[key] != due[name][key]) or
+                    "the probe's change isn't there"))
+            if case:
+                notes[case["case"]] = ("the probe's change alone" if disk else "untouched") if same else "DIFFERS"
+    return written, untouched, stray, notes, counts
+
+
+def tag_edit_checks(launch):
+    trial = tag_edit_trial_of(launch)
+    if trial is None:
+        return [(TE_RAN, False, "no tag_edit trial in %s" % launch.name)], {}
+    plan = tag_edit_plan(launch)
+    cases = [c for c in plan.get("cases", []) if isinstance(c, dict)]
+    lines = {line.get("case"): line for line in launch.tag_edits}
+    end = trial.end_fields
+    missing = [c["case"] for c in cases if c["case"] not in lines]
+    fixture = launch.tag_fixture or {}
+    ran = (bool(cases) and not missing and len(launch.tag_edits) == len(cases) and trial.fields.get("folder") == "ok" and
+           fixture.get("status") == "ok" and end.get("status") == "ok" and end.get("guard_stops") == "0")
+    checks = [(TE_RAN, ran, "folder %s, files %s; status %s, %d of %d cases, guard_stops %s%s" % (
+        trial.fields.get("folder", "-"), fixture.get("status", "none"), end.get("status", "none"), len(launch.tag_edits),
+        len(cases), end.get("guard_stops", "-"), "; missing " + ", ".join(missing) if missing else ""))]
+
+    def judged(what, problems, good):
+        checks.append((what, bool(cases) and not problems, "; ".join(problems) or good))
+
+    judged(TE_PLAN, tag_edit_plan_problems(cases), "%d cases" % len(cases))
+    for what, problems_of, good in ((TE_OPENED, tag_edit_open_problems, "as due in every case"),
+                                    (TE_ENDED, tag_edit_end_problems, "as due in every case"),
+                                    (TE_WRITER, tag_edit_writer_problems, "as due in all %d" % len(TAG_EDIT_DIRECT))):
+        judged(what, ["%s: %s" % (c["case"], p) for c in cases if c["case"] in lines for p in problems_of(c, lines[c["case"]])] +
+               ["%s: no line" % name for name in missing], good)
+    written, untouched, stray, notes, counts = tag_edit_files(launch, plan, cases)
+    judged(TE_WRITTEN, written, "%d files" % counts[0])
+    judged(TE_UNTOUCHED, untouched, "%d files" % counts[1])
+    judged(TE_STRAY, stray, "%d files in all" % sum(counts))
+    done = launch.done
+    checks.append((TE_LAUNCH, done.get("manifest") == "clean" and done.get("volume_bookmarks") == "0",
+                   "manifest %s, volume bookmarks %s, census %s" % (done.get("manifest", "-"), done.get("volume_bookmarks", "-"),
+                                                                    done.get("census", "-"))))
+    return checks, notes
+
+
+def tag_edit_verdict(folder):
+    """One --tag-edit launch: pass, or fail and which checks."""
+    launch = verdict_launch(folder)
+    try:
+        with open(os.path.join(folder, "measure.done"), encoding="utf-8") as f:
+            launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
+    except OSError:
+        launch.done = {}
+    failed = [what for what, passed, _ in tag_edit_checks(launch)[0] if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def tag_edit_lines(launches):
+    """The label report's "Tag editing" section: each launch's checks with what they rest on, and every case."""
+    taken = [l for l in launches if tag_edit_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Tag editing", "",
+             "One in-place edit a case, each on a generated file of its own (S47, \"Tag editing\" in docs/OPEN_PATH_PROBE.md). "
+             "The verdict is probe_report.py --tag-edit-verdict over the launch's folder. Step and code are the writer's, "
+             "known only where the trial asked it directly.", ""]
+
+    def cell(text):
+        return "-" if text is None else (text or "(empty)").replace("|", "\\|")
+
+    for launch in taken:
+        checks, notes = tag_edit_checks(launch)
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in checks:
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", cell(evidence)))
+        lines += ["", "| Case | No. | File | Field | Opened from | Shown | Shown after | Metadb after | Step, code | Told | The file |",
+                  "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for line in launch.tag_edits:
+            told = [t for t in (tag_edit_word(line.get("popup_text")) if line.get("popup") != "0" else None,
+                                tag_values_text(tag_edit_words(line.get("console"))) if line.get("console") != "none" else None) if t]
+            lines.append("| %s |" % " | ".join(cell(text) for text in (
+                line.get("case"), line.get("n"), os.path.basename(tag_edit_word(line.get("file")) or "-"), tag_edit_word(line.get("field")),
+                tag_edit_word(line.get("start")) if line.get("opened") == "1" else None, tag_edit_word(line.get("shown")),
+                tag_edit_word(line.get("shown_after")), tag_values_text(tag_edit_words(line.get("after"))),
+                "%s, %s" % (line.get("step"), line.get("code")), " ".join("; ".join(told).split()) or None,
+                notes.get(line.get("case")))))
+        lines.append("")
+    return lines
+
+
 # --- The configStore notify check (A0) ---
 #
 # probe_sandbox.sh launch <name> --trials notify_check ("configStore notify check (A0)" in docs/OPEN_PATH_PROBE.md): the
@@ -15130,6 +15655,8 @@ def main():
                         "main launch's folder and the search launch's: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--fileinfo-verdict", metavar="FOLDER", help="prints what one --fileinfo launch came to (B1): "
                         "pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--tag-edit-verdict", metavar="FOLDER", help="prints what one --tag-edit launch came to (S47), its "
+                        "files read too: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -15265,6 +15792,14 @@ def main():
         if not os.path.isdir(args.fileinfo_verdict):
             sys.exit("no such folder: " + args.fileinfo_verdict)
         verdict = fileinfo_verdict(args.fileinfo_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.tag_edit_verdict:
+        if not os.path.isdir(args.tag_edit_verdict):
+            sys.exit("no such folder: " + args.tag_edit_verdict)
+        verdict = tag_edit_verdict(args.tag_edit_verdict)
         print(verdict)
         if verdict != "pass":
             sys.exit(2)

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -10464,6 +10465,187 @@ with tempfile.TemporaryDirectory() as folder:
     done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--fileinfo-verdict", copied], stdout=subprocess.PIPE,
                           text=True)
     check("file info: and 2 on a fail", (done.returncode, done.stdout), (2, fi_fails(FI_RENDERS) + "\n"))
+
+# The tag editing trial (S47). Tests/fake_tag_edit.py makes a launch's folder from the generator's own fixture and copies, with
+# the edits in the files and the probe's lines; each case is that launch with something changed.
+te_spec = importlib.util.spec_from_file_location("fake_tag_edit", os.path.join(HERE, "fake_tag_edit.py"))
+te_fake = importlib.util.module_from_spec(te_spec)
+te_spec.loader.exec_module(te_fake)
+te_make = te_fake.fixture
+TE_NAME = "teok.tag_edit.r1.app.a1"
+TE_FILES = te_make.fixture_files()
+
+
+def te_launch(root, losing=None):
+    folder, fixture = os.path.join(root, "out", TE_NAME), os.path.join(root, "fixtures", "tags")
+    os.makedirs(folder)
+    te_make.make_fixture(fixture, TE_FILES)
+    trial = te_make.make_copies(root, fixture, TE_FILES, folder)
+    with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump({"trials": [trial]}, f)
+    lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc"] + te_fake.run(trial, 0, 2000000, losing)
+    with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(folder, "measure.done"), "w", encoding="utf-8") as f:
+        f.write("manifest=clean\nvolume_bookmarks=0\ncensus=untouched\n")
+    return folder
+
+
+def te_verdict(*changes, losing=None):
+    with tempfile.TemporaryDirectory() as root:
+        folder = te_launch(os.path.realpath(root), losing)
+        for change in changes:
+            change(folder)
+        return report.tag_edit_verdict(folder)
+
+
+def te_line(case, field, value):
+    return pf_field("tag_edit", field, value, "case=%s " % case)
+
+
+def te_bytes(name, edit):
+    def change(folder):
+        path = os.path.join(folder, name)
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(path, "wb") as f:
+            f.write(edit(data))
+    return change
+
+
+def te_plan(edit):
+    def change(folder):
+        path = os.path.join(folder, "plan.json")
+        with open(path, encoding="utf-8") as f:
+            plan = json.load(f)
+        edit(plan["trials"][0]["cases"])
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(plan, f)
+    return change
+
+
+def te_touch(folder):
+    os.utime(os.path.join(folder, "tags", "list_unchanged", "full.flac"), ns=(1, 1))
+
+
+def te_new_file(folder):
+    with open(os.path.join(folder, "tags", "list_title", "full.flac.tmp"), "wb") as f:
+        f.write(b"x")
+
+
+def te_fixture_changed(folder):
+    te_bytes(os.path.join("..", "..", "fixtures", "tags", "bare.mp3"), lambda d: d + b"x")(folder)
+
+
+def te_fails(*names):
+    return "fail: " + "; ".join(names)
+
+
+check("tag editing: the fake launch passes", te_verdict(), "pass")
+with tempfile.TemporaryDirectory() as root:
+    te_ok = te_launch(os.path.realpath(root))
+    te_checks, te_notes = report.tag_edit_checks(report.verdict_launch(te_ok))
+    check("tag editing: its checks", [what for what, _, _ in te_checks],
+          [report.TE_RAN, report.TE_PLAN, report.TE_OPENED, report.TE_ENDED, report.TE_WRITER, report.TE_WRITTEN,
+           report.TE_UNTOUCHED, report.TE_STRAY, report.TE_LAUNCH])
+    check("tag editing: a case a file, all accounted for", len(te_notes),
+          len(te_make.trial_cases()) - sum(c.get("direct") == "link" for c in te_make.trial_cases()))
+    check("tag editing: the evidence names the MP3's frame", te_notes["list_bpm_mp3"], "as asked, in TBPM")
+    te_taken = report.verdict_launch(te_ok)
+    te_taken.done = {"manifest": "clean", "volume_bookmarks": "0"}
+    te_report = report.tag_edit_lines([te_taken])
+    check("tag editing: the label report's section", (te_report[0], sum(1 for line in te_report if "| pass |" in line)),
+          ("## Tag editing", 9))
+    check("tag editing: with every case in it", sum(1 for line in te_report if re.match(r"\| (list|rows|direct)_", line)),
+          len(te_make.trial_cases()))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-edit-verdict", te_ok], stdout=subprocess.PIPE, text=True)
+    check("tag editing: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    te_line("list_title", "popup", "1")(te_ok)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-edit-verdict", te_ok], stdout=subprocess.PIPE, text=True)
+    check("tag editing: and 2 on a fail", (done.returncode, done.stdout), (2, te_fails(report.TE_ENDED) + "\n"))
+check("tag editing: a launch with no such trial", report.tag_edit_verdict(os.path.join(FIXTURES, FI_OK)), te_fails(report.TE_RAN))
+check("tag editing: no section without the trial", report.tag_edit_lines([fi_launch]), [])
+
+# The files: what the lines can't say.
+for te_case in ("list_title", "rows_bpm_mp3", "direct_write"):
+    check("tag editing: another field lost, " + te_case, te_verdict(losing=te_case), te_fails(report.TE_WRITTEN))
+te_flac, te_mp3 = "tags/list_title/full.flac", "tags/list_bpm_mp3/full.mp3"
+for te_what, te_name, te_edit in (
+        ("the second of two values lost", te_flac, lambda d: d.replace(b"GENRE=Genre Two", b"XENRE=Genre Two")),
+        ("a character of the long field changed", te_flac, lambda d: d.replace(b"line 02000", b"line 02O00")),
+        ("the audio changed", te_flac, lambda d: d[:-1] + b"\x01"),
+        ("the picture changed", te_flac, lambda d: d.replace(b"IHDR", b"IHDX")),
+        ("cut short", te_flac, lambda d: d[:500]),
+        ("the edited field with another value", te_flac, lambda d: d.replace(b"New Title", b"Nev Title")),
+        ("an ID3v1 tag put after an MP3's audio", te_mp3, lambda d: d + b"TAG" + b"\0" * 125),
+        ("an MP3's custom field renamed", te_mp3, lambda d: d.replace(b"FIXTURE MARK", b"FIXTURE MARX")),
+        ("an MP3's track total lost", te_mp3, lambda d: d.replace(b"3/12", b"3/13"))):
+    check("tag editing: " + te_what, te_verdict(te_bytes(te_name, te_edit)), te_fails(report.TE_WRITTEN))
+check("tag editing: another program's title under an edit",
+      te_verdict(te_bytes("tags/list_changed/full.flac", lambda d: d.replace(b"Altered Title", b"My Own Title!"))),
+      te_fails(report.TE_UNTOUCHED))
+check("tag editing: Return with nothing typed wrote the same bytes again", te_verdict(te_touch), te_fails(report.TE_UNTOUCHED))
+check("tag editing: a refused write that came", te_verdict(te_bytes("outside/full.flac", lambda d: d + b"x")),
+      te_fails(report.TE_UNTOUCHED))
+check("tag editing: a file left beside another", te_verdict(te_new_file), te_fails(report.TE_STRAY))
+check("tag editing: the fixture written", te_verdict(te_fixture_changed), te_fails(report.TE_STRAY))
+check("tag editing: no record from before", te_verdict(lambda f: os.unlink(os.path.join(f, "tags-before.json"))),
+      te_fails(report.TE_WRITTEN, report.TE_UNTOUCHED, report.TE_STRAY))
+
+# The lines.
+for te_what, te_change, te_failed in (
+        ("a case with no line", pf_drop("case=rows_date "), (report.TE_RAN, report.TE_OPENED, report.TE_ENDED, report.TE_WRITER)),
+        ("the folder refused", pf_field("trial_begin", "folder", "refused"), (report.TE_RAN,)),
+        ("a guard's stop", pf_field("trial_end", "guard_stops", "1"), (report.TE_RAN,)),
+        ("a click that wasn't one", te_line("list_title", "waited", "0"), (report.TE_OPENED,)),
+        ("a cue track that opened", te_line("list_cue", "opened", "1"), (report.TE_OPENED,)),
+        ("a provider's field that opened", te_line("rows_provider", "opened", "1"), (report.TE_OPENED,)),
+        ("the row's 03 as the start", te_line("list_track", "start", '"03"'), (report.TE_OPENED,)),
+        ("a file's name as the start", te_line("list_bare_title", "start", '"bare"'), (report.TE_OPENED,)),
+        ("no grey fallback", te_line("list_bare_title", "placeholder", "-"), (report.TE_OPENED,)),
+        ("a field left open", te_line("list_switch", "closed", "0"), (report.TE_ENDED,)),
+        ("4/12 taken", te_line("list_track_total", "kept", "0"), (report.TE_ENDED,)),
+        ("no message for a changed file", te_line("list_changed", "popup", "0"), (report.TE_ENDED,)),
+        ("a message for one already right", te_line("list_already", "popup", "1"), (report.TE_ENDED,)),
+        ("a row not brought up to date", te_line("list_already", "shown_after", '"Fixture%20Title"'), (report.TE_ENDED,)),
+        ("the metadb without the new value", te_line("rows_key", "after", '"8A"'), (report.TE_ENDED,)),
+        ("a console line", te_line("rows_key", "console", '"BPM%20not%20saved"'), (report.TE_ENDED,)),
+        ("a write outside not refused", te_line("direct_outside", "refused", "0"), (report.TE_WRITER,)),
+        ("a stale edit written", te_line("direct_stale", "step", "write"), (report.TE_WRITER,)),
+        ("a write the host failed", te_line("direct_write", "code", "2"), (report.TE_WRITER,)),
+        ("volume bookmarks in the copy", edit_file("measure.done", lambda lines: [l.replace("bookmarks=0", "bookmarks=2") for l in lines]),
+         (report.TE_LAUNCH,))):
+    check("tag editing: " + te_what, te_verdict(te_change), te_fails(*te_failed))
+
+# The plan: a case lost, or one whose expectation turned round, isn't a pass.
+check_true("tag editing: a case the plan lost", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases.pop(0))))
+check_true("tag editing: a write no longer wanted", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases[0].update(want=None))))
+check("tag editing: the plan's fifteen cases, and the later ones", sorted({c["number"] for c in te_make.trial_cases()}),
+      list(range(1, 22)))
+
+# The readers, on what a writer may do that the fixture doesn't.
+te_v23 = b"ID3\x03\x00\x00" + te_make.syncsafe(61) + b"".join(
+    kind + struct.pack(">I", len(data)) + b"\0\0" + data for kind, data in (
+        (b"TIT2", b"\x01\xff\xfeN\0e\0w\0"), (b"TYER", b"\x002004"), (b"TDAT", b"\x000605"))) + b"\0" * 12 + b"audio"
+te_read = report.read_mp3_tags(te_v23)
+check("tag editing: ID3v2.3, UTF-16, a date in two frames, padding", (te_read.fields, te_read.audio),
+      ({"TITLE": ["New"], "DATE": ["2004-05-06"]}, b"audio"))
+check("tag editing: UTF-16 values, each with its mark", report.id3_text(1, b"\xff\xfeA\0\0\0\xff\xfeB\0"), ["A", "B"])
+for te_name, te_data in TE_FILES.items():
+    if te_name in te_make.TAGS:
+        check("tag editing: the fixture's %s reads back as made" % te_name, report.read_tags(te_name, te_data).fields,
+              dict(te_make.TAGS[te_name]))
+
+TE_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "tag_edit"'):ST_PROBE_ALL.index("void runTagEditTrial(")]
+check_true("tag editing: the probe dispatches the kind", '[name isEqualToString:@"tag_edit"]' in ST_PROBE_ALL)
+check("tag editing: the probe knows each way a case ends", [end for end in sorted({c["end"] for c in te_make.trial_cases()} - {"none"})
+                                                           if '"%s"' % end not in TE_TRIAL], [])
+check("tag editing: and each write asked of the writer", [c["direct"] for c in te_make.DIRECT_CASES
+                                                         if '"%s"' % c["direct"] not in TE_TRIAL], [])
+TE_LINE = "".join(re.findall(r'"([^"]*)"', TE_TRIAL[TE_TRIAL.index('note("tag_edit",') + 16:TE_TRIAL.index("(unsigned long)run->index, one.name")]))
+check("tag editing: the fake's line has the probe's fields, in order", re.findall(r"(\w+)=", TE_LINE),
+      [part.split("=")[0] for part in te_fake.run(dict(te_make.make_trial("/x", "/y", "/z"), cases=[
+          dict(te_make.trial_cases()[0], want=None)]), 0, 1)[2].split("\t")[2].split(" ")])
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:

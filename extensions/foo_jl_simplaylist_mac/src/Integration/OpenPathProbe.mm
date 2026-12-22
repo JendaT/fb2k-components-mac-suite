@@ -18,7 +18,8 @@
 //
 //  Once the interlock has passed, the playback guard stops any playback start, and the
 //  plan file's trials run on the main queue, one at a time. Nothing here writes to a
-//  media file. The only edits are in the sandbox's own profile: to playlists the probes
+//  media file but the tag editing trial (S47), and that only to generated copies in its launch's
+//  own out folder. The only other edits are in the sandbox's own profile: to playlists the probes
 //  and fixtures trials create, a shot's selection and queue entry, which it undoes, the
 //  estimated trial's clicks, which select tracks in a fixture and clear them again, and the
 //  list-operations trial's three scratch playlists, which it removes, and its queue entries,
@@ -70,7 +71,9 @@
 #import "../UI/SimPlaylistStatusPopover.h"
 #import "../UI/SimPlaylistTrackMenu.h"
 #import "../UI/SimPlaylistView.h"
+#import "../UI/SimPlaylistView+Edit.h"
 #import "../UI/SimPlaylistView+Links.h"
+#import "../UI/SimPlaylistView+ListParts.h"
 #import "../UI/SimPlaylistView+Styles.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../UI/IconGlyphs.h"
@@ -98,6 +101,7 @@
 #include "../Core/ProbeMainTime.h"
 #include "../Core/SearchFold.h"
 #include "../Core/SearchSession.h"
+#include "../Core/TagEditRules.h"
 #include "../Core/TextIndex.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
@@ -123,6 +127,7 @@
 #include "SearchPageShortcut.h"
 #include "SourceHost.h"
 #import "StatusHost.h"
+#include "TagWriter.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
 #import "../../../../shared/jl_status_api.h"
@@ -28332,6 +28337,723 @@ void runFileInfoTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
     });
 }
 
+// --- Trial kind "tag_edit" (S47): an in-place tag edit writes what was asked and nothing else. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Tag editing". measure_open_path.sh --tag-edit runs it in one launch on a fresh run copy with no
+// volume bookmarks and the fields trial's provider registered. Scripts/fixtures/make_tag_fixture.py generates the files, a
+// copy a case in this launch's own out folder, and the cases, which are the plan's: what the trial does with each is there.
+// Three locks keep a write off any other file: the files are generated, no volume can be reached, and TagWriter refuses a
+// file outside the folder given to setProbeTagFolder, which the trial gives only once that folder, links resolved, is
+// inside the folder of this launch's plan.
+//
+// Each case with a style takes the path a user's click takes: the copy's row made the only one selected, a press and a
+// release on the column's text through the view's own mouseDown: and mouseUp:, the wait's end by -firePendingLinkAt:, the
+// text put into the field's editor, and Return, Esc or a leaving by the editor's or the window's own method. The view, the
+// controller and the writer are the product's. Settings go through the config overlay. A direct case calls writeTag, the
+// only way to read its result: the product's save asks for none, so for the others step and code are "-".
+//
+// A case's text is in double quotes, percent-encoded, and a tag's values are those with commas between; none for no value and
+// "-" for not known. They are the fixture's own words: no other text and no path reaches the events file.
+//
+//   # trial_begin     index= kind=tag_edit cases= folder=ok|refused
+//   # tag_fixture     index= files= status=ok|missing|aborted|timeout|no_playlist
+//   # tag_edit        index= case= n= file= field= style=list|rows|- why=-|<what stopped it> row= hit=0|1 waited=0|1
+//                     opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after=
+//                     settled=0|1 step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text=
+//                     console= ms=
+//   # trial_end       index= kind=tag_edit status=ok|error cases= elapsed_ms= guard_stops=
+//
+// row is the row's index when the case began; hit, that the view's own hit test finds the column's text at the click; kept,
+// that a refused Return left the field open; before and after, what the metadb has for the tag; settled, that a wanted write
+// had reached the metadb, and the disk's change the row, within kTagWriteCapNs.
+
+constexpr const char *kTagScratchName = "spl tag edit fixture";
+constexpr uint64_t kTagLoadCapNs = 20 * NSEC_PER_SEC;
+constexpr uint64_t kTagReadyCapNs = 8 * NSEC_PER_SEC;
+constexpr uint64_t kTagOpenCapNs = 5 * NSEC_PER_SEC;    // over the view's own wait for the tag, 2 s
+constexpr uint64_t kTagWriteCapNs = 10 * NSEC_PER_SEC;
+constexpr uint64_t kTagRowCapNs = 3 * NSEC_PER_SEC;
+constexpr int64_t kTagNoWriteMs = 1200;                 // for a write nobody asked for to show
+constexpr int64_t kTagPollMs = 20;
+
+struct TagCase {
+    std::string name, style, file, field, column, end, direct, rowsColumns, diskOld, diskNew;
+    int number = 0;
+    bool opens = false;
+    bool types = false;
+    NSString *typed = nil;
+    std::vector<std::string> from;
+    std::optional<std::vector<std::string>> want;
+};
+
+struct TagNow {  // the case under way
+    metadb_handle_ptr track;
+    uint64_t startNs = 0;
+    std::string why = "-";
+    NSInteger row = -1;
+    bool hit = false, waited = false, opened = false, settled = true;
+    int kept = -1;
+    std::string start = "-", placeholder = "-", shown = "-", before = "-";
+    std::string step = "-", code = "-", refused = "-";
+    NSSet<NSWindow *> *windows = nil;
+};
+
+struct TagRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string folder, outside, listColumns;
+    std::vector<TagCase> cases;
+    size_t step = 0;
+    size_t noted = 0;
+    GUID previous = pfc::guid_null;
+    GUID scratch = pfc::guid_null;
+    metadb_handle_list items;
+    bool loaded = false;
+    bool finished = false;
+    NSInteger eventNumber = 0;
+    std::string style, rowsColumns;  // the look in force
+    TagNow now;
+};
+using TagRunPtr = std::shared_ptr<TagRun>;
+
+void tagRunCase(TagRunPtr run);
+void tagNoteCase(TagRunPtr run);
+
+std::string tagQuoted(const std::string &text) {
+    static const char kHex[] = "0123456789ABCDEF";
+    std::string out = "\"";
+    for (const char c : text) {
+        const unsigned char u = (unsigned char)c;
+        if (isalnum(u) || u == '-' || u == '_' || u == '.' || u == '/' || u == ';') {
+            out += c;
+        } else {
+            out += {'%', kHex[u >> 4], kHex[u & 15]};
+        }
+    }
+    return out + "\"";
+}
+
+std::string tagQuoted(NSString *text) {
+    return text ? tagQuoted(std::string(text.UTF8String ?: "")) : std::string("-");
+}
+
+std::string tagList(const std::vector<std::string> &values) {
+    std::string out;
+    for (const std::string &value : values) out += (out.empty() ? "" : ",") + tagQuoted(value);
+    return out.empty() ? "none" : out;
+}
+
+std::vector<std::string> tagStrings(id field) {
+    std::vector<std::string> out;
+    for (id value in [field isKindOfClass:[NSArray class]] ? (NSArray *)field : @[]) {
+        if ([value isKindOfClass:[NSString class]]) out.emplace_back([(NSString *)value UTF8String] ?: "");
+    }
+    return out;
+}
+
+std::vector<TagCase> tagCases(NSDictionary *spec) {
+    std::vector<TagCase> cases;
+    const auto text = [](NSDictionary *from, NSString *key) { return std::string(stringField(from, key).UTF8String ?: ""); };
+    for (id entry in [spec[@"cases"] isKindOfClass:[NSArray class]] ? (NSArray *)spec[@"cases"] : @[]) {
+        NSDictionary *given = [entry isKindOfClass:[NSDictionary class]] ? (NSDictionary *)entry : nil;
+        if (!given) continue;
+        TagCase one;
+        one.name = text(given, @"case");
+        one.style = text(given, @"style");
+        one.file = text(given, @"file");
+        one.field = text(given, @"field");
+        one.column = text(given, @"column");
+        one.end = text(given, @"end");
+        one.direct = text(given, @"direct");
+        one.rowsColumns = text(given, @"rows_columns");
+        one.number = [given[@"number"] isKindOfClass:[NSNumber class]] ? [given[@"number"] intValue] : 0;
+        one.opens = [given[@"opens"] isKindOfClass:[NSNumber class]] && [given[@"opens"] boolValue];
+        one.typed = stringField(given, @"typed");
+        one.types = one.typed != nil;
+        one.from = tagStrings(given[@"from"]);
+        if ([given[@"want"] isKindOfClass:[NSArray class]]) one.want = tagStrings(given[@"want"]);
+        const std::vector<std::string> disk = tagStrings(given[@"disk"]);
+        if (disk.size() == 2) {
+            one.diskOld = disk[0];
+            one.diskNew = disk[1];
+        }
+        cases.push_back(std::move(one));
+    }
+    return cases;
+}
+
+// Every step of the trial runs in this: what throws ends the trial, with the scratch playlist and the look taken back.
+void tagFinish(const TagRunPtr &run, const char *status);
+
+void tagGuarded(const TagRunPtr &run, void (^step)(void)) {
+    if (run->finished) return;
+    try {
+        step();
+    } catch (const std::exception &e) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)run->index, tagQuoted(std::string(e.what())).c_str());
+        tagFinish(run, "error");
+    }
+}
+
+void tagWait(TagRunPtr run, uint64_t startNs, uint64_t capNs, bool (^ready)(void), void (^then)(bool)) {
+    tagGuarded(run, ^{
+        const bool is = ready();
+        if (is || nowNs() - startNs >= capNs) {
+            then(is);
+            return;
+        }
+        afterMs(kTagPollMs, ^{
+            tagWait(run, startNs, capNs, ready, then);
+        });
+    });
+}
+
+void tagAfter(TagRunPtr run, int64_t ms, void (^then)(void)) {
+    afterMs(ms, ^{
+        tagGuarded(run, then);
+    });
+}
+
+size_t tagPlaylist(const GUID &guid) {
+    return guid == pfc::guid_null ? SIZE_MAX : playlist_manager_v5::get()->find_playlist_by_guid(guid);
+}
+
+bool tagIdle() {
+    SimPlaylistController *panel = g_controller;
+    return panel && !SimPlaylistCallbackManager::instance().changesPending() && ![panel probeEditWorkPending];
+}
+
+std::string tagNativePath(const metadb_handle_ptr &track) {
+    pfc::string8 native;
+    return foobar2000_io::extract_native_path(track->get_path(), native) ? canonicalPath(native.c_str()) : std::string();
+}
+
+metadb_handle_ptr tagHandle(const std::string &nativePath) {
+    pfc::string8 path;
+    filesystem::g_get_canonical_path(nativePath.c_str(), path);
+    return metadb::get()->handle_create(path.c_str(), 0);
+}
+
+// The track's place in the scratch playlist, the last one of several, as a track is only ever put in above.
+size_t tagIndexOf(const TagRun &run, const metadb_handle_ptr &track) {
+    const size_t playlist = tagPlaylist(run.scratch);
+    if (playlist == SIZE_MAX || track.is_empty()) return SIZE_MAX;
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(playlist, items);
+    for (size_t i = items.get_count(); i > 0; i--) {
+        if (items[i - 1] == track) return i - 1;
+    }
+    return SIZE_MAX;
+}
+
+std::vector<std::string> tagInMetadb(const metadb_handle_ptr &track, const std::string &field) {
+    metadb_info_container::ptr info;
+    if (track.is_empty() || !track->get_info_ref(info)) return {};
+    return simplaylist::tagValues(info->info(), field);
+}
+
+struct TagText {
+    simplaylist::TextPlace place;
+    simplaylist::TextCell cell;
+    NSString *text = nil;
+};
+
+// The case's column in the track's row as the view has it now; no place when it isn't there, or has no room.
+TagText tagTextAt(SimPlaylistView *view, const TagCase &one, NSInteger index) {
+    TagText out;
+    if (index < 0 || [view rowForPlaylistIndex:index] < 0) return out;
+    const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;
+    int place = -1;
+    if (rows && one.column == "builtin.title") {
+        place = BrowserLinks::kTitleLinePlace;
+    } else if (rows && one.column == "builtin.artist") {
+        place = BrowserLinks::kArtistLinePlace;
+    } else {
+        NSArray<ColumnDefinition *> *columns = rows ? [view rows_shownColumns] : view.columns;
+        for (NSUInteger i = 0; i < columns.count; i++) {
+            if ([columns[i].identifier isEqualToString:@(one.column.c_str())]) place = (int)i;
+        }
+        if (place < 0) return out;
+    }
+    NSString *text = nil;
+    out.cell = rows ? [view rows_cellForIndex:index place:place text:&text] : [view cellForIndex:index column:place text:&text];
+    if (NSIsEmptyRect(out.cell.text)) return out;
+    out.place = {index, place};
+    out.text = text;
+    return out;
+}
+
+// The trial's look: List with every column, or Rows with the case's column alone, as a narrow band keeps only the last ones.
+void tagApplyLook(TagRun &run, const TagCase &one) {
+    run.style = one.style;
+    run.rowsColumns = one.rowsColumns;
+    configOverlay().setOn(true);
+    configOverlay().writeString(simplaylist_config::kColumns, run.listColumns.c_str());
+    configOverlay().writeString(simplaylist_config::kRowsColumns, one.rowsColumns.c_str());
+    configOverlay().writeInt(simplaylist_config::kDisplayStyle,
+                             one.style == "rows" ? simplaylist::kDisplayStyleRows : simplaylist::kDisplayStyleList);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+}
+
+void tagFinish(const TagRunPtr &run, const char *status) {
+    if (run->finished) return;
+    run->finished = true;
+    simplaylist::setProbeTagFolder("");
+    g_consoleTaking.store(false, std::memory_order_release);
+    g_consoleLines.clear();
+    [g_controller.playlistView closeTagEdit];
+    try {
+        auto manager = playlist_manager::get();
+        const size_t previous = tagPlaylist(run->previous), scratch = tagPlaylist(run->scratch);
+        if (previous != SIZE_MAX) manager->set_active_playlist(previous);
+        if (scratch != SIZE_MAX) manager->remove_playlist(scratch);
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kRowsColumns, simplaylist_config::kDisplayStyle}) {
+        configOverlay().remove(key);
+    }
+    configOverlay().setOn(false);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    // A block still queued may hold the run past the quit; the host's handles go now.
+    run->items.remove_all();
+    run->now = TagNow();
+    note("trial_end", "index=%lu kind=tag_edit status=%s cases=%zu elapsed_ms=%llu guard_stops=%u", (unsigned long)run->index,
+         status, run->noted, (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    if (next) next();
+}
+
+NSString *tagTextIn(NSView *view) {
+    if ([view isKindOfClass:[NSTextView class]]) return ((NSTextView *)view).string;
+    NSString *longest = [view isKindOfClass:[NSTextField class]] ? ((NSTextField *)view).stringValue : nil;
+    for (NSView *part in view.subviews) {
+        NSString *text = tagTextIn(part);
+        if (text.length > longest.length) longest = text;
+    }
+    return longest;
+}
+
+// The case's own line, and the next case. What it left open is closed first: a message, and a field that opened against
+// the case's word.
+void tagNoteCase(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    const bool closed = !view->_edit.field;
+    if (!closed) [view closeTagEdit];
+    int popups = 0;
+    std::string title = "-", text = "-";
+    for (NSWindow *window in [NSApp.windows copy]) {
+        if (!window.visible || [now.windows containsObject:window]) continue;
+        popups++;
+        title = tagQuoted(window.title);
+        text = tagQuoted(tagTextIn(window.contentView));
+        [window close];
+    }
+    const bool direct = one.end == "direct";
+    const size_t index = direct ? SIZE_MAX : tagIndexOf(*run, now.track);
+    const TagText after = index == SIZE_MAX ? TagText() : tagTextAt(view, one, (NSInteger)index);
+    g_consoleTaking.store(false, std::memory_order_release);
+    const std::string console = tagList(g_consoleLines);
+    g_consoleLines.clear();
+    note("tag_edit",
+         "index=%lu case=%s n=%d file=%s field=%s style=%s why=%s row=%ld hit=%d waited=%d opened=%d start=%s placeholder=%s "
+         "shown=%s kept=%s closed=%d before=%s after=%s shown_after=%s settled=%d step=%s code=%s refused=%s popup=%d "
+         "popup_title=%s popup_text=%s console=%s ms=%llu",
+         (unsigned long)run->index, one.name.c_str(), one.number, tagQuoted(one.file).c_str(), tagQuoted(one.field).c_str(),
+         one.style.c_str(), now.why.c_str(), (long)now.row, now.hit ? 1 : 0, now.waited ? 1 : 0, now.opened ? 1 : 0,
+         now.start.c_str(), now.placeholder.c_str(), now.shown.c_str(), now.kept < 0 ? "-" : now.kept ? "1" : "0",
+         closed ? 1 : 0, now.before.c_str(), tagList(tagInMetadb(now.track, one.field)).c_str(), tagQuoted(after.text).c_str(),
+         now.settled ? 1 : 0, now.step.c_str(), now.code.c_str(), now.refused.c_str(), popups, title.c_str(), text.c_str(),
+         console.c_str(), (nowNs() - now.startNs) / NSEC_PER_MSEC);
+    run->noted++;
+    run->step++;
+    run->now = TagNow();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        tagGuarded(run, ^{
+            tagRunCase(run);
+        });
+    });
+}
+
+// The file's own bytes changed in place, as another program would: only a file under the launch's folder, and only where the
+// text is there once and the new one is as long.
+bool tagChangeOnDisk(const TagRun &run, const TagCase &one) {
+    const std::string path = canonicalPath(run.folder + "/" + one.file);
+    if (path.empty() || path == run.folder || !spl_probe::pathIsUnder(path, run.folder)) return false;
+    if (one.diskOld.empty() || one.diskOld.size() != one.diskNew.size()) return false;
+    NSData *data = [NSData dataWithContentsOfFile:@(path.c_str())];
+    if (!data) return false;
+    const std::string bytes(static_cast<const char *>(data.bytes), data.length);
+    const size_t at = bytes.find(one.diskOld);
+    if (at == std::string::npos || bytes.find(one.diskOld, at + 1) != std::string::npos) return false;
+    const int file = open(path.c_str(), O_WRONLY | O_NOFOLLOW);
+    if (file < 0) return false;
+    const bool written = pwrite(file, one.diskNew.data(), one.diskNew.size(), (off_t)at) == (ssize_t)one.diskNew.size();
+    return close(file) == 0 && written;
+}
+
+// What the end left: a wanted write in the metadb, a change on the disk in it too, as the track is read again then, and the
+// row drawn from it; or, with neither, time for a write nobody asked for.
+void tagAwait(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    const bool disk = !one.diskNew.empty();
+    if (!one.want && !disk) {
+        tagAfter(run, kTagNoWriteMs, ^{
+            tagWait(run, nowNs(), kTagReadyCapNs, ^bool { return tagIdle(); }, ^(bool) {
+                tagNoteCase(run);
+            });
+        });
+        return;
+    }
+    const std::vector<std::string> wanted = one.want ? *one.want : std::vector<std::string>{one.diskNew};
+    const std::string field = one.field;
+    const metadb_handle_ptr track = run->now.track;
+    tagWait(run, nowNs(), kTagWriteCapNs, ^bool { return tagInMetadb(track, field) == wanted; }, ^(bool there) {
+        run->now.settled = there;
+        tagWait(run, nowNs(), kTagRowCapNs, ^bool {
+            if (!tagIdle()) return false;
+            const size_t index = tagIndexOf(*run, run->now.track);
+            const TagText now = tagTextAt(g_controller.playlistView, run->cases[run->step],
+                                          index == SIZE_MAX ? -1 : (NSInteger)index);
+            return now.text && tagQuoted(now.text) != run->now.shown;
+        }, ^(bool) {
+            tagAfter(run, kSettledPollMs, ^{
+                tagNoteCase(run);
+            });
+        });
+    });
+}
+
+// The open field: what it starts with, the typing, and its end.
+void tagTypeAndEnd(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    SimPlaylistTagField *field = view->_edit.field;
+    now.opened = field != nil;
+    if (now.opened) {
+        now.start = tagQuoted(field.stringValue);
+        now.placeholder = tagQuoted(field.placeholderString);
+    }
+    if (!now.opened || !one.opens) {
+        if (one.opens) now.why = "not_opened";
+        tagAwait(run);
+        return;
+    }
+    NSText *text = field.currentEditor;
+    NSTextView *editor = [text isKindOfClass:[NSTextView class]] ? (NSTextView *)text : nil;
+    if (!editor || view.window.firstResponder != editor) {
+        now.why = "no_editor";
+        tagNoteCase(run);
+        return;
+    }
+    if (one.types) [editor insertText:one.typed replacementRange:NSMakeRange(0, editor.string.length)];
+    if (!one.diskNew.empty() && !tagChangeOnDisk(*run, one)) {
+        now.why = "disk_not_changed";
+        tagNoteCase(run);
+        return;
+    }
+    auto manager = playlist_manager::get();
+    const size_t scratch = tagPlaylist(run->scratch);
+    if (one.end == "return" || one.end == "insert") {
+        [editor doCommandBySelector:@selector(insertNewline:)];
+        if (one.end == "insert") {
+            metadb_handle_list above;
+            above.add_item(run->items[0]);
+            manager->playlist_insert_items(scratch, 0, above, pfc::bit_array_false());
+        }
+    } else if (one.end == "escape") {
+        [editor doCommandBySelector:@selector(cancelOperation:)];
+    } else if (one.end == "refused") {
+        [editor doCommandBySelector:@selector(insertNewline:)];
+        now.kept = view->_edit.field == field ? 1 : 0;
+        if (now.kept) [editor doCommandBySelector:@selector(cancelOperation:)];
+    } else if (one.end == "leave") {
+        [view.window makeFirstResponder:view];
+    } else if (one.end == "remove") {
+        manager->playlist_remove_items(scratch, pfc::bit_array_one(tagIndexOf(*run, now.track)));
+    } else if (one.end == "switch") {
+        manager->set_active_playlist(tagPlaylist(run->previous));
+        tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+            return tagIdle() && (size_t)[g_controller probeShownPlaylistIndex] == tagPlaylist(run->previous);
+        }, ^(bool there) {
+            if (!there) run->now.why = "not_switched";
+            // Before the way back, which would close the field too.
+            if (g_controller.playlistView->_edit.field) run->now.why = "field_stayed";
+            tagAfter(run, kTagNoWriteMs, ^{
+                playlist_manager::get()->set_active_playlist(tagPlaylist(run->scratch));
+                tagAwait(run);
+            });
+        });
+        return;
+    } else {
+        now.why = "unknown_end";
+    }
+    tagAwait(run);
+}
+
+NSEvent *tagMouseEvent(TagRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow) {
+    return [NSEvent mouseEventWithType:type
+                              location:inWindow
+                         modifierFlags:0
+                             timestamp:NSProcessInfo.processInfo.systemUptime
+                          windowNumber:view.window.windowNumber
+                               context:nil
+                           eventNumber:++run.eventNumber
+                            clickCount:1
+                              pressure:1.0];
+}
+
+// The click on the column's text, the row the only one selected already, and the wait's end.
+void tagClick(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    SimPlaylistView *view = g_controller.playlistView;
+    const TagText at = tagTextAt(view, one, now.row);
+    now.shown = tagQuoted(at.text);
+    now.before = tagList(tagInMetadb(now.track, one.field));
+    if (!at.place) {
+        now.why = "no_text";
+        tagNoteCase(run);
+        return;
+    }
+    const NSPoint point = NSMakePoint(NSMidX(at.cell.text), NSMidY(at.cell.text));
+    now.hit = [view edit_placeAt:point] == at.place;
+    const NSPoint inWindow = [view convertPoint:point toView:nil];
+    [view mouseDown:tagMouseEvent(*run, view, NSEventTypeLeftMouseDown, inWindow)];
+    [view mouseUp:tagMouseEvent(*run, view, NSEventTypeLeftMouseUp, inWindow)];
+    now.waited = [view links_waiting];
+    if (now.waited) [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
+    tagWait(run, nowNs(), kTagOpenCapNs, ^bool { return ![g_controller.playlistView links_waiting]; }, ^(bool) {
+        tagTypeAndEnd(run);
+    });
+}
+
+// The copy's row on screen, the only one selected, in a view with the focus.
+void tagSelect(TagRunPtr run) {
+    const size_t playlist = tagPlaylist(run->scratch), index = tagIndexOf(*run, run->now.track);
+    if (index == SIZE_MAX) {
+        run->now.why = "no_track";
+        tagNoteCase(run);
+        return;
+    }
+    run->now.row = (NSInteger)index;
+    auto manager = playlist_manager::get();
+    manager->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_one(index));
+    manager->playlist_set_focus_item(playlist, index);
+    tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+        SimPlaylistView *view = g_controller.playlistView;
+        if (!tagIdle() || (size_t)[g_controller probeShownPlaylistIndex] != tagPlaylist(run->scratch)) return false;
+        const NSInteger row = [view rowForPlaylistIndex:run->now.row];
+        if (row < 0) return false;
+        [view scrollRectToVisible:[view rectForRow:row]];
+        if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
+        // A real button held down elsewhere would end the wait.
+        return ![view links_buttonsDown] && view.selectedIndices.count == 1 &&
+               [view.selectedIndices containsIndex:(NSUInteger)run->now.row] &&
+               (bool)tagTextAt(view, run->cases[run->step], run->now.row).place;
+    }, ^(bool) {
+        tagClick(run);
+    });
+}
+
+struct TagDirectResult {
+    bool done = false;
+    simplaylist::TagWriteResult result;
+};
+
+// writeTag itself, for what only its result says, and for what no click can reach: a file outside the folder.
+void tagDirect(TagRunPtr run) {
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    const bool inPlace = one.direct == "write" || one.direct == "same" || one.direct == "stale" || one.direct == "no_folder";
+    if (!one.types || (!inPlace && one.direct != "outside" && one.direct != "link")) {
+        now.why = "unknown_direct";
+        tagNoteCase(run);
+        return;
+    }
+    now.track = tagHandle(one.direct == "outside" ? run->outside : run->folder + "/" + one.file);
+    now.before = tagList(tagInMetadb(now.track, one.field));
+    const std::vector<std::string> expected = one.direct == "stale" ? std::vector<std::string>{"Another Title"} : one.from;
+    const std::vector<std::string> wanted = {std::string(one.typed.UTF8String ?: "")};
+    auto written = std::make_shared<TagDirectResult>();
+    if (one.direct == "no_folder") simplaylist::setProbeTagFolder("");
+    simplaylist::writeTag(now.track, TagEdit::Field{one.field, TagEdit::lowered(one.field), true}, expected, wanted,
+                          [written](const simplaylist::TagWriteResult &result) {
+        written->result = result;
+        written->done = true;
+    });
+    simplaylist::setProbeTagFolder(run->folder);
+    tagWait(run, nowNs(), kTagWriteCapNs, ^bool { return written->done; }, ^(bool done) {
+        TagNow &now = run->now;
+        now.settled = done;
+        if (done) {
+            const simplaylist::TagWriteResult &result = written->result;
+            now.refused = result.refused ? "1" : "0";
+            now.code = result.refused ? "-" : std::to_string(result.code);
+            now.step = !result.step                                          ? "none"
+                       : *result.step == TagEdit::FilterStep::Write        ? "write"
+                       : *result.step == TagEdit::FilterStep::AlreadyThere ? "already"
+                                                                           : "changed";
+        } else {
+            now.why = "no_answer";
+        }
+        tagAfter(run, kTagNoWriteMs, ^{  // for a message, and for a write that came after a refusal
+            tagNoteCase(run);
+        });
+    });
+}
+
+void tagRunCase(TagRunPtr run) {
+    if (run->step >= run->cases.size()) {
+        tagFinish(run, "ok");
+        return;
+    }
+    const TagCase &one = run->cases[run->step];
+    TagNow &now = run->now;
+    now = TagNow();
+    now.startNs = nowNs();
+    NSMutableSet<NSWindow *> *windows = [NSMutableSet set];
+    for (NSWindow *window in NSApp.windows) {
+        if (window.visible) [windows addObject:window];
+    }
+    now.windows = windows;
+    g_consoleLines.clear();
+    g_consoleTaking.store(true, std::memory_order_release);
+    if (one.end == "direct") {
+        tagDirect(run);
+        return;
+    }
+    const std::string path = canonicalPath(run->folder + "/" + one.file);
+    for (t_size i = 0; i < run->items.get_count() && now.track.is_empty(); i++) {
+        if (!path.empty() && tagNativePath(run->items[i]) == path) now.track = run->items[i];
+    }
+    const bool rows = one.style == "rows";
+    if (run->style == one.style && (!rows || run->rowsColumns == one.rowsColumns)) {
+        tagSelect(run);
+        return;
+    }
+    const uint64_t applied = g_settingsApplied.load(std::memory_order_relaxed);
+    tagApplyLook(*run, one);
+    tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
+        return g_settingsApplied.load(std::memory_order_relaxed) > applied && tagIdle();
+    }, ^(bool) {
+        tagSelect(run);
+    });
+}
+
+// The copies in, or why not. Main thread.
+void tagLoaded(TagRunPtr run, const char *status) {
+    if (run->loaded || run->finished) return;
+    run->loaded = true;
+    tagGuarded(run, ^{
+        const char *why = status;
+        if (strcmp(why, "ok") == 0) {
+            auto manager = playlist_manager::get();
+            const size_t scratch = manager->create_playlist(kTagScratchName, pfc_infinite, pfc_infinite);
+            if (scratch == SIZE_MAX) {
+                why = "no_playlist";
+            } else {
+                run->scratch = playlist_manager_v5::get()->playlist_get_guid(scratch);
+                manager->playlist_add_items(scratch, run->items, pfc::bit_array_false());
+                manager->set_active_playlist(scratch);
+            }
+        }
+        note("tag_fixture", "index=%lu files=%zu status=%s", (unsigned long)run->index, (size_t)run->items.get_count(), why);
+        if (strcmp(why, "ok") != 0) {
+            tagFinish(run, "error");
+            return;
+        }
+        tagAfter(run, kFirstSettledPollMs, ^{
+            tagRunCase(run);
+        });
+    });
+}
+
+class TagFixtureNotify : public process_locations_notify {
+public:
+    explicit TagFixtureNotify(TagRunPtr run) : m_run(std::move(run)) {}
+    void on_completion(metadb_handle_list_cref items) override {
+        TagRunPtr run = m_run;
+        metadb_handle_list copy(items);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (run->loaded || run->finished) return;
+            run->items = copy;
+            tagLoaded(run, "ok");
+        });
+    }
+    void on_aborted() override {
+        TagRunPtr run = m_run;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            tagLoaded(run, "aborted");
+        });
+    }
+
+private:
+    TagRunPtr m_run;
+};
+
+// The folder the plan names, if it's this launch's own: links resolved, below the plan's folder and not that folder. Its
+// files outside it, which nothing may write, are below the plan's folder too. "" for any other.
+std::string tagLaunchFolder(const std::string &given) {
+    const std::string launch = canonicalPath(directoryOf(g_planPath)), folder = canonicalPath(given);
+    return folder != launch && spl_probe::pathIsUnder(folder, launch) ? folder : std::string();
+}
+
+void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<TagRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->cases = tagCases(spec);
+    run->listColumns = stringField(spec, @"list_columns").UTF8String ?: "";
+    run->folder = tagLaunchFolder(stringField(spec, @"folder").fileSystemRepresentation ?: "");
+    run->outside = tagLaunchFolder(stringField(spec, @"outside").fileSystemRepresentation ?: "");
+    const bool folderOk = !run->folder.empty() && !run->outside.empty() && !spl_probe::pathIsUnder(run->outside, run->folder);
+    note("trial_begin", "index=%lu kind=tag_edit cases=%zu folder=%s", (unsigned long)index, run->cases.size(),
+         folderOk ? "ok" : "refused");
+    if (!folderOk || run->cases.empty()) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, folderOk ? "no_cases" : "folder_not_the_launchs");
+        tagFinish(run, "error");
+        return;
+    }
+    simplaylist::setProbeTagFolder(run->folder);
+    tagGuarded(run, ^{
+        const size_t active = playlist_manager::get()->get_active_playlist();
+        if (active != SIZE_MAX) run->previous = playlist_manager_v5::get()->playlist_get_guid(active);
+        pfc::string_list_impl paths;
+        for (const TagCase &one : run->cases) {
+            if (one.end == "direct") continue;
+            const std::string path = canonicalPath(run->folder + "/" + one.file);
+            if (path.empty() || path == run->folder || !spl_probe::pathIsUnder(path, run->folder)) {
+                tagLoaded(run, "missing");
+                return;
+            }
+            paths.add_item(path.c_str());
+        }
+        pfc::list_t<const char *> pointers;
+        for (t_size i = 0; i < paths.get_count(); i++) pointers.add_item(paths[i]);
+        playlist_incoming_item_filter_v2::get()->process_locations_async(
+            pointers, playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
+            nullptr, nullptr, nullptr, fb2k::service_new<TagFixtureNotify>(run));
+        afterMs((int64_t)(kTagLoadCapNs / NSEC_PER_MSEC), ^{
+            tagLoaded(run, "timeout");
+        });
+    });
+}
+
+void runTagEditTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startTagEdit(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -28442,6 +29164,8 @@ void runNextTrial() {
         runKindsTrial(index, trial, next);
     } else if ([name isEqualToString:@"fileinfo"]) {
         runFileInfoTrial(index, trial, next);
+    } else if ([name isEqualToString:@"tag_edit"]) {
+        runTagEditTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

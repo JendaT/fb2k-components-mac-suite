@@ -5819,6 +5819,98 @@ Shell's tab, B.6).
 
 **Runs:** none yet (2026-12-18). Before it runs: a probe build (`./Scripts/build_probe.sh`).
 
+## Tag editing
+
+S47: in-place tag editing in List and Rows (`docs/TAG_EDITING.md`). The trial proves on generated files that an edit writes
+what was asked and nothing else, and checks the assumptions in that document's "To prove in the sandbox". It is the only
+trial that writes to media files. Three locks keep it off any other:
+
+- The files are generated. `Scripts/fixtures/make_tag_fixture.py` makes the fixture once, in `<root>/fixtures/tags/`, and for
+  each launch copies in that launch's own out folder, `out/<launch>/tags/`.
+- No volume can be reached: the run copy has no volume bookmarks, and `check_volume_cut` ends the run if it does.
+- `TagWriter` in a probe build refuses every file outside the folder given to `setProbeTagFolder`, links resolved. The trial
+  gives it a folder only once that is, links resolved, inside the folder of the launch's own plan.
+
+`measure_open_path.sh --tag-edit --label <name>` runs one launch, row `tag_edit`, on a fresh run copy owned by the label, with
+the fields trial's provider registered (`--fields`) and a quit-check. A label, `--component`, `--dry-run` and `--no-daily-ok`,
+nothing else. About 4 min, not measured yet.
+
+The fixture: `full.flac` and `full.mp3` (ID3v2.4) with TITLE, two ARTIST and two GENRE values, ALBUM, DATE, TRACKNUMBER 3,
+TOTALTRACKS, COMMENT, a custom field, BPM, INITIALKEY, LYRICS of 100,000 characters and a picture; `bare.flac` and `bare.mp3`
+with only ALBUM ARTIST and ALBUM; `readonly.flac`; `sheet.cue` on a WAV. `bare.flac` has no padding, so a write has to move
+its audio.
+
+Each case is one edit on a copy of its own, so each file is held to one change. The cases are a table in the generator, which
+prints them as the launch's trial; the probe and the verdict read them from the plan. Each of these runs in List and in Rows:
+
+| No. | Case | What happens | Expected |
+|---|---|---|---|
+| 1 | title | a new title, Return | written |
+| 2 | artist, artist_mp3 | two values, the second changed | both values written |
+| 3 | album_removed | the field emptied | the tag is gone |
+| 4 | unchanged | Return with nothing typed | the file untouched, its time too |
+| 5 | escape | typed, then Esc | untouched |
+| 6 | track | the row shows 03 | starts from 3; 4 written |
+| 7 | track_total | 4/12 | refused, the field stays; untouched |
+| 8 | bare_title, bare_artist | no such tag; the row shows a fallback; Return | an empty field with the fallback in grey; untouched |
+| 9 | bpm, key, each also `_mp3`, `_new`, `_new_mp3` | changed, and added | written |
+| 10 | date, date_mp3 | changed | written |
+| 11 | readonly, cue | a mode 0444 file, a cue sheet's track | no field opens |
+| 12 | changed | the probe changes the title in the file before Return | a message, the file as the probe left it, the row up to date |
+| 13 | removed | the track leaves the playlist with the field open | closed, untouched |
+| 14 | moved | a track put in above right after Return | the right file written |
+| 16 | leave | the focus goes to the list | written |
+| 17 | switch | another playlist made active with text typed, then back | closed, untouched |
+| 18 | provider | a column with another component's field, empty for this track | no field opens |
+| 19 | custom, custom_new | a tag foobar2000 has no name of its own for | written |
+| 20 | already | the file gets the wanted title from the probe before Return | no write, no message, the row up to date |
+
+And once each, asked of `writeTag` itself, the only way to see its result:
+
+| No. | Case | Expected |
+|---|---|---|
+| 15 | no_folder, outside, link | refused: no folder given; a file beside the folder; that file through a link in the folder |
+| 21 | write, same, stale | step write with code 0; already; changed, with a message |
+
+In a styled case the row is made the only one selected through the host, then a press and a release go to the view's own
+`-mouseDown:` and `-mouseUp:` on the column's text, and `-firePendingLinkAt:` ends the double-click wait. Text goes into the
+field's editor by `-insertText:replacementRange:`; Return and Esc are its `-doCommandBySelector:`. The rest is the product.
+
+Lines:
+
+```
+# trial_begin    index= kind=tag_edit cases= folder=ok|refused
+# tag_fixture    index= files= status=ok|missing|aborted|timeout|no_playlist
+# tag_edit       index= case= n= file= field= style=list|rows|- why=-|<what stopped it> row= hit=0|1 waited=0|1
+                 opened=0|1 start= placeholder= shown= kept=0|1|- closed=0|1 before= after= shown_after= settled=0|1
+                 step=-|none|write|already|changed code= refused=0|1|- popup= popup_title= popup_text= console= ms=
+# trial_end      index= kind=tag_edit status=ok|error cases= elapsed_ms= guard_stops=
+```
+
+Text is in quotes and percent-encoded: the fixture's own words, never a path. `before` and `after` are the metadb's values,
+`shown` and `shown_after` the row's text. `step`, `code` and `refused` are `-` in a styled case: the product's save asks
+for no result, and the trial changes no product code to get one. There the file, the metadb, the row, any message and the
+console say what happened.
+
+`probe_report.py --tag-edit-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "Tag editing" section with every case. It has its own list of the cases and of which may write, so one lost from the
+plan, or turned round, fails. Then it reads the files, with its own FLAC and ID3v2 readers, against the fixture:
+
+- a file written has the wanted values, and every other field with all its values, every other block or frame, and the audio
+  as before. Padding, the order of fields, the FLAC vendor string, and the version and encoding of an ID3v2 tag may differ. So
+  may the spelling of a few names (ALBUMARTIST for ALBUM ARTIST). A tag after an MP3's audio counts as changed audio;
+- a file not written has the same bytes, size, time and mode; one the probe changed has that change alone;
+- nothing else is in the folders, and the fixture is unchanged. `tags-before.json` has the state before the launch.
+
+`Tests/probe_report_check.py` holds the verdict on a launch `Tests/fake_tag_edit.py` makes, with faults put in one at a time;
+the self-test's fake app uses the same file.
+
+Not covered: a real mouse and keyboard, the real double-click interval, an input method; the view hidden or its window
+closed with a save waiting; a file on a network volume, one in use by playback, and other formats; a file with several tracks
+inside other than a cue sheet; and a quit with a write running.
+
+**Runs:** none yet (2026-12-22).
+
 ## Census
 
 Whether a launch left the profile as it found it (W1, `code-reviews/2026-11-05-v2/p7-design.md`, D230 and §3.12). Phase 7's

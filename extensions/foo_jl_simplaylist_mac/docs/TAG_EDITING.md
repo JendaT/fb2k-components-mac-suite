@@ -61,6 +61,8 @@ every file while none is given. The result says `refused`, and the host isn't as
 
 ## To prove in the sandbox
 
+`measure_open_path.sh --tag-edit` runs the trial ("Tag editing" in `docs/OPEN_PATH_PROBE.md`).
+
 Each rule is in one place. If the trial shows it is wrong, change it there, not in the trial.
 
 | Assumption | Where |

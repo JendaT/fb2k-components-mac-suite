@@ -286,7 +286,7 @@ EOF
     # What the fake app does with a plan of timing, fixture or shots trials: writes what the
     # probe would, and for fixtures, the files the host would.
     cat > "$FAKE/fake_trials.py" <<'EOF'
-import hashlib, json, os, re, sqlite3, struct, sys, zlib
+import hashlib, importlib.util, json, os, re, sqlite3, struct, sys, zlib
 
 plan_path, events_path, mode, home = sys.argv[1:5]
 fake = os.environ["SPL_FAKE"]
@@ -1462,6 +1462,22 @@ def search_flow_trial(index, trial):
 # app_mode fields_stale the fourth round's headers never show its value; with fields_c10stale the switch back's don't, as a
 # build whose clean entry hid the refresh would (C10).
 fields_plan = any(t.get("kind") == "fields" for t in plan["trials"])
+
+# The tag editing trial (S47): Tests/fake_tag_edit.py makes the edits in the launch's files and has the lines. app_mode
+# tag_lost: one edit loses another field of its file.
+tag_edit_plan = any(t.get("kind") == "tag_edit" for t in plan["trials"])
+def tag_edit_trial(index, trial):
+    global now
+    now += 1000000
+    with open(os.path.join(fake, "tag_env"), "w") as f:
+        f.write(os.environ.get("SPL_PROBE_FIELDS", "unset"))
+    sys.dont_write_bytecode = True  # the module is in the worktree
+    with open(os.path.join(fake, "tag_edit_module")) as f:
+        spec = importlib.util.spec_from_file_location("fake_tag_edit", f.read().strip())
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines.extend(module.run(trial, index, now, "rows_bpm_mp3" if mode == "tag_lost" else None))
+
 def fields_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_FIELDS") == "1"
@@ -1778,6 +1794,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "fields":
         fields_trial(index, trial)
+        continue
+    if kind == "tag_edit":
+        tag_edit_trial(index, trial)
         continue
     if kind == "search":
         search_trial(index, trial)
@@ -2616,7 +2635,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
+if decorated_plan or fields_plan or tag_edit_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2716,7 +2735,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
     # after that step's begin line, no plan_done, and a crash report of this pid.
@@ -4629,7 +4648,7 @@ same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vc
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
 
 # How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
-REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds or --fileinfo): no timing runs on its layout or with its keys"
+REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo or --tag-edit): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -6421,6 +6440,53 @@ expect_measure "numbers that can't be written fail it, whatever the verdict" 2 -
 output_has "the verdict was a pass" "Search stream: pass"
 output_has "says so" "the numbers couldn't be written to $ROOT/out/ss5.search_stream.md"
 /bin/rm -rf "${ROOT:?}/run"
+
+section "measure_open_path.sh: tag editing (S47)"
+TAG_FIXTURE_SCRIPT="$(cd "$(dirname "$DRIVER")" && pwd)/fixtures/make_tag_fixture.py"
+printf '%s\n' "$(cd "$(dirname "$DRIVER")/../Tests" && pwd)/fake_tag_edit.py" > "$FAKE/tag_edit_module"
+expect_measure "it needs a label" 1 -- --tag-edit
+expect_measure "not with File Info" 1 -- --tag-edit --fileinfo --label te0
+output_has "says so" "--tag-edit takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search stream" 1 -- --search-stream --tag-edit --label te0
+output_has "says so" "--tag-edit takes a label"
+expect_measure "nor a reused copy" 1 -- --tag-edit --reuse-run --label te0
+expect_measure "nor a style, as it has both" 1 -- --tag-edit --style rows --label te0
+expect_measure "a dry run" 0 -- --tag-edit --label tedry --dry-run
+output_has "the fixture to make, under the probe root" "fixtures/make_tag_fixture.py --root $ROOT"
+output_has "no volume to reach" "--no-volume-bookmarks"
+output_has "the launch's own copies" "fixtures/make_tag_fixture.py --root $ROOT --launch $ROOT/out/tedry.tag_edit.r1.app.a1"
+output_has "the field provider" "--plan-file $ROOT/out/tedry.tag_edit.r1.app.a1/plan-input.json --fields"
+output_has "the verdict to come" "probe_report.py --tag-edit-verdict"
+same "it writes nothing" "$(launch_folders tedry)" "0"
+same "nor the fixture" "$([ -e "$ROOT/fixtures" ] && echo there || echo none)" "none"
+expect_measure "the launch" 0 -- --tag-edit --label te1
+output_has "its verdict" "Tag editing: pass"
+same "the fixture is under the probe root" "$(ls "$ROOT/fixtures/tags" | tr '\n' ' ')" "bare.flac bare.mp3 full.flac full.mp3 readonly.flac sheet.cue sheet.wav "
+same "its copies are in the launch's folder" "$(ls -d "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac")" "$ROOT/out/te1.tag_edit.r1.app.a1/tags/list_title/full.flac"
+same "with the field provider" "$(cat "$FAKE/tag_env")" "1"
+same "no volume bookmark in its copy" "$(grep '^volume_bookmarks=' "$ROOT/out/te1.tag_edit.r1.app.a1/measure.done")" "volume_bookmarks=0"
+same "its quit checked" "$(inflight_status te1.tag_edit.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "te1.tag_edit"
+same "the label report's section, every check passed" "$(report_of te1 | grep -c '^| .* | pass | ')" "9"
+expect_measure "a rerun has nothing to do" 0 -- --tag-edit --label te1
+output_has "says so" "tag_edit: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label te1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$ROOT" --launch "$ROOT/out/te1.tag_edit.r1.app.a1" > /dev/null 2>&1
+same "copies are made once" "$?" "2"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$ROOT" --launch "$ROOT/run" > /dev/null 2>&1
+same "and only in a folder under out" "$?" "2"
+echo tag_lost > "$FAKE/app_mode"
+expect_measure "an edit that lost another field fails it" 2 -- --tag-edit --label te2
+output_has "says which check" "Tag editing: fail: Each file written has the wanted values, and every other field, block and audio byte as before"
+if report_of te2 | grep -q 'rows_bpm_mp3: COMMENT is none, not Fixture comment'; then ok; else bad "the report doesn't name the lost field"; fi
+/bin/rm -f "${FAKE:?}/app_mode"
+printf 'x' >> "$ROOT/fixtures/tags/sheet.cue"
+expect_measure "a fixture that differs stops it before a launch" 1 -- --tag-edit --label te3
+same "with none" "$(launch_folders te3)" "0"
+python3 -I "$TAG_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1
+same "a root in the repo is refused" "$?" "2"
+/bin/rm -rf "${ROOT:?}/fixtures" "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"
 expect_measure "it needs a label" 1 -- --group-pattern
