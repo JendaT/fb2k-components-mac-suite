@@ -92,6 +92,7 @@ void testTheStyleCategoriesLink() {
         {@selector(links_mouseGone), "links_mouseGone"},
         {@selector(links_viewportMoved), "links_viewportMoved"},
         {@selector(links_layoutReloaded), "links_layoutReloaded"},
+        {@selector(links_textsChanged), "links_textsChanged"},
         {@selector(links_pressedAt:), "links_pressedAt:"},
         {@selector(links_mouseUp:), "links_mouseUp:"},
         {@selector(links_dropPressed), "links_dropPressed"},

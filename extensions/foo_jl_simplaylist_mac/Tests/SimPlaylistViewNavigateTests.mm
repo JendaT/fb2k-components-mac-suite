@@ -630,6 +630,33 @@ void testWhichGenres() {
     CHECK_EQ(in.delegate.linkValueRequests, 3, "and again after an edit of tags");
 }
 
+// A tag edit made elsewhere, the mouse still over the cell: the genre under it is underlined, not the old one's place.
+void testGenresChangedUnderTheMouse() {
+    g_context = "genres changed under the mouse";
+    LinkHost in = genreHost(@[@"House", @"Techno"], 300, ColumnAlignmentLeft, kSecond);
+    const auto become = [&](NSArray<NSString *> *genres) {
+        in.delegate.genres = genres;
+        in.source.cells = @[@"Title", [genres componentsJoinedByString:@", "]];
+        [in.view() clearFormattedValuesCache];
+        drainMain();
+    };
+    const NSRect cell = in.cell(3, kSecond);
+    in.move(NSMakePoint(NSMinX(cell) + 4, NSMidY(cell)));
+    CHECK(hovered(in) == "House" && NSEqualRanges(in.view()->_links.hoverRange, NSMakeRange(0, 5)), "the first");
+    become(@[@"Drum & Bass", @"House"]);
+    CHECK(hovered(in) == "Drum & Bass", "the one there now");
+    CHECK(NSEqualRanges(in.view()->_links.hoverRange, NSMakeRange(0, 11)), "underlined whole");
+    become(@[]);
+    CHECK(hovered(in).empty() && !in.view().hand, "none, and no hand, once they are gone");
+
+    become(@[@"House"]);
+    CHECK(hovered(in).empty(), "with no genre hovered nothing is looked at again");
+    in.move(NSMakePoint(NSMinX(cell) + 4, NSMidY(cell)));
+    [in.view() links_mouseGone];
+    become(@[@"Techno"]);
+    CHECK(hovered(in).empty(), "nor with the mouse elsewhere");
+}
+
 void testFromGenreToGenre() {
     g_context = "from one genre to another";
     NSArray<NSString *> *two = @[@"House", @"Techno"];
@@ -1181,6 +1208,7 @@ int main() {
         testGenresCut();
         testWhichGenres();
         testFromGenreToGenre();
+        testGenresChangedUnderTheMouse();
         testHoverDraws();
         testCursor();
         testCursorWithNoLinks();

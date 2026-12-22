@@ -565,6 +565,17 @@ int main(void) {
         ColumnDefinition *other = entry(@"Genre", @"[%genre%]", 90);
         r = resolve(@[other], @[], @[withId(@"custom.g", entry(@"Genre", @"[%genre%]", 90))]);
         checkArray(idsOf(r.columns), @[@"custom.g"], "but not one with a pattern of its own");
+        ColumnDefinition *edited = withId(@"custom.g", entry(@"Genre", @"$meta(genre,0)", 60));
+        r = resolve(@[other], @[], @[edited]);
+        checkArray(idsOf(r.columns), @[@"custom.g"], "nor one whose custom column has a newer pattern");
+        CHECK([r.columns[0].pattern isEqualToString:@"$meta(genre,0)"], "which it follows");
+        CHECK_FLOAT_EQ(r.columns[0].width, 90, "at its own width");
+        r = resolve(@[other], @[withId(@"sdk.G", entry(@"Genre", @"%provided genre%", 60))], @[]);
+        checkArray(idsOf(r.columns), @[@"sdk.G"], "nor a component's");
+        CHECK([r.columns[0].pattern isEqualToString:@"%provided genre%"], "with the component's pattern");
+        r = resolve(@[other], @[], @[]);
+        checkArray(idsOf(r.columns), @[@"legacy.Genre"], "with neither it keeps its pattern");
+        CHECK(!r.columns[0].hidden, "and is shown");
     }
     {
         g_context = "row2-catalogue-same-pattern";

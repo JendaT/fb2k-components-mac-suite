@@ -679,7 +679,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 - (void)clearFormattedValuesCache {
     [_formattedValuesCache removeAllObjects];
     [_rowsTextCache removeAllObjects];
-    _links.genres = simplaylist::GenreCell{};
+    [self links_textsChanged];
 }
 
 - (void)queuePositionsChanged {

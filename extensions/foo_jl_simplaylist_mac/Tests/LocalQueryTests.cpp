@@ -138,7 +138,7 @@ void testBpm() {
     CHECK(rangesAre(parse("bpm:120-130 bpm:128-140"), {{120, 130}, {128, 140}}), "two");
     p = parse("bpm:fast");
     CHECK(p.kind == Kind::Prefixed && p.bpm.size() == 1 && !p.bpm[0].holds(128), "no number: a range that holds nothing");
-    CHECK(parse("bpm:").kind == Kind::Empty && !localOnly(parse("bpm:")), "dangling alone");
+    CHECK(parse("bpm:").kind == Kind::Empty, "dangling alone");
     CHECK_STR(build(parse("bpm: artist:x")), "artist HAS \"x\"", "the next token a prefix: no value taken from it");
     CHECK(parse("bpm: artist:x").bpm.empty(), "and none kept");
     p = parse("artist: bpm:128");
@@ -159,6 +159,18 @@ void testBpm() {
     CHECK_STR(build(p), "bpm:128 AND jazz", "as typed");
     CHECK(!localOnly(parse("john coltrane")) && !localOnly(parse("")), "plain words and no text are every source's");
     CHECK(localOnly(parse("%date% IS 2001")) && localOnly(parse("artist:x")), "syntax and the other prefixes are not");
+}
+
+// A prefix half typed is no text for the other sources.
+void testDanglingPrefixes() {
+    g_context = "a prefix with no value";
+    for (const std::string prefix : {"artist:", "album:", "title:", "year:", "genre:", "bpm:", "GENRE:", "bpm:\"\""}) {
+        CHECK(parse(prefix).kind == Kind::Empty && localOnly(parse(prefix)), "alone: Local's alone");
+        const Parsed after = parse("jazz " + prefix);
+        CHECK(after.kind == Kind::Words && after.text == "jazz", "after a word: the word is searched");
+        CHECK(localOnly(after) && !needsCore(after), "by Local alone, on either engine");
+    }
+    CHECK(!localOnly(parse("composer:")) && !localOnly(parse("jazz bpm")), "an unknown prefix and a bare name are words");
 }
 
 void testWords() {
@@ -212,6 +224,7 @@ int main() {
     testPrefixes();
     testGenre();
     testBpm();
+    testDanglingPrefixes();
     testWords();
     testNarrows();
     TEST_MAIN_END();

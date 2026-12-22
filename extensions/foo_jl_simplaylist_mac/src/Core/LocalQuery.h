@@ -14,7 +14,8 @@
 //    Syntax runs as typed, on the core's index whatever the engine setting; prefixes inside it aren't converted.
 //  - Prefixed: any artist:, album:, title:, year:, genre: or bpm: token (the name in any case) with a value. The value is
 //    the rest of the token, a double-quoted run (spaces kept, the closing quote optional), or, when the token ends at the
-//    colon, the next token. A prefix with no value (typing "artist:" so far) is dropped. Text with a clause, any prefix but
+//    colon, the next token. A prefix with no value (typing "artist:" so far) is dropped, but the text stays
+//    Local's alone (localOnly), so no other source searches for a prefix half typed. Text with a clause, any prefix but
 //    bpm:, runs on the core's index too, as clauses joined by AND: `artist HAS "v"` (year: is date), and every other word
 //    as `"<the own index's eight fields>" HAS "w"`.
 //    bpm: is no clause (S48): a number or a range (TagValues::bpmRange), whole BPMs, that the Local source compares itself
@@ -59,6 +60,7 @@ struct Parsed {
     std::vector<Clause> clauses;     // Prefixed only
     std::vector<TagValues::BpmRange> bpm;  // Prefixed only: each bpm:'s (S48)
     std::vector<std::string> words;  // Words and Prefixed: the tokens that aren't clauses, split at double quotes
+    bool prefix = false;             // any prefix in it, with a value or not; never with Syntax
 };
 
 // The fields the own index joins for a track, and that a Prefixed query's words are matched in (S30).
@@ -214,6 +216,7 @@ inline Parsed parse(std::string_view typed) {
             kept += tokens[i];
             continue;
         }
+        parsed.prefix = true;
         std::string_view value = std::string_view(tokens[i]).substr(valueAt);
         if (value.empty() && i + 1 < tokens.size()) {
             std::optional<Field> nextField;
@@ -261,8 +264,9 @@ inline std::string build(const Parsed &parsed) {
 // bpm: is none.
 inline bool needsCore(const Parsed &parsed) { return parsed.kind == Kind::Syntax || !parsed.clauses.empty(); }
 
-// Whether only Local understands the text: syntax, or any prefix, bpm: included (S48). No other source searches it.
-inline bool localOnly(const Parsed &parsed) { return parsed.kind == Kind::Syntax || parsed.kind == Kind::Prefixed; }
+// Whether only Local understands the text: syntax, or any prefix, bpm: included (S48), before its value is typed too. No
+// other source searches it.
+inline bool localOnly(const Parsed &parsed) { return parsed.kind == Kind::Syntax || parsed.prefix; }
 
 // Whether next's hits on the own index are all among prev's, so next may search prev's hits alone: every word of prev
 // is inside some word of next (a track holding the longer word holds the shorter). Both are Words texts' words, folded;

@@ -108,6 +108,8 @@ struct LinkState {
 - (void)links_mouseGone;
 - (void)links_viewportMoved;
 - (void)links_layoutReloaded;
+// The rows' texts are read again: a hovered genre's place in its cell may be another one now, so it is found again.
+- (void)links_textsChanged;
 
 // A press and the mouse coming up, after what they do today; a press that is no longer a click; and one that has become a
 // drag, whose text isn't underlined, nor the hand shown, until the mouse next moves over the view.

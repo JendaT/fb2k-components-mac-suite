@@ -978,7 +978,8 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
   engines. Made at the first link or `bpm:` search, then with every rebuild before the new corpus takes over, and kept current by
   tag edits. A link resolves by it over all of Local, as S43's do.
 - **Typed (amends S31):** `genre:` is a clause on the core's index, as `artist:` is. `bpm:128` and `bpm:125-130` are SimPlaylist's own and are
-  taken out of the text before either engine sees it. Both go to Local alone.
+  taken out of the text before either engine sees it. Both go to Local alone, as does any text with a prefix whose value isn't
+  typed yet.
 - **`entity` (amends 5.5):** `kind` is also year, genre or bpm, with the key as its id.
 - **Memory (amends S30's "about 100 bytes per track"):** the table is about 8 bytes per track and each genre's name once; the
   handle-to-row map a tag edit needs is a few MB at 100,000 tracks, which the own engine has already [inference].

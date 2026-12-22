@@ -184,7 +184,10 @@ private:
     }
 
     void claimRest(ColumnDefinition *column) {
-        if (m_builtinsByName[column.name]) {
+        ColumnDefinition *builtin = m_builtinsByName[column.name];
+        // Genre joined the built-ins last (S48), when people had a Genre of their own or a component's: it goes on
+        // following that one, and only with none is it a built-in whose pattern was changed.
+        if (builtin && ![builtin.identifier isEqualToString:@"builtin.genre"]) {
             becomeLegacy(column);
             return;
         }
@@ -221,7 +224,7 @@ private:
             return;
         }
         becomeLegacy(column);
-        column.hidden = YES;
+        column.hidden = builtin == nil;
     }
 
     ColumnDefinition *_Nullable resolveCustomId(ColumnDefinition *column) {

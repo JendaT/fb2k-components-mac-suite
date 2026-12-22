@@ -92,16 +92,17 @@ constexpr CGFloat kHoverMargin = 2;
 #pragma mark - The hover
 
 - (void)links_setHover:(const Link &)link rect:(NSRect)rect {
-    if (link == _links.hover && NSEqualRects(rect, _links.hoverRect)) return;
+    NSRange range = NSMakeRange(NSNotFound, 0);
+    if (link.kind == LinkKind::Genre) {
+        for (const simplaylist::GenreCell::Part &part : _links.genres.parts) {
+            if (NSEqualRects(part.rect, rect)) range = part.range;
+        }
+    }
+    if (link == _links.hover && NSEqualRects(rect, _links.hoverRect) && NSEqualRanges(range, _links.hoverRange)) return;
     const NSRect before = _links.hover ? _links.hoverRect : NSZeroRect;
     _links.hover = link;
     _links.hoverRect = link ? rect : NSZeroRect;
-    _links.hoverRange = NSMakeRange(NSNotFound, 0);
-    if (link.kind == LinkKind::Genre) {
-        for (const simplaylist::GenreCell::Part &part : _links.genres.parts) {
-            if (NSEqualRects(part.rect, rect)) _links.hoverRange = part.range;
-        }
-    }
+    _links.hoverRange = range;
     for (const NSRect changed : {before, _links.hoverRect}) {
         if (!NSIsEmptyRect(changed)) [self setNeedsDisplayInRect:NSInsetRect(changed, -kHoverMargin, -kHoverMargin)];
     }
@@ -176,6 +177,11 @@ constexpr CGFloat kHoverMargin = 2;
     _links.pressed = Link{};
     [self links_setHover:Link{} rect:NSZeroRect];
     if (_links.mouseInside) [self links_queueRecheck];
+}
+
+- (void)links_textsChanged {
+    _links.genres = simplaylist::GenreCell{};
+    if (_links.mouseInside && _links.hover.kind == LinkKind::Genre) [self links_queueRecheck];
 }
 
 - (void)links_queueRecheck {

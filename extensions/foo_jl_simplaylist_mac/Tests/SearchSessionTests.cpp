@@ -1027,6 +1027,14 @@ void testLocalOnly() {
     s.typed(2000, "bpm:128", true, false);
     CHECK(s.due(2149).empty(), "under core Local's own debounce holds");
     CHECK(sourcesOf(s.due(2150)) == std::vector<size_t>({kLocal}), "and no more");
+
+    // "jazz", then "jazz bpm:" on the way to a number.
+    s.setDebounce(kLocal, 0);
+    s.typed(3000, "jazz", false, false);
+    CHECK(sourcesOf(s.due(3400)) == std::vector<size_t>({kLocal, kTidal}), "plain words are both sources'");
+    CHECK(s.typed(3500, "jazz bpm:", true, false) == std::vector<size_t>({kLocal, kTidal}), "a prefix ends TIDAL's search");
+    CHECK(sourcesOf(s.due(100000)) == std::vector<size_t>({kLocal}), "and starts none there");
+    CHECK_STR(s.line(kTidal, 100000).text, "Query syntax searches Local only", "whose line says why");
 }
 
 // Design 3.2, S47: Local, TIDAL, Mixcloud, SoundCloud, then the others by name, however they were enumerated.
