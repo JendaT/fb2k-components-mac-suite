@@ -19,14 +19,17 @@
 typedef NS_ENUM(NSInteger, StubMode) {
     StubModeRespond = 0,  // answer at once with status and body
     StubModeHang,         // hold the request open (releaseHung or a cancel ends it)
+    StubModeFail,         // fail at once with an NSURLErrorDomain code
 };
 
 @interface StubReply : NSObject
 @property (nonatomic) StubMode mode;
 @property (nonatomic) NSInteger status;
 @property (nonatomic, copy) NSData *body;
+@property (nonatomic) NSInteger errorCode;
 + (instancetype)status:(NSInteger)status json:(id)json;
 + (instancetype)hang;
++ (instancetype)failWithCode:(NSInteger)code;
 @end
 
 @implementation StubReply
@@ -40,6 +43,12 @@ typedef NS_ENUM(NSInteger, StubMode) {
 + (instancetype)hang {
     StubReply *r = [StubReply new];
     r.mode = StubModeHang;
+    return r;
+}
++ (instancetype)failWithCode:(NSInteger)code {
+    StubReply *r = [StubReply new];
+    r.mode = StubModeFail;
+    r.errorCode = code;
     return r;
 }
 @end
@@ -115,6 +124,11 @@ static NSObject *g_stubLock;
     }
     if (!reply) reply = [StubReply status:500 json:nil];
     if (reply.mode == StubModeRespond) [self answerWithStatus:reply.status body:reply.body];
+    if (reply.mode == StubModeFail) {
+        _finished = YES;
+        [self.client URLProtocol:self
+                didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:reply.errorCode userInfo:nil]];
+    }
 }
 
 - (void)stopLoading {

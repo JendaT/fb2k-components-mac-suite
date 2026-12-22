@@ -261,6 +261,21 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
+# C++20 for shared/jl_source_contract.h; the later -std wins.
+echo "==> Compiling unit tests (SourceEngine)..."
+clang++ "${OBJCXX_FLAGS[@]}" -std=c++20 \
+    "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
+    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
+    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
+    "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
+    "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/source_engine_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
@@ -287,3 +302,4 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/source_mapping_tests"
 "$TEST_BUILD_DIR/search_service_tests"
+"$TEST_BUILD_DIR/source_engine_tests"
