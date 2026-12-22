@@ -37,6 +37,7 @@ void testColumnField() {
         {"builtin.tracknumber", "%tracknumber%", "TRACKNUMBER"}, {"builtin.artist", "%artist%", "ARTIST"},
         {"builtin.artist", "[%artist%]", "ARTIST"},              {"builtin.album", "%album%", "ALBUM"},
         {"builtin.title", "%title%", "TITLE"},                   {"builtin.date", "%date%", "DATE"},
+        {"builtin.genre", "%genre%", "GENRE"},
         {"builtin.bpm", "%BPM%", "BPM"},                         {"builtin.key", kKeyPattern, "INITIAL KEY"},
     };
     for (const auto &row : builtins) {
@@ -128,6 +129,7 @@ void testDisplayName() {
     CHECK(displayName(*columnField("builtin.tracknumber", "%tracknumber%")) == "Track number", "Track number");
     CHECK(displayName(*columnField("builtin.key", kKeyPattern)) == "Key", "Key");
     CHECK(displayName(*columnField("custom.1", "%initialkey%")) == "Key", "under either name");
+    CHECK(displayName(*columnField("builtin.genre", "%genre%")) == "Genre", "Genre");
     CHECK(displayName(*columnField("custom.1", "%composer%")) == "COMPOSER", "any other by its tag");
 }
 

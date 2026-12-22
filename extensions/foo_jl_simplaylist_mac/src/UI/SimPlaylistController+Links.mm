@@ -11,10 +11,14 @@
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistView.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/SearchFold.h"
+#include "../Core/TagValues.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SdkPlaylistHost.h"
+#include "../Integration/TagRead.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -34,6 +38,19 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
     pfc::string8 text;
     if (track.is_empty() || script.is_empty() || !track->format_title(nullptr, text, script, nullptr)) return {};
     return LocalGroups::split(text.c_str());
+}
+
+// Where a track's link of that kind leads; value: which genre, as the tag has it. Empty when the track has no such thing,
+// or not that genre.
+BrowserLinks::LinkTarget targetOf(LinkKind kind, const std::string &value, const metadb_handle_ptr &track) {
+    if (!BrowserLinks::tagKind(kind)) return BrowserLinks::linkTarget(kind, fieldsOf(track));
+    const simplaylist::TagTexts texts = simplaylist::tagTextsOf(track);
+    if (kind == LinkKind::Year) return BrowserLinks::yearTarget(texts.date);
+    if (kind == LinkKind::Bpm) return BrowserLinks::bpmTarget(texts.bpm);
+    const std::string key = tagKey(value);
+    const std::vector<std::string> genres = TagValues::genresOf(texts.genres);
+    const bool has = std::any_of(genres.begin(), genres.end(), [&](const std::string &genre) { return tagKey(genre) == key; });
+    return has ? BrowserLinks::genreTarget(value, key) : BrowserLinks::LinkTarget{};
 }
 
 }  // namespace
@@ -91,8 +108,19 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
 }
 
 - (nullable NSString *)linkKeyOfKind:(LinkKind)kind atIndex:(NSInteger)index {
-    const std::string key = BrowserLinks::linkTarget(kind, fieldsOf([self linkTrackAt:index])).key;
+    const std::string key = targetOf(kind, {}, [self linkTrackAt:index]).key;
     return [NSString stringWithUTF8String:key.c_str()];
+}
+
+- (nullable NSArray<NSString *> *)linkValuesOfKind:(LinkKind)kind atIndex:(NSInteger)index {
+    if (kind != LinkKind::Genre) return nil;
+    NSMutableArray<NSString *> *values = [NSMutableArray array];
+    for (const std::string &genre : simplaylist::tagTextsOf([self linkTrackAt:index]).genres) {
+        NSString *value = [NSString stringWithUTF8String:genre.c_str()];
+        if (!value) return nil;  // not UTF-8: what is drawn isn't it either
+        [values addObject:value];
+    }
+    return values;
 }
 
 - (LinkKind)linkKindForRange:(NSRange)range {
@@ -113,11 +141,11 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
 
 // The wait is over. An edit the callbacks noted and no flush has brought yet would have cancelled it, so it is brought
 // first: the index is the clicked track's only while the list is as it was.
-- (void)goToLink:(LinkKind)kind atIndex:(NSInteger)index {
+- (void)goToLink:(LinkKind)kind value:(NSString *)value atIndex:(NSInteger)index {
     const uint64_t list = self->_linkListSerial;
     SimPlaylistCallbackManager::instance().flushPendingNow();
     if (self->_linkListSerial != list) return;
-    [self goTo:kind fromTrack:[self linkTrackAt:index]];
+    [self goTo:kind value:value fromTrack:[self linkTrackAt:index]];
 }
 
 - (nullable NSString *)goToTitleOfKind:(LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
@@ -126,10 +154,33 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
     return title.empty() ? nil : [NSString stringWithUTF8String:title.c_str()] ?: @"";
 }
 
-- (void)goTo:(LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
+- (NSArray<SimPlaylistGoToTag *> *)goToTagsForTrack:(const metadb_handle_ptr &)track {
+    NSMutableArray<SimPlaylistGoToTag *> *tags = [NSMutableArray array];
+    if (track.is_empty() || ![self linksLive]) return tags;
+    const simplaylist::TagTexts texts = simplaylist::tagTextsOf(track);
+    const auto add = [&](LinkKind kind, const BrowserLinks::LinkTarget &target, const std::string &value) {
+        NSString *title = [NSString stringWithUTF8String:BrowserLinks::goToTitle(kind, target.label).c_str()];
+        NSString *held = [NSString stringWithUTF8String:value.c_str()];
+        if (title.length == 0 || !held) return;
+        [tags addObject:[[SimPlaylistGoToTag alloc] initWithTitle:title kind:kind value:held]];
+    };
+    add(LinkKind::Year, BrowserLinks::yearTarget(texts.date), {});
+    add(LinkKind::Bpm, BrowserLinks::bpmTarget(texts.bpm), {});
+    std::vector<std::string> seen;
+    for (const std::string &genre : TagValues::genresOf(texts.genres)) {
+        const std::string key = tagKey(genre);
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
+        seen.push_back(key);
+        add(LinkKind::Genre, BrowserLinks::genreTarget(genre, key), genre);
+    }
+    return tags;
+}
+
+- (void)goTo:(LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
     BrowserLinks::Navigation go;
     go.kind = kind;
-    go.target = BrowserLinks::linkTarget(kind, fieldsOf(track));
+    go.target = targetOf(kind, value.UTF8String ?: "", track);
+    if (const auto tag = BrowserLinks::tagKind(kind)) go.tag = TagValues::Ref{*tag, go.target.key};
     go.fromBrowserPanel = self->_playlistView.showsBrowser;
     id<SimPlaylistSearchFieldOwner> element =
         simplaylist::navigationOwner(self.view, go.fromBrowserPanel, [self browserPanelVisible]);

@@ -679,6 +679,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 - (void)clearFormattedValuesCache {
     [_formattedValuesCache removeAllObjects];
     [_rowsTextCache removeAllObjects];
+    _links.genres = simplaylist::GenreCell{};
 }
 
 - (void)queuePositionsChanged {
@@ -1493,6 +1494,18 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     return [self cellForIndex:playlistIndex column:column text:value].text;
 }
 
+- (std::vector<NSRect>)cellPartRectsForIndex:(NSInteger)playlistIndex
+                                      column:(NSInteger)column
+                                      ranges:(const std::vector<NSRange> &)ranges {
+    NSString *text = nil;
+    const simplaylist::TextCell cell = [self cellForIndex:playlistIndex column:column text:&text];
+    if (text.length == 0) return std::vector<NSRect>(ranges.size(), NSZeroRect);
+    NSString *mark = column == 0 ? [self firstColumnMarkForIndex:playlistIndex] : @"";
+    std::vector<NSRange> drawn = ranges;
+    for (NSRange &range : drawn) range.location += mark.length;
+    return simplaylist::drawing::partRects([mark stringByAppendingString:text], cell.font, drawn, cell.cell, cell.alignment);
+}
+
 // Draw track row with lazy column formatting
 - (void)drawSparseTrackRow:(NSInteger)playlistIndex inRect:(NSRect)rect selected:(BOOL)selected playing:(BOOL)playing
                 decoration:(RowDecoration *)decoration {
@@ -1533,6 +1546,10 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     CGFloat textHeight = fonts.textHeight();
     CGFloat verticalPadding = round((rect.size.height - textHeight) / 2.0);
     const int hoveredPlace = [self links_hoveredPlaceAtIndex:playlistIndex];  // -1 but for the link under the mouse (K6)
+    NSRange hoveredPart = _links.hoverRange;  // one genre of several (S48), in the drawn text once a mark is before it
+    if (hoveredPlace == 0 && hoveredPart.location != NSNotFound) {
+        hoveredPart.location += [self firstColumnMarkForIndex:playlistIndex].length;
+    }
 
     // Decoration status icon in the leading gutter column
     if (_decorationGutterWidth > 0 && decoration.iconId != 0) {
@@ -1596,7 +1613,10 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
                                range:NSMakeRange(0, struck.length)];
                 attrStr = struck;
             }
-            if (hoveredPlace == (int)colIndex) attrStr = simplaylist::drawing::underlined(attrStr);
+            if (hoveredPlace == (int)colIndex) {
+                attrStr = hoveredPart.location == NSNotFound ? simplaylist::drawing::underlined(attrStr)
+                                                             : simplaylist::drawing::underlined(attrStr, hoveredPart);
+            }
             [attrStr drawInRect:colRect];
         } else {
             // Draw normally (or queue accent)
@@ -1610,8 +1630,13 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
                 struck[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
                 attrs = struck;
             }
-            if (hoveredPlace == (int)colIndex) attrs = simplaylist::drawing::underlined(attrs);
-            [value drawInRect:colRect withAttributes:attrs];
+            if (hoveredPlace == (int)colIndex && hoveredPart.location != NSNotFound) {
+                NSAttributedString *whole = [[NSAttributedString alloc] initWithString:value attributes:attrs];
+                [simplaylist::drawing::underlined(whole, hoveredPart) drawInRect:colRect];
+            } else {
+                if (hoveredPlace == (int)colIndex) attrs = simplaylist::drawing::underlined(attrs);
+                [value drawInRect:colRect withAttributes:attrs];
+            }
         }
         x += col.width;
     }

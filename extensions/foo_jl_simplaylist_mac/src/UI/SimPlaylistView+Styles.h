@@ -199,6 +199,10 @@ struct GroupCovers {
 - (NSRect)rows_columnTextRectForIndex:(NSInteger)playlistIndex
                                column:(NSInteger)column
                                  text:(NSString *_Nullable *_Nullable)text;
+// Where parts of a shown column's text are drawn (S48): UTF-16 ranges in it, a rect each, empty for one that isn't seen.
+- (std::vector<NSRect>)rows_columnPartRectsForIndex:(NSInteger)playlistIndex
+                                             column:(NSInteger)column
+                                             ranges:(const std::vector<NSRange> &)ranges;
 #if SIMPLAYLIST_PROBE
 // The probe's answers in Rows (Y7; SimPlaylistView.h's OpenPathProbe category says what each is for): each detected
 // group's first cell that reaches below the view's top, and a drawn cover's cell across its row's full height.

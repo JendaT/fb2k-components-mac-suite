@@ -102,6 +102,10 @@ void testTheStyleCategoriesLink() {
         g_context = std::string("Links entry point ") + entry.name;
         CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Links file is linked");
     }
+    // S48: where the links' file asks for the parts of a text.
+    CHECK([SimPlaylistView instancesRespondToSelector:@selector(cellPartRectsForIndex:column:ranges:)] &&
+              [SimPlaylistView instancesRespondToSelector:@selector(rows_columnPartRectsForIndex:column:ranges:)],
+          "List and Rows say where a genre is");
     // S47: what SimPlaylistView.mm and the links' file call of the tag edit's.
     const Entry edits[] = {
         {@selector(edit_becameFirstResponder), "edit_becameFirstResponder"},

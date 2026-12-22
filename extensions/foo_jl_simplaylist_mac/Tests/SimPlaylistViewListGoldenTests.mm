@@ -133,6 +133,13 @@ NSString *rangesOf(NSIndexSet *set) {
     return nil;
 }
 
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"linkValues %ld", (long)playlistIndex]];
+    return nil;
+}
+
 - (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
     [_log addObject:[NSString stringWithFormat:@"linkKind %@", NSStringFromRange(range)]];
     return BrowserLinks::LinkKind::None;
@@ -140,6 +147,7 @@ NSString *rangesOf(NSIndexSet *set) {
 
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
      atPlaylistIndex:(NSInteger)playlistIndex {
     [_log addObject:[NSString stringWithFormat:@"navigate %ld", (long)playlistIndex]];
 }

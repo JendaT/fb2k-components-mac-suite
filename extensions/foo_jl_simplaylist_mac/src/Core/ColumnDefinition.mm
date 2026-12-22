@@ -71,7 +71,7 @@ static NSMutableDictionary *mergedOverStored(id _Nullable stored, NSDictionary *
     if ([identifier isEqualToString:@"builtin.title"] || [identifier isEqualToString:@"builtin.title_track_artist"]) {
         _presentation = ColumnPresentationTitle;
     } else if ([identifier isEqualToString:@"builtin.artist"] || [identifier isEqualToString:@"builtin.album"] ||
-               [identifier isEqualToString:@"builtin.artist_album"]) {
+               [identifier isEqualToString:@"builtin.artist_album"] || [identifier isEqualToString:@"builtin.genre"]) {
         _presentation = ColumnPresentationCredit;
     } else if ([identifier isEqualToString:@"builtin.duration"]) {
         _presentation = ColumnPresentationDuration;
@@ -203,6 +203,7 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
         builtInColumn(@"title", @"Title", @"%title%", 250, ColumnAlignmentLeft, YES),
         builtInColumn(@"title_track_artist", @"Title / track artist", @"%title%[ / %track artist%]", 250, ColumnAlignmentLeft, YES),
         builtInColumn(@"date", @"Date", @"%date%", 60, ColumnAlignmentLeft),
+        builtInColumn(@"genre", @"Genre", @"%genre%", 120, ColumnAlignmentLeft, YES),
         builtInColumn(@"duration", @"Duration", @"%length%", 50, ColumnAlignmentRight),
         builtInColumn(@"codec", @"Codec", @"%codec%", 60, ColumnAlignmentLeft),
         builtInColumn(@"bitrate", @"Bitrate", @"%bitrate%", 60, ColumnAlignmentRight),

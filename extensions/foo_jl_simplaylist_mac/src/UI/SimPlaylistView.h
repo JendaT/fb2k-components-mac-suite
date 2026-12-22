@@ -325,16 +325,24 @@ namespace BrowserLinks { enum class LinkKind; }
 // The links (S43, K6), asked only while linksOffered is YES. Whether a link would lead anywhere now: asked at each mouse
 // move, press and wait's end, never kept.
 - (BOOL)playlistViewLinksLive:(SimPlaylistView *)view;
-// The album's or artist's key of a track, as the link would go by it; empty or nil for none. Formats that one track.
+// The album's, artist's, year's or BPM's key of a track, as the link would go by it; empty or nil for none. Reads that one
+// track.
 - (nullable NSString *)playlistView:(SimPlaylistView *)view
                       linkKeyOfKind:(BrowserLinks::LinkKind)kind
                     atPlaylistIndex:(NSInteger)playlistIndex;
+// A tag of several values (S48), Genre: a track's, each as its tag has it, in order; nil for none. Asked once a cell as the
+// mouse moves over it.
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                              linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                               atPlaylistIndex:(NSInteger)playlistIndex;
 // Where a group's header leads, from its tracks, at most BrowserLinks::kGroupLinkMaxTracks of them: formats them all, so it
 // is asked once a group between two reloads of the layout, from a mouse move, never from a draw. showsBrowser only.
 - (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range;
-// A link was clicked and its wait is over: go to the track's album or artist. A header's is its group's first track.
+// A link was clicked and its wait is over: go to the track's album, artist, year, genre or BPM. value: which genre, "" for
+// the others. A header's is its group's first track.
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
      atPlaylistIndex:(NSInteger)playlistIndex;
 
 // Tag editing (S47; SimPlaylistView+Edit.h). A click on a track's text has had its wait: whether that column's tag can be

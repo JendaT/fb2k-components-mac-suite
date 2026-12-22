@@ -908,6 +908,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ask.kind = navigation.kind == BrowserLinks::LinkKind::Album ? SearchSession::EntityKind::Album
                                                                 : SearchSession::EntityKind::Artist;
     ask.key = navigation.target.key;
+    ask.tag = navigation.tag;
     ask.label = navigation.target.label;
     ask.location = navigation.location;
     ask.subsong = navigation.subsong;

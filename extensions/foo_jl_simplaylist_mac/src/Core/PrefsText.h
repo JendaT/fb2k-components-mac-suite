@@ -81,7 +81,7 @@ inline constexpr const char *kRowsHeading = "Rows";
 inline constexpr const char *kGridHeading = "Grid";
 inline constexpr const char *kRowSizeHeading = "Row size";
 inline constexpr const char *kQueueColumnHeading = "Queue column";
-inline constexpr const char *kLinkClickHeading = "Click on an artist or album link";
+inline constexpr const char *kLinkClickHeading = "Click on a linked tag";
 inline constexpr const char *kOpenFromFinderHeading = "Open from Finder";
 
 // Checkbox titles

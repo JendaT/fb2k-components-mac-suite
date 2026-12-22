@@ -12,6 +12,7 @@
 //  separator, the item showing Option+Return, and in the Browser's own panel neither Show in Browser nor Remove (S43,
 //  K1); each item's action reaches the source. The Go to items (K6): first, with their separator, above Show in Browser;
 //  each left out with no title; their titles are Core/BrowserLinks.h's for the fake's clicked track, a cut one included.
+//  The Go to submenu (S48): its items, their order and separator, what each hands its action; none for a track with nothing.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistTrackMenu.mm
@@ -32,6 +33,7 @@
 @property (nonatomic) NSInteger clickedIndex;
 @property (nonatomic, copy) NSString *album;
 @property (nonatomic, copy) NSString *artist;
+@property (nonatomic, copy) NSArray<SimPlaylistGoToTag *> *tags;
 @property (nonatomic) BOOL showsShowInBrowser;
 @property (nonatomic) BOOL showsRemove;
 @property (nonatomic, copy) NSArray<NSString *> *progress;
@@ -76,6 +78,16 @@
 - (NSString *)trackMenuGoToArtistTitle {
     _reads.push_back("artist");
     return [self titleOfKind:BrowserLinks::LinkKind::Artist];
+}
+
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags {
+    _reads.push_back("tags");
+    return _linksLive && _clickedIndex >= 0 && _tags ? _tags : @[];
+}
+
+- (void)goToTagClicked:(NSMenuItem *)sender {
+    SimPlaylistGoToTag *tag = sender.representedObject;
+    _clicks.push_back(std::string(TagValues::kindName(*BrowserLinks::tagKind(tag.kind))) + ":" + tag.value.UTF8String);
 }
 
 - (void)goToAlbumClicked:(NSMenuItem *)sender {
@@ -246,7 +258,7 @@ void testMode0Snapshot() {
     NSMenu *menu = build(source, 1);
     CHECK_STR(titlesOf(menu), k7e6fc44Menu, "titles, separators and order as 7e6fc44's");
     CHECK(!menu.autoenablesItems, "no autoenabling");
-    CHECK_STR(joined(source->_reads), "album artist show remove progress sort style host focus",
+    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus",
               "read in 7e6fc44's order, each once (the Browsing reads first, new), Focus Playing Now after the host's commands");
     NSMenuItem *reload = itemTitled(menu, @"Reload Info");
     NSMenuItem *remove = itemTitled(menu, @"Remove");
@@ -315,7 +327,7 @@ void testMode1() {
         "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
         "Focus Playing Now";
     CHECK_STR(titlesOf(menu), "Show in Browser | - | " + selectionMenu, "Show in Browser and a separator, then the rest");
-    CHECK_STR(joined(source->_reads), "album artist show remove progress sort style host focus", "read in the same order");
+    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus", "read in the same order");
     NSMenuItem *show = [menu itemAtIndex:0];
     CHECK(show.target == source && show.action == @selector(showInBrowserClicked:), "it reaches the source's Show action");
     CHECK(show.enabled, "enabled");
@@ -379,6 +391,55 @@ void testGoToItems() {
               std::string("Go to Album \"") + fifty.UTF8String + "\"", "50: whole");
 }
 
+SimPlaylistGoToTag *tagOf(BrowserLinks::LinkKind kind, const char *label, NSString *value) {
+    NSString *title = @(BrowserLinks::goToTitle(kind, label).c_str());
+    return [[SimPlaylistGoToTag alloc] initWithTitle:title kind:kind value:value];
+}
+
+// The Go to submenu (S48).
+void testGoToTags() {
+    using BrowserLinks::LinkKind;
+    SimPlaylistGoToTag *year = tagOf(LinkKind::Year, "2001", @""), *bpm = tagOf(LinkKind::Bpm, "128 BPM", @"");
+    NSArray<SimPlaylistGoToTag *> *genres =
+        @[tagOf(LinkKind::Genre, "House", @"House"), tagOf(LinkKind::Genre, "Deep House", @" Deep  House"),
+          tagOf(LinkKind::Genre, "Dub", @"Dub")];
+    const auto menuFor = [](NSArray<SimPlaylistGoToTag *> *tags) {
+        FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+        source.linksLive = YES;
+        source.clickedIndex = 3;
+        source.album = @"First Light";
+        source.artist = @"The Examples";
+        source.tags = tags;
+        return source;
+    };
+    const std::string first = "Go to Album \"First Light\" | Go to Artist \"The Examples\" | ";
+    g_context = "the Go to submenu";
+    FakeTrackMenuSource *all = menuFor([@[year, bpm] arrayByAddingObjectsFromArray:genres]);
+    NSMenu *menu = build(all, 1);
+    CHECK_STR(titlesOf(menu), first + "Go to | - | " + k7e6fc44Menu, "one item after the two, whatever is in it");
+    NSMenu *into = [menu itemAtIndex:2].submenu;
+    CHECK([menu itemAtIndex:2].enabled && into != nil, "enabled, with a submenu");
+    CHECK_STR(titlesOf(into), "Year 2001 | 128 BPM | - | Genre \"House\" | Genre \"Deep House\" | Genre \"Dub\"",
+              "the year and the BPM, then each genre");
+    for (NSMenuItem *item in into.itemArray) {
+        if (item.separatorItem) continue;
+        CHECK(item.enabled && [NSApp sendAction:item.action to:item.target from:item], "sent");
+    }
+    CHECK_STR(joined(all->_clicks), "year: bpm: genre:House genre: Deep  House genre:Dub", "each with its kind and its value as the tag has it");
+
+    g_context = "a part of it left out";
+    CHECK_STR(titlesOf([build(menuFor(@[bpm]), 1) itemAtIndex:2].submenu), "128 BPM", "one alone: no separator");
+    CHECK_STR(titlesOf([build(menuFor(genres), 1) itemAtIndex:2].submenu),
+              "Genre \"House\" | Genre \"Deep House\" | Genre \"Dub\"", "genres alone: no separator");
+    CHECK_STR(titlesOf(build(menuFor(@[]), 1)), first + "- | " + k7e6fc44Menu, "none: no Go to");
+    FakeTrackMenuSource *tagsAlone = menuFor(@[year]);
+    tagsAlone.album = tagsAlone.artist = @"";
+    CHECK_STR(titlesOf(build(tagsAlone, 1)), std::string("Go to | - | ") + k7e6fc44Menu, "alone it has the separator too");
+    FakeTrackMenuSource *dead = menuFor(@[year]);
+    dead.linksLive = NO;
+    CHECK_STR(titlesOf(build(dead, 1)), k7e6fc44Menu, "links not live: none of the three");
+}
+
 void testActions() {
     g_context = "each item's action reaches the source";
     FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
@@ -402,6 +463,7 @@ int main() {
         testMode0Snapshot();
         testMode1();
         testGoToItems();
+        testGoToTags();
         testActions();
     }
     TEST_MAIN_END();

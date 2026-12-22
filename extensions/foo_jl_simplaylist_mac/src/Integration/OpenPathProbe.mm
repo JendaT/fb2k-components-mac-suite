@@ -24813,6 +24813,9 @@ const char *flowLinkWord(BrowserLinks::LinkKind kind) {
     switch (kind) {
         case BrowserLinks::LinkKind::Album: return "album";
         case BrowserLinks::LinkKind::Artist: return "artist";
+        case BrowserLinks::LinkKind::Year: return TagValues::kindName(TagValues::Kind::Year);
+        case BrowserLinks::LinkKind::Genre: return TagValues::kindName(TagValues::Kind::Genre);
+        case BrowserLinks::LinkKind::Bpm: return TagValues::kindName(TagValues::Kind::Bpm);
         case BrowserLinks::LinkKind::None: break;
     }
     return "none";

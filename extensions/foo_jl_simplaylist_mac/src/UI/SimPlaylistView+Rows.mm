@@ -288,9 +288,9 @@ RowsLines rowsLines(NSRect rect, CGFloat textRight, BOOL hasArtist, const RowsTe
 // title carries the playing mark, or the echo's (W17), and List's dimmed parentheses; a decoration's strikethrough strikes
 // them all, as List's strikes every cell. With no artist the title is centred alone. With an icon slot (G1) the
 // decoration's icon sits just left of the band's gap, and the title and artist end where the slot starts. The artist or a
-// column is underlined as the link under the mouse (K6), by its place.
+// column is underlined as the link under the mouse (K6), by its place, or the part of the column's text that is (S48).
 void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect rect, BOOL selected, BOOL playing,
-                   BOOL echo, int hoveredPlace, RowDecoration *decoration, const RowsText &text) {
+                   BOOL echo, int hoveredPlace, NSRange hoveredPart, RowDecoration *decoration, const RowsText &text) {
     const int s = selected ? 1 : 0;
     NSString *title = values.count > 0 ? values[0] : @"";
     NSString *artist = values.count > 1 ? values[1] : @"";
@@ -308,6 +308,11 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         const RowsColumn &column = text.columns[slot.column];
         NSDictionary *attrs = !selected && column.accent ? column.accent : column.attrs[s];
         if (strike) attrs = struck(attrs);
+        if (hoveredPlace == (int)slot.column && hoveredPart.location != NSNotFound) {
+            NSAttributedString *whole = [[NSAttributedString alloc] initWithString:value attributes:attrs];
+            [simplaylist::drawing::underlined(whole, hoveredPart) drawInRect:rowsColumnLine(rect, slot, column.height)];
+            continue;
+        }
         if (hoveredPlace == (int)slot.column) attrs = simplaylist::drawing::underlined(attrs);
         [value drawInRect:rowsColumnLine(rect, slot, column.height) withAttributes:attrs];
     }
@@ -432,7 +437,9 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         if (onlyCell) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
         const int hoveredPlace = [self links_hoveredPlaceAtIndex:index];
-        if (values) drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, hoveredPlace, decoration, text);
+        if (values) {
+            drawTrackText(self, values, rect, isSelected, isPlaying, isEcho, hoveredPlace, _links.hoverRange, decoration, text);
+        }
         if (isFindMatch && index == findCurrent) simplaylist::drawing::outlineFindCurrent(rect);
     }
 
@@ -630,6 +637,15 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                                  text:(NSString *_Nullable *_Nullable)text {
     if (column < 0) return NSZeroRect;
     return [self rows_cellForIndex:playlistIndex place:(int)column text:text].text;
+}
+
+- (std::vector<NSRect>)rows_columnPartRectsForIndex:(NSInteger)playlistIndex
+                                             column:(NSInteger)column
+                                             ranges:(const std::vector<NSRange> &)ranges {
+    if (column < 0) return std::vector<NSRect>(ranges.size(), NSZeroRect);
+    NSString *text = nil;
+    const simplaylist::TextCell cell = [self rows_cellForIndex:playlistIndex place:(int)column text:&text];
+    return simplaylist::drawing::partRects(text, cell.font, ranges, cell.cell, cell.alignment);
 }
 
 - (NSArray<ColumnDefinition *> *)rows_shownColumns {

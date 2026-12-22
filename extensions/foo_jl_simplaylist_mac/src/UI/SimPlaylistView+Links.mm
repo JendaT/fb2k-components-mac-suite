@@ -2,7 +2,7 @@
 //  SimPlaylistView+Links.mm
 //  foo_simplaylist_mac
 //
-//  The Artist and Album links (SimPlaylistView+Links.h; unified-search design S43, K6).
+//  The Artist, Album, Date, Genre and BPM links (SimPlaylistView+Links.h; unified-search design S43, K6, S48).
 //
 //  - Hover: mouse moves through a tracking area that exists only while linksOffered is on. Each move asks the delegate
 //    first whether links are live, which ends it with none; then whether the view is what the window hits there, as the
@@ -28,7 +28,9 @@
 #import "../Core/ColumnDefinition.h"
 #import "../Core/PlaylistLayoutModel.h"
 #include "../Core/TagEditRules.h"
+#include "../Core/TagValues.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -76,6 +78,7 @@ constexpr CGFloat kHoverMargin = 2;
 
 - (void)links_offeredChanged {
     _links.headerKinds.clear();
+    _links.genres = simplaylist::GenreCell{};
     _links.pressed = Link{};
     if (!self.linksOffered) {
         [self links_cancelPending];
@@ -93,6 +96,12 @@ constexpr CGFloat kHoverMargin = 2;
     const NSRect before = _links.hover ? _links.hoverRect : NSZeroRect;
     _links.hover = link;
     _links.hoverRect = link ? rect : NSZeroRect;
+    _links.hoverRange = NSMakeRange(NSNotFound, 0);
+    if (link.kind == LinkKind::Genre) {
+        for (const simplaylist::GenreCell::Part &part : _links.genres.parts) {
+            if (NSEqualRects(part.rect, rect)) _links.hoverRange = part.range;
+        }
+    }
     for (const NSRect changed : {before, _links.hoverRect}) {
         if (!NSIsEmptyRect(changed)) [self setNeedsDisplayInRect:NSInsetRect(changed, -kHoverMargin, -kHoverMargin)];
     }
@@ -145,6 +154,7 @@ constexpr CGFloat kHoverMargin = 2;
 
 - (void)links_mouseGone {
     _links.mouseInside = false;
+    _links.genres = simplaylist::GenreCell{};
     [self links_setHover:Link{} rect:NSZeroRect];
     [self links_showHand:false always:NO];
 }
@@ -162,6 +172,7 @@ constexpr CGFloat kHoverMargin = 2;
 - (void)links_layoutReloaded {
     if (!self.linksOffered) return;
     _links.headerKinds.clear();
+    _links.genres = simplaylist::GenreCell{};
     _links.pressed = Link{};
     [self links_setHover:Link{} rect:NSZeroRect];
     if (_links.mouseInside) [self links_queueRecheck];
@@ -216,10 +227,65 @@ constexpr CGFloat kHoverMargin = 2;
         text = [self rows_artistTextRectForIndex:index text:&drawn];
     }
     if (!link || !NSPointInRect(point, text)) return Link{};
+    if (link.kind == LinkKind::Genre) return [self links_genreAt:point link:link drawn:drawn text:text rect:rect];
     NSString *key = [self.delegate playlistView:self linkKeyOfKind:link.kind atPlaylistIndex:index];
     if (!BrowserLinks::cellLinks(key.UTF8String ?: "", drawn.UTF8String ?: "")) return Link{};
     if (rect) *rect = text;
     return link;
+}
+
+// The genre of a cell nearest to a point in its text (S48), the comma being no one's. The cell's genres are read and
+// measured once while the mouse stays over it; a text that isn't its tag's values has none.
+- (Link)links_genreAt:(NSPoint)point link:(Link)link drawn:(NSString *)drawn text:(NSRect)text rect:(NSRect *)rect {
+    simplaylist::GenreCell &cell = _links.genres;
+    const TextPlace place{(NSInteger)link.index, link.place};
+    if (!(cell.place == place) || ![cell.drawn isEqualToString:drawn] || !NSEqualRects(cell.text, text)) {
+        cell = simplaylist::GenreCell{place, [drawn copy], text, {}};
+        [self links_readGenresOf:cell];
+    }
+    const simplaylist::GenreCell::Part *nearest = nullptr;
+    CGFloat least = CGFLOAT_MAX;
+    for (const simplaylist::GenreCell::Part &part : cell.parts) {
+        const CGFloat away = std::max({NSMinX(part.rect) - point.x, point.x - NSMaxX(part.rect), (CGFloat)0});
+        if (away >= least) continue;
+        least = away;
+        nearest = &part;
+    }
+    if (!nearest) return Link{};
+    link.value = nearest->value;
+    if (rect) *rect = nearest->rect;
+    return link;
+}
+
+- (void)links_readGenresOf:(simplaylist::GenreCell &)cell {
+    const std::string drawn = cell.drawn.UTF8String ?: "";
+    std::vector<std::string> values;
+    for (NSString *value in [self.delegate playlistView:self
+                                       linkValuesOfKind:LinkKind::Genre
+                                        atPlaylistIndex:cell.place.index]) {
+        values.push_back(value.UTF8String ?: "");
+    }
+    const std::vector<std::string> genres = TagValues::genresOf(values);
+    std::vector<simplaylist::GenreCell::Part> parts;
+    std::vector<NSRange> ranges;
+    const auto lengthOf = [&](size_t begin, size_t length) {
+        return [[NSString alloc] initWithBytes:drawn.data() + begin length:length encoding:NSUTF8StringEncoding].length;
+    };
+    for (const TagValues::Part &part : TagValues::parts(values, drawn)) {
+        if (!BrowserLinks::cellLinks(genres[part.value], drawn)) continue;
+        const NSRange range = NSMakeRange(lengthOf(0, part.begin), lengthOf(part.begin, part.length));
+        parts.push_back({genres[part.value], range, NSZeroRect});
+        ranges.push_back(range);
+    }
+    if (parts.empty()) return;
+    const std::vector<NSRect> rects =
+        self.displayStyle == simplaylist::kDisplayStyleRows
+            ? [self rows_columnPartRectsForIndex:cell.place.index column:cell.place.place ranges:ranges]
+            : [self cellPartRectsForIndex:cell.place.index column:cell.place.place ranges:ranges];
+    for (size_t i = 0; i < parts.size(); i++) {
+        parts[i].rect = rects[i];
+        if (!NSIsEmptyRect(rects[i])) cell.parts.push_back(parts[i]);
+    }
 }
 
 // A group header's, in a panel showing the Browser alone: the text first, so that a move past it asks for nothing.
@@ -254,15 +320,19 @@ constexpr CGFloat kHoverMargin = 2;
     }
     if (known->second == LinkKind::None) return Link{};
     if (rect) *rect = text;
-    return Link{known->second, (int64_t)range.location, BrowserLinks::kHeaderPlace};
+    return Link{known->second, (int64_t)range.location, BrowserLinks::kHeaderPlace, {}};
 }
 
 #pragma mark - Clicks
 
+// The link a press or its release is on; none while links lead nowhere, or under another view.
+- (Link)links_clickedAt:(NSPoint)inWindow {
+    if (!self.linksOffered || ![self.delegate playlistViewLinksLive:self] || ![self links_isHitAt:inWindow]) return Link{};
+    return [self links_linkAt:[self convertPoint:inWindow fromView:nil] rect:nil asksHeaders:NO undecided:nil];
+}
+
 - (void)links_pressedAt:(NSPoint)inWindow {
-    _links.pressed = Link{};
-    if (!self.linksOffered || ![self.delegate playlistViewLinksLive:self] || ![self links_isHitAt:inWindow]) return;
-    _links.pressed = [self links_linkAt:[self convertPoint:inWindow fromView:nil] rect:nil asksHeaders:NO undecided:nil];
+    _links.pressed = [self links_clickedAt:inWindow];
 }
 
 - (void)links_dropPressed {
@@ -282,12 +352,10 @@ constexpr CGFloat kHoverMargin = 2;
     [self links_dropPressed];
     if (!pressed && !text) return;
     const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
-    const auto releasedOnLink = [&] {
-        return pressed == [self links_linkAt:point rect:nil asksHeaders:NO undecided:nil];
-    };
+    const Link released = [self links_clickedAt:event.locationInWindow];
+    if (!BrowserLinks::sameLink(pressed, released)) return;
     if (pressed.place == BrowserLinks::kHeaderPlace) {
-        if (BrowserLinks::startsPending(pressed, releasedOnLink() ? pressed : Link{}, self.isDragging, event.modifierFlags,
-                                        event.clickCount)) {
+        if (BrowserLinks::startsPending(pressed, released, self.isDragging, event.modifierFlags, event.clickCount)) {
             [self links_beginWaitAt:event.timestamp link:pressed text:TextPlace{}];
         }
         return;
@@ -297,7 +365,7 @@ constexpr CGFloat kHoverMargin = 2;
                                                              (TagEdit::LinkClick)self.linkClick);
     if (action == TagEdit::ClickAction::None) return;
     const bool opens = action == TagEdit::ClickAction::OpenLink;
-    const bool samePlace = opens ? releasedOnLink() : [self edit_placeAt:point] == text;
+    const bool samePlace = opens || [self edit_placeAt:point] == text;
     if (!TagEdit::startsWait(_edit.pressModifiers, event.modifierFlags, self.isDragging, event.clickCount, samePlace)) return;
     [self links_beginWaitAt:event.timestamp link:opens ? pressed : Link{} text:opens ? TextPlace{} : text];
 }
@@ -421,7 +489,11 @@ constexpr CGFloat kHoverMargin = 2;
         return;
     }
     [self links_cancelPending];
-    if (goes) [self.delegate playlistView:self navigateLink:link.kind atPlaylistIndex:(NSInteger)link.index];
+    if (!goes) return;
+    [self.delegate playlistView:self
+                   navigateLink:link.kind
+                          value:[NSString stringWithUTF8String:link.value.c_str()] ?: @""
+                atPlaylistIndex:(NSInteger)link.index];
 }
 
 @end

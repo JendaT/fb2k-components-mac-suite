@@ -19,6 +19,8 @@
 #import "SimPlaylistView.h"
 #import "SimPlaylistView+Styles.h"
 
+#include <vector>
+
 @class PlaylistLayoutModel;
 @class PlaylistSelectionModel;
 
@@ -51,6 +53,11 @@ NS_ASSUME_NONNULL_BEGIN
                               column:(NSInteger)column
                                 text:(NSString *_Nullable *_Nullable)value;
 - (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value;
+// Where parts of that text are drawn (S48): UTF-16 ranges in what the column holds, a rect each, empty for one that isn't
+// seen.
+- (std::vector<NSRect>)cellPartRectsForIndex:(NSInteger)playlistIndex
+                                      column:(NSInteger)column
+                                      ranges:(const std::vector<NSRange> &)ranges;
 - (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
 - (NSInteger)columnAtX:(CGFloat)x;
 

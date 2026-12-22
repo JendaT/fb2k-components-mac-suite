@@ -180,7 +180,8 @@ inline std::optional<Field> columnField(std::string_view id, std::string_view pa
     }
     if (id.substr(0, kBuiltin.size()) == kBuiltin) {
         constexpr NamePair kColumns[] = {{"tracknumber", "tracknumber"}, {"artist", "artist"}, {"album", "album"},
-                                         {"title", "title"},             {"date", "date"},     {"bpm", "bpm"}};
+                                         {"title", "title"},             {"date", "date"},     {"genre", "genre"},
+                                         {"bpm", "bpm"}};
         for (const NamePair &column : kColumns) {
             if (id.substr(kBuiltin.size()) == column.name && shown == column.means) {
                 return Field{std::string(known->means), shown, true, {}};
@@ -221,7 +222,8 @@ inline HeldTag heldTag(const Field &field, const std::vector<std::string> &ofTag
 // The field's name for the user: in the message about a file that changed and in the field's accessibility label.
 inline std::string displayName(const Field &field) {
     constexpr NamePair kNames[] = {{"ARTIST", "Artist"},  {"ALBUM", "Album"}, {"TITLE", "Title"},
-                                   {"DATE", "Date"},      {"BPM", "BPM"},     {"TRACKNUMBER", "Track number"},
+                                   {"DATE", "Date"},      {"GENRE", "Genre"}, {"BPM", "BPM"},
+                                   {"TRACKNUMBER", "Track number"},
                                    {"INITIALKEY", "Key"}, {"INITIAL KEY", "Key"},
                                    {"ALBUM ARTIST", "Album artist"}};
     for (const NamePair &name : kNames) {

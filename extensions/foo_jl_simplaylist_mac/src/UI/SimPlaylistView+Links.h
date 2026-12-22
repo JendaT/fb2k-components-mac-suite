@@ -2,15 +2,18 @@
 //  SimPlaylistView+Links.h
 //  foo_simplaylist_mac
 //
-//  The Artist and Album links in a playlist panel (unified-search design S43, K6): the view's link state, a class
-//  extension whose ivar the main @implementation constructs, and the entry points SimPlaylistView.mm's and the Rows
-//  file's one-line calls use, implemented in SimPlaylistView+Links.mm. The rules are Core/BrowserLinks.h's.
+//  The Artist, Album, Date, Genre and BPM links in a playlist panel (unified-search design S43, K6, S48): the view's link
+//  state, a class extension whose ivar the main @implementation constructs, and the entry points SimPlaylistView.mm's and
+//  the Rows file's one-line calls use, implemented in SimPlaylistView+Links.mm. The rules are Core/BrowserLinks.h's.
 //
 //  - With linksOffered off, the default, nothing here runs but a test of a flag or of an empty link: no tracking area, no
 //    hover, no cursor, no monitor, and every draw is as before.
 //  - Where a text is drawn comes from one method a place, which the draw and the hit test share: a List cell's
 //    (-cellTextRectForIndex:column:), List's headings in every header style (-headingTextRectForGroup:), Rows' artist line,
 //    columns and heading (-rows_artistTextRectForIndex:, -rows_columnTextRectForIndex:, -rows_headingTextRectForGroup:).
+//  - A Genre cell has a link for each genre it draws (S48): -cellPartRectsForIndex: and -rows_columnPartRectsForIndex: say
+//    where each is. The comma between two counts as the nearer one, so there is no gap in which a click means something
+//    else.
 //
 //  SDK-free, as the view is.
 //
@@ -21,7 +24,9 @@
 #include "../Core/BrowserLinks.h"
 
 #include <cstdint>
+#include <string>
 #include <unordered_map>
+#include <vector>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -35,10 +40,27 @@ struct TextPlace {
     friend bool operator==(const TextPlace &a, const TextPlace &b) { return a.index == b.index && a.place == b.place; }
 };
 
+// The genres a cell draws (S48), kept while the mouse is over it: which cell, its text and where that is drawn, and each
+// genre that is seen.
+struct GenreCell {
+    TextPlace place;
+    NSString *_Nullable drawn = nil;
+    NSRect text = NSZeroRect;
+    struct Part {
+        std::string value;  // as the tag has it
+        NSRange range;      // in drawn, UTF-16
+        NSRect rect;
+    };
+    std::vector<Part> parts;
+};
+
 struct LinkState {
-    // The link under the mouse, underlined, and where its text is drawn.
+    // The link under the mouse, underlined, and where its text is drawn; for a genre its part of the column's text (S48),
+    // NSNotFound for the whole of it.
     BrowserLinks::Link hover;
     NSRect hoverRect = NSZeroRect;
+    NSRange hoverRange = NSMakeRange(NSNotFound, 0);
+    GenreCell genres;
     bool handShown = false;  // the cursor this view set last is the pointing hand
     // Where the mouse last was, in the window, while it is over the view: what a scroll or a reload hit-tests again.
     bool mouseInside = false;
@@ -102,8 +124,8 @@ struct LinkState {
 // The wait dropped, when there is one: -cancelPendingLink's.
 - (void)links_cancelPending;
 
-// The link drawn at a point of the view, and its text's rect. asks: whether a header whose kind isn't known yet is asked
-// for now; with NO it has no link, and *undecided says so.
+// The link drawn at a point of the view, and its text's rect, a genre's its part's. asks: whether a header whose kind
+// isn't known yet is asked for now; with NO it has no link, and *undecided says so.
 - (BrowserLinks::Link)links_linkAt:(NSPoint)point
                               rect:(nullable NSRect *)rect
                        asksHeaders:(BOOL)asks

@@ -13,6 +13,8 @@
 //    during a drag, nor once the page was hidden, until the mouse moves; with no link to reach, AppKit's own cursor.
 //  - Clicks: a plain one navigates once due and not before; a drag, a modifier, a release elsewhere and a double-click
 //    don't; what cancels the wait does, up to its very end, and what doesn't count doesn't; the press selects as before.
+//  - Date, Genre and BPM (S48): each genre of a cell found where it is drawn, by alignment, with the playing mark and cut by
+//    its column; the comma; the underline under one alone; a cell's genres asked once; from one genre to another no click.
 //  - The right-clicked track in List and Rows (SimPlaylistViewGridTests has Grid's).
 //  - Links off: the same bytes drawn, no question asked, no tracking area. Grid has none.
 //  Run by Scripts/build.sh.
@@ -36,6 +38,7 @@
 #include <cmath>
 #include <objc/runtime.h>
 #include <string>
+#include <vector>
 
 using namespace fixtures;
 using BrowserLinks::LinkKind;
@@ -46,11 +49,13 @@ using BrowserLinks::LinkKind;
 @property (nonatomic, copy) NSArray<NSString *> *rowsTexts;
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, copy) NSString *album;
+@property (nonatomic, copy) NSArray<NSString *> *cells;  // instead of all of the above in List
 @end
 
 @implementation LinkSource
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
     [self.valuesAsked addObject:@(playlistIndex)];
+    if (_cells) return _cells;
     const long i = (long)playlistIndex;
     return @[[NSString stringWithFormat:@"Title %ld", i], _artist ?: [NSString stringWithFormat:@"Artist %ld", i],
              _album ?: [NSString stringWithFormat:@"Album %ld", i], [NSString stringWithFormat:@"Other %ld", i]];
@@ -68,6 +73,7 @@ using BrowserLinks::LinkKind;
 @property (nonatomic) BOOL noKeys;
 @property (nonatomic) LinkKind headerKind;
 @property (nonatomic, readonly) NSMutableArray<NSValue *> *headerRanges;
+@property (nonatomic, copy) NSArray<NSString *> *genres;  // every track's
 @end
 
 @implementation LinkDelegate
@@ -82,6 +88,12 @@ using BrowserLinks::LinkKind;
 - (NSString *)playlistView:(SimPlaylistView *)view linkKeyOfKind:(LinkKind)kind atPlaylistIndex:(NSInteger)playlistIndex {
     self.linkKeyRequests++;
     return _noKeys ? @"" : [NSString stringWithFormat:@"key %ld", (long)playlistIndex];
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    self.linkValueRequests++;
+    return _genres;
 }
 - (LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
     self.headerKindRequests++;
@@ -406,6 +418,233 @@ void testListHeadings() {
         plain.move(plain.cellMiddle(3, kArtist));
         CHECK(plain.view()->_links.hover.kind == LinkKind::Artist, "while its cells link");
     }
+}
+
+#pragma mark - Date, Genre and BPM (S48)
+
+const NSInteger kFirst = 0, kSecond = 1;  // the Genre column, first or after the title
+
+// List with one Genre column, first or second, of that width; every track has these genres, drawn as foobar2000 does.
+LinkHost genreHost(NSArray<NSString *> *genres, CGFloat width, ColumnAlignment alignment, NSInteger place) {
+    simplaylist::SimPlaylistSettings s = settings();
+    s.nowPlayingShading = NO;  // so the playing row's ink is its text's
+    LinkHost made = linkHost(s);
+    NSString *drawn = [genres componentsJoinedByString:@", "];
+    made.delegate.genres = genres;
+    made.source.cells = place == kFirst ? @[drawn] : @[@"Title", drawn];
+    ColumnDefinition *genre = column(@"builtin.genre", @"%genre%", width, alignment);
+    made.view().columns = place == kFirst ? @[genre] : @[column(@"builtin.title", @"%title%", 120, ColumnAlignmentLeft), genre];
+    [made.view() clearFormattedValuesCache];
+    return made;
+}
+
+std::vector<NSRange> rangesOf(NSArray<NSString *> *genres) {
+    std::vector<NSRange> out;
+    NSUInteger at = 0;
+    for (NSString *genre in genres) {
+        out.push_back(NSMakeRange(at, genre.length));
+        at += genre.length + 2;
+    }
+    return out;
+}
+
+std::string hovered(const LinkHost &in) {
+    const BrowserLinks::Link &link = in.view()->_links.hover;
+    return link ? link.kind == LinkKind::Genre ? link.value : "not a genre" : "";
+}
+
+const CGFloat kLineEdge = 2;  // how far past the text its underline may reach: within what a hover redraws
+
+// How many columns of pixels in a rect have an underline that a draw before hadn't: where two draws differ.
+int changedColumns(const Bitmap &a, const Bitmap &b, CGFloat from, CGFloat to, NSRect rows) {
+    int columns = 0;
+    for (CGFloat x = std::floor(from); x < std::ceil(to); x++) {
+        for (CGFloat y = std::floor(NSMinY(rows)); y < std::ceil(NSMaxY(rows)); y++) {
+            if (sameRGB(a.at(x, y), b.at(x, y), 0)) continue;
+            columns++;
+            break;
+        }
+    }
+    return columns;
+}
+
+void testDateAndBpm() {
+    g_context = "Date and BPM";
+    LinkHost in = linkHost();
+    in.source.cells = @[@"Title", @"2001-02-03", @"128"];
+    in.view().columns = @[column(@"builtin.title", @"%title%", 120, ColumnAlignmentLeft),
+                          column(@"builtin.date", @"%date%", 120, ColumnAlignmentLeft),
+                          column(@"builtin.bpm", @"%BPM%", 100, ColumnAlignmentRight)];
+    [in.view() clearFormattedValuesCache];
+    in.move(in.cellMiddle(3, 1));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Year && in.view()->_links.hover.value.empty(), "a date links to its year");
+    CHECK(in.view()->_links.hoverRange.location == NSNotFound, "the whole text");
+    in.click(in.cellMiddle(3, 1));
+    in.fire();
+    CHECK(in.lastNavigation() == "year 3", "and goes there");
+    const NSRect bpm = in.cell(3, 2);
+    in.move(NSMakePoint(NSMidX(bpm), NSMidY(bpm)));
+    CHECK(in.view()->_links.hover.kind == LinkKind::Bpm, "a BPM links");
+    in.move(NSMakePoint(NSMinX(bpm) - 6, NSMidY(bpm)));
+    CHECK(!in.view()->_links.hover, "but not the cell left of the number");
+    in.click(in.cellMiddle(3, 2));
+    in.fire();
+    CHECK(in.lastNavigation() == "bpm 3", "and goes there");
+    in.delegate.noKeys = YES;
+    in.move(in.cellMiddle(4, 1));
+    CHECK(!in.view()->_links.hover, "a date with no year doesn't link");
+
+    g_context = "Date in Rows";
+    LinkHost rows = rowsHost();
+    rows.source.rowsTexts = @[@"2001", @"128"];
+    rows.view().rowsColumns = @[column(@"builtin.date", @"%date%", 100, ColumnAlignmentLeft),
+                                column(@"builtin.bpm", @"%BPM%", 60, ColumnAlignmentRight)];
+    [rows.view() clearFormattedValuesCache];
+    for (NSInteger i : {0, 1}) {
+        const NSRect text = [rows.view() rows_columnTextRectForIndex:2 column:i text:nil];
+        rows.click(NSMakePoint(NSMidX(text), NSMidY(text)));
+        rows.fire();
+        CHECK(rows.lastNavigation() == (i == 0 ? "year 2" : "bpm 2"), "links there too");
+    }
+}
+
+void testGenres() {
+    NSArray<NSString *> *three = @[@"House", @"Drum & Bass", @"\u00C9lectro"];
+    const RGBA background = resolved([NSColor controlBackgroundColor], kLight);
+    for (ColumnAlignment alignment : {ColumnAlignmentLeft, ColumnAlignmentCenter, ColumnAlignmentRight}) {
+        for (NSInteger place : {kFirst, kSecond}) {
+            g_context = "three genres, alignment " + std::to_string((long)alignment) + ", column " + std::to_string((long)place);
+            LinkHost in = genreHost(three, 300, alignment, place);
+            in.view().playingIndex = 3;  // its mark is before the first column's text
+            const std::vector<NSRect> parts = [in.view() cellPartRectsForIndex:3 column:place ranges:rangesOf(three)];
+            const NSRect text = in.cell(3, place);
+            CHECK(NSMinX(parts[0]) >= NSMinX(text) - 1 && NSMaxX(parts[2]) <= NSMaxX(text) + 1, "in the text");
+            CHECK((NSMinX(parts[0]) > NSMinX(text) + 5) == (place == kFirst), "past the playing mark, when there is one");
+            CHECK(NSMaxX(parts[0]) < NSMinX(parts[1]) && NSMaxX(parts[1]) < NSMinX(parts[2]), "one after another");
+            for (size_t i = 0; i < 3; i++) {
+                const NSRect part = parts[i];
+                [in.view() links_mouseGone];  // the row is selected from the click before on
+                const Bitmap plain = drawSlice(in.view(), kSlice, kLight);
+                in.move(NSMakePoint(NSMidX(part), NSMidY(part)));
+                CHECK(hovered(in) == three[i].UTF8String, "each is a link of its own");
+                CHECK(inkCount(plain, std::floor(NSMinX(part)), std::ceil(NSMinY(part)), std::ceil(NSMaxX(part)),
+                               std::floor(NSMaxY(part)), background, 24) > 15,
+                      "drawn there");
+                const Bitmap lined = drawSlice(in.view(), kSlice, kLight);
+                CHECK(changedColumns(plain, lined, NSMinX(part), NSMaxX(part), part) > NSWidth(part) * 0.8, "underlined");
+                CHECK_EQ(changedColumns(plain, lined, 0, NSMinX(part) - kLineEdge, kSlice) +
+                             changedColumns(plain, lined, NSMaxX(part) + kLineEdge, 600, kSlice),
+                         0, "and nothing else is");
+                in.click(NSMakePoint(NSMidX(part), NSMidY(part)));
+                in.fire();
+                CHECK(in.lastNavigation() == std::string("genre ") + three[i].UTF8String + " 3", "goes to that one");
+            }
+            const CGFloat gap = (NSMaxX(parts[0]) + NSMinX(parts[1])) / 2;
+            in.move(NSMakePoint(gap - 1, NSMidY(text)));
+            CHECK(hovered(in) == "House", "the comma is the nearer one's: left");
+            in.move(NSMakePoint(gap + 1, NSMidY(text)));
+            CHECK(hovered(in) == "Drum & Bass", "right");
+        }
+    }
+
+    g_context = "genres in Rows";
+    for (ColumnAlignment alignment : {ColumnAlignmentLeft, ColumnAlignmentRight}) {
+        LinkHost in = rowsHost();
+        in.delegate.genres = three;
+        in.source.rowsTexts = @[[three componentsJoinedByString:@", "]];
+        in.view().rowsColumns = @[column(@"builtin.genre", @"%genre%", 260, alignment)];
+        [in.view() clearFormattedValuesCache];
+        const std::vector<NSRect> parts = [in.view() rows_columnPartRectsForIndex:2 column:0 ranges:rangesOf(three)];
+        const Bitmap plain = drawSlice(in.view(), kSlice, kLight);
+        in.move(NSMakePoint(NSMidX(parts[1]), NSMidY(parts[1])));
+        CHECK(hovered(in) == "Drum & Bass", "each is a link");
+        const Bitmap lined = drawSlice(in.view(), kSlice, kLight);
+        CHECK(changedColumns(plain, lined, NSMinX(parts[1]), NSMaxX(parts[1]), parts[1]) > NSWidth(parts[1]) * 0.8, "underlined");
+        CHECK_EQ(changedColumns(plain, lined, 0, NSMinX(parts[1]) - kLineEdge, kSlice) +
+                     changedColumns(plain, lined, NSMaxX(parts[1]) + kLineEdge, 600, kSlice),
+                 0, "and nothing else is");
+    }
+}
+
+void testGenresCut() {
+    NSArray<NSString *> *genres = @[@"House", @"Techno", @"Ambient"];
+    for (ColumnAlignment alignment : {ColumnAlignmentLeft, ColumnAlignmentCenter, ColumnAlignmentRight}) {
+        g_context = "genres their column cuts, alignment " + std::to_string((long)alignment);
+        LinkHost wide = genreHost(genres, 300, alignment, kSecond);
+        const std::vector<NSRect> whole = [wide.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(genres)];
+        const CGFloat start = NSMinX(wide.cell(3, kSecond));
+        // As wide as the first and most of the second.
+        const CGFloat width = std::floor(NSMidX(whole[1]) - start) + 8 + 14;
+        LinkHost in = genreHost(genres, width, alignment, kSecond);
+        const std::vector<NSRect> parts = [in.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(genres)];
+        const NSRect cell = in.cell(3, kSecond);
+        CHECK(!NSIsEmptyRect(parts[0]) && !NSIsEmptyRect(parts[1]), "two are seen");
+        CHECK_DOUBLE_EQ(NSMaxX(parts[1]), NSMaxX(cell), "the cut one up to the edge");
+        CHECK(NSIsEmptyRect(parts[2]), "the hidden one isn't");
+        std::string seen;
+        for (CGFloat x = NSMinX(cell) + 1; x < NSMaxX(cell); x += 1) {
+            in.move(NSMakePoint(x, NSMidY(cell)));
+            if (hovered(in) != seen.substr(seen.rfind(' ') + 1)) seen += " " + hovered(in);
+        }
+        CHECK(seen == " House Techno", "and has no link anywhere");
+    }
+    g_context = "a column with room for nothing";
+    LinkHost none = genreHost(genres, 12, ColumnAlignmentLeft, kSecond);
+    for (const NSRect &part : [none.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(genres)]) {
+        CHECK(NSWidth(part) <= 4, "no wider than its cell");
+    }
+}
+
+void testWhichGenres() {
+    g_context = "a repeated genre";
+    LinkHost twice = genreHost(@[@"House", @"House"], 300, ColumnAlignmentLeft, kSecond);
+    const std::vector<NSRect> parts = [twice.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(@[@"House", @"House"])];
+    twice.move(NSMakePoint(NSMidX(parts[0]), NSMidY(parts[0])));
+    CHECK(NSEqualRanges(twice.view()->_links.hoverRange, NSMakeRange(0, 5)), "the first is underlined where it is");
+    twice.move(NSMakePoint(NSMidX(parts[1]), NSMidY(parts[1])));
+    CHECK(NSEqualRanges(twice.view()->_links.hoverRange, NSMakeRange(7, 5)), "and the second where that is");
+
+    g_context = "a drawn text that isn't the tag's";
+    LinkHost other = genreHost(@[@"House", @"Techno"], 300, ColumnAlignmentLeft, kSecond);
+    for (NSArray<NSString *> *tags in @[@[@"House"], @[@"House; Techno"], @[@"house", @"techno"], @[]]) {
+        other.delegate.genres = tags;
+        [other.view() clearFormattedValuesCache];
+        other.move(other.cellMiddle(3, kSecond));
+        CHECK(hovered(other).empty(), "no link");
+    }
+    g_context = "a missing genre";
+    LinkHost missing = genreHost(@[@"?"], 300, ColumnAlignmentLeft, kSecond);
+    missing.move(missing.cellMiddle(3, kSecond));
+    CHECK(hovered(missing).empty(), "no link");
+
+    g_context = "moves in one cell";
+    LinkHost in = genreHost(@[@"House", @"Techno"], 300, ColumnAlignmentLeft, kSecond);
+    const NSRect cell = in.cell(3, kSecond);
+    for (int i = 0; i < 20; i++) in.move(NSMakePoint(NSMinX(cell) + 1 + i * (NSWidth(cell) - 2) / 20, NSMidY(cell)));
+    CHECK_EQ(in.delegate.linkValueRequests, 1, "read the track once");
+    CHECK_EQ(in.delegate.linkKeyRequests, 0, "and ask for no key");
+    in.move(in.cellMiddle(4, kSecond));
+    CHECK_EQ(in.delegate.linkValueRequests, 2, "the next cell's once more");
+    [in.view() clearFormattedValuesCache];
+    in.move(in.cellMiddle(4, kSecond));
+    CHECK_EQ(in.delegate.linkValueRequests, 3, "and again after an edit of tags");
+}
+
+void testFromGenreToGenre() {
+    g_context = "from one genre to another";
+    NSArray<NSString *> *two = @[@"House", @"Techno"];
+    LinkHost in = genreHost(two, 300, ColumnAlignmentLeft, kSecond);
+    const std::vector<NSRect> parts = [in.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(two)];
+    const NSPoint house = NSMakePoint(NSMidX(parts[0]), NSMidY(parts[0])), techno = NSMakePoint(NSMidX(parts[1]), NSMidY(parts[1]));
+    in.press(house);
+    in.release(techno);
+    CHECK(!in.waiting(), "no wait");
+    in.press(house);
+    in.release(NSMakePoint(NSMaxX(parts[1]) + 10, NSMidY(parts[1])));
+    CHECK(!in.waiting(), "nor to the cell's empty part");
+    in.press(house);
+    in.release(NSMakePoint(house.x + 2, house.y));
+    CHECK(in.waiting(), "on the same one it waits");
 }
 
 #pragma mark - Hover
@@ -937,6 +1176,11 @@ int main() {
         testRowsArtistLine();
         testRowsColumns();
         testListHeadings();
+        testDateAndBpm();
+        testGenres();
+        testGenresCut();
+        testWhichGenres();
+        testFromGenreToGenre();
         testHoverDraws();
         testCursor();
         testCursorWithNoLinks();

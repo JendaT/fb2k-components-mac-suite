@@ -2,11 +2,13 @@
 //  BrowserLinks.h
 //  foo_simplaylist_mac
 //
-//  Go to the album or artist (unified-search design S43, K6): the rules with no view, SDK or host in them.
+//  Go to the album, artist, year, genre or BPM (unified-search design S43, K6, S48): the rules with no view, SDK or host in
+//  them.
 //  - Which text links: a column's, by its id or its pattern (columnLink, patternLink); a cell's, by its key and drawn text
 //    (cellLinks); a group header's, by what its tracks share (groupLink).
 //  - Where a link leads: LocalGroups' key, which Local's container resolve takes, and the name shown (linkTarget), and
-//    the track menu's item titles (goToTitle).
+//    the track menu's item titles (goToTitle). A year's, genre's or BPM's (S48) from the track's tag (yearTarget,
+//    genreTarget, bpmTarget), as TagValues.h reads it.
 //  - When a click navigates: a plain single click starts a wait at its mouse-up (startsPending), due once the system's
 //    double-click interval has passed (pendingDeadline, pendingDue); what cancels it (cancelsPending, modifierCancels,
 //    scrollCancels, fireCancels).
@@ -23,21 +25,37 @@
 #pragma once
 
 #include "LocalGroups.h"
+#include "TagValues.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace BrowserLinks {
 
-enum class LinkKind { None, Album, Artist };
+enum class LinkKind { None, Album, Artist, Year, Genre, Bpm };
+
+// The tag kinds' own (S48); none for the album and the artist, which go by LocalGroups' keys.
+inline std::optional<TagValues::Kind> tagKind(LinkKind kind) {
+    switch (kind) {
+        case LinkKind::Year: return TagValues::Kind::Year;
+        case LinkKind::Genre: return TagValues::Kind::Genre;
+        case LinkKind::Bpm: return TagValues::Kind::Bpm;
+        case LinkKind::None:
+        case LinkKind::Album:
+        case LinkKind::Artist: break;
+    }
+    return std::nullopt;
+}
 
 // --- Which text links ---
 
-// A format's: exactly the album or the artist, brackets or not, with white space around it left out.
+// A format's: exactly the album, the artist, the date or its year, the genre or the BPM, brackets or not, with white space
+// around it left out. The last three in any case, as the built-in BPM column's own is %BPM%.
 inline LinkKind patternLink(std::string_view pattern) {
     constexpr std::string_view kSpace = " \t\r\n";
     const size_t first = pattern.find_first_not_of(kSpace);
@@ -45,15 +63,26 @@ inline LinkKind patternLink(std::string_view pattern) {
     pattern = pattern.substr(first, pattern.find_last_not_of(kSpace) - first + 1);
     if (pattern == "%artist%" || pattern == "[%artist%]") return LinkKind::Artist;
     if (pattern == "%album%" || pattern == "[%album%]") return LinkKind::Album;
-    return LinkKind::None;
+    std::string lower(pattern);
+    for (char &c : lower) {
+        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
+    }
+    if (lower.size() > 2 && lower.front() == '[' && lower.back() == ']') lower = lower.substr(1, lower.size() - 2);
+    if (lower == "%date%" || lower == "$year(%date%)") return LinkKind::Year;
+    if (lower == "%genre%") return LinkKind::Genre;
+    return lower == "%bpm%" ? LinkKind::Bpm : LinkKind::None;
 }
 
-// A column's, List's or Rows': the built-in Artist and Album, and a custom column by its pattern. No other links: not Album
-// Artist, Artist/album, an SDK column, nor another built-in whose pattern the user changed to one of these.
+// A column's, List's or Rows': the built-in Artist, Album, Date, Genre and BPM, and a custom column by its pattern. No
+// other links: not Album Artist, Artist/album, an SDK column, nor another built-in whose pattern the user changed to one
+// of these.
 inline LinkKind columnLink(std::string_view id, std::string_view pattern) {
     constexpr std::string_view kCustom = "custom.";
     if (id == "builtin.artist") return LinkKind::Artist;
     if (id == "builtin.album") return LinkKind::Album;
+    if (id == "builtin.date") return LinkKind::Year;
+    if (id == "builtin.genre") return LinkKind::Genre;
+    if (id == "builtin.bpm") return LinkKind::Bpm;
     return id.substr(0, kCustom.size()) == kCustom ? patternLink(pattern) : LinkKind::None;
 }
 
@@ -85,8 +114,9 @@ inline LinkKind groupLink(const std::vector<LocalGroups::Fields> &fields) {
 // --- Where a link leads ---
 
 struct LinkTarget {
-    std::string key;    // LocalGroups' albumKey or artistKey; empty when the track has none, and then there is no link
-    std::string label;  // %album% or %artist%, for the Browser's band and the menu item
+    std::string key;    // LocalGroups' albumKey or artistKey, or TagValues::Ref's (S48); empty when the track has none, and
+                        // then there is no link
+    std::string label;  // %album% or %artist%, or "2001", the genre or "128 BPM": the Browser's band and the menu item
 };
 
 inline LinkTarget linkTarget(LinkKind kind, const LocalGroups::Fields &track) {
@@ -99,6 +129,25 @@ inline LinkTarget linkTarget(LinkKind kind, const LocalGroups::Fields &track) {
         out.label = out.key;
     }
     return out;
+}
+
+// A tag's (S48): empty for a date with no year and a BPM that is no number.
+inline LinkTarget yearTarget(std::string_view date) {
+    const uint16_t year = TagValues::yearOf(date);
+    if (year == 0) return {};
+    return {std::to_string(year), std::to_string(year)};
+}
+
+inline LinkTarget bpmTarget(std::string_view bpm) {
+    const uint16_t whole = TagValues::bpmOf(bpm);
+    if (whole == 0) return {};
+    return {std::to_string(whole), std::to_string(whole) + " BPM"};
+}
+
+// key: SearchFold.h's tagKey of the value, which the caller makes. The label is the value as this track spells it.
+inline LinkTarget genreTarget(std::string_view value, std::string key) {
+    if (key.empty()) return {};
+    return {std::move(key), TagValues::trimmed(value)};
 }
 
 inline constexpr size_t kTitleMaxCodePoints = 50;
@@ -114,10 +163,20 @@ inline std::string cutText(std::string_view text, size_t limit) {
     return std::string(text);
 }
 
-// The track menu's item: Go to Album "X" or Go to Artist "Y". Empty for no kind or no label: the item is left out.
+// The track menu's item: Go to Album "X" or Go to Artist "Y"; in its Go to submenu (S48) Year 2001, Genre "Z" or 128 BPM.
+// Empty for no kind or no label: the item is left out.
 inline std::string goToTitle(LinkKind kind, std::string_view label) {
-    if (kind == LinkKind::None || label.empty()) return {};
-    return (kind == LinkKind::Album ? "Go to Album \"" : "Go to Artist \"") + cutText(label, kTitleMaxCodePoints) + "\"";
+    if (label.empty()) return {};
+    const std::string cut = cutText(label, kTitleMaxCodePoints);
+    switch (kind) {
+        case LinkKind::None: break;
+        case LinkKind::Album: return "Go to Album \"" + cut + "\"";
+        case LinkKind::Artist: return "Go to Artist \"" + cut + "\"";
+        case LinkKind::Year: return "Year " + cut;
+        case LinkKind::Genre: return "Genre \"" + cut + "\"";
+        case LinkKind::Bpm: return cut;
+    }
+    return {};
 }
 
 // --- When a click navigates ---
@@ -137,9 +196,10 @@ struct Link {
     LinkKind kind = LinkKind::None;
     int64_t index = -1;  // the playlist index
     int place = -1;      // a shown column's number, or one of the two above
+    std::string value;   // a genre's (S48), as the tag has it: a cell can hold several; empty for the other kinds
     explicit operator bool() const { return kind != LinkKind::None; }
     friend bool operator==(const Link &a, const Link &b) {
-        return a.kind == b.kind && a.index == b.index && a.place == b.place;
+        return a.kind == b.kind && a.index == b.index && a.place == b.place && a.value == b.value;
     }
     friend bool operator!=(const Link &a, const Link &b) { return !(a == b); }
 };
@@ -151,6 +211,10 @@ inline bool modifierCancels(uint64_t modifiers) { return (modifiers & (kShift | 
 inline bool startsPending(const Link &pressed, const Link &released, bool dragged, uint64_t modifiers, int64_t clickCount) {
     return pressed && pressed == released && !dragged && !modifierCancels(modifiers) && clickCount == 1;
 }
+
+// Whether a press and its release are one click, whatever it then does: on no link at all, or on the same one. From a link
+// to another, or to a text beside it, is neither a way to open nor to edit (S48: two genres are in one cell).
+inline bool sameLink(const Link &pressed, const Link &released) { return pressed == released || (!pressed && !released); }
 
 // Seconds on the events' uptime clock, from the mouse-up: so the wait outlasts any press the system counts as a
 // double-click's second.
@@ -181,6 +245,7 @@ inline bool fireCancels(bool buttonsDown, bool pressOrKeyQueued) { return button
 struct Navigation {
     LinkKind kind = LinkKind::None;
     LinkTarget target;
+    std::optional<TagValues::Ref> tag;  // a year, genre or BPM (S48): what Local finds it by, with target's key
     std::string location;
     uint32_t subsong = 0;
     bool fromBrowserPanel = false;  // the panel shows the Browser: it keeps the focus, and is the one on screen

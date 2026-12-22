@@ -10,9 +10,11 @@
 #import <Cocoa/Cocoa.h>
 #import "../../../../shared/UIStyles.h"
 
+#include <CoreText/CoreText.h>
 #include <cstdint>
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace simplaylist::drawing {
 
@@ -121,6 +123,57 @@ inline NSAttributedString *underlined(NSAttributedString *text) {
     NSMutableAttributedString *with = [text mutableCopy];
     [with addAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) range:NSMakeRange(0, with.length)];
     return with;
+}
+
+// The same for a part of it (S48), what of it the text has.
+inline NSAttributedString *underlined(NSAttributedString *text, NSRange part) {
+    const NSRange range = NSIntersectionRange(part, NSMakeRange(0, text.length));
+    if (range.length == 0) return text;
+    NSMutableAttributedString *with = [text mutableCopy];
+    [with addAttribute:NSUnderlineStyleAttributeName value:@(NSUnderlineStyleSingle) range:range];
+    return with;
+}
+
+// Where parts of a one-line text are drawn in its cell (S48), a rect a range, as textRectInCell has the whole. In a text the
+// cell cuts, a part that begins where its ellipsis is, or past it, isn't seen: an empty rect; the part it cuts ends at the
+// cell's edge.
+inline std::vector<NSRect> partRects(NSString *text, NSFont *font, const std::vector<NSRange> &ranges, NSRect cell,
+                                     NSTextAlignment alignment) {
+    std::vector<NSRect> out(ranges.size(), NSZeroRect);
+    if (text.length == 0 || !font || NSWidth(cell) <= 0) return out;
+    NSDictionary *attrs = @{NSFontAttributeName: font};
+    NSAttributedString *whole = [[NSAttributedString alloc] initWithString:text attributes:attrs];
+    CTLineRef line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)whole);
+    if (!line) return out;
+    const NSSize size = whole.size;
+    CGFloat left = NSMinX(textRectInCell(size, cell, alignment));
+    CGFloat seen = CGFLOAT_MAX;
+    if (size.width > NSWidth(cell)) {
+        NSAttributedString *ellipsis = [[NSAttributedString alloc] initWithString:@"\u2026" attributes:attrs];
+        CTLineRef token = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)ellipsis);
+        CTLineRef cut = token ? CTLineCreateTruncatedLine(line, NSWidth(cell), kCTLineTruncationEnd, token) : nullptr;
+        if (cut) {
+            // The cut line can be a little narrower than the cell, which places it by its alignment.
+            const CGFloat width = CTLineGetTypographicBounds(cut, nullptr, nullptr, nullptr);
+            left = NSMinX(textRectInCell(NSMakeSize(width, size.height), cell, alignment));
+            seen = left + width - CTLineGetTypographicBounds(token, nullptr, nullptr, nullptr);
+            CFRelease(cut);
+        } else {
+            seen = left;  // no room for the ellipsis itself
+        }
+        if (token) CFRelease(token);
+    }
+    for (size_t i = 0; i < ranges.size(); i++) {
+        if (ranges[i].length == 0 || NSMaxRange(ranges[i]) > text.length) continue;
+        const CGFloat a = left + CTLineGetOffsetForStringIndex(line, (CFIndex)ranges[i].location, nullptr);
+        const CGFloat b = left + CTLineGetOffsetForStringIndex(line, (CFIndex)NSMaxRange(ranges[i]), nullptr);
+        const CGFloat from = std::min(a, b);
+        if (from >= seen) continue;
+        const CGFloat to = std::max(a, b) > seen ? NSMaxX(cell) : std::min(std::max(a, b), NSMaxX(cell));
+        out[i] = NSMakeRect(from, NSMinY(cell), to - from, NSHeight(cell));
+    }
+    CFRelease(line);
+    return out;
 }
 
 // A clipped rounded rectangle gives square joins within a selection. Compute the

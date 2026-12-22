@@ -872,6 +872,7 @@ int main(void) {
             @"Title": @"builtin.title",
             @"Title / track artist": @"builtin.title_track_artist",
             @"Date": @"builtin.date",
+            @"Genre": @"builtin.genre",
             @"Duration": @"builtin.duration",
             @"Codec": @"builtin.codec",
             @"Bitrate": @"builtin.bitrate",
@@ -891,6 +892,10 @@ int main(void) {
         }
         CHECK_EQ([NSSet setWithArray:ids.allValues].count, ids.count, "ids are unique");
 
+        for (ColumnDefinition *t in templates) {
+            if (![t.name isEqualToString:@"Genre"]) continue;
+            CHECK([t.pattern isEqualToString:@"%genre%"] && t.presentation == ColumnPresentationCredit, "Genre, as Album is drawn");
+        }
         for (ColumnDefinition *t in templates) {
             if ([t.name isEqualToString:@"Key"]) {
                 CHECK([t.pattern isEqualToString:@"$if2(%INITIAL KEY%,%INITIALKEY%)"], "a key under either name, ID3's first");

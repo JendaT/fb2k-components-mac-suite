@@ -136,15 +136,27 @@ struct ReloadOperation {
     return [_host contextMenuGoToTitleOfKind:BrowserLinks::LinkKind::Artist forTrack:_clickedTrack];
 }
 
+// S48: its year, BPM and genres.
+- (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags {
+    return [_host contextMenuGoToTagsForTrack:_clickedTrack] ?: @[];
+}
+
+- (void)goToTagClicked:(NSMenuItem *)sender {
+    SimPlaylistGoToTag *tag = sender.representedObject;
+    simplaylist::runGuarded("Go to tag", ^{
+        [self->_host contextMenuGoTo:tag.kind value:tag.value fromTrack:self->_clickedTrack];
+    });
+}
+
 - (void)goToAlbumClicked:(NSMenuItem *)sender {
     simplaylist::runGuarded("Go to album", ^{
-        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Album fromTrack:self->_clickedTrack];
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Album value:@"" fromTrack:self->_clickedTrack];
     });
 }
 
 - (void)goToArtistClicked:(NSMenuItem *)sender {
     simplaylist::runGuarded("Go to artist", ^{
-        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Artist fromTrack:self->_clickedTrack];
+        [self->_host contextMenuGoTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:self->_clickedTrack];
     });
 }
 

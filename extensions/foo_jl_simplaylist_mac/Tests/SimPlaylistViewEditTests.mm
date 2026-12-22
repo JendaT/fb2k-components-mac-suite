@@ -37,10 +37,12 @@ using simplaylist::TextPlace;
 // or nothing with blank.
 @interface EditSource : FakeViewDataSource
 @property (nonatomic) BOOL blank;
+@property (nonatomic, copy) NSArray<NSString *> *cells;  // List's, instead of those
 @end
 
 @implementation EditSource
 - (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view columnValuesForIndex:(NSInteger)playlistIndex {
+    if (_cells) return _cells;
     const long i = (long)playlistIndex;
     return @[[NSString stringWithFormat:@"Title %ld", i], [NSString stringWithFormat:@"Artist %ld", i],
              [NSString stringWithFormat:@"Album %ld", i], @"7", @"\u2013", @"Codec", @"Composer"];
@@ -64,6 +66,7 @@ typedef void (^Answer)(SimPlaylistTagEdit *);
 @property (nonatomic, copy) Answer later;
 @property (nonatomic, copy) NSString *placeholder;
 @property (nonatomic) BOOL refuses;
+@property (nonatomic, copy) NSArray<NSString *> *genres;  // every track's
 @property (nonatomic) BOOL draws;  // a drag has something to carry
 @property (nonatomic) NSInteger dragAsks;
 @property (nonatomic, readonly) NSMutableArray<NSString *> *requests;  // "builtin.title %title% 3"
@@ -87,6 +90,11 @@ typedef void (^Answer)(SimPlaylistTagEdit *);
              linkKeyOfKind:(BrowserLinks::LinkKind)kind
            atPlaylistIndex:(NSInteger)playlistIndex {
     return @"key";
+}
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    return _genres;
 }
 - (SimPlaylistTagEdit *)editAt:(NSInteger)index {
     SimPlaylistTagEdit *edit = [[SimPlaylistTagEdit alloc] init];
@@ -551,6 +559,75 @@ void testLinkAndSetting() {
     CHECK([in.delegate.navigations isEqualToArray:@[@"album 0"]], "a plain click still opens it");
 }
 
+// Date, Genre and BPM (S48) go by the same table.
+EditHost tagHost(NSArray<NSString *> *genres, NSString *drawn, bool edits) {
+    simplaylist::SimPlaylistSettings s = settings();
+    s.linkClick = edits;
+    EditHost made = editHost(false, s);
+    ((EditSource *)made.host.source).cells = @[@"2001-02-03", drawn, @"128"];
+    made.delegate.genres = genres;
+    made.view().columns = @[column(@"builtin.date", @"%date%", 100), column(@"builtin.genre", @"%genre%", 200),
+                            column(@"builtin.bpm", @"%BPM%", 60, ColumnAlignmentRight)];
+    [made.view() clearFormattedValuesCache];
+    made.view().linksOffered = YES;
+    made.delegate.linksLive = YES;
+    return made;
+}
+
+void testTagLinks() {
+    const struct {
+        int place;
+        const char *name, *opened, *asked;
+    } kinds[] = {
+        {0, "Date", "year 3", "builtin.date %date% 3"},
+        {1, "Genre", "genre House 3", "builtin.genre %genre% 3"},
+        {2, "BPM", "bpm 3", "builtin.bpm %BPM% 3"},
+    };
+    NSArray<NSString *> *two = @[@"House", @"Techno"];
+    // In the first genre, or in the middle of the others' text.
+    const auto spot = [](const EditHost &in, int place) {
+        const NSRect text = in.text(3, place);
+        return NSMakePoint(place == 1 ? NSMinX(text) + 4 : NSMidX(text), NSMidY(text));
+    };
+    for (const auto &kind : kinds) {
+        for (bool edits : {false, true}) {
+            for (NSEventModifierFlags held : {(NSEventModifierFlags)0, (NSEventModifierFlags)NSEventModifierFlagOption}) {
+                for (bool only : {true, false}) {
+                    g_context = std::string(kind.name) + (edits ? ", setting Edit" : ", setting Open") + (held ? ", Option" : "") +
+                                (only ? "" : ", not selected");
+                    EditHost in = tagHost(two, @"House, Techno", edits);
+                    in.select(only ? 3 : 9);
+                    in.click(spot(in, kind.place), held);
+                    in.fire();
+                    const bool opens = edits == (held != 0), asks = !opens && only;
+                    CHECK(std::string([in.delegate.navigations.lastObject UTF8String] ?: "") == (opens ? kind.opened : ""),
+                          "opens the link");
+                    CHECK(in.request() == (asks ? kind.asked : ""), "or edits the tag");
+                }
+            }
+        }
+    }
+
+    g_context = "from one genre to another";
+    for (bool edits : {false, true}) {
+        EditHost in = tagHost(two, @"House, Techno", edits);
+        in.select(3);
+        const NSRect text = in.text(3, 1);
+        for (NSEventModifierFlags held : {(NSEventModifierFlags)0, (NSEventModifierFlags)NSEventModifierFlagOption}) {
+            in.press(NSMakePoint(NSMinX(text) + 4, NSMidY(text)), held);
+            in.release(NSMakePoint(NSMaxX(text) - 4, NSMidY(text)), held);
+            CHECK(!in.waiting(), "neither opens nor edits, though it is one text");
+        }
+    }
+
+    g_context = "a missing genre";
+    EditHost missing = tagHost(@[], @"?", false);
+    missing.select(3);
+    missing.click(missing.middle(3, 1));
+    missing.fire();
+    CHECK(missing.request() == "builtin.genre %genre% 3" && missing.delegate.navigations.count == 0, "is no link: a click edits");
+}
+
 void testGridHasNone() {
     g_context = "Grid";
     EditHost in = editHost();
@@ -924,6 +1001,7 @@ int main() {
         testRowsBlankSlot();
     testRowsTitlePlace();
         testLinkAndSetting();
+        testTagLinks();
         testGridHasNone();
         testWhatCancels();
         testTheFieldInItsWindow();

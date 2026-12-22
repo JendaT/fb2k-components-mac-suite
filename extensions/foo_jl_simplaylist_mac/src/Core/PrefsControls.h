@@ -116,7 +116,7 @@ inline constexpr PrefsControl kPrefsControls[] = {
      PrefsControl::Notify::Settings, PrefsControl::Page::Behavior},
     {"search_split_local", "search_split_local", simplaylist_config::kDefaultSearchSplitLocal,
      PrefsControl::Kind::Checkbox, PrefsControl::Notify::Settings, PrefsControl::Page::Behavior},
-    // S47: what a click on an artist or album link does. The view holds it from the last settings it took.
+    // S47: what a click on a linked tag does. The view holds it from the last settings it took.
     {"link_click", "link_click", simplaylist_config::kDefaultLinkClick, PrefsControl::Kind::Popup,
      PrefsControl::Notify::Redraw, PrefsControl::Page::Behavior},
 };

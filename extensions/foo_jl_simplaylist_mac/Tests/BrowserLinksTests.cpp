@@ -51,6 +51,59 @@ void testPatternLink() {
     }
 }
 
+void testTagLinks() {  // S48
+    using namespace BrowserLinks;
+    g_context = "patternLink, a tag";
+    for (const char *date : {"%date%", "[%date%]", "%DATE%", " %date% ", "$year(%date%)", "[$year(%date%)]", "$Year(%Date%)"}) {
+        CHECK(patternLink(date) == LinkKind::Year, date);
+    }
+    for (const char *genre : {"%genre%", "[%genre%]", "%Genre%"}) CHECK(patternLink(genre) == LinkKind::Genre, genre);
+    for (const char *bpm : {"%bpm%", "%BPM%", "[%BPM%]"}) CHECK(patternLink(bpm) == LinkKind::Bpm, bpm);
+    for (const char *other : {"[[%genre%]]", "%genre% ?", "$upper(%genre%)", "$year(%genre%)", "%bpm", "[]", "[", "%key%", "%date% %bpm%"}) {
+        CHECK(patternLink(other) == LinkKind::None, other);
+    }
+
+    g_context = "columnLink, a tag";
+    CHECK(columnLink("builtin.date", "%date%") == LinkKind::Year, "Date");
+    CHECK(columnLink("builtin.genre", "%genre%") == LinkKind::Genre, "Genre");
+    CHECK(columnLink("builtin.bpm", "%BPM%") == LinkKind::Bpm, "BPM");
+    CHECK(columnLink("custom.1", "%genre%") == LinkKind::Genre, "a custom column by its pattern");
+    CHECK(columnLink("sdk.1", "%genre%") == LinkKind::None && columnLink("builtin.key", "%bpm%") == LinkKind::None, "no other");
+
+    g_context = "tagKind";
+    CHECK(tagKind(LinkKind::Year) == TagValues::Kind::Year && tagKind(LinkKind::Genre) == TagValues::Kind::Genre &&
+              tagKind(LinkKind::Bpm) == TagValues::Kind::Bpm,
+          "each its own");
+    CHECK(!tagKind(LinkKind::Album) && !tagKind(LinkKind::Artist) && !tagKind(LinkKind::None), "none for the others");
+
+    g_context = "a tag's target";
+    const auto is = [](const LinkTarget &target, const char *key, const char *label) {
+        return target.key == key && target.label == label;
+    };
+    CHECK(is(yearTarget("2001-02-03"), "2001", "2001"), "a date: its year");
+    CHECK(is(yearTarget("?"), "", ""), "no year: none");
+    CHECK(is(bpmTarget("127.98"), "128", "128 BPM"), "a BPM: the whole number");
+    CHECK(is(bpmTarget("0"), "", ""), "0: none");
+    CHECK(is(genreTarget("  Deep  House ", "deep house"), "deep house", "Deep House"), "a genre: as the track spells it");
+    CHECK(is(genreTarget("House", ""), "", ""), "no key: none");
+    CHECK(linkTarget(LinkKind::Year, track("a", "b", "c")).key.empty(), "not from an album's fields");
+
+    g_context = "a tag's title";
+    CHECK(goToTitle(LinkKind::Year, "2001") == "Year 2001", "a year");
+    CHECK(goToTitle(LinkKind::Genre, "House") == "Genre \"House\"", "a genre");
+    CHECK(goToTitle(LinkKind::Bpm, "128 BPM") == "128 BPM", "a BPM");
+    CHECK(goToTitle(LinkKind::Genre, repeated("a", 51)) == "Genre \"" + repeated("a", 50) + "\xE2\x80\xA6\"", "cut as the others");
+    CHECK(goToTitle(LinkKind::Genre, "").empty(), "nothing: no item");
+
+    g_context = "sameLink";
+    const Link house{LinkKind::Genre, 3, 1, "House"}, techno{LinkKind::Genre, 3, 1, "Techno"}, none;
+    CHECK(house != techno && house == house, "two genres of a cell are two links");
+    CHECK(sameLink(house, house), "on one of them");
+    CHECK(!sameLink(house, techno), "from one to the other");
+    CHECK(!sameLink(house, none) && !sameLink(none, house), "to or from a text beside it");
+    CHECK(sameLink(none, Link{LinkKind::None, 5, 2, {}}), "on no link at all");
+}
+
 void testColumnLink() {
     g_context = "columnLink";
     using BrowserLinks::columnLink;
@@ -264,6 +317,7 @@ void testPickElement() {
 int main() {
     testPatternLink();
     testColumnLink();
+    testTagLinks();
     testCellLinks();
     testGroupLink();
     testLinkTarget();

@@ -990,6 +990,16 @@
     return key;
 }
 
+- (nullable NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                              linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                               atPlaylistIndex:(NSInteger)playlistIndex {
+    __block NSArray<NSString *> *values = nil;
+    simplaylist::runGuarded("Link values", ^{
+        values = [self linkValuesOfKind:kind atIndex:playlistIndex];
+    });
+    return values;
+}
+
 - (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
     __block BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
     simplaylist::runGuarded("Group link", ^{
@@ -1000,9 +1010,10 @@
 
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
      atPlaylistIndex:(NSInteger)playlistIndex {
     simplaylist::runGuarded("Go to link", ^{
-        [self goToLink:kind atIndex:playlistIndex];
+        [self goToLink:kind value:value atIndex:playlistIndex];
     });
 }
 
@@ -1241,8 +1252,12 @@
     return [self goToTitleOfKind:kind forTrack:track];
 }
 
-- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
-    [self goTo:kind fromTrack:track];
+- (NSArray<SimPlaylistGoToTag *> *)contextMenuGoToTagsForTrack:(const metadb_handle_ptr &)track {
+    return [self goToTagsForTrack:track];
+}
+
+- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
+    [self goTo:kind value:value fromTrack:track];
 }
 
 - (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {

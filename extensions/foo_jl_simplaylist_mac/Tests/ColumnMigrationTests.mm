@@ -554,6 +554,19 @@ int main(void) {
         }
     }
     {
+        g_context = "a-genre-of-ones-own";  // S48: a built-in Genre beside it
+        ColumnDefinition *custom = withId(@"custom.g", entry(@"Genre", @"%genre%", 90));
+        ColumnResolution *r = resolve(@[custom], @[], @[custom]);
+        checkArray(idsOf(r.columns), @[@"custom.g"], "a custom Genre column stays the custom one");
+        CHECK(!r.needsPersist, "with nothing to save");
+        r = resolve(@[entry(@"Genre", @"%genre%", 90)], @[], @[]);
+        checkArray(idsOf(r.columns), @[@"builtin.genre"], "an old one with no id becomes the built-in");
+        CHECK_FLOAT_EQ(r.columns[0].width, 90, "width kept");
+        ColumnDefinition *other = entry(@"Genre", @"[%genre%]", 90);
+        r = resolve(@[other], @[], @[withId(@"custom.g", entry(@"Genre", @"[%genre%]", 90))]);
+        checkArray(idsOf(r.columns), @[@"custom.g"], "but not one with a pattern of its own");
+    }
+    {
         g_context = "row2-catalogue-same-pattern";
         ColumnDefinition *stored = entry(@"Mine", @"%mine%", 180, ColumnAlignmentRight, YES);
         ColumnDefinition *catalogued = withId(@"custom.a", entry(@"Mine", @"%mine%", 100, ColumnAlignmentRight));
@@ -2656,7 +2669,7 @@ int main(void) {
         CHECK_EQ(columns.count, 1, "Duration alone");
         CHECK([columns[0].pattern isEqualToString:@"[%length%]"], "with Rows' pattern");
         CHECK_EQ(columns[0].alignment, ColumnAlignmentRight, "right");
-        CHECK([builtins()[8].pattern isEqualToString:@"%length%"], "List's keeps its own");
+        CHECK([builtins()[9].pattern isEqualToString:@"%length%"], "List's keeps its own");
 
         // And that pattern stays as stored: no repair makes List's of it.
         FakeStore store;

@@ -97,6 +97,7 @@ void testBuiltins() {
         {"title", "%title%", false, "%title%"},
         {"title_track_artist", "%title%[ / %track artist%]", false, "%title%[ / %track artist%]"},
         {"date", "%date%", false, "%date%"},
+        {"genre", "%genre%", false, "%genre%"},
         {"duration", "%length%", false, "%length_seconds%"},
         {"codec", "%codec%", false, "%codec%"},
         {"bitrate", "%bitrate%", false, "%bitrate%"},

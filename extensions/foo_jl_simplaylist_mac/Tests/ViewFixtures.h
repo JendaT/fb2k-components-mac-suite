@@ -124,8 +124,9 @@ inline void startAppKitWithNoWindow() {
 @property (nonatomic) BOOL linksLive;
 @property (nonatomic) NSInteger linksLiveRequests;
 @property (nonatomic) NSInteger linkKeyRequests;
+@property (nonatomic) NSInteger linkValueRequests;
 @property (nonatomic) NSInteger headerKindRequests;
-@property (nonatomic, readonly) NSMutableArray<NSString *> *navigations;  // "album 5", "artist 5"
+@property (nonatomic, readonly) NSMutableArray<NSString *> *navigations;  // "album 5", "artist 5", "year 5", "genre House 5", "bpm 5"
 @property (nonatomic) NSInteger playPauseRequests;
 @property (nonatomic) NSInteger undoRequests;
 @property (nonatomic) NSInteger redoRequests;
@@ -173,6 +174,13 @@ inline void startAppKitWithNoWindow() {
     return nil;
 }
 
+- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
+                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
+                      atPlaylistIndex:(NSInteger)playlistIndex {
+    _linkValueRequests++;
+    return nil;
+}
+
 - (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
     _headerKindRequests++;
     return BrowserLinks::LinkKind::None;
@@ -180,10 +188,13 @@ inline void startAppKitWithNoWindow() {
 
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
+               value:(NSString *)value
      atPlaylistIndex:(NSInteger)playlistIndex {
     if (!_navigations) _navigations = [NSMutableArray array];
-    [_navigations addObject:[NSString stringWithFormat:@"%@ %ld", kind == BrowserLinks::LinkKind::Album ? @"album" : @"artist",
-                                                       (long)playlistIndex]];
+    const auto tag = BrowserLinks::tagKind(kind);
+    NSString *word = tag ? @(TagValues::kindName(*tag)) : kind == BrowserLinks::LinkKind::Album ? @"album" : @"artist";
+    if (value.length > 0) word = [NSString stringWithFormat:@"%@ %@", word, value];
+    [_navigations addObject:[NSString stringWithFormat:@"%@ %ld", word, (long)playlistIndex]];
 }
 
 - (void)playlistView:(SimPlaylistView *)view
