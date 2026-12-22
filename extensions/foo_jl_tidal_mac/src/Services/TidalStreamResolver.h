@@ -58,7 +58,14 @@ typedef void (^JLTidalMetadataCompletion)(JLTidalTrack * _Nullable track, NSErro
 /// fb2k opens an info reader per imported location, so without this a
 /// favourites pull of N tracks issues N authenticated GETs for data the
 /// browser and the sync engine already hold fully parsed in memory.
+///
+/// Asynchronous, but any lookup made after this call sees the tracks. A full
+/// cache makes room for them (JLTidalSeedTracks).
 - (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks;
+
+/// The cached track, or nil. Never fetches; waits only for the cache's own
+/// queue, which does dictionary work.
+- (nullable JLTidalTrack *)cachedTrackForID:(NSString *)trackID;
 
 @end
 

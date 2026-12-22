@@ -3,8 +3,8 @@
 //  foo_jl_tidal_mac
 //
 //  Albums, playlists, artists and queries to playable tidal://track/ URLs,
-//  in order, without blocking: the resolve() of SimPlaylist's future TIDAL
-//  source provider. Foundation-only with injected dependencies, like
+//  in order, without blocking: the resolve() of SimPlaylist's TIDAL source
+//  provider. Foundation-only with injected dependencies, like
 //  JLTidalSearchService; +shared is in TidalSharedServices.mm.
 //
 //  The answer arrives on the main queue, one hop after the call at least, and
@@ -32,6 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// tidal://track/<id>, refs in the order given, each container's tracks in
 /// its own order.
 @property (nonatomic, copy, readonly) NSArray<NSString *> *locations;
+/// The tracks fetched for album, playlist, artist and query refs, by
+/// location. A track ref's location is not in it: nothing was fetched.
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, JLTidalTrack *> *tracksByLocation;
 /// Refs that gave nothing: a failed fetch, an empty or malformed id, an
 /// unsupported kind. They are skipped.
 @property (nonatomic, readonly) NSUInteger failedRefCount;

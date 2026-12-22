@@ -31,10 +31,12 @@ typedef void (^JLTidalRefDone)(NSArray<JLTidalTrack *> * _Nullable tracks, NSErr
 @implementation JLTidalResolveResult
 
 - (instancetype)initWithLocations:(NSArray<NSString *> *)locations
+                 tracksByLocation:(NSDictionary<NSString *, JLTidalTrack *> *)tracksByLocation
                    failedRefCount:(NSUInteger)failed
                          refCount:(NSUInteger)total {
     if ((self = [super init])) {
         _locations = [locations copy];
+        _tracksByLocation = [tracksByLocation copy];
         _failedRefCount = failed;
         if (failed > 0) {
             _message = [NSString stringWithFormat:@"%lu of %lu %@ could not be resolved",
@@ -122,6 +124,7 @@ static NSString *trackLocation(NSString *trackID) {
         if (![operation finishAsCancelled:NULL]) return;  // a cancel answered already
         NSMutableArray<NSString *> *locations = [NSMutableArray array];
         NSMutableArray<JLTidalTrack *> *fetched = [NSMutableArray array];
+        NSMutableDictionary<NSString *, JLTidalTrack *> *byLocation = [NSMutableDictionary dictionary];
         NSUInteger failed = 0;
         NSError *firstError = nil;
         for (NSUInteger i = 0; i < count; ++i) {
@@ -136,7 +139,9 @@ static NSString *trackLocation(NSString *trackID) {
                 continue;
             }
             for (JLTidalTrack *track in (NSArray<JLTidalTrack *> *)outcome) {
-                [locations addObject:trackLocation(track.trackID)];
+                NSString *location = trackLocation(track.trackID);
+                [locations addObject:location];
+                byLocation[location] = track;
                 [fetched addObject:track];
             }
         }
@@ -145,6 +150,7 @@ static NSString *trackLocation(NSString *trackID) {
                           (unsigned long)count, (unsigned long)locations.count,
                           (unsigned long)failed] UTF8String]);
         JLTidalResolveResult *result = [[JLTidalResolveResult alloc] initWithLocations:locations
+                                                                      tracksByLocation:byLocation
                                                                         failedRefCount:failed
                                                                               refCount:count];
         deliver(result, (count > 0 && failed == count) ? firstError : nil);

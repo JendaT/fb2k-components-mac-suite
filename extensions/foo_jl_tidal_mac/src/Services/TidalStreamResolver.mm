@@ -10,6 +10,7 @@
 #import "../API/TidalAPI.h"
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalErrors.h"
+#import "../Core/MetadataSeed.h"
 #import "../Core/StreamCache.h"
 #import "../Core/StreamResolutionPolicy.h"
 
@@ -303,18 +304,20 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
 - (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks {
     if (tracks.count == 0) return;
     dispatch_async(self.metadataQueue, ^{
-        for (JLTidalTrack *track in tracks) {
-            if (track.trackID.length == 0) continue;
-            // Never overwrite: a cached entry may have come from the richer
-            // per-track endpoint, and a list entry carries less.
-            if (self.metadataCache[track.trackID]) continue;
-            if (self.metadataCache.count >= kMaxMetadataCacheSize) break;
-            self.metadataCache[track.trackID] = track;
-        }
+        JLTidalSeedTracks(self.metadataCache, tracks, kMaxMetadataCacheSize);
         tidal::logDebug([[NSString stringWithFormat:@"Seeded metadata cache with %lu track(s), now %lu",
                           (unsigned long)tracks.count,
                           (unsigned long)self.metadataCache.count] UTF8String]);
     });
+}
+
+- (JLTidalTrack *)cachedTrackForID:(NSString *)trackID {
+    if (trackID.length == 0) return nil;
+    __block JLTidalTrack *cached = nil;
+    dispatch_sync(self.metadataQueue, ^{
+        cached = self.metadataCache[trackID];
+    });
+    return cached;
 }
 
 @end

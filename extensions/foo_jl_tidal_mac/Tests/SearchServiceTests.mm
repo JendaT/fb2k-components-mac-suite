@@ -314,6 +314,11 @@ static void testResolveInOrder(void) {
         CHECK_STREQ(r.locations[104], @"tidal://track/501", "order: then the playlist");
         CHECK_STREQ(r.locations[106], @"tidal://track/900", "order: then the artist's top tracks");
     }
+    CHECK_EQ(r.tracksByLocation.count, 107u, "order: the fetched tracks by location (%lu)",
+             (unsigned long)r.tracksByLocation.count);
+    CHECK_STREQ(r.tracksByLocation[@"tidal://track/1102"].trackID, @"1102", "order: an album track by location");
+    CHECK_STREQ(r.tracksByLocation[@"tidal://track/900"].trackID, @"900", "order: an artist's track by location");
+    CHECK(r.tracksByLocation[@"tidal://track/123"] == nil, "order: the track ref has none");
     CHECK_EQ(r.failedRefCount, 0u, "order: nothing failed");
     CHECK(r.message == nil, "order: no message");
     CHECK(seeds.trackIDs.count == 107 && ![seeds.trackIDs containsObject:@"123"],
@@ -341,6 +346,13 @@ static void testResolveFailures(void) {
     CHECK_EQ(all.error.code, JLTidalErrorTrackNotFound, "all failed: the first ref's error (%ld)", (long)all.error.code);
     CHECK_EQ(((JLTidalResolveResult *)all.value).failedRefCount, 2u, "all failed: result still counts");
 
+    Outcome *tracksOnly = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_track, @"1"), ref(tidal::ts_kind_track, @"2")], tracksOnly);
+    CHECK(waitUntil(2, ^BOOL { return tracksOnly.calls > 0; }), "track refs: answered");
+    JLTidalResolveResult *tr = tracksOnly.value;
+    CHECK(tr.locations.count == 2 && tr.tracksByLocation != nil && tr.tracksByLocation.count == 0,
+          "track refs: locations, no fetched tracks");
+
     Outcome *none = [Outcome new];
     runResolve(service, @[], none);
     CHECK(waitUntil(2, ^BOOL { return none.calls > 0; }), "no refs: answered");
@@ -366,6 +378,7 @@ static void testResolveQuery(void) {
     JLTidalResolveResult *r = o.value;
     CHECK_EQ(r.locations.count, (NSUInteger)kTidalResolveQueryMaxTracks, "query: capped at 300 (%lu)",
              (unsigned long)r.locations.count);
+    CHECK_EQ(r.tracksByLocation.count, (NSUInteger)kTidalResolveQueryMaxTracks, "query: every track by location");
     CHECK_EQ([StubURLProtocol requests].count, 6u, "query: six pages of 50");
     CHECK_STREQ(queryValue([StubURLProtocol requests].lastObject, @"offset"), @"250", "query: last page at 250");
 
