@@ -88,7 +88,7 @@ std::optional<Values> checkedValues(TagCheck &check) {
     if (reader->get_subsong_count() != 1) return std::nullopt;
     // The info foobar2000 keeps, or the file's own when that one is partial.
     const metadb_info_container::ptr info = check.track->get_full_info_ref(check.abort);
-    Values raw = simplaylist::tagValues(info->info(), check.field.tag);
+    Values raw = simplaylist::heldTag(check.track, info->info(), check.field).values;
     if (!TagEdit::startText(raw).editable || !showsItsTag(check.track, info->info(), check.field, raw)) return std::nullopt;
     return raw;
 }

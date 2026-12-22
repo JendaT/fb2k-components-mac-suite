@@ -186,6 +186,11 @@ extern NSString *const ColumnIdPrefixLegacy;
 + (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
     (NSArray<ColumnDefinition *> *)columns;
 
+// The built-in Key column stored with the pattern it had up to 2.0.1, which found no key in an MP3: given today's
+// (TagEdit::kKeyPattern). By its id, or its name in a layout from before ids. Any other pattern, and a custom column, is the
+// user's. Returns nil when no column needed migrating.
++ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingOldKeyPattern:(NSArray<ColumnDefinition *> *)columns;
+
 // Give the stretch (autoResize) columns the room the others leave in `available`,
 // keeping their proportions. The widths are always written: a move left out for being small
 // leaves the columns wider than the panel. With no stretch column or no room left it changes

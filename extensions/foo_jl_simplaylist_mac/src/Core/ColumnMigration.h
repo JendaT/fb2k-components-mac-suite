@@ -142,7 +142,7 @@ struct ColumnMigrationIO {
 // wins, except that exact matches on the catalogue all claim their entries first, so a
 // stale column can't take an entry that an exact one is about to:
 //
-//   Built-in name, same pattern (legacy Playing counts)  builtin.<key>  stored fields  shown
+//   Built-in name, same pattern (Playing's, Key's old)   builtin.<key>  stored fields  shown
 //   Name in catalogue, same pattern                      custom.<uuid>  catalogue      shown
 //   Built-in name, different pattern                     legacy.<name>  stored fields  shown
 //   Same name and pattern as an SDK column               sdk.<GUID>     stored fields  shown
@@ -156,7 +156,8 @@ struct ColumnMigrationIO {
 // So do the entry's fields from a later version (storedFields), whatever row it took.
 //
 // An entry with an id:
-//   builtin.*                keeps its stored fields, so a template change can't move anyone's pixels
+//   builtin.*                keeps its stored fields, so a template change can't move anyone's pixels;
+//                            but Key's old pattern becomes today's (+columnsByMigratingOldKeyPattern:)
 //   custom.* in catalogue    the catalogue's fields
 //   custom.* not in it       dropped: the user deleted it
 //   sdk.* found              the provider's name and pattern

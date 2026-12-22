@@ -37,12 +37,16 @@ void testColumnField() {
         {"builtin.tracknumber", "%tracknumber%", "TRACKNUMBER"}, {"builtin.artist", "%artist%", "ARTIST"},
         {"builtin.artist", "[%artist%]", "ARTIST"},              {"builtin.album", "%album%", "ALBUM"},
         {"builtin.title", "%title%", "TITLE"},                   {"builtin.date", "%date%", "DATE"},
-        {"builtin.bpm", "%BPM%", "BPM"},                         {"builtin.key", "%INITIALKEY%", "INITIALKEY"},
+        {"builtin.bpm", "%BPM%", "BPM"},                         {"builtin.key", kKeyPattern, "INITIAL KEY"},
     };
     for (const auto &row : builtins) {
         const std::optional<Field> field = columnField(row.id, row.pattern);
         CHECK(field && field->tag == row.tag && field->known, row.id);
     }
+    CHECK(columnField("builtin.key", kKeyPattern)->other == "INITIALKEY", "the key has two names");
+    CHECK(columnField("builtin.bpm", "%BPM%")->other.empty(), "no other tag has");
+    CHECK(!columnField("builtin.key", "%INITIALKEY%"), "a Key column that shows one of them alone");
+    CHECK(!columnField("builtin.title", kKeyPattern) && !columnField("custom.1", kKeyPattern), "nor another column with both");
     CHECK(!columnField("builtin.title", "%artist%"), "a pattern the user changed to another field");
     CHECK(!columnField("builtin.title", "%title% (%date%)"), "or to a calculated one");
     for (const char *id : {"builtin.artist_album", "builtin.title_track_artist", "builtin.duration", "builtin.codec",
@@ -62,7 +66,8 @@ void testColumnField() {
         {"%tracknumber%", "TRACKNUMBER", true},
         {"%track number%", "TRACKNUMBER", true},  // not a stray TRACK NUMBER
         {"%bpm%", "BPM", true},
-        {"%initialkey%", "INITIALKEY", true},
+        {"%initialkey%", "INITIALKEY", true},  // a custom column goes by the name it shows
+        {"%INITIAL KEY%", "INITIAL KEY", true},
         {"%composer%", "COMPOSER", false},
         {"[%My Field%]", "MY FIELD", false},
     };
@@ -82,10 +87,46 @@ void testColumnField() {
     CHECK(!columnField("custom.1", "%artist% - %title%"), "a calculated column");
 }
 
+void testHeldTag() {
+    const Field key = *columnField("builtin.key", kKeyPattern);
+    const struct {
+        const char *what;
+        Values first, second;
+        bool id3;
+        const char *name;
+        Values values;
+        const char *twin;
+    } rows[] = {
+        {"an MP3's own", {"8A"}, {}, true, "INITIAL KEY", {"8A"}, ""},
+        {"a FLAC's own", {}, {"8A"}, false, "INITIALKEY", {"8A"}, ""},
+        {"an MP3 with the FLAC name", {}, {"8A"}, true, "INITIALKEY", {"8A"}, ""},
+        {"a FLAC with the MP3 name", {"8A"}, {}, false, "INITIAL KEY", {"8A"}, ""},
+        {"none in an MP3", {}, {}, true, "INITIAL KEY", {}, ""},
+        {"none in a FLAC", {}, {}, false, "INITIALKEY", {}, ""},
+        {"both, the same", {"8A"}, {"8A"}, false, "INITIAL KEY", {"8A"}, "INITIALKEY"},
+        {"both, two keys", {"8A"}, {"9A"}, true, "INITIAL KEY", {"8A"}, ""},
+    };
+    for (const auto &row : rows) {
+        g_context = std::string("heldTag, ") + row.what;
+        const HeldTag held = heldTag(key, row.first, row.second, row.id3);
+        CHECK(held.name == row.name, "the name to write");
+        CHECK(held.values == row.values, "its values");
+        CHECK(held.twin == row.twin, "and the other name");
+    }
+    g_context = "heldTag, a tag of one name";
+    const HeldTag title = heldTag(*columnField("builtin.title", "%title%"), {}, {"stray"}, false);
+    CHECK(title.name == "TITLE" && title.values.empty() && title.twin.empty(), "has that one, there or not");
+
+    g_context = "isID3File";
+    for (const char *path : {"/a/b.mp3", "file:///a/b.MP3", "x.aif", "x.y.AIFF", "x.wav"}) CHECK(isID3File(path), path);
+    for (const char *path : {"/a/b.flac", "x.m4a", "mp3", "/a.mp3/b", "x.mp3.flac", "", "x."}) CHECK(!isID3File(path), path);
+}
+
 void testDisplayName() {
     g_context = "displayName";
     CHECK(displayName(*columnField("builtin.tracknumber", "%tracknumber%")) == "Track number", "Track number");
-    CHECK(displayName(*columnField("builtin.key", "%initialkey%")) == "Key", "Key");
+    CHECK(displayName(*columnField("builtin.key", kKeyPattern)) == "Key", "Key");
+    CHECK(displayName(*columnField("custom.1", "%initialkey%")) == "Key", "under either name");
     CHECK(displayName(*columnField("custom.1", "%composer%")) == "COMPOSER", "any other by its tag");
 }
 
@@ -248,6 +289,7 @@ void testChangedElsewhereText() {
 int main() {
     testPlainField();
     testColumnField();
+    testHeldTag();
     testDisplayName();
     testClickAction();
     testStartsWait();

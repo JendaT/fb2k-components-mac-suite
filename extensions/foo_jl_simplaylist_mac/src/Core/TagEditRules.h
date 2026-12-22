@@ -4,7 +4,8 @@
 //
 //  In-place tag editing in List and Rows (S47): the rules with no view, SDK or host in them. docs/TAG_EDITING.md has the
 //  whole path of an edit.
-//  - Which tag a column shows (columnField, plainField), none for a calculated one.
+//  - Which tag a column shows (columnField, plainField), none for a calculated one, and under which name a file has it
+//    (heldTag): the musical key has two.
 //  - What a click on a text does (clickAction) and which mouse-up starts the wait for it (startsWait).
 //  - What the field starts with (startText), what a typed text changes (changeOf) and whether the file still holds what the
 //    field started from (filterStep).
@@ -12,7 +13,7 @@
 //  The tag as stored is the only value here. What foobar2000 formats for a cell can be a fallback, such as a file name for
 //  a missing title, or padded, such as 03 for 3, and must never be saved.
 //
-//  Users: SimPlaylistView+Edit.mm (the columns and the click), SimPlaylistController+TagEdit.mm (the start and the change)
+//  Users: ColumnDefinition.mm (the Key column's pattern), SimPlaylistView+Edit.mm (the columns and the click), SimPlaylistController+TagEdit.mm (the start and the change)
 //  and TagWriter.mm (the filter).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/TagEditRulesTests.cpp; compiled as plain C++ by
@@ -100,7 +101,11 @@ struct Field {
     std::string tag;     // the tag's own name, in upper case
     std::string shown;   // the name the pattern has, in lower case
     bool known = false;  // foobar2000's own name for a tag: no check on the track is needed
+    std::string other;   // another name the same tag can have in a file, in upper case; empty for all but the Key column
 };
+
+// The built-in Key column. foobar2000 calls an ID3 tag's TKEY INITIAL KEY, and FLAC and M4A files have INITIALKEY.
+inline constexpr char kKeyPattern[] = "$if2(%INITIAL KEY%,%INITIALKEY%)";
 
 // The name in "%x%" or "[%x%]", white space around it left out. None for anything else.
 inline std::optional<std::string> plainField(std::string_view pattern) {
@@ -127,6 +132,7 @@ inline constexpr NamePair kKnownFields[] = {
     {"track number", "TRACKNUMBER"},
     {"album artist", "ALBUM ARTIST"},
     {"bpm", "BPM"},
+    {"initial key", "INITIAL KEY"},
     {"initialkey", "INITIALKEY"},
 };
 
@@ -149,9 +155,14 @@ inline bool neverEditable(std::string_view shown) {
 }
 
 // The tag a column shows and nothing else, by its id and its pattern. A built-in column only while it has its own pattern;
-// no other built-in, component or unclaimed column.
+// no other built-in, component or unclaimed column. Only the Key column goes by both of the key's names: a custom one shows
+// the name in its pattern, and writes that one.
 inline std::optional<Field> columnField(std::string_view id, std::string_view pattern) {
     constexpr std::string_view kBuiltin = "builtin.", kCustom = "custom.";
+    if (id == "builtin.key") {
+        if (trimmed(pattern) != kKeyPattern) return std::nullopt;
+        return Field{"INITIAL KEY", "initial key", true, "INITIALKEY"};
+    }
     const std::optional<std::string> name = plainField(pattern);
     if (!name) return std::nullopt;
     const std::string shown = lowered(*name);
@@ -161,25 +172,50 @@ inline std::optional<Field> columnField(std::string_view id, std::string_view pa
     }
     if (id.substr(0, kBuiltin.size()) == kBuiltin) {
         constexpr NamePair kColumns[] = {{"tracknumber", "tracknumber"}, {"artist", "artist"}, {"album", "album"},
-                                         {"title", "title"},             {"date", "date"},     {"bpm", "bpm"},
-                                         {"key", "initialkey"}};
+                                         {"title", "title"},             {"date", "date"},     {"bpm", "bpm"}};
         for (const NamePair &column : kColumns) {
             if (id.substr(kBuiltin.size()) == column.name && shown == column.means) {
-                return Field{std::string(known->means), shown, true};
+                return Field{std::string(known->means), shown, true, {}};
             }
         }
         return std::nullopt;
     }
     if (id.substr(0, kCustom.size()) != kCustom || neverEditable(shown)) return std::nullopt;
-    if (known) return Field{std::string(known->means), shown, true};
-    return Field{raised(shown), shown, false};
+    if (known) return Field{std::string(known->means), shown, true, {}};
+    return Field{raised(shown), shown, false, {}};
+}
+
+// Whether a file of that path has its tags in ID3, going by its extension: which name a key added to it gets.
+inline bool isID3File(std::string_view path) {
+    const size_t dot = path.rfind('.');
+    if (dot == std::string_view::npos) return false;
+    const std::string extension = lowered(path.substr(dot + 1));
+    return extension == "mp3" || extension == "aif" || extension == "aiff" || extension == "wav";
+}
+
+// The tag a column shows as one file has it.
+struct HeldTag {
+    std::string name;                 // what an edit writes
+    std::vector<std::string> values;  // none when the file has neither name
+    std::string twin;                 // the other name, when it has the same values: an edit writes both
+};
+
+// By the values under the field's two names. The first name when the file has it, as the Key column shows that one. A
+// second name with other values is left alone: which of the two is right isn't known here.
+inline HeldTag heldTag(const Field &field, const std::vector<std::string> &ofTag, const std::vector<std::string> &ofOther,
+                       bool id3) {
+    if (field.other.empty()) return {field.tag, ofTag, {}};
+    if (!ofTag.empty()) return {field.tag, ofTag, ofOther == ofTag ? field.other : std::string()};
+    if (!ofOther.empty() || !id3) return {field.other, ofOther, {}};
+    return {field.tag, {}, {}};
 }
 
 // The field's name for the user: in the message about a file that changed and in the field's accessibility label.
 inline std::string displayName(const Field &field) {
     constexpr NamePair kNames[] = {{"ARTIST", "Artist"},  {"ALBUM", "Album"}, {"TITLE", "Title"},
                                    {"DATE", "Date"},      {"BPM", "BPM"},     {"TRACKNUMBER", "Track number"},
-                                   {"INITIALKEY", "Key"}, {"ALBUM ARTIST", "Album artist"}};
+                                   {"INITIALKEY", "Key"}, {"INITIAL KEY", "Key"},
+                                   {"ALBUM ARTIST", "Album artist"}};
     for (const NamePair &name : kNames) {
         if (field.tag == name.name) return std::string(name.means);
     }

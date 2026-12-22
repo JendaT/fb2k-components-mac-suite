@@ -892,6 +892,12 @@ int main(void) {
         CHECK_EQ([NSSet setWithArray:ids.allValues].count, ids.count, "ids are unique");
 
         for (ColumnDefinition *t in templates) {
+            if ([t.name isEqualToString:@"Key"]) {
+                CHECK([t.pattern isEqualToString:@"$if2(%INITIAL KEY%,%INITIALKEY%)"], "a key under either name, ID3's first");
+            }
+        }
+
+        for (ColumnDefinition *t in templates) {
             CHECK_EQ(t.kind, [t.name isEqualToString:@"Queue #"] ? ColumnKindQueuePosition : ColumnKindTitleFormat,
                      t.name.UTF8String);
         }

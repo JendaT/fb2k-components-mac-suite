@@ -90,6 +90,12 @@ std::vector<std::string> tagValues(const file_info &info, const std::string &tag
     return values;
 }
 
+TagEdit::HeldTag heldTag(const metadb_handle_ptr &track, const file_info &info, const TagEdit::Field &field) {
+    return TagEdit::heldTag(field, tagValues(info, field.tag),
+                            field.other.empty() ? std::vector<std::string>() : tagValues(info, field.other),
+                            TagEdit::isID3File(track->get_path()));
+}
+
 void writeTag(const metadb_handle_ptr &track, const TagEdit::Field &field, const std::vector<std::string> &expected,
               const std::vector<std::string> &wanted, std::function<void(const TagWriteResult &)> onDone) {
     bool refused = track.is_empty() || hostIsShuttingDown();
@@ -110,9 +116,14 @@ void writeTag(const metadb_handle_ptr &track, const TagEdit::Field &field, const
     const std::vector<std::string> from = expected, to = wanted;
     auto filter = file_info_filter::create([outcome, item, changed, from, to](trackRef location, t_filestats, file_info &info) {
         if (location != item) return false;
-        outcome->inFile = tagValues(info, changed.tag);
+        // Under the name the file has now: what foobar2000 last read can be out of date.
+        const TagEdit::HeldTag held = heldTag(item, info, changed);
+        outcome->inFile = held.values;
         const FilterStep step = TagEdit::filterStep(outcome->inFile, from, to);
-        if (step == FilterStep::Write) setField(info, changed.tag, to);
+        if (step == FilterStep::Write) {
+            setField(info, held.name, to);
+            if (!held.twin.empty()) setField(info, held.twin, to);
+        }
         outcome->step.store((int)step, std::memory_order_release);
         return step == FilterStep::Write;
     });

@@ -23,6 +23,9 @@ namespace simplaylist {
 // Every value of a field in a track's info, in order; none when it has no such field.
 std::vector<std::string> tagValues(const file_info &info, const std::string &tag);
 
+// The field's tag as the track's info has it, under whichever of its names (TagEdit::heldTag).
+TagEdit::HeldTag heldTag(const metadb_handle_ptr &track, const file_info &info, const TagEdit::Field &field);
+
 struct TagWriteResult {
     bool refused = false;                     // the probe's guard, or a quit: nothing was asked of the host
     std::optional<TagEdit::FilterStep> step;  // what the file's own values came to; none when the host never got to them

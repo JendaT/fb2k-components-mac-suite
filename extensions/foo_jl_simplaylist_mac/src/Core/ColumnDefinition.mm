@@ -8,6 +8,7 @@
 // foobar2000 SDK so Tests/ColumnDefinitionTests.mm can link it standalone.
 // Everything config-backed or SDK-backed lives in ColumnDefinitionStore.mm.
 #import "ColumnDefinition.h"
+#include "TagEditRules.h"
 
 NSString *const ColumnIdPrefixBuiltin = @"builtin.";
 NSString *const ColumnIdPrefixSDK = @"sdk.";
@@ -207,7 +208,7 @@ static ColumnDefinition *builtInColumn(NSString *key, NSString *name, NSString *
         builtInColumn(@"bitrate", @"Bitrate", @"%bitrate%", 60, ColumnAlignmentRight),
         builtInColumn(@"samplerate", @"Sample Rate", @"[%samplerate% Hz][, %__bitspersample%-bit]", 100, ColumnAlignmentLeft),
         builtInColumn(@"bpm", @"BPM", @"%BPM%", 50, ColumnAlignmentRight),
-        builtInColumn(@"key", @"Key", @"%INITIALKEY%", 50, ColumnAlignmentLeft),
+        builtInColumn(@"key", @"Key", @(TagEdit::kKeyPattern), 50, ColumnAlignmentLeft),
         builtInColumn(@"queue_position", @"Queue #", kQueuePositionPattern, 40, ColumnAlignmentCenter),
         builtInColumn(@"playing", @"Playing", @"", 24, ColumnAlignmentCenter),
         builtInColumn(@"filename", @"File name", @"%filename%", 200, ColumnAlignmentLeft, YES),
@@ -375,6 +376,23 @@ static BOOL hasOwnId(ColumnDefinition *col) {
             [col.pattern isEqualToString:kLegacyPlayingPattern]) {
             ColumnDefinition *fixed = [col copy];
             fixed.pattern = @"";
+            [updated addObject:fixed];
+            migrated = YES;
+        } else {
+            [updated addObject:col];
+        }
+    }
+    return migrated ? updated : nil;
+}
+
++ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingOldKeyPattern:(NSArray<ColumnDefinition *> *)columns {
+    BOOL migrated = NO;
+    NSMutableArray<ColumnDefinition *> *updated = [NSMutableArray arrayWithCapacity:columns.count];
+    for (ColumnDefinition *col in columns) {
+        const BOOL isKey = hasOwnId(col) ? [col.identifier isEqualToString:@"builtin.key"] : [col.name isEqualToString:@"Key"];
+        if (isKey && [col.pattern isEqualToString:@"%INITIALKEY%"]) {
+            ColumnDefinition *fixed = [col copy];
+            fixed.pattern = @(TagEdit::kKeyPattern);
             [updated addObject:fixed];
             migrated = YES;
         } else {

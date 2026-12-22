@@ -330,6 +330,15 @@ static NSArray<ColumnDefinition *> *realProfileVisible(void) {
     ];
 }
 
+// As a panel gets it: the Key column with today's pattern.
+static NSString *const kOldKey = @"%INITIALKEY%";
+static NSString *const kNewKey = @"$if2(%INITIAL KEY%,%INITIALKEY%)";
+static NSArray<ColumnDefinition *> *realProfileLoaded(void) {
+    NSArray<ColumnDefinition *> *columns = realProfileVisible();
+    columns[6].pattern = kNewKey;
+    return columns;
+}
+
 static NSArray<ColumnDefinition *> *realProfileCatalogue(void) {
     return @[
         entry(@"kekel", @"22", 100, ColumnAlignmentRight),
@@ -505,6 +514,44 @@ int main(void) {
         CHECK([r.columns[0].pattern isEqualToString:@""], "and the Playing migration still applies");
         CHECK_FLOAT_EQ(r.columns[0].width, 24, "width kept");
         CHECK([stored.pattern isEqualToString:@"$if(%isplaying%,>,)"], "the input isn't changed");
+    }
+    {
+        g_context = "row1-old-key";
+        ColumnDefinition *stored = entry(@"Key", kOldKey, 61);
+        ColumnResolution *r = resolve(@[stored], @[], @[]);
+        checkArray(idsOf(r.columns), @[@"builtin.key"], "the pattern up to 2.0.1 still counts as Key");
+        CHECK([r.columns[0].pattern isEqualToString:kNewKey], "and becomes today's");
+        CHECK_FLOAT_EQ(r.columns[0].width, 61, "width kept");
+        CHECK([stored.pattern isEqualToString:kOldKey], "the input isn't changed");
+    }
+    {
+        g_context = "old-key-by-id";
+        ColumnDefinition *renamed = withId(@"builtin.key", entry(@"Tone", kOldKey, 61));
+        ColumnResolution *r = resolve(@[renamed], @[], @[]);
+        CHECK([r.columns[0].pattern isEqualToString:kNewKey] && [r.columns[0].name isEqualToString:@"Tone"], "the pattern alone");
+        CHECK(r.needsPersist, "and it's saved");
+        CHECK(!resolve(r.columns, @[], @[]).needsPersist, "once");
+        CHECK(!resolve(@[renamed], nil, @[]).needsPersist, "not on an incomplete answer");
+        ColumnDefinition *own = withId(@"builtin.key", entry(@"Key", @"[%INITIALKEY%]"));
+        r = resolve(@[own], @[], @[]);
+        CHECK([r.columns[0].pattern isEqualToString:@"[%INITIALKEY%]"] && !r.needsPersist, "a changed pattern stays");
+        ColumnDefinition *custom = withId(@"custom.a", entry(@"Key", kOldKey));
+        r = resolve(@[custom], @[], @[custom]);
+        CHECK([r.columns[0].pattern isEqualToString:kOldKey] && !r.needsPersist, "a custom column's too, whatever its name");
+    }
+    {
+        g_context = "old-key-in-a-stored-layout";
+        for (const ColumnSet set : {ColumnSetList, ColumnSetRows}) {
+            FakeStore store;
+            const ColumnMigrationSlot slot = set == ColumnSetRows ? ColumnMigrationSlotRows : Vis;
+            store.values[slot] = toJSON(@[withId(@"builtin.title", entry(@"Title", @"%title%")),
+                                          withId(@"builtin.key", entry(@"Key", kOldKey))]);
+            ColumnLayoutLoad *load = [ColumnMigration loadLayout:set withIO:store.io()
+                                                        builtins:[ColumnDefinition availableColumnTemplates] sdk:@[]
+                                                        defaults:@[] readOnly:NO];
+            CHECK([load.columns[1].pattern isEqualToString:kNewKey], "loads with today's");
+            CHECK(load.needsPersist && load.persistable, "for the panel to save");
+        }
     }
     {
         g_context = "row2-catalogue-same-pattern";
@@ -858,7 +905,7 @@ int main(void) {
         NSSet *unique = [NSSet setWithArray:idsOf(r.columns)];
         CHECK_EQ(unique.count, 11, "no two share an id");
         CHECK(![unique containsObject:@"custom.d"], "the catalogue's Date isn't the visible one");
-        for (NSUInteger i = 0; i < 11; i++) checkSameLook(r.columns[i], realProfileVisible()[i], "same look");
+        for (NSUInteger i = 0; i < 11; i++) checkSameLook(r.columns[i], realProfileLoaded()[i], "same look");
     }
 
     // ------------------------------------------------------------ the codec, here
@@ -919,7 +966,7 @@ int main(void) {
 
         NSArray<ColumnDefinition *> *visible = fromJSON(store.values[Vis]);
         checkArray(idsOf(visible), realProfileIds(), "visible ids");
-        for (NSUInteger i = 0; i < 11; i++) checkSameLook(visible[i], realProfileVisible()[i], "same look");
+        for (NSUInteger i = 0; i < 11; i++) checkSameLook(visible[i], realProfileLoaded()[i], "same look");
 
         // The next launch, and the one after: no write at all.
         const std::string settled = store.values[Vis];
@@ -1315,7 +1362,7 @@ int main(void) {
         // What's on screen after the first launch is what was there before it.
         FakeStore store = realProfileStore();
         store.launch();
-        NSArray<ColumnDefinition *> *before = realProfileVisible();
+        NSArray<ColumnDefinition *> *before = realProfileLoaded();
         ColumnLayoutLoad *load = store.load();
         CHECK_EQ(load.columns.count, before.count, "as many");
         for (NSUInteger i = 0; i < before.count; i++) checkSameLook(load.columns[i], before[i], "looks the same");
@@ -2333,7 +2380,7 @@ int main(void) {
         CHECK(!load.wouldPersist, "no write on load");
         CHECK_EQ(load.columns.count, 11, "all eleven columns");
 
-        NSArray<ColumnDefinition *> *original = realProfileVisible();
+        NSArray<ColumnDefinition *> *original = realProfileLoaded();
         for (NSUInteger i = 0; i < 11; i++) {
             CHECK([load.columns[i].name isEqualToString:original[i].name], "same name");
             CHECK([load.columns[i].pattern isEqualToString:original[i].pattern], "same pattern");

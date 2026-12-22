@@ -71,6 +71,7 @@ Unified search, first cut; untested in the app.
 - **Custom Columns**: A name or pattern is saved when you leave its field, not only on Return.
 
 #### Fixed
+- **Key column**: Shows the key of MP3 and AIFF files too; saved Key columns are updated.
 - **Search duplicates**: Accented paths in two Unicode forms show once.
 - **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
 - **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.

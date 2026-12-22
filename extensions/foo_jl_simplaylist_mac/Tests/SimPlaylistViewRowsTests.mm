@@ -961,7 +961,7 @@ void testWhichFont() {
         {rowsColumn(@"builtin.samplerate", @"%samplerate%", 60, ColumnAlignmentLeft), true},
         {rowsColumn(@"custom.1", @"%mine%", 60, ColumnAlignmentRight), true},
         {rowsColumn(@"custom.1", @"%mine%", 60, ColumnAlignmentCenter), false},
-        {rowsColumn(@"builtin.key", @"%INITIALKEY%", 60, ColumnAlignmentLeft), false},
+        {rowsColumn(@"builtin.key", @"$if2(%INITIAL KEY%,%INITIALKEY%)", 60, ColumnAlignmentLeft), false},
         {rowsColumn(@"sdk.A", @"%rating%", 60, ColumnAlignmentLeft), false},
     };
     for (const Row &row : rows) {

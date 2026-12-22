@@ -449,8 +449,10 @@ NSArray<ColumnDefinition *> *_Nullable catalogueToResolveAgainst(const StoredDoc
                            builtins:(NSArray<ColumnDefinition *> *)builtins
                                 sdk:(nullable NSArray<ColumnDefinition *> *)sdk
                              custom:(nullable NSArray<ColumnDefinition *> *)custom {
-    // Clears the legacy pattern, which then matches the Playing template.
-    NSArray<ColumnDefinition *> *migrated = [ColumnDefinition columnsByMigratingLegacyPlayingPattern:stored];
+    // Old patterns of two built-in columns, which then match their templates.
+    NSArray<ColumnDefinition *> *playing = [ColumnDefinition columnsByMigratingLegacyPlayingPattern:stored];
+    NSArray<ColumnDefinition *> *key = [ColumnDefinition columnsByMigratingOldKeyPattern:playing ?: stored];
+    NSArray<ColumnDefinition *> *migrated = key ?: playing;
     NSArray<ColumnDefinition *> *input = migrated ?: stored;
 
     Resolver resolver(builtins, sdk, custom);

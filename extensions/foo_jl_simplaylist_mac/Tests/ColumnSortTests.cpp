@@ -102,7 +102,7 @@ void testBuiltins() {
         {"bitrate", "%bitrate%", false, "%bitrate%"},
         {"samplerate", "[%samplerate% Hz][, %__bitspersample%-bit]", false, "[%samplerate% Hz][, %__bitspersample%-bit]"},
         {"bpm", "%BPM%", false, "%BPM%"},
-        {"key", "%INITIALKEY%", false, "%INITIALKEY%"},
+        {"key", "$if2(%INITIAL KEY%,%INITIALKEY%)", false, "$if2(%INITIAL KEY%,%INITIALKEY%)"},
         {"queue_position", "__queue_position__", true, "-"},
         {"playing", "", false, "-"},
         {"filename", "%filename%", false, "%filename%"},
