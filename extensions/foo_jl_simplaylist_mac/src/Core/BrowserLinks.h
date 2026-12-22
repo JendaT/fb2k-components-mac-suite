@@ -132,6 +132,7 @@ inline constexpr uint64_t kLeftMouseDown = 1, kRightMouseDown = 3, kKeyDown = 10
 // A link in a panel: the track it goes from, a header's its group's first, and which text of the row it is.
 inline constexpr int kHeaderPlace = -2;      // a group header's heading
 inline constexpr int kArtistLinePlace = -3;  // the Rows style's artist line
+inline constexpr int kTitleLinePlace = -4;   // and its title's, never a link: tag editing's (S47)
 struct Link {
     LinkKind kind = LinkKind::None;
     int64_t index = -1;  // the playlist index

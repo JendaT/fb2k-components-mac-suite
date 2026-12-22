@@ -14,7 +14,8 @@
 //  category (SimPlaylistController+HeaderSort.mm, P9-7) keeps its mark here, and the status line's
 //  (SimPlaylistController+Status.mm, p9s-design S5) its draw order and its pill, and the find category
 //  (SimPlaylistController+Find.mm, H4) its bar and state, and the links category
-//  (SimPlaylistController+Links.mm, K6) its count of the list's changes.
+//  (SimPlaylistController+Links.mm, K6) its count of the list's changes, and the tag edit category
+//  (SimPlaylistController+TagEdit.mm, S47) its request and the edit it gave out.
 //
 //  Import order matters. SimPlaylistController.mm imports this before its own class extension, and clang lays a
 //  later extension's ivars out first, so these come after the .mm's and are destroyed before them: the session goes
@@ -52,6 +53,8 @@ class SdkPlaylistHost;
 @class SimPlaylistRoleBand;
 @class SimPlaylistRowProvider;
 @class SimPlaylistStatusPill;
+@class SimPlaylistTagEditRequest;
+@class SimPlaylistTagEditToken;
 
 @interface SimPlaylistController () {
     // The column list, the header bar's delegate, and row formatting.
@@ -116,6 +119,11 @@ class SdkPlaylistHost;
     // The links' (K6, SimPlaylistController+Links.h): moves on with each open and each flush that moved the tracks of the
     // playlist on screen, after which an index no longer names the track that was clicked.
     uint64_t _linkListSerial;
+    // Tag editing's (S47, SimPlaylistController+TagEdit.h): the request in flight, nil for none, with the serial its answer
+    // must carry; and the last edit's state, which the edit owns. Both hold a track of the host's, let go of at quit.
+    SimPlaylistTagEditRequest *_tagEditRequest;
+    uint64_t _tagEditSerial;
+    __weak SimPlaylistTagEditToken *_tagEditToken;
 }
 
 @end

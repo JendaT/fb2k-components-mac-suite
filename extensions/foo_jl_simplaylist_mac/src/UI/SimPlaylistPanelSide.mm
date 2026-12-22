@@ -333,6 +333,9 @@ void SimPlaylistPanelSide::showing(const std::optional<simplaylist::PlaylistRef>
     [m_controller headerSortNoteShowing:ref];
     // So does a clicked link's wait, and the panel's links are the new playlist's (K6).
     [m_controller linksNoteShowing:ref];
+    // And an open tag edit, unsaved: its row is another playlist's now (S47). A refresh of the same playlist leaves it to
+    // -tracksMayHaveChanged, which on a switch still read the playlist left.
+    if (switching || !ref) [m_view closeTagEdit];
     // An open find bar searches the playlist now on screen (H4).
     [m_controller findNoteShowing];
     if (!m_session->followsActive()) {

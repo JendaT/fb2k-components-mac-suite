@@ -17,6 +17,7 @@
 #pragma once
 
 #import "SimPlaylistView.h"
+#import "SimPlaylistView+Styles.h"
 
 @class PlaylistLayoutModel;
 @class PlaylistSelectionModel;
@@ -44,8 +45,11 @@ NS_ASSUME_NONNULL_BEGIN
                              dimmedColor:(NSColor *)dimmedColor
                           paragraphStyle:(NSParagraphStyle *)style;
 
-// Where a List cell's text is drawn, its playing mark included, and what the column holds; where a List group's heading is,
-// in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+// A List cell and its text's place (S47), its playing mark included, and what the column holds; the same place alone; where
+// a List group's heading is, in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+- (simplaylist::TextCell)cellForIndex:(NSInteger)playlistIndex
+                              column:(NSInteger)column
+                                text:(NSString *_Nullable *_Nullable)value;
 - (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value;
 - (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
 - (NSInteger)columnAtX:(CGFloat)x;
@@ -71,6 +75,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)setIsDragging:(BOOL)isDragging;
 // For a short while after a drag ends, no focus ring.
 @property (nonatomic, readonly) BOOL suppressFocusRing;
+// What a click on a link does (TagEditRules.h's LinkClick).
+@property (nonatomic, readonly) long linkClick;
 
 @end
 

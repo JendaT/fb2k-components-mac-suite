@@ -37,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)linkKeyOfKind:(BrowserLinks::LinkKind)kind atIndex:(NSInteger)index;
 - (BrowserLinks::LinkKind)linkKindForRange:(NSRange)range;
 - (void)goToLink:(BrowserLinks::LinkKind)kind atIndex:(NSInteger)index;
+// The track at an index of the playlist on screen, a bound panel's too; none when there is none there. Tag editing's (S47) too.
+- (metadb_handle_ptr)linkTrackAt:(NSInteger)index;
 
 // The track menu's item for that track: its title, nil for none. nil for both kinds where links aren't live or with no
 // track.

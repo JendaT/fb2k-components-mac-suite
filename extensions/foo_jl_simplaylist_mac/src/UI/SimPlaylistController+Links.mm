@@ -83,7 +83,6 @@ LocalGroups::Fields fieldsOf(const metadb_handle_ptr &track) {
     return current ? self->_host->indexOf(*current) : SIZE_MAX;
 }
 
-// The track at an index of the playlist on screen; none when there is none there.
 - (metadb_handle_ptr)linkTrackAt:(NSInteger)index {
     metadb_handle_ptr track;
     const t_size playlist = [self linkPlaylist];

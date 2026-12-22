@@ -13,6 +13,8 @@
 //    the row. While it waits, a local event monitor sees every press, key and modifier of the app, and the first one
 //    cancels it. The view's own -mouseDown:, -rightMouseDown: and -keyDown: pass their events to -pendingLinkSawEvent:
 //    too: a monitor sees only what goes through -[NSApplication sendEvent:].
+//  - A click on a track's text that edits its tag (S47, SimPlaylistView+Edit.h) waits here too, with or without links:
+//    -links_mouseUp: begins the one or the other. A header's click has nothing to edit and goes by its own rule.
 //
 //  SDK-free, as the view is: check_sdk_free compiles this file plain and as the probe build. Every target that links
 //  SimPlaylistView.mm links this file too (see SimPlaylistView+Styles.h).
@@ -20,10 +22,12 @@
 
 #import "SimPlaylistView.h"
 #import "SimPlaylistView+Links.h"
+#import "SimPlaylistView+Edit.h"
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistView+Styles.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/PlaylistLayoutModel.h"
+#include "../Core/TagEditRules.h"
 
 #include <cmath>
 
@@ -31,6 +35,7 @@ namespace {
 
 using BrowserLinks::Link;
 using BrowserLinks::LinkKind;
+using simplaylist::TextPlace;
 
 // BrowserLinks.h has AppKit's values without AppKit.
 static_assert(BrowserLinks::kShift == NSEventModifierFlagShift && BrowserLinks::kControl == NSEventModifierFlagControl &&
@@ -113,7 +118,7 @@ constexpr CGFloat kHoverMargin = 2;
 }
 
 - (BOOL)links_mouseAt:(NSPoint)inWindow asksHeaders:(BOOL)asks cursor:(BOOL)cursor {
-    if (!self.linksOffered || self.isDragging) return NO;
+    if (!self.linksOffered || self.isDragging || _edit.field) return NO;
     _links.mouseInside = true;
     _links.mouseInWindow = inWindow;
     const BOOL live = [self.delegate playlistViewLinksLive:self];
@@ -123,6 +128,8 @@ constexpr CGFloat kHoverMargin = 2;
     BOOL undecided = NO;
     if (hit) {
         link = [self links_linkAt:[self convertPoint:inWindow fromView:nil] rect:&rect asksHeaders:asks undecided:&undecided];
+        // With clicks set to edit the tag, a row's text promises no opening.
+        if (link.place != BrowserLinks::kHeaderPlace && self.linkClick == (long)TagEdit::LinkClick::Edit) link = Link{};
     }
     [self links_setHover:link rect:rect];
     if (undecided) [self links_queueRecheck];
@@ -260,27 +267,57 @@ constexpr CGFloat kHoverMargin = 2;
 
 - (void)links_dropPressed {
     _links.pressed = Link{};
+    [self edit_dropPressed];
 }
 
 - (void)links_dragBegan {
-    _links.pressed = Link{};
+    [self links_dropPressed];
     if (self.linksOffered) [self links_mouseGone];
 }
 
 - (void)links_mouseUp:(NSEvent *)event {
     const Link pressed = _links.pressed;
-    _links.pressed = Link{};
-    if (!pressed) return;
-    const Link released = [self links_linkAt:[self convertPoint:event.locationInWindow fromView:nil]
-                                        rect:nil
-                                 asksHeaders:NO
-                                   undecided:nil];
-    if (!BrowserLinks::startsPending(pressed, released, self.isDragging, event.modifierFlags, event.clickCount)) return;
+    const TextPlace text = _edit.pressed;
+    const bool wasOnlySelected = _edit.wasOnlySelected;
+    [self links_dropPressed];
+    if (!pressed && !text) return;
+    const NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    const auto releasedOnLink = [&] {
+        return pressed == [self links_linkAt:point rect:nil asksHeaders:NO undecided:nil];
+    };
+    if (pressed.place == BrowserLinks::kHeaderPlace) {
+        if (BrowserLinks::startsPending(pressed, releasedOnLink() ? pressed : Link{}, self.isDragging, event.modifierFlags,
+                                        event.clickCount)) {
+            [self links_beginWaitAt:event.timestamp link:pressed text:TextPlace{}];
+        }
+        return;
+    }
+    const bool option = (event.modifierFlags & NSEventModifierFlagOption) != 0;
+    const TagEdit::ClickAction action = TagEdit::clickAction((bool)pressed, (bool)text, wasOnlySelected, option,
+                                                             (TagEdit::LinkClick)self.linkClick);
+    if (action == TagEdit::ClickAction::None) return;
+    const bool opens = action == TagEdit::ClickAction::OpenLink;
+    const bool samePlace = opens ? releasedOnLink() : [self edit_placeAt:point] == text;
+    if (!TagEdit::startsWait(_edit.pressModifiers, event.modifierFlags, self.isDragging, event.clickCount, samePlace)) return;
+    [self links_beginWaitAt:event.timestamp link:opens ? pressed : Link{} text:opens ? TextPlace{} : text];
+}
+
+- (void)links_beginWaitAt:(NSTimeInterval)now link:(const Link &)link text:(const TextPlace &)text {
     [self links_cancelPending];
-    _links.pending = pressed;
-    _links.deadline = BrowserLinks::pendingDeadline(event.timestamp, NSEvent.doubleClickInterval);
+    _links.pending = link;
+    _links.pendingEdit = text;
+    if (text) [self edit_waitBegins:text];
     _links.scrolled = 0;
-    [self links_armTimerFrom:event.timestamp];
+    [self links_waitUntil:BrowserLinks::pendingDeadline(now, NSEvent.doubleClickInterval) from:now];
+}
+
+- (BOOL)links_waiting {
+    return _links.pending || _links.pendingEdit || _edit.preparing;
+}
+
+- (void)links_waitUntil:(NSTimeInterval)deadline from:(NSTimeInterval)now {
+    _links.deadline = deadline;
+    [self links_armTimerFrom:now];
     [self links_watchEvents];
 }
 
@@ -316,11 +353,11 @@ constexpr CGFloat kHoverMargin = 2;
 }
 
 - (void)pendingLinkSawEvent:(NSEvent *)event {
-    if (_links.pending && BrowserLinks::cancelsPending(event.type, event.modifierFlags)) [self links_cancelPending];
+    if ([self links_waiting] && BrowserLinks::cancelsPending(event.type, event.modifierFlags)) [self links_cancelPending];
 }
 
 - (void)links_scrolled:(NSEvent *)event {
-    if (!_links.pending) return;
+    if (![self links_waiting]) return;
     const double scale = event.hasPreciseScrollingDeltas ? 1 : kPointsPerWheelLine;
     _links.scrolled += std::hypot(event.scrollingDeltaX, event.scrollingDeltaY) * scale;
     if (BrowserLinks::scrollCancels(_links.scrolled, kScrollDragThreshold)) [self links_cancelPending];
@@ -328,6 +365,8 @@ constexpr CGFloat kHoverMargin = 2;
 
 - (void)links_cancelPending {
     _links.pending = Link{};
+    _links.pendingEdit = TextPlace{};
+    [self edit_dropAsked];
     [_links.timer invalidate];
     _links.timer = nil;
     if (!_links.monitor) return;
@@ -344,7 +383,7 @@ constexpr CGFloat kHoverMargin = 2;
 }
 
 - (void)links_stopWatchingIfIdle {
-    if (!_links.pending) [self links_cancelPending];
+    if (![self links_waiting]) [self links_cancelPending];
 }
 
 - (BOOL)links_buttonsDown {
@@ -360,17 +399,27 @@ constexpr CGFloat kHoverMargin = 2;
 }
 
 - (void)firePendingLinkAt:(NSTimeInterval)now {
-    if (!_links.pending) return;
+    if (![self links_waiting]) return;
     if (!BrowserLinks::pendingDue(_links.deadline, now)) {
         [self links_armTimerFrom:now];
         return;
     }
-    // Asked while the link still waits: the look at the queue may run what is due on main, and what cancels a wait there,
+    if (_edit.preparing) {  // the tag asked for hasn't come in time
+        [self links_cancelPending];
+        return;
+    }
+    // Asked while the click still waits: the look at the queue may run what is due on main, and what cancels a wait there,
     // such as an edit of the playlist, must find this one.
     const Link link = _links.pending;
+    const TextPlace text = _links.pendingEdit;
     const bool goes = !BrowserLinks::fireCancels([self links_buttonsDown], [self links_pressOrKeyQueued]) &&
-                      [self.delegate playlistViewLinksLive:self];  // NO once the last element has gone
-    if (_links.pending != link) return;
+                      (text || [self.delegate playlistViewLinksLive:self]);  // NO once the last element has gone
+    if (_links.pending != link || !(_links.pendingEdit == text)) return;
+    if (goes && text) {
+        _links.pendingEdit = TextPlace{};
+        [self edit_prepareAt:now];
+        return;
+    }
     [self links_cancelPending];
     if (goes) [self.delegate playlistView:self navigateLink:link.kind atPlaylistIndex:(NSInteger)link.index];
 }

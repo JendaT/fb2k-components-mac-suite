@@ -101,13 +101,13 @@ inline void startAppKitWithNoWindow() {
 
 // The view's delegate (SimPlaylistViewDelegate): the selection changes, the four key requests and the times it became
 // first responder counted, search saying it took the key, and each new visible width counted with the document's size
-// when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus, answered
-// with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first draw's
-// signal, the one optional method, counted (p9s-design S5); a Delete key's asks and the removals counted, the key taken
-// with handlesDelete, and a Move taken as a copy with takesMovesAsCopies, its asks counted (S43, K1: NO unless a test sets
-// it, as the controller answers outside the Browser); the last right-click's track kept; the links (K6) live with
-// linksLive, NO unless a test sets it, each question counted, with no key and no header's kind; the rest does nothing, and
-// gives no pressed track and no drag.
+// when it came; each activation's index kept, and Option+Return's asks counted with their modifiers and focus,
+// answered with handlesReturn (NO unless a test sets it, as the controller answers with Browsing off, W16); the first
+// draw's signal, the one optional method, counted (p9s-design S5); a Delete key's asks and the removals counted, the
+// key taken with handlesDelete, and a Move taken as a copy with takesMovesAsCopies, its asks counted (S43, K1: NO
+// unless a test sets it, as the controller answers outside the Browser); the last right-click's track kept; the links
+// (K6) live with linksLive, NO unless a test sets it, each question counted, with no key and no header's kind; no tag
+// can be edited (S47); the rest does nothing, and gives no pressed track and no drag.
 @interface FakeViewDelegate : NSObject <SimPlaylistViewDelegate>
 @property (nonatomic) NSInteger selectionChanges;
 @property (nonatomic, readonly) NSMutableArray<NSNumber *> *activations;
@@ -184,6 +184,22 @@ inline void startAppKitWithNoWindow() {
     if (!_navigations) _navigations = [NSMutableArray array];
     [_navigations addObject:[NSString stringWithFormat:@"%@ %ld", kind == BrowserLinks::LinkKind::Album ? @"album" : @"artist",
                                                        (long)playlistIndex]];
+}
+
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *))completion {
+    completion(nil);
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    return NO;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    return YES;
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {

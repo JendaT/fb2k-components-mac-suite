@@ -27,6 +27,14 @@ NS_ASSUME_NONNULL_BEGIN
 
 namespace simplaylist {
 
+// A text of a track's row, by the playlist index and BrowserLinks::Link's place: what tag editing (S47) edits.
+struct TextPlace {
+    NSInteger index = -1;
+    int place = -1;
+    explicit operator bool() const { return index >= 0; }
+    friend bool operator==(const TextPlace &a, const TextPlace &b) { return a.index == b.index && a.place == b.place; }
+};
+
 struct LinkState {
     // The link under the mouse, underlined, and where its text is drawn.
     BrowserLinks::Link hover;
@@ -38,13 +46,14 @@ struct LinkState {
     NSTrackingArea *_Nullable area = nil;
     // The link the press in progress was on; none once it has become a drag.
     BrowserLinks::Link pressed;
-    // The link whose click waits for the double-click interval to pass, when it is due (the events' clock), and how far
-    // the list was scrolled since.
+    // The link whose click waits for the double-click interval to pass, or the text whose click waits to edit its tag (S47),
+    // never both; when it is due (the events' clock), and how far the list was scrolled since.
     BrowserLinks::Link pending;
+    TextPlace pendingEdit;
     double deadline = 0;
     double scrolled = 0;
     NSTimer *_Nullable timer = nil;
-    id _Nullable monitor = nil;     // sees the app's presses, keys and modifiers, only while one waits
+    id _Nullable monitor = nil;     // sees the app's presses, keys and modifiers, only while -links_waiting
     bool insideMonitor = false;     // its block is running, which must not remove it
     // The headers' links by group, asked of the delegate once a group until the layout reloads (headerGeneration).
     std::unordered_map<NSInteger, BrowserLinks::LinkKind> headerKinds;
@@ -84,6 +93,10 @@ struct LinkState {
 - (void)links_mouseUp:(NSEvent *)event;
 - (void)links_dropPressed;
 - (void)links_dragBegan;
+// Whether a click waits: for the interval to pass, to go to its link or edit its tag, or for the tag it has asked for.
+- (BOOL)links_waiting;
+// The wait goes on to that time, with the monitor on: for the tag asked for (S47).
+- (void)links_waitUntil:(NSTimeInterval)deadline from:(NSTimeInterval)now;
 // A wheel event during the wait.
 - (void)links_scrolled:(NSEvent *)event;
 // The wait dropped, when there is one: -cancelPendingLink's.

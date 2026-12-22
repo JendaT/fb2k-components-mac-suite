@@ -19,6 +19,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class RowDecoration;
 @class GroupDecoration;
 @class SimPlaylistDragSource;
+@class SimPlaylistTagEdit;
 @protocol SimPlaylistViewDataSource;
 @protocol SimPlaylistViewDelegate;
 
@@ -111,9 +112,11 @@ namespace BrowserLinks { enum class LinkKind; }
 // playlist is the router's Browser, the one whose group headers link too. The controller sets both.
 @property (nonatomic, assign) BOOL linksOffered;
 @property (nonatomic, assign) BOOL showsBrowser;
-// A clicked link waits for the double-click interval before it goes anywhere: this drops one that waits, for a change of
-// the playlist the view can't see itself. Nothing when none does.
+// A clicked link waits for the double-click interval before it goes anywhere, and a clicked text before its tag is edited
+// (S47): this drops what waits, for a change of the playlist the view can't see itself. Nothing when none does.
 - (void)cancelPendingLink;
+// An open tag edit (S47) closed with nothing saved, for a change the view can't see itself: another playlist, the quit.
+- (void)closeTagEdit;
 // The clip shows another part of the document under a mouse that may not have moved: the link under it is read again. The
 // controller calls it from its watch on the clip's bounds.
 - (void)viewportDidMove;
@@ -333,6 +336,18 @@ namespace BrowserLinks { enum class LinkKind; }
 - (void)playlistView:(SimPlaylistView *)view
         navigateLink:(BrowserLinks::LinkKind)kind
      atPlaylistIndex:(NSInteger)playlistIndex;
+
+// Tag editing (S47; SimPlaylistView+Edit.h). A click on a track's text has had its wait: whether that column's tag can be
+// edited, and what the field starts with. Answers on main, once, now or later; nil: it can't.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *_Nullable edit))completion;
+// Whether that index of the playlist on screen still holds the edit's track.
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex;
+// NO: the text is refused, said with a beep. YES: taken; written, or nothing to write.
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text;
 
 // Delete, Backspace or forward delete: the selection, the view's own set as -selectedIndices returns it. Sent once
 // -playlistView:handlesDeleteKey: has answered NO.

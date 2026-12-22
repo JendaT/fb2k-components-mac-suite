@@ -18,7 +18,7 @@
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -718,7 +718,7 @@ void testNoNavigation() {
     g_context = "a modifier held";
     for (NSEventModifierFlags held : {NSEventModifierFlagCommand, NSEventModifierFlagShift, NSEventModifierFlagOption}) {
         in.click(artist, held);
-        CHECK(!in.waiting(), "no wait");
+        CHECK(!in.waiting(), "no link waits (Option edits the tag: SimPlaylistViewEditTests)");
     }
     in.click(artist, NSEventModifierFlagCapsLock);
     CHECK(in.waiting(), "Caps Lock doesn't count");

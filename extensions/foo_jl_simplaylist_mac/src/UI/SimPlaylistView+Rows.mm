@@ -563,19 +563,56 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
                                                 [self rows_headingLineInRect:[self rectForRow:row]], NSTextAlignmentLeft);
 }
 
-- (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist {
+- (simplaylist::TextCell)rows_cellForIndex:(NSInteger)playlistIndex
+                                     place:(int)place
+                                      text:(NSString *_Nullable *_Nullable)value {
+    simplaylist::TextCell out;
+    if (value) *value = @"";
     const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
     NSArray<NSString *> *values = row >= 0 ? rowsTextForIndex(self, playlistIndex) : nil;
-    NSString *line = values.count > 1 ? values[1] : @"";
-    if (artist) *artist = line;
-    if (line.length == 0) return NSZeroRect;
+    if (!values) return out;
     const RowsText text = makeRowsText(self);
     const NSRect rect = [self rectForRow:row];
-    CGFloat right = rowsBand(text, rect, values).textRight;
-    if (text.iconSlot) right = NSMinX(rowsIconSlot(rect, right));
-    const NSRect cell = rowsLines(rect, right, YES, text).artist;
-    if (NSIsEmptyRect(cell)) return NSZeroRect;
-    return simplaylist::drawing::textRectInCell([line sizeWithAttributes:text.artist[0]], cell, NSTextAlignmentLeft);
+    const Band band = rowsBand(text, rect, values);
+    NSString *drawn = @"";
+    NSDictionary *attrs = nil;
+    if (place >= 0) {
+        drawn = rowsColumnValue(values, (size_t)place);
+        if (value) *value = drawn;
+        for (const Slot &slot : band.slots) {
+            if (slot.column != (size_t)place) continue;
+            const RowsColumn &column = text.columns[slot.column];
+            attrs = column.attrs[0];
+            out.cell = rowsColumnLine(rect, slot, column.height);
+            out.alignment = column.alignment;
+        }
+    } else {
+        NSString *artist = values.count > 1 ? values[1] : @"";
+        CGFloat right = band.textRight;
+        if (text.iconSlot) right = NSMinX(rowsIconSlot(rect, right));
+        const RowsLines lines = rowsLines(rect, right, artist.length > 0, text);
+        const bool title = place == BrowserLinks::kTitleLinePlace;
+        drawn = title ? values.firstObject ?: @"" : artist;
+        if (value) *value = drawn;
+        if (title && drawn.length > 0) {
+            if (playlistIndex == self.playingIndex) drawn = [@"▶ " stringByAppendingString:drawn];
+            else if (playlistIndex == self.echoIndex) drawn = [simplaylist::drawing::echoMark() stringByAppendingString:drawn];
+        }
+        attrs = title ? text.title[0] : text.artist[0];
+        out.cell = title ? lines.title : lines.artist;
+    }
+    out.font = attrs[NSFontAttributeName];
+    if (drawn.length == 0 || NSIsEmptyRect(out.cell)) return out;
+    out.text = simplaylist::drawing::textRectInCell([drawn sizeWithAttributes:attrs], out.cell, out.alignment);
+    return out;
+}
+
+- (NSRect)rows_titleTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)title {
+    return [self rows_cellForIndex:playlistIndex place:BrowserLinks::kTitleLinePlace text:title].text;
+}
+
+- (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist {
+    return [self rows_cellForIndex:playlistIndex place:BrowserLinks::kArtistLinePlace text:artist].text;
 }
 
 - (NSInteger)rows_columnAtX:(CGFloat)x index:(NSInteger)playlistIndex {
@@ -591,20 +628,8 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
 - (NSRect)rows_columnTextRectForIndex:(NSInteger)playlistIndex
                                column:(NSInteger)column
                                  text:(NSString *_Nullable *_Nullable)text {
-    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
-    NSArray<NSString *> *values = row >= 0 && column >= 0 ? rowsTextForIndex(self, playlistIndex) : nil;
-    NSString *value = rowsColumnValue(values, (size_t)column);
-    if (text) *text = value;
-    if (value.length == 0) return NSZeroRect;
-    const RowsText parts = makeRowsText(self);
-    const NSRect rect = [self rectForRow:row];
-    for (const Slot &slot : rowsBand(parts, rect, values).slots) {
-        if (slot.column != (size_t)column) continue;
-        const RowsColumn &drawn = parts.columns[slot.column];
-        return simplaylist::drawing::textRectInCell([value sizeWithAttributes:drawn.attrs[0]],
-                                                    rowsColumnLine(rect, slot, drawn.height), drawn.alignment);
-    }
-    return NSZeroRect;
+    if (column < 0) return NSZeroRect;
+    return [self rows_cellForIndex:playlistIndex place:(int)column text:text].text;
 }
 
 - (NSArray<ColumnDefinition *> *)rows_shownColumns {

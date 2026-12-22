@@ -13,7 +13,7 @@
 //  @implementation defines.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
@@ -101,6 +101,25 @@ void testTheStyleCategoriesLink() {
     for (const Entry &entry : links) {
         g_context = std::string("Links entry point ") + entry.name;
         CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Links file is linked");
+    }
+    // S47: what SimPlaylistView.mm and the links' file call of the tag edit's.
+    const Entry edits[] = {
+        {@selector(edit_becameFirstResponder), "edit_becameFirstResponder"},
+        {@selector(edit_pressedAt:event:), "edit_pressedAt:event:"},
+        {@selector(edit_dropPressed), "edit_dropPressed"},
+        {@selector(edit_userLeft), "edit_userLeft"},
+        {@selector(edit_placeAt:), "edit_placeAt:"},
+        {@selector(edit_waitBegins:), "edit_waitBegins:"},
+        {@selector(edit_prepareAt:), "edit_prepareAt:"},
+        {@selector(edit_dropAsked), "edit_dropAsked"},
+        {@selector(edit_placeField), "edit_placeField"},
+        {@selector(edit_tracksMayHaveChanged), "edit_tracksMayHaveChanged"},
+        {@selector(edit_columnsChangedFrom:to:inStyle:), "edit_columnsChangedFrom:to:inStyle:"},
+        {@selector(edit_cancel), "edit_cancel"},
+    };
+    for (const Entry &entry : edits) {
+        g_context = std::string("Edit entry point ") + entry.name;
+        CHECK([SimPlaylistView instancesRespondToSelector:entry.selector], "the view answers it: the Edit file is linked");
     }
     g_context = "windowPointsPerTrack";
     CHECK([SimPlaylistView instancesRespondToSelector:@selector(windowPointsPerTrack)],

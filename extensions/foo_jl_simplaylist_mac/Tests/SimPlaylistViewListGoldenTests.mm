@@ -27,7 +27,7 @@
 //  the header style but for style 2's cover size. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm
+// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
@@ -142,6 +142,26 @@ NSString *rangesOf(NSIndexSet *set) {
         navigateLink:(BrowserLinks::LinkKind)kind
      atPlaylistIndex:(NSInteger)playlistIndex {
     [_log addObject:[NSString stringWithFormat:@"navigate %ld", (long)playlistIndex]];
+}
+
+// Tag editing (S47): a request would show in the log, as what its click does.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *))completion {
+    [_log addObject:[NSString stringWithFormat:@"prepareTagEdit %@ %ld", columnId, (long)playlistIndex]];
+    completion(nil);
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    [_log addObject:[NSString stringWithFormat:@"tagEdit %ld", (long)playlistIndex]];
+    return NO;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    [_log addObject:@"saveTagEdit"];
+    return YES;
 }
 
 - (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {

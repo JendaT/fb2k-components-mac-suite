@@ -29,6 +29,15 @@
 
 namespace simplaylist {
 
+// One text of a track's row: its cell, which is the text's line across the whole width it may take, and in it the text as
+// drawn, a mark before it included. The text is empty for none; the cell too where there is no such row or no room.
+struct TextCell {
+    NSRect cell = NSZeroRect;
+    NSRect text = NSZeroRect;
+    NSFont *font = nil;
+    NSTextAlignment alignment = NSTextAlignmentLeft;
+};
+
 // The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
 // SimPlaylistView+Grid.mm and SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on a
 // playlist switch and check it at a push, and drop the tile press where List's press goes (a playlist switch, a change
@@ -171,8 +180,14 @@ struct GroupCovers {
 // column rowsArtSide + 2 x kArtColumnGap wide. Empty and nothing marked for an ungrouped playlist, which has no covers.
 - (NSRect)rows_artColumnRectInView;
 - (void)rows_markArtColumnOutsideView;
-// Where a track row's artist line and a group's heading are drawn, the text alone, and the artist's text (K6's links).
-// Empty for none.
+// One text of a track's row (TextCell) by its place: a shown column's number,
+// BrowserLinks::kTitleLinePlace or kArtistLinePlace; and the text without the title's mark.
+- (simplaylist::TextCell)rows_cellForIndex:(NSInteger)playlistIndex
+                                     place:(int)place
+                                      text:(NSString *_Nullable *_Nullable)text;
+// Where a track row's title, its mark included (S47), its artist line and a group's heading are drawn, the text alone, and
+// the title's and the artist's text (K6's links). Empty for none.
+- (NSRect)rows_titleTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)title;
 - (NSRect)rows_artistTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)artist;
 - (NSRect)rows_headingTextRectForGroup:(NSInteger)groupIndex;
 // rowsColumns, or Duration for its nil.

@@ -16,6 +16,7 @@
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Links.h"
 #import "SimPlaylistController+Styles.h"
+#import "SimPlaylistController+TagEdit.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistHeaderBar.h"
@@ -40,6 +41,7 @@
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
+#include "../Core/ShutdownGate.h"
 #include "../Core/SimPlaylistSettings.h"
 #include "../Core/StylePreview.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
@@ -675,12 +677,15 @@
     _session->cancelDetection();
 }
 
-// At quit, after the saves: the list, the lookups and a held press hold the host's handles, which mustn't be
-// let go of past on_quit. An answer still to come finds nothing to go by.
+// At quit, after the saves: the list, the lookups, a held press and a tag edit, which isn't saved, hold the host's
+// handles, which mustn't be let go of past on_quit. An answer still to come finds nothing to go by.
 - (void)releaseTracksForQuit {
     _session->releaseForQuit();
     [_knobWatcher stopKnobWatch];
     [_playlistView dropPress];
+    [_playlistView cancelPendingLink];
+    [_playlistView closeTagEdit];
+    [self releaseTagEditsForQuit];
 }
 
 - (simplaylist::GroupSpec)backgroundBuildSpec {
@@ -1001,6 +1006,35 @@
     });
 }
 
+// Tag editing (S47): SimPlaylistController+TagEdit.h's.
+- (void)playlistView:(SimPlaylistView *)view
+    prepareTagEditOfColumnId:(NSString *)columnId
+                     pattern:(NSString *)pattern
+             atPlaylistIndex:(NSInteger)playlistIndex
+                  completion:(void (^)(SimPlaylistTagEdit *_Nullable))completion {
+    if (!simplaylist::runGuarded("Tag edit", ^{
+            [self prepareTagEditOfColumnId:columnId pattern:pattern atIndex:playlistIndex completion:completion];
+        })) {
+        completion(nil);
+    }
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
+    __block BOOL there = NO;
+    simplaylist::runGuarded("Tag edit", ^{
+        there = [self tagEdit:edit isAtIndex:playlistIndex];
+    });
+    return there;
+}
+
+- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Tag edit", ^{
+        taken = [self saveTagEdit:edit text:text];
+    });
+    return taken;
+}
+
 - (void)playlistView:(SimPlaylistView *)view
     contextMenuForIndices:(NSIndexSet *)playlistIndices
              clickedIndex:(NSInteger)clickedIndex
@@ -1181,6 +1215,7 @@
 // playlist takes tracking back while a bound panel exists; with none, nothing, but for a panel that let go of tracking
 // while one did (BC-F). Inside AppKit's -makeFirstResponder:, so guarded.
 - (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
+    if (simplaylist::hostIsShuttingDown()) return;  // a tag edit closed by the quit gives the focus back a turn later
     simplaylist::runGuarded("Selection holder", ^{
         self->_panel.followSelection(simplaylist::SelectionMoment::BecameFirstResponder);
     });
