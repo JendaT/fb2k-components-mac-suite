@@ -60,18 +60,13 @@ std::string formatted(const metadb_handle_ptr &track, const file_info &info, con
     return text.c_str();
 }
 
-// Whether a name that isn't one of foobar2000's own for a tag shows the tag of that name on this track, and not something a
-// component or foobar2000 computes. With a tag stored the name must show it. With none it must show nothing, and must show
-// a value put there for the test: a component's field can be empty for this one track. To prove (docs/TAG_EDITING.md): that
-// the second test tells the two apart; if not, only a name with a tag stored can be allowed.
+// Whether a name that isn't known for a tag shows the tag of that name on this track, and not something a component or
+// foobar2000 computes: only with the tag stored and shown. With none stored nothing tells: for a component's field that is
+// empty for this one track foobar2000 shows a tag of its name, so that field looks like a missing tag (the sandbox's
+// tag_edit trial), and the SDK leaves asking the components for their fields' names to foobar2000 alone.
 bool showsItsTag(const metadb_handle_ptr &track, const file_info &info, const Field &field, const Values &raw) {
     if (field.known) return true;
-    if (formatted(track, info, "[%" + field.shown + "%]") != TagEdit::joined(raw, ", ")) return false;
-    if (!raw.empty()) return true;
-    const std::string mark = "jl-simplaylist-7f3c1e52-tag-test";
-    file_info_impl marked(info);
-    marked.meta_set(field.tag.c_str(), mark.c_str());
-    return formatted(track, marked, "%" + field.shown + "%") == mark;
+    return !raw.empty() && formatted(track, info, "[%" + field.shown + "%]") == TagEdit::joined(raw, ", ");
 }
 
 // On the worker. The stored values, or none when this text can't be edited: another component's or a calculated field, a

@@ -54,7 +54,7 @@ beep; on Return it leaves the field open.
 | A stream, a file in an archive, a path ending in `.cue`, a subsong other than 0 | `mayBeTaggedFile`, on main |
 | A file that can't be written, or doesn't open | `checkedValues`, on the worker |
 | A file with several tracks inside, by the input's own count: a first track can have subsong 0 | `checkedValues` |
-| A custom column's name that isn't known to be a tag and doesn't behave as one | `showsItsTag` |
+| A custom column's name outside `kKnownFields`, unless the track has the tag and the name shows it | `showsItsTag` |
 | Values the field can't show and give back: control characters, or several values with a `;`, an empty one or white space at an end | `TagEdit::startText` |
 
 A format foobar2000 reads but can't tag isn't told in advance: the field opens, and the save brings the host's error.
@@ -79,7 +79,7 @@ Each rule is in one place. If the trial shows it is wrong, change it there, not 
 | Assumption | Where |
 |---|---|
 | The tag behind each of foobar2000's own names. Shown for all but the key, whose rule is new since | `kKnownFields`, `heldTag` |
-| A value put into a copy of the info tells a tag's name from a component's field that is empty for this track. If it doesn't, only names with a tag stored may be allowed | `showsItsTag` |
+| A component's field that is empty for this track can't be told from a missing tag: shown, a value put into a copy of the info came back for both. So a name outside `kKnownFields` needs its tag stored | `showsItsTag` |
 | The filter gets a field's values as the metadb gives them, several values included: shown | `tagValues` |
 | What code the host reports when the filter writes nothing: 0, success | `reportOutcome`, which goes by the filter's own step first |
 | Every other field, a very long one included, is unchanged after a write: shown | `setField` |

@@ -100,7 +100,7 @@ inline std::string withoutControls(std::string_view text) {
 struct Field {
     std::string tag;     // the tag's own name, in upper case
     std::string shown;   // the name the pattern has, in lower case
-    bool known = false;  // foobar2000's own name for a tag: no check on the track is needed
+    bool known = false;  // one of kKnownFields: no check on the track is needed
     std::string other;   // another name the same tag can have in a file, in upper case; empty for all but the Key column
 };
 
@@ -134,6 +134,14 @@ inline constexpr NamePair kKnownFields[] = {
     {"bpm", "BPM"},
     {"initial key", "INITIAL KEY"},
     {"initialkey", "INITIALKEY"},
+    // Usual tags no component computes: one of these can be added to a file without it, which another name can't.
+    {"genre", "GENRE"},
+    {"comment", "COMMENT"},
+    {"composer", "COMPOSER"},
+    {"publisher", "PUBLISHER"},
+    {"label", "LABEL"},
+    {"remixer", "REMIXER"},
+    {"mood", "MOOD"},
 };
 
 // The names that are never a tag to edit: technical, path, playlist, playback and playback statistics fields, and the one

@@ -217,6 +217,7 @@ COLUMNS = {
     "TRACKNUMBER": ("builtin.tracknumber", "#", "%tracknumber%", 40),
     "BPM": ("builtin.bpm", "BPM", "%BPM%", 50),
     "INITIAL KEY": ("builtin.key", "Key", "$if2(%INITIAL KEY%,%INITIALKEY%)", 50),
+    "MOOD": ("custom.tag-trial-mood", "Mood", "%mood%", 80),
     "FIXTURE MARK": ("custom.tag-trial-mark", "Mark", "%fixture mark%", 80),
     "SPL_PROBE_FIELD": ("custom.tag-trial-provider", "Provider", "%spl_probe_field%", 80),
 }
@@ -272,7 +273,8 @@ STYLED_CASES = [
     edit("switch", 17, "full.flac", "TITLE", "Not Saved", None, "switch"),
     edit("provider", 18, "full.flac", "SPL_PROBE_FIELD", None, None, "none"),
     edit("custom", 19, "full.flac", "FIXTURE MARK", "Marked Again", ["Marked Again"]),
-    edit("custom_new", 19, "bare.flac", "FIXTURE MARK", "Marked", ["Marked"]),
+    edit("custom_new", 19, "bare.flac", "MOOD", "Calm", ["Calm"]),
+    edit("custom_unknown", 19, "bare.flac", "FIXTURE MARK", None, None, "none"),
     edit("already", 20, "full.flac", "TITLE", "Altered Title", None, disk=["Fixture Title", "Altered Title"]),
     edit("key_both_mp3", 22, "keys.mp3", "INITIAL KEY", "9A", ["9A"], also="INITIALKEY"),
 ]

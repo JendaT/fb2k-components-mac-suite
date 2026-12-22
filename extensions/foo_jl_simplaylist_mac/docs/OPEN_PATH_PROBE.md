@@ -5863,7 +5863,8 @@ prints them as the launch's trial; the probe and the verdict read them from the 
 | 16 | leave | the focus goes to the list | written |
 | 17 | switch | the trial's second playlist made active with text typed, then back | closed, untouched |
 | 18 | provider | a column with another component's field, empty for this track | no field opens |
-| 19 | custom, custom_new | a tag foobar2000 has no name of its own for | written |
+| 19 | custom, custom_new | a tag of any name that is stored, and a usual one (MOOD) that isn't | written |
+| 19 | custom_unknown | a tag of any other name that isn't stored | doesn't open |
 | 20 | already | the file gets the wanted title from the probe before Return | no write, no message, the row up to date |
 | 22 | key_both_mp3 | the key changed in a file that has the same one under both names | both written |
 

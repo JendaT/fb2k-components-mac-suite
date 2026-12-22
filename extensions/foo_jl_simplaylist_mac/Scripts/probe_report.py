@@ -14978,8 +14978,8 @@ TE_LAUNCH = "No volume could be reached, and the guarded files are clean"
 TAG_EDIT_WRITES = {"title", "artist", "artist_mp3", "album_removed", "track", "bpm", "key", "bpm_mp3", "key_mp3", "bpm_new", "key_new",
                    "bpm_new_mp3", "key_new_mp3", "key_both_mp3", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
 TAG_EDIT_KEEPS = {"unchanged", "escape", "track_total", "bare_title", "bare_artist", "readonly", "cue", "changed", "removed", "switch",
-                  "provider", "already"}
-TAG_EDIT_CLOSED = {"readonly", "cue", "provider"}  # those that open no field
+                  "provider", "custom_unknown", "already"}
+TAG_EDIT_CLOSED = {"readonly", "cue", "provider", "custom_unknown"}  # those that open no field
 TAG_EDIT_DIRECT = {"no_folder": None, "outside": None, "link": None, "write": "write", "same": "already", "stale": "changed"}
 TAG_EDIT_FOLDERS = ("tags", "outside")
 
@@ -15249,6 +15249,9 @@ def tag_edit_open_problems(case, line):
     if case["style"] == "-":
         return []
     wrong = []
+    # List draws nothing for a component's empty field, so there is nothing to click.
+    if case["case"] == "list_provider" and line.get("why") == "no_text" and line.get("opened") == "0":
+        return []
     if line.get("why") != "-":
         wrong.append("why=%s" % line.get("why"))
     if line.get("hit") != "1" or line.get("waited") != "1":

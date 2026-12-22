@@ -68,7 +68,8 @@ void testColumnField() {
         {"%bpm%", "BPM", true},
         {"%initialkey%", "INITIALKEY", true},  // a custom column goes by the name it shows
         {"%INITIAL KEY%", "INITIAL KEY", true},
-        {"%composer%", "COMPOSER", false},
+        {"%composer%", "COMPOSER", true},
+        {"[%Genre%]", "GENRE", true},
         {"[%My Field%]", "MY FIELD", false},
     };
     for (const auto &row : customs) {
