@@ -385,9 +385,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 - (void)refreshShellGateInWindow;
 @end
 
-// The scroll view around any of the pages (P10-D5): whenever its frame is set, as the host sets it before adding it to the pane
-// and as the window's resizes set it, SimPlaylist's page fits its columns to the new width. Both setters, so no call
-// order of AppKit's is assumed: the second finds the count unchanged and does nothing.
+// The scroll view around any of the pages (P10-D5): whenever its frame is set, as the host sets it before adding it to
+// the pane and as the window's resizes set it, SimPlaylist's page fits its columns to the new width. Both setters, so
+// no call order of AppKit's is assumed: the second finds the count unchanged and does nothing.
 @interface SimPlaylistPrefsScrollView : NSScrollView
 - (void)fitPage;
 @end
@@ -1454,9 +1454,9 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return [self closeCardAtX:cardX top:top bottom:y width:kColumnWidth];
 }
 
-// The Behavior page's second card, Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the search
-// engine, and under it the search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the four panel lines (File Info's since
-// display-profiles B.5), each on its own row with its button at the right.
+// The Behavior page's second card, Browsing and Search (S20, U2-2): the suite switch (D210's checkbox and note); the
+// search engine, and under it the search mode and Local's split (S43, K2 and K5), shown whenever the engine is; and the
+// four panel lines (File Info's since display-profiles B.5), each on its own row with its button at the right.
 - (CGFloat)buildBrowsingSearchAtX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kInnerWidth;
     CGFloat y = top + kCardPad;

@@ -8,7 +8,8 @@
 //  makes the play router read its switch, jl_router::kModeKey ("jl.browsing.enabled", N16), as a probe's value when there
 //  is one and as 0 otherwise. Unified search brings it back (U2-2, design 4.2): kBrowsingOffered is true, so the stored
 //  value counts, and the "Browsing and Search" card (S20) of Preferences' Behavior page (S47) holds the checkbox, the
-//  search engine, the search mode and Local's split (S43), and the panel lines: Search, Browser, Now Playing, and File Info (display-profiles design B.5).
+//  search engine, the search mode and Local's split (S43), and the panel lines: Search, Browser,
+//  Now Playing, and File Info (display-profiles design B.5).
 //  Integration/PlayRouterService.mm's browsingModeRead is effectiveBrowsingMode's one caller. The Welcome Sheet button's
 //  title (p8-design Z7, 4.6) is the page's.
 //

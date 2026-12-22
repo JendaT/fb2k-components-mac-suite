@@ -14,7 +14,8 @@
 //  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildBehaviorInto:target:
 //  lays out the Behavior page with the same controls class, holding only that page's controls; its SDK controller is
 //  UI/SimPlaylistBehaviorPreferences.mm. +buildCustomColumnsInto:target: lays out the Custom Columns page in the same
-//  frame: one full-width card around the table. +buildColumnsInto:target: lays out the Columns page (K3): that card with a lower table, and under it List Columns and Rows Columns side by side.
+//  frame: one full-width card around the table. +buildColumnsInto:target: lays out the Columns page (K3): that card with a lower
+//  table, and under it List Columns and Rows Columns side by side.
 //
 //  Grouping holds, under the header pattern, "Use different pattern for the group" (P9-6, after PR #26 by Scannou): its
 //  box with a (?), its field indented under it with a preview or typo line, and a warning, always shown, that the right fix
