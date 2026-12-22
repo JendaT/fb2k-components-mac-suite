@@ -270,6 +270,14 @@ TrackInfo MetadataCache::dictToTrackInfo(NSDictionary* dict) {
     return info;
 }
 
+void MetadataCache::touch(NSString* key, NSDictionary* entry) {
+    NSMutableDictionary* updated = [entry mutableCopy];
+    updated[kLastAccessKey] = @([[NSDate date] timeIntervalSince1970]);
+    m_cache[key] = updated;
+    m_dirty = true;
+    scheduleSave();
+}
+
 std::optional<TrackInfo> MetadataCache::get(const std::string& internalURL) {
     if (m_shutdown || !m_initialized || internalURL.empty()) {
         return std::nullopt;
@@ -283,12 +291,7 @@ std::optional<TrackInfo> MetadataCache::get(const std::string& internalURL) {
         if (dict) {
             result = dictToTrackInfo(dict);
 
-            // Update last access time
-            NSMutableDictionary* updated = [dict mutableCopy];
-            updated[kLastAccessKey] = @([[NSDate date] timeIntervalSince1970]);
-            m_cache[key] = updated;
-            m_dirty = true;
-            scheduleSave();
+            touch(key, dict);
         }
     });
 
@@ -304,6 +307,27 @@ void MetadataCache::set(const std::string& internalURL, const TrackInfo& info) {
     NSDictionary* dict = trackInfoToDict(info);
 
     dispatch_async(m_queue, ^{
+        m_cache[key] = dict;
+        m_dirty = true;
+        pruneIfNeeded();
+        scheduleSave();
+    });
+}
+
+void MetadataCache::setIfAbsent(const std::string& internalURL, const TrackInfo& info) {
+    if (m_shutdown || !m_initialized || internalURL.empty()) {
+        return;
+    }
+
+    NSString* key = [NSString stringWithUTF8String:internalURL.c_str()];
+    NSDictionary* dict = trackInfoToDict(info);
+
+    dispatch_async(m_queue, ^{
+        NSDictionary* existing = m_cache[key];
+        if (existing) {
+            touch(key, existing);
+            return;
+        }
         m_cache[key] = dict;
         m_dirty = true;
         pruneIfNeeded();

@@ -27,6 +27,10 @@ public:
     // Store metadata
     void set(const std::string& internalURL, const TrackInfo& info);
 
+    // Store metadata unless there is an entry, which is then only marked as
+    // used, so pruning keeps it. Returns at once, unlike get()
+    void setIfAbsent(const std::string& internalURL, const TrackInfo& info);
+
     // Remove specific entry
     void remove(const std::string& internalURL);
 
@@ -67,6 +71,9 @@ private:
 
     // Schedule deferred save (coalesces multiple writes)
     void scheduleSave();
+
+    // Mark an entry as used now (on m_queue)
+    void touch(NSString* key, NSDictionary* entry);
 
     // Prune old entries if over limit
     void pruneIfNeeded();

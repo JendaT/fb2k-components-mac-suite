@@ -75,6 +75,16 @@ clang++ "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/src/Services/YtDlpProcess.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_process_tests"
 
+echo "==> Compiling unit tests (CloudSourceEngine)..."
+clang++ "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/FakeSDK" \
+    "$PROJECT_DIR/Tests/CloudSourceEngineTests.mm" \
+    "$PROJECT_DIR/src/Services/CloudSourceEngine.mm" \
+    "$PROJECT_DIR/src/Services/CloudSearchDispatcher.mm" \
+    "$PROJECT_DIR/src/Core/CloudRowMapper.mm" \
+    "$PROJECT_DIR/src/Core/CloudTrack.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -o "$TEST_BUILD_DIR/source_engine_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/url_tests"
 "$TEST_BUILD_DIR/cue_tests"
@@ -85,5 +95,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/search_dispatcher_tests"
 "$TEST_BUILD_DIR/source_policy_tests"
 "$TEST_BUILD_DIR/ytdlp_process_tests"
+"$TEST_BUILD_DIR/source_engine_tests"
 
 echo "==> All unit tests passed."
