@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S44 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S45 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S44)
+## Corrections after 2.0.0 (S15-S45)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -921,6 +921,19 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
   more than three strings), the comments in `SimPlaylistNotifications.h` and `ColumnMigration.h` (its tables),
   `docs/simplaylist.md`, both changelogs.
 
+**S45 (2026-12-22, U3-3; D604): the source API is frozen as v1.**
+- **`shared/jl_source_api.h` replaces section 5.4's draft.** Layout, GUIDs and values are U1-1's, unchanged. What a provider
+  needs to know is in `docs/design/2026-12-22-source-api.md`.
+- **Added to its comments:** `on_done` with the last page (S42); a total is exact or unknown; no null tasks; no delivery
+  inside `cancel()`; `resolve()` of a query gives the whole result, not search()'s 10 rows, and searches again after a
+  failure; what Return calls; how to read an unknown value; `get_kinds()` without `jl_kind_query`.
+- **A mix with a location is a playable track;** without one it is a container. The table in 3.3 says mixes play Single, but
+  U3-1 built every mix as a container. The host now follows 3.3 (`rowVerbPlan`'s `playable`). No shipped source sends
+  mixes. Dragging one, and "Show all" for a source of mixes alone, are in the backlog.
+- **No lower-bound total** (D561 left it to this step): TIDAL's search returns `totalNumberOfItems` for each kind and Cloud
+  Streamer's gives no total. A capability bit can add it later without a v2.
+- `static_assert`s in the header hold the structs' sizes.
+
 ## Decisions this design rests on
 
 One line each. The body cites them by number. P9-Dn labels are P9's decisions, logged as D(255+n), so P9-D2 is D257.
@@ -1012,6 +1025,7 @@ One line each. The body cites them by number. P9-Dn labels are P9's decisions, l
 - **D600:** K3's choices where S44 is silent accepted (2026-12-20; S44, "As built").
 - **D601:** K3's fresh review (2026-12-20: 0 critical, 0 important, 3 minor, 1 question) answered in b4fa1bf1: two edits in a row of custom columns stored with no ids, and Escape with a change waiting, were lost or stale; the styles trial fails on a preview that writes.
 - **D602:** K3 accepted on b4fa1bf1 and installed (2026-12-20). The same run closes U3-2's regression rows (D599): all pass but the search flow's two timing checks, which fail alike on the build before K3, run in turn with it on a slow hour.
+- **D604:** U3-3 (2026-12-22): `jl_source_api.h` v1 frozen with the draft's layout, GUIDs and values; no lower-bound total; the missing rules in its comments; a mix with a location plays as a track; a provider guide (S45).
 - **P9-D2 (D257):** Browsing is hidden by `kBrowsingOffered = false` and a pure `effectiveBrowsingMode(probe, offered, stored)`, used by SimPlaylist's router `readInt` hook for the switch key only; with offered false the store is never read. Its "`shared/` is untouched" is amended by the key rename (section 4.1).
 - **P9-D3 (D258):** The Browsing box is removed from Preferences, and `storeBrowsingMode` and `setSharedConfigInt` are deleted once nothing calls them, so no release build can write the key.
 - **P10-D2:** SimPlaylist's Preferences lays its cards out in a fixed table for 2, 3 and 4 columns; views are moved between columns, never rebuilt.
@@ -1384,6 +1398,8 @@ One line, logged once on main in the `--search` trial (not in the classic smoke 
 - **Consumers enumerate.** Never `std_api_try_get`: it fails at two providers. Never `service_by_guid` in shared code: its static template data is the cross-bundle coalescing risk D218 guards against. Hosts map `get_guid()` themselves.
 
 ### 5.4 The header (U1-1 draft; frozen in U3-3)
+
+**Superseded (S45):** v1 is frozen in `shared/jl_source_api.h`. What follows is the draft as first written.
 
 ```cpp
 #pragma once

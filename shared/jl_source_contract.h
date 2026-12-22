@@ -6,10 +6,11 @@
 // static state (the shared-header hygiene of JLPlayRouterCore.h). It adds no .cpp or .mm to shared/: Cloud Streamer
 // compiles every top-level shared/*.{cpp,mm}.
 //
-// UNRELEASED (draft, SimPlaylist 2.1's U1-1), as jl_source_api.h. Design: docs/design/2026-11-17-unified-search.md 5.4.
+// Checks v1 of jl_source_api.h, frozen at SimPlaylist 2.1's U3-3. For providers: docs/design/2026-12-22-source-api.md.
 //
 // Use: the test's fake host records one Event per call, in order, and asks violations() what broke.
-// - Start:    the host called search() or resolve(); insideCall is true for anything recorded until it returns.
+// - Start:    the host called search() or resolve(); insideCall is true for anything recorded until it
+//   returns, and during the task's cancel().
 // - Page:     the provider called on_page (kind, count).
 // - Done:     the provider called on_done (status); Resolved: on_resolved (status).
 // - Cancel:   the host called the task's cancel().
@@ -44,7 +45,7 @@ struct Event {
     uint32_t count = 0;          // Page: rows in this page
     uint32_t status = 0;         // Done, Resolved: the jl_source_status value
     bool onMain = true;
-    bool insideCall = false;     // recorded while the starting search() or resolve() hadn't returned
+    bool insideCall = false;     // recorded while the starting search() or resolve(), or a cancel(), hadn't returned
 };
 
 struct Rules {
