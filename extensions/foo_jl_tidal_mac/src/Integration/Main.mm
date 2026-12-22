@@ -16,6 +16,8 @@
 #include "TidalDashCache.h"
 #include "TidalLibrarySaver.h"
 #include "TidalLookupService.h"
+#include "TidalPrefsGuid.h"
+#include "TidalSourceProvider.h"
 #include "../API/TidalAPI.h"
 #include "../Services/TidalAuthService.h"
 #include "../Services/TidalStreamResolver.h"
@@ -99,6 +101,8 @@ public:
         using namespace tidal;
         // First: from here on the search and resolve services deliver nothing.
         setQuitting();
+        // SimPlaylist's searches: waits for the worker that touches metadb.
+        shutdownSourceProvider();
         logInfo("Component unloading");
 
         // Shut down services while fb2k infrastructure is still alive.
@@ -127,11 +131,6 @@ FB2K_SERVICE_FACTORY(TidalInit);
 // Preferences page registration
 namespace {
 
-// Preferences page GUID
-// {A1B2C3D4-E5F6-7890-ABCD-EF1234567890}
-static const GUID g_guid_tidal_prefs =
-    {0xa1b2c3d4, 0xe5f6, 0x7890, {0xab, 0xcd, 0xef, 0x12, 0x34, 0x56, 0x78, 0x90}};
-
 class tidal_preferences_page : public preferences_page {
 public:
     service_ptr instantiate() override {
@@ -147,7 +146,7 @@ public:
     }
 
     GUID get_guid() override {
-        return g_guid_tidal_prefs;
+        return tidal::kTidalPrefsGuid;
     }
 
     GUID get_parent_guid() override {

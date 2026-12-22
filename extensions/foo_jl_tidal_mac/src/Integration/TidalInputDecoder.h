@@ -144,6 +144,10 @@ public:
     bool is_low_merit() override;
 };
 
+// Writes a track's catalogue metadata as TidalInfoReader::get_info does, so
+// info stored from a list entry equals what reading the track would store.
+void fillTidalTrackInfo(file_info &info, JLTidalTrack *track);
+
 // Removes ReplayGain from the library's stored info for every Tidal track in
 // any playlist, without touching the network. The info reader stores what it
 // read, so switching "Use TIDAL ReplayGain" off would otherwise only reach

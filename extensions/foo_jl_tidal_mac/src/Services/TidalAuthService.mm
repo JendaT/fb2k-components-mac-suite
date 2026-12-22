@@ -25,9 +25,9 @@ NSNotificationName const JLTidalAuthStateDidChangeNotification = @"JLTidalAuthSt
 @property (nonatomic, copy, readwrite, nullable) NSURL *verificationURL;
 @property (nonatomic, copy, readwrite, nullable) NSString *errorMessage;
 @property (nonatomic, copy, readwrite, nullable) NSDate *lastRefreshAttempt;
-@property (nonatomic, copy, readwrite, nullable) NSString *lastRefreshError;
+@property (atomic, copy, readwrite, nullable) NSString *lastRefreshError;
 
-@property (nonatomic, readwrite) BOOL lastRefreshWasTerminal;
+@property (atomic, readwrite) BOOL lastRefreshWasTerminal;
 /// One poll in flight at a time (L18): the device-code timer used to fire
 /// regardless, so a slow response could overlap the next request and a stale
 /// answer for an already-redeemed code could flip an authenticated session

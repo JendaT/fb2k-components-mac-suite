@@ -67,14 +67,15 @@ typedef void (^JLTidalBrowserSignInCompletion)(BOOL success, NSString * _Nullabl
 
 /// YES when the last refresh failed because the grant itself was rejected, as
 /// opposed to a transient network or server failure. Only a terminal failure
-/// justifies discarding the stored session.
-@property (nonatomic, readonly) BOOL lastRefreshWasTerminal;
+/// justifies discarding the stored session. Atomic, as is lastRefreshError:
+/// written on a network thread, read on main at every search keystroke.
+@property (atomic, readonly) BOOL lastRefreshWasTerminal;
 
 /// Last token refresh attempt timestamp (nil if never attempted this session)
 @property (nonatomic, copy, readonly, nullable) NSDate *lastRefreshAttempt;
 
 /// Last token refresh error (nil if last attempt succeeded or never attempted)
-@property (nonatomic, copy, readonly, nullable) NSString *lastRefreshError;
+@property (atomic, copy, readonly, nullable) NSString *lastRefreshError;
 
 #pragma mark - Browser sign-in state (main thread)
 

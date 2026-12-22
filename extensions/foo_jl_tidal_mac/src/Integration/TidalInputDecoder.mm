@@ -223,6 +223,13 @@ static void applyTrackMeta(file_info& p_info, JLTidalTrack* track, bool logField
     }
 }
 
+void fillTidalTrackInfo(file_info &info, JLTidalTrack *track) {
+    applyTrackMeta(info, track, false);
+    if (track.trackID.length > 0) {
+        info.info_set(kTidalMetadataTrackID.UTF8String, track.trackID.UTF8String);
+    }
+}
+
 size_t stripStoredTidalReplayGain() {
     auto pm = playlist_manager::get();
     metadb_handle_list handles;
