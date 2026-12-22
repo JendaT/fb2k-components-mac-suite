@@ -53,6 +53,7 @@ struct MixcloudTracklistResult {
 class MixcloudParser {
 public:
     // Build the URL-encoded GraphQL search query string (goes after "?query=").
+    // "" when the term isn't valid UTF-8.
     static std::string buildSearchQuery(const std::string& term, int maxResults);
 
     // Build the JSON POST body for a cloudcast tracklist lookup.

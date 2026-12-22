@@ -279,6 +279,12 @@ JLCloudError YtDlpParser::parseErrorOutput(const std::string& errorOutput) {
         return JLCloudError::None;
     }
 
+    // The status line first: yt-dlp repeats the search text in its error, and
+    // that text may hold any of the words below.
+    if (errorOutput.find("HTTP Error 429") != std::string::npos) {
+        return JLCloudError::RateLimited;
+    }
+
     // Check for common error patterns. Specific patterns first: yt-dlp's
     // "Requested format is not available" would otherwise be swallowed by
     // the broad "not available" check below.

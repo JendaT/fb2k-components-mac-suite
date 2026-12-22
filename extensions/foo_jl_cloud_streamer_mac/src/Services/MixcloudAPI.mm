@@ -7,6 +7,7 @@
 
 #import "MixcloudAPI.h"
 #import <dispatch/dispatch.h>
+#include <chrono>
 
 namespace cloud_streamer {
 
@@ -52,6 +53,10 @@ MixcloudSearchResult MixcloudAPI::search(
 
     // Build URL with query
     std::string encodedQuery = MixcloudParser::buildSearchQuery(query, maxResults);
+    if (encodedQuery.empty()) {
+        result.errorMessage = "Failed to encode the search text";
+        return result;
+    }
     NSString* urlString = [NSString stringWithFormat:@"%s?query=%s",
         kGraphQLEndpoint, encodedQuery.c_str()];
 
@@ -89,12 +94,20 @@ MixcloudSearchResult MixcloudAPI::search(
 
     [task resume];
 
-    // Wait with periodic abort checks
+    // Wait with periodic abort checks. The request's own timeout starts again
+    // whenever data arrives, so the total is limited here.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
     while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
         if (abortFlag && abortFlag->load()) {
             [task cancel];
             result.error = JLCloudError::SearchCancelled;
             result.errorMessage = "Search cancelled";
+            return result;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            [task cancel];
+            result.error = JLCloudError::SearchTimeout;
+            result.errorMessage = "Search timed out";
             return result;
         }
     }

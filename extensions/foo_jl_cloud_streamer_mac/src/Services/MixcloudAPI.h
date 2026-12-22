@@ -39,7 +39,7 @@ public:
     // Query: search term
     // maxResults: maximum number of results (default 50)
     // abortFlag: optional atomic flag for cancellation
-    // timeoutSeconds: request timeout
+    // timeoutSeconds: limit for the whole request
     // Errors: SearchCancelled, SearchTimeout, RateLimited (HTTP 429), NetworkError
     MixcloudSearchResult search(
         const std::string& query,

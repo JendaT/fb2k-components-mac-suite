@@ -216,6 +216,9 @@ int main(void) {
               "login required");
         CHECK(YtDlpParser::parseErrorOutput("rate limit exceeded") == JLCloudError::RateLimited,
               "rate limited");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [soundcloud:search] any region geo: Unable to download JSON "
+                                            "metadata: HTTP Error 429: Too Many Requests") ==
+              JLCloudError::RateLimited, "429 -> rate limited, whatever the search text says");
         CHECK(YtDlpParser::parseErrorOutput("Requested format is not available") ==
               JLCloudError::FormatNotFound, "format not found");
         CHECK(YtDlpParser::parseErrorOutput("ERROR: Unsupported URL: https://x") ==
