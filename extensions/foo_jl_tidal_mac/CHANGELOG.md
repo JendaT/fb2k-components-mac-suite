@@ -29,6 +29,7 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Search badge note**: The ATMOS badge carries a note that playback is stereo here.
 - **Search source request gate**: SimPlaylist's TIDAL searches and resolves take 2 request slots of their own and no longer wait behind the browser, lookups, sync or playback for the shared 4.
 - **Search source timeouts**: A TIDAL request that times out ends SimPlaylist's search or resolve as timed out, not offline; network failures now carry NSURLSession's error code.
+- **Search source cancel**: A cancel after a search or resolve failed to start ends it as cancelled, once, instead of failed.
 
 ## [0.4.1] - 2026-11-15
 

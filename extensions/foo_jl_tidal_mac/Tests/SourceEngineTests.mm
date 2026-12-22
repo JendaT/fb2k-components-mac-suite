@@ -750,6 +750,43 @@ static void testSharedGateFull(void) {
     CHECK(slotsBack(), "shared gate full: slots back");
 }
 
+#pragma mark - The provider shell's guard
+
+// SourceDelivery, which TidalSourceProvider.mm puts between the engine and
+// the host's sink. The case it is for: search() or resolve() threw before the
+// engine had a task, the failure is on its way to main, and the host cancels
+// first. The shell's wiring (jl_source_task::cancel) needs the SDK and is not
+// built here.
+static void testSourceDelivery(void) {
+    {
+        SourceDelivery d;
+        CHECK(d.mayPage(), "delivery: pages before anything");
+        ts_status status = ts_status_failed;
+        std::string message = "m";
+        CHECK(d.complete(status, message), "delivery: the completion goes out");
+        CHECK(status == ts_status_failed && message == "m", "delivery: unchanged without a cancel");
+        CHECK(!d.mayPage(), "delivery: no page after the completion");
+        ts_status again = ts_status_ok;
+        std::string none;
+        CHECK(!d.complete(again, none), "delivery: one completion");
+        d.cancel();
+        CHECK(!d.complete(again, none), "delivery: a cancel after the completion adds none");
+    }
+    {
+        // The early throw: cancelled, twice, before the failure reached main.
+        SourceDelivery d;
+        d.cancel();
+        d.cancel();
+        CHECK(!d.mayPage(), "early throw: no page after a cancel");
+        ts_status status = ts_status_failed;
+        std::string message = "x";
+        CHECK(d.complete(status, message), "early throw: one completion");
+        CHECK(status == ts_status_cancelled && message.empty(), "early throw: said as cancelled (%u)", status);
+        CHECK(!d.complete(status, message), "early throw: exactly once");
+        CHECK(!d.mayPage(), "early throw: and no page after it");
+    }
+}
+
 #pragma mark - Quit
 
 // shutdown() waits for the prepare that runs and starts none that is queued.
@@ -818,6 +855,7 @@ int main(void) {
         testSearchedTracksKept();
         testResolveCancel();
         testSharedGateFull();
+        testSourceDelivery();
         testShutdownDrainsPrepare();
         testQuit();
         CHECK(slotsBack(), "no slot left taken at the end");

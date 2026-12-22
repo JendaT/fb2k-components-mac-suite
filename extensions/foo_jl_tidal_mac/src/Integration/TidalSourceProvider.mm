@@ -98,26 +98,44 @@ SourceEngine &engine() {
 
 class TidalSourceTask : public jl_source_task {
 public:
-    explicit TidalSourceTask(std::shared_ptr<SourceTask> task) : m_task(std::move(task)) {}
+    // `cancelDelivery` marks the host's delivery cancelled (cancelOf).
+    TidalSourceTask(std::shared_ptr<SourceTask> task, std::function<void()> cancelDelivery)
+        : m_task(std::move(task)), m_cancelDelivery(std::move(cancelDelivery)) {}
 
     void cancel() override {
         guarded("cancel", [&] {
+            // The delivery first: a completion already on its way to main, the
+            // engine's or failLater's, then says cancelled. Without an engine
+            // task (the call threw) that is all a cancel can do.
+            if (m_cancelDelivery) m_cancelDelivery();
             if (m_task) m_task->cancel();
         });
     }
 
 private:
     std::shared_ptr<SourceTask> m_task;  // null when the call failed before it had one
+    std::function<void()> m_cancelDelivery;
 };
 
-// The host's sink and whether it had its completion, so that a call that fails
-// halfway can't complete twice. Main thread.
+// Marks a delivery cancelled while it exists. Weak: a task the host keeps
+// doesn't keep the host's sink alive after the completion.
+template <class Delivery>
+std::function<void()> cancelOf(const std::shared_ptr<Delivery> &delivery) {
+    std::weak_ptr<Delivery> weak = delivery;
+    return [weak] {
+        if (auto alive = weak.lock()) alive->state.cancel();
+    };
+}
+
+// The host's sink behind SourceDelivery's rules, so that a call that fails
+// halfway can't complete twice and a cancel ends as cancelled even when the
+// engine never had the task. Main thread.
 struct SearchDelivery {
     jl_search_sink::ptr sink;
-    bool completed = false;
+    SourceDelivery state;
 
     void page(ts_kind kind, const std::vector<TidalEntityView> &rows, uint32_t total) {
-        if (completed) return;
+        if (!state.mayPage()) return;
         std::vector<jl_entity_view> views;
         views.reserve(rows.size());
         for (const TidalEntityView &row : rows) {
@@ -141,9 +159,8 @@ struct SearchDelivery {
         sink->on_page((jl_entity_kind)kind, views.data(), views.size(), total);
     }
 
-    void done(ts_status status, const std::string &message) {
-        if (completed) return;
-        completed = true;
+    void done(ts_status status, std::string message) {
+        if (!state.complete(status, message)) return;
         sink->on_done((jl_source_status)status, message.c_str());
     }
 };
@@ -200,11 +217,10 @@ void prepareTracks(Prepared &prepared, const ResolvedTracks &tracks, const std::
 struct ResolveDelivery {
     jl_resolve_notify::ptr notify;
     std::shared_ptr<Prepared> prepared = std::make_shared<Prepared>();
-    bool completed = false;
+    SourceDelivery state;
 
-    void done(ts_status status, const std::string &message) {
-        if (completed) return;
-        completed = true;
+    void done(ts_status status, std::string message) {
+        if (!state.complete(status, message)) return;
         if (status == ts_status_ok && prepared->failed) status = ts_status_failed;
         if (status != ts_status_ok) {
             // The worker may still be in it after a cancel.
@@ -226,7 +242,8 @@ struct ResolveDelivery {
     }
 };
 
-// Completes a task whose call threw, a hop later as every completion.
+// Completes a task whose call threw, a hop later as every completion: failed,
+// or cancelled when the host cancelled in between.
 template <class Delivery>
 void failLater(std::shared_ptr<Delivery> delivery) {
     dispatch_async(dispatch_get_main_queue(), ^{
@@ -277,7 +294,7 @@ public:
             task = engine().search(stringFrom(query.text), query.kinds, query.limit, std::move(out));
         });
         if (!started) failLater(delivery);
-        return fb2k::service_new<TidalSourceTask>(task);
+        return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
     }
 
     jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) override {
@@ -303,7 +320,7 @@ public:
                 });
         });
         if (!started) failLater(delivery);
-        return fb2k::service_new<TidalSourceTask>(task);
+        return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
     }
 };
 

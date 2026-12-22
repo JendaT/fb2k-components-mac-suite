@@ -61,6 +61,37 @@ struct ResolvedTracks {
 using ResolvePrepare = std::function<void(const ResolvedTracks &tracks, const std::function<bool()> &shouldStop)>;
 using ResolveDone = std::function<void(ts_status status, const std::string &message)>;
 
+// The provider shell's guard over a host's sink (TidalSourceProvider.mm), main
+// thread: one completion, no page after a cancel, and a completion after a
+// cancel says cancelled. The engine keeps these rules for its own tasks; the
+// shell needs them for what the engine never saw: a search() or resolve()
+// that threw before the engine returned a task, whose failure is still on
+// its way to main when the host cancels.
+class SourceDelivery {
+public:
+    // Idempotent; also after the completion.
+    void cancel() { m_cancelled = true; }
+
+    // Whether a page may go to the host now.
+    bool mayPage() const { return !m_completed && !m_cancelled; }
+
+    // Whether the completion goes to the host: true once only. After a cancel
+    // it turns `status` into cancelled and clears `message`.
+    bool complete(ts_status &status, std::string &message) {
+        if (m_completed) return false;
+        m_completed = true;
+        if (m_cancelled) {
+            status = ts_status_cancelled;
+            message.clear();
+        }
+        return true;
+    }
+
+private:
+    bool m_completed = false;
+    bool m_cancelled = false;
+};
+
 struct SourceTaskState;
 
 class SourceTask {
