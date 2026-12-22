@@ -12,7 +12,7 @@
 //  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
 //  markSource; the syntax debounce. S43 (K2): a source's track total as the search goes, and the marked line's "↵ to show".
-//  S47: the sources' order.
+//  S47: the sources' order; a search that ends signed out, and the states read after it.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
@@ -165,6 +165,58 @@ void testStatesAndSyntax() {
     CHECK_STR(s.line(kCloud, 0).text, "Query syntax searches Local only", "SoundCloud's line under syntax");
     s.returnPressed(100000);
     CHECK(s.due(100000).empty(), "Return doesn't start SoundCloud under syntax");
+}
+
+// S47: the host reads the states again after a search that ended signed out. now steps as its poll does.
+void testSignedOutSearch() {
+    g_context = "a search ends signed out";
+    const auto endedSignedOut = [](Session &s) {
+        s.typed(0, "x", false);
+        const std::vector<Start> starts = s.due(0);
+        CHECK_EQ(starts.size(), 1, "one search");
+        CHECK(s.done(0, starts[0].generation, Status::SignedOut), "ends signed out");
+    };
+    const std::vector<Source> tidal = {Source{"TIDAL", 0, false, false, 0}};
+
+    // The source says so too: nothing starts while it does; signing in searches the text once, with no typing.
+    Session s(tidal);
+    endedSignedOut(s);
+    for (int64_t now = 1; now < 5000; now += 1000) {
+        s.setState(now, 0, SourceState::SignedOut);
+        CHECK(s.due(now).empty(), "signed out: no search");
+    }
+    CHECK_STR(s.line(0, 5000).text, "Sign in to search TIDAL ↵", "its line");
+    s.setState(5001, 0, SourceState::Ready);
+    const std::vector<Start> again = s.due(5001);
+    CHECK(sourcesOf(again) == std::vector<size_t>({0}), "signed in: the text searched again");
+    pageOf(s, 0, again.empty() ? 0 : again[0].generation, EntityKind::Track, 2, 2);
+    s.done(0, again.empty() ? 0 : again[0].generation, Status::Ok);
+    CHECK_STR(s.line(0, 5001).text, "TIDAL — 2 tracks ↵", "and its counts");
+
+    // The source reads ready all along: no search, and no timer of the session's, however often it is read.
+    Session ready(tidal);
+    endedSignedOut(ready);
+    for (int64_t now = 1; now < 20000; now += 1000) {
+        ready.setState(now, 0, SourceState::Ready);
+        CHECK(ready.due(now).empty() && !ready.nextWake(now), "ready before and after: no second search");
+    }
+    CHECK_STR(ready.line(0, 20000).text, "Sign in to search TIDAL ↵", "the search's own end stays on its line");
+
+    // Read as signed out while the search ran (another source was polled), then ready: one more search, then none.
+    Session between(tidal);
+    between.typed(0, "x", false);
+    uint64_t g = between.due(0)[0].generation;
+    between.setState(10, 0, SourceState::SignedOut);
+    between.done(0, g, Status::SignedOut);
+    size_t searches = 0;
+    for (int64_t now = 11; now < 20000; now += 1000) {
+        between.setState(now, 0, SourceState::Ready);
+        for (const Start &start : between.due(now)) {
+            searches++;
+            between.done(0, start.generation, Status::SignedOut);
+        }
+    }
+    CHECK_EQ(searches, 1, "one more search, not a loop");
 }
 
 void testGenerations() {
@@ -993,6 +1045,7 @@ int main() {
     testDeadlines();
     testSchedule();
     testStatesAndSyntax();
+    testSignedOutSearch();
     testGenerations();
     testSearchGeneration();
     testExpireAndWake();

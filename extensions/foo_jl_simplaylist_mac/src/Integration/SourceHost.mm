@@ -262,7 +262,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     std::string text;  // normalized, as the sources get it
     std::string label;
     bool enterFlag = false;
-    bool notReady = false;  // some source wasn't ready at the last read: its state is read again every kStatePollMs
+    bool notReady = false;  // some source wasn't ready at the last read (or rereadStates): states are read again every kStatePollMs
     std::optional<int64_t> timerAt;
     bool closed = false;
     // The Show: one resolve at a time, Enter's or a row verb's (U3-1 P4).
@@ -609,6 +609,15 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         notifyChanged();
     }
 
+    // Every state read again at the main queue's next chance, though all were ready when last read: a search said its
+    // source is signed out (S47). A source that says so too is then polled, and searched again once it is ready; one that
+    // still reads ready was ready before, so nothing starts and nothing is polled. Not at once: the provider is inside its
+    // on_done.
+    void rereadStates() {
+        notReady = true;  // for onTimer; readStates settles it
+        setTimer(nowMs());
+    }
+
     void startSearch(const SearchSession::Start &start);
     // A resolve for a Show or verb: the running one cancelled, then the provider's resolve(refs) (the refs borrowed for
     // the call), its deadline armed: resolve_deadline_ms, past it the task is cancelled and done gets Failed, "<name>
@@ -671,6 +680,7 @@ public:
         if (record) record->doneTaken = true;
         if (impl->probeTask[m_source] == m_probeTask) impl->probeTask[m_source] = 0;
 #endif
+        if (status == jl_source_signed_out) impl->rereadStates();
         impl->notifyChanged();
     }
 
