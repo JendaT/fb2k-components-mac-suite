@@ -214,6 +214,9 @@ int main(void) {
               "403 -> expired");
         CHECK(YtDlpParser::parseErrorOutput("Please login to continue") == JLCloudError::AuthRequired,
               "login required");
+        CHECK(YtDlpParser::parseErrorOutput("ERROR: [soundcloud:search] too many zooz: Unable to download API "
+                                            "page: HTTP Error 500") == JLCloudError::YtDlpFailed,
+              "words of the search text don't count");
         CHECK(YtDlpParser::parseErrorOutput("rate limit exceeded") == JLCloudError::RateLimited,
               "rate limited");
         CHECK(YtDlpParser::parseErrorOutput("ERROR: [soundcloud:search] any region geo: Unable to download JSON "

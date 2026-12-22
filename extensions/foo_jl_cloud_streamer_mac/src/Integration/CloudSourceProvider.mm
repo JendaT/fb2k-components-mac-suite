@@ -33,17 +33,19 @@ metadb_handle_ptr makeHandle(const char* location, uint32_t subsong) {
     }
 }
 
-// The read goes to CloudInfoReader, which only looks in the metadata cache.
+// The read goes to CloudInfoReader, which only looks in the metadata cache. Info
+// with no length is what it makes from the address alone: those are read again,
+// now that the search has filled the cache.
 void loadInfo(metadb_handle_list_cref handles) {
     try {
         metadb_handle_list unread;
         for (size_t i = 0; i < handles.get_count(); ++i) {
             metadb_info_container::ptr info;
-            if (!handles[i]->get_info_ref(info)) unread.add_item(handles[i]);
+            if (!handles[i]->get_info_ref(info) || info->info().get_length() <= 0) unread.add_item(handles[i]);
         }
         if (unread.get_count() == 0) return;
         metadb_io_v2::get()->load_info_async(
-            unread, metadb_io::load_info_default, core_api::get_main_window(),
+            unread, metadb_io::load_info_force, core_api::get_main_window(),
             metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_no_errors |
                 metadb_io_v2::op_flag_silent,
             nullptr);

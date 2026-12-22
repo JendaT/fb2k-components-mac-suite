@@ -285,6 +285,11 @@ JLCloudError YtDlpParser::parseErrorOutput(const std::string& errorOutput) {
         return JLCloudError::RateLimited;
     }
 
+    // A search's error line holds the search text, so no word in it counts.
+    if (errorOutput.find(":search] ") != std::string::npos) {
+        return JLCloudError::YtDlpFailed;
+    }
+
     // Check for common error patterns. Specific patterns first: yt-dlp's
     // "Requested format is not available" would otherwise be swallowed by
     // the broad "not available" check below.
