@@ -825,6 +825,10 @@ void testMarkAfterText() {
     CHECK(s.marked() == kTidal, "and as it shrinks");
     s.typed(4, "kalya", false);
     CHECK(s.marked() == kLocal, "another text: the first source");
+    s.markSource(kTidal);
+    s.typed(5, "k", false);
+    s.typed(5, "ko", false);
+    CHECK(s.marked() == kLocal, "another text with the same first letter, typed over it: the first source");
     s.markSource(kCloud);
     s.typed(5, "", false);
     s.typed(6, "kalya", false);

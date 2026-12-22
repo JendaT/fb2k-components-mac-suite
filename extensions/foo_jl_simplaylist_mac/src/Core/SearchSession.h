@@ -20,7 +20,7 @@
 //    drag, and Down skips them. A source that won't search the new text drops them at once.
 //  - The layout: what the results show, line by line (layout()), with no drawn row ever moving for one text.
 //  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource). A new text
-//    marks the first again (S46), unless the user chose the source and the text only grew or shrank at its end.
+//    marks the first again (S46), unless the user chose the source and the text is still the one it was chosen for, longer or shorter at its end.
 //  - The texts each source's line shows (3.5).
 //  And searchOrigin(), the origin a search Show writes (5.5).
 //
@@ -289,7 +289,7 @@ public:
     std::vector<size_t> typed(int64_t now, std::string text, bool syntax) {
         std::vector<size_t> cancel;
         if (text == m_text && syntax == m_syntax) return cancel;
-        if (text != m_text && !(m_markChosen && refines(m_text, text))) {
+        if (text != m_text && !(m_markChosen && refines(m_markText, text))) {
             m_mark = 0;
             m_markChosen = false;
         }
@@ -528,6 +528,7 @@ public:
         if (source >= m_runs.size() || !visible(source)) return;
         m_mark = source;
         m_markChosen = chosen;
+        m_markText = m_text;
     }
     // Up (-1) or down (+1) to the next visible source, chosen; stays at the ends. Whether it moved.
     bool moveMark(int delta) {
@@ -541,6 +542,7 @@ public:
             if (visible(at)) {
                 m_mark = at;
                 m_markChosen = true;
+                m_markText = m_text;
                 return true;
             }
         }
@@ -895,6 +897,7 @@ private:
     bool m_syntax = false;
     size_t m_mark = 0;
     bool m_markChosen = false;  // by the user, so it stays while the text is refined (S46)
+    std::string m_markText;     // the text it was chosen for: what later ones are held against
     uint64_t m_lastGeneration = 0;
 };
 

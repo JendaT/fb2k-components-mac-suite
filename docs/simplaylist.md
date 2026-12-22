@@ -269,7 +269,7 @@ Track counts and tracks come first; albums and artists follow a moment later. Gr
 
 In the field:
 - **Return** - Show every match in the Browser, from the source marked ↵
-- **Down** - Move into the results while they show; otherwise go to the Browser
+- **Down** - Move into the results while they show, to the first row of the source marked ↵; otherwise go to the Browser
 - **Esc** - Clear the text; when it is already empty, go to the Browser
 
 In the results:

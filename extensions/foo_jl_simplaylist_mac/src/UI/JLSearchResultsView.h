@@ -84,6 +84,8 @@ typedef NS_ENUM(NSInteger, JLSearchResultVerb) {
 @property (nonatomic) NSInteger selectedIndex;
 // Selects the first usable item and shows it: NO when there is none.
 - (BOOL)selectFirstUsable;
+// The same of a source's items; the first of all when it has none (S46).
+- (BOOL)selectFirstUsableOfSource:(NSInteger)source;
 
 @property (nonatomic) BOOL fill;
 @property (nonatomic) BOOL ownBlur;

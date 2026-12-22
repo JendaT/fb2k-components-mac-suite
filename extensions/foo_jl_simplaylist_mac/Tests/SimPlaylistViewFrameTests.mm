@@ -910,10 +910,12 @@ void testRoleBandMenu() {
     };
     CHECK([band menuForEvent:event].numberOfItems == 1, "a host with none: Preferences alone");
     host.hostMenu = [[NSMenu alloc] initWithTitle:@"Host"];
-    [host.hostMenu addItemWithTitle:@"Host's" action:nil keyEquivalent:@""];
+    host.hostMenu.autoenablesItems = NO;
+    [host.hostMenu addItemWithTitle:@"Host's" action:nil keyEquivalent:@""].enabled = NO;
     NSMenu *menu = [band menuForEvent:event];
     CHECK(menu.numberOfItems == 3 && [menu.itemArray[0].title isEqualToString:@"Host's"] && menu.itemArray[1].isSeparatorItem,
           "the host's items first");
+    CHECK(!menu.autoenablesItems && !menu.itemArray[0].enabled && menu.itemArray[2].enabled, "one it disabled stays so");
     CHECK(host.hostMenu.numberOfItems == 1, "the host's menu unchanged");
     [menu performActionForItemAtIndex:2];
     CHECK_EQ(opened, 1, "choosing it opens Preferences");

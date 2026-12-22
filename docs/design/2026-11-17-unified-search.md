@@ -938,10 +938,11 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **Why:** the mark followed any row the user touched and then stayed through every later search, so Return went on showing
   Elsewhere's one track. A click on a source's line marked it but left the focus where it was, so Return did nothing.
 - **The mark:** a new text marks the first source again. One the user chose (a line, a header, the arrows) stays while the
-  text only grows or shrinks at its end; one marked by a row's focus doesn't. With several sources the marked line is drawn
+  text is the one it was chosen for, longer or shorter at its end; one marked by a row's focus doesn't. With several sources the marked line is drawn
   stronger.
 - **Right and Left, in place of 3.3's Up and Down in the field:** in the field with the caret at the end of the text; at the
-  first source Left moves the caret. In the results they go to the next or previous source's first usable row. In a panel
+  first source Left moves the caret; a held key's repeats never change the source. Down goes to the marked source's first
+  row. In the results they go to the next or previous source's first usable row. In a panel
   showing the Browser, List and Rows, they show the other source as Return does, only while the Browser holds what a Return, a
   Show all or a settle put there for the text as it is. Grid keeps its arrows.
 - **A click on a source's line:** shows that source under the same condition; otherwise marks it and focuses the field.

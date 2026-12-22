@@ -1078,7 +1078,7 @@
         id<SimPlaylistSearchFieldOwner> owner = simplaylist::backOwner(self.view.window);
         if (simplaylist::searchFieldOwnerShowsIn([owner searchFieldOwnerView], self.view.window) &&
             [owner respondsToSelector:@selector(showSourceFromBrowser:)]) {
-            taken = [owner showSourceFromBrowser:delta];
+            taken = [owner showSourceFromBrowser:delta];  // the focus stays in this panel
         }
     });
     return taken;

@@ -83,7 +83,8 @@ struct PendingAction {
 // Show; none for Return and Show all.
 struct ShowOrigin {
     uint64_t edits = 0;  // the text changes before it
-    bool wholeSource = false;  // Return's, Show all's or a settle's: Left and Right in the Browser show another's (S46)
+    std::optional<size_t> source;  // whose whole result it is, Return's, Show all's or a settle's: Left and Right in the
+                                   // Browser go from it (S46)
     std::optional<SearchSession::LayoutItem> row;
     std::string rowId;
 };
@@ -227,6 +228,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     // Back to the results (S43).
     ShowOrigin _askedFrom;         // the Show whose outcome is awaited
     ShowOrigin _shownFrom;         // the Show the session's hold is for
+    BOOL _showKeepsFocus;          // the Show awaited came from a Browser panel's arrow, which keeps the focus (S46)
+    BOOL _markFromBrowser;         // the mark was last moved by such an arrow, so the next goes on from it
     DeleteRepeats _deleteRepeats;  // the held Backspace's repeats after a Back
     id _repeatMonitor;             // the key monitor that swallows them, while they may come
     // The search mode (S43, K2).
@@ -342,7 +345,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [weakSelf backFromBrowser];
     };
     _browser.switchSource = ^BOOL(NSInteger delta) {
-        return [weakSelf showSourceFromBrowser:delta];
+        return [weakSelf showSourceFrom:delta keepingFocus:NO];
     };
     _bar.onTextChanged = ^(NSString *text) {
         [weakSelf textChanged:text];
@@ -508,6 +511,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     if (!typed.empty()) next->setText(typed);
     if (_session) next->takeHold(*_session);
     _shownFrom.row.reset();
+    _shownFrom.source.reset();  // the new session's sources are others (S46)
     _session = std::move(next);
     [self setNotice:nil action:nil tag:kNoticeTag];
     _pending.reset();
@@ -779,7 +783,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 #endif
     [self noteSettled];
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
-        _shownFrom = ShowOrigin{_edits, true, std::nullopt, std::string()};
+        _shownFrom = ShowOrigin{_edits, _session ? _session->markedSource() : std::nullopt, std::nullopt, std::string()};
     }
     if (*toBrowser && _bar.hasFocus) {
         [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
@@ -858,7 +862,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self followInstant:NO];
     [self applyCover];
     if (_covered) {
-        if ([_results selectFirstUsable]) {
+        if ([_results selectFirstUsableOfSource:(NSInteger)_session->markedSource().value_or(0)]) {
             [self.view.window makeFirstResponder:_results.rowsView];
             return;
         }
@@ -956,7 +960,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _spinnerDue = NO;
     [self forgetNavigation];
     if (outcome == ShowOutcome::Shown || outcome == ShowOutcome::Held) {
-        _shownFrom = ShowOrigin{_edits, false, std::nullopt, std::string()};
+        _shownFrom = ShowOrigin{_edits, std::nullopt, std::nullopt, std::string()};
         [self selectInBrowser:place.value_or(0)];
         NSWindow *window = self.view.window;
         if (!fromBrowser && _browser && window) [window makeFirstResponder:_browser.playlistView];
@@ -1003,10 +1007,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     const BOOL shows = [self canShowOtherSource];
     [self markSource:source chosen:YES];
     if (_mode == SearchMode::Instant) [self applyCover];
-    if (shows && !instantApplies(_instant)) {
+    // A settle comes only from kInstantMinChars characters on.
+    const BOOL settles = instantApplies(_instant) && [_bar hasComposedCharacters:kInstantMinChars];
+    if (shows && !settles) {
         [self returnPressed];
     } else {
-        [_bar focusKeepingText];
+        [self resultsToField];
     }
 }
 
@@ -1014,7 +1020,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // the focus stays, as below.
 - (void)sourceHeaderClicked:(NSInteger)source {
     [self markSource:source chosen:YES];
-    if (_mode != SearchMode::Instant) [_bar focusKeepingText];
+    if (_mode != SearchMode::Instant) [self resultsToField];
 }
 
 // Right and Left in the field at the text's end (S46): the mark to the next source or the one before; NO at the ends.
@@ -1028,7 +1034,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // Whether the Browser shows what a source's Return, Show all or settle put there for the text as it is, uncovered, and
 // there is another source to show instead (S46).
 - (BOOL)canShowOtherSource {
-    if (_covered || !_shownFrom.wholeSource || _shownFrom.edits != _edits || ![self canGoBackFromBrowser]) return NO;
+    if (_covered || !_shownFrom.source || _shownFrom.edits != _edits || ![self canGoBackFromBrowser]) return NO;
     size_t visible = 0;
     for (size_t source = 0; source < _session->sourceCount(); source++) visible += _session->line(source).visible ? 1 : 0;
     return visible > 1;
@@ -1036,10 +1042,24 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // Left and Right in a panel showing the Browser (S46): the source before or after, shown as Return shows it. At the ends the
 // key is taken and nothing is done.
-- (BOOL)showSourceFromBrowser:(NSInteger)delta {
+- (BOOL)showSourceFrom:(NSInteger)delta keepingFocus:(BOOL)keep {
     if (![self canShowOtherSource]) return NO;
-    if (_session->moveMark((int)delta)) [self returnPressed];
+    // From the source shown, wherever the field's mark went since; or on from the last arrow's, which may have had nothing
+    // to show.
+    if (!_markFromBrowser) _session->markSource(*_shownFrom.source);
+    if (_session->moveMark((int)delta)) {
+        [self returnPressed];
+        _showKeepsFocus = keep;
+    } else {
+        [self refreshStrip];
+    }
+    _markFromBrowser = YES;
     return YES;
+}
+
+// From a Browser panel of its own in the window.
+- (BOOL)showSourceFromBrowser:(NSInteger)delta {
+    return [self showSourceFrom:delta keepingFocus:YES];
 }
 
 // A source marked, by a click or as one of its rows is selected. The results stay as they are: hidden
@@ -1052,6 +1072,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 - (void)markMoved {
+    _markFromBrowser = NO;
     if (_mode == SearchMode::Instant) [self followInstant:NO];
     [self refreshStrip];
 }
@@ -1162,7 +1183,8 @@ uint64_t g_probeRefreshNs = 0;
     _settleOwed = NO;
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
-    _askedFrom = ShowOrigin{_edits, true, std::nullopt, std::string()};
+    _askedFrom = ShowOrigin{_edits, [self session].markedSource(), std::nullopt, std::string()};
+    _showKeepsFocus = NO;
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     [self forgetNavigation];
@@ -1221,7 +1243,7 @@ uint64_t g_probeRefreshNs = 0;
     if (shows) [self cancelSettle];  // the row's Show is what the user asked for: no settle replaces it
     _returnText = [self normalizedText];
     _editsAtReturn = _edits;
-    _askedFrom = ShowOrigin{_edits, false, item, [self rowIdOf:item]};
+    _askedFrom = ShowOrigin{_edits, std::nullopt, item, [self rowIdOf:item]};
     const uint64_t token = ++_showToken;
     _spinnerDue = NO;
     [self forgetNavigation];
@@ -1309,7 +1331,12 @@ uint64_t g_probeRefreshNs = 0;
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
             // would play and Q queue. A Show the Browser held already leaves its focus where it is (S43).
             if (_edits == _editsAtReturn) {
-                [self focusBrowserAtFirstItem:outcome == ShowOutcome::Shown || ![self browserHasFocusItem]];
+                const BOOL first = outcome == ShowOutcome::Shown || ![self browserHasFocusItem];
+                if (_showKeepsFocus) {
+                    if (first) [self putBrowserFocusItemFirst];
+                } else {
+                    [self focusBrowserAtFirstItem:first];
+                }
             }
             [self setNotice:text action:nil tag:kNoticeTag];  // empty: the strip's own lines again
         } else if (!SimPlaylistVisibleBrowserPanelExists()) {
@@ -1466,14 +1493,16 @@ uint64_t g_probeRefreshNs = 0;
 // The embedded Browser takes focus; after a Show, at its first item.
 - (void)focusBrowserAtFirstItem:(BOOL)first {
     if (!_browser) return;
-    if (first) {
-        if (const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser)) {
-            auto manager = playlist_manager::get();
-            if (manager->playlist_get_item_count(*browser) > 0) manager->playlist_set_focus_item(*browser, 0);
-        }
-    }
+    if (first) [self putBrowserFocusItemFirst];
     NSWindow *window = self.view.window;
     if (window) [window makeFirstResponder:_browser.playlistView];
+}
+
+- (void)putBrowserFocusItemFirst {
+    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
+    if (!browser) return;
+    auto manager = playlist_manager::get();
+    if (manager->playlist_get_item_count(*browser) > 0) manager->playlist_set_focus_item(*browser, 0);
 }
 
 - (void)focusField {

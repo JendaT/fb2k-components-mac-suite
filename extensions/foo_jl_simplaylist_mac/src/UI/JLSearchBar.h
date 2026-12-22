@@ -40,7 +40,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onReturn)(void);
 @property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
 @property (nonatomic, copy, nullable) void (^onDown)(void);
-// Right (+1) or Left (-1) with the caret at the end and nothing selected or composing. YES: taken, the caret stays.
+// Right (+1) or Left (-1) with the caret at the end and nothing selected or composing, not a held key's repeat. YES: taken, the caret stays.
 @property (nonatomic, copy, nullable) BOOL (^onSourceKey)(NSInteger delta);
 // The right-click menu's "SimPlaylist Preferences…" (UI/PreferencesMenu.h); no such item with none.
 @property (nonatomic, copy, nullable) void (^onPreferences)(void);

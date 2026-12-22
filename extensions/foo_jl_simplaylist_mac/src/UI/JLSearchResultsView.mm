@@ -688,6 +688,15 @@ bool isUsable(NSArray<JLSearchResultItem *> *items, NSInteger index) {
     return NO;
 }
 
+- (BOOL)selectFirstUsableOfSource:(NSInteger)source {
+    NSArray<JLSearchResultItem *> *items = _rows.items;
+    for (NSInteger i = 0; i < (NSInteger)items.count; i++) {
+        JLSearchResultItem *item = items[(NSUInteger)i];
+        if (item.usable && item.source == source) return [_rows selectIndex:i notify:YES];
+    }
+    return [self selectFirstUsable];
+}
+
 - (NSView *)rowsView {
     return _rows;
 }

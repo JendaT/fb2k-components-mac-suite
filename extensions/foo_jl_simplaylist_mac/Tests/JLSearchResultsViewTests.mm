@@ -245,6 +245,8 @@ void testSourceKeys() {
     [rows keyDown:key(character(NSLeftArrowFunctionKey))];
     CHECK(host.view.selectedIndex == 2 && recorder.toField == 0, "at the first source: stays");
     CHECK(recorder.selects == std::vector<NSInteger>({9, 2}), "each move told");
+    CHECK([host.view selectFirstUsableOfSource:1] && host.view.selectedIndex == 9, "a source's first");
+    CHECK([host.view selectFirstUsableOfSource:7] && host.view.selectedIndex == 2, "of one with none: the first of all");
 }
 
 void testVerbs() {

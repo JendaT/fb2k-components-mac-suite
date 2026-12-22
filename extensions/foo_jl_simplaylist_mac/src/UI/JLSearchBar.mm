@@ -227,6 +227,9 @@ constexpr CGFloat kSideInset = 8;
     if (commandSelector == @selector(moveRight:) || commandSelector == @selector(moveLeft:)) {
         const NSRange caret = textView.selectedRange;
         if (caret.length > 0 || caret.location != textView.string.length || textView.hasMarkedText) return NO;
+        // A key held to reach the end mustn't run on into the sources.
+        NSEvent *event = NSApp.currentEvent;
+        if (event.type == NSEventTypeKeyDown && event.isARepeat) return NO;
         return self.onSourceKey && self.onSourceKey(commandSelector == @selector(moveRight:) ? 1 : -1);
     }
     if (commandSelector == @selector(moveDown:)) {
