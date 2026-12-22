@@ -12,13 +12,16 @@
 //  search; the layout (sections by declared kinds, headers, placeholders filled in place, the collapse at the end);
 //  slots kept when a later source showed rows; Show all's text; hasSomethingToShow; usable, firstUsable, nextUsable;
 //  markSource; the syntax debounce. S43 (K2): a source's track total as the search goes, and the marked line's "↵ to show".
+//  S47: the sources' order.
 //  Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
 #include "../src/Core/SearchSession.h"
 #include "TestHarness.h"
 
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace SearchSession;
@@ -923,6 +926,45 @@ void testSyntaxDebounce() {
     CHECK(sourcesOf(s.due(2300)) == std::vector<size_t>({kLocal}), "due after it");
 }
 
+// Design 3.2, S47: Local, TIDAL, Mixcloud, SoundCloud, then the others by name, however they were enumerated.
+void testSourceOrder() {
+    g_context = "source order";
+    using Listed = std::pair<std::string, std::string>;  // GUID text, name
+    const std::string local = "{F0000000-0000-0000-0000-000000000001}";
+    const std::vector<Listed> want = {
+        {local, "Local"},
+        {"{2C702F34-34C1-4E83-8391-435BC7E8F823}", "TIDAL"},
+        {"{79169E64-91CB-4CA8-8AEC-A5D4A4F38650}", "Mixcloud"},
+        {"{8F6D815D-A9BD-4225-B86E-B36497FB8DB6}", "SoundCloud"},
+        {"{00000000-0000-0000-0000-000000000003}", "archive"},
+        {"{00000000-0000-0000-0000-000000000002}", "Bandcamp"},
+        {"{00000000-0000-0000-0000-000000000001}", "Zvuk"},
+    };
+    const auto before = [&local](const Listed &a, const Listed &b) {
+        return sourceBefore(a.first, a.second, b.first, b.second, local);
+    };
+    for (size_t i = 0; i < want.size(); i++) {
+        for (size_t j = 0; j < want.size(); j++) {
+            CHECK(before(want[i], want[j]) == (i < j), (want[i].second + " and " + want[j].second).c_str());
+        }
+    }
+    std::vector<size_t> at = {0, 1, 2, 3, 4, 5, 6};
+    bool all = true;
+    do {
+        std::vector<Listed> listed;
+        for (size_t i : at) listed.push_back(want[i]);
+        std::stable_sort(listed.begin(), listed.end(), before);
+        all = all && listed == want;
+    } while (std::next_permutation(at.begin(), at.end()));
+    CHECK(all, "every enumeration order gives the same list");
+
+    CHECK(before({want[1].first, "Zzz"}, {want[2].first, "Aaa"}), "a known source's name doesn't move it");
+    CHECK(before(want[3], {"{00000000-0000-0000-0000-000000000009}", "Mixcloud"}),
+          "nor does a known name give an unknown GUID its place");
+    CHECK(!before({"{A}", "Same"}, {"{B}", "same"}) && !before({"{B}", "same"}, {"{A}", "Same"}),
+          "equal names: as enumerated");
+}
+
 void testOrigin() {
     g_context = "origin";
     const jl_router::Origin o =
@@ -973,6 +1015,7 @@ int main() {
     testTrackTotal();
     testToShow();
     testSyntaxDebounce();
+    testSourceOrder();
     testOrigin();
     TEST_MAIN_END();
 }

@@ -105,7 +105,7 @@ bool guarded(Provider &provider, const char *what, F &&call) {
     return false;
 }
 
-// Every jl_source_provider, once: Local first, the others by name. Main.
+// Every jl_source_provider, once, in SearchSession::sourceBefore's order. Main.
 void enumerateProviders() {
     Registry &r = registry();
     if (r.enumerated) return;
@@ -133,8 +133,7 @@ void enumerateProviders() {
     }
     const std::string local = localSourceGuidText();
     std::stable_sort(r.providers.begin(), r.providers.end(), [&local](const Provider &a, const Provider &b) {
-        if ((a.guid == local) != (b.guid == local)) return a.guid == local;
-        return strcasecmp(a.name.c_str(), b.name.c_str()) < 0;
+        return SearchSession::sourceBefore(a.guid, a.name, b.guid, b.name, local);
     });
 }
 

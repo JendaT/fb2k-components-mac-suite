@@ -22,7 +22,7 @@
 //  - The Enter target: the marked source, the first visible one until moved (moveMark) or set (markSource). A new text
 //    marks the first again (S46), unless the user chose the source and the text is still the one it was chosen for, longer or shorter at its end.
 //  - The texts each source's line shows (3.5).
-//  And searchOrigin(), the origin a search Show writes (5.5).
+//  And the order the sources are listed in (sourceBefore, S47), and searchOrigin(), the origin a search Show writes (5.5).
 //
 //  Its enums mirror jl_source_api.h's values, because that header includes the SDK: EntityKind is jl_entity_kind,
 //  Status jl_source_status and SourceState jl_source_state. The host (Integration/SourceHost.mm, U1-3) static_asserts them.
@@ -42,6 +42,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <strings.h>
 #include <utility>
 #include <vector>
 
@@ -900,6 +901,29 @@ private:
     std::string m_markText;     // the text it was chosen for: what later ones are held against
     uint64_t m_lastGeneration = 0;
 };
+
+// The sources with a fixed place (design 3.2, S47), in their order: TIDAL, Mixcloud, SoundCloud. Their providers' GUIDs, in
+// the text form the host makes of every provider's (SourceHost.mm's textOfGuid: braces, upper-case hex).
+inline constexpr std::array<std::string_view, 3> kKnownSources = {
+    "{2C702F34-34C1-4E83-8391-435BC7E8F823}",
+    "{79169E64-91CB-4CA8-8AEC-A5D4A4F38650}",
+    "{8F6D815D-A9BD-4225-B86E-B36497FB8DB6}",
+};
+
+// Whether source a is listed before source b, each by its GUID text and name: Local (localGuid) first, then the known
+// ones in their order, then the others by name, letter case aside. A strict weak order; equal names stay as they came
+// with a stable sort.
+inline bool sourceBefore(const std::string &guidA, const std::string &nameA, const std::string &guidB,
+                         const std::string &nameB, const std::string &localGuid) {
+    const auto rank = [&localGuid](const std::string &guid) -> size_t {
+        if (guid == localGuid) return 0;
+        const auto known = std::find(kKnownSources.begin(), kKnownSources.end(), guid);
+        return 1 + (size_t)(known - kKnownSources.begin());
+    };
+    const size_t a = rank(guidA), b = rank(guidB);
+    if (a != b) return a < b;
+    return strcasecmp(nameA.c_str(), nameB.c_str()) < 0;
+}
 
 // The origin a search Show writes (5.5): source the component's file name, kind "search", label the text as typed
 // (trimmed and collapsed by the caller; the router cuts it), query the query run, entity the provider's GUID text, or
