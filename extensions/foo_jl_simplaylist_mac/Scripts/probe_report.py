@@ -7875,27 +7875,28 @@ def browsing_hidden_flags(launches):
     return flags
 
 
-# Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one launch
-# whose prefs trial opens SimPlaylist's page and the Custom Columns page offscreen, focuses and lets go the header pattern
-# field, renders both, then drives every control through the overlay. Opening writes nothing and the census reads
-# untouched; the three pages lay out with no overlap, nothing outside a card or the page and no text cut, by a check that asks
-# a label limited to its lines too (P9-Q: the layout line carries preview_cut, a preview longer than its pattern line, cut
-# on purpose and only shown); the three renders are there; each driven control wrote exactly its key; "Use different
-# pattern for the group" (P9-6) ticked stores the option on with a pattern and the panels detect again, unticked stores it
-# off with the pattern kept; Inline shows Album spacing in the slot and back (another item, the first other one when the
-# profile stores Inline) Group header spacing; nothing played. Try JL Shell (P9-10's Sandbox part): the card on the page as
-# its own inputs give it when the page opens; laid out, before the controllers go and so inside the open's count, from each
-# of the probe's cases (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own
-# switch or restore leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light
-# and dark; back on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither
-# the hooks nor the census see, the same after the open as before it: each key by name and value, each entry of the folder
-# by path, kind and size (P9-L; the counts alone could hide a change). The columns (P10-2, step 1c, inside the count too):
+# Preferences (P9-4, P9-D7, P9-D8, N14; measure_open_path.sh --prefs, "Preferences" in docs/OPEN_PATH_PROBE.md): one
+# launch whose prefs trial opens SimPlaylist's, the Behavior, the Custom Columns and the Columns page offscreen, focuses
+# and lets go the header pattern field and Behavior's library sort field, renders the pages, then drives every control
+# through the overlay. Opening writes nothing and the census reads untouched; the four pages lay out with no overlap,
+# nothing outside a card or the page and no text cut, by a check that asks a label limited to its lines too (P9-Q: the
+# layout line carries preview_cut, a preview longer than its pattern line, cut on purpose and only shown); the renders
+# are there; each driven control wrote exactly its key; "Use different pattern for the group" (P9-6) ticked stores the
+# option on with a pattern and the panels detect again, unticked stores it off with the pattern kept; Inline shows Album
+# spacing in the slot and back (another item, the first other one when the profile stores Inline) Group header spacing;
+# nothing played. Try JL Shell (P9-10's Sandbox part): the card on the page as its own inputs give it when the page
+# opens; laid out, before the controllers go and so inside the open's count, from each of the probe's cases
+# (OpenPathProbeCore.h's kPrefsShellCases: every mode of the trial and every note this page's own switch or restore
+# leaves), each clean by the same layout check, its row and gate as its inputs give, and rendered light and dark; back
+# on its own inputs afterwards as it opened; and jl_dependency's own keys and install folder, which neither the hooks
+# nor the census see, the same after the open as before it: each key by name and value, each entry of the folder by
+# path, kind and size (P9-L; the counts alone could hide a change). The columns (P10-2, step 1c, inside the count too):
 # the page at 2 columns when it opens and in every Try JL Shell case; widened to 3 and 4 columns and back to 2 with the
-# library sort field being edited, each step showing the columns its width gives, as wide as they are, clean by the same
-# check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and back at 2
-# every view where it was.
-PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png", "prefs-columns-page-light.png",
-              "prefs-columns-page-dark.png")
+# header pattern field being edited, each step showing the columns its width gives, as wide as they are, clean by the
+# same check, with the same views, the field's editor kept, a shorter page shown from its top, 3 and 4 rendered, and
+# back at 2 every view where it was.
+PREFS_PNGS = ("prefs-main-light.png", "prefs-main-dark.png", "prefs-behavior-light.png", "prefs-behavior-dark.png",
+              "prefs-columns-light.png", "prefs-columns-page-light.png", "prefs-columns-page-dark.png")
 # The notes this page's own action leaves on the card (OpenPathProbeCore.h's prefsShellNoticeName, but none), each of which
 # the cases must show, as they must show every mode (SHELL_TRIAL_MODES). probe_report_check.py holds both to the source.
 PREFS_SHELL_NOTICES = ("switched_restart_failed", "restored_restart_failed", "record_not_removed")
@@ -8138,11 +8139,14 @@ def prefs_checks(launch):
     checks.append((PREFS_SETTLE, settle is not None and settle.get("status") == "ok",
                    got(settle, "status", "waited_ms", "panels", "work", "changes", "quiet") if settle is not None
                    else "no prefs_settle line: a build from before P9-PQ"))
-    checks.append(("Opening the three pages writes nothing, the header field's end of editing included (P9-D8)",
+    checks.append(("Opening the four pages writes nothing, the header field's and the library sort field's end of editing "
+                   "included (P9-D8)",
                    launch.prefs_open is not None and opened.get("writes") == "0" and opened.get("keys") == "-" and
                    opened.get("field") == "1" and opened.get("editor") == "1" and to_int(opened.get("ended"), 0) >= 1 and
+                   opened.get("behavior") == "1" and to_int(opened.get("sort_ended"), 0) >= 1 and
                    opened.get("columns") == "1" and opened.get("columns_page") == "1",
-                   got(opened, "writes", "keys", "field", "editor", "ended", "columns", "columns_page") if launch.prefs_open is not None
+                   got(opened, "writes", "keys", "field", "editor", "ended", "behavior", "sort_ended", "columns",
+                       "columns_page") if launch.prefs_open is not None
                    else "no prefs_open line"))
     census = census_verdict_of(launch, read_host_deltas(DEFAULT_HOST_DELTAS), read_spl_allow(DEFAULT_SPL_ALLOW))
     checks.append(("The census: profile untouched", census["word"] == "untouched", census["text"]))
@@ -8151,6 +8155,11 @@ def prefs_checks(launch):
     checks.append(("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) "
                    "with its text", not problems,
                    "; ".join(problems) if problems else got(main, "page_h", "cards", "help", "preview_cut")))
+    behavior = launch.prefs_layouts.get("behavior")
+    problems = prefs_layout_problems(behavior, 2, columns="2")
+    checks.append(("Behavior: 660 wide, two cards, no overlap, nothing outside a card or the page, no text cut, every (?) "
+                   "with its text (S47)", not problems,
+                   "; ".join(problems) if problems else got(behavior, "page_h", "cards", "help")))
     columns = launch.prefs_layouts.get("columns")
     problems = prefs_layout_problems(columns, 1)
     checks.append(("Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut", not problems,

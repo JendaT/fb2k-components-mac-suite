@@ -312,25 +312,26 @@
 #                  button, no Show item, Option+Return played, nothing made, locked or marked, the census untouched, nothing
 #                  played. The copy is the label's: no --reuse-run runs on it. A run, a label, --component, --dry-run and
 #                  --no-daily-ok, nothing else. See "Browsing hidden" in docs/OPEN_PATH_PROBE.md.
-#   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run copy
-#                  with the 10k fixture active. Once the launch has settled (no panel's work out, no host note waiting,
-#                  the panel quiet: D309), the prefs trial opens SimPlaylist's, the Custom Columns and the Columns page in
-#                  borderless windows off screen, makes the header pattern field first responder and lets it go, and takes
-#                  each page's layout report and its renders, prefs-main-light.png, prefs-main-dark.png,
-#                  prefs-columns-light.png and prefs-columns-page-light.png and -dark.png in the launch's folder: they show
-#                  the clone's playlist names, so they stay there.
+#   --prefs        The Preferences pages in cards (P9-4, P9-D7, P9-D8, N14), with no playback: one launch on a fresh run
+#                  copy with the 10k fixture active. Once the launch has settled (no panel's work out, no host note
+#                  waiting, the panel quiet: D309), the prefs trial opens SimPlaylist's, the Behavior, the Custom Columns
+#                  and the Columns page in borderless windows off screen, makes the header pattern field and Behavior's
+#                  library sort field first responder and lets them go, and takes each page's layout report and its
+#                  renders, prefs-main-light.png and -dark.png, prefs-behavior-light.png and -dark.png,
+#                  prefs-columns-light.png and prefs-columns-page-light.png and -dark.png in the launch's folder: they
+#                  show the clone's playlist names, so they stay there.
 #                  Before the pages go, Try JL Shell (P9-10): the card as it opened, then laid out through the controller's
 #                  probe override in each of the probe's cases (every mode of the shell trial, LayoutChanged included, and
 #                  the notes the page's own switch or restore leaves, RecordNotRemoved included), each with its layout
 #                  report and prefs-shell-<case>-light.png and -dark.png (they show the profile's path), then back as it
-#                  opened; then (P10-2) the library sort field focused and SimPlaylist's window widened to 3 and 4 columns
+#                  opened; then (P10-2) the header pattern field focused and SimPlaylist's window widened to 3 and 4 columns
 #                  and back to 2, each step with its layout report, prefs-cols3-light.png and prefs-cols4-light.png (they
 #                  show the clone's playlist names), then the field let go. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
 #                  another value and back by its own action (all but sort_library_selection, which sorts the library
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
 #                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
-#                  the count, opening wrote nothing (the field's end of editing included) and the census reads
-#                  untouched; the three pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
+#                  the count, opening wrote nothing (the fields' end of editing included) and the census reads
+#                  untouched; the four pages lay out with no overlap, nothing outside a card or the page and no text cut; the renders are there; the card opens as its inputs
 #                  give, is clean in every case with its row and gate as its inputs give and both renders, and goes back
 #                  as it opened; the page shows 3 and 4 columns as wide as they are and clean, the same views moved and
 #                  back where they were, the field keeping its editor, a shorter page from its top; jl_dependency's keys (names and values) and install folder (entries by name and size)
@@ -2991,7 +2992,7 @@ prefs_attempt() {
     ART_EXPECT=any
     STYLE_PIN_JSON=""
     TRIALS_JSON='{"kind": "prefs", "drive": true}'
-    TRIALS_TEXT="prefs: the three pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+    TRIALS_TEXT="prefs: the four pages opened, the header field and the library sort field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
     run_launch "$LABEL.prefs.r1.app" prefs 1 app
 }
 

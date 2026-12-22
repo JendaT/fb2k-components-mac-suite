@@ -51,6 +51,7 @@
 #import "../UI/SimPlaylistController+Binding.h"
 #import "../UI/SimPlaylistController+Find.h"
 #import "../UI/SimPlaylistController+Status.h"
+#import "../UI/SimPlaylistBehaviorPreferences.h"
 #import "../UI/SimPlaylistColumnsPage.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
 #import "../UI/SimPlaylistDragItem.h"
@@ -12885,15 +12886,17 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      came inside the count on some builds. Up to the trial timeout, until spl_probe::isPrefsLaunchSettled: no panel's
 //      work out, no host note waiting for its flush, the panel from the first draw settled as waitForPanelQuiet waits.
 //      Then the count begins; nothing is left out of it.
-//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController), the Custom Columns page and the
-//      Columns page (K3; SimPlaylistColumnsPage both), each in a borderless window far off screen at the page's size. The
-//      header pattern field is made first responder and let go (makeFirstResponder:nil), its end of editing watched: the
-//      case P9-D8 is for, a field the window focuses by itself ending its editing as the window closes. Then each page's
-//      layout report (UI/SimPlaylistPrefsPage.h) and its renders, prefs-main-light.png, prefs-main-dark.png,
-//      prefs-columns-light.png, prefs-columns-page-light.png and prefs-columns-page-dark.png next to the plan: they show
-//      the clone's playlist names and a track preview, so they stay in the probe's out folder. 1 s after the field let go,
-//      past the 0.5 s debounced save, the controllers go, and every config write the hooks saw from the first creation on
-//      is the open's (g_recordConfigWrites): it must be none, and the census untouched.
+//   1. Open, with the overlay off: SimPlaylist's page (SimPlaylistPreferencesController), the Behavior page (S47;
+//      SimPlaylistBehaviorPreferencesController), the Custom Columns page and the Columns page (K3; SimPlaylistColumnsPage
+//      both), each in a borderless window far off screen at the page's size. The header pattern field is made first
+//      responder and let go (makeFirstResponder:nil), its end of editing watched, and so is Behavior's library sort field
+//      (enabled for it, UI state only): the case P9-D8 is for, a field the window focuses by itself ending its editing as
+//      the window closes. Then each page's layout report (UI/SimPlaylistPrefsPage.h) and its renders, prefs-main-light.png,
+//      prefs-main-dark.png, prefs-behavior-light.png, prefs-behavior-dark.png, prefs-columns-light.png,
+//      prefs-columns-page-light.png and prefs-columns-page-dark.png next to the plan: they show the clone's playlist names
+//      and a track preview, so they stay in the probe's out folder. 1 s after the fields let go, past the 0.5 s debounced
+//      save, the controllers go, and every config write the hooks saw from the first creation on is the open's
+//      (g_recordConfigWrites): it must be none, and the census untouched.
 //   1b. Before the controllers go, Try JL Shell (p9-design P9-10's Sandbox part): the card as the page opened with it,
 //      against the row and gate its own inputs give; then, a hop apart, laid out from each of OpenPathProbeCore.h's
 //      kPrefsShellCases through the controller's probe override (every mode of the trial, LayoutChanged included, and the
@@ -12904,17 +12907,18 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      count, so laying the card out in every mode writes nothing either. jl_dependency's own footprint, which neither the
 //      hooks nor the census see (its jl.dependency config keys, its .jl-install folder beside user-components), is read at
 //      the trial's start and again at the count: the gate's refresh on open only reads.
-//   1c. Then, in one turn and inside the count too, the columns (P10-2): the library sort field made first responder
-//      (enabled for it, UI state only), and SimPlaylist's window widened past 3 and 4 columns' thresholds
+//   1c. Then, in one turn and inside the count too, the columns (P10-2): the header pattern field made first responder,
+//      and SimPlaylist's window widened past 3 and 4 columns' thresholds
 //      (paneWidthForPageWidth of pageWidth(n) + kColumnHysteresis), narrowed a point short of 4 and back to 660, at its
 //      height as it was. After each, the page's layout report (page=cols_<at>), the same views, the field's editor kept
 //      with no end of editing, a page shorter than the window shown from its top; renders prefs-cols3-light.png and
 //      prefs-cols4-light.png (they show the clone's playlist names: they stay in the out folder); back at 2 every view
-//      where it was. The field's text is never changed, so letting it go saves and sorts nothing.
-//   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page: each row of
-//      Core/PrefsControls.h found by its id, set to another value and its action sent, the keys its handler wrote in that
-//      call recorded against the row's (OpenPathProbeCore.h's prefsDriveExpectedKeys); then set back the same way and its
-//      keys taken out of the overlay. sort_library_selection isn't driven: it sorts the library selection playlist.
+//      where it was. The field's text is never changed, so letting it go saves nothing.
+//   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page and a new Behavior
+//      page: each row of Core/PrefsControls.h found by its id on its own page, set to another value and its action
+//      sent, the keys its handler wrote in that call recorded against the row's (OpenPathProbeCore.h's
+//      prefsDriveExpectedKeys); then set back the same way and its keys taken out of the overlay.
+//      sort_library_selection isn't driven: it sorts the library selection playlist.
 //   2b. "Use different pattern for the group" (P9-6): its box clicked twice by its own action, from the state the page
 //      shows to the other and back, so a tick and an untick. After each: the keys it wrote, the overlay's group_presets
 //      read from its JSON (the active preset's grouping_pattern_enabled and grouping_pattern), and the panels' detection
@@ -12927,9 +12931,10 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //
 //   # prefs_settle   index= status=ok|timeout waited_ms= panels= work=0|1 changes=0|1 quiet=0|1   (or status=error waited_ms=)
 //   # trial_begin    index= kind=prefs drive=0|1
-//   # prefs_layout   index= page=main|columns|columns_page page_w= page_h= columns= cards= help= help_texts= overlaps=
-//                    outside= cut= preview_cut=
-//   # prefs_png      status=ok|failed file= w= h=     (main light and dark, columns light, columns-page light and dark)
+//   # prefs_layout   index= page=main|behavior|columns|columns_page page_w= page_h= columns= cards= help= help_texts=
+//                    overlaps= outside= cut= preview_cut=
+//   # prefs_png      status=ok|failed file= w= h=     (main and behavior light and dark, columns light,
+//                    columns-page light and dark)
 //   # prefs_shell    index= case=open mode= notice= resolves=0|1 version=0|1 card=0|1 gate=0|1 want_gate=0|1 lines=
 //                    want_lines= texts=0|1 buttons= want_buttons= card_h=
 //   # prefs_layout   index= page=shell_<case> ...        (then for each case, as above)
@@ -12943,7 +12948,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //   # prefs_columns  index= at=end field=0|1 took=0|1 enabled=0|1 ended=
 //   # prefs_dep      index= keys_before= keys_after= keys_h_before= keys_h_after= folder_before=none|present:<entries>|error
 //                    folder_after= folder_h_before=<hash>|- folder_h_after=
-//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= columns=0|1 columns_page=0|1
+//   # prefs_open     index= writes= keys= field=0|1 editor=0|1 ended= behavior=0|1 sort_ended= columns=0|1 columns_page=0|1
 //   # prefs_control  index= id= kind=popup|checkbox|slider found=0|1 keys= expect= ok=0|1 back=
 //   # prefs_control  index= id= kind= skipped=acts_beyond_config
 //   # prefs_click    index= control=group_pattern found=1 enabled=1 on=0|1 field_enabled=0|1 keys= in_overlay=0|1
@@ -12960,7 +12965,8 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // (P9-Q), so the line under a pattern field that cuts its note or the library sort note counts; preview_cut counts the
 // pattern lines whose preview, the focused track's text, is longer than the line, cut on purpose. An events file with no
 // preview_cut comes from a build whose cut didn't ask a limited label. keys is "-" for none. editor says the field's
-// editor took first responder; ended counts its end-of-editing notices. In prefs_click, on is the state the click set,
+// editor took first responder; ended counts its end-of-editing notices before 1c, sort_ended Behavior's
+// library sort field's. In prefs_click, on is the state the click set,
 // field_enabled whether the group pattern's field then takes input, flag the stored flag (- for none), pattern_set a
 // non-empty stored pattern, field_same the stored pattern the field's text, kept the stored pattern the field's text
 // before the click (non-empty), prefilled an empty field before and PR #26's pattern stored after, completions the
@@ -12969,7 +12975,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 // version (never the version itself, nor a path or a date); card that the card is on the page; gate the install gate shown,
 // want_gate the gate the inputs ask for; lines and texts the row's labels, their count and each one's text, against the
 // row Core/ShellTrialCard.h gives the inputs; buttons the row's buttons in order ("-" for none); card_h the card's height.
-// In prefs_layout, columns is the columns the page showed (2 for the other two pages; a line without it is from before P10-2).
+// In prefs_layout, columns is the columns the page showed (2 for the other pages; a line without it is from before P10-2).
 // In prefs_columns, want is the columns the step must show and columns those shown; window_w the window's content width
 // and clip_w the scroll view's visible width; views says the page holds the same views in the same order as before 1c;
 // editor that the field's editor is the same first responder, an NSText inside the field with the field as its delegate;
@@ -12998,12 +13004,15 @@ struct PrefsRun {
     uint64_t writesAtStart = 0;
     SimPlaylistPreferencesController *controller = nil;
     NSWindow *window = nil;
+    SimPlaylistBehaviorPreferencesController *behavior = nil;  // Behavior (S47)
+    NSWindow *behaviorWindow = nil;
     SimPlaylistColumnsPage *columns = nil;  // Custom Columns
     NSWindow *columnsWindow = nil;
     SimPlaylistColumnsPage *columnsPage = nil;  // Columns (K3)
     NSWindow *columnsPageWindow = nil;
     id observer = nil;
     unsigned ended = 0;
+    unsigned sortEnded = 0;  // of Behavior's library sort field
     bool field = false;
     bool editor = false;
     bool overlaySet = false;
@@ -13281,12 +13290,12 @@ CGFloat prefsColumnsWindowWidth(const PrefsColumnsStep &step) {
     return [SimPlaylistPrefsPage paneWidthForPageWidth:pageWidth(step.want) + kColumnHysteresis];
 }
 
-// 1c, in one turn and inside the open's count: the library sort field made first responder (enabled for it, as UI state
+// 1c, in one turn and inside the open's count: the header pattern field made first responder (enabled for it, as UI state
 // only, and set back after), then the window widened to 3 and 4 columns, narrowed to 3 and back to 2 at its height as it
 // was; after each, the page's layout report, whether the page still holds the same views, whether the field still has its
 // editor with no end of editing, and whether a page shorter than the window shows from its top; at 3 and 4 a light render;
-// back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves and sorts
-// nothing (librarySortPatternEditingEnded). Then the rest of 1.
+// back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves
+// nothing (P9-D8). Then the rest of 1.
 void prefsColumns(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
@@ -13303,7 +13312,7 @@ void prefsColumns(PrefsRunPtr run) {
         NSMutableArray<NSValue *> *frames = [NSMutableArray arrayWithCapacity:views.count];
         for (NSView *view in views) [frames addObject:[NSValue valueWithRect:view.frame]];
 
-        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsLibrarySortPatternId];
+        NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsHeaderPatternId];
         const bool haveField = [field isKindOfClass:[NSTextField class]];
         const BOOL wasEnabled = haveField && field.enabled;
         auto ended = std::make_shared<unsigned>(0);
@@ -13415,9 +13424,11 @@ void prefsFinish(const PrefsRunPtr &run, const char *status) {
         run->observer = nil;
     }
     prefsCloseWindow(run->window);
+    prefsCloseWindow(run->behaviorWindow);
     prefsCloseWindow(run->columnsWindow);
     prefsCloseWindow(run->columnsPageWindow);
     run->controller = nil;
+    run->behavior = nil;
     run->columns = nil;
     run->columnsPage = nil;
     if (run->overlaySet) {
@@ -13525,7 +13536,7 @@ const char *prefsSpacingEnabled(SimPlaylistPrefsControls *controls) {
 // following their keys while the page is open, as after a choice in the strip's menu: each written to the overlay with
 // SettingsChanged posted, then taken out again.
 void prefsSearchRows(PrefsRunPtr run) {
-    SimPlaylistPrefsControls *controls = [run->controller probeControls];
+    SimPlaylistPrefsControls *controls = [run->behavior probeControls];
     NSView *engine = [controls viewWithIdentifier:@"search_engine"];
     NSPopUpButton *mode = (NSPopUpButton *)[controls viewWithIdentifier:@"search_mode"];
     NSButton *split = (NSButton *)[controls viewWithIdentifier:@"search_split_local"];
@@ -13704,7 +13715,9 @@ void prefsDriveRow(PrefsRunPtr run) {
                  prefsKindName(row.kind));
         } else {
             run->driven++;
-            NSView *view = [[run->controller probeControls] viewWithIdentifier:@(row.id)];
+            const bool onBehavior = row.page == simplaylist::PrefsControl::Page::Behavior;
+            SimPlaylistPrefsControls *page = onBehavior ? [run->behavior probeControls] : [run->controller probeControls];
+            NSView *view = [page viewWithIdentifier:@(row.id)];
             if (!view || !prefsKindMatches(view, row.kind)) {
                 note("prefs_control", "index=%lu id=%s kind=%s found=0 keys=- expect=%s ok=0 back=-", (unsigned long)run->index,
                      row.id, prefsKindName(row.kind), row.key);
@@ -13753,6 +13766,9 @@ void prefsStartDrive(PrefsRunPtr run) {
     run->controller = [[SimPlaylistPreferencesController alloc] init];
     (void)run->controller.view;
     run->window = prefsWindow(run->controller, [run->controller probeControls].pageHeight);
+    run->behavior = [[SimPlaylistBehaviorPreferencesController alloc] init];
+    (void)run->behavior.view;
+    run->behaviorWindow = prefsWindow(run->behavior, [run->behavior probeControls].pageHeight);
     clearConfigWriteKeys();
     prefsDriveRow(run);
 }
@@ -13760,15 +13776,26 @@ void prefsStartDrive(PrefsRunPtr run) {
 // 1, after the settle: the reports, the renders, Try JL Shell (1b), then prefsOpenClose.
 void prefsOpenEnd(PrefsRunPtr run) {
     try {
+        // 1c edits the same field: ended is the open's own.
+        if (run->observer) {
+            [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
+            run->observer = nil;
+        }
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        SimPlaylistPrefsControls *behavior = [run->behavior probeControls];
         SimPlaylistCustomColumnsControls *columns = run->columns.controls;
         SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
         if (controls) notePrefsLayout(*run, "main", [controls layoutReport]);
+        if (behavior) notePrefsLayout(*run, "behavior", [behavior layoutReport]);
         if (columns) notePrefsLayout(*run, "columns", [columns layoutReport]);
         if (columnsPage) notePrefsLayout(*run, "columns_page", [columnsPage layoutReport]);
         if (NSView *page = prefsPageOf(run->controller)) {
             writePrefsPng(page, NSAppearanceNameAqua, "prefs-main-light.png");
             writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-main-dark.png");
+        }
+        if (NSView *page = prefsPageOf(run->behavior)) {
+            writePrefsPng(page, NSAppearanceNameAqua, "prefs-behavior-light.png");
+            writePrefsPng(page, NSAppearanceNameDarkAqua, "prefs-behavior-dark.png");
         }
         if (NSView *page = prefsPageOf(run->columns)) writePrefsPng(page, NSAppearanceNameAqua, "prefs-columns-light.png");
         if (NSView *page = prefsPageOf(run->columnsPage)) {
@@ -13792,20 +13819,19 @@ void prefsOpenEnd(PrefsRunPtr run) {
     }
 }
 
-// The rest of 1: both controllers gone, and the writes since the first creation, with jl_dependency's footprint again.
+// The rest of 1: the controllers gone, and the writes since the first creation, with jl_dependency's footprint again.
 void prefsOpenClose(PrefsRunPtr run) {
     try {
         SimPlaylistPrefsControls *controls = [run->controller probeControls];
+        SimPlaylistPrefsControls *behavior = [run->behavior probeControls];
         SimPlaylistCustomColumnsControls *columns = run->columns.controls;
         SimPlaylistCustomColumnsControls *columnsPage = run->columnsPage.controls;
-        if (run->observer) {
-            [[NSNotificationCenter defaultCenter] removeObserver:run->observer];
-            run->observer = nil;
-        }
         prefsCloseWindow(run->window);
+        prefsCloseWindow(run->behaviorWindow);
         prefsCloseWindow(run->columnsWindow);
         prefsCloseWindow(run->columnsPageWindow);
         run->controller = nil;
+        run->behavior = nil;
         run->columns = nil;
         run->columnsPage = nil;
         // A hop, so whatever the controllers' release leaves on the run loop runs before the count.
@@ -13819,9 +13845,11 @@ void prefsOpenClose(PrefsRunPtr run) {
                  (unsigned long)run->index, depBefore.keys.c_str(), depAfter.keys.c_str(), depBefore.keysHash.c_str(),
                  depAfter.keysHash.c_str(), depBefore.folder.c_str(), depAfter.folder.c_str(), depBefore.folderHash.c_str(),
                  depAfter.folderHash.c_str());
-            note("prefs_open", "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u columns=%d columns_page=%d",
+            note("prefs_open",
+                 "index=%lu writes=%llu keys=%s field=%d editor=%d ended=%u behavior=%d sort_ended=%u columns=%d "
+                 "columns_page=%d",
                  (unsigned long)run->index, (unsigned long long)writes, configWriteKeysText().c_str(), run->field ? 1 : 0,
-                 run->editor ? 1 : 0, run->ended, columns ? 1 : 0, columnsPage ? 1 : 0);
+                 run->editor ? 1 : 0, run->ended, behavior ? 1 : 0, run->sortEnded, columns ? 1 : 0, columnsPage ? 1 : 0);
             if (!controls) {
                 prefsFinish(run, "no_page");
                 return;
@@ -13834,7 +13862,29 @@ void prefsOpenClose(PrefsRunPtr run) {
     }
 }
 
-// 1. The pages opened, with the overlay off, and the header pattern field focused and let go.
+// Behavior's library sort field made first responder and let go, its end of editing counted. A field that is off (the option
+// off) takes none, so it's enabled for this, as UI state only, and set back.
+void prefsFocusSortField(const PrefsRunPtr &run) {
+    SimPlaylistPrefsControls *controls = [run->behavior probeControls];
+    NSTextField *field = (NSTextField *)[controls viewWithIdentifier:SimPlaylistPrefsLibrarySortPatternId];
+    if (![field isKindOfClass:[NSTextField class]]) return;
+    const BOOL wasEnabled = field.enabled;
+    auto ended = std::make_shared<unsigned>(0);
+    id observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSControlTextDidEndEditingNotification
+                                                                    object:field
+                                                                     queue:nil
+                                                                usingBlock:^(NSNotification *) {
+                                                                    (*ended)++;
+                                                                }];
+    field.enabled = YES;
+    [run->behaviorWindow makeFirstResponder:field];
+    [run->behaviorWindow makeFirstResponder:nil];
+    field.enabled = wasEnabled;
+    [[NSNotificationCenter defaultCenter] removeObserver:observer];
+    run->sortEnded = *ended;
+}
+
+// 1. The pages opened, with the overlay off, and the header pattern field and the library sort field focused and let go.
 void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     auto run = std::make_shared<PrefsRun>();
     run->index = index;
@@ -13866,6 +13916,10 @@ void startPrefs(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
             run->editor = took && [responder isKindOfClass:[NSText class]] && ((NSText *)responder).delegate == (id)field;
             [run->window makeFirstResponder:nil];
         }
+        run->behavior = [[SimPlaylistBehaviorPreferencesController alloc] init];
+        (void)run->behavior.view;
+        run->behaviorWindow = prefsWindow(run->behavior, [run->behavior probeControls].pageHeight);
+        prefsFocusSortField(run);
         run->columns = SimPlaylistMakeColumnsPage(NO);
         (void)run->columns.view;
         run->columnsWindow = prefsWindow(run->columns, run->columns.controls.pageHeight);

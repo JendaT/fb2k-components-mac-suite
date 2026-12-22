@@ -5588,14 +5588,17 @@ PREFS_OK = "prefsok.prefs.r1.app.a1"
 PF_RAN = "The trial ran to its end"
 PF_SETTLE = ("The launch settled before the count began: no panel's work out, no host note waiting, the panel quiet; "
              "nothing is left out of the count after it (D309)")
-PF_OPEN = "Opening the three pages writes nothing, the header field's end of editing included (P9-D8)"
+PF_OPEN = ("Opening the four pages writes nothing, the header field's and the library sort field's end of editing included "
+           "(P9-D8)")
 PF_CENSUS = "The census: profile untouched"
 PF_MAIN = ("SimPlaylist's page: 660 wide, no overlap, nothing outside a card or the page, no text cut, every (?) with its "
            "text")
+PF_BEHAVIOR = ("Behavior: 660 wide, two cards, no overlap, nothing outside a card or the page, no text cut, every (?) with "
+               "its text (S47)")
 PF_COLUMNS = "Custom Columns: the same frame, one card, no overlap, nothing outside, no text cut"
 PF_COLUMNS_PAGE = "Columns: the same frame, three cards, no overlap, nothing outside, no text cut (K3)"
-PF_PNGS = ("The renders: prefs-main-light.png, prefs-main-dark.png, prefs-columns-light.png, prefs-columns-page-light.png, "
-           "prefs-columns-page-dark.png")
+PF_PNGS = ("The renders: prefs-main-light.png, prefs-main-dark.png, prefs-behavior-light.png, prefs-behavior-dark.png, "
+           "prefs-columns-light.png, prefs-columns-page-light.png, prefs-columns-page-dark.png")
 PF_SHELL_OPEN = ("Try JL Shell on the page as it opens: its row's lines, texts and buttons and the gate as its inputs give "
                  "(P9-10)")
 PF_SHELL_MODES = ("Try JL Shell in every mode and after each of the page's own actions: no overlap, nothing outside, no text "
@@ -5655,8 +5658,8 @@ def pf_drop(holding):
 check("preferences: prefsok passes", pf_case(), "pass")
 check("preferences: its checks", [what for what, _, _ in report.prefs_checks(
     report.verdict_launch(os.path.join(FIXTURES, PREFS_OK)))],
-      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_COLUMNS, PF_COLUMNS_PAGE, PF_PNGS, PF_SHELL_OPEN, PF_SHELL_MODES,
-       PF_SHELL_BACK, PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
+      [PF_RAN, PF_SETTLE, PF_OPEN, PF_CENSUS, PF_MAIN, PF_BEHAVIOR, PF_COLUMNS, PF_COLUMNS_PAGE, PF_PNGS, PF_SHELL_OPEN,
+       PF_SHELL_MODES, PF_SHELL_BACK, PF_COLS, PF_DEP, PF_DRIVE, PF_GROUP, PF_RULE, PF_SEARCH, PF_PLAYED])
 check("preferences: the open wrote the presets", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=1 keys=group_presets") for l in lines])), "fail: " + PF_OPEN)
 check("preferences: the field's editor never took first responder", pf_case(pf_field("prefs_open", "editor", "0")),
@@ -5673,7 +5676,7 @@ check("preferences: the settle's evidence", pf_evidence(lambda folder: None, PF_
       ["status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1"])
 check("preferences: an anchor write inside the window fails, the launch settled", pf_case(PF_ANCHOR), "fail: " + PF_OPEN)
 check("preferences: and the open's evidence names its key", pf_evidence(PF_ANCHOR, PF_OPEN),
-      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 columns=1 columns_page=1"])
+      ["writes=1 keys=scroll_anchor.g.SENTINEL field=1 editor=1 ended=1 behavior=1 sort_ended=1 columns=1 columns_page=1"])
 check("preferences: an anchor write among the page's own fails too", pf_case(edit_file("events-1.tsv", lambda lines: [
     l.replace("writes=0 keys=-", "writes=2 keys=group_presets,scroll_anchor.g.SENTINEL") for l in lines])),
       "fail: " + PF_OPEN)
@@ -5709,12 +5712,25 @@ check("preferences: Custom Columns' line from before P9-Q", pf_case(edit_file("e
 check("preferences: a preview longer than its line", pf_case(pf_field("prefs_layout", "preview_cut", "1", "page=main")),
       "pass")
 check("preferences: the page's evidence shows preview_cut", [evidence for what, _, evidence in report.prefs_checks(
-    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=8 help=5 preview_cut=0"])
+    report.verdict_launch(os.path.join(FIXTURES, PREFS_OK))) if what == PF_MAIN], ["page_h=1316 cards=6 help=4 preview_cut=0"])
 check("preferences: a (?) with no text", pf_case(pf_field("prefs_layout", "help_texts", "2", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: the old page's width", pf_case(pf_field("prefs_layout", "page_w", "820", "page=main")),
       "fail: " + PF_MAIN)
 check("preferences: no layout line for the page", pf_case(pf_drop("page=main")), "fail: " + PF_MAIN)
+# S47: the Behavior page beside the other three.
+check("preferences: the Behavior page's evidence", pf_evidence(lambda folder: None, PF_BEHAVIOR), ["page_h=667 cards=2 help=2"])
+check("preferences: no Behavior page", pf_case(pf_field("prefs_open", "behavior", "0")), "fail: " + PF_OPEN)
+check("preferences: its library sort field's end of editing never came", pf_case(pf_field("prefs_open", "sort_ended", "0")),
+      "fail: " + PF_OPEN)
+check("preferences: no layout line for Behavior, a build from before S47", pf_case(pf_drop("page=behavior")),
+      "fail: " + PF_BEHAVIOR)
+for what, field, value in (("a card less", "cards", "1"), ("a text cut", "cut", "1"), ("an overlap", "overlaps", "1"),
+                           ("a control outside its card", "outside", "1"), ("three columns", "columns", "3"),
+                           ("another width", "page_w", "978"), ("a (?) with no text", "help_texts", "1")):
+    check("preferences: Behavior with " + what, pf_case(pf_field("prefs_layout", field, value, "page=behavior")),
+          "fail: " + PF_BEHAVIOR)
+check("preferences: Behavior not rendered dark", pf_case(pf_drop("file=prefs-behavior-dark.png")), "fail: " + PF_PNGS)
 check("preferences: Custom Columns with two cards", pf_case(pf_field("prefs_layout", "cards", "2", "page=columns page_w")),
       "fail: " + PF_COLUMNS)
 check("preferences: no Columns page", pf_case(pf_field("prefs_open", "columns_page", "0")), "fail: " + PF_OPEN)
@@ -5767,8 +5783,8 @@ for what, change in (
                                                                  "page=shell_record_not_removed page_w")),
         ("a case's layout line from before P9-Q", edit_file("events-1.tsv", lambda lines: [
             l.replace(" preview_cut=0", "") if "page=shell_error page_w" in l else l for l in lines])),
-        ("a case with a card less", pf_field("prefs_layout", "cards", "7", "page=shell_error page_w")),
-        ("a case's (?) with no text", pf_field("prefs_layout", "help_texts", "4", "page=shell_ready page_w")),
+        ("a case with a card less", pf_field("prefs_layout", "cards", "5", "page=shell_error page_w")),
+        ("a case's (?) with no text", pf_field("prefs_layout", "help_texts", "3", "page=shell_ready page_w")),
         ("a case with no layout line", pf_drop("page=shell_backup_damaged page_w")),
         ("LayoutChanged without its Switch", pf_field("prefs_shell", "buttons", "back,show_saved", "case=layout_changed mode")),
         ("a case's line not its row's text", pf_field("prefs_shell", "texts", "0", "case=in_shell_edited mode")),
@@ -5800,8 +5816,8 @@ check("preferences: the card back at another height", pf_case(pf_field("prefs_sh
 check("preferences: the card back in another mode", pf_case(pf_field("prefs_shell", "mode", "in_shell", "case=back mode")),
       "fail: " + PF_SHELL_BACK)
 check("preferences: the card never went back", pf_case(pf_drop("case=back mode")), "fail: " + PF_SHELL_BACK)
-# P10-2: the page at 2 columns as it opens and in every Try JL Shell case; 1c widens it to 3 and 4 and back with the library
-# sort field being edited. prefsok's steps pass; each case below breaks one thing.
+# P10-2: the page at 2 columns as it opens and in every Try JL Shell case; 1c widens it to 3 and 4 and back with the header
+# pattern field being edited. prefsok's steps pass; each case below breaks one thing.
 check("preferences: the columns' evidence", pf_evidence(lambda folder: None, PF_COLS)[0].split("; ")[0],
       "3: window_w=1011 columns=3 page_w=978 page_h=1050")
 check("preferences: the page opened at 3 columns", pf_case(pf_field("prefs_layout", "columns", "3", "page=main")),

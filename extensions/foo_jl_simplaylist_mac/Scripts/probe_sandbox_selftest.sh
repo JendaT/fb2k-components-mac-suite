@@ -1517,7 +1517,7 @@ def fields_trial(index, trial):
 # group pattern's box ticked and unticked (P9-6), the rule held. With app_mode prefs_bad the open writes the preset list, as the end of editing did before P9-D8. Try JL
 # Shell (P9-10) as the copy opens it (no jl_shell: the gate, no row), in each of the probe's 17 cases with its layout line,
 # its row and two renders, then back as it opened; jl_dependency's keys and folder as before, by value and by entry (P9-L).
-# Then the page widened to 3 and 4 columns and back to 2 with the library sort field being edited (P10-2), each step
+# Then the page widened to 3 and 4 columns and back to 2 with the header pattern field being edited (P10-2), each step
 # with its layout line and its prefs_columns line, 3 and 4 rendered. With app_mode prefs_shell_cut LayoutChanged's card
 # cuts a text.
 PREFS_COLUMN_STEPS = [("3", 3, 1011, 978, 1050, "1", "-"), ("4", 4, 1329, 1296, 1017, "1", "-"),
@@ -1557,18 +1557,19 @@ def prefs_trial(index, trial):
     now += 1000000
     lines.append("# prefs_settle\t%d\tindex=%d status=ok waited_ms=420 panels=1 work=0 changes=0 quiet=1" % (now, index))
     lines.append("# trial_begin\t%d\tindex=%d kind=prefs drive=%d" % (now, index, 1 if drive else 0))
-    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 columns=2 cards=8 help=5 help_texts=5 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=main page_w=660 page_h=1316 columns=2 cards=6 help=4 help_texts=4 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
+    lines.append("# prefs_layout\t%d\tindex=%d page=behavior page_w=660 page_h=667 columns=2 cards=2 help=2 help_texts=2 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns page_w=660 page_h=486 columns=2 cards=1 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
     lines.append("# prefs_layout\t%d\tindex=%d page=columns_page page_w=660 page_h=700 columns=2 cards=3 help=0 help_texts=0 overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index))
-    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-columns-light.png", "prefs-columns-page-light.png",
-                 "prefs-columns-page-dark.png"):
+    for name in ("prefs-main-light.png", "prefs-main-dark.png", "prefs-behavior-light.png", "prefs-behavior-dark.png",
+                 "prefs-columns-light.png", "prefs-columns-page-light.png", "prefs-columns-page-dark.png"):
         open(os.path.join(os.path.dirname(events_path), name), "wb").close()
         lines.append("# prefs_png\t%d\tstatus=ok file=%s w=1320 h=2632" % (now, name))
     lines.append(prefs_shell_line(index, "open", "ready", "none", 0, 1, 0, "-", 150))
     for case, shell_mode, notice, resolves, gate, count, buttons in PREFS_SHELL_CASES:
         now += 50000000
         cut = 1 if mode == "prefs_shell_cut" and case == "layout_changed" else 0
-        lines.append("# prefs_layout\t%d\tindex=%d page=shell_%s page_w=660 page_h=1366 columns=2 cards=8 help=5 help_texts=5 overlaps=0 "
+        lines.append("# prefs_layout\t%d\tindex=%d page=shell_%s page_w=660 page_h=1366 columns=2 cards=6 help=4 help_texts=4 overlaps=0 "
                      "outside=0 cut=%d preview_cut=0" % (now, index, case, cut))
         lines.append(prefs_shell_line(index, case, shell_mode, notice, resolves, gate, count, buttons, 200))
         for look in ("light", "dark"):
@@ -1578,7 +1579,7 @@ def prefs_trial(index, trial):
     lines.append(prefs_shell_line(index, "back", "ready", "none", 0, 1, 0, "-", 150))
     for at, columns, window_w, page_w, page_h, top, back in PREFS_COLUMN_STEPS:
         now += 10000000
-        lines.append("# prefs_layout\t%d\tindex=%d page=cols_%s page_w=%d page_h=%d columns=%d cards=8 help=5 help_texts=5 "
+        lines.append("# prefs_layout\t%d\tindex=%d page=cols_%s page_w=%d page_h=%d columns=%d cards=6 help=4 help_texts=4 "
                      "overlaps=0 outside=0 cut=0 preview_cut=0" % (now, index, at, page_w, page_h, columns))
         lines.append("# prefs_columns\t%d\tindex=%d at=%s want=%d window_w=%d clip_w=%d columns=%d page_w=%d page_h=%d views=1 "
                      "editor=1 ended=0 top=%s back=%s" % (now, index, at, columns, window_w, window_w, columns, page_w, page_h,
@@ -1591,7 +1592,7 @@ def prefs_trial(index, trial):
     lines.append("# prefs_dep\t%d\tindex=%d keys_before=0 keys_after=0 keys_h_before=a8c7f832281a39c5 keys_h_after=a8c7f832281a39c5 "
                  "folder_before=none folder_after=none folder_h_before=- folder_h_after=-" % (now, index))
     written = "writes=1 keys=group_presets" if mode == "prefs_bad" else "writes=0 keys=-"
-    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 columns=1 columns_page=1" % (now, index, written))
+    lines.append("# prefs_open\t%d\tindex=%d %s field=1 editor=1 ended=1 behavior=1 sort_ended=1 columns=1 columns_page=1" % (now, index, written))
     if drive:
         for key, kind in PREFS_ROWS:
             now += 50000000
@@ -5899,7 +5900,7 @@ expect_measure "nor a style" 1 -- --prefs --style grid --label pf0
 expect_measure "nor a matrix" 1 -- --prefs --matrix hit --label pf0
 expect_measure "a dry run" 0 -- --prefs --label pfdry --dry-run
 output_has "the fixture active" "probe_sandbox.sh prepare-run --active"
-output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: the three pages opened, the header field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
+output_has "the launch" "pfdry.prefs.r1.app.a1: prefs: the four pages opened, the header field and the library sort field focused and let go, rendered, Try JL Shell in every mode, the page widened to 3 and 4 columns and back with a field being edited, every control driven"
 output_has "the verdict to come" "probe_report.py --prefs-verdict"
 same "it writes nothing" "$(launch_folders pfdry)" "0"
 expect_measure "the launch" 0 -- --prefs --label pf1
@@ -5908,7 +5909,7 @@ same "the plan: the trial, driving, nothing pinned" \
     "$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])); print([t["kind"] for t in p["trials"]], p["trials"][0].get("drive"), p.get("pin_settings"), p["matrix"])' "$ROOT/out/pf1.prefs.r1.app.a1/plan.json")" \
     "['prefs'] True None prefs"
 same "the renders in the launch's folder: the pages, Try JL Shell's cases light and dark (P9-10), 3 and 4 columns (P10-2)" \
-    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "41"
+    "$(ls "$ROOT/out/pf1.prefs.r1.app.a1" | grep -c '^prefs-.*\.png$')" "43"
 same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "pf1.prefs"
 if report_of pf1 | grep -q '^## Preferences'; then ok; else bad "the report has no Preferences section"; fi
 expect_measure "a rerun has nothing to do" 0 -- --prefs --label pf1
@@ -5917,7 +5918,7 @@ expect_measure "no timing on that copy" 1 -- --matrix hit --label pf1x --reuse-r
 output_has "says so" "--welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, $REUSE_TAIL"
 echo prefs_bad > "$FAKE/app_mode"
 expect_measure "an open that writes fails it" 2 -- --prefs --label pf2
-output_has "says which" "Preferences: fail: Opening the three pages writes nothing, the header field's end of editing included (P9-D8)"
+output_has "says which" "Preferences: fail: Opening the four pages writes nothing, the header field's and the library sort field's end of editing included (P9-D8)"
 output_has "and exits" "a check of the prefs trial failed"
 if report_of pf2 | grep -q '^- preferences, prefs r1 app: '; then ok; else bad "the report doesn't flag the failed prefs launch"; fi
 echo prefs_shell_cut > "$FAKE/app_mode"
