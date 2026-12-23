@@ -22,6 +22,7 @@ import json
 import os
 import sys
 
+sys.dont_write_bytecode = True  # python3 -I ignores the environment's, and the module is in the worktree
 _spec = importlib.util.spec_from_file_location(
     "make_tag_fixture", os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_tag_fixture.py"))
 base = importlib.util.module_from_spec(_spec)
