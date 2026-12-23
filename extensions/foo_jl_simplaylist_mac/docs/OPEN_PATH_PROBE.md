@@ -5867,6 +5867,7 @@ prints them as the launch's trial; the probe and the verdict read them from the 
 | 19 | custom_unknown | a tag of any other name that isn't stored | doesn't open |
 | 20 | already | the file gets the wanted title from the probe before Return | no write, no message, the row up to date |
 | 22 | key_both_mp3 | the key changed in a file that has the same one under both names | both written |
+| 23 | genre | two values, the second changed (S48) | both values written |
 
 And once each, asked of `writeTag` itself, the only way to see its result:
 
@@ -5922,7 +5923,60 @@ inside other than a cue sheet; and a quit with a write running.
 back to a cloned playlist, and its cover was looked for on the music volume. No tag but the asked one changed and nothing was
 written that shouldn't be, except `list_key_mp3`, which added the key under a second name. Rows' missing BPM and Key couldn't
 be clicked. The custom and provider cases never showed their column, as the trial didn't pin the catalogue. The key, Rows'
-blank slots and the trial have changed since, with no run yet.
+blank slots and the trial have changed since, and the genre case is new (70 cases), with no run yet.
+
+## Tag links
+
+S48: the links of a year, a genre and a BPM (`docs/design/2026-11-17-unified-search.md`), typed `genre:` and `bpm:`, and Local's
+table of these values (`Core/TrackFacets.h`) on the whole cloned library.
+
+`measure_open_path.sh --tag-links --label <name>` runs one launch, row `tag_links`, on a fresh run copy owned by the label:
+`search-plain.txt` (the search element above a plain panel), Browsing on, the own engine, no volume bookmarks, a quit-check. A
+label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About 3 min, not measured yet.
+
+`Scripts/fixtures/make_link_fixture.py` generates seven files in the launch's `tags/`, and the same again in `tags-original/`
+for the verdict. "Tag editing"'s three locks hold here too. The trial's own playlist, of these files, is active from its first
+step to the quit. What it shows in the Browser is these files alone: their values are ones no library has (a year in the 1000s,
+702 BPM, genres named after the probe), and the trial checks that against its reference before each Show. The library's own
+values are only searched for. It stays in the run copy, so the launch's census says `changed`.
+
+In order:
+
+1. `bpm:128` typed into the field at 100 ms a key, three times: with nothing of Local made since the launch, with its index and no
+   table, and with both. A key ends the search before it, so with no table each key starts the table again; `waits` has each
+   key's time to its first results. Reported, not judged, but for the results being the same.
+2. The reference: every track Local has, read again by title formatting. Then the memory a table and its map of tracks take,
+   measured on ones the trial makes: other threads' allocations are in it. Reported.
+3. The library's most frequent year, genre and BPM as links, and typed BPM texts, on the own engine, then on the core one.
+   Each set of tracks against the reference's, and the two engines' against each other.
+4. Between the two, a rebuild of Local with nothing changed, then a `bpm:` range at once: no further pass over the table, its
+   first page within the plan's 30 ms.
+5. The cases, on the own engine:
+
+| Case | What happens | Expected |
+|---|---|---|
+| hover, hover_mp3 | the mouse over each of two genres in one cell | the text is the values with ", " between; each genre its own link, the hand, its own characters underlined |
+| year, genre_second, bpm | the link clicked | one Show once the double-click wait is over: every file with that value, the row's track focused, the origin and its label |
+| held | the year's link again | nothing written |
+| results, back | a link clicked with a text's results up; Backspace in the Browser | the Show; the results again |
+| menu | the track's menu | Go to Album, Go to Artist, Go to with the year, the BPM and each genre; the genre's item shows its tracks |
+| no_values | a date with no year, a BPM that is no number, no genre | drawn, no links, no Go to |
+| typed_bpm, typed_range, typed_genre | typed into the field | the count of the link's tracks; a range's; a part of a genre's |
+| edited_genre, edited_bpm | Option-click, a new value, Return; a search for it cancelled at once, then another | found under the new value and not under the old, by a click too |
+
+The same genre in other letter case and with two spaces, 701.97 BPM and dates as `1013-02-03` and `10130203` are among the files.
+
+Lines: `# tag_links_files`, `_typing`, `_ref`, `_memory`, `_set`, `_rebuilt` and `_case`, their fields at the trial in
+`OpenPathProbe.mm`. Counts, times and flags only: no value of the library.
+
+`probe_report.py --tag-links-verdict <folder>` prints pass, or fail and which checks, and exits 2 on a fail; the label's report
+has a "Tag links" section with the numbers. It reads the files as well: the two edited ones have the wanted values and all else
+as before, the others are untouched. `Tests/fake_tag_links.py` makes the launch its cases and the self-test use.
+
+Not covered: a real mouse and keyboard, the real double-click interval; Rows and Grid, as the trial draws List; a tag edited by
+another program.
+
+**Runs:** none yet (2026-12-23).
 
 ## Census
 

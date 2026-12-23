@@ -102,7 +102,9 @@
 #include "../Core/SearchFold.h"
 #include "../Core/SearchSession.h"
 #include "../Core/TagEditRules.h"
+#include "../Core/TagValues.h"
 #include "../Core/TextIndex.h"
+#include "../Core/TrackFacets.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
 #include "../Core/PlaylistRef.h"
 #include "../Core/RoleBandText.h"
@@ -127,6 +129,7 @@
 #include "SearchPageShortcut.h"
 #include "SourceHost.h"
 #import "StatusHost.h"
+#include "TagRead.h"
 #include "TagWriter.h"
 #import "WelcomeCoordinator.h"
 #import "../../../../shared/jl_decorator_api.h"
@@ -163,6 +166,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <mach/mach.h>
+#include <malloc/malloc.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <pthread.h>
@@ -8433,6 +8437,9 @@ void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylist
         }
         for (NSMenuItem *item in [panel probeTrackMenuAt:kRouterShowFirst].itemArray) {
             if (item.action == @selector(goToAlbumClicked:) || item.action == @selector(goToArtistClicked:)) items++;
+            for (NSMenuItem *tag in item.submenu.itemArray) {  // Go to's year, BPM and genres (S48)
+                if (tag.action == @selector(goToTagClicked:)) items++;
+            }
         }
     }
     SimPlaylistView *view = plain.playlistView;
@@ -21248,6 +21255,7 @@ struct FlowRun {
     unsigned steps = 0;
     unsigned passed = 0;
     RouterRunPtr router;  // the router helpers' run: the Browser's GUID, the responder kept
+    void (^endBy)(const char *status) = nil;  // the end of another trial that drives these helpers (tag_links)
 };
 using FlowRunPtr = std::shared_ptr<FlowRun>;
 
@@ -21705,12 +21713,19 @@ void flowPrompt(FlowRunPtr run);
 void flowCandidates(FlowRunPtr run);
 void flowShowNext(FlowRunPtr run);
 
-// 1. The reference corpus: Local's corpus as the search trial's census takes it, with the plan's engine.
-void flowRef(FlowRunPtr run) {
+struct FlowUnion {
+    size_t libraryItems = 0;  // as the library gives them
+    size_t libraryKept = 0;
+    size_t kept = 0;
+    size_t secondForms = 0;
+};
+
+// The reference's run and its tracks: Local's corpus as the search trial's census takes it. kind: the trial's.
+FlowUnion flowRefUnion(FlowRunPtr run, const char *kind) {
     run->groupScript = simplaylist::TitleFormatHelper::compileWithFallback(LocalGroups::kScript, nullptr);
     auto ref = std::make_shared<SearchRun>();
     ref->index = run->index;
-    ref->kind = "search_flow";
+    ref->kind = kind;
     ref->queue = dispatch_queue_create(
         "jl.search.flow", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     search_filter_manager_v2::tryGet(ref->sfm);
@@ -21744,13 +21759,20 @@ void flowRef(FlowRunPtr run) {
         metadb_handle_list_helper::sort_by_pointer(kept);
         ref->unionList = kept;
     }
-    const size_t secondFormCount = dedup.secondForms();
     run->refLibrary = refLibrary;
+    run->ref = ref;
+    return FlowUnion{libraryItems, dedup.libraryKept(), dedup.kept(), dedup.secondForms()};
+}
+
+// 1. The reference corpus, with the plan's engine.
+void flowRef(FlowRunPtr run) {
+    const FlowUnion tracks = flowRefUnion(run, "search_flow");
+    const SearchRunPtr ref = run->ref;
+    const size_t secondFormCount = tracks.secondForms;
     if (run->splitLocal) {
         note("search_flow_split_ref", "index=%lu library_items=%zu library_kept=%zu kept=%zu", (unsigned long)run->index,
-             libraryItems, dedup.libraryKept(), dedup.kept());
+             tracks.libraryItems, tracks.libraryKept, tracks.kept);
     }
-    run->ref = ref;
     run->refCore = run->engine == 0;
     const size_t count = ref->unionList.get_count();
     if (run->refCore) {
@@ -24783,7 +24805,12 @@ struct FlowLinkTrack {
     NSInteger groupFirst = -1;  // its group's, by the cases' preset
     LocalGroups::Fields fields;
     metadb_handle_ptr handle;
+    BrowserLinks::LinkTarget tag;  // what a link of its year, a genre or its BPM has to give (S48)
 };
+
+BrowserLinks::LinkTarget flowLinkTarget(BrowserLinks::LinkKind kind, const FlowLinkTrack &track) {
+    return BrowserLinks::tagKind(kind) ? track.tag : BrowserLinks::linkTarget(kind, track.fields);
+}
 
 struct FlowLinkSpot {
     BrowserLinks::Link link;
@@ -24862,7 +24889,9 @@ NSEvent *flowLinkEvent(SimPlaylistView *view, NSEventType type, NSPoint inWindow
 }
 
 // The first link of the kind in a row's part on screen, left to right and down, by the view's hit test. header: a heading's.
-FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::LinkKind kind, bool header) {
+// genre: that one's alone, as the tag has it.
+FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::LinkKind kind, bool header,
+                          const std::string *genre = nullptr) {
     FlowLinkSpot spot;
     if (row < 0) return spot;
     const NSRect part = NSIntersectionRect([view rectForRow:row], view.visibleRect);
@@ -24871,6 +24900,7 @@ FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::Li
             NSRect text = NSZeroRect;
             const BrowserLinks::Link link = [view links_linkAt:NSMakePoint(x, y) rect:&text asksHeaders:YES undecided:nil];
             if (!link || link.kind != kind || (link.place == BrowserLinks::kHeaderPlace) != header) continue;
+            if (genre && link.value != *genre) continue;
             spot.link = link;
             spot.at = [view convertPoint:NSMakePoint(x, y) toView:nil];
             spot.beside = [view convertPoint:NSMakePoint(NSMaxX(text) + 3, y) toView:nil];
@@ -25013,7 +25043,7 @@ void flowLinkAwait(FlowRunPtr run, FlowLinkAt at, BrowserLinks::LinkKind kind, F
         flowAfter(run, kFlowQuietMs, ^{
             const double passMs = g_mainBusy.maxMs;
             auto manager = playlist_manager::get();
-            const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, track.fields);
+            const BrowserLinks::LinkTarget target = flowLinkTarget(kind, track);
             const unsigned shows = flowLinkShows(at);
             const size_t browser = rolePlaylist(jl_router::Role::Browser);
             const RouterList list = routerList(browser);
@@ -25430,11 +25460,45 @@ void flowLinkHeader(FlowRunPtr run) {
     });
 }
 
-// The menu's two items, first and followed by a separator; their actions by the controller's selectors.
-std::pair<NSMenuItem *, NSMenuItem *> flowLinkItems(NSMenu *menu) {
+constexpr const char *kFlowGoToGap = "|";  // the Go to submenu's separator, in its titles
+
+// What the Go to submenu has to hold for the track (S48): its year, its BPM, a separator when both sides of it have
+// something, each genre once.
+std::vector<std::string> flowGoToDue(const metadb_handle_ptr &track) {
+    const simplaylist::TagTexts texts = simplaylist::tagTextsOf(track);
+    std::vector<std::string> due;
+    if (const uint16_t year = TagValues::yearOf(texts.date)) due.push_back("Year " + std::to_string(year));
+    if (const uint16_t bpm = TagValues::bpmOf(texts.bpm)) due.push_back(std::to_string(bpm) + " BPM");
+    const size_t before = due.size();
+    std::set<std::string> seen;
+    for (const std::string &genre : TagValues::genresOf(texts.genres)) {
+        if (!seen.insert(tagKey(genre)).second) continue;
+        if (seen.size() == 1 && before > 0) due.push_back(kFlowGoToGap);
+        due.push_back(BrowserLinks::goToTitle(BrowserLinks::LinkKind::Genre, TagValues::trimmed(genre)));
+    }
+    return due;
+}
+
+// The submenu's titles as it is; an item that would do nothing, or something else, has none.
+std::vector<std::string> flowGoToTitles(NSMenuItem *item) {
+    std::vector<std::string> titles;
+    for (NSMenuItem *tag in item.submenu.itemArray) {
+        const bool goes = tag.action == @selector(goToTagClicked:) && tag.target && tag.enabled;
+        titles.push_back(tag.isSeparatorItem ? kFlowGoToGap : goes ? tag.title.UTF8String ?: "" : "");
+    }
+    return titles;
+}
+
+// The menu's two items, first, then Go to when the track has a year, a BPM or a genre, with exactly those (S48), and a
+// separator; their actions by the controller's selectors.
+std::pair<NSMenuItem *, NSMenuItem *> flowLinkItems(NSMenu *menu, const metadb_handle_ptr &track) {
     NSArray<NSMenuItem *> *items = menu.itemArray;
-    if (items.count < 3 || items[0].action != @selector(goToAlbumClicked:) || items[1].action != @selector(goToArtistClicked:) ||
-        !items[2].isSeparatorItem || ![items[0].title hasPrefix:@"Go to Album \""] || ![items[1].title hasPrefix:@"Go to Artist \""]) {
+    const std::vector<std::string> due = flowGoToDue(track);
+    const NSUInteger after = due.empty() ? 2 : 3;
+    if (items.count <= after) return {nil, nil};
+    if (!due.empty() && (![items[2].title isEqualToString:@"Go to"] || flowGoToTitles(items[2]) != due)) return {nil, nil};
+    if (items[0].action != @selector(goToAlbumClicked:) || items[1].action != @selector(goToArtistClicked:) ||
+        !items[after].isSeparatorItem || ![items[0].title hasPrefix:@"Go to Album \""] || ![items[1].title hasPrefix:@"Go to Artist \""]) {
         return {nil, nil};
     }
     return {items[0], items[1]};
@@ -25444,7 +25508,7 @@ void flowLinkMenu(FlowRunPtr run) {
     flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         NSMenu *menu = [scene.panel probeTrackMenuAt:scene.track.index];
-        NSMenuItem *album = flowLinkItems(menu).first;
+        NSMenuItem *album = flowLinkItems(menu, scene.track.handle).first;
         if (!album) {
             flowLinkLine(run, false, formatted("menu=%d items=0", menu ? 1 : 0));
             return;
@@ -25712,7 +25776,7 @@ void flowShellPage(FlowRunPtr run) {
         const auto [hover, hand] = flowLinkMove(scene.view, scene.artist.at);
         [scene.view links_mouseGone];
         NSMenu *menu = [scene.panel probeTrackMenuAt:scene.track.index];
-        const bool items = flowLinkItems(menu).first != nil;
+        const bool items = flowLinkItems(menu, scene.track.handle).first != nil;
         const char *reach = hidden && !anyBrowser ? "page" : anyBrowser ? "browser" : "none";
         flowLinkLine(run, strcmp(reach, "page") == 0 && strcmp(hover, "artist") == 0 && hand && items,
                      formatted("reach=%s hover=%s hand=%d menu=%d items=%d", reach, hover, hand ? 1 : 0, menu ? 1 : 0,
@@ -26776,6 +26840,10 @@ void flowStream(FlowRunPtr run) {
 
 void flowFinish(const FlowRunPtr &run, const char *status) {
     if (run->finished) return;
+    if (void (^endBy)(const char *) = run->endBy) {
+        endBy(status);
+        return;
+    }
     run->finished = true;
     mainBusyStop();
     simplaylist::search::hostProbeRecord(false);
@@ -28989,28 +29057,48 @@ void tagLoaded(TagRunPtr run, const char *status) {
     });
 }
 
+using TagLoaded = void (^)(metadb_handle_list_cref tracks, const char *status);
+
 class TagFixtureNotify : public process_locations_notify {
 public:
-    explicit TagFixtureNotify(TagRunPtr run) : m_run(std::move(run)) {}
-    void on_completion(metadb_handle_list_cref items) override {
-        TagRunPtr run = m_run;
-        metadb_handle_list copy(items);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (run->loaded || run->finished) return;
-            run->items = copy;
-            tagLoaded(run, "ok");
-        });
-    }
-    void on_aborted() override {
-        TagRunPtr run = m_run;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            tagLoaded(run, "aborted");
-        });
-    }
+    explicit TagFixtureNotify(TagLoaded then) : m_then([then copy]) {}
+    void on_completion(metadb_handle_list_cref items) override { answer(items, "ok"); }
+    void on_aborted() override { answer(metadb_handle_list(), "aborted"); }
 
 private:
-    TagRunPtr m_run;
+    void answer(metadb_handle_list_cref items, const char *status) {
+        TagLoaded then = m_then;
+        metadb_handle_list copy(items);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            then(copy, status);
+        });
+    }
+    TagLoaded m_then;
 };
+
+// The files read as a drop's are; then on main, maybe never.
+void tagLoadFiles(const std::vector<std::string> &files, TagLoaded then) {
+    pfc::string_list_impl paths;
+    for (const std::string &file : files) paths.add_item(file.c_str());
+    pfc::list_t<const char *> pointers;
+    for (t_size i = 0; i < paths.get_count(); i++) pointers.add_item(paths[i]);
+    playlist_incoming_item_filter_v2::get()->process_locations_async(
+        pointers, playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
+        nullptr, nullptr, nullptr, fb2k::service_new<TagFixtureNotify>(then));
+}
+
+// A copy's path, below the launch's folder, links resolved; "" for any other.
+std::string tagCopyPath(const std::string &folder, const std::string &file) {
+    const std::string path = canonicalPath(folder + "/" + file);
+    return !path.empty() && path != folder && spl_probe::pathIsUnder(path, folder) ? path : std::string();
+}
+
+// A playlist of the trial's own; null when none was made.
+GUID tagMakePlaylist(const char *name) {
+    auto manager = playlist_manager_v5::get();
+    const size_t at = manager->create_playlist(name, pfc_infinite, pfc_infinite);
+    return at == SIZE_MAX ? pfc::guid_null : manager->playlist_get_guid(at);
+}
 
 // The folder the plan names, if it's this launch's own: links resolved, below the plan's folder and not that folder. Its
 // files outside it, which nothing may write, are below the plan's folder too. "" for any other.
@@ -29041,32 +29129,26 @@ void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     tagGuarded(run, ^{
         // Before anything else: the cloned playlist the launch shows goes off the screen.
         auto manager = playlist_manager_v5::get();
-        const auto made = [&](const char *name) {
-            const size_t at = manager->create_playlist(name, pfc_infinite, pfc_infinite);
-            return at == SIZE_MAX ? pfc::guid_null : manager->playlist_get_guid(at);
-        };
-        run->scratch = made(kTagScratchName);
-        run->other = made(kTagOtherName);
+        run->scratch = tagMakePlaylist(kTagScratchName);
+        run->other = tagMakePlaylist(kTagOtherName);
         if (tagPlaylist(run->scratch) == SIZE_MAX || tagPlaylist(run->other) == SIZE_MAX) {
             tagLoaded(run, "no_playlist");
             return;
         }
         manager->set_active_playlist(tagPlaylist(run->scratch));
-        pfc::string_list_impl paths;
+        std::vector<std::string> paths;
         for (const TagCase &one : run->cases) {
             if (one.end == "direct") continue;
-            const std::string path = canonicalPath(run->folder + "/" + one.file);
-            if (path.empty() || path == run->folder || !spl_probe::pathIsUnder(path, run->folder)) {
-                tagLoaded(run, "missing");
-                return;
-            }
-            paths.add_item(path.c_str());
+            paths.push_back(tagCopyPath(run->folder, one.file));
+            if (!paths.back().empty()) continue;
+            tagLoaded(run, "missing");
+            return;
         }
-        pfc::list_t<const char *> pointers;
-        for (t_size i = 0; i < paths.get_count(); i++) pointers.add_item(paths[i]);
-        playlist_incoming_item_filter_v2::get()->process_locations_async(
-            pointers, playlist_incoming_item_filter_v2::op_flag_no_filter | playlist_incoming_item_filter_v2::op_flag_delay_ui,
-            nullptr, nullptr, nullptr, fb2k::service_new<TagFixtureNotify>(run));
+        tagLoadFiles(paths, ^(metadb_handle_list_cref tracks, const char *status) {
+            if (run->loaded || run->finished) return;
+            run->items = tracks;
+            tagLoaded(run, status);
+        });
         afterMs((int64_t)(kTagLoadCapNs / NSEC_PER_MSEC), ^{
             tagLoaded(run, "timeout");
         });
@@ -29076,6 +29158,1081 @@ void startTagEdit(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
 void runTagEditTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     waitForFirstDraw(^{
         startTagEdit(index, spec, next);
+    });
+}
+
+// --- Trial kind "tag_links" (S48): the year, genre and BPM links, typed genre: and bpm:, and what Local's table costs. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Tag links". measure_open_path.sh --tag-links runs it in one launch on a fresh run copy with no
+// volume bookmarks, a jl_search element above a plain panel (search-plain.txt), Browsing on and the own engine pinned.
+// Scripts/fixtures/make_link_fixture.py generates the files, in this launch's own out folder, and the cases, which are the
+// plan's. The locks of tag_edit hold here too: generated files alone, no volume, and TagWriter's folder.
+//
+// The values the cases show in the Browser are the generated files' alone (a year in the 1000s, a BPM of 702, genres named
+// after the probe), which the trial checks against its reference before it clicks: a Show of the library's tracks would
+// have their covers looked for on their volume. The library's own values are only searched for, never shown in a playlist;
+// their search results have no covers. From its first step to the quit the trial's own playlist is the active one.
+//
+// The reference is the trial's own reading of every track Local has (flowRefUnion), by title formatting, $meta(genre,n) for
+// the genres, with TagValues.h's rules: not the provider's reading, nor its table.
+//
+//   # trial_begin       index= kind=tag_links cases= element= mode= engine= folder=ok|refused
+//   # tag_links_files   index= files= status=ok|missing|aborted|timeout|no_playlist
+//   # tag_links_typing  index= state=launch|index|table ok= gap_ms= keys= searches= ended= waits= first_ms= last_ms= hits=
+//                       passes= facets_ms= own_ms= snap_ms=
+//   # tag_links_ref     index= n= library= second_forms= ok= ms= years= bpms= genres= several=
+//   # tag_links_memory  index= n= ok= rows_bytes= table_bytes= map_bytes= make_ms=
+//   # tag_links_set     index= engine=own|core what= of=library|fixture ok= count= want= same= same_as_own=0|1|- ms=
+//                       tag_ms= facets_ms=
+//   # tag_links_rebuilt index= ok= taken= rebuild_ms= passes_before= passes_at= passes_after= page_ms= done_ms= hits= want=
+//                       facets_ms=
+//   # tag_links_case    index= case= ok= why=-|<what stopped it> ...
+//   # trial_end         index= kind=tag_links status=ok|error active=scratch|other cases= passed= elapsed_ms= guard_stops=
+//
+// typing: "bpm:128" typed into the field a character every gap_ms, with nothing of Local made yet (launch), with its index
+// made and no table (index), and with both (table). waits: from each key with a value to its results' first page, "-" for one
+// whose search a later key ended. first_ms: from the first such key to the first page any of them brought; last_ms: from the
+// last key to its page.
+
+constexpr const char *kLinksScratchName = "spl tag links fixture";
+constexpr const char *kLinksTyped = "bpm:128";
+constexpr size_t kLinksPrefixKeys = 4;  // "bpm:"
+constexpr int64_t kLinksKeyMs = 100;
+constexpr uint64_t kLinksBuildCapNs = 120 * NSEC_PER_SEC;  // an index of the whole library
+
+// One track's values in the reference; its genres by tagKey.
+struct LinksValues {
+    uint16_t year = 0, bpm = 0;
+    std::vector<std::string> genres;
+};
+
+struct LinksCase {
+    std::string name, action, file, genre, key, label, text, typed;
+    BrowserLinks::LinkKind kind = BrowserLinks::LinkKind::None;
+    std::vector<std::string> in;    // the files its Show has, all of them
+    std::vector<std::string> menu;  // the Go to submenu's titles
+    std::vector<std::string> want;  // an edit's values
+    bool atLeast = false;           // a typed text's count may be more
+};
+
+// A search or a resolve asked of Local itself: a tag, or a text.
+struct LinksQuery {
+    const char *what = "";
+    const char *of = "library";
+    std::optional<TagValues::Ref> tag;
+    std::string text;
+    metadb_handle_list want;  // sorted by pointer
+    metadb_handle_list own;   // what the own engine gave
+    bool ownHere = false;
+};
+
+struct LinksRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    std::string folder;
+    FlowRunPtr flow;  // the search_flow trial's helpers' run: the element, the reference, the guard
+    GUID scratch = pfc::guid_null;
+    std::vector<std::string> files;
+    std::unordered_map<std::string, metadb_handle_ptr> tracks;  // by file
+    std::vector<LinksCase> cases;
+    std::vector<LinksValues> values;  // of the reference's unionList, one a track
+    std::vector<LinksQuery> queries;
+    std::string range;                // a typed range of the library's most frequent BPM
+    size_t at = 0;
+    unsigned passed = 0;
+    unsigned noted = 0;
+    bool loaded = false;
+};
+using LinksRunPtr = std::shared_ptr<LinksRun>;
+
+void linksCase(LinksRunPtr run);
+
+BrowserLinks::LinkKind linksKind(const std::string &word) {
+    for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Year, BrowserLinks::LinkKind::Genre, BrowserLinks::LinkKind::Bpm}) {
+        if (word == flowLinkWord(kind)) return kind;
+    }
+    return BrowserLinks::LinkKind::None;
+}
+
+std::vector<LinksCase> linksCases(NSDictionary *spec) {
+    std::vector<LinksCase> cases;
+    const auto text = [](NSDictionary *from, NSString *key) { return std::string(stringField(from, key).UTF8String ?: ""); };
+    for (id entry in [spec[@"cases"] isKindOfClass:[NSArray class]] ? (NSArray *)spec[@"cases"] : @[]) {
+        NSDictionary *given = [entry isKindOfClass:[NSDictionary class]] ? (NSDictionary *)entry : nil;
+        if (!given) continue;
+        LinksCase one;
+        one.name = text(given, @"case");
+        one.action = text(given, @"action");
+        one.file = text(given, @"file");
+        one.kind = linksKind(text(given, @"kind"));
+        one.genre = text(given, @"genre");
+        one.key = text(given, @"key");
+        one.label = text(given, @"label");
+        one.text = text(given, @"text");
+        one.typed = text(given, @"typed");
+        one.in = tagStrings(given[@"in"]);
+        one.menu = tagStrings(given[@"menu"]);
+        one.want = tagStrings(given[@"want"]);
+        one.atLeast = flowSpecOn(given, @"at_least");
+        cases.push_back(std::move(one));
+    }
+    return cases;
+}
+
+void linksFinish(LinksRunPtr run, const char *status) {
+    const FlowRunPtr flow = run->flow;
+    if (flow->finished) return;
+    flow->finished = true;
+    flow->endBy = nil;
+    simplaylist::setProbeTagFolder("");
+    simplaylist::search::hostProbeRecord(false);
+    bool ownActive = false;
+    try {
+        if (SimPlaylistController *panel = flowPlainPanel(*flow)) [panel.playlistView closeTagEdit];
+        if (flow->element) flowClear(*flow);
+        // It stays: with it gone the host would show a cloned one.
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch != SIZE_MAX) playlist_manager::get()->set_active_playlist(scratch);
+        ownActive = scratch != SIZE_MAX && playlist_manager::get()->get_active_playlist() == scratch;
+    } catch (const std::exception &) {
+        note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+    }
+    for (const char *key : {simplaylist_config::kColumns, simplaylist_config::kDisplayStyle, simplaylist_config::kLinkClick,
+                            simplaylist_config::kSearchEngine}) {
+        configOverlay().remove(key);
+    }
+    configOverlay().setOn(false);
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+    // A block still queued may hold the run past the quit; the host's handles go now.
+    run->tracks.clear();
+    run->queries.clear();
+    dispatch_block_t next = run->next;
+    run->next = nil;
+    const std::string said = status;
+    auto end = ^{
+        note("trial_end", "index=%lu kind=tag_links status=%s active=%s cases=%u passed=%u elapsed_ms=%llu guard_stops=%u",
+             (unsigned long)run->index, said.c_str(), ownActive ? "scratch" : "other", run->noted, run->passed,
+             (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+        if (flow->ref) {
+            flow->ref->finished = true;
+            flow->ref->unionList.remove_all();
+            flow->ref->sfm.release();
+            flow->ref->sim.release();
+        }
+        g_flowRun.reset();
+        if (next) next();
+    };
+    if (flow->ref) {
+        searchDrain(flow->ref, end);
+    } else {
+        end();
+    }
+}
+
+// --- The reference ---
+
+std::string linksFormatted(const metadb_handle_ptr &track, const titleformat_object::ptr &script) {
+    pfc::string8 text;
+    if (script.is_empty() || !track->format_title(nullptr, text, script, nullptr)) return {};
+    return std::string(text.c_str(), text.length());
+}
+
+// Every track's values read again, on the reference's worker. then(whether it got through them all).
+void linksRead(LinksRunPtr run, void (^then)(bool, double)) {
+    auto values = std::make_shared<std::vector<LinksValues>>();
+    auto ms = std::make_shared<double>(-1);
+    searchWork(run->flow->ref, ^(SearchRun &r) {
+        const uint64_t start = nowNs();
+        const auto script = [](const std::string &pattern) {
+            return simplaylist::TitleFormatHelper::compileWithFallback(pattern.c_str(), nullptr);
+        };
+        const titleformat_object::ptr date = script("[%date%]"), bpm = script("$meta(bpm,0)"), count = script("$meta_num(genre)");
+        std::vector<titleformat_object::ptr> genre;
+        const size_t n = r.unionList.get_count();
+        values->resize(n);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            const metadb_handle_ptr &track = r.unionList[i];
+            LinksValues &out = (*values)[i];
+            out.year = TagValues::yearOf(linksFormatted(track, date));
+            out.bpm = TagValues::bpmOf(linksFormatted(track, bpm));
+            const size_t genres = (size_t)std::max(0, atoi(linksFormatted(track, count).c_str()));
+            while (genre.size() < genres) genre.push_back(script("$meta(genre," + std::to_string(genre.size()) + ")"));
+            for (size_t g = 0; g < genres; g++) {
+                const std::string value = linksFormatted(track, genre[g]);
+                if (!TagValues::trimmed(value).empty()) out.genres.push_back(tagKey(value));
+            }
+        }
+        *ms = searchMs(nowNs() - start);
+    }, ^{
+        flowGuard(run->flow, ^{
+            run->values = *values;
+            then(*ms >= 0, *ms);
+        });
+    });
+}
+
+metadb_handle_list linksWhere(const LinksRun &run, const std::function<bool(const LinksValues &)> &holds) {
+    metadb_handle_list out;
+    const metadb_handle_list &tracks = run.flow->ref->unionList;
+    for (size_t i = 0; i < run.values.size() && i < tracks.get_count(); i++) {
+        if (holds(run.values[i])) out.add_item(tracks[i]);
+    }
+    metadb_handle_list_helper::sort_by_pointer(out);
+    return out;
+}
+
+metadb_handle_list linksWith(const LinksRun &run, const TagValues::Ref &tag) {
+    switch (tag.kind) {
+        case TagValues::Kind::Year:
+            return linksWhere(run, [&](const LinksValues &v) { return v.year != 0 && std::to_string(v.year) == tag.key; });
+        case TagValues::Kind::Bpm:
+            return linksWhere(run, [&](const LinksValues &v) { return v.bpm != 0 && std::to_string(v.bpm) == tag.key; });
+        case TagValues::Kind::Genre:
+            return linksWhere(run, [&](const LinksValues &v) {
+                return std::find(v.genres.begin(), v.genres.end(), tag.key) != v.genres.end();
+            });
+    }
+    return {};
+}
+
+bool linksSame(metadb_handle_list got, const metadb_handle_list &want) {
+    metadb_handle_list_helper::sort_by_pointer(got);
+    if (got.get_count() != want.get_count()) return false;
+    for (size_t i = 0; i < got.get_count(); i++) {
+        if (got[i] != want[i]) return false;
+    }
+    return true;
+}
+
+metadb_handle_list linksOf(const LinksRun &run, const std::vector<std::string> &files) {
+    metadb_handle_list out;
+    for (const std::string &file : files) {
+        const auto found = run.tracks.find(file);
+        if (found != run.tracks.end()) out.add_item(found->second);
+    }
+    metadb_handle_list_helper::sort_by_pointer(out);
+    return out;
+}
+
+// --- Local asked directly ---
+
+using LinksResolved = void (^)(metadb_handle_list_cref tracks, jl_source_status status, double ms);
+
+class LinksNotify : public jl_resolve_notify {
+public:
+    explicit LinksNotify(LinksResolved then) : m_then([then copy]) {}
+    void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *) override {
+        m_then(tracks, status, searchMs(nowNs() - m_startNs));
+    }
+
+private:
+    const uint64_t m_startNs = nowNs();
+    LinksResolved m_then;
+};
+
+jl_source_task::ptr linksResolve(const LinksQuery &query, LinksResolved then) {
+    const auto notify = fb2k::service_new<LinksNotify>(then);
+    if (query.tag) return simplaylist::search::localResolveTag(*query.tag, notify, simplaylist::LocalScope::All, false);
+    const std::string text = LocalQuery::normalize(query.text);
+    jl_entity_ref ref;
+    ref.kind = jl_kind_query;
+    ref.id = text.c_str();
+    ref.location = "";
+    ref.subsong = 0;
+    return simplaylist::search::localResolve(&ref, 1, notify, simplaylist::LocalScope::All);
+}
+
+// A search as the host makes one at a key: 50 rows a kind. Its first track page and its end, on the probe's clock.
+struct LinksSearched {
+    uint64_t startNs = 0, pageNs = 0, doneNs = 0;
+    size_t hits = 0;
+    jl_source_status status = jl_source_failed;
+};
+
+class LinksSink : public jl_search_sink {
+public:
+    explicit LinksSink(void (^then)(LinksSearched)) : m_then([then copy]) { m_seen.startNs = nowNs(); }
+    void on_page(jl_entity_kind kind, const jl_entity_view *, size_t, uint32_t total) override {
+        if (kind != jl_kind_track || m_seen.pageNs) return;
+        m_seen.pageNs = nowNs();
+        m_seen.hits = total;
+    }
+    void on_done(jl_source_status status, const char *) override {
+        m_seen.doneNs = nowNs();
+        m_seen.status = status;
+        m_then(m_seen);
+    }
+
+private:
+    LinksSearched m_seen;
+    void (^m_then)(LinksSearched);
+};
+
+// The queries, one after another, on the engine the setting has now.
+void linksQueries(LinksRunPtr run, const char *engine, size_t at, dispatch_block_t then) {
+    if (at >= run->queries.size()) {
+        then();
+        return;
+    }
+    const simplaylist::search::LocalSearchStats before = simplaylist::search::localSearchStats();
+    auto answered = std::make_shared<bool>(false);
+    const bool own = strcmp(engine, "own") == 0;
+    const auto line = [run, engine, at, own](bool ok, size_t count, bool same, const char *sameAsOwn, double ms, double tagMs,
+                                             double facetsMs) {
+        const LinksQuery &query = run->queries[at];
+        note("tag_links_set", "index=%lu engine=%s what=%s of=%s ok=%d count=%zu want=%zu same=%d same_as_own=%s ms=%.2f "
+                              "tag_ms=%.2f facets_ms=%.2f",
+             (unsigned long)run->index, engine, query.what, query.of, ok ? 1 : 0, count, (size_t)query.want.get_count(),
+             same ? 1 : 0, own ? "-" : sameAsOwn, ms, tagMs, facetsMs);
+    };
+    linksResolve(run->queries[at], ^(metadb_handle_list_cref tracks, jl_source_status status, double ms) {
+        metadb_handle_list got(tracks);
+        *answered = true;
+        // Not inside Local's delivery.
+        flowAfter(run->flow, 0, ^{
+            LinksQuery &query = run->queries[at];
+            const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+            const bool same = linksSame(got, query.want);
+            metadb_handle_list sorted(got);
+            metadb_handle_list_helper::sort_by_pointer(sorted);
+            const bool asOwn = query.ownHere && linksSame(got, query.own);
+            if (own) {
+                query.own = sorted;
+                query.ownHere = status == jl_source_ok;
+            }
+            const bool ok = status == jl_source_ok && same && query.want.get_count() > 0 && (own || asOwn);
+            line(ok, got.get_count(), same, asOwn ? "1" : "0", ms, now.tagResolves > before.tagResolves ? now.lastTagMs : -1,
+                 now.facetsPasses > before.facetsPasses ? now.lastFacetsMs : -1);
+            linksQueries(run, engine, at + 1, then);
+        });
+    });
+    flowAfter(run->flow, (int64_t)(kLinksBuildCapNs / NSEC_PER_MSEC), ^{
+        if (*answered) return;
+        *answered = true;
+        note("trial_error", "index=%lu reason=no_answer_from_local", (unsigned long)run->index);
+        linksFinish(run, "error");
+    });
+}
+
+// The most frequent year, genre and BPM of the library, and texts with that BPM; then the generated files' own, with a word
+// and a clause beside the BPM.
+void linksMakeQueries(LinksRun &run) {
+    std::map<uint16_t, size_t> years, bpms;
+    std::unordered_map<std::string, size_t> genres;
+    for (const LinksValues &v : run.values) {
+        if (v.year) years[v.year]++;
+        if (v.bpm) bpms[v.bpm]++;
+        for (const std::string &genre : v.genres) genres[genre]++;
+    }
+    const auto most = [](const auto &counts) {
+        return std::max_element(counts.begin(), counts.end(), [](const auto &a, const auto &b) { return a.second < b.second; });
+    };
+    const auto add = [&](const char *what, const char *of, std::optional<TagValues::Ref> tag, std::string text,
+                         metadb_handle_list want) {
+        LinksQuery query;
+        query.what = what;
+        query.of = of;
+        query.tag = std::move(tag);
+        query.text = std::move(text);
+        query.want = want;
+        run.queries.push_back(std::move(query));
+    };
+    const auto addTag = [&](const char *of, TagValues::Kind kind, const std::string &key) {
+        const TagValues::Ref ref{kind, key};
+        add(TagValues::kindName(kind), of, ref, "", linksWith(run, ref));
+    };
+    const auto between = [&](uint16_t from, uint16_t to) {
+        return linksWhere(run, [=](const LinksValues &v) { return v.bpm != 0 && v.bpm >= from && v.bpm <= to; });
+    };
+    if (!years.empty()) addTag("library", TagValues::Kind::Year, std::to_string(most(years)->first));
+    if (!genres.empty()) addTag("library", TagValues::Kind::Genre, most(genres)->first);
+    if (!bpms.empty()) {
+        const uint16_t bpm = most(bpms)->first, from = (uint16_t)std::max(1, bpm - 1), to = (uint16_t)(bpm + 1);
+        run.range = std::to_string(from) + "-" + std::to_string(to);
+        addTag("library", TagValues::Kind::Bpm, std::to_string(bpm));
+        add("typed_bpm", "library", std::nullopt, "bpm:" + std::to_string(bpm), between(bpm, bpm));
+        add("typed_range", "library", std::nullopt, "bpm:" + run.range, between(from, to));
+    }
+    add("typed_word", "fixture", std::nullopt, "bpm:702 probe", between(702, 702));
+    add("typed_clause", "fixture", std::nullopt, "genre:beta bpm:702", linksWhere(run, [](const LinksValues &v) {
+            return v.bpm == 702 && std::any_of(v.genres.begin(), v.genres.end(), [](const std::string &genre) {
+                       return genre.find("beta") != std::string::npos;
+                   });
+        }));
+}
+
+// --- What it costs ---
+
+// "bpm:128" into the emptied field at kLinksKeyMs a character, then what each search came to by the host's own record.
+void linksTyping(LinksRunPtr run, const char *state, dispatch_block_t then) {
+    struct Typing {
+        std::vector<uint64_t> keyNs;
+        simplaylist::search::LocalSearchStats before;
+        void (^key)(void) = nil;
+    };
+    const FlowRunPtr flow = run->flow;
+    auto typing = std::make_shared<Typing>();
+    flowClear(*flow);
+    typing->before = simplaylist::search::localSearchStats();
+    simplaylist::search::hostProbeRecord(true);
+    const std::string text = kLinksTyped;
+    const dispatch_block_t judge = ^{
+        using simplaylist::search::HostProbeTask;
+        const auto &keys = typing->keyNs;
+        size_t searches = 0, ended = 0;
+        std::string waits;
+        double firstMs = -1, lastMs = -1;
+        std::optional<size_t> hits;
+        uint64_t firstPageNs = UINT64_MAX;
+        for (size_t k = 0; k < keys.size(); k++) {
+            const uint64_t to = k + 1 < keys.size() ? keys[k + 1] : UINT64_MAX;
+            const HostProbeTask *of = nullptr;
+            for (const HostProbeTask &task : simplaylist::search::hostProbeTasks()) {
+                if (task.startNs < keys[k] || task.startNs >= to || simplaylist::search::providerName(task.provider) != "Local") continue;
+                of = &task;
+            }
+            if (of) searches++;
+            const bool answered = of && of->doneNs != 0 && of->doneStatus == jl_source_ok;
+            const uint64_t answerNs = !answered ? 0 : of->trackPageNs ? of->trackPageNs : of->doneNs;  // no tracks, no page
+            if (of && !answered) ended++;
+            if (k < kLinksPrefixKeys) continue;
+            waits += (waits.empty() ? "" : ",") + (answered ? formatted("%.1f", searchMs(answerNs - keys[k])) : std::string("-"));
+            if (!answered) continue;
+            firstPageNs = std::min(firstPageNs, answerNs);
+            if (k + 1 < keys.size()) continue;
+            lastMs = searchMs(answerNs - keys[k]);
+            hits = of->totals[(size_t)SearchSession::EntityKind::Track];
+        }
+        if (firstPageNs != UINT64_MAX) firstMs = searchMs(firstPageNs - keys[kLinksPrefixKeys]);
+        const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+        note("tag_links_typing", "index=%lu state=%s ok=%d gap_ms=%lld keys=%zu searches=%zu ended=%zu waits=%s first_ms=%.1f "
+                                 "last_ms=%.1f hits=%s passes=%zu facets_ms=%.2f own_ms=%.2f snap_ms=%.2f",
+             (unsigned long)run->index, state, hits ? 1 : 0, (long long)kLinksKeyMs, keys.size(), searches, ended,
+             waits.empty() ? "-" : waits.c_str(), firstMs, lastMs, flowCountText(hits).c_str(),
+             now.facetsPasses - typing->before.facetsPasses,
+             now.facetsPasses > typing->before.facetsPasses ? now.lastFacetsMs : -1,
+             now.builds > typing->before.builds ? now.lastOwnBuildMs : -1,
+             now.builds > typing->before.builds ? now.lastSnapMs : -1);
+        flowClear(*flow);
+        flowAfter(flow, kBetweenTrialsMs, then);
+    };
+    typing->key = ^{
+        const size_t at = typing->keyNs.size();
+        typing->keyNs.push_back(nowNs());
+        if (!flowType(*flow, text.substr(at, 1))) {
+            note("trial_error", "index=%lu reason=no_field", (unsigned long)run->index);
+            linksFinish(run, "error");
+            return;
+        }
+        if (at + 1 < text.size()) {
+            flowAfter(flow, kLinksKeyMs, typing->key);
+            return;
+        }
+        typing->key = nil;
+        const uint64_t lastNs = typing->keyNs.back();
+        flowWait(flow, lastNs, kLinksBuildCapNs, ^bool {
+            return flowLocalSettled(lastNs);
+        }, ^(bool) {
+            judge();
+        });
+    };
+    typing->key();
+}
+
+// A plain text typed at once, so Local has its corpus and index and no table, then cleared.
+void linksIndexOnly(LinksRunPtr run, dispatch_block_t then) {
+    const FlowRunPtr flow = run->flow;
+    simplaylist::search::releaseLocalCorpus();
+    simplaylist::search::hostProbeRecord(true);
+    flowClear(*flow);
+    const uint64_t typedNs = nowNs();
+    flowType(*flow, "probe");
+    flowWait(flow, typedNs, kLinksBuildCapNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool) {
+        flowAfter(flow, kFlowQuietMs, then);
+    });
+}
+
+// The heap a table of every track holds, and a map from its tracks to their rows, made here as Local makes them. Other
+// threads' allocations are in the numbers too.
+void linksMemory(LinksRunPtr run, dispatch_block_t then) {
+    struct Memory {
+        bool ok = false;
+        long long rows = 0, table = 0, map = 0;
+        double ms = 0;
+    };
+    auto memory = std::make_shared<Memory>();
+    searchWork(run->flow->ref, ^(SearchRun &r) {
+        const auto inUse = [] {
+            malloc_statistics_t stats = {};
+            malloc_zone_statistics(nullptr, &stats);
+            return (long long)stats.size_in_use;
+        };
+        const size_t n = r.unionList.get_count();
+        const long long empty = inUse();
+        const uint64_t start = nowNs();
+        auto table = std::make_unique<TrackFacets>();
+        table->reserve(n);
+        for (size_t i = 0; i < n; i++) {
+            if ((i % TextIndex::kAbortStride) == 0) r.quit.check();
+            const simplaylist::TagFacts facts = simplaylist::tagFactsOf(simplaylist::tagTextsOf(r.unionList[i]));
+            table->add(facts.year, facts.bpm, facts.genreKeys);
+        }
+        memory->ms = searchMs(nowNs() - start);
+        const long long tabled = inUse();
+        std::unordered_map<const metadb_handle *, size_t> rows;
+        rows.reserve(n);
+        for (size_t i = 0; i < n; i++) rows.emplace(r.unionList[i].get_ptr(), i);
+        memory->map = inUse() - tabled;
+        memory->table = tabled - empty;
+        memory->rows = (long long)n * 8;
+        memory->ok = table->size() == n;
+    }, ^{
+        flowGuard(run->flow, ^{
+            note("tag_links_memory", "index=%lu n=%zu ok=%d rows_bytes=%lld table_bytes=%lld map_bytes=%lld make_ms=%.2f",
+                 (unsigned long)run->index, (size_t)run->flow->ref->unionList.get_count(), memory->ok ? 1 : 0, memory->rows,
+                 memory->table, memory->map, memory->ms);
+            then();
+        });
+    });
+}
+
+// A rebuild with nothing changed, then a bpm: at once: the table came with the new corpus, so the search makes none.
+void linksRebuilt(LinksRunPtr run, dispatch_block_t then) {
+    const uint64_t corpus = simplaylist::search::localCorpusId();
+    const size_t before = simplaylist::search::localSearchStats().facetsPasses;
+    const uint64_t start = nowNs();
+    simplaylist::search::probeRebuildLocalCorpus();
+    flowWait(run->flow, start, kLinksBuildCapNs, ^bool {
+        return simplaylist::search::localCorpusId() != corpus;
+    }, ^(bool taken) {
+        const double rebuildMs = searchMs(nowNs() - start);
+        const size_t at = simplaylist::search::localSearchStats().facetsPasses;
+        const std::string text = "bpm:" + run->range;
+        const TagValues::BpmRange range = TagValues::bpmRange(run->range);
+        const size_t want = linksWhere(*run, [&](const LinksValues &v) { return range.holds(v.bpm); }).get_count();
+        auto seen = std::make_shared<LinksSearched>();
+        const jl_search_query query = {text.c_str(), jl_kind_bit(jl_kind_track) | jl_kind_bit(jl_kind_album) | jl_kind_bit(jl_kind_artist),
+                                       50, 0};
+        const uint64_t askedNs = nowNs();
+        simplaylist::search::localSearch(query, fb2k::service_new<LinksSink>(^(LinksSearched searched) {
+            *seen = searched;
+        }), simplaylist::LocalScope::All);
+        flowWait(run->flow, askedNs, kFlowSettleWaitNs, ^bool { return seen->doneNs != 0; }, ^(bool) {
+            const simplaylist::search::LocalSearchStats now = simplaylist::search::localSearchStats();
+            const auto ms = [&](uint64_t ns) { return ns ? searchMs(ns - seen->startNs) : -1.0; };
+            const bool ok = taken && at > before && now.facetsPasses == at && seen->status == jl_source_ok && want > 0 &&
+                            seen->hits == want;
+            note("tag_links_rebuilt", "index=%lu ok=%d taken=%d rebuild_ms=%.1f passes_before=%zu passes_at=%zu passes_after=%zu "
+                                      "page_ms=%.2f done_ms=%.2f hits=%zu want=%zu facets_ms=%.2f",
+                 (unsigned long)run->index, ok ? 1 : 0, taken ? 1 : 0, rebuildMs, before, at, now.facetsPasses, ms(seen->pageNs),
+                 ms(seen->doneNs), seen->hits, want, now.lastFacetsMs);
+            then();
+        });
+    });
+}
+
+void linksEngine(int64_t engine) { configOverlay().writeInt(simplaylist_config::kSearchEngine, engine); }
+
+// --- The cases ---
+
+void linksLine(LinksRunPtr run, bool ok, const char *why, const std::string &fields) {
+    ok = ok && !routerPlaying() && g_guardStops == 0;
+    run->noted++;
+    if (ok) run->passed++;
+    note("tag_links_case", "index=%lu case=%s ok=%d why=%s playing=%d guard_stops=%u %s", (unsigned long)run->index,
+         run->cases[run->at].name.c_str(), ok ? 1 : 0, why, routerPlaying() ? 1 : 0, g_guardStops, fields.c_str());
+    run->at++;
+    flowAfter(run->flow, kBetweenTrialsMs, ^{
+        linksCase(run);
+    });
+}
+
+metadb_handle_ptr linksTrack(const LinksRun &run, const std::string &file) {
+    const auto found = run.tracks.find(file);
+    return found == run.tracks.end() ? metadb_handle_ptr() : found->second;
+}
+
+size_t linksIndexOf(const LinksRun &run, const metadb_handle_ptr &track) {
+    metadb_handle_list items;
+    const size_t scratch = tagPlaylist(run.scratch);
+    if (scratch != SIZE_MAX) playlist_manager::get()->playlist_get_all_items(scratch, items);
+    const size_t index = items.find_item(track);
+    return index < items.get_count() ? index : SIZE_MAX;
+}
+
+// The plain panel's view with the case's row on screen; index -1 when it didn't get there.
+void linksRow(LinksRunPtr run, void (^then)(SimPlaylistController *, SimPlaylistView *, NSInteger)) {
+    const size_t scratch = tagPlaylist(run->scratch);
+    const size_t index = linksIndexOf(*run, linksTrack(*run, run->cases[run->at].file));
+    flowWait(run->flow, nowNs(), kFlowBrowserWaitNs, ^bool {
+        SimPlaylistController *panel = flowPlainPanel(*run->flow);
+        return index != SIZE_MAX && routerPanelShows(panel, scratch) && ![panel probeEditWorkPending] &&
+               !SimPlaylistCallbackManager::instance().changesPending() &&
+               (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(scratch);
+    }, ^(bool ready) {
+        SimPlaylistController *panel = flowPlainPanel(*run->flow);
+        SimPlaylistView *view = panel.playlistView;
+        const NSInteger row = ready ? [view rowForPlaylistIndex:(NSInteger)index] : -1;
+        if (row >= 0) [view scrollRectToVisible:[view rectForRow:row]];
+        flowAfter(run->flow, kFlowHopMs, ^{
+            then(panel, view, row >= 0 ? (NSInteger)index : -1);
+        });
+    });
+}
+
+TagText linksText(SimPlaylistView *view, NSInteger index, const char *column) {
+    TagCase one;
+    one.column = column;
+    return tagTextAt(view, one, index);
+}
+
+const char *linksColumn(BrowserLinks::LinkKind kind) {
+    return kind == BrowserLinks::LinkKind::Year ? "builtin.date" : kind == BrowserLinks::LinkKind::Genre ? "builtin.genre" : "builtin.bpm";
+}
+
+FlowLinkSpot linksSpot(SimPlaylistView *view, NSInteger index, const LinksCase &one) {
+    return flowLinkSpot(view, [view rowForPlaylistIndex:index], one.kind, false,
+                        one.kind == BrowserLinks::LinkKind::Genre ? &one.genre : nullptr);
+}
+
+// The case's Show: that the reference has exactly the plan's files under its key first; then go, the Show awaited and
+// checked as an album's or artist's is (flowLinkAwait), and the Browser's tracks against those files.
+void linksShow(LinksRunPtr run, std::string head, FlowLinkAt (^go)(void)) {
+    const LinksCase &one = run->cases[run->at];
+    const TagValues::Ref ref{*BrowserLinks::tagKind(one.kind), one.key};
+    const metadb_handle_list want = linksOf(*run, one.in);
+    const metadb_handle_list all = linksWith(*run, ref);
+    const bool ours = want.get_count() == one.in.size() && want.get_count() > 0 && linksSame(all, want);
+    if (!ours) {
+        linksLine(run, false, "not_the_files_alone", head + formatted("want=%zu ref=%zu", (size_t)want.get_count(), (size_t)all.get_count()));
+        return;
+    }
+    FlowLinkTrack track;
+    track.handle = linksTrack(*run, one.file);
+    track.tag = {one.key, one.label};
+    const FlowLinkAt at = go();
+    flowLinkAwait(run->flow, at, one.kind, track, (size_t)want.get_count(), nil, ^(FlowLinkShown shown) {
+        metadb_handle_list items;
+        const size_t browser = rolePlaylist(jl_router::Role::Browser);
+        if (browser != SIZE_MAX) playlist_manager::get()->playlist_get_all_items(browser, items);
+        const bool same = linksSame(items, want);
+        const bool active = playlist_manager::get()->get_active_playlist() == tagPlaylist(run->scratch);
+        linksLine(run, shown.ok && same && active, "-",
+                  head + formatted("same=%d active_same=%d ", same ? 1 : 0, active ? 1 : 0) + shown.fields);
+    });
+}
+
+void linksClick(LinksRunPtr run, std::string head) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, one) : FlowLinkSpot();
+        if (!spot.link) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_link", head);
+            return;
+        }
+        linksShow(run, head, ^FlowLinkAt {
+            return flowLinkClick(*run->flow, view, spot.at);
+        });
+    });
+}
+
+// The cell's text is the tag's values with ", " between, and each genre has its own hover: its value, the hand, and its own
+// characters underlined.
+void linksHover(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const std::vector<std::string> values = tagInMetadb(linksTrack(*run, run->cases[run->at].file), "GENRE");
+        const TagText cell = linksText(view, index, "builtin.genre");
+        std::string joined;
+        for (const std::string &value : values) joined += (joined.empty() ? "" : ", ") + value;
+        const std::string drawn = cell.text.UTF8String ?: "";
+        const std::vector<TagValues::Part> parts = TagValues::parts(values, drawn);
+        size_t hovers = 0, ranges = 0, hands = 0;
+        for (size_t i = 0; i < parts.size() && i < values.size(); i++) {
+            const FlowLinkSpot spot =
+                flowLinkSpot(view, [view rowForPlaylistIndex:index], BrowserLinks::LinkKind::Genre, false, &values[i]);
+            if (!spot.link) continue;
+            flowLinkMove(view, spot.at);
+            if (view->_links.hover == spot.link) hovers++;
+            if (view->_links.handShown) hands++;
+            NSString *before = [NSString stringWithUTF8String:drawn.substr(0, parts[i].begin).c_str()];
+            NSString *value = [NSString stringWithUTF8String:values[i].c_str()];
+            if (NSEqualRanges(view->_links.hoverRange, NSMakeRange(before.length, value.length))) ranges++;
+        }
+        [view links_mouseGone];
+        const bool one = drawn == joined;
+        linksLine(run, index >= 0 && values.size() == 2 && one && parts.size() == 2 && hovers == 2 && hands == 2 && ranges == 2,
+                  index < 0 ? "no_row" : "-",
+                  formatted("values=%zu joined=%d parts=%zu hovers=%zu hands=%zu ranges=%zu", values.size(), one ? 1 : 0,
+                            parts.size(), hovers, hands, ranges));
+    });
+}
+
+// The link clicked again, whose Show the Browser holds: nothing is written.
+void linksHeld(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, run->cases[run->at]) : FlowLinkSpot();
+        if (!spot.link) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_link", "");
+            return;
+        }
+        const FlowLinkAt at = flowLinkClick(*run->flow, view, spot.at);
+        flowLinkQuiet(run->flow, at, ^{
+            const unsigned shows = flowLinkShows(at);
+            const bool kept = flowBackSame(flowBackNow(), at.browser);
+            linksLine(run, shows == 0 && kept, "-", formatted("shows=%u kept=%d", shows, kept ? 1 : 0));
+        });
+    });
+}
+
+// A text's results up, the link clicked, its Show in: the case before. Then Backspace in the Browser: the results again.
+void linksBack(LinksRunPtr run) {
+    flowBackPress(run->flow, flowBackNow(), run->cases[run->at].text, 0, true, ^(FlowBackSeen seen) {
+        linksLine(run, seen.back("field"), "-", flowBackFields(seen));
+    });
+}
+
+void linksOverResults(LinksRunPtr run) {
+    flowBackType(run->flow, run->cases[run->at].text, ^(bool typed) {
+        linksClick(run, formatted("typed=%d covers=%d ", typed ? 1 : 0, flowBackCovers(*run->flow) ? 1 : 0));
+    });
+}
+
+// The menu: Go to Album, Go to Artist, Go to with the plan's titles, a separator; then the genre's item.
+void linksMenu(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        NSMenu *menu = index >= 0 ? [panel probeTrackMenuAt:index] : nil;
+        const bool items = menu && flowLinkItems(menu, linksTrack(*run, one.file)).first;
+        NSMenuItem *goTo = items ? menu.itemArray[2] : nil;
+        const bool titles = flowGoToTitles(goTo) == one.menu;
+        const std::string wanted = BrowserLinks::goToTitle(one.kind, one.label);
+        NSMenuItem *item = nil;
+        for (NSMenuItem *each in goTo.submenu.itemArray) {
+            if (!each.isSeparatorItem && wanted == (each.title.UTF8String ?: "")) item = each;
+        }
+        const std::string head = formatted("menu=%d items=%d titles=%d item=%d ", menu ? 1 : 0, items ? 1 : 0, titles ? 1 : 0,
+                                           item ? 1 : 0);
+        if (!items || !titles || !item) {
+            linksLine(run, false, "menu", head);
+            return;
+        }
+        [view.window makeFirstResponder:view];
+        linksShow(run, head, ^FlowLinkAt {
+            const FlowLinkAt at = flowLinkNow(*run->flow);
+            [NSApp sendAction:item.action to:item.target from:item];
+            (void)menu;  // its items' target reads what the menu was built for
+            return at;
+        });
+    });
+}
+
+// A date with no year, a BPM that is no number and no genre: drawn, and no link; nor a Go to item.
+void linksNone(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+        unsigned drawn = 0, links = 0;
+        for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Year, BrowserLinks::LinkKind::Genre, BrowserLinks::LinkKind::Bpm}) {
+            if (linksText(view, index, linksColumn(kind)).text.length > 0) drawn++;
+            if (index >= 0 && flowLinkSpot(view, [view rowForPlaylistIndex:index], kind, false).link) links++;
+        }
+        NSMenu *menu = index >= 0 ? [panel probeTrackMenuAt:index] : nil;
+        const bool items = menu && flowLinkItems(menu, linksTrack(*run, run->cases[run->at].file)).first;
+        const bool none = items && menu.itemArray[2].isSeparatorItem;
+        linksLine(run, index >= 0 && drawn == 3 && links == 0 && none, index < 0 ? "no_row" : "-",
+                  formatted("drawn=%u links=%u menu=%d go_to=%d", drawn, links, menu ? 1 : 0, none ? 0 : 1));
+    });
+}
+
+// The edited track by its new value and by its old one, after a resolve that was cancelled as soon as it was asked for (the
+// plan's review, 2: a cancelled job must lose no edit).
+void linksEdited(LinksRunPtr run, std::string head, TagValues::Ref was) {
+    const LinksCase &one = run->cases[run->at];
+    const TagValues::Ref now{was.kind, one.key};
+    const metadb_handle_ptr track = linksTrack(*run, one.file);
+    LinksQuery byNew, byOld;
+    byNew.tag = now;
+    byOld.tag = was;
+    auto ended = std::make_shared<int>(-1);
+    const jl_source_task::ptr task = linksResolve(byNew, ^(metadb_handle_list_cref, jl_source_status status, double) {
+        *ended = (int)status;
+    });
+    task->cancel();
+    auto found = std::make_shared<metadb_handle_list>();
+    auto left = std::make_shared<metadb_handle_list>();
+    auto answers = std::make_shared<int>(0);
+    linksResolve(byNew, ^(metadb_handle_list_cref tracks, jl_source_status status, double) {
+        *found = tracks;
+        if (status == jl_source_ok) ++*answers;
+    });
+    linksResolve(byOld, ^(metadb_handle_list_cref tracks, jl_source_status status, double) {
+        *left = tracks;
+        if (status == jl_source_ok) ++*answers;
+    });
+    flowWait(run->flow, nowNs(), kFlowShowWaitNs, ^bool { return *answers == 2; }, ^(bool answered) {
+        linksRead(run, ^(bool read, double) {
+            const bool in = found->find_item(track) < found->get_count();
+            const bool out = left->find_item(track) >= left->get_count();
+            const bool sameNew = read && linksSame(*found, linksWith(*run, now));
+            const bool sameOld = read && linksSame(*left, linksWith(*run, was));
+            const std::string fields = head + formatted("cancelled=%d answered=%d new_has=%d old_has=%d new_same=%d old_same=%d ",
+                                                        *ended == (int)jl_source_cancelled ? 1 : 0, answered ? 1 : 0, in ? 1 : 0,
+                                                        out ? 0 : 1, sameNew ? 1 : 0, sameOld ? 1 : 0);
+            if (!answered || !in || !out || !sameNew || !sameOld) {
+                linksLine(run, false, "not_found_by_the_edit", fields);
+                return;
+            }
+            linksClick(run, fields);
+        });
+    });
+}
+
+// The tag edited as a user does it: the row the only one selected, Option-click on its text, the wait's end, the typing and
+// Return. Then the metadb and the row have it.
+void linksEdit(LinksRunPtr run) {
+    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+        const LinksCase &one = run->cases[run->at];
+        const metadb_handle_ptr track = linksTrack(*run, one.file);
+        const char *column = linksColumn(one.kind);
+        const std::string field = one.kind == BrowserLinks::LinkKind::Genre ? "GENRE" : "BPM";
+        const std::vector<std::string> from = tagInMetadb(track, field);
+        const TagText cell = linksText(view, index, column);
+        if (index < 0 || !cell.place || from.size() != 1) {
+            linksLine(run, false, index < 0 ? "no_row" : "no_text", "");
+            return;
+        }
+        const TagValues::Ref was = one.kind == BrowserLinks::LinkKind::Genre
+                                       ? TagValues::Ref{TagValues::Kind::Genre, tagKey(from[0])}
+                                       : TagValues::Ref{TagValues::Kind::Bpm, std::to_string(TagValues::bpmOf(from[0]))};
+        const size_t scratch = tagPlaylist(run->scratch);
+        auto manager = playlist_manager::get();
+        manager->playlist_set_selection(scratch, pfc::bit_array_true(), pfc::bit_array_one((size_t)index));
+        manager->playlist_set_focus_item(scratch, (size_t)index);
+        const std::string shown = cell.text.UTF8String ?: "";
+        flowWait(run->flow, nowNs(), kTagReadyCapNs, ^bool {
+            return view.selectedIndices.count == 1 && [view.selectedIndices containsIndex:(NSUInteger)index] &&
+                   ![view links_buttonsDown];
+        }, ^(bool) {
+            const NSPoint at = [view convertPoint:NSMakePoint(NSMidX(cell.cell.text), NSMidY(cell.cell.text)) toView:nil];
+            flowLinkPress(view, at, NSEventModifierFlagOption);
+            const bool waited = (bool)view->_links.pendingEdit;
+            [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
+            flowWait(run->flow, nowNs(), kTagOpenCapNs, ^bool { return ![view links_waiting]; }, ^(bool) {
+                const LinksCase &one = run->cases[run->at];
+                NSText *text = view->_edit.field.currentEditor;
+                NSTextView *editor = [text isKindOfClass:[NSTextView class]] ? (NSTextView *)text : nil;
+                if (!editor) {
+                    linksLine(run, false, "not_opened", formatted("waited=%d opened=0", waited ? 1 : 0));
+                    return;
+                }
+                [editor insertText:@(one.typed.c_str()) replacementRange:NSMakeRange(0, editor.string.length)];
+                [editor doCommandBySelector:@selector(insertNewline:)];
+                const std::vector<std::string> want = one.want;
+                flowWait(run->flow, nowNs(), kTagWriteCapNs, ^bool {
+                    return tagInMetadb(track, field) == want && shown != (linksText(view, index, column).text.UTF8String ?: "");
+                }, ^(bool written) {
+                    const std::string head = formatted("waited=%d opened=1 written=%d ", waited ? 1 : 0, written ? 1 : 0);
+                    if (!waited || !written) {
+                        linksLine(run, false, "not_written", head);
+                        return;
+                    }
+                    linksEdited(run, head, was);
+                });
+            });
+        });
+    });
+}
+
+// A text typed into the field: the strip's count, against the files the plan has for it; the reference has no others.
+void linksTyped(LinksRunPtr run) {
+    const uint64_t typedNs = nowNs();
+    const bool typed = flowClear(*run->flow) && flowType(*run->flow, run->cases[run->at].text);
+    flowWait(run->flow, typedNs, kLinksBuildCapNs, ^bool {
+        return flowLocalSettled(typedNs);
+    }, ^(bool settled) {
+        flowAfter(run->flow, kFlowHopMs, ^{
+            const LinksCase &one = run->cases[run->at];
+            const std::optional<size_t> count = flowStripLocal(*run->flow);
+            const size_t want = one.in.size();
+            const bool ok = count && (one.atLeast ? *count >= want : *count == want);
+            flowClear(*run->flow);
+            linksLine(run, typed && settled && ok, "-", formatted("settled=%d count=%s want=%zu at_least=%d", settled ? 1 : 0,
+                                                                  flowCountText(count).c_str(), want, one.atLeast ? 1 : 0));
+        });
+    });
+}
+
+void linksCase(LinksRunPtr run) {
+    if (run->at >= run->cases.size()) {
+        linksFinish(run, "ok");
+        return;
+    }
+    const std::string &action = run->cases[run->at].action;
+    if (action == "hover") return linksHover(run);
+    if (action == "click") return linksClick(run, "");
+    if (action == "held") return linksHeld(run);
+    if (action == "results") return linksOverResults(run);
+    if (action == "back") return linksBack(run);
+    if (action == "menu") return linksMenu(run);
+    if (action == "none") return linksNone(run);
+    if (action == "edit") return linksEdit(run);
+    if (action == "typed") return linksTyped(run);
+    linksLine(run, false, "unknown_action", "");
+}
+
+// --- The run ---
+
+// The typing before anything of Local is made, the reference, Local asked on both engines with the rebuild between, and the
+// cases last, on the own engine again.
+void linksMeasure(LinksRunPtr run) {
+    const auto engines = ^{
+        linksQueries(run, "own", 0, ^{
+            linksRebuilt(run, ^{
+                linksEngine(0);
+                linksQueries(run, "core", 0, ^{
+                    linksEngine(1);
+                    linksCase(run);
+                });
+            });
+        });
+    };
+    const auto reference = ^{
+        const FlowUnion tracks = flowRefUnion(run->flow, "tag_links");
+        linksRead(run, ^(bool ok, double ms) {
+            size_t years = 0, bpms = 0, genres = 0, several = 0;
+            for (const LinksValues &v : run->values) {
+                if (v.year) years++;
+                if (v.bpm) bpms++;
+                if (!v.genres.empty()) genres++;
+                if (v.genres.size() > 1) several++;
+            }
+            note("tag_links_ref", "index=%lu n=%zu library=%zu second_forms=%zu ok=%d ms=%.2f years=%zu bpms=%zu genres=%zu several=%zu",
+                 (unsigned long)run->index, tracks.kept, tracks.libraryKept, tracks.secondForms, ok ? 1 : 0, ms, years, bpms, genres,
+                 several);
+            if (!ok) {
+                linksFinish(run, "error");
+                return;
+            }
+            linksMakeQueries(*run);
+            linksMemory(run, engines);
+        });
+    };
+    linksTyping(run, "launch", ^{
+        linksIndexOnly(run, ^{
+            linksTyping(run, "index", ^{
+                linksTyping(run, "table", reference);
+            });
+        });
+    });
+}
+
+void linksLoaded(LinksRunPtr run, const char *status) {
+    if (run->loaded || run->flow->finished) return;
+    run->loaded = true;
+    flowGuard(run->flow, ^{
+        const char *why = run->tracks.size() == run->files.size() || strcmp(status, "ok") != 0 ? status : "missing";
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (strcmp(why, "ok") == 0 && scratch == SIZE_MAX) why = "no_playlist";
+        note("tag_links_files", "index=%lu files=%zu status=%s", (unsigned long)run->index, run->tracks.size(), why);
+        if (strcmp(why, "ok") != 0) {
+            linksFinish(run, "error");
+            return;
+        }
+        metadb_handle_list items;
+        for (const std::string &file : run->files) items.add_item(run->tracks[file]);
+        playlist_manager::get()->playlist_add_items(scratch, items, pfc::bit_array_false());
+        waitForLaunchSettled(run->index, nowNs(), "tag_links_settle", ^{
+            flowWait(run->flow, nowNs(), kFlowBrowserWaitNs, ^bool {
+                return rolePlaylist(jl_router::Role::Browser) != SIZE_MAX && flowPlainPanel(*run->flow) != nil;
+            }, ^(bool there) {
+                if (!there) {
+                    note("trial_error", "index=%lu reason=no_browser_or_no_panel", (unsigned long)run->index);
+                    linksFinish(run, "error");
+                    return;
+                }
+                linksMeasure(run);
+            });
+        });
+    });
+}
+
+void startTagLinks(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<LinksRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    run->cases = linksCases(spec);
+    run->files = tagStrings(spec[@"files"]);
+    run->folder = tagLaunchFolder(stringField(spec, @"folder").fileSystemRepresentation ?: "");
+    auto flow = std::make_shared<FlowRun>();
+    flow->index = index;
+    flow->startNs = run->startNs;
+    flow->router = std::make_shared<RouterRun>();
+    flow->router->index = index;
+    flow->router->panels = true;
+    flow->element = flowFindElement();
+    flow->mode = simplaylist::browsingModeRead();
+    flow->engine = simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
+    flow->endBy = ^(const char *status) {
+        linksFinish(run, status);
+    };
+    run->flow = flow;
+    g_flowRun = flow;
+    const bool plan = !run->folder.empty() && !run->cases.empty() && !run->files.empty();
+    note("trial_begin", "index=%lu kind=tag_links cases=%zu element=%d mode=%lld engine=%lld folder=%s", (unsigned long)index,
+         run->cases.size(), flow->element ? 1 : 0, (long long)flow->mode, (long long)flow->engine, run->folder.empty() ? "refused" : "ok");
+    if (!plan || !flow->element || flow->mode != 1) {
+        note("trial_error", "index=%lu reason=%s", (unsigned long)index, !plan ? "plan" : !flow->element ? "no_element" : "browsing_off");
+        linksFinish(run, "error");
+        return;
+    }
+    simplaylist::setProbeTagFolder(run->folder);
+    flowGuard(flow, ^{
+        // Before anything else: the cloned playlist the launch shows goes off the screen.
+        run->scratch = tagMakePlaylist(kLinksScratchName);
+        const size_t scratch = tagPlaylist(run->scratch);
+        if (scratch == SIZE_MAX) {
+            linksLoaded(run, "no_playlist");
+            return;
+        }
+        playlist_manager::get()->set_active_playlist(scratch);
+        flow->f10k = playlistGuidText(scratch);  // what flowPlainPanel looks for: the playlist of the trial's plain panel
+        configOverlay().setOn(true);
+        configOverlay().writeString(simplaylist_config::kColumns, stringField(spec, @"list_columns").UTF8String ?: "");
+        configOverlay().writeInt(simplaylist_config::kDisplayStyle, simplaylist::kDisplayStyleList);
+        configOverlay().writeInt(simplaylist_config::kLinkClick, simplaylist_config::kDefaultLinkClick);
+        linksEngine(1);
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+        std::vector<std::string> paths;
+        for (const std::string &file : run->files) {
+            paths.push_back(tagCopyPath(run->folder, file));
+            if (!paths.back().empty()) continue;
+            linksLoaded(run, "missing");
+            return;
+        }
+        tagLoadFiles(paths, ^(metadb_handle_list_cref tracks, const char *status) {
+            if (run->loaded || run->flow->finished) return;
+            for (t_size i = 0; i < tracks.get_count(); i++) {
+                const std::string native = tagNativePath(tracks[i]);
+                for (size_t f = 0; f < paths.size(); f++) {
+                    if (native == paths[f]) run->tracks[run->files[f]] = tracks[i];
+                }
+            }
+            linksLoaded(run, status);
+        });
+        afterMs((int64_t)(kTagLoadCapNs / NSEC_PER_MSEC), ^{
+            linksLoaded(run, "timeout");
+        });
+    });
+}
+
+void runTagLinksTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startTagLinks(index, spec, next);
     });
 }
 
@@ -29191,6 +30348,8 @@ void runNextTrial() {
         runFileInfoTrial(index, trial, next);
     } else if ([name isEqualToString:@"tag_edit"]) {
         runTagEditTrial(index, trial, next);
+    } else if ([name isEqualToString:@"tag_links"]) {
+        runTagLinksTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

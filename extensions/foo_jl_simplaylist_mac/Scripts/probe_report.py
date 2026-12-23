@@ -37,6 +37,7 @@ Usage:
     probe_report.py --kinds-verdict <the main launch's folder> <the search launch's folder>
     probe_report.py --fileinfo-verdict <a launch's folder>
     probe_report.py --tag-edit-verdict <a launch's folder>
+    probe_report.py --tag-links-verdict <a launch's folder>
 
 Reads the launches out/<label>.<row>.r<n>.<phase>.a<attempt>/ that have a measure.done, the
 latest attempt of each, and writes <out folder>/<label>.report.md: one table per fixture and
@@ -199,6 +200,10 @@ display hook's refresh, and exits 2 on a fail; a label's report has the checks w
 Tag editing (S47; measure_open_path.sh --tag-edit): in-place tag edits on generated files. --tag-edit-verdict reads the
 launch's "# tag_edit" lines, then the files themselves with its own FLAC and ID3v2 readers, and exits 2 on a fail; a label's
 report has the checks and every case under "Tag editing".
+
+Tag links (S48; measure_open_path.sh --tag-links): the year, genre and BPM links, typed genre: and bpm:, and what Local's table
+costs. --tag-links-verdict reads the launch's "# tag_links_*" lines, then its files, and exits 2 on a fail; a label's report has
+the checks and the numbers under "Tag links".
 
 Every pass-or-fail verdict (estimated, knob, menu preview, bound, mixed, bound edits, styles, router, roles, role panels, pinned
 style, browser) fails a launch with a
@@ -691,6 +696,7 @@ class Launch:
         self.fileinfo_steps = []      # of each "# fileinfo_step", in order (B1)
         self.tag_fixture = None       # of "# tag_fixture", None with none (S47)
         self.tag_edits = []           # of each "# tag_edit", in order
+        self.tag_links = []           # each "# tag_links_*" line as (tag, its fields), in order (S48)
 
     def describe(self):
         return "%s r%s %s" % (self.row, self.rep, self.phase)
@@ -958,6 +964,8 @@ def read_events(launch):
                     launch.tag_fixture = key_values(parts[2])
                 elif tag == "tag_edit" and len(parts) > 2:
                     launch.tag_edits.append(key_values(parts[2]))
+                elif tag.startswith("tag_links_") and len(parts) > 2:
+                    launch.tag_links.append((tag[len("tag_links_"):], key_values(parts[2])))
                 elif tag == "kinds_owner_error" and len(parts) > 2:
                     launch.errors.append("the probe refused the plan's browser_owner, %s: no Browser was named" % parts[2])
                 elif tag == "status_fault_error" and len(parts) > 2:
@@ -14425,6 +14433,7 @@ def build_report(label, all_launches, left_out, compared=None, host_deltas=DEFAU
     lines.extend(kinds_lines(launches))
     lines.extend(fileinfo_lines(launches))
     lines.extend(tag_edit_lines(launches))
+    lines.extend(tag_links_lines(launches))
     lines.extend(group_lines(launches))
     lines.extend(sort_lines(launches))
     lines.extend(shell_trial_lines(launches))
@@ -14976,7 +14985,7 @@ TE_LAUNCH = "No volume could be reached, and the guarded files are clean"
 # Every case, by name: those in both styles without the style, and those asked of the writer itself. Written here a second
 # time on purpose: a case the generator lost, or one whose expectation turned round, must not pass.
 TAG_EDIT_WRITES = {"title", "artist", "artist_mp3", "album_removed", "track", "bpm", "key", "bpm_mp3", "key_mp3", "bpm_new", "key_new",
-                   "bpm_new_mp3", "key_new_mp3", "key_both_mp3", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
+                   "bpm_new_mp3", "key_new_mp3", "key_both_mp3", "genre", "date", "date_mp3", "moved", "leave", "custom", "custom_new"}
 TAG_EDIT_KEEPS = {"unchanged", "escape", "track_total", "bare_title", "bare_artist", "readonly", "cue", "changed", "removed", "switch",
                   "provider", "custom_unknown", "already"}
 TAG_EDIT_CLOSED = {"readonly", "cue", "provider", "custom_unknown"}  # those that open no field
@@ -15427,14 +15436,19 @@ def tag_edit_checks(launch):
     return checks, notes
 
 
-def tag_edit_verdict(folder):
-    """One --tag-edit launch: pass, or fail and which checks."""
+def tag_launch(folder):
     launch = verdict_launch(folder)
     try:
         with open(os.path.join(folder, "measure.done"), encoding="utf-8") as f:
             launch.done = dict(line.rstrip("\n").split("=", 1) for line in f if "=" in line)
     except OSError:
         launch.done = {}
+    return launch
+
+
+def tag_edit_verdict(folder):
+    """One --tag-edit launch: pass, or fail and which checks."""
+    launch = tag_launch(folder)
     failed = [what for what, passed, _ in tag_edit_checks(launch)[0] if not passed] + guard_failures(launch)
     return "pass" if not failed else "fail: " + "; ".join(failed)
 
@@ -15468,6 +15482,162 @@ def tag_edit_lines(launches):
                 tag_edit_word(line.get("shown_after")), tag_values_text(tag_edit_words(line.get("after"))),
                 "%s, %s" % (line.get("step"), line.get("code")), " ".join("; ".join(told).split()) or None,
                 notes.get(line.get("case")))))
+        lines.append("")
+    return lines
+
+
+# --- Tag links (S48) ---
+#
+# measure_open_path.sh --tag-links ("Tag links" in docs/OPEN_PATH_PROBE.md): the links of a year, a genre and a BPM, typed
+# genre: and bpm:, and Local's table of these values, on the whole cloned library and a few generated files. The probe judges
+# each case and set against its own reading of the tracks; here is what has to be there, and the files, which it doesn't read.
+
+TL_RAN = "The trial ran every case, nothing ended it early, and it ended on its own playlist"
+TL_TYPED = "bpm:128 typed right after the launch, with no table and with one found the same tracks each time"
+TL_REF = "The reference read every track, and the table's memory was measured"
+TL_SETS = "Each link and typed text finds the reference's tracks, the same ones on both engines"
+TL_FAST = "After a rebuild bpm: waits for no table, its first page in 30 ms"
+TL_CASES = "Each case did what it should"
+TL_FILES = "The two edited files have the wanted values and everything else as before; no other file changed"
+TL_LAUNCH = TE_LAUNCH
+
+TAG_LINKS_PAGE_MS = 30.0  # the plan's target for a key
+TAG_LINKS_STATES = ["launch", "index", "table"]
+TAG_LINKS_SETS = ["year", "genre", "bpm", "typed_bpm", "typed_range", "typed_word", "typed_clause"]
+# Written here a second time on purpose, as tag editing's: the case, and the field it writes.
+TAG_LINKS_CASES = {"hover": None, "hover_mp3": None, "year": None, "held": None, "genre_second": None, "bpm": None, "results": None,
+                   "back": None, "menu": None, "no_values": None, "typed_bpm": None, "typed_range": None, "typed_genre": None,
+                   "edited_genre": "GENRE", "edited_bpm": "BPM"}
+
+
+def tag_links_trial_of(launch):
+    return next((t for t in launch.trials if t.fields.get("kind") == "tag_links"), None)
+
+
+def tag_links_of(launch, tag):
+    return [fields for held, fields in launch.tag_links if held == tag]
+
+
+def tag_links_files(launch, cases):
+    """What is wrong with the launch's files, and how many there are."""
+    edits = {"tags/" + c["file"]: (TAG_LINKS_CASES.get(c.get("case")), c.get("want")) for c in cases if c.get("action") == "edit"}
+    wrong = []
+    try:
+        with open(os.path.join(launch.folder, "tags-before.json"), encoding="utf-8") as f:
+            before = json.load(f)["files"]
+        found = {os.path.relpath(os.path.join(at, name), launch.folder)
+                 for top in ("tags", "tags-original") for at, _, names in os.walk(os.path.join(launch.folder, top)) for name in names}
+        wrong += ["%s is new" % name for name in sorted(found - set(before))]
+        wrong += ["%s is gone" % name for name in sorted((set(before) | set(edits)) - found)]
+        for name in sorted(set(before) & found):
+            state, data = tag_edit_file_state(os.path.join(launch.folder, name))
+            field, want = edits.get(name, (None, None))
+            if not field:
+                if state != before[name]:
+                    wrong.append("%s changed" % name)
+                continue
+            base = os.path.basename(name)
+            _, original = tag_edit_file_state(os.path.join(launch.folder, "tags-original", base))
+            wrong += ["%s: %s" % (base, what) for what in tag_file_differences(base, original, data, [field], want)[0]]
+            if state["mode"] != before[name]["mode"]:
+                wrong.append("%s: its mode is %o" % (base, state["mode"]))
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return ["the files can't be compared: %s" % type(e).__name__], 0
+    return wrong, len(before)
+
+
+def tag_links_checks(launch):
+    trial = tag_links_trial_of(launch)
+    if trial is None:
+        return [(TL_RAN, False, "no tag_links trial in %s" % launch.name)]
+    plan = next((t for t in launch.plan.get("trials", []) if isinstance(t, dict) and t.get("kind") == "tag_links"), {})
+    cases = [c for c in plan.get("cases", []) if isinstance(c, dict)]
+    begin, end = trial.fields, trial.end_fields
+    files = (tag_links_of(launch, "files") or [{}])[0]
+    lines = tag_links_of(launch, "case")
+    names = [line.get("case") for line in lines]
+    ran = ([c.get("case") for c in cases] == list(TAG_LINKS_CASES) and names == list(TAG_LINKS_CASES) and
+           all(begin.get(key) == value for key, value in (("folder", "ok"), ("element", "1"), ("mode", "1"), ("engine", "1"))) and
+           files.get("status") == "ok" and end.get("status") == "ok" and end.get("active") == "scratch" and
+           end.get("guard_stops") == "0")
+    checks = [(TL_RAN, ran, "folder %s, files %s, status %s, %d of %d cases, active at the end %s, guard_stops %s" % (
+        begin.get("folder", "-"), files.get("status", "none"), end.get("status", "none"), len(lines), len(TAG_LINKS_CASES),
+        end.get("active", "-"), end.get("guard_stops", "-")))]
+
+    typing = tag_links_of(launch, "typing")
+    hits = [line.get("hits") for line in typing]
+    checks.append((TL_TYPED, [line.get("state") for line in typing] == TAG_LINKS_STATES and
+                   all(line.get("ok") == "1" for line in typing) and len(set(hits)) == 1 and to_int(hits[0], 0) > 0,
+                   "hits " + (", ".join("%s %s" % (line.get("state"), line.get("hits")) for line in typing) or "none")))
+    ref, memory = (tag_links_of(launch, "ref") or [{}])[0], (tag_links_of(launch, "memory") or [{}])[0]
+    checks.append((TL_REF, ref.get("ok") == "1" and to_int(ref.get("n"), 0) > 0 and memory.get("ok") == "1",
+                   "%s tracks, reference ok %s, memory ok %s" % (ref.get("n", "no"), ref.get("ok", "-"), memory.get("ok", "-"))))
+
+    sets = tag_links_of(launch, "set")
+    wrong = ["%s, %s: %s tracks of %s, same as own %s" % (line.get("what"), line.get("engine"), line.get("count"), line.get("want"),
+                                                          line.get("same_as_own"))
+             for line in sets if line.get("ok") != "1"]
+    due = [(engine, what) for engine in ("own", "core") for what in TAG_LINKS_SETS]
+    if [(line.get("engine"), line.get("what")) for line in sets] != due:
+        wrong.append("%d sets, not the %d due" % (len(sets), len(due)))
+    checks.append((TL_SETS, not wrong, "; ".join(wrong) or "%d sets" % len(sets)))
+
+    rebuilt = (tag_links_of(launch, "rebuilt") or [{}])[0]
+    page = to_float(rebuilt.get("page_ms"))
+    checks.append((TL_FAST, rebuilt.get("ok") == "1" and page is not None and 0 <= page <= TAG_LINKS_PAGE_MS,
+                   "page after %s ms, passes %s before the rebuild, %s after it, %s after the search, %s of %s tracks" % tuple(
+                       rebuilt.get(key, "-") for key in ("page_ms", "passes_before", "passes_at", "passes_after", "hits", "want"))))
+    failed = ["%s: %s" % (line.get("case"), " ".join("%s=%s" % pair for pair in line.items() if pair[0] not in ("index", "case", "ok")))
+              for line in lines if line.get("ok") != "1"]
+    checks.append((TL_CASES, bool(lines) and not failed, "; ".join(failed) or "%d cases" % len(lines)))
+    wrong, count = tag_links_files(launch, cases)
+    checks.append((TL_FILES, bool(cases) and not wrong, "; ".join(wrong) or "%d files, the originals among them" % count))
+    done = launch.done
+    checks.append((TL_LAUNCH, done.get("manifest") == "clean" and done.get("volume_bookmarks") == "0",
+                   "manifest %s, volume bookmarks %s" % (done.get("manifest", "-"), done.get("volume_bookmarks", "-"))))
+    return checks
+
+
+def tag_links_verdict(folder):
+    """One --tag-links launch: pass, or fail and which checks."""
+    launch = tag_launch(folder)
+    failed = [what for what, passed, _ in tag_links_checks(launch) if not passed] + guard_failures(launch)
+    return "pass" if not failed else "fail: " + "; ".join(failed)
+
+
+def tag_links_lines(launches):
+    """The label report's "Tag links" section: each launch's checks, then its numbers, which nothing judges but the page."""
+    taken = [l for l in launches if tag_links_trial_of(l) is not None]
+    if not taken:
+        return []
+    lines = ["## Tag links", "",
+             "The year, genre and BPM links, typed genre: and bpm:, and Local's table of these values (S48, \"Tag links\" in "
+             "docs/OPEN_PATH_PROBE.md). The verdict is probe_report.py --tag-links-verdict over the launch's folder. Times are "
+             "in ms; -1 is none.", ""]
+
+    def table(launch, tag, columns):
+        rows = tag_links_of(launch, tag)
+        if not rows:
+            return []
+        out = ["", "| %s |" % " | ".join(columns), "|%s" % ("---|" * len(columns))]
+        return out + ["| %s |" % " | ".join(row.get(c, "-").replace("|", "\\|") for c in columns) for row in rows]
+
+    for launch in taken:
+        lines += ["### %s" % launch.describe(), "", "| Check | Result | Evidence |", "|---|---|---|"]
+        for what, passed, evidence in tag_links_checks(launch):
+            lines.append("| %s | %s | %s |" % (what, "pass" if passed else "FAIL", evidence.replace("|", "\\|")))
+        typing = {line.get("state"): line for line in tag_links_of(launch, "typing")}
+        if "launch" in typing:
+            first = typing["launch"]
+            lines += ["", "bpm:128 typed at %s ms a key right after the launch: the first results %s ms after \"bpm:1\", those of the "
+                      "whole text %s ms after its last key; %s of %s keys' searches ended with no results." % tuple(
+                          first.get(key, "-") for key in ("gap_ms", "first_ms", "last_ms", "ended", "keys"))]
+        lines += table(launch, "typing", ["state", "keys", "searches", "ended", "waits", "first_ms", "last_ms", "hits", "passes",
+                                          "facets_ms", "own_ms", "snap_ms"])
+        lines += table(launch, "ref", ["n", "library", "second_forms", "ms", "years", "bpms", "genres", "several"])
+        lines += table(launch, "memory", ["n", "rows_bytes", "table_bytes", "map_bytes", "make_ms"])
+        lines += table(launch, "set", ["engine", "what", "of", "ok", "count", "want", "ms", "tag_ms", "facets_ms"])
+        lines += table(launch, "rebuilt", ["ok", "rebuild_ms", "page_ms", "done_ms", "facets_ms"])
         lines.append("")
     return lines
 
@@ -15662,6 +15832,8 @@ def main():
                         "pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--tag-edit-verdict", metavar="FOLDER", help="prints what one --tag-edit launch came to (S47), its "
                         "files read too: pass, or fail and which checks; exits 2 on a fail")
+    parser.add_argument("--tag-links-verdict", metavar="FOLDER", help="prints what one --tag-links launch came to (S48), its "
+                        "files read too: pass, or fail and which checks; exits 2 on a fail")
     parser.add_argument("--search-offmain", metavar="FOLDER", help="with --search-report: the off-main launch's folder, "
                         "what it came to (add_tracks off main: ok, or the step it crashed in) an answer either way")
     parser.add_argument("--group-pattern-verdict", metavar="FOLDER", nargs=2, help="prints what a --group-pattern pair came to "
@@ -15805,6 +15977,14 @@ def main():
         if not os.path.isdir(args.tag_edit_verdict):
             sys.exit("no such folder: " + args.tag_edit_verdict)
         verdict = tag_edit_verdict(args.tag_edit_verdict)
+        print(verdict)
+        if verdict != "pass":
+            sys.exit(2)
+        return
+    if args.tag_links_verdict:
+        if not os.path.isdir(args.tag_links_verdict):
+            sys.exit("no such folder: " + args.tag_links_verdict)
+        verdict = tag_links_verdict(args.tag_links_verdict)
         print(verdict)
         if verdict != "pass":
             sys.exit(2)

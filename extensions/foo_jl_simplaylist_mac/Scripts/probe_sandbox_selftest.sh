@@ -1478,6 +1478,19 @@ def tag_edit_trial(index, trial):
     spec.loader.exec_module(module)
     lines.extend(module.run(trial, index, now, "rows_bpm_mp3" if mode == "tag_lost" else None))
 
+# The tag links trial (S48): Tests/fake_tag_links.py has its lines and makes its two edits. app_mode links_differ: the core
+# engine finds a track fewer for a typed range.
+tag_links_plan = any(t.get("kind") == "tag_links" for t in plan["trials"])
+def tag_links_trial(index, trial):
+    global now
+    now += 1000000
+    sys.dont_write_bytecode = True  # the module is in the worktree
+    with open(os.path.join(fake, "tag_links_module")) as f:
+        spec = importlib.util.spec_from_file_location("fake_tag_links", f.read().strip())
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    lines.extend(module.run(trial, index, now, mode == "links_differ"))
+
 def fields_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_FIELDS") == "1"
@@ -1797,6 +1810,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "tag_edit":
         tag_edit_trial(index, trial)
+        continue
+    if kind == "tag_links":
+        tag_links_trial(index, trial)
         continue
     if kind == "search":
         search_trial(index, trial)
@@ -2635,7 +2651,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan or tag_edit_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
+if decorated_plan or fields_plan or tag_edit_plan or tag_links_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2735,7 +2751,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|tag_links|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
     # after that step's begin line, no plan_done, and a crash report of this pid.
@@ -4648,7 +4664,7 @@ same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vc
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
 
 # How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
-REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo or --tag-edit): no timing runs on its layout or with its keys"
+REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -6487,6 +6503,36 @@ same "with none" "$(launch_folders te3)" "0"
 python3 -I "$TAG_FIXTURE_SCRIPT" --root "$(dirname "$DRIVER")" > /dev/null 2>&1
 same "a root in the repo is refused" "$?" "2"
 /bin/rm -rf "${ROOT:?}/fixtures" "${ROOT:?}/run"
+
+section "measure_open_path.sh: tag links (S48)"
+printf '%s\n' "$(cd "$(dirname "$DRIVER")/../Tests" && pwd)/fake_tag_links.py" > "$FAKE/tag_links_module"
+expect_measure "it needs a label" 1 -- --tag-links
+expect_measure "not with tag editing" 1 -- --tag-links --tag-edit --label tl0
+output_has "says so" "--tag-links takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "nor the search flow" 1 -- --search-flow --tag-links --label tl0
+output_has "says so" "--tag-links takes a label"
+expect_measure "nor a reused copy" 1 -- --tag-links --reuse-run --label tl0
+expect_measure "a dry run" 0 -- --tag-links --label tldry --dry-run
+output_has "its layout" "prepare-run --layout $(dirname "$DRIVER")/layouts/search-plain.txt --active"
+output_has "no volume to reach" "--no-volume-bookmarks"
+output_has "the launch's own files" "fixtures/make_link_fixture.py --root $ROOT --launch $ROOT/out/tldry.tag_links.r1.app.a1"
+output_has "the verdict to come" "probe_report.py --tag-links-verdict"
+same "it writes nothing" "$(launch_folders tldry)" "0"
+expect_measure "the launch" 0 -- --tag-links --label tl1
+output_has "its verdict" "Tag links: pass"
+same "no volume bookmark in its copy" "$(grep '^volume_bookmarks=' "$ROOT/out/tl1.tag_links.r1.app.a1/measure.done")" "volume_bookmarks=0"
+same "its quit checked" "$(inflight_status tl1.tag_links.r1.app.a1)" "clean"
+same "the run copy is the label's" "$(cut -d' ' -f1 "$ROOT/run/.measure_owner")" "tl1.tag_links"
+same "the label report's section, every check passed" "$(report_of tl1 | grep -c '^| .* | pass | ')" "8"
+expect_measure "a rerun has nothing to do" 0 -- --tag-links --label tl1
+output_has "says so" "tag_links: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label tl1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo links_differ > "$FAKE/app_mode"
+expect_measure "engines that find different tracks fail it" 2 -- --tag-links --label tl2
+output_has "says which check" "Tag links: fail: Each link and typed text finds the reference's tracks, the same ones on both engines"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"
 expect_measure "it needs a label" 1 -- --group-pattern

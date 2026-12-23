@@ -215,11 +215,12 @@ COLUMNS = {
     "ALBUM": ("builtin.album", "Album", "%album%", 110),
     "DATE": ("builtin.date", "Date", "%date%", 80),
     "TRACKNUMBER": ("builtin.tracknumber", "#", "%tracknumber%", 40),
+    "GENRE": ("builtin.genre", "Genre", "%genre%", 75),
     "BPM": ("builtin.bpm", "BPM", "%BPM%", 50),
     "INITIAL KEY": ("builtin.key", "Key", "$if2(%INITIAL KEY%,%INITIALKEY%)", 50),
-    "MOOD": ("custom.tag-trial-mood", "Mood", "%mood%", 80),
-    "FIXTURE MARK": ("custom.tag-trial-mark", "Mark", "%fixture mark%", 80),
-    "SPL_PROBE_FIELD": ("custom.tag-trial-provider", "Provider", "%spl_probe_field%", 80),
+    "MOOD": ("custom.tag-trial-mood", "Mood", "%mood%", 65),
+    "FIXTURE MARK": ("custom.tag-trial-mark", "Mark", "%fixture mark%", 65),
+    "SPL_PROBE_FIELD": ("custom.tag-trial-provider", "Provider", "%spl_probe_field%", 65),
 }
 
 
@@ -276,6 +277,7 @@ STYLED_CASES = [
     edit("custom_new", 19, "bare.flac", "MOOD", "Calm", ["Calm"]),
     edit("custom_unknown", 19, "bare.flac", "FIXTURE MARK", None, None, "none"),
     edit("already", 20, "full.flac", "TITLE", "Altered Title", None, disk=["Fixture Title", "Altered Title"]),
+    edit("genre", 23, "full.flac", "GENRE", "Genre One; Genre Three", ["Genre One", "Genre Three"]),
     edit("key_both_mp3", 22, "keys.mp3", "INITIAL KEY", "9A", ["9A"], also="INITIALKEY"),
 ]
 DIRECT_CASES = [

@@ -52,9 +52,11 @@
 #       [--no-daily-ok]
 #   ./Scripts/measure_open_path.sh --tag-edit --label <name> [--component <archived .component>] [--dry-run]
 #       [--no-daily-ok]
+#   ./Scripts/measure_open_path.sh --tag-links --label <name> [--component <archived .component>] [--dry-run]
+#       [--no-daily-ok]
 #
 #   Every mode but --fixtures, --styles, --status, --decorated, --fields, --search, --search-host, --search-flow,
-#   --search-stream, --kinds, --fileinfo and --tag-edit also takes --style list|rows|grid.
+#   --search-stream, --kinds, --fileinfo, --tag-edit and --tag-links also takes --style list|rows|grid.
 #
 #   --fixtures     Create the 10k and 50k fixtures in one launch and move them into base. Once,
 #                  before any matrix. Needs no label.
@@ -596,6 +598,12 @@
 #                  files the probe lets the writer touch. The verdict is probe_report.py --tag-edit-verdict over the
 #                  launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A label,
 #                  --component, --dry-run and --no-daily-ok, nothing else. See "Tag editing" in docs/OPEN_PATH_PROBE.md.
+#   --tag-links    S48, the year, genre and BPM links, typed genre: and bpm:, and what Local's table of these values costs on
+#                  the whole library: one launch on a fresh copy with no volume bookmarks, search-plain.txt, Browsing on and
+#                  the own engine. make_link_fixture.py generates its few files in the launch's own out folder, the only ones
+#                  the probe lets the writer touch; two of them are edited. The verdict is probe_report.py --tag-links-verdict
+#                  over the launch's folder, which reads the files too. The copy is the label's: no --reuse-run runs on it. A
+#                  label, --component, --dry-run and --no-daily-ok, nothing else. See "Tag links" in docs/OPEN_PATH_PROBE.md.
 #   --welcome-fault
 #                  With --welcome skip, a negative control whose verdict must fail (L5): pinned keeps welcome_seen pinned
 #                  answered in launch 1, so no sheet shows; extra_write gives launch 1's plan the probe's welcome_fault, so
@@ -823,6 +831,8 @@ KINDS=0
 FILEINFO=0
 # --tag-edit (S47).
 TAG_EDIT=0
+# --tag-links (S48).
+TAG_LINKS=0
 # --shell-trial (P9-9): the run; and what the next launch's prefs-diff and wait take beside the usual (the shell trial's).
 SHELL_TRIAL=""
 PREFS_DIFF_ARGS=()
@@ -984,7 +994,7 @@ preflight() {
         problems=1
     fi
     if [ "$REUSE" = 1 ] && run_holds_panels_layout; then
-        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --search-stream, --kinds, --fileinfo or --tag-edit): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
+        say "--reuse-run on a run copy a --panels launch had (or --edits --bound, --router, --roles, --browser, --welcome, --browsing-hidden, --prefs, --group-pattern, --sort, --shell-trial, --status, --fields, --search, --search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys. A run without --reuse-run resets it."
         problems=1
     fi
     [ "$problems" = 0 ] && return 0
@@ -1459,6 +1469,7 @@ run_launch() {
     sandbox census "$name" before || return $?
     # Its files are this launch's own, so they wait for its folder.
     [ "$row" != tag_edit ] || tag_edit_copies "$name"
+    [ "$row" != tag_links ] || tag_links_files "$name"
     if [ "$DRY_RUN" = 0 ]; then
         printf '{"matrix": "%s", "label": "%s", "row": "%s", "rep": %s, "phase": "%s", "reuse_run": %s, "launch": %s,%s%s\n "trials": [%s],\n "then": "quit"}\n' \
             "${MATRIX:-fixtures}" "${LABEL:-fixtures}" "$row" "$rep" "$phase" \
@@ -1604,7 +1615,7 @@ set_run_owner() {
 # --search had (U1-0), the metadb row of the location its tag-edit check hints. One --search-host had (U1-4) holds nothing
 # of its own, but is the label's all the same; one --search-flow had (U2-1), its layout and the playlists its Shows made,
 # and after its shell launch (U3-1 P3) JL Shell, as one --search-stream had (U3-2) but the shell; one --kinds had (A2a), its layout; one --fileinfo had (B1), its layout;
-# one --tag-edit had (S47), its metadb rows of the launch's files.
+# one --tag-edit had (S47), its metadb rows of the launch's files; one --tag-links had (S48), those and its layout.
 run_holds_panels_layout() {
     local owner
     owner="$(cat "$RUN/.measure_owner" 2>/dev/null)"
@@ -1613,7 +1624,7 @@ run_holds_panels_layout() {
         *.sort|*.sort_bound|*.sort_quit|*.shell_trial|*.status|*.fields|*.search|*.search.spent|*.search_host) return 0 ;;
         *.search_flow|*.search_flow_off|*.search_flow_split|*.search_flow_splitlocal|*.search_flow_shell) return 0 ;;
         *.search_flow_instant|*.search_flow_plain|*.search_stream) return 0 ;;
-        *.kinds|*.kinds_search|*.fileinfo|*.tag_edit) return 0 ;;
+        *.kinds|*.kinds_search|*.fileinfo|*.tag_edit|*.tag_links) return 0 ;;
     esac
     return 1
 }
@@ -3602,6 +3613,63 @@ run_tag_edit() {
     [ "$code" = 0 ] || fail_exit "a check of the tag editing trial failed. See the report's \"Tag editing\"."
 }
 
+# ---------------------------------------------------------------------------------- tag links
+
+# S48: the launch's own files in its out folder, and the trial over them, as the generator prints it.
+tag_links_files() {
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  python3 -I $SCRIPT_DIR/fixtures/make_link_fixture.py --root $ROOT --launch $OUTS/$1"
+        return 0
+    fi
+    TRIALS_JSON="$(python3 -I "$SCRIPT_DIR/fixtures/make_link_fixture.py" --root "$ROOT" --launch "$OUTS/$1")" ||
+        fail_exit "the launch's files for the tag links couldn't be made: $1"
+}
+
+# One launch on a fresh copy, owned at once, with no volume bookmarks (NO_VOLUME, which check_volume_cut holds it to), the
+# search element above a plain panel, Browsing on, the own engine, the 10k fixture active, and a quit-check.
+tag_links_attempt() {
+    local index
+    reset_run || return $?
+    index="$(target_index 10k)"
+    sandbox prepare-run --layout "$SCRIPT_DIR/layouts/search-plain.txt" --active "${index:-0}" --no-volume-bookmarks || return $?
+    set_run_owner "$LABEL.tag_links"
+    ART_EXPECT=any
+    STYLE_PIN_JSON='{"search_engine": 1, "jl.browsing.enabled": 1, "search_mode": 0}'
+    QUIT_CHECK=1
+    TRIALS_JSON=""
+    TRIALS_TEXT="tag_links: bpm: typed right after the launch, Local's table on the whole library, both engines, and the links on generated files"
+    run_launch "$LABEL.tag_links.r1.app" tag_links 1 app
+}
+
+run_tag_links() {
+    local verdict folder code
+    preflight
+    LAUNCHES_LEFT=1
+    if [ "$DRY_RUN" = 0 ]; then
+        mkdir -p "$OUTS" || die "can't create $OUTS"
+        LOG="$OUTS/$LABEL.log"
+    fi
+    say "The tag links run: one launch on a fresh run copy with no volume bookmarks. Estimate: about 3 min, not measured yet."
+    if launch_done "$LABEL.tag_links.r1.app"; then
+        say "tag_links: nothing to run."
+    else
+        with_retry tag_links_attempt
+    fi
+    run_report
+    if [ "$DRY_RUN" = 1 ]; then
+        say "  probe_report.py --tag-links-verdict $OUTS/$LABEL.tag_links.r1.app.a<n>"
+        return 0
+    fi
+    folder="$(roles_latest "$LABEL.tag_links.r1.app")"
+    [ -n "$folder" ] || fail_exit "no finished tag_links launch for $LABEL"
+    verdict="$("$REPORT" --tag-links-verdict "$folder")"
+    code=$?
+    [ "$code" = 0 ] || [ "$code" = 2 ] || fail_exit "the report couldn't read $folder"
+    say "Tag links: $verdict"
+    say "The numbers: the report's \"Tag links\" section, $OUTS/$LABEL.report.md"
+    [ "$code" = 0 ] || fail_exit "a check of the tag links trial failed. See the report's \"Tag links\"."
+}
+
 # ---------------------------------------------------------------------------------- search host
 
 # The engine --search-host pins: its name (own unless --engine core) and its search_engine value (1 own, 0 core).
@@ -4513,6 +4581,7 @@ main() {
             --kinds) KINDS=1 ;;
             --fileinfo) FILEINFO=1 ;;
             --tag-edit) TAG_EDIT=1 ;;
+            --tag-links) TAG_LINKS=1 ;;
             --group-pattern) GROUP_PATTERN=1 ;;
             --sort) SORT=1 ;;
             --quit) SORT_QUIT=1 ;;
@@ -4577,7 +4646,29 @@ main() {
         off) OWN_WINDOW_PLAN=false ;;
         *) die "--own-window takes on or off: '$OWN_WINDOW'" ;;
     esac
-    # --tag-edit (S47) is a mode of its own: a label and nothing else. First, so no other mode takes a call that has it.
+    # --tag-links (S48) is a mode of its own: a label and nothing else. First, so no other mode takes a call that has it.
+    if [ "$TAG_LINKS" = 1 ]; then
+        [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
+            [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&
+            [ "$SORT_QUIT" = 0 ] && [ "$STATUS" = 0 ] && [ "$STATUS_NO_PROVIDER" = 0 ] && [ "$DECORATED" = 0 ] && [ "$FIELDS" = 0 ] &&
+            [ "$SEARCH" = 0 ] && [ "$SEARCH_HOST" = 0 ] && [ "$SEARCH_FLOW" = 0 ] && [ "$KINDS" = 0 ] && [ "$FILEINFO" = 0 ] && [ "$SEARCH_STREAM" = 0 ] && [ "$TAG_EDIT" = 0 ] &&
+            [ -z "$WELCOME$WELCOME_FAULT$BROWSING_HIDDEN$OWN_WINDOW$SHELL_TRIAL$STATUS_FAULT" ] &&
+            [ -z "$MATRIX$ROWS_FILTER$ART_FAULT$ART_SLOTS$STYLE$PANELS_LAYOUT$PANELS_HOLD" ] &&
+            [ "$REUSE" = 0 ] && [ "$NO_VOLUME" = 0 ] && [ "$NO_ART_STORE" = 0 ] && [ "$FLICK" = 0 ] && [ "$RETURN_TRIAL" = 0 ] &&
+            [ "$SAMPLE_LOAD_VIEW" = 0 ] && [ "${#PANELS_ADD[@]}" = 0 ] && [ "$PANELS_MENU_PREVIEW" = 0 ] && [ "$PANELS_ROLE_STEPS" = 0 ] && [ "$FIRST_VISIT" = 0 ] ||
+            die "--tag-links takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+        case "$LABEL" in
+            ""|*[!A-Za-z0-9_-]*) die "--label is required: letters, digits, '_' and '-'" ;;
+        esac
+        if [ "${#COMPONENT_ARGS[@]}" -gt 0 ]; then
+            [ "$DRY_RUN" = 1 ] || [ -d "${COMPONENT_ARGS[1]}" ] || die "no archived build at ${COMPONENT_ARGS[1]}; run ./Scripts/build_probe.sh --archive on that commit"
+        fi
+        MATRIX=tag_links
+        NO_VOLUME=1
+        run_tag_links
+        return
+    fi
+    # --tag-edit (S47) is a mode of its own: a label and nothing else, and as --tag-links before the others.
     if [ "$TAG_EDIT" = 1 ]; then
         [ "$own_modes" = 0 ] && [ "$FIXTURES" = 0 ] && [ "$BOUND_EDITS" = 0 ] && [ "$EDITS_TRIAL" = 0 ] && [ "$ROUTER" = 0 ] &&
             [ "$ROLES" = 0 ] && [ "$BROWSER" = 0 ] && [ "$PREFS" = 0 ] && [ "$GROUP_PATTERN" = 0 ] && [ "$SORT" = 0 ] &&

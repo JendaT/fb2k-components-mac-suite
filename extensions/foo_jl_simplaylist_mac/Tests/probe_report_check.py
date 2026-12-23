@@ -10629,7 +10629,7 @@ for te_what, te_change, te_failed in (
 check_true("tag editing: a case the plan lost", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases.pop(0))))
 check_true("tag editing: a write no longer wanted", report.TE_PLAN in te_verdict(te_plan(lambda cases: cases[0].update(want=None))))
 check("tag editing: the plan's fifteen cases, and the later ones", sorted({c["number"] for c in te_make.trial_cases()}),
-      list(range(1, 23)))
+      list(range(1, 24)))
 
 te_catalogue = json.loads(te_make.make_trial("/x", "/y", "/z")["custom_columns"])["columns"]
 check("tag editing: each custom column laid out is in the catalogue, or it counts as deleted",
@@ -10662,6 +10662,95 @@ TE_LINE = "".join(re.findall(r'"([^"]*)"', TE_TRIAL[TE_TRIAL.index('note("tag_ed
 check("tag editing: the fake's line has the probe's fields, in order", re.findall(r"(\w+)=", TE_LINE),
       [part.split("=")[0] for part in te_fake.run(dict(te_make.make_trial("/x", "/y", "/z"), cases=[
           dict(te_make.trial_cases()[0], want=None)]), 0, 1)[2].split("\t")[2].split(" ")])
+
+# The tag links trial (S48), as the tag editing one: Tests/fake_tag_links.py makes a passing launch.
+tl_spec = importlib.util.spec_from_file_location("fake_tag_links", os.path.join(HERE, "fake_tag_links.py"))
+tl_fake = importlib.util.module_from_spec(tl_spec)
+tl_spec.loader.exec_module(tl_fake)
+TL_NAME = "tlok.tag_links.r1.app.a1"
+
+
+def tl_launch(root, differs=False):
+    folder = os.path.join(root, "out", TL_NAME)
+    os.makedirs(folder)
+    trial = json.loads(json.dumps(tl_fake.fixture.make_files(root, folder)))
+    with open(os.path.join(folder, "plan.json"), "w", encoding="utf-8") as f:
+        json.dump({"trials": [trial]}, f)
+    lines = ["# spl_probe\t1", "# main_thread\t1", "t_ns\tevent\tthread\ta\tb\tc"] + tl_fake.run(trial, 0, 2000000, differs)
+    with open(os.path.join(folder, "events-1.tsv"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    with open(os.path.join(folder, "measure.done"), "w", encoding="utf-8") as f:
+        f.write("manifest=clean\nvolume_bookmarks=0\ncensus=changed\n")
+    return folder
+
+
+def tl_verdict(*changes, differs=False):
+    with tempfile.TemporaryDirectory() as root:
+        folder = tl_launch(os.path.realpath(root), differs)
+        for change in changes:
+            change(folder)
+        return report.tag_links_verdict(folder)
+
+
+check("tag links: the fake launch passes", tl_verdict(), "pass")
+check("tag links: engines that differ", tl_verdict(differs=True), te_fails(report.TL_SETS))
+for tl_what, tl_change, tl_failed in (
+        ("a case that failed", pf_field("tag_links_case", "ok", "0", "case=menu "), (report.TL_CASES,)),
+        ("a case with no line", pf_drop("case=edited_bpm "), (report.TL_RAN,)),
+        ("a case the plan lost", te_plan(lambda cases: cases.pop(0)), (report.TL_RAN,)),
+        ("a cloned playlist active at the end", pf_field("trial_end", "active", "other"), (report.TL_RAN,)),
+        ("a guard's stop", pf_field("trial_end", "guard_stops", "1"), (report.TL_RAN,)),
+        ("Browsing off", pf_field("trial_begin", "mode", "0"), (report.TL_RAN,)),
+        ("no results for the typing", pf_field("tag_links_typing", "ok", "0", "state=launch "), (report.TL_TYPED,)),
+        ("other tracks once there is a table", pf_field("tag_links_typing", "hits", "599", "state=table "), (report.TL_TYPED,)),
+        ("a reference cut short", pf_field("tag_links_ref", "ok", "0"), (report.TL_REF,)),
+        ("a set not asked for", pf_drop("engine=core what=year "), (report.TL_SETS,)),
+        ("a page at the limit", pf_field("tag_links_rebuilt", "page_ms", "30.00"), ()),
+        ("a page past it", pf_field("tag_links_rebuilt", "page_ms", "30.01"), (report.TL_FAST,)),
+        ("no page", pf_field("tag_links_rebuilt", "page_ms", "-1.00"), (report.TL_FAST,)),
+        ("a search that made the table", pf_field("tag_links_rebuilt", "ok", "0"), (report.TL_FAST,)),
+        ("an edit not in its file", te_bytes("tags/bpm_edit.flac", lambda d: d.replace(b"BPM=702", b"BPM=706")), (report.TL_FILES,)),
+        ("another field lost with it", te_bytes("tags/genre_edit.flac", lambda d: d.replace(b"COMMENT=", b"COMMENX=")), (report.TL_FILES,)),
+        ("a file not to be written", te_bytes("tags/both.mp3", lambda d: d + b"x"), (report.TL_FILES,)),
+        ("a file gone", lambda f: os.unlink(os.path.join(f, "tags", "none.flac")), (report.TL_FILES,)),
+        ("no record from before", lambda f: os.unlink(os.path.join(f, "tags-before.json")), (report.TL_FILES,)),
+        ("volume bookmarks in the copy", edit_file("measure.done", lambda lines: [l.replace("bookmarks=0", "bookmarks=2") for l in lines]),
+         (report.TL_LAUNCH,))):
+    check("tag links: " + tl_what, tl_verdict(tl_change), te_fails(*tl_failed) if tl_failed else "pass")
+check("tag links: a launch with no such trial", report.tag_links_verdict(os.path.join(FIXTURES, FI_OK)), te_fails(report.TL_RAN))
+check("tag links: no section without the trial", report.tag_links_lines([fi_launch]), [])
+with tempfile.TemporaryDirectory() as root:
+    tl_ok = tl_launch(os.path.realpath(root))
+    tl_report = report.tag_links_lines([report.tag_launch(tl_ok)])
+    check("tag links: the label report's section", (tl_report[0], sum(1 for line in tl_report if "| pass |" in line)),
+          ("## Tag links", 8))
+    check_true("tag links: the wait right after the launch, in words",
+               any("those of the whole text 900.0 ms after its last key; 2 of 7" in line for line in tl_report))
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-links-verdict", tl_ok], stdout=subprocess.PIPE, text=True)
+    check("tag links: the command exits 0 and prints pass", (done.returncode, done.stdout), (0, "pass\n"))
+    pf_field("tag_links_case", "ok", "0")(tl_ok)
+    done = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "--tag-links-verdict", tl_ok], stdout=subprocess.PIPE, text=True)
+    check("tag links: and 2 on a fail", (done.returncode, done.stdout), (2, te_fails(report.TL_CASES) + "\n"))
+check("tag links: the generator's cases are the report's", {c["case"]: c["action"] == "edit" for c in tl_fake.fixture.CASES},
+      {name: field is not None for name, field in report.TAG_LINKS_CASES.items()})
+for tl_name, tl_tags in tl_fake.fixture.FILES.items():
+    check("tag links: %s reads back as made" % tl_name, report.read_tags(tl_name, tl_fake.fixture.file_bytes(tl_name)).fields,
+          dict(tl_tags))
+TL_TRIAL = ST_PROBE_ALL[ST_PROBE_ALL.index('// --- Trial kind "tag_links"'):ST_PROBE_ALL.index("void runTagLinksTrial(")]
+check_true("tag links: the probe dispatches the kind", '[name isEqualToString:@"tag_links"]' in ST_PROBE_ALL)
+check("tag links: the probe knows each action", [action for action in sorted({c["action"] for c in tl_fake.fixture.CASES})
+                                                if 'action == "%s"' % action not in TL_TRIAL], [])
+check("tag links: and asks for each set", [what for what in report.TAG_LINKS_SETS[3:] if 'add("%s"' % what not in TL_TRIAL], [])
+with tempfile.TemporaryDirectory() as root:
+    os.makedirs(os.path.join(root, "out", "x"))
+    tl_trial = tl_fake.fixture.make_files(os.path.realpath(root), os.path.join(os.path.realpath(root), "out", "x"))
+    tl_lines = [line.split("\t") for line in tl_fake.run(tl_trial, 0, 1)]
+for tl_tag in ("trial_begin", "tag_links_files", "tag_links_typing", "tag_links_ref", "tag_links_memory", "tag_links_set",
+               "tag_links_rebuilt", "trial_end"):
+    tl_at = TL_TRIAL.index('note("%s",' % tl_tag) + len('note("%s",' % tl_tag)
+    tl_text = "".join(re.findall(r'"([^"]*)"', TL_TRIAL[tl_at:TL_TRIAL.index("(unsigned long)", tl_at)]))
+    check("tag links: the fake's %s has the probe's fields, in order" % tl_tag,
+          re.findall(r"(\w+)=", next(line[2] for line in tl_lines if line[0] == "# " + tl_tag)), re.findall(r"(\w+)=", tl_text))
 
 # The command line.
 with tempfile.TemporaryDirectory() as folder:
