@@ -23,7 +23,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Index available images
+      - name: Install WebP tools
+        run: sudo apt-get update && sudo apt-get install -y webp
+      - name: Build responsive previews and index available images
         run: python3 Scripts/site.py --build
       - name: Check publication deny-list
         run: python3 .github/scripts/check-site.py
