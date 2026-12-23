@@ -213,6 +213,7 @@ void testStartText() {
 void testChangeOf() {
     const Field title{"TITLE", "title", true};
     const Field number{"TRACKNUMBER", "track number", true};
+    const Field genre{"GENRE", "genre", true};
     const struct {
         const char *name;
         Field field;
@@ -231,6 +232,11 @@ void testChangeOf() {
         {"no tag, a text", title, {}, "B", true, {"B"}, Refusal::None},
         {"one value stays one, semicolons included", title, {"A"}, "A; B", true, {"A; B"}, Refusal::None},
         {"no value too", title, {}, "A; B", true, {"A; B"}, Refusal::None},
+        {"but a genre parts at one", genre, {"A"}, "A; B", true, {"A", "B"}, Refusal::None},
+        {"with none stored too", genre, {}, "A; B", true, {"A", "B"}, Refusal::None},
+        {"two genres in one text, one changed", genre, {"A; B"}, "A; C", true, {"A", "C"}, Refusal::None},
+        {"or neither", genre, {"A; B"}, "A; B", false, {}, Refusal::None},
+        {"one genre, with nothing to part", genre, {"A"}, "B", true, {"B"}, Refusal::None},
         {"one of two changed", title, {"A", "B"}, "A; C", true, {"A", "C"}, Refusal::None},
         {"one of two removed", title, {"A", "B"}, "A", true, {"A"}, Refusal::None},
         {"one more", title, {"A", "B"}, "A;B;C", true, {"A", "B", "C"}, Refusal::None},

@@ -49,6 +49,9 @@ the end of the editing alone doesn't say whether the user left. The text is take
 if the view is still in the same window and visible. A quit in that turn saves nothing. A refused text closes the field with a
 beep; on Return it leaves the field open.
 
+A `;` parts several stored values and stays text in a field with one value or none, as a title can have one. In a genre it
+always parts: that is how a second genre is added (`changeOf`).
+
 ## What isn't editable
 
 | What | Where it is refused |

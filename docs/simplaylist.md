@@ -117,7 +117,7 @@ Check a column to show it and drag a shown one to move it. List keeps at least o
 In List and Rows, click the text of a track that is already the only one selected. A moment later, once a second click can no longer make it a double-click, a field opens over that text with the tag as the file has it. A double-click still plays. Grid has no editing.
 
 - **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
-- An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again.
+- An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again. In Genre a `;` always separates two genres, so a second one is added by typing it after a `;`.
 - A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
 - **Editable** - Artist, Album, Title, Date, Genre, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%composer%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`, in a custom column only for Genre, Comment, Composer, Publisher, Label, Remixer and Mood, as any other name could be a component's field; Rows leaves missing values blank, and a click in the column's empty place opens the field.
 - **Key** - Shown and changed under the name the file has: `INITIAL KEY` (MP3, AIFF and WAV) or `INITIALKEY` (FLAC and M4A). A file with both shows `INITIAL KEY`.

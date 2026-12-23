@@ -317,7 +317,8 @@ inline bool isNumberOfTotal(std::string_view text) {
 }
 
 // What the typed text does to the field. The text the field started with writes nothing, whatever is in it. Several stored
-// values are split at ; again; none or one becomes one value, semicolons included.
+// values are split at ; again; none or one becomes one value, semicolons included, but for a genre, where ; always parts two:
+// a second genre is added that way, and one text with two in it is no genre.
 inline Change changeOf(const Field &field, const std::vector<std::string> &rawValues, const std::string &startText,
                        const std::string &typed) {
     Change change;
@@ -325,7 +326,7 @@ inline Change changeOf(const Field &field, const std::vector<std::string> &rawVa
     const std::string clean = withoutControls(typed);
     const std::string_view text = trimmed(clean);
     std::vector<std::string> values;
-    if (rawValues.size() > 1) {
+    if (rawValues.size() > 1 || field.tag == "GENRE") {
         values = split(text);
     } else if (!text.empty()) {
         values.emplace_back(text);
