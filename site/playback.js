@@ -257,6 +257,11 @@
         if (wave) {
           strip = await track.waveform();
         } else {
+          // The seekbar is the only card that moves without interaction.
+          if (card && [...visible].some(p => p.card && p.kind==='waveform')) {
+            await track.waveform();
+            if (events.signal.aborted) return;
+          }
           const file = kind==='spectrum' || kind==='spectrogram' ? 'frequencies.webp' : 'stereo.bin';
           if (card && track.clip && dataFiles[track.preview+file] &&
               state.time >= initialTime && state.time < motionClip.start + motionClip.duration) {
