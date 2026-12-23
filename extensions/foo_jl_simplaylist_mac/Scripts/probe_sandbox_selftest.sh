@@ -6458,6 +6458,9 @@ output_has "says so" "the numbers couldn't be written to $ROOT/out/ss5.search_st
 /bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: tag editing (S47)"
+# These launches have no volume bookmarks, so a file open on the mount fails them: a mount without the run copy in it.
+mkdir -p "$FAKE/mount"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE/mount" > "$ROOT/local.conf"
 TAG_FIXTURE_SCRIPT="$(cd "$(dirname "$DRIVER")" && pwd)/fixtures/make_tag_fixture.py"
 printf '%s\n' "$(cd "$(dirname "$DRIVER")/../Tests" && pwd)/fake_tag_edit.py" > "$FAKE/tag_edit_module"
 expect_measure "it needs a label" 1 -- --tag-edit
@@ -6533,6 +6536,7 @@ expect_measure "engines that find different tracks fail it" 2 -- --tag-links --l
 output_has "says which check" "Tag links: fail: Each link and typed text finds the reference's tracks, the same ones on both engines"
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
+printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
 
 section "measure_open_path.sh: group pattern (P9-5)"
 expect_measure "it needs a label" 1 -- --group-pattern
