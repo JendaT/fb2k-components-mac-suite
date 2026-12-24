@@ -10668,7 +10668,7 @@ te_catalogue = json.loads(te_make.make_trial("/x", "/y", "/z")["custom_columns"]
 check("tag editing: each custom column laid out is in the catalogue, or it counts as deleted",
       sorted({c["id"] for case in te_make.trial_cases() for c in json.loads(case["rows_columns"])["columns"]
               if c["id"].startswith("custom.")} - {c["id"] for c in te_catalogue}), [])
-with open(os.path.join(HERE, "..", "src", "Core", "TagEditRules.h"), encoding="utf-8") as f:
+with open(os.path.join(HERE, "..", "..", "..", "core", "simplaylist", "TagEditRules.h"), encoding="utf-8") as f:
     check_true("tag editing: the trial's Key column has the built-in pattern",
                'kKeyPattern[] = "%s"' % te_make.COLUMNS["INITIAL KEY"][2] in f.read())
 
