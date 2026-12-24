@@ -23,12 +23,11 @@
 // TEST_DEPS: src/Core/IntakeTagReview.mm src/Core/IntakePath.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeEnvelope.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSettingsParse.mm
-// TEST_DEPS: src/Core/IntakeSemver.mm src/Core/IntakeMutationLane.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeMutationLane.h"
+#include "intake/IntakeMutationLane.h"
 #include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeTagFlowRules.h"
 #include "TestHarness.h"

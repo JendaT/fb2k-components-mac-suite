@@ -18,9 +18,9 @@
 
 #include <string>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Values match the `log_level` preference (PLAN.md 3.9): 0 to 2. A message is
 // delivered when its level is at or below the threshold, so Error always
@@ -62,4 +62,4 @@ inline void logError(const std::string &message) { logError(message.c_str()); }
 inline void logInfo(const std::string &message) { logInfo(message.c_str()); }
 inline void logDebug(const std::string &message) { logDebug(message.c_str()); }
 
-} // namespace intake
+JL_COMPONENT_END

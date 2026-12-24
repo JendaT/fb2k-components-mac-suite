@@ -144,7 +144,7 @@
 
 #include "IntakeIncome.h"       // IncomeFolder
 #include "IntakeNames.h"
-#include "IntakeWatchFilter.h"  // WatchEventId, kWatchSinceNow
+#include "intake/IntakeWatchFilter.h"  // WatchEventId, kWatchSinceNow
 #include "IntakeWatchSet.h"     // MountEntry, LinkReader, WatchSet
 
 namespace intake JL_HIDDEN {

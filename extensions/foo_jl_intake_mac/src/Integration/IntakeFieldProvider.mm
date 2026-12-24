@@ -17,7 +17,7 @@
 
 #include "../Core/IntakeFieldState.h"
 #include "../Core/IntakeFields.h"
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
 #include "../Core/IntakeView.h"
 #include "../Core/IntakeVolumeTable.h"

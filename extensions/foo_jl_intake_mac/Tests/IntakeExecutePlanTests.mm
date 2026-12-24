@@ -8,8 +8,8 @@
 //  10 and "and N more"), and a real dry run against the mock.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeMutationResult.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeLog.mm src/Core/IntakeActionTable.mm
+// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeDecorationMap.mm src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm

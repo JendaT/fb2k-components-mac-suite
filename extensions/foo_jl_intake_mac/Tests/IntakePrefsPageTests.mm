@@ -56,14 +56,14 @@
 //  skipped when hidden; the settings watch re-reads for the flow's
 //  notification object only, at once while shown, once when shown again.
 //
-// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm src/Core/IntakePrefsLayout.mm src/Core/IntakeLog.mm src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm src/Core/IntakePath.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakePrefsPage.h"
 #import "../src/UI/IntakePrefsSetup.h"
-#include "../src/Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "TestHarness.h"
 
 #include <algorithm>

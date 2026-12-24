@@ -15,7 +15,7 @@
 #include "IntakeMounts.h"
 #include "IntakeNativePath.h"
 
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeSidecarMembers.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
 #include "../Core/IntakeView.h"

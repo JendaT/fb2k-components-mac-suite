@@ -10,9 +10,8 @@
 //  records only.
 //
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakePath.mm
-// TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeLog.mm src/Core/IntakeDecorationMap.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeMountAliases.mm src/Core/IntakeDecorStats.mm
-// TEST_DEPS: src/Core/IntakeWatchFilter.mm
+// TEST_DEPS: src/Core/IntakeSnapshot.mm src/Core/IntakeDecorationMap.mm
+// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm
@@ -21,7 +20,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeDecorStats.h"
+#include "intake/IntakeDecorStats.h"
 #include "../src/Core/IntakeLoadPolicy.h"
 #include "../src/Core/IntakePath.h"
 #include "TestHarness.h"

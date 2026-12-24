@@ -31,9 +31,9 @@
 #include <utility>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct PathKeyHash {
     using is_transparent = void;
@@ -97,4 +97,4 @@ private:
     std::vector<bool> hasLength_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

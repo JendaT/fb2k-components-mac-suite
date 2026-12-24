@@ -6,7 +6,7 @@
 #include "IntakeSidecarMembers.h"
 
 #include "IntakeEnvelope.h"
-#include "IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "IntakePath.h"
 #include "IntakeStatusModel.h"
 

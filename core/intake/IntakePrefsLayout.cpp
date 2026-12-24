@@ -1,15 +1,15 @@
 //
-//  IntakePrefsLayout.mm
+//  IntakePrefsLayout.cpp
 //  foo_jl_intake
 //
 //  See IntakePrefsLayout.h.
 //
 
-#include "IntakePrefsLayout.h"
+#include "intake/IntakePrefsLayout.h"
 
 #include <cmath>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 namespace prefs_layout {
 
 namespace {
@@ -51,4 +51,4 @@ PageLayout cardFrames(const CardHeights &heights, int columns, double cardsTop) 
 }
 
 }  // namespace prefs_layout
-}  // namespace intake
+JL_COMPONENT_END

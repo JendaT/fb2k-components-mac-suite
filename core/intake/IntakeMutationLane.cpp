@@ -1,11 +1,11 @@
 //
-//  IntakeMutationLane.mm
+//  IntakeMutationLane.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeMutationLane.h"
+#include "intake/IntakeMutationLane.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 LaneHolder laneHolderFor(const CliRequest &request) {
     if (!isMutatingCommand(request.command)) return LaneHolder::None;
@@ -44,4 +44,4 @@ bool MutationLane::finish(uint64_t token) {
     return true;
 }
 
-} // namespace intake
+JL_COMPONENT_END

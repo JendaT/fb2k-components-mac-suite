@@ -1,13 +1,13 @@
 //
-//  IntakeLog.mm
+//  IntakeLog.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeLog.h"
+#include "intake/IntakeLog.h"
 
 #include <atomic>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -62,4 +62,4 @@ void logUnfiltered(LogLevel level, const char *message) {
     g_backend.load(std::memory_order_acquire)(level, msg.c_str());
 }
 
-} // namespace intake
+JL_COMPONENT_END

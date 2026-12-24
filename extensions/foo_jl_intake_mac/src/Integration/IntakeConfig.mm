@@ -5,7 +5,7 @@
 
 #include "IntakeConfig.h"
 
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeSettingsParse.h"
 #include "../Core/IntakeTint.h"
 

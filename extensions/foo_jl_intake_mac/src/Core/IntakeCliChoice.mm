@@ -5,7 +5,7 @@
 
 #include "IntakeCliChoice.h"
 
-#include "IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "IntakeProcess.h"
 #include "IntakeSettingsParse.h"
 

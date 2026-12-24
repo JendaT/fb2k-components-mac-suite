@@ -13,7 +13,7 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm src/Core/IntakeWatchSet.mm
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeCommandArgs.mm
 //
 
 #import <Foundation/Foundation.h>

@@ -19,10 +19,10 @@
 //  Hermetic: the mock only, temp directories only.
 //
 // TEST_FRAMEWORKS: CoreServices
-// TEST_DEPS: src/Core/IntakeWatcher.mm src/Core/IntakeWatchFilter.mm src/Core/IntakeDebounce.mm
+// TEST_DEPS: src/Core/IntakeWatcher.mm
 // TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakePath.mm
@@ -39,7 +39,7 @@
 #include <CoreServices/CoreServices.h>
 
 #include "../src/Core/IntakeLoader.h"
-#include "../src/Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../src/Core/IntakeWatcher.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"

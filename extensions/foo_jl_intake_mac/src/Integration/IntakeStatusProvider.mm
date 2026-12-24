@@ -58,7 +58,7 @@
 #include "IntakeStatusProvider.h"
 
 #include "../Core/IntakeActivityStatus.h"
-#include "../Core/IntakeCallbackList.h"
+#include "intake/IntakeCallbackList.h"
 #include "../../../../shared/jl_status_api.h"
 
 #include <optional>

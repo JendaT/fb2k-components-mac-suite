@@ -29,7 +29,7 @@
 //  row, opened the card grows by its views; opening, closing and clicking its
 //  triangle or title reach the page. Only NSApplication is started.
 //
-// TEST_DEPS: src/UI/IntakePrefsCards.mm src/Core/IntakePrefsLayout.mm
+// TEST_DEPS: src/UI/IntakePrefsCards.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>

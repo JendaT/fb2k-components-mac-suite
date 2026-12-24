@@ -1,11 +1,11 @@
 //
-//  IntakeDecorStats.mm
+//  IntakeDecorStats.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeDecorStats.h"
+#include "intake/IntakeDecorStats.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 constexpr std::memory_order kRelaxed = std::memory_order_relaxed;
@@ -27,8 +27,8 @@ void DecorStats::noteBatch(uint64_t items, uint64_t micros) {
     batchMicrosTotal_.fetch_add(micros, kRelaxed);
     lastBatchItems_.store(items, kRelaxed);
     lastBatchMicros_.store(micros, kRelaxed);
-    uint64_t max = batchMicrosMax_.load(kRelaxed);
-    while (micros > max && !batchMicrosMax_.compare_exchange_weak(max, micros, kRelaxed)) {
+    uint64_t longest = batchMicrosMax_.load(kRelaxed);
+    while (micros > longest && !batchMicrosMax_.compare_exchange_weak(longest, micros, kRelaxed)) {
     }
 }
 
@@ -55,4 +55,4 @@ std::string DecorStats::formatLine(const DecorStatsFigures &f) {
            std::to_string(f.loads) + ", invalidations " + std::to_string(f.invalidations);
 }
 
-} // namespace intake
+JL_COMPONENT_END

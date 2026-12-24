@@ -33,7 +33,7 @@
 #include "IntakeCapabilities.h"
 #include "IntakeDoctor.h"
 #include "IntakeEnvelope.h"
-#include "IntakeMutationLane.h"
+#include "intake/IntakeMutationLane.h"
 #include "IntakeNames.h"
 #include "IntakeSetupSpec.h"
 

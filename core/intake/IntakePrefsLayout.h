@@ -36,9 +36,9 @@
 #include <algorithm>
 #include <array>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 namespace prefs_layout {
 
 // The suite's card design (Waveform Seekbar's preferences).
@@ -157,4 +157,4 @@ struct PageLayout {
 PageLayout cardFrames(const CardHeights &heights, int columns, double cardsTop);
 
 }  // namespace prefs_layout
-}  // namespace intake
+JL_COMPONENT_END

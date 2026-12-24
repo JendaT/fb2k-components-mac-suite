@@ -74,7 +74,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
-#include "IntakePathMap.h"
+#include "intake/IntakePathMap.h"
 #include "IntakeView.h"
 #include "IntakeVolumeTable.h"
 

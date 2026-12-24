@@ -65,7 +65,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/IntakePrefsLayout.h"
+#include "intake/IntakePrefsLayout.h"
+#include "../Core/IntakeNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

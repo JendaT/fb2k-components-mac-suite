@@ -20,7 +20,7 @@
 // TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm
 // TEST_DEPS: src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakePath.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 //

@@ -371,7 +371,7 @@
 #include "../../../../shared/jl_decorator_api.h"
 
 #include "../Core/IntakeAutoScan.h"
-#include "../Core/IntakeMutationLane.h"
+#include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
 #include "../Core/IntakeRootErrors.h"

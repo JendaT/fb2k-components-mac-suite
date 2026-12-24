@@ -9,8 +9,8 @@
 //  it. Synthetic ids and paths only.
 //
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeLog.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeStatusModel.mm
+// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm
 //
 

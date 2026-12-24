@@ -17,7 +17,7 @@
 //  the assign argv of both entries.
 //  Synthetic records only.
 //
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm
+// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeReviewRule.mm
 //
 

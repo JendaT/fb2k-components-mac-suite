@@ -1,13 +1,13 @@
 //
-//  IntakeDebounce.mm
+//  IntakeDebounce.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeDebounce.h"
+#include "intake/IntakeDebounce.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -45,4 +45,4 @@ bool DebounceWindow::fire(TimePoint now) {
     return true;
 }
 
-} // namespace intake
+JL_COMPONENT_END

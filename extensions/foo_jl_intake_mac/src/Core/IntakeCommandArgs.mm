@@ -5,7 +5,7 @@
 
 #include "IntakeCommandArgs.h"
 
-#include "IntakeSemver.h"
+#include "intake/IntakeSemver.h"
 
 #include <algorithm>
 #include <unordered_set>

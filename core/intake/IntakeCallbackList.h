@@ -32,9 +32,9 @@
 #include <mutex>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 template <typename T>
 class CallbackList {
@@ -94,4 +94,4 @@ private:
     std::vector<T *> list_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

@@ -27,9 +27,9 @@
 #include <string>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The pop-up's items in order: the presets, then "Other…" (U+2026).
 const std::vector<std::string> &rejectReasonChoices();
@@ -48,4 +48,4 @@ std::string rejectReasonFor(size_t choice, const std::string &freeText);
 // yet, SIZE_MAX, or past the end) the first preset, "Already in library".
 size_t rejectInitialChoice(size_t lastChoice);
 
-} // namespace intake
+JL_COMPONENT_END

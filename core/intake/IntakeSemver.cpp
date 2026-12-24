@@ -1,11 +1,11 @@
 //
-//  IntakeSemver.mm
+//  IntakeSemver.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeSemver.h"
+#include "intake/IntakeSemver.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -48,4 +48,4 @@ bool semverAtLeast(std::string_view version, int major, int minor, int patch) {
     return v.patch >= patch;
 }
 
-} // namespace intake
+JL_COMPONENT_END

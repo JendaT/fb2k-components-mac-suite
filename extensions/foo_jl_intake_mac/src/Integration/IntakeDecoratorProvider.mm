@@ -48,10 +48,10 @@
 #include "IntakeFieldProvider.h"
 #include "IntakeNativePath.h"
 
-#include "../Core/IntakeDecorStats.h"
+#include "intake/IntakeDecorStats.h"
 #include "../Core/IntakeDecorationMap.h"
 #include "../Core/IntakeGroupBadge.h"
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeView.h"
 #include "../../../../shared/jl_decorator_api.h"
 

@@ -51,12 +51,12 @@
 //
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeLog.mm src/Core/IntakeSemver.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakePath.mm
 // TEST_DEPS: src/Core/IntakeMountAliases.mm src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
-// TEST_DEPS: src/Core/IntakeIncome.mm src/Core/IntakeWatchSet.mm src/Core/IntakeWatchFilter.mm
+// TEST_DEPS: src/Core/IntakeIncome.mm src/Core/IntakeWatchSet.mm
 // TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm src/Core/IntakeRootErrors.mm
 // TEST_DEPS: src/Core/IntakeLibraryIndex.mm src/Core/IntakeSwapPlanner.mm
@@ -68,7 +68,7 @@
 
 #include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeLoader.h"
-#include "../src/Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../src/Core/IntakeRootErrors.h"
 #include "../src/Core/IntakeWatchSet.h"
 #include "MockCliSupport.h"

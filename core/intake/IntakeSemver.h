@@ -21,9 +21,9 @@
 
 #include <string_view>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct SemVer {
     int major = 0;
@@ -49,4 +49,4 @@ inline bool cliSupportsPerRootResume(std::string_view cliVersion) {
     return semverAtLeast(cliVersion, 0, 2, 1);
 }
 
-} // namespace intake
+JL_COMPONENT_END

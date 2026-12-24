@@ -1,11 +1,11 @@
 //
-//  IntakeRejectReason.mm
+//  IntakeRejectReason.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeRejectReason.h"
+#include "intake/IntakeRejectReason.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -46,4 +46,4 @@ size_t rejectInitialChoice(size_t lastChoice) {
     return lastChoice < rejectReasonChoices().size() ? lastChoice : 0;
 }
 
-} // namespace intake
+JL_COMPONENT_END

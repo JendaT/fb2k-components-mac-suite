@@ -40,9 +40,9 @@
 #include <unordered_set>
 #include <vector>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // An FSEventStreamEventId. kWatchSinceNow (kFSEventStreamEventIdSinceNow,
 // checked in IntakeWatcher.mm) starts a stream from its creation, with no
@@ -94,4 +94,4 @@ private:
     std::unordered_set<std::string> seen_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

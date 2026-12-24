@@ -1,27 +1,19 @@
 //
-//  IntakeMutationLaneTests.mm
-//  foo_jl_intake_mac
+//  IntakeMutationLaneTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeMutationLane (doc 04 v1.2 "Mutation lane"): the
 //  holder kind per request, single flight, a real mutating call keeping the
 //  lane through its 10 s report, the dry-run release at the report with its
-//  late result discarded, stale tokens, and the busy lane disabling the
-//  mutating menu items (IntakeActionTable) until it is free again. B12: the
-//  background scan's own holder, kept through its 10 s report, named
-//  "(scan running)" in the menu; the count of acquires the chunked propose
-//  reads.
-//
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm
-// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm
+//  late result discarded, and stale tokens. B12: the background scan's own
+//  holder, kept through its 10 s report; the count of acquires the chunked
+//  propose reads.
 //
 
-#import <Foundation/Foundation.h>
+#include "intake/IntakeMutationLane.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakeActionTable.h"
-#include "../src/Core/IntakeMutationLane.h"
-#include "TestHarness.h"
-
-using namespace intake;
+using namespace jl::intake;
 
 static CliRequest req(CliCommand command, bool dryRun = false) {
     CliRequest r;
@@ -89,25 +81,6 @@ static void testTagWrite() {
           "nothing else starts while it runs, another tag write neither");
     CHECK(!lane.reportBudget(t) && lane.tagWriteRunning(), "it keeps the lane at its 10 s report (never killed)");
     CHECK(lane.finish(t) && !lane.busy() && !lane.tagWriteRunning(), "free after its exit; its result applies");
-
-    // The menu: mutating items disabled with "(tag write running)", the
-    // 30 min form with the pid once its entry passed the deadline.
-    IntakeRecord resolved;
-    resolved.id = "itk_0000000b";
-    resolved.status = IntakeStatus::Resolved;
-    ActionContext c;
-    c.cliConfigured = true;
-    c.laneBusy = true;
-    c.tagWriteRunning = true;
-    ActionTable busy = buildActionTable({&resolved}, c, {IntakeAction::Propose, IntakeAction::Refresh});
-    const ActionEntry *propose = findEntry(busy, IntakeAction::Propose);
-    CHECK(propose && !propose->enabled && propose->title == "Propose (tag write running)",
-          "\"(tag write running)\"");
-    c.stuckTagWritePid = 1234;
-    busy = buildActionTable({&resolved}, c, {IntakeAction::Propose, IntakeAction::Refresh});
-    propose = findEntry(busy, IntakeAction::Propose);
-    CHECK(propose && propose->title == "Propose (tag write running 30+ min, pid 1234)",
-          "\"(tag write running 30+ min, pid N)\" after the deadline");
 }
 
 static void testScan() {
@@ -195,58 +168,13 @@ static void testAcquisitions() {
     CHECK_EQ(lane.acquisitions(), 3, "unchanged once free: a later read tells whether the lane was taken since");
 }
 
-static void testMenuWhileBusy() {
-    g_context = "menu-busy";
-    IntakeRecord r;
-    r.id = "itk_0000000b";
-    r.rootPath = r.rootKey = "/income/dump/Fixture Artist - Resolved Album";
-    r.status = IntakeStatus::Resolved;
-    ActionContext c;
-    c.cliConfigured = true;
-    c.cli.cli = "0.2.1";
-    MutationLane lane;
-
-    auto table = [&]() {
-        c.laneBusy = lane.busy();
-        c.executeRunning = lane.executeRunning();
-        return buildActionTable({&r}, c);
-    };
-    CHECK(findEntry(table(), IntakeAction::Propose)->enabled, "free lane: Propose enabled");
-    const uint64_t t = lane.acquire(LaneHolder::Mutating);
-    ActionTable busy = table();
-    CHECK(!findEntry(busy, IntakeAction::Propose)->enabled, "busy: Propose disabled");
-    CHECK(!findEntry(busy, IntakeAction::Reject)->enabled, "busy: Reject disabled");
-    CHECK(findEntry(busy, IntakeAction::Refresh)->enabled, "busy: Refresh enabled");
-    lane.finish(t);
-    CHECK(findEntry(table(), IntakeAction::Propose)->enabled, "free again: enabled");
-    const uint64_t e = lane.acquire(LaneHolder::Execute);
-    CHECK(findEntry(table(), IntakeAction::Propose)->title == "Propose (execute running)",
-          "execute running is named");
-    lane.finish(e);
-    const uint64_t s = lane.acquire(LaneHolder::Scan);
-    c.scanRunning = lane.scanRunning();
-    ActionTable scanning = table();
-    CHECK(!findEntry(scanning, IntakeAction::Propose)->enabled &&
-              findEntry(scanning, IntakeAction::Propose)->title == "Propose (scan running)",
-          "a background scan is named");
-    lane.finish(s);
-    c.scanRunning = lane.scanRunning();
-    CHECK(findEntry(table(), IntakeAction::Propose)->enabled &&
-              findEntry(table(), IntakeAction::Propose)->title == "Propose",
-          "enabled and unlabelled again after it");
-}
-
-int main() {
-    @autoreleasepool {
-        testHolderKinds();
-        testSingleFlight();
-        testDryRun();
-        testExecute();
-        testScan();
-        testTagWrite();
-        testBootstrap();
-        testAcquisitions();
-        testMenuWhileBusy();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testHolderKinds();
+    testSingleFlight();
+    testDryRun();
+    testExecute();
+    testScan();
+    testTagWrite();
+    testBootstrap();
+    testAcquisitions();
 }

@@ -5,7 +5,7 @@
 
 #include "IntakeNativePath.h"
 
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeSlowVolumeGuard.h"
 
 #include <chrono>

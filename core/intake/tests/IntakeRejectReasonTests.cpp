@@ -1,20 +1,18 @@
 //
-//  IntakeRejectReasonTests.mm
-//  foo_jl_intake_mac
+//  IntakeRejectReasonTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeRejectReason: the Reject… sheet's preset list, the
 //  reason a choice and the free text give, and the choice a sheet opens on.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeRejectReason.h"
-#include "TestHarness.h"
+#include "intake/IntakeRejectReason.h"
+#include "intake/tests/Suite.h"
 
 #include <cstdint>
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static void testChoices() {
     g_context = "choices";
@@ -51,11 +49,8 @@ static void testInitialChoice() {
     CHECK_EQ(rejectInitialChoice(4), 0, "past the end: the first preset");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testChoices();
-        testReason();
-        testInitialChoice();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testChoices();
+    testReason();
+    testInitialChoice();
 }

@@ -7,7 +7,7 @@
 
 #include "IntakeErrorMap.h"
 #include "IntakePath.h"
-#include "IntakeWatchFilter.h"
+#include "intake/IntakeWatchFilter.h"
 
 #include <algorithm>
 #include <string_view>

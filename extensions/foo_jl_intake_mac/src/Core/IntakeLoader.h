@@ -186,7 +186,7 @@
 #include "IntakeProcess.h"
 #include "IntakeSidecarMembers.h"
 #include "IntakeView.h"
-#include "IntakeWatchFilter.h"
+#include "intake/IntakeWatchFilter.h"
 #include "IntakeWatchSet.h"
 
 namespace intake JL_HIDDEN {

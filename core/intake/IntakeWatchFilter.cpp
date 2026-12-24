@@ -1,13 +1,13 @@
 //
-//  IntakeWatchFilter.mm
+//  IntakeWatchFilter.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeWatchFilter.h"
+#include "intake/IntakeWatchFilter.h"
 
 #include <utility>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -87,4 +87,4 @@ WatchBatch WatchBatchBuilder::take() {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

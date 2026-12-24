@@ -6,7 +6,7 @@
 #include "IntakeCliRunner.h"
 
 #include "IntakeCliChoice.h"
-#include "IntakeLog.h"
+#include "intake/IntakeLog.h"
 
 #include <cstdio>
 #include <memory>

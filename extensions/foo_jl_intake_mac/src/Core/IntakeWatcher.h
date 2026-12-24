@@ -88,9 +88,9 @@
 #include <vector>
 
 #include "IntakeAutoScan.h"  // AutoScanEvent
-#include "IntakeDebounce.h"
+#include "intake/IntakeDebounce.h"
 #include "IntakeNames.h"
-#include "IntakeWatchFilter.h"
+#include "intake/IntakeWatchFilter.h"
 
 namespace intake JL_HIDDEN {
 

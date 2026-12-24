@@ -9,11 +9,11 @@
 //  lookups of the tree's real file paths. Also prints the time of 5,000
 //  lookups over 2,000 roots (printed, not asserted). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeLog.mm src/Core/IntakeEnvelope.mm
+// TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeVersionGate.mm src/Core/IntakeCapabilities.mm
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeTargetPath.mm
 // TEST_DEPS: src/Core/IntakeFields.mm

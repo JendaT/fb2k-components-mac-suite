@@ -5,7 +5,7 @@
 
 #include "IntakeCapabilities.h"
 
-#include "IntakeSemver.h"
+#include "intake/IntakeSemver.h"
 
 #include <algorithm>
 

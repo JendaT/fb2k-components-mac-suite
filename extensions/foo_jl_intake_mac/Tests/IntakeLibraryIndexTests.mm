@@ -14,7 +14,7 @@
 //
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakePath.mm src/Core/IntakeMountAliases.mm src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeLog.mm
+// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeSettingsParse.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeWatchSet.mm

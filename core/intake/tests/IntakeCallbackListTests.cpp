@@ -1,6 +1,6 @@
 //
-//  IntakeCallbackListTests.mm
-//  foo_jl_intake_mac
+//  IntakeCallbackListTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeCallbackList (the status provider's host callbacks,
 //  B14): several callbacks, each once; null and repeats refused; removing
@@ -11,10 +11,8 @@
 //  removes (run under ASan with the other tests).
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeCallbackList.h"
-#include "TestHarness.h"
+#include "intake/IntakeCallbackList.h"
+#include "intake/tests/Suite.h"
 
 #include <atomic>
 #include <functional>
@@ -22,7 +20,7 @@
 #include <thread>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -155,14 +153,11 @@ static void testThreads() {
     CHECK(!list.contains(&comer) && list.contains(&steady), "ends as it was left");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testAddRemove();
-        testRound();
-        testRemoveDuringRound();
-        testAddDuringRound();
-        testReentrantRound();
-        testThreads();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testAddRemove();
+    testRound();
+    testRemoveDuringRound();
+    testAddDuringRound();
+    testReentrantRound();
+    testThreads();
 }

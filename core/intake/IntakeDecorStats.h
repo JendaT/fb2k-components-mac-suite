@@ -29,9 +29,9 @@
 #include <cstdint>
 #include <string>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct DecorStatsFigures {
     uint64_t loads = 0;
@@ -68,4 +68,4 @@ private:
     std::atomic<uint64_t> lastBatchMicros_{0};
 };
 
-} // namespace intake
+JL_COMPONENT_END

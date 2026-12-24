@@ -27,9 +27,9 @@
 
 #include <chrono>
 
-#include "IntakeNames.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 class DebounceWindow {
 public:
@@ -64,4 +64,4 @@ private:
     TimePoint last_{};
 };
 
-} // namespace intake
+JL_COMPONENT_END

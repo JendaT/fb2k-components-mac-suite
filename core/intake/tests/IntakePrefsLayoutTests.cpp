@@ -1,6 +1,6 @@
 //
-//  IntakePrefsLayoutTests.mm
-//  foo_jl_intake_mac
+//  IntakePrefsLayoutTests.cpp
+//  foo_jl_intake
 //
 //  The preferences page's card layout (Core/IntakePrefsLayout.h): the page
 //  widths (342, 660, 978) and card 8's width (302 at 1 column, 620 at 2 and
@@ -15,17 +15,15 @@
 //  and all stay inside the page's margins.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakePrefsLayout.h"
-#include "TestHarness.h"
+#include "intake/IntakePrefsLayout.h"
+#include "intake/tests/Suite.h"
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
 
-using namespace intake::prefs_layout;
+using namespace jl::intake::prefs_layout;
 
 namespace {
 
@@ -389,18 +387,15 @@ void testRandomHeights() {
 
 }  // namespace
 
-int main() {
-    @autoreleasepool {
-        testWidths();
-        testColumnTable();
-        testColumnsForWidth();
-        testFramesOneColumn();
-        testFramesTwoColumns();
-        testFramesThreeColumns();
-        testWideCardUnderTallest();
-        testGrowingCard();
-        testBadInputs();
-        testRandomHeights();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testWidths();
+    testColumnTable();
+    testColumnsForWidth();
+    testFramesOneColumn();
+    testFramesTwoColumns();
+    testFramesThreeColumns();
+    testWideCardUnderTallest();
+    testGrowingCard();
+    testBadInputs();
+    testRandomHeights();
 }

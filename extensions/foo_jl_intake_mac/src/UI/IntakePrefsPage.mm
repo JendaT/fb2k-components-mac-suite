@@ -9,7 +9,7 @@
 
 #import "../../../../shared/PreferencesCommon.h"
 
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 
 #include <algorithm>
 #include <cmath>

@@ -45,10 +45,10 @@
 #include <cstdint>
 #include <unordered_set>
 
-#include "IntakeCommandArgs.h"
-#include "IntakeNames.h"
+#include "intake/IntakeCliRequest.h"
+#include "common/Base.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class LaneHolder {
     None,
@@ -107,4 +107,4 @@ private:
     std::unordered_set<uint64_t> released_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

@@ -1,6 +1,6 @@
 //
-//  IntakeWatchFilterTests.mm
-//  foo_jl_intake_mac
+//  IntakeWatchFilterTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeWatchFilter: the CLI's isSidecarName rule
 //  (feature/intake-cli util.ts), the directory of a sidecar event, and the
@@ -8,14 +8,12 @@
 //  names ignored). Synthetic paths only.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeWatchFilter.h"
-#include "TestHarness.h"
+#include "intake/IntakeWatchFilter.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static void testSidecarNames() {
     g_context = "sidecar-names";
@@ -115,11 +113,8 @@ static void testBatchBuilder() {
     CHECK(moved.directoryEvents == 3 && moved.sidecarEvents == 1 && !moved.rescan, "counted apart");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testSidecarNames();
-        testEventDirectory();
-        testBatchBuilder();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSidecarNames();
+    testEventDirectory();
+    testBatchBuilder();
 }

@@ -135,7 +135,7 @@
 #include "../Core/IntakeCommandArgs.h"
 #include "../Core/IntakeLoadPolicy.h"
 #include "../Core/IntakeMountAliases.h"
-#include "../Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../Core/IntakeSettingsParse.h"
 #include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeSetupState.h"

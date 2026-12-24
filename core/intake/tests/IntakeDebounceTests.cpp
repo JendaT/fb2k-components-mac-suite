@@ -1,6 +1,6 @@
 //
-//  IntakeDebounceTests.mm
-//  foo_jl_intake_mac
+//  IntakeDebounceTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeDebounce with a fake clock: a lone event fires after
 //  the quiet time, a burst collapses into one firing, a writer that never
@@ -8,14 +8,12 @@
 //  event after a firing opens a new window. No real-time waits.
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeDebounce.h"
-#include "TestHarness.h"
+#include "intake/IntakeDebounce.h"
+#include "intake/tests/Suite.h"
 
 #include <chrono>
 
-using namespace intake;
+using namespace jl::intake;
 using namespace std::chrono_literals;
 
 using TP = DebounceWindow::TimePoint;
@@ -81,12 +79,9 @@ static void testOrderingAndReset() {
     CHECK(zero.fire(at(10ms)), "zero quiet fires at once");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testSingleEvent();
-        testBurst();
-        testCap();
-        testOrderingAndReset();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSingleEvent();
+    testBurst();
+    testCap();
+    testOrderingAndReset();
 }

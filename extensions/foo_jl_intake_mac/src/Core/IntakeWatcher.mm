@@ -5,7 +5,7 @@
 
 #include "IntakeWatcher.h"
 
-#include "IntakeLog.h"
+#include "intake/IntakeLog.h"
 
 #include <CoreServices/CoreServices.h>
 #include <dispatch/dispatch.h>

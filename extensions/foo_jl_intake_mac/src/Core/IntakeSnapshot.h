@@ -64,7 +64,7 @@
 
 #include "IntakeDecorationMap.h"
 #include "IntakeNames.h"
-#include "IntakePathMap.h"
+#include "intake/IntakePathMap.h"
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
 

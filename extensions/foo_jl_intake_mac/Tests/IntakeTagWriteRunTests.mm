@@ -11,8 +11,8 @@
 //
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeErrorMap.mm src/Core/IntakeLog.mm src/Core/IntakePath.mm
-// TEST_DEPS: src/Core/IntakeSemver.mm src/Core/IntakeSettingsParse.mm src/Core/IntakeExecuteTracker.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeErrorMap.mm src/Core/IntakePath.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeTagAddress.mm src/Core/IntakeMountAliases.mm
 // TEST_DEPS: src/Core/IntakeWatchSet.mm src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeTagReview.mm

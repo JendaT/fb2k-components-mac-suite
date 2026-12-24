@@ -12,12 +12,12 @@
 //  Hermetic: the "bundle" is a fresh temp directory, removed at the end;
 //  nothing in it is ever run.
 //
-// TEST_DEPS: src/Core/IntakeSettingsParse.mm src/Core/IntakeLog.mm
+// TEST_DEPS: src/Core/IntakeSettingsParse.mm
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCliChoice.h"
-#include "../src/Core/IntakeLog.h"
+#include "intake/IntakeLog.h"
 #include "../src/Core/IntakeProcess.h"
 #include "TestHarness.h"
 
