@@ -1,0 +1,13 @@
+[
+ {
+  "id": "itk_00000001",
+  "root_path": "/income/One",
+  "target_path": "/library/One",
+  "files": 10,
+  "artifacts": 2,
+  "skipped_shadows": 1
+ },
+ {
+  "id": "itk_00000002"
+ }
+]

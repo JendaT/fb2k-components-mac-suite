@@ -1,0 +1,11 @@
+{
+ "rules_dir": "/rules",
+ "dry_run": true,
+ "files": [
+  "/rules/a.yaml",
+  "/rules/b.yaml"
+ ],
+ "found": [
+  "a.yaml"
+ ]
+}

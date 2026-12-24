@@ -1,0 +1,917 @@
+# <>
+="refused"
+# <[]>
+ array=0
+# < >
+="refused"
+# <[ ]>
+ array=0
+# <null>
+="refused"
+# <[null]>
+ array=1
+/0 null=true
+# <true>
+="refused"
+# <[true]>
+ array=1
+/0 bool=true
+# < true >
+="refused"
+# <[ true ]>
+ array=1
+/0 bool=true
+# <True>
+="refused"
+# <[True]>
+="refused"
+# <nul>
+="refused"
+# <[nul]>
+="refused"
+# <"x">
+="refused"
+# <["x"]>
+ array=1
+/0 text="x"
+/0 units=1
+# <'x'>
+="refused"
+# <['x']>
+="refused"
+# <1>
+="refused"
+# <[1]>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <{}>
+ object=0
+# <[{}]>
+ array=1
+/0 object=0
+# <[]>
+ array=0
+# <[[]]>
+ array=1
+/0 array=0
+# <[1,2]>
+ array=2
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+/1 isInteger=true
+/1 integer=2
+/1 number=2
+# <[[1,2]]>
+ array=1
+/0 array=2
+/0/0 isInteger=true
+/0/0 integer=1
+/0/0 number=1
+/0/1 isInteger=true
+/0/1 integer=2
+/0/1 number=2
+# <[1 2]>
+="refused"
+# <[[1 2]]>
+="refused"
+# <{"a":1,"a":2}>
+ object=1
+/a isInteger=true
+/a integer=1
+/a number=1
+# <[{"a":1,"a":2}]>
+ array=1
+/0 object=1
+/0/a isInteger=true
+/0/a integer=1
+/0/a number=1
+# <{"a":1,"A":2}>
+ object=2
+/A isInteger=true
+/A integer=2
+/A number=2
+/a isInteger=true
+/a integer=1
+/a number=1
+# <[{"a":1,"A":2}]>
+ array=1
+/0 object=2
+/0/A isInteger=true
+/0/A integer=2
+/0/A number=2
+/0/a isInteger=true
+/0/a integer=1
+/0/a number=1
+# <{"":1}>
+ object=1
+/ isInteger=true
+/ integer=1
+/ number=1
+# <[{"":1}]>
+ array=1
+/0 object=1
+/0/ isInteger=true
+/0/ integer=1
+/0/ number=1
+# <{"a" : 1 }>
+ object=1
+/a isInteger=true
+/a integer=1
+/a number=1
+# <[{"a" : 1 }]>
+ array=1
+/0 object=1
+/0/a isInteger=true
+/0/a integer=1
+/0/a number=1
+# <{a:1}>
+="refused"
+# <[{a:1}]>
+="refused"
+# <{1:1}>
+="refused"
+# <[{1:1}]>
+="refused"
+# <{"a"}>
+="refused"
+# <[{"a"}]>
+="refused"
+# <{"a":}>
+="refused"
+# <[{"a":}]>
+="refused"
+# <[1,]>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[[1,]]>
+ array=1
+/0 array=1
+/0/0 isInteger=true
+/0/0 integer=1
+/0/0 number=1
+# <[,1]>
+="refused"
+# <[[,1]]>
+="refused"
+# <[1,,2]>
+="refused"
+# <[[1,,2]]>
+="refused"
+# <[,]>
+="refused"
+# <[[,]]>
+="refused"
+# <{"a":1,}>
+ object=1
+/a isInteger=true
+/a integer=1
+/a number=1
+# <[{"a":1,}]>
+ array=1
+/0 object=1
+/0/a isInteger=true
+/0/a integer=1
+/0/a number=1
+# <{,}>
+="refused"
+# <[{,}]>
+="refused"
+# <{,"a":1}>
+="refused"
+# <[{,"a":1}]>
+="refused"
+# <[1] x>
+="refused"
+# <[[1] x]>
+="refused"
+# <[1][2]>
+="refused"
+# <[[1][2]]>
+="refused"
+# <{}{}>
+="refused"
+# <[{}{}]>
+="refused"
+# <1 2>
+="refused"
+# <[1 2]>
+="refused"
+# <[1]\x0A\x09\x0D >
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[[1]\x0A\x09\x0D ]>
+ array=1
+/0 array=1
+/0/0 isInteger=true
+/0/0 integer=1
+/0/0 number=1
+# <[1]\x0C>
+="refused"
+# <[[1]\x0C]>
+="refused"
+# <[1]\x0B>
+="refused"
+# <[[1]\x0B]>
+="refused"
+# <\x0C[1]>
+="refused"
+# <[\x0C[1]]>
+="refused"
+# <[1>
+="refused"
+# <[[1]>
+="refused"
+# <{"a":1>
+="refused"
+# <[{"a":1]>
+="refused"
+# <"x>
+="refused"
+# <["x]>
+="refused"
+# <[1}>
+="refused"
+# <[[1}]>
+="refused"
+# </* c */[1]>
+="refused"
+# <[/* c */[1]]>
+="refused"
+# <[1]// c>
+="refused"
+# <[[1]// c]>
+="refused"
+# <[1 /* c */]>
+="refused"
+# <[[1 /* c */]]>
+="refused"
+# <# c\x0A[1]>
+="refused"
+# <[# c\x0A[1]]>
+="refused"
+# <{"caf\xC3\xA9":1,"cafe\xCC\x81":2}>
+ object=2
+/cafe\xCC\x81 isInteger=true
+/cafe\xCC\x81 integer=2
+/cafe\xCC\x81 number=2
+/caf\xC3\xA9 isInteger=true
+/caf\xC3\xA9 integer=1
+/caf\xC3\xA9 number=1
+# <[{"caf\xC3\xA9":1,"cafe\xCC\x81":2}]>
+ array=1
+/0 object=2
+/0/cafe\xCC\x81 isInteger=true
+/0/cafe\xCC\x81 integer=2
+/0/cafe\xCC\x81 number=2
+/0/caf\xC3\xA9 isInteger=true
+/0/caf\xC3\xA9 integer=1
+/0/caf\xC3\xA9 number=1
+# <{"cafe\xCC\x81":2,"caf\xC3\xA9":1}>
+ object=2
+/cafe\xCC\x81 isInteger=true
+/cafe\xCC\x81 integer=2
+/cafe\xCC\x81 number=2
+/caf\xC3\xA9 isInteger=true
+/caf\xC3\xA9 integer=1
+/caf\xC3\xA9 number=1
+# <[{"cafe\xCC\x81":2,"caf\xC3\xA9":1}]>
+ array=1
+/0 object=2
+/0/cafe\xCC\x81 isInteger=true
+/0/cafe\xCC\x81 integer=2
+/0/cafe\xCC\x81 number=2
+/0/caf\xC3\xA9 isInteger=true
+/0/caf\xC3\xA9 integer=1
+/0/caf\xC3\xA9 number=1
+# <\xEF\xBB\xBF[1]>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[\xEF\xBB\xBF[1]]>
+="refused"
+# <\xEF\xBB\xBF>
+="refused"
+# <[\xEF\xBB\xBF]>
+="refused"
+# < \xEF\xBB\xBF[1]>
+="refused"
+# <[ \xEF\xBB\xBF[1]]>
+="refused"
+# <[1]\x00>
+="refused"
+# <[[1]\x00]>
+="refused"
+# <\x00[1]>
+="refused"
+# <[\x00[1]]>
+="refused"
+# <[\x001]>
+="refused"
+# <[[\x001]]>
+="refused"
+# <"a\x00b">
+="refused"
+# <["a\x00b"]>
+="refused"
+# <[1]\x00[2]>
+="refused"
+# <[[1]\x00[2]]>
+="refused"
+# <\xFF\xFE[\x001\x00]\x00>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[\xFF\xFE[\x001\x00]\x00]>
+="refused"
+# <[\x001\x00]\x00>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[[\x001\x00]\x00]>
+="refused"
+# <\x00[\x001\x00]>
+ array=1
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+# <[\x00[\x001\x00]]>
+="refused"
+# <"\xFF">
+="refused"
+# <["\xFF"]>
+="refused"
+# <"a\xC3">
+="refused"
+# <["a\xC3"]>
+="refused"
+# <"\xC0\x80">
+="refused"
+# <["\xC0\x80"]>
+="refused"
+# <"\xED\xA0\xBD">
+="refused"
+# <["\xED\xA0\xBD"]>
+="refused"
+# <"\xF4\x90\x80\x80">
+="refused"
+# <["\xF4\x90\x80\x80"]>
+="refused"
+# <"\xF0\x9F\x98\x80">
+="refused"
+# <["\xF0\x9F\x98\x80"]>
+ array=1
+/0 text="\xF0\x9F\x98\x80"
+/0 units=2
+# <"\xEF\xBF\xBE">
+="refused"
+# <["\xEF\xBF\xBE"]>
+ array=1
+/0 text="\xEF\xBF\xBE"
+/0 units=1
+# <"\xEF\xBB\xBFx">
+="refused"
+# <["\xEF\xBB\xBFx"]>
+ array=1
+/0 text="x"
+/0 units=1
+# <[1]\xFF>
+="refused"
+# <[[1]\xFF]>
+="refused"
+# <"a\x09b">
+="refused"
+# <["a\x09b"]>
+="refused"
+# <"a\x0Ab">
+="refused"
+# <["a\x0Ab"]>
+="refused"
+# <"a\x01b">
+="refused"
+# <["a\x01b"]>
+="refused"
+# <"a\x7Fb">
+="refused"
+# <["a\x7Fb"]>
+ array=1
+/0 text="a\x7Fb"
+/0 units=3
+# <"cafe\xCC\x81">
+="refused"
+# <["cafe\xCC\x81"]>
+ array=1
+/0 text="cafe\xCC\x81"
+/0 units=5
+# <"\xE2\x80\xA8">
+="refused"
+# <["\xE2\x80\xA8"]>
+ array=1
+/0 text="\xE2\x80\xA8"
+/0 units=1
+# <"\x5C"\x5C\x5C\x5C/\x5Cb\x5Cf\x5Cn\x5Cr\x5Ct">
+="refused"
+# <["\x5C"\x5C\x5C\x5C/\x5Cb\x5Cf\x5Cn\x5Cr\x5Ct"]>
+ array=1
+/0 text=""\x5C/\x08\x0C\x0A\x0D\x09"
+/0 units=8
+# <"\x5Ca">
+="refused"
+# <["\x5Ca"]>
+="refused"
+# <"\x5C'">
+="refused"
+# <["\x5C'"]>
+="refused"
+# <"\x5C>
+="refused"
+# <["\x5C]>
+="refused"
+# <"\x5Cu0041">
+="refused"
+# <["\x5Cu0041"]>
+ array=1
+/0 text="A"
+/0 units=1
+# <"\x5CU0041">
+="refused"
+# <["\x5CU0041"]>
+="refused"
+# <"\x5Cu00e9">
+="refused"
+# <["\x5Cu00e9"]>
+ array=1
+/0 text="\xC3\xA9"
+/0 units=1
+# <"\x5Cu00E9">
+="refused"
+# <["\x5Cu00E9"]>
+ array=1
+/0 text="\xC3\xA9"
+/0 units=1
+# <"\x5Cu004">
+="refused"
+# <["\x5Cu004"]>
+="refused"
+# <"\x5Cu00g1">
+="refused"
+# <["\x5Cu00g1"]>
+="refused"
+# <"\x5Cu0000">
+="refused"
+# <["\x5Cu0000"]>
+ array=1
+/0 text="\x00"
+/0 units=1
+# <"a\x5Cu0000b">
+="refused"
+# <["a\x5Cu0000b"]>
+ array=1
+/0 text="a\x00b"
+/0 units=3
+# <"\x5Cud83d\x5Cude00">
+="refused"
+# <["\x5Cud83d\x5Cude00"]>
+ array=1
+/0 text="\xF0\x9F\x98\x80"
+/0 units=2
+# <"\x5Cud83d">
+="refused"
+# <["\x5Cud83d"]>
+ array=1
+/0 text="\xEF\xBF\xBD"
+/0 units=1
+# <"\x5Cude00">
+="refused"
+# <["\x5Cude00"]>
+ array=1
+/0 text="\xEF\xBF\xBD"
+/0 units=1
+# <"\x5Cude00\x5Cud83d">
+="refused"
+# <["\x5Cude00\x5Cud83d"]>
+ array=1
+/0 text="\xEF\xBF\xBD\xEF\xBF\xBD"
+/0 units=2
+# <"\x5Cud83dx">
+="refused"
+# <["\x5Cud83dx"]>
+ array=1
+/0 text="\xEF\xBF\xBDx"
+/0 units=2
+# <"\x5Cud83d\x5Cn">
+="refused"
+# <["\x5Cud83d\x5Cn"]>
+ array=1
+/0 text="\xEF\xBF\xBD\x0A"
+/0 units=2
+# <"\x5Cud83d\x5Cud83d\x5Cude00">
+="refused"
+# <["\x5Cud83d\x5Cud83d\x5Cude00"]>
+ array=1
+/0 text="\xEF\xBF\xBD\xF0\x9F\x98\x80"
+/0 units=3
+# <"\x5Cud83d\x5Cu0041">
+="refused"
+# <["\x5Cud83d\x5Cu0041"]>
+ array=1
+/0 text="\xEF\xBF\xBDA"
+/0 units=2
+# <"\x5Cufffe">
+="refused"
+# <["\x5Cufffe"]>
+ array=1
+/0 text="\xEF\xBF\xBE"
+/0 units=1
+# <"\x5Cuffff">
+="refused"
+# <["\x5Cuffff"]>
+ array=1
+/0 text="\xEF\xBF\xBF"
+/0 units=1
+# <{"\x5Cud83d":1}>
+ object=1
+/\xEF\xBF\xBD isInteger=true
+/\xEF\xBF\xBD integer=1
+/\xEF\xBF\xBD number=1
+# <[{"\x5Cud83d":1}]>
+ array=1
+/0 object=1
+/0/\xEF\xBF\xBD isInteger=true
+/0/\xEF\xBF\xBD integer=1
+/0/\xEF\xBF\xBD number=1
+# <{"\x5Cu0061":1,"a":2}>
+ object=1
+/a isInteger=true
+/a integer=1
+/a number=1
+# <[{"\x5Cu0061":1,"a":2}]>
+ array=1
+/0 object=1
+/0/a isInteger=true
+/0/a integer=1
+/0/a number=1
+# <{"a\x5Cu0000":1,"a":2}>
+ object=2
+/a isInteger=true
+/a integer=2
+/a number=2
+/a\x00 isInteger=true
+/a\x00 integer=1
+/a\x00 number=1
+# <[{"a\x5Cu0000":1,"a":2}]>
+ array=1
+/0 object=2
+/0/a isInteger=true
+/0/a integer=2
+/0/a number=2
+/0/a\x00 isInteger=true
+/0/a\x00 integer=1
+/0/a\x00 number=1
+# <["\x5Cud83d", x]>
+="refused"
+# <[["\x5Cud83d", x]]>
+="refused"
+# <0>
+="refused"
+# <[0]>
+ array=1
+/0 isInteger=true
+/0 integer=0
+/0 number=0
+# <-0>
+="refused"
+# <[-0]>
+ array=1
+/0 isInteger=true
+/0 integer=0
+/0 number=0
+# <-0.0>
+="refused"
+# <[-0.0]>
+ array=1
+/0 isInteger=false
+/0 number=-0
+# <0.0>
+="refused"
+# <[0.0]>
+ array=1
+/0 isInteger=false
+/0 number=0
+# <1.0>
+="refused"
+# <[1.0]>
+ array=1
+/0 isInteger=false
+/0 number=1
+# <1.>
+="refused"
+# <[1.]>
+="refused"
+# <.5>
+="refused"
+# <[.5]>
+="refused"
+# <+1>
+="refused"
+# <[+1]>
+="refused"
+# <->
+="refused"
+# <[-]>
+="refused"
+# <--1>
+="refused"
+# <[--1]>
+="refused"
+# <01>
+="refused"
+# <[01]>
+="refused"
+# <-01>
+="refused"
+# <[-01]>
+="refused"
+# <00>
+="refused"
+# <[00]>
+="refused"
+# <0x10>
+="refused"
+# <[0x10]>
+="refused"
+# <1e3>
+="refused"
+# <[1e3]>
+ array=1
+/0 isInteger=false
+/0 number=1000
+# <1E+3>
+="refused"
+# <[1E+3]>
+ array=1
+/0 isInteger=false
+/0 number=1000
+# <1e-3>
+="refused"
+# <[1e-3]>
+ array=1
+/0 isInteger=false
+/0 number=0.001
+# <1e>
+="refused"
+# <[1e]>
+="refused"
+# <1e+>
+="refused"
+# <[1e+]>
+="refused"
+# <1.5e2>
+="refused"
+# <[1.5e2]>
+ array=1
+/0 isInteger=false
+/0 number=150
+# <10.00>
+="refused"
+# <[10.00]>
+ array=1
+/0 isInteger=false
+/0 number=10
+# <1_0>
+="refused"
+# <[1_0]>
+="refused"
+# <1,5>
+="refused"
+# <[1,5]>
+ array=2
+/0 isInteger=true
+/0 integer=1
+/0 number=1
+/1 isInteger=true
+/1 integer=5
+/1 number=5
+# <NaN>
+="refused"
+# <[NaN]>
+="refused"
+# <Infinity>
+="refused"
+# <[Infinity]>
+="refused"
+# <-Infinity>
+="refused"
+# <[-Infinity]>
+="refused"
+# <inf>
+="refused"
+# <[inf]>
+="refused"
+# <nan>
+="refused"
+# <[nan]>
+="refused"
+# <2147483647>
+="refused"
+# <[2147483647]>
+ array=1
+/0 isInteger=true
+/0 integer=2147483647
+/0 number=2147483647
+# <2147483648>
+="refused"
+# <[2147483648]>
+ array=1
+/0 isInteger=true
+/0 integer=2147483648
+/0 number=2147483648
+# <4294967296>
+="refused"
+# <[4294967296]>
+ array=1
+/0 isInteger=true
+/0 integer=4294967296
+/0 number=4294967296
+# <9007199254740993>
+="refused"
+# <[9007199254740993]>
+ array=1
+/0 isInteger=true
+/0 integer=9007199254740993
+/0 number=9007199254740992
+# <9223372036854775807>
+="refused"
+# <[9223372036854775807]>
+ array=1
+/0 isInteger=true
+/0 integer=9223372036854775807
+/0 number=9.2233720368547758e+18
+# <9223372036854775808>
+="refused"
+# <[9223372036854775808]>
+ array=1
+/0 isInteger=true
+/0 integer=-9223372036854775808
+/0 number=9.2233720368547758e+18
+# <-9223372036854775808>
+="refused"
+# <[-9223372036854775808]>
+ array=1
+/0 isInteger=true
+/0 integer=-9223372036854775808
+/0 number=-9.2233720368547758e+18
+# <-9223372036854775809>
+="refused"
+# <[-9223372036854775809]>
+ array=1
+/0 isInteger=false
+/0 number=-9.2233720368547758e+18
+# <18446744073709551615>
+="refused"
+# <[18446744073709551615]>
+ array=1
+/0 isInteger=true
+/0 integer=-1
+/0 number=1.8446744073709552e+19
+# <18446744073709551616>
+="refused"
+# <[18446744073709551616]>
+ array=1
+/0 isInteger=false
+/0 number=1.8446744073709552e+19
+# <100000000000000000000000000000000000000000>
+="refused"
+# <[100000000000000000000000000000000000000000]>
+ array=1
+/0 isInteger=false
+/0 number=9.9999999999999981e+40
+# <1e19>
+="refused"
+# <[1e19]>
+ array=1
+/0 isInteger=false
+/0 number=1e+19
+# <1e308>
+="refused"
+# <[1e308]>
+ array=1
+/0 isInteger=false
+/0 number=1e+308
+# <1e309>
+="refused"
+# <[1e309]>
+="refused"
+# <1e400>
+="refused"
+# <[1e400]>
+="refused"
+# <-1e400>
+="refused"
+# <[-1e400]>
+ array=1
+/0 isInteger=false
+/0 number=-inf
+# <1e-400>
+="refused"
+# <[1e-400]>
+ array=1
+/0 isInteger=false
+/0 number=0
+# <5e-324>
+="refused"
+# <[5e-324]>
+ array=1
+/0 isInteger=false
+/0 number=4.9406564584124654e-324
+# <0.1>
+="refused"
+# <[0.1]>
+ array=1
+/0 isInteger=false
+/0 number=0.10000000000000001
+# <0.30000000000000004>
+="refused"
+# <[0.30000000000000004]>
+ array=1
+/0 isInteger=false
+/0 number=0.30000000000000004
+# <3.141592653589793238462643383279>
+="refused"
+# <[3.141592653589793238462643383279]>
+ array=1
+/0 isInteger=false
+/0 number=3.1415926535897931
+# <123456789.123456789>
+="refused"
+# <[123456789.123456789]>
+ array=1
+/0 isInteger=false
+/0 number=123456789.12345679
+# <1e22>
+="refused"
+# <[1e22]>
+ array=1
+/0 isInteger=false
+/0 number=1e+22
+# <1e23>
+="refused"
+# <[1e23]>
+ array=1
+/0 isInteger=false
+/0 number=9.9999999999999992e+22
+# <0.000001>
+="refused"
+# <[0.000001]>
+ array=1
+/0 isInteger=false
+/0 number=9.9999999999999995e-07
+# <1234567890123456789012>
+="refused"
+# <[1234567890123456789012]>
+ array=1
+/0 isInteger=false
+/0 number=1.2345678901234568e+21
+# <9007199254740993.0>
+="refused"
+# <[9007199254740993.0]>
+ array=1
+/0 isInteger=false
+/0 number=9007199254740992
+# <9223372036854775807.0>
+="refused"
+# <[9223372036854775807.0]>
+ array=1
+/0 isInteger=false
+/0 number=9.2233720368547758e+18
+# <1.7976931348623157e308>
+="refused"
+# <[1.7976931348623157e308]>
+ array=1
+/0 isInteger=false
+/0 number=1.7976931348623157e+308
+# 512 arrays
+taken=true
+# 513 arrays
+taken=true
+# 1000 arrays
+taken=false
+# 512 objects
+taken=true
+# 1000 objects
+taken=false
+# 100000 arrays
+taken=false
+# a number of 400 digits
+taken=false
+# a fraction of 400 digits
+taken=false

@@ -1,0 +1,594 @@
+# as it is
+ok=true
+error=""
+id="itk_00000001"
+rootPath="/income/One"
+releaseDir=""
+mode="write"
+recovered="rolled_back"
+undoId="u_000000000001"
+applied.count=1
+applied.0.path="01.wav"
+applied.0.pathNull=false
+applied.0.field="TITLE"
+applied.0.scope="track"
+applied.0.source="mb"
+applied.0.reason="picked"
+applied.0.before=["01"]
+applied.0.after=["Intro"]
+skipped.count=1
+skipped.0.path=""
+skipped.0.pathNull=true
+skipped.0.field="ALBUM"
+skipped.0.scope=""
+skipped.0.source=""
+skipped.0.reason="weak_match"
+skipped.0.before=[]
+skipped.0.after=[]
+hasTargetPath=true
+targetBefore="/library/A"
+targetAfter="/library/B"
+replacedSpellings=["Fixture"]
+issues=["x"]
+# /: null  true  false  0  -1  1.5  ""  "x"
+ok=false
+error="tag-apply data is null"
+id=""
+rootPath=""
+mode=""
+recovered=""
+undoId=""
+applied.count=0
+skipped.count=0
+hasTargetPath=false
+targetBefore=""
+targetAfter=""
+replacedSpellings=[]
+issues=[]
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /: []
+ok=false
+error="tag-apply data is not an object"
+id=""
+rootPath=""
+mode=""
+recovered=""
+undoId=""
+applied.count=0
+skipped.count=0
+hasTargetPath=false
+targetBefore=""
+targetAfter=""
+replacedSpellings=[]
+issues=[]
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /: {}
+ok=false
+error="tag-apply data has no mode"
+id=""
+rootPath=""
+mode=""
+recovered=""
+undoId=""
+applied.count=0
+skipped.count=0
+hasTargetPath=false
+targetBefore=""
+targetAfter=""
+replacedSpellings=[]
+issues=[]
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+id=""
+# /id: "x"
+id="x"
+# /id: "a\u0000b"
+id="a\x00b"
+# /id: " x "
+id=" x "
+# /id: "/"
+id="/"
+# /id: "/a/../b/"
+id="/a/../b/"
+# /id: "e\u0301"
+id="e\xCC\x81"
+# /id: "\ud83d\ude00"
+id="\xF0\x9F\x98\x80"
+# /id: "\ud83d"
+id="\xEF\xBF\xBD"
+# /root_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+rootPath=""
+# /root_path: "x"
+rootPath="x"
+# /root_path: "a\u0000b"
+rootPath="a\x00b"
+# /root_path: " x "
+rootPath=" x "
+# /root_path: "/"
+rootPath="/"
+# /root_path: "/a/../b/"
+rootPath="/a/../b/"
+# /root_path: "e\u0301"
+rootPath="e\xCC\x81"
+# /root_path: "\ud83d\ude00"
+rootPath="\xF0\x9F\x98\x80"
+# /root_path: "\ud83d"
+rootPath="\xEF\xBF\xBD"
+# /release_dir: (left out)  null  true  false  0  -1  1.5  ""  []  {}
+# /release_dir: "x"
+releaseDir="x"
+# /mode: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+error="tag-apply data has no mode"
+id=""
+rootPath=""
+mode=""
+recovered=""
+undoId=""
+applied.count=0
+skipped.count=0
+hasTargetPath=false
+targetBefore=""
+targetAfter=""
+replacedSpellings=[]
+issues=[]
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /mode: ""
+mode=""
+# /mode: "x"
+mode="x"
+# /mode: "a\u0000b"
+mode="a\x00b"
+# /mode: " x "
+mode=" x "
+# /mode: "/"
+mode="/"
+# /mode: "/a/../b/"
+mode="/a/../b/"
+# /mode: "e\u0301"
+mode="e\xCC\x81"
+# /mode: "\ud83d\ude00"
+mode="\xF0\x9F\x98\x80"
+# /mode: "\ud83d"
+mode="\xEF\xBF\xBD"
+# /recovered: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+recovered=""
+# /recovered: "x"
+recovered="x"
+# /recovered: "a\u0000b"
+recovered="a\x00b"
+# /recovered: " x "
+recovered=" x "
+# /recovered: "/"
+recovered="/"
+# /recovered: "/a/../b/"
+recovered="/a/../b/"
+# /recovered: "e\u0301"
+recovered="e\xCC\x81"
+# /recovered: "\ud83d\ude00"
+recovered="\xF0\x9F\x98\x80"
+# /recovered: "\ud83d"
+recovered="\xEF\xBF\xBD"
+# /undo_id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+undoId=""
+# /undo_id: "x"
+undoId="x"
+# /undo_id: "a\u0000b"
+undoId="a\x00b"
+# /undo_id: " x "
+undoId=" x "
+# /undo_id: "/"
+undoId="/"
+# /undo_id: "/a/../b/"
+undoId="/a/../b/"
+# /undo_id: "e\u0301"
+undoId="e\xCC\x81"
+# /undo_id: "\ud83d\ude00"
+undoId="\xF0\x9F\x98\x80"
+# /undo_id: "\ud83d"
+undoId="\xEF\xBF\xBD"
+# /applied: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+applied.count=0
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+# /applied/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+applied.count=0
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+# /applied/0/path: (left out)  null
+applied.0.path=""
+applied.0.pathNull=true
+# /applied/0/path: true  false  0  -1  1.5  []  {}  7
+applied.count=0
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+# /applied/0/path: ""
+applied.0.path=""
+# /applied/0/path: "x"
+applied.0.path="x"
+# /applied/0/path: "a\u0000b"
+applied.0.path="a\x00b"
+# /applied/0/path: " x "
+applied.0.path=" x "
+# /applied/0/path: "/"
+applied.0.path="/"
+# /applied/0/path: "/a/../b/"
+applied.0.path="/a/../b/"
+# /applied/0/path: "e\u0301"
+applied.0.path="e\xCC\x81"
+# /applied/0/path: "\ud83d\ude00"
+applied.0.path="\xF0\x9F\x98\x80"
+# /applied/0/path: "\ud83d"
+applied.0.path="\xEF\xBF\xBD"
+# /applied/0/field: (left out)  null  true  false  0  -1  1.5  []  {}  7
+applied.count=0
+-applied.0.path
+-applied.0.pathNull
+-applied.0.field
+-applied.0.scope
+-applied.0.source
+-applied.0.reason
+-applied.0.before
+-applied.0.after
+# /applied/0/field: ""
+applied.0.field=""
+# /applied/0/field: "x"
+applied.0.field="x"
+# /applied/0/field: "a\u0000b"
+applied.0.field="a\x00b"
+# /applied/0/field: " x "
+applied.0.field=" x "
+# /applied/0/field: "/"
+applied.0.field="/"
+# /applied/0/field: "/a/../b/"
+applied.0.field="/a/../b/"
+# /applied/0/field: "e\u0301"
+applied.0.field="e\xCC\x81"
+# /applied/0/field: "\ud83d\ude00"
+applied.0.field="\xF0\x9F\x98\x80"
+# /applied/0/field: "\ud83d"
+applied.0.field="\xEF\xBF\xBD"
+# /applied/0/scope: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+applied.0.scope=""
+# /applied/0/scope: "x"
+applied.0.scope="x"
+# /applied/0/scope: "a\u0000b"
+applied.0.scope="a\x00b"
+# /applied/0/scope: " x "
+applied.0.scope=" x "
+# /applied/0/scope: "/"
+applied.0.scope="/"
+# /applied/0/scope: "/a/../b/"
+applied.0.scope="/a/../b/"
+# /applied/0/scope: "e\u0301"
+applied.0.scope="e\xCC\x81"
+# /applied/0/scope: "\ud83d\ude00"
+applied.0.scope="\xF0\x9F\x98\x80"
+# /applied/0/scope: "\ud83d"
+applied.0.scope="\xEF\xBF\xBD"
+# /applied/0/source: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+applied.0.source=""
+# /applied/0/source: "x"
+applied.0.source="x"
+# /applied/0/source: "a\u0000b"
+applied.0.source="a\x00b"
+# /applied/0/source: " x "
+applied.0.source=" x "
+# /applied/0/source: "/"
+applied.0.source="/"
+# /applied/0/source: "/a/../b/"
+applied.0.source="/a/../b/"
+# /applied/0/source: "e\u0301"
+applied.0.source="e\xCC\x81"
+# /applied/0/source: "\ud83d\ude00"
+applied.0.source="\xF0\x9F\x98\x80"
+# /applied/0/source: "\ud83d"
+applied.0.source="\xEF\xBF\xBD"
+# /applied/0/reason: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+applied.0.reason=""
+# /applied/0/reason: "x"
+applied.0.reason="x"
+# /applied/0/reason: "a\u0000b"
+applied.0.reason="a\x00b"
+# /applied/0/reason: " x "
+applied.0.reason=" x "
+# /applied/0/reason: "/"
+applied.0.reason="/"
+# /applied/0/reason: "/a/../b/"
+applied.0.reason="/a/../b/"
+# /applied/0/reason: "e\u0301"
+applied.0.reason="e\xCC\x81"
+# /applied/0/reason: "\ud83d\ude00"
+applied.0.reason="\xF0\x9F\x98\x80"
+# /applied/0/reason: "\ud83d"
+applied.0.reason="\xEF\xBF\xBD"
+# /applied/0/before: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+applied.0.before=[]
+# /applied/0/before/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+applied.0.before=[]
+# /applied/0/before/0: ""
+applied.0.before=[""]
+# /applied/0/before/0: "x"
+applied.0.before=["x"]
+# /applied/0/before/0: "a\u0000b"
+applied.0.before=["a\x00b"]
+# /applied/0/before/0: " x "
+applied.0.before=[" x "]
+# /applied/0/before/0: "/"
+applied.0.before=["/"]
+# /applied/0/before/0: "/a/../b/"
+applied.0.before=["/a/../b/"]
+# /applied/0/before/0: "e\u0301"
+applied.0.before=["e\xCC\x81"]
+# /applied/0/before/0: "\ud83d\ude00"
+applied.0.before=["\xF0\x9F\x98\x80"]
+# /applied/0/before/0: "\ud83d"
+applied.0.before=["\xEF\xBF\xBD"]
+# /applied/0/after: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+applied.0.after=[]
+# /applied/0/after/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+applied.0.after=[]
+# /applied/0/after/0: ""
+applied.0.after=[""]
+# /applied/0/after/0: "x"
+applied.0.after=["x"]
+# /applied/0/after/0: "a\u0000b"
+applied.0.after=["a\x00b"]
+# /applied/0/after/0: " x "
+applied.0.after=[" x "]
+# /applied/0/after/0: "/"
+applied.0.after=["/"]
+# /applied/0/after/0: "/a/../b/"
+applied.0.after=["/a/../b/"]
+# /applied/0/after/0: "e\u0301"
+applied.0.after=["e\xCC\x81"]
+# /applied/0/after/0: "\ud83d\ude00"
+applied.0.after=["\xF0\x9F\x98\x80"]
+# /applied/0/after/0: "\ud83d"
+applied.0.after=["\xEF\xBF\xBD"]
+# /skipped: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped.count=0
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /skipped/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped.count=0
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /skipped/0/path: (left out)  null
+# /skipped/0/path: true  false  0  -1  1.5  []  {}
+skipped.count=0
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /skipped/0/path: ""
+skipped.0.pathNull=false
+# /skipped/0/path: "x"
+skipped.0.path="x"
+skipped.0.pathNull=false
+# /skipped/0/field: (left out)  null  true  false  0  -1  1.5  []  {}  7
+skipped.count=0
+-skipped.0.path
+-skipped.0.pathNull
+-skipped.0.field
+-skipped.0.scope
+-skipped.0.source
+-skipped.0.reason
+-skipped.0.before
+-skipped.0.after
+# /skipped/0/field: ""
+skipped.0.field=""
+# /skipped/0/field: "x"
+skipped.0.field="x"
+# /skipped/0/field: "a\u0000b"
+skipped.0.field="a\x00b"
+# /skipped/0/field: " x "
+skipped.0.field=" x "
+# /skipped/0/field: "/"
+skipped.0.field="/"
+# /skipped/0/field: "/a/../b/"
+skipped.0.field="/a/../b/"
+# /skipped/0/field: "e\u0301"
+skipped.0.field="e\xCC\x81"
+# /skipped/0/field: "\ud83d\ude00"
+skipped.0.field="\xF0\x9F\x98\x80"
+# /skipped/0/field: "\ud83d"
+skipped.0.field="\xEF\xBF\xBD"
+# /skipped/0/reason: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped.0.reason=""
+# /skipped/0/reason: "x"
+skipped.0.reason="x"
+# /skipped/0/reason: "a\u0000b"
+skipped.0.reason="a\x00b"
+# /skipped/0/reason: " x "
+skipped.0.reason=" x "
+# /skipped/0/reason: "/"
+skipped.0.reason="/"
+# /skipped/0/reason: "/a/../b/"
+skipped.0.reason="/a/../b/"
+# /skipped/0/reason: "e\u0301"
+skipped.0.reason="e\xCC\x81"
+# /skipped/0/reason: "\ud83d\ude00"
+skipped.0.reason="\xF0\x9F\x98\x80"
+# /skipped/0/reason: "\ud83d"
+skipped.0.reason="\xEF\xBF\xBD"
+# /target_path: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+hasTargetPath=false
+targetBefore=""
+targetAfter=""
+# /target_path: {}
+targetBefore=""
+targetAfter=""
+# /target_path/before: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+targetBefore=""
+# /target_path/before: "x"
+targetBefore="x"
+# /target_path/before: "a\u0000b"
+targetBefore="a\x00b"
+# /target_path/before: " x "
+targetBefore=" x "
+# /target_path/before: "/"
+targetBefore="/"
+# /target_path/before: "/a/../b/"
+targetBefore="/a/../b/"
+# /target_path/before: "e\u0301"
+targetBefore="e\xCC\x81"
+# /target_path/before: "\ud83d\ude00"
+targetBefore="\xF0\x9F\x98\x80"
+# /target_path/before: "\ud83d"
+targetBefore="\xEF\xBF\xBD"
+# /target_path/after: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+targetAfter=""
+# /target_path/after: "x"
+targetAfter="x"
+# /target_path/after: "a\u0000b"
+targetAfter="a\x00b"
+# /target_path/after: " x "
+targetAfter=" x "
+# /target_path/after: "/"
+targetAfter="/"
+# /target_path/after: "/a/../b/"
+targetAfter="/a/../b/"
+# /target_path/after: "e\u0301"
+targetAfter="e\xCC\x81"
+# /target_path/after: "\ud83d\ude00"
+targetAfter="\xF0\x9F\x98\x80"
+# /target_path/after: "\ud83d"
+targetAfter="\xEF\xBF\xBD"
+# /replaced_spellings: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+replacedSpellings=[]
+# /replaced_spellings/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+replacedSpellings=[]
+# /replaced_spellings/0: ""
+replacedSpellings=[""]
+# /replaced_spellings/0: "x"
+replacedSpellings=["x"]
+# /replaced_spellings/0: "a\u0000b"
+replacedSpellings=["a\x00b"]
+# /replaced_spellings/0: " x "
+replacedSpellings=[" x "]
+# /replaced_spellings/0: "/"
+replacedSpellings=["/"]
+# /replaced_spellings/0: "/a/../b/"
+replacedSpellings=["/a/../b/"]
+# /replaced_spellings/0: "e\u0301"
+replacedSpellings=["e\xCC\x81"]
+# /replaced_spellings/0: "\ud83d\ude00"
+replacedSpellings=["\xF0\x9F\x98\x80"]
+# /replaced_spellings/0: "\ud83d"
+replacedSpellings=["\xEF\xBF\xBD"]
+# /issues: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+issues=[]
+# /issues/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+issues=[]
+# /issues/0: ""
+issues=[""]
+# /issues/0: "x"
+# /issues/0: "a\u0000b"
+issues=["a\x00b"]
+# /issues/0: " x "
+issues=[" x "]
+# /issues/0: "/"
+issues=["/"]
+# /issues/0: "/a/../b/"
+issues=["/a/../b/"]
+# /issues/0: "e\u0301"
+issues=["e\xCC\x81"]
+# /issues/0: "\ud83d\ude00"
+issues=["\xF0\x9F\x98\x80"]
+# /issues/0: "\ud83d"
+issues=["\xEF\xBF\xBD"]

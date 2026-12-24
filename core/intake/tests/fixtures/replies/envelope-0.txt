@@ -1,0 +1,112 @@
+# as it is
+outcome="ok"
+detail=""
+hasData=true
+ids=["itk_00000001"]
+errors.count=0
+# /: null  true  false  0  -1  1.5  ""  "x"
+outcome="no-cli"
+detail="stdout is not one JSON value"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not one JSON value"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /: []
+outcome="no-cli"
+detail="stdout is not a JSON object"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not a JSON object"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /: {}
+outcome="no-cli"
+detail="envelope has no boolean ok"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /ok: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+outcome="no-cli"
+detail="envelope has no boolean ok"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /ok: true
+# /ok: false
+outcome="no-cli"
+detail="exit 0 with ok false"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 0 with ok false"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /data: (left out)
+outcome="no-cli"
+detail="envelope has no data member"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no data member"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /data: null
+hasData=false
+ids=[]
+# /data: true  false  0  -1  1.5  ""  "x"  []  {}
+ids=[]
+# /data/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+ids=[]
+# /data/0/id: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ids=[]
+# /data/0/id: ""
+ids=[""]
+# /data/0/id: "x"
+ids=["x"]
+# /data/0/id: "a\u0000b"
+ids=["a"]
+# /data/0/id: " x "
+ids=[" x "]
+# /data/0/id: "/"
+ids=["/"]
+# /data/0/id: "/a/../b/"
+ids=["/a/../b/"]
+# /data/0/id: "e\u0301"
+ids=["e\xCC\x81"]
+# /data/0/id: "\ud83d\ude00"
+ids=["\xF0\x9F\x98\x80"]
+# /data/0/id: "\ud83d"
+ids=["\xEF\xBF\xBD"]
+# /errors: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+outcome="no-cli"
+detail="envelope has no errors array"
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no errors array"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /errors: []

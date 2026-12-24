@@ -1,0 +1,142 @@
+# as it is
+ok=true
+why=""
+rulesDir="/rules"
+dryRun=true
+files=["/rules/a.yaml", "/rules/b.yaml"]
+found=["a.yaml"]
+# /: null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="init data is not an object"
+rulesDir=""
+dryRun=false
+files=[]
+found=[]
+# /: {}
+ok=false
+why="init data: rules_dir is not a string"
+rulesDir=""
+dryRun=false
+files=[]
+found=[]
+# /rules_dir: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="init data: rules_dir is not a string"
+rulesDir=""
+dryRun=false
+files=[]
+found=[]
+# /rules_dir: ""
+rulesDir=""
+# /rules_dir: "x"
+rulesDir="x"
+# /rules_dir: "a\u0000b"
+rulesDir="a"
+# /rules_dir: " x "
+rulesDir=" x "
+# /rules_dir: "/"
+rulesDir="/"
+# /rules_dir: "/a/../b/"
+rulesDir="/a/../b/"
+# /rules_dir: "e\u0301"
+rulesDir="e\xCC\x81"
+# /rules_dir: "\ud83d\ude00"
+rulesDir="\xF0\x9F\x98\x80"
+# /rules_dir: "\ud83d"
+rulesDir="\xEF\xBF\xBD"
+# /dry_run: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+ok=false
+why="init data: dry_run is not a boolean"
+dryRun=false
+files=[]
+found=[]
+# /dry_run: true
+# /dry_run: false
+dryRun=false
+# /files: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+why="init data: files is not a list of strings"
+files=[]
+found=[]
+# /files: []
+files=[]
+# /files/0: (left out)
+files=["/rules/b.yaml"]
+# /files/0: null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="init data: files is not a list of strings"
+files=[]
+found=[]
+# /files/0: ""
+files=["", "/rules/b.yaml"]
+# /files/0: "x"
+files=["x", "/rules/b.yaml"]
+# /files/0: "a\u0000b"
+files=["a", "/rules/b.yaml"]
+# /files/0: " x "
+files=[" x ", "/rules/b.yaml"]
+# /files/0: "/"
+files=["/", "/rules/b.yaml"]
+# /files/0: "/a/../b/"
+files=["/a/../b/", "/rules/b.yaml"]
+# /files/0: "e\u0301"
+files=["e\xCC\x81", "/rules/b.yaml"]
+# /files/0: "\ud83d\ude00"
+files=["\xF0\x9F\x98\x80", "/rules/b.yaml"]
+# /files/0: "\ud83d"
+files=["\xEF\xBF\xBD", "/rules/b.yaml"]
+# /files/1: (left out)
+files=["/rules/a.yaml"]
+# /files/1: null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="init data: files is not a list of strings"
+files=["/rules/a.yaml"]
+found=[]
+# /files/1: ""
+files=["/rules/a.yaml", ""]
+# /files/1: "x"
+files=["/rules/a.yaml", "x"]
+# /files/1: "a\u0000b"
+files=["/rules/a.yaml", "a"]
+# /files/1: " x "
+files=["/rules/a.yaml", " x "]
+# /files/1: "/"
+files=["/rules/a.yaml", "/"]
+# /files/1: "/a/../b/"
+files=["/rules/a.yaml", "/a/../b/"]
+# /files/1: "e\u0301"
+files=["/rules/a.yaml", "e\xCC\x81"]
+# /files/1: "\ud83d\ude00"
+files=["/rules/a.yaml", "\xF0\x9F\x98\x80"]
+# /files/1: "\ud83d"
+files=["/rules/a.yaml", "\xEF\xBF\xBD"]
+# /found: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+why="init data: found is not a list of strings"
+found=[]
+# /found: []
+found=[]
+# /found/0: (left out)
+found=[]
+# /found/0: null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="init data: found is not a list of strings"
+found=[]
+# /found/0: ""
+found=[""]
+# /found/0: "x"
+found=["x"]
+# /found/0: "a\u0000b"
+found=["a"]
+# /found/0: " x "
+found=[" x "]
+# /found/0: "/"
+found=["/"]
+# /found/0: "/a/../b/"
+found=["/a/../b/"]
+# /found/0: "e\u0301"
+found=["e\xCC\x81"]
+# /found/0: "\ud83d\ude00"
+found=["\xF0\x9F\x98\x80"]
+# /found/0: "\ud83d"
+found=["\xEF\xBF\xBD"]

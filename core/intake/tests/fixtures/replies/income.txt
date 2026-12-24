@@ -1,0 +1,132 @@
+# as it is
+ok=true
+error=""
+skipped=0
+folders.count=2
+folders.0.name="dump"
+folders.0.path="/income/dump"
+folders.0.exists=true
+folders.1.name="local"
+folders.1.path="/income/local"
+folders.1.exists=false
+# /: null  true  false  0  -1  1.5  ""  "x"
+ok=false
+error="income data is null"
+folders.count=0
+-folders.0.name
+-folders.0.path
+-folders.0.exists
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /: []
+folders.count=0
+-folders.0.name
+-folders.0.path
+-folders.0.exists
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /: {}
+ok=false
+error="income data is not an array"
+folders.count=0
+-folders.0.name
+-folders.0.path
+-folders.0.exists
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /0: (left out)
+folders.count=1
+folders.0.name="local"
+folders.0.path="/income/local"
+folders.0.exists=false
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+folders.count=1
+folders.0.name="local"
+folders.0.path="/income/local"
+folders.0.exists=false
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /0/name: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+folders.0.name=""
+# /0/name: "x"
+folders.0.name="x"
+# /0/name: "a\u0000b"
+folders.0.name="a\x00b"
+# /0/name: " x "
+folders.0.name=" x "
+# /0/name: "/"
+folders.0.name="/"
+# /0/name: "/a/../b/"
+folders.0.name="/a/../b/"
+# /0/name: "e\u0301"
+folders.0.name="e\xCC\x81"
+# /0/name: "\ud83d\ude00"
+folders.0.name="\xF0\x9F\x98\x80"
+# /0/name: "\ud83d"
+folders.0.name="\xEF\xBF\xBD"
+# /0/path: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+skipped=1
+folders.count=1
+folders.0.name="local"
+folders.0.path="/income/local"
+folders.0.exists=false
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /0/path: "/"
+folders.0.path="/"
+# /0/path: "/a/../b/"
+folders.0.path="/a/../b/"
+# /0/exists: (left out)  null  true  0  -1  1.5  ""  "x"  []  {}  1
+# /0/exists: false
+folders.0.exists=false
+# /1: (left out)
+folders.count=1
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+folders.count=1
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /1/name: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+folders.1.name=""
+# /1/name: "x"
+folders.1.name="x"
+# /1/name: "a\u0000b"
+folders.1.name="a\x00b"
+# /1/name: " x "
+folders.1.name=" x "
+# /1/name: "/"
+folders.1.name="/"
+# /1/name: "/a/../b/"
+folders.1.name="/a/../b/"
+# /1/name: "e\u0301"
+folders.1.name="e\xCC\x81"
+# /1/name: "\ud83d\ude00"
+folders.1.name="\xF0\x9F\x98\x80"
+# /1/name: "\ud83d"
+folders.1.name="\xEF\xBF\xBD"
+# /1/path: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+skipped=1
+folders.count=1
+-folders.1.name
+-folders.1.path
+-folders.1.exists
+# /1/path: "/"
+folders.1.path="/"
+# /1/path: "/a/../b/"
+folders.1.path="/a/../b/"
+# /1/exists: (left out)  null  true  0  -1  1.5  ""  "x"  []  {}  1
+folders.1.exists=true
+# /1/exists: false

@@ -1,0 +1,13 @@
+{
+ "out": "/rules/maps",
+ "collections": 3,
+ "artists": 4,
+ "labels": 5,
+ "releases": 6,
+ "unparsed": 1,
+ "read_errors": 1,
+ "read_error_paths": [
+  "/library/bad"
+ ],
+ "report": "/rules/report.txt"
+}

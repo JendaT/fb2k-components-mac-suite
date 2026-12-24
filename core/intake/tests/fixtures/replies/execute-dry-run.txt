@@ -1,0 +1,323 @@
+# as it is
+isArray=true
+skipped=0
+rows.count=2
+rows.0.id="itk_00000001"
+rows.0.rootPath="/income/One"
+rows.0.targetPath="/library/One"
+rows.0.hasFiles=true
+rows.0.files=10
+rows.0.hasArtifacts=true
+rows.0.artifacts=2
+rows.0.hasShadows=true
+rows.0.skippedShadows=1
+rows.1.id="itk_00000002"
+rows.1.rootPath=""
+rows.1.targetPath=""
+rows.1.hasFiles=false
+rows.1.files=0
+rows.1.hasArtifacts=false
+rows.1.artifacts=0
+rows.1.hasShadows=false
+rows.1.skippedShadows=0
+# /: null  true  false  0  -1  1.5  ""  "x"  {}
+isArray=false
+rows.count=0
+-rows.0.id
+-rows.0.rootPath
+-rows.0.targetPath
+-rows.0.hasFiles
+-rows.0.files
+-rows.0.hasArtifacts
+-rows.0.artifacts
+-rows.0.hasShadows
+-rows.0.skippedShadows
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /: []
+rows.count=0
+-rows.0.id
+-rows.0.rootPath
+-rows.0.targetPath
+-rows.0.hasFiles
+-rows.0.files
+-rows.0.hasArtifacts
+-rows.0.artifacts
+-rows.0.hasShadows
+-rows.0.skippedShadows
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0: (left out)
+rows.count=1
+rows.0.id="itk_00000002"
+rows.0.rootPath=""
+rows.0.targetPath=""
+rows.0.hasFiles=false
+rows.0.files=0
+rows.0.hasArtifacts=false
+rows.0.artifacts=0
+rows.0.hasShadows=false
+rows.0.skippedShadows=0
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+rows.count=1
+rows.0.id="itk_00000002"
+rows.0.rootPath=""
+rows.0.targetPath=""
+rows.0.hasFiles=false
+rows.0.files=0
+rows.0.hasArtifacts=false
+rows.0.artifacts=0
+rows.0.hasShadows=false
+rows.0.skippedShadows=0
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0/id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+rows.count=1
+rows.0.id="itk_00000002"
+rows.0.rootPath=""
+rows.0.targetPath=""
+rows.0.hasFiles=false
+rows.0.files=0
+rows.0.hasArtifacts=false
+rows.0.artifacts=0
+rows.0.hasShadows=false
+rows.0.skippedShadows=0
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0/id: "x"
+rows.0.id="x"
+# /0/id: "a\u0000b"
+rows.0.id="a"
+# /0/id: " x "
+rows.0.id=" x "
+# /0/id: "/"
+rows.0.id="/"
+# /0/id: "/a/../b/"
+rows.0.id="/a/../b/"
+# /0/id: "e\u0301"
+rows.0.id="e\xCC\x81"
+# /0/id: "\ud83d\ude00"
+rows.0.id="\xF0\x9F\x98\x80"
+# /0/id: "\ud83d"
+rows.0.id="\xEF\xBF\xBD"
+# /0/root_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+rows.0.rootPath=""
+# /0/root_path: "x"
+rows.0.rootPath="x"
+# /0/root_path: "a\u0000b"
+rows.0.rootPath="a"
+# /0/root_path: " x "
+rows.0.rootPath=" x "
+# /0/root_path: "/"
+rows.0.rootPath="/"
+# /0/root_path: "/a/../b/"
+rows.0.rootPath="/a/../b/"
+# /0/root_path: "e\u0301"
+rows.0.rootPath="e\xCC\x81"
+# /0/root_path: "\ud83d\ude00"
+rows.0.rootPath="\xF0\x9F\x98\x80"
+# /0/root_path: "\ud83d"
+rows.0.rootPath="\xEF\xBF\xBD"
+# /0/target_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+rows.0.targetPath=""
+# /0/target_path: "x"
+rows.0.targetPath="x"
+# /0/target_path: "a\u0000b"
+rows.0.targetPath="a"
+# /0/target_path: " x "
+rows.0.targetPath=" x "
+# /0/target_path: "/"
+rows.0.targetPath="/"
+# /0/target_path: "/a/../b/"
+rows.0.targetPath="/a/../b/"
+# /0/target_path: "e\u0301"
+rows.0.targetPath="e\xCC\x81"
+# /0/target_path: "\ud83d\ude00"
+rows.0.targetPath="\xF0\x9F\x98\x80"
+# /0/target_path: "\ud83d"
+rows.0.targetPath="\xEF\xBF\xBD"
+# /0/files: (left out)  null  true  false  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  9223372036854775808  18446744073709551616  "7"
+rows.0.hasFiles=false
+rows.0.files=0
+# /0/files: 0  -0
+rows.0.files=0
+# /0/files: 1
+rows.0.files=1
+# /0/files: 2147483648
+rows.0.files=2147483648
+# /0/files: 9223372036854775807
+rows.0.files=9223372036854775807
+# /0/files: 1e400
+isArray=false
+rows.count=0
+-rows.0.id
+-rows.0.rootPath
+-rows.0.targetPath
+-rows.0.hasFiles
+-rows.0.files
+-rows.0.hasArtifacts
+-rows.0.artifacts
+-rows.0.hasShadows
+-rows.0.skippedShadows
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0/artifacts: (left out)  null  true  false  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  9223372036854775808  18446744073709551616  "7"
+rows.0.hasArtifacts=false
+rows.0.artifacts=0
+# /0/artifacts: 0  -0
+rows.0.artifacts=0
+# /0/artifacts: 1
+rows.0.artifacts=1
+# /0/artifacts: 2147483648
+rows.0.artifacts=2147483648
+# /0/artifacts: 9223372036854775807
+rows.0.artifacts=9223372036854775807
+# /0/artifacts: 1e400
+isArray=false
+rows.count=0
+-rows.0.id
+-rows.0.rootPath
+-rows.0.targetPath
+-rows.0.hasFiles
+-rows.0.files
+-rows.0.hasArtifacts
+-rows.0.artifacts
+-rows.0.hasShadows
+-rows.0.skippedShadows
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /0/skipped_shadows: (left out)  null  true  false  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  9223372036854775808  18446744073709551616  "7"
+rows.0.hasShadows=false
+rows.0.skippedShadows=0
+# /0/skipped_shadows: 0  -0
+rows.0.skippedShadows=0
+# /0/skipped_shadows: 1
+# /0/skipped_shadows: 2147483648
+rows.0.skippedShadows=2147483648
+# /0/skipped_shadows: 9223372036854775807
+rows.0.skippedShadows=9223372036854775807
+# /0/skipped_shadows: 1e400
+isArray=false
+rows.count=0
+-rows.0.id
+-rows.0.rootPath
+-rows.0.targetPath
+-rows.0.hasFiles
+-rows.0.files
+-rows.0.hasArtifacts
+-rows.0.artifacts
+-rows.0.hasShadows
+-rows.0.skippedShadows
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /1: (left out)
+rows.count=1
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+rows.count=1
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /1/id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+rows.count=1
+-rows.1.id
+-rows.1.rootPath
+-rows.1.targetPath
+-rows.1.hasFiles
+-rows.1.files
+-rows.1.hasArtifacts
+-rows.1.artifacts
+-rows.1.hasShadows
+-rows.1.skippedShadows
+# /1/id: "x"
+rows.1.id="x"
+# /1/id: "a\u0000b"
+rows.1.id="a"
+# /1/id: " x "
+rows.1.id=" x "
+# /1/id: "/"
+rows.1.id="/"
+# /1/id: "/a/../b/"
+rows.1.id="/a/../b/"
+# /1/id: "e\u0301"
+rows.1.id="e\xCC\x81"
+# /1/id: "\ud83d\ude00"
+rows.1.id="\xF0\x9F\x98\x80"
+# /1/id: "\ud83d"
+rows.1.id="\xEF\xBF\xBD"

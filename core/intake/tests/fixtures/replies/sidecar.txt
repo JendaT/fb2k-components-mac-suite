@@ -1,0 +1,163 @@
+# as it is
+members.ok=true
+members.paths=["01 - One.flac", "CD2/02 - Two.flac"]
+members.singles=true
+files.ok=true
+files.id="itk_00000001"
+files.isVirtual=true
+files.count=2
+files.0.path="01 - One.flac"
+files.0.shadow=false
+files.1.path="CD2/02 - Two.flac"
+files.1.shadow=true
+# /: null  true  false  0  -1  1.5  ""  "x"  []  {}
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+files.id=""
+# /id: "x"
+files.id="x"
+# /id: "a\u0000b"
+files.id="a\x00b"
+# /id: " x "
+files.id=" x "
+# /id: "/"
+files.id="/"
+# /id: "/a/../b/"
+files.id="/a/../b/"
+# /id: "e\u0301"
+files.id="e\xCC\x81"
+# /id: "\ud83d\ude00"
+files.id="\xF0\x9F\x98\x80"
+# /id: "\ud83d"
+files.id="\xEF\xBF\xBD"
+# /singles: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+members.singles=false
+# /singles: true
+# /virtual: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+files.isVirtual=false
+# /virtual: true
+# /files: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files: []
+members.paths=[]
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files/0: (left out)
+members.paths=["CD2/02 - Two.flac"]
+files.count=1
+files.0.path="CD2/02 - Two.flac"
+files.0.shadow=true
+-files.1.path
+-files.1.shadow
+# /files/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files/0/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  "a\u0000b"  "/"  "/a/../b/"  7
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files/0/path: "x"
+members.paths=["x", "CD2/02 - Two.flac"]
+files.0.path="x"
+# /files/0/path: " x "
+members.paths=[" x ", "CD2/02 - Two.flac"]
+files.0.path=" x "
+# /files/0/path: "e\u0301"
+members.paths=["e\xCC\x81", "CD2/02 - Two.flac"]
+files.0.path="e\xCC\x81"
+# /files/0/path: "\ud83d\ude00"
+members.paths=["\xF0\x9F\x98\x80", "CD2/02 - Two.flac"]
+files.0.path="\xF0\x9F\x98\x80"
+# /files/0/path: "\ud83d"
+members.paths=["\xEF\xBF\xBD", "CD2/02 - Two.flac"]
+files.0.path="\xEF\xBF\xBD"
+# /files/0/quality_shadow: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+# /files/0/quality_shadow: true
+files.0.shadow=true
+# /files/1: (left out)
+members.paths=["01 - One.flac"]
+files.count=1
+-files.1.path
+-files.1.shadow
+# /files/1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files/1/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  "a\u0000b"  "/"  "/a/../b/"  7
+members.ok=false
+members.paths=[]
+members.singles=false
+files.ok=false
+files.id=""
+files.isVirtual=false
+files.count=0
+-files.0.path
+-files.0.shadow
+-files.1.path
+-files.1.shadow
+# /files/1/path: "x"
+members.paths=["01 - One.flac", "x"]
+files.1.path="x"
+# /files/1/path: " x "
+members.paths=["01 - One.flac", " x "]
+files.1.path=" x "
+# /files/1/path: "e\u0301"
+members.paths=["01 - One.flac", "e\xCC\x81"]
+files.1.path="e\xCC\x81"
+# /files/1/path: "\ud83d\ude00"
+members.paths=["01 - One.flac", "\xF0\x9F\x98\x80"]
+files.1.path="\xF0\x9F\x98\x80"
+# /files/1/path: "\ud83d"
+members.paths=["01 - One.flac", "\xEF\xBF\xBD"]
+files.1.path="\xEF\xBF\xBD"
+# /files/1/quality_shadow: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+files.1.shadow=false
+# /files/1/quality_shadow: true

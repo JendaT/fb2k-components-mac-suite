@@ -1,0 +1,22 @@
+[
+ {
+  "written": [
+   {
+    "id": "itk_00000001",
+    "root_path": "/income/One",
+    "status": "resolved",
+    "tier_eligible": "cd"
+   }
+  ],
+  "kept": [
+   "itk_00000002"
+  ],
+  "deferred": [
+   "/income/Three"
+  ]
+ },
+ {
+  "written": [],
+  "kept": []
+ }
+]

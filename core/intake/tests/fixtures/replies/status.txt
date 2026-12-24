@@ -1,0 +1,1412 @@
+# as it is
+ok=true
+error=""
+dropped=0
+idsInData=["itk_00000001", "itk_00000002"]
+records.count=2
+records.0.id="itk_00000001"
+records.0.rootPath="/income/dump/Fixture Artist - Caf\xC3\xA9"
+records.0.rootKey="/income/dump/Fixture Artist - Caf\xC3\xA9"
+records.0.status="proposed"
+records.0.statusText="proposed"
+records.0.needsReview=true
+records.0.albumartist="Fixture Artist"
+records.0.album="Caf\xC3\xA9"
+records.0.hasProposal=true
+records.0.targetCollection="[A & B]"
+records.0.hasConfidence=true
+records.0.confidence=0.81999999999999995
+records.0.rankedState=#2
+records.0.ranked.count=2
+records.0.ranked.0.collection="[A & B]"
+records.0.ranked.0.hasConfidence=true
+records.0.ranked.0.confidence=0.81999999999999995
+records.0.ranked.1.collection="Other"
+records.0.ranked.1.hasConfidence=true
+records.0.ranked.1.confidence=1
+records.0.assignedBy=#1
+records.0.assignedByText="engine"
+records.0.targetPathState=#2
+records.0.targetPath="/library/[A & B]/Fixture"
+records.0.hasPlaced=false
+records.0.placedVerified=false
+records.0.placedTargetPath=""
+records.0.placementBlocker="singles_slot"
+records.0.tierEligible="cd"
+records.0.qualitySummary="FLAC 16/44"
+records.0.reviewSignals=["low_margin", "singles"]
+records.1.id="itk_00000002"
+records.1.rootPath="/income/dump/Two"
+records.1.rootKey="/income/dump/Two"
+records.1.status="placed"
+records.1.statusText="placed"
+records.1.needsReview=false
+records.1.albumartist=""
+records.1.album=""
+records.1.hasProposal=false
+records.1.targetCollection=""
+records.1.hasConfidence=false
+records.1.confidence=0
+records.1.rankedState=#0
+records.1.ranked.count=0
+records.1.assignedBy=#0
+records.1.assignedByText=""
+records.1.targetPathState=#0
+records.1.targetPath=""
+records.1.hasPlaced=true
+records.1.placedVerified=true
+records.1.placedTargetPath="/library/Two"
+records.1.placementBlocker=""
+records.1.tierEligible=""
+records.1.qualitySummary=""
+records.1.reviewSignals=[]
+# /: null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+error="status data is not an array"
+idsInData=[]
+records.count=0
+-records.0.id
+-records.0.rootPath
+-records.0.rootKey
+-records.0.status
+-records.0.statusText
+-records.0.needsReview
+-records.0.albumartist
+-records.0.album
+-records.0.hasProposal
+-records.0.targetCollection
+-records.0.hasConfidence
+-records.0.confidence
+-records.0.rankedState
+-records.0.ranked.count
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.0.assignedBy
+-records.0.assignedByText
+-records.0.targetPathState
+-records.0.targetPath
+-records.0.hasPlaced
+-records.0.placedVerified
+-records.0.placedTargetPath
+-records.0.placementBlocker
+-records.0.tierEligible
+-records.0.qualitySummary
+-records.0.reviewSignals
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /: []
+idsInData=[]
+records.count=0
+-records.0.id
+-records.0.rootPath
+-records.0.rootKey
+-records.0.status
+-records.0.statusText
+-records.0.needsReview
+-records.0.albumartist
+-records.0.album
+-records.0.hasProposal
+-records.0.targetCollection
+-records.0.hasConfidence
+-records.0.confidence
+-records.0.rankedState
+-records.0.ranked.count
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.0.assignedBy
+-records.0.assignedByText
+-records.0.targetPathState
+-records.0.targetPath
+-records.0.hasPlaced
+-records.0.placedVerified
+-records.0.placedTargetPath
+-records.0.placementBlocker
+-records.0.tierEligible
+-records.0.qualitySummary
+-records.0.reviewSignals
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0: (left out)
+idsInData=["itk_00000002"]
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+dropped=1
+idsInData=["itk_00000002"]
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/id: (left out)  null  true  false  0  -1  1.5  []  {}  7
+dropped=1
+idsInData=["itk_00000002"]
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/id: ""
+dropped=1
+idsInData=["", "itk_00000002"]
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/id: "x"
+idsInData=["x", "itk_00000002"]
+records.0.id="x"
+# /0/id: "a\u0000b"
+idsInData=["a", "itk_00000002"]
+records.0.id="a\x00b"
+# /0/id: " x "
+idsInData=[" x ", "itk_00000002"]
+records.0.id=" x "
+# /0/id: "/"
+idsInData=["/", "itk_00000002"]
+records.0.id="/"
+# /0/id: "/a/../b/"
+idsInData=["/a/../b/", "itk_00000002"]
+records.0.id="/a/../b/"
+# /0/id: "e\u0301"
+idsInData=["e\xCC\x81", "itk_00000002"]
+records.0.id="e\xCC\x81"
+# /0/id: "\ud83d\ude00"
+idsInData=["\xF0\x9F\x98\x80", "itk_00000002"]
+records.0.id="\xF0\x9F\x98\x80"
+# /0/id: "\ud83d"
+idsInData=["\xEF\xBF\xBD", "itk_00000002"]
+records.0.id="\xEF\xBF\xBD"
+# /0/root_path: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+dropped=1
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/root_path: "/"
+records.0.rootPath="/"
+records.0.rootKey="/"
+# /0/root_path: "/a/../b/"
+records.0.rootPath="/a/../b/"
+records.0.rootKey="/b"
+# /0/status: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+dropped=1
+records.count=1
+records.0.id="itk_00000002"
+records.0.rootPath="/income/dump/Two"
+records.0.rootKey="/income/dump/Two"
+records.0.status="placed"
+records.0.statusText="placed"
+records.0.needsReview=false
+records.0.albumartist=""
+records.0.album=""
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+records.0.hasPlaced=true
+records.0.placedVerified=true
+records.0.placedTargetPath="/library/Two"
+records.0.placementBlocker=""
+records.0.tierEligible=""
+records.0.qualitySummary=""
+records.0.reviewSignals=[]
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/status: "x"
+records.0.status="unknown"
+records.0.statusText="x"
+# /0/status: "a\u0000b"
+records.0.status="unknown"
+records.0.statusText="a\x00b"
+# /0/status: " x "
+records.0.status="unknown"
+records.0.statusText=" x "
+# /0/status: "/"
+records.0.status="unknown"
+records.0.statusText="/"
+# /0/status: "/a/../b/"
+records.0.status="unknown"
+records.0.statusText="/a/../b/"
+# /0/status: "e\u0301"
+records.0.status="unknown"
+records.0.statusText="e\xCC\x81"
+# /0/status: "\ud83d\ude00"
+records.0.status="unknown"
+records.0.statusText="\xF0\x9F\x98\x80"
+# /0/status: "\ud83d"
+records.0.status="unknown"
+records.0.statusText="\xEF\xBF\xBD"
+# /0/needs_review: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+records.0.needsReview=false
+# /0/needs_review: true
+# /0/cluster: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+records.0.albumartist=""
+records.0.album=""
+# /0/cluster/albumartist: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.albumartist=""
+# /0/cluster/albumartist: "x"
+records.0.albumartist="x"
+# /0/cluster/albumartist: "a\u0000b"
+records.0.albumartist="a\x00b"
+# /0/cluster/albumartist: " x "
+records.0.albumartist=" x "
+# /0/cluster/albumartist: "/"
+records.0.albumartist="/"
+# /0/cluster/albumartist: "/a/../b/"
+records.0.albumartist="/a/../b/"
+# /0/cluster/albumartist: "e\u0301"
+records.0.albumartist="e\xCC\x81"
+# /0/cluster/albumartist: "\ud83d\ude00"
+records.0.albumartist="\xF0\x9F\x98\x80"
+# /0/cluster/albumartist: "\ud83d"
+records.0.albumartist="\xEF\xBF\xBD"
+# /0/cluster/album: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.album=""
+# /0/cluster/album: "x"
+records.0.album="x"
+# /0/cluster/album: "a\u0000b"
+records.0.album="a\x00b"
+# /0/cluster/album: " x "
+records.0.album=" x "
+# /0/cluster/album: "/"
+records.0.album="/"
+# /0/cluster/album: "/a/../b/"
+records.0.album="/a/../b/"
+# /0/cluster/album: "e\u0301"
+records.0.album="e\xCC\x81"
+# /0/cluster/album: "\ud83d\ude00"
+records.0.album="\xF0\x9F\x98\x80"
+# /0/cluster/album: "\ud83d"
+records.0.album="\xEF\xBF\xBD"
+# /0/proposal: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+records.0.hasProposal=false
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal: {}
+records.0.targetCollection=""
+records.0.hasConfidence=false
+records.0.confidence=0
+records.0.rankedState=#0
+records.0.ranked.count=0
+records.0.assignedBy=#0
+records.0.assignedByText=""
+records.0.targetPathState=#0
+records.0.targetPath=""
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/target_collection: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.targetCollection=""
+# /0/proposal/target_collection: "x"
+records.0.targetCollection="x"
+# /0/proposal/target_collection: "a\u0000b"
+records.0.targetCollection="a\x00b"
+# /0/proposal/target_collection: " x "
+records.0.targetCollection=" x "
+# /0/proposal/target_collection: "/"
+records.0.targetCollection="/"
+# /0/proposal/target_collection: "/a/../b/"
+records.0.targetCollection="/a/../b/"
+# /0/proposal/target_collection: "e\u0301"
+records.0.targetCollection="e\xCC\x81"
+# /0/proposal/target_collection: "\ud83d\ude00"
+records.0.targetCollection="\xF0\x9F\x98\x80"
+# /0/proposal/target_collection: "\ud83d"
+records.0.targetCollection="\xEF\xBF\xBD"
+# /0/proposal/confidence: (left out)  null  true  false  ""  "x"  []  {}  "7"
+records.0.hasConfidence=false
+records.0.confidence=0
+# /0/proposal/confidence: 0  -0
+records.0.confidence=0
+# /0/proposal/confidence: -1
+records.0.confidence=-1
+# /0/proposal/confidence: 1.5
+records.0.confidence=1.5
+# /0/proposal/confidence: 1  1.0
+records.0.confidence=1
+# /0/proposal/confidence: 1e2
+records.0.confidence=100
+# /0/proposal/confidence: -0.0
+records.0.confidence=-0
+# /0/proposal/confidence: 2147483648
+records.0.confidence=2147483648
+# /0/proposal/confidence: 9223372036854775807  9223372036854775808
+records.0.confidence=9.2233720368547758e+18
+# /0/proposal/confidence: 18446744073709551616
+records.0.confidence=1.8446744073709552e+19
+# /0/proposal/confidence: 1e400
+ok=false
+error="status data is not an array"
+idsInData=[]
+records.count=0
+-records.0.id
+-records.0.rootPath
+-records.0.rootKey
+-records.0.status
+-records.0.statusText
+-records.0.needsReview
+-records.0.albumartist
+-records.0.album
+-records.0.hasProposal
+-records.0.targetCollection
+-records.0.hasConfidence
+-records.0.confidence
+-records.0.rankedState
+-records.0.ranked.count
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.0.assignedBy
+-records.0.assignedByText
+-records.0.targetPathState
+-records.0.targetPath
+-records.0.hasPlaced
+-records.0.placedVerified
+-records.0.placedTargetPath
+-records.0.placementBlocker
+-records.0.tierEligible
+-records.0.qualitySummary
+-records.0.reviewSignals
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/proposal/ranked: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+records.0.rankedState=#0
+records.0.ranked.count=0
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked: []
+records.0.rankedState=#1
+records.0.ranked.count=0
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+records.0.ranked.count=1
+records.0.ranked.0.collection="Other"
+records.0.ranked.0.confidence=1
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked/0/collection: (left out)  null  true  false  0  -1  1.5  []  {}  7
+records.0.ranked.count=1
+records.0.ranked.0.collection="Other"
+records.0.ranked.0.confidence=1
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked/0/collection: ""
+records.0.ranked.0.collection=""
+# /0/proposal/ranked/0/collection: "x"
+records.0.ranked.0.collection="x"
+# /0/proposal/ranked/0/collection: "a\u0000b"
+records.0.ranked.0.collection="a\x00b"
+# /0/proposal/ranked/0/collection: " x "
+records.0.ranked.0.collection=" x "
+# /0/proposal/ranked/0/collection: "/"
+records.0.ranked.0.collection="/"
+# /0/proposal/ranked/0/collection: "/a/../b/"
+records.0.ranked.0.collection="/a/../b/"
+# /0/proposal/ranked/0/collection: "e\u0301"
+records.0.ranked.0.collection="e\xCC\x81"
+# /0/proposal/ranked/0/collection: "\ud83d\ude00"
+records.0.ranked.0.collection="\xF0\x9F\x98\x80"
+# /0/proposal/ranked/0/collection: "\ud83d"
+records.0.ranked.0.collection="\xEF\xBF\xBD"
+# /0/proposal/ranked/0/confidence: (left out)  null  true  false  ""  "x"  []  {}  "7"
+records.0.ranked.0.hasConfidence=false
+records.0.ranked.0.confidence=0
+# /0/proposal/ranked/0/confidence: 0  -0
+records.0.ranked.0.confidence=0
+# /0/proposal/ranked/0/confidence: -1
+records.0.ranked.0.confidence=-1
+# /0/proposal/ranked/0/confidence: 1.5
+records.0.ranked.0.confidence=1.5
+# /0/proposal/ranked/0/confidence: 1  1.0
+records.0.ranked.0.confidence=1
+# /0/proposal/ranked/0/confidence: 1e2
+records.0.ranked.0.confidence=100
+# /0/proposal/ranked/0/confidence: -0.0
+records.0.ranked.0.confidence=-0
+# /0/proposal/ranked/0/confidence: 2147483648
+records.0.ranked.0.confidence=2147483648
+# /0/proposal/ranked/0/confidence: 9223372036854775807  9223372036854775808
+records.0.ranked.0.confidence=9.2233720368547758e+18
+# /0/proposal/ranked/0/confidence: 18446744073709551616
+records.0.ranked.0.confidence=1.8446744073709552e+19
+# /0/proposal/ranked/0/confidence: 1e400
+ok=false
+error="status data is not an array"
+idsInData=[]
+records.count=0
+-records.0.id
+-records.0.rootPath
+-records.0.rootKey
+-records.0.status
+-records.0.statusText
+-records.0.needsReview
+-records.0.albumartist
+-records.0.album
+-records.0.hasProposal
+-records.0.targetCollection
+-records.0.hasConfidence
+-records.0.confidence
+-records.0.rankedState
+-records.0.ranked.count
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.0.assignedBy
+-records.0.assignedByText
+-records.0.targetPathState
+-records.0.targetPath
+-records.0.hasPlaced
+-records.0.placedVerified
+-records.0.placedTargetPath
+-records.0.placementBlocker
+-records.0.tierEligible
+-records.0.qualitySummary
+-records.0.reviewSignals
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/proposal/ranked/1: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+records.0.ranked.count=1
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked/1/collection: (left out)  null  true  false  0  -1  1.5  []  {}  7
+records.0.ranked.count=1
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+# /0/proposal/ranked/1/collection: ""
+records.0.ranked.1.collection=""
+# /0/proposal/ranked/1/collection: "x"
+records.0.ranked.1.collection="x"
+# /0/proposal/ranked/1/collection: "a\u0000b"
+records.0.ranked.1.collection="a\x00b"
+# /0/proposal/ranked/1/collection: " x "
+records.0.ranked.1.collection=" x "
+# /0/proposal/ranked/1/collection: "/"
+records.0.ranked.1.collection="/"
+# /0/proposal/ranked/1/collection: "/a/../b/"
+records.0.ranked.1.collection="/a/../b/"
+# /0/proposal/ranked/1/collection: "e\u0301"
+records.0.ranked.1.collection="e\xCC\x81"
+# /0/proposal/ranked/1/collection: "\ud83d\ude00"
+records.0.ranked.1.collection="\xF0\x9F\x98\x80"
+# /0/proposal/ranked/1/collection: "\ud83d"
+records.0.ranked.1.collection="\xEF\xBF\xBD"
+# /0/proposal/ranked/1/confidence: (left out)  null  true  false  ""  "x"  []  {}  "7"
+records.0.ranked.1.hasConfidence=false
+records.0.ranked.1.confidence=0
+# /0/proposal/ranked/1/confidence: 0  -0
+records.0.ranked.1.confidence=0
+# /0/proposal/ranked/1/confidence: -1
+records.0.ranked.1.confidence=-1
+# /0/proposal/ranked/1/confidence: 1.5
+records.0.ranked.1.confidence=1.5
+# /0/proposal/ranked/1/confidence: 1  1.0
+# /0/proposal/ranked/1/confidence: 1e2
+records.0.ranked.1.confidence=100
+# /0/proposal/ranked/1/confidence: -0.0
+records.0.ranked.1.confidence=-0
+# /0/proposal/ranked/1/confidence: 2147483648
+records.0.ranked.1.confidence=2147483648
+# /0/proposal/ranked/1/confidence: 9223372036854775807  9223372036854775808
+records.0.ranked.1.confidence=9.2233720368547758e+18
+# /0/proposal/ranked/1/confidence: 18446744073709551616
+records.0.ranked.1.confidence=1.8446744073709552e+19
+# /0/proposal/ranked/1/confidence: 1e400
+ok=false
+error="status data is not an array"
+idsInData=[]
+records.count=0
+-records.0.id
+-records.0.rootPath
+-records.0.rootKey
+-records.0.status
+-records.0.statusText
+-records.0.needsReview
+-records.0.albumartist
+-records.0.album
+-records.0.hasProposal
+-records.0.targetCollection
+-records.0.hasConfidence
+-records.0.confidence
+-records.0.rankedState
+-records.0.ranked.count
+-records.0.ranked.0.collection
+-records.0.ranked.0.hasConfidence
+-records.0.ranked.0.confidence
+-records.0.ranked.1.collection
+-records.0.ranked.1.hasConfidence
+-records.0.ranked.1.confidence
+-records.0.assignedBy
+-records.0.assignedByText
+-records.0.targetPathState
+-records.0.targetPath
+-records.0.hasPlaced
+-records.0.placedVerified
+-records.0.placedTargetPath
+-records.0.placementBlocker
+-records.0.tierEligible
+-records.0.qualitySummary
+-records.0.reviewSignals
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /0/proposal/assigned_by: (left out)  null  true  false  0  -1  1.5  []  {}  7
+records.0.assignedBy=#0
+records.0.assignedByText=""
+# /0/proposal/assigned_by: ""
+records.0.assignedBy=#3
+records.0.assignedByText=""
+# /0/proposal/assigned_by: "x"
+records.0.assignedBy=#3
+records.0.assignedByText="x"
+# /0/proposal/assigned_by: "a\u0000b"
+records.0.assignedBy=#3
+records.0.assignedByText="a\x00b"
+# /0/proposal/assigned_by: " x "
+records.0.assignedBy=#3
+records.0.assignedByText=" x "
+# /0/proposal/assigned_by: "/"
+records.0.assignedBy=#3
+records.0.assignedByText="/"
+# /0/proposal/assigned_by: "/a/../b/"
+records.0.assignedBy=#3
+records.0.assignedByText="/a/../b/"
+# /0/proposal/assigned_by: "e\u0301"
+records.0.assignedBy=#3
+records.0.assignedByText="e\xCC\x81"
+# /0/proposal/assigned_by: "\ud83d\ude00"
+records.0.assignedBy=#3
+records.0.assignedByText="\xF0\x9F\x98\x80"
+# /0/proposal/assigned_by: "\ud83d"
+records.0.assignedBy=#3
+records.0.assignedByText="\xEF\xBF\xBD"
+# /0/proposal/target_path: (left out)  true  false  0  -1  1.5  []  {}  7
+records.0.targetPathState=#0
+records.0.targetPath=""
+# /0/proposal/target_path: null  ""
+records.0.targetPathState=#1
+records.0.targetPath=""
+# /0/proposal/target_path: "x"
+records.0.targetPath="x"
+# /0/proposal/target_path: "a\u0000b"
+records.0.targetPath="a\x00b"
+# /0/proposal/target_path: " x "
+records.0.targetPath=" x "
+# /0/proposal/target_path: "/"
+records.0.targetPath="/"
+# /0/proposal/target_path: "/a/../b/"
+records.0.targetPath="/a/../b/"
+# /0/proposal/target_path: "e\u0301"
+records.0.targetPath="e\xCC\x81"
+# /0/proposal/target_path: "\ud83d\ude00"
+records.0.targetPath="\xF0\x9F\x98\x80"
+# /0/proposal/target_path: "\ud83d"
+records.0.targetPath="\xEF\xBF\xBD"
+# /0/placed: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+# /0/placed: {}
+records.0.hasPlaced=true
+# /0/placement_blocker: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.placementBlocker=""
+# /0/placement_blocker: "x"
+records.0.placementBlocker="x"
+# /0/placement_blocker: "a\u0000b"
+records.0.placementBlocker="a\x00b"
+# /0/placement_blocker: " x "
+records.0.placementBlocker=" x "
+# /0/placement_blocker: "/"
+records.0.placementBlocker="/"
+# /0/placement_blocker: "/a/../b/"
+records.0.placementBlocker="/a/../b/"
+# /0/placement_blocker: "e\u0301"
+records.0.placementBlocker="e\xCC\x81"
+# /0/placement_blocker: "\ud83d\ude00"
+records.0.placementBlocker="\xF0\x9F\x98\x80"
+# /0/placement_blocker: "\ud83d"
+records.0.placementBlocker="\xEF\xBF\xBD"
+# /0/quality: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+records.0.tierEligible=""
+records.0.qualitySummary=""
+# /0/quality/tier_eligible: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.tierEligible=""
+# /0/quality/tier_eligible: "x"
+records.0.tierEligible="x"
+# /0/quality/tier_eligible: "a\u0000b"
+records.0.tierEligible="a\x00b"
+# /0/quality/tier_eligible: " x "
+records.0.tierEligible=" x "
+# /0/quality/tier_eligible: "/"
+records.0.tierEligible="/"
+# /0/quality/tier_eligible: "/a/../b/"
+records.0.tierEligible="/a/../b/"
+# /0/quality/tier_eligible: "e\u0301"
+records.0.tierEligible="e\xCC\x81"
+# /0/quality/tier_eligible: "\ud83d\ude00"
+records.0.tierEligible="\xF0\x9F\x98\x80"
+# /0/quality/tier_eligible: "\ud83d"
+records.0.tierEligible="\xEF\xBF\xBD"
+# /0/quality/summary: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.qualitySummary=""
+# /0/quality/summary: "x"
+records.0.qualitySummary="x"
+# /0/quality/summary: "a\u0000b"
+records.0.qualitySummary="a\x00b"
+# /0/quality/summary: " x "
+records.0.qualitySummary=" x "
+# /0/quality/summary: "/"
+records.0.qualitySummary="/"
+# /0/quality/summary: "/a/../b/"
+records.0.qualitySummary="/a/../b/"
+# /0/quality/summary: "e\u0301"
+records.0.qualitySummary="e\xCC\x81"
+# /0/quality/summary: "\ud83d\ude00"
+records.0.qualitySummary="\xF0\x9F\x98\x80"
+# /0/quality/summary: "\ud83d"
+records.0.qualitySummary="\xEF\xBF\xBD"
+# /0/review_signals: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+records.0.reviewSignals=[]
+# /0/review_signals/0: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.reviewSignals=["singles"]
+# /0/review_signals/0: "x"
+records.0.reviewSignals=["x", "singles"]
+# /0/review_signals/0: "a\u0000b"
+records.0.reviewSignals=["a\x00b", "singles"]
+# /0/review_signals/0: " x "
+records.0.reviewSignals=[" x ", "singles"]
+# /0/review_signals/0: "/"
+records.0.reviewSignals=["/", "singles"]
+# /0/review_signals/0: "/a/../b/"
+records.0.reviewSignals=["/a/../b/", "singles"]
+# /0/review_signals/0: "e\u0301"
+records.0.reviewSignals=["e\xCC\x81", "singles"]
+# /0/review_signals/0: "\ud83d\ude00"
+records.0.reviewSignals=["\xF0\x9F\x98\x80", "singles"]
+# /0/review_signals/0: "\ud83d"
+records.0.reviewSignals=["\xEF\xBF\xBD", "singles"]
+# /0/review_signals/1: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.0.reviewSignals=["low_margin"]
+# /0/review_signals/1: "x"
+records.0.reviewSignals=["low_margin", "x"]
+# /0/review_signals/1: "a\u0000b"
+records.0.reviewSignals=["low_margin", "a\x00b"]
+# /0/review_signals/1: " x "
+records.0.reviewSignals=["low_margin", " x "]
+# /0/review_signals/1: "/"
+records.0.reviewSignals=["low_margin", "/"]
+# /0/review_signals/1: "/a/../b/"
+records.0.reviewSignals=["low_margin", "/a/../b/"]
+# /0/review_signals/1: "e\u0301"
+records.0.reviewSignals=["low_margin", "e\xCC\x81"]
+# /0/review_signals/1: "\ud83d\ude00"
+records.0.reviewSignals=["low_margin", "\xF0\x9F\x98\x80"]
+# /0/review_signals/1: "\ud83d"
+records.0.reviewSignals=["low_margin", "\xEF\xBF\xBD"]
+# /1: (left out)
+idsInData=["itk_00000001"]
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+dropped=1
+idsInData=["itk_00000001"]
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1/id: (left out)  null  true  false  0  -1  1.5  []  {}  7
+dropped=1
+idsInData=["itk_00000001"]
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1/id: ""
+dropped=1
+idsInData=["itk_00000001", ""]
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1/id: "x"
+idsInData=["itk_00000001", "x"]
+records.1.id="x"
+# /1/id: "a\u0000b"
+idsInData=["itk_00000001", "a"]
+records.1.id="a\x00b"
+# /1/id: " x "
+idsInData=["itk_00000001", " x "]
+records.1.id=" x "
+# /1/id: "/"
+idsInData=["itk_00000001", "/"]
+records.1.id="/"
+# /1/id: "/a/../b/"
+idsInData=["itk_00000001", "/a/../b/"]
+records.1.id="/a/../b/"
+# /1/id: "e\u0301"
+idsInData=["itk_00000001", "e\xCC\x81"]
+records.1.id="e\xCC\x81"
+# /1/id: "\ud83d\ude00"
+idsInData=["itk_00000001", "\xF0\x9F\x98\x80"]
+records.1.id="\xF0\x9F\x98\x80"
+# /1/id: "\ud83d"
+idsInData=["itk_00000001", "\xEF\xBF\xBD"]
+records.1.id="\xEF\xBF\xBD"
+# /1/root_path: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+dropped=1
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1/root_path: "/"
+records.1.rootPath="/"
+records.1.rootKey="/"
+# /1/root_path: "/a/../b/"
+records.1.rootPath="/a/../b/"
+records.1.rootKey="/b"
+# /1/status: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+dropped=1
+records.count=1
+-records.1.id
+-records.1.rootPath
+-records.1.rootKey
+-records.1.status
+-records.1.statusText
+-records.1.needsReview
+-records.1.albumartist
+-records.1.album
+-records.1.hasProposal
+-records.1.targetCollection
+-records.1.hasConfidence
+-records.1.confidence
+-records.1.rankedState
+-records.1.ranked.count
+-records.1.assignedBy
+-records.1.assignedByText
+-records.1.targetPathState
+-records.1.targetPath
+-records.1.hasPlaced
+-records.1.placedVerified
+-records.1.placedTargetPath
+-records.1.placementBlocker
+-records.1.tierEligible
+-records.1.qualitySummary
+-records.1.reviewSignals
+# /1/status: "x"
+records.1.status="unknown"
+records.1.statusText="x"
+# /1/status: "a\u0000b"
+records.1.status="unknown"
+records.1.statusText="a\x00b"
+# /1/status: " x "
+records.1.status="unknown"
+records.1.statusText=" x "
+# /1/status: "/"
+records.1.status="unknown"
+records.1.statusText="/"
+# /1/status: "/a/../b/"
+records.1.status="unknown"
+records.1.statusText="/a/../b/"
+# /1/status: "e\u0301"
+records.1.status="unknown"
+records.1.statusText="e\xCC\x81"
+# /1/status: "\ud83d\ude00"
+records.1.status="unknown"
+records.1.statusText="\xF0\x9F\x98\x80"
+# /1/status: "\ud83d"
+records.1.status="unknown"
+records.1.statusText="\xEF\xBF\xBD"
+# /1/placed: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+records.1.hasPlaced=false
+records.1.placedVerified=false
+records.1.placedTargetPath=""
+# /1/placed: {}
+records.1.placedVerified=false
+records.1.placedTargetPath=""
+# /1/placed/verified: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+records.1.placedVerified=false
+# /1/placed/verified: true
+# /1/placed/target_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+records.1.placedTargetPath=""
+# /1/placed/target_path: "x"
+records.1.placedTargetPath="x"
+# /1/placed/target_path: "a\u0000b"
+records.1.placedTargetPath="a\x00b"
+# /1/placed/target_path: " x "
+records.1.placedTargetPath=" x "
+# /1/placed/target_path: "/"
+records.1.placedTargetPath="/"
+# /1/placed/target_path: "/a/../b/"
+records.1.placedTargetPath="/a/../b/"
+# /1/placed/target_path: "e\u0301"
+records.1.placedTargetPath="e\xCC\x81"
+# /1/placed/target_path: "\ud83d\ude00"
+records.1.placedTargetPath="\xF0\x9F\x98\x80"
+# /1/placed/target_path: "\ud83d"
+records.1.placedTargetPath="\xEF\xBF\xBD"

@@ -1,0 +1,15 @@
+{
+ "id": "itk_00000001",
+ "singles": true,
+ "virtual": true,
+ "files": [
+  {
+   "path": "01 - One.flac",
+   "quality_shadow": false
+  },
+  {
+   "path": "CD2/02 - Two.flac",
+   "quality_shadow": true
+  }
+ ]
+}

@@ -1,0 +1,301 @@
+# as it is
+outcome="partial"
+detail=""
+hasData=true
+ids=["itk_00000001"]
+errors.count=1
+errors.0.code="E_NO_RULES"
+errors.0.msg="no rules"
+errors.0.hasPath=true
+errors.0.path="/rules"
+errors.0.hasNoRules=true
+errors.0.pathExists=true
+errors.0.found=["a.yaml"]
+# /: null  true  false  0  -1  1.5  ""  "x"
+outcome="no-cli"
+detail="stdout is not one JSON value"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not one JSON value"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /: []
+outcome="no-cli"
+detail="stdout is not a JSON object"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not a JSON object"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /: {}
+outcome="no-cli"
+detail="envelope has no boolean ok"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /ok: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+outcome="no-cli"
+detail="envelope has no boolean ok"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /ok: true
+outcome="no-cli"
+detail="exit 1 with ok true"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 1 with ok true"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /ok: false
+# /data: (left out)
+outcome="no-cli"
+detail="envelope has no data member"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no data member"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /data: null
+hasData=false
+ids=[]
+# /data: true  false  0  -1  1.5  ""  "x"  []  {}
+ids=[]
+# /data/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+ids=[]
+# /data/0/id: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ids=[]
+# /data/0/id: ""
+ids=[""]
+# /data/0/id: "x"
+ids=["x"]
+# /data/0/id: "a\u0000b"
+ids=["a"]
+# /data/0/id: " x "
+ids=[" x "]
+# /data/0/id: "/"
+ids=["/"]
+# /data/0/id: "/a/../b/"
+ids=["/a/../b/"]
+# /data/0/id: "e\u0301"
+ids=["e\xCC\x81"]
+# /data/0/id: "\ud83d\ude00"
+ids=["\xF0\x9F\x98\x80"]
+# /data/0/id: "\ud83d"
+ids=["\xEF\xBF\xBD"]
+# /errors: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+outcome="no-cli"
+detail="envelope has no errors array"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no errors array"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors: []
+outcome="no-cli"
+detail="exit 1 without errors"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 1 without errors"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0: (left out)
+outcome="no-cli"
+detail="exit 1 without errors"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 1 without errors"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0: null  true  false  0  -1  1.5  ""  "x"  []
+outcome="no-cli"
+detail="malformed error entry"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="malformed error entry"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0: {}
+outcome="no-cli"
+detail="error entry without a code"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="error entry without a code"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+outcome="no-cli"
+detail="error entry without a code"
+hasData=false
+ids=[]
+errors.0.code="E_NO_CLI"
+errors.0.msg="error entry without a code"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "x"
+errors.0.code="x"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "a\u0000b"
+errors.0.code="a"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: " x "
+errors.0.code=" x "
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "/"
+errors.0.code="/"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "/a/../b/"
+errors.0.code="/a/../b/"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "e\u0301"
+errors.0.code="e\xCC\x81"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "\ud83d\ude00"
+errors.0.code="\xF0\x9F\x98\x80"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/code: "\ud83d"
+errors.0.code="\xEF\xBF\xBD"
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/msg: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+errors.0.msg=""
+# /errors/0/msg: "x"
+errors.0.msg="x"
+# /errors/0/msg: "a\u0000b"
+errors.0.msg="a"
+# /errors/0/msg: " x "
+errors.0.msg=" x "
+# /errors/0/msg: "/"
+errors.0.msg="/"
+# /errors/0/msg: "/a/../b/"
+errors.0.msg="/a/../b/"
+# /errors/0/msg: "e\u0301"
+errors.0.msg="e\xCC\x81"
+# /errors/0/msg: "\ud83d\ude00"
+errors.0.msg="\xF0\x9F\x98\x80"
+# /errors/0/msg: "\ud83d"
+errors.0.msg="\xEF\xBF\xBD"
+# /errors/0/path: (left out)  null  true  false  0  -1  1.5  []  {}  7
+errors.0.hasPath=false
+errors.0.path=""
+# /errors/0/path: ""
+errors.0.path=""
+# /errors/0/path: "x"
+errors.0.path="x"
+# /errors/0/path: "a\u0000b"
+errors.0.path="a"
+# /errors/0/path: " x "
+errors.0.path=" x "
+# /errors/0/path: "/"
+errors.0.path="/"
+# /errors/0/path: "/a/../b/"
+errors.0.path="/a/../b/"
+# /errors/0/path: "e\u0301"
+errors.0.path="e\xCC\x81"
+# /errors/0/path: "\ud83d\ude00"
+errors.0.path="\xF0\x9F\x98\x80"
+# /errors/0/path: "\ud83d"
+errors.0.path="\xEF\xBF\xBD"
+# /errors/0/path_exists: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/path_exists: true
+# /errors/0/path_exists: false
+errors.0.pathExists=false
+# /errors/0/found: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/found: []
+errors.0.found=[]
+# /errors/0/found/0: (left out)
+errors.0.found=[]
+# /errors/0/found/0: null  true  false  0  -1  1.5  []  {}  7
+errors.0.hasNoRules=false
+-errors.0.pathExists
+-errors.0.found
+# /errors/0/found/0: ""
+errors.0.found=[""]
+# /errors/0/found/0: "x"
+errors.0.found=["x"]
+# /errors/0/found/0: "a\u0000b"
+errors.0.found=["a"]
+# /errors/0/found/0: " x "
+errors.0.found=[" x "]
+# /errors/0/found/0: "/"
+errors.0.found=["/"]
+# /errors/0/found/0: "/a/../b/"
+errors.0.found=["/a/../b/"]
+# /errors/0/found/0: "e\u0301"
+errors.0.found=["e\xCC\x81"]
+# /errors/0/found/0: "\ud83d\ude00"
+errors.0.found=["\xF0\x9F\x98\x80"]
+# /errors/0/found/0: "\ud83d"
+errors.0.found=["\xEF\xBF\xBD"]

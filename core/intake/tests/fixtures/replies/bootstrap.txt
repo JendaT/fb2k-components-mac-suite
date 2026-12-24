@@ -1,0 +1,313 @@
+# as it is
+ok=true
+why=""
+out="/rules/maps"
+collections=3
+artists=4
+labels=5
+releases=6
+unparsed=1
+readErrors=1
+readErrorPaths=["/library/bad"]
+report="/rules/report.txt"
+# /: null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /: {}
+ok=false
+why="bootstrap data: out is not a string"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /out: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="bootstrap data: out is not a string"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /out: ""
+out=""
+# /out: "x"
+out="x"
+# /out: "a\u0000b"
+out="a"
+# /out: " x "
+out=" x "
+# /out: "/"
+out="/"
+# /out: "/a/../b/"
+out="/a/../b/"
+# /out: "e\u0301"
+out="e\xCC\x81"
+# /out: "\ud83d\ude00"
+out="\xF0\x9F\x98\x80"
+# /out: "\ud83d"
+out="\xEF\xBF\xBD"
+# /collections: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: collections is not an integer"
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /collections: 0  -0
+collections=0
+# /collections: -1
+collections=-1
+# /collections: 1
+collections=1
+# /collections: 2147483648
+collections=2147483648
+# /collections: 9223372036854775807
+collections=9223372036854775807
+# /collections: 9223372036854775808
+collections=-9223372036854775808
+# /collections: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /artists: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: artists is not an integer"
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /artists: 0  -0
+artists=0
+# /artists: -1
+artists=-1
+# /artists: 1
+artists=1
+# /artists: 2147483648
+artists=2147483648
+# /artists: 9223372036854775807
+artists=9223372036854775807
+# /artists: 9223372036854775808
+artists=-9223372036854775808
+# /artists: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /labels: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: labels is not an integer"
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /labels: 0  -0
+labels=0
+# /labels: -1
+labels=-1
+# /labels: 1
+labels=1
+# /labels: 2147483648
+labels=2147483648
+# /labels: 9223372036854775807
+labels=9223372036854775807
+# /labels: 9223372036854775808
+labels=-9223372036854775808
+# /labels: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /releases: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: releases is not an integer"
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /releases: 0  -0
+releases=0
+# /releases: -1
+releases=-1
+# /releases: 1
+releases=1
+# /releases: 2147483648
+releases=2147483648
+# /releases: 9223372036854775807
+releases=9223372036854775807
+# /releases: 9223372036854775808
+releases=-9223372036854775808
+# /releases: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /unparsed: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: unparsed is not an integer"
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /unparsed: 0  -0
+unparsed=0
+# /unparsed: -1
+unparsed=-1
+# /unparsed: 1
+# /unparsed: 2147483648
+unparsed=2147483648
+# /unparsed: 9223372036854775807
+unparsed=9223372036854775807
+# /unparsed: 9223372036854775808
+unparsed=-9223372036854775808
+# /unparsed: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /read_errors: (left out)  null  true  false  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  18446744073709551616  "7"
+ok=false
+why="bootstrap data: read_errors is not an integer"
+readErrors=0
+readErrorPaths=[]
+report=""
+# /read_errors: 0  -0
+readErrors=0
+# /read_errors: -1
+readErrors=-1
+# /read_errors: 1
+# /read_errors: 2147483648
+readErrors=2147483648
+# /read_errors: 9223372036854775807
+readErrors=9223372036854775807
+# /read_errors: 9223372036854775808
+readErrors=-9223372036854775808
+# /read_errors: 1e400
+ok=false
+why="bootstrap data is not an object"
+out=""
+collections=0
+artists=0
+labels=0
+releases=0
+unparsed=0
+readErrors=0
+readErrorPaths=[]
+report=""
+# /read_error_paths: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+readErrorPaths=[]
+report=""
+# /read_error_paths: []
+readErrorPaths=[]
+# /read_error_paths/0: (left out)
+readErrorPaths=[]
+# /read_error_paths/0: null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+readErrorPaths=[]
+report=""
+# /read_error_paths/0: ""
+readErrorPaths=[""]
+# /read_error_paths/0: "x"
+readErrorPaths=["x"]
+# /read_error_paths/0: "a\u0000b"
+readErrorPaths=["a"]
+# /read_error_paths/0: " x "
+readErrorPaths=[" x "]
+# /read_error_paths/0: "/"
+readErrorPaths=["/"]
+# /read_error_paths/0: "/a/../b/"
+readErrorPaths=["/a/../b/"]
+# /read_error_paths/0: "e\u0301"
+readErrorPaths=["e\xCC\x81"]
+# /read_error_paths/0: "\ud83d\ude00"
+readErrorPaths=["\xF0\x9F\x98\x80"]
+# /read_error_paths/0: "\ud83d"
+readErrorPaths=["\xEF\xBF\xBD"]
+# /report: (left out)  null  ""
+report=""
+# /report: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="bootstrap data: report is not a string or null"
+report=""
+# /report: "x"
+report="x"
+# /report: "a\u0000b"
+report="a"
+# /report: " x "
+report=" x "
+# /report: "/"
+report="/"
+# /report: "/a/../b/"
+report="/a/../b/"
+# /report: "e\u0301"
+report="e\xCC\x81"
+# /report: "\ud83d\ude00"
+report="\xF0\x9F\x98\x80"
+# /report: "\ud83d"
+report="\xEF\xBF\xBD"

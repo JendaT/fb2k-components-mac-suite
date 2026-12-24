@@ -1,0 +1,47 @@
+[
+ {
+  "id": "itk_00000001",
+  "root_path": "/income/dump/Fixture Artist - Café",
+  "status": "proposed",
+  "needs_review": true,
+  "cluster": {
+   "albumartist": "Fixture Artist",
+   "album": "Café"
+  },
+  "proposal": {
+   "target_collection": "[A & B]",
+   "confidence": 0.82,
+   "ranked": [
+    {
+     "collection": "[A & B]",
+     "confidence": 0.82
+    },
+    {
+     "collection": "Other",
+     "confidence": 1
+    }
+   ],
+   "assigned_by": "engine",
+   "target_path": "/library/[A & B]/Fixture"
+  },
+  "placed": null,
+  "placement_blocker": "singles_slot",
+  "quality": {
+   "tier_eligible": "cd",
+   "summary": "FLAC 16/44"
+  },
+  "review_signals": [
+   "low_margin",
+   "singles"
+  ]
+ },
+ {
+  "id": "itk_00000002",
+  "root_path": "/income/dump/Two",
+  "status": "placed",
+  "placed": {
+   "verified": true,
+   "target_path": "/library/Two"
+  }
+ }
+]

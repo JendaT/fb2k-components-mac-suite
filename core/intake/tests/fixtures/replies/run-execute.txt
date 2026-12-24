@@ -1,0 +1,320 @@
+# as it is
+ok=true
+error=""
+command="execute"
+provisional=false
+pid=4321
+start.seconds=1700000000
+start.micros=250000
+ids=["itk_00000001", "itk_00000002"]
+rootPaths=["/income/One", "/income/Caf\xC3\xA9"]
+output="execute-20260102T030405.json"
+recorded=true
+swap=true
+deleteLocal=true
+form="write"
+releaseDir=""
+undoId=""
+label=""
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /: null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+error="not a JSON object"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /: {}
+ok=false
+error="format is not 1"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /format: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0  -0.0  2147483648  9223372036854775807  9223372036854775808  18446744073709551616  "7"
+ok=false
+error="format is not 1"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /format: 1
+# /format: 1e400
+ok=false
+error="not a JSON object"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /command: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="command is not execute, resume or tag-apply"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /pid: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1  1.0  1e2  -0  -0.0  2147483648  9223372036854775807  9223372036854775808  18446744073709551616  "7"
+ok=false
+error="pid is not an integer of 2 or more"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /pid: 1e400
+ok=false
+error="not a JSON object"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /start_sec: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0  -0.0  9223372036854775808  18446744073709551616  "7"
+ok=false
+error="start_sec is not a positive integer"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /start_sec: 1
+start.seconds=1
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1,"start_usec":250000,"swap_after":true}\x0A"
+# /start_sec: 2147483648
+start.seconds=2147483648
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":2147483648,"start_usec":250000,"swap_after":true}\x0A"
+# /start_sec: 9223372036854775807
+start.seconds=9223372036854775807
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":9223372036854775807,"start_usec":250000,"swap_after":true}\x0A"
+# /start_sec: 1e400
+ok=false
+error="not a JSON object"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /start_usec: (left out)  null  true  false  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0.0  2147483648  9223372036854775807  9223372036854775808  18446744073709551616  "7"
+ok=false
+error="start_usec is not an integer from 0 to 999999"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /start_usec: 0  -0
+start.micros=0
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":0,"swap_after":true}\x0A"
+# /start_usec: 1
+start.micros=1
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":1,"swap_after":true}\x0A"
+# /start_usec: 1e400
+ok=false
+error="not a JSON object"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /ids: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+ok=false
+error="ids is not a non-empty array"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /ids/0: (left out)
+ids=["itk_00000002"]
+rootPaths=[]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /ids/0: null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="ids holds something that is not a sidecar id"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /ids/1: (left out)
+ids=["itk_00000001"]
+rootPaths=[]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001"],"output":"execute-20260102T030405.json","pid":4321,"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /ids/1: null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="ids holds something that is not a sidecar id"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /root_paths: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+rootPaths=[]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: (left out)
+rootPaths=[]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: null  true  false  0  -1  1.5  ""  []  {}  7
+rootPaths=["", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "x"
+rootPaths=["x", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["x","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "a\u0000b"
+rootPaths=["a", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["a","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: " x "
+rootPaths=[" x ", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":[" x ","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "/"
+rootPaths=["/", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "/a/../b/"
+rootPaths=["/a/../b/", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/a/../b/","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "e\u0301"
+rootPaths=["e\xCC\x81", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["e\xCC\x81","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "\ud83d\ude00"
+rootPaths=["\xF0\x9F\x98\x80", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["\xF0\x9F\x98\x80","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/0: "\ud83d"
+rootPaths=["\xEF\xBF\xBD", "/income/Caf\xC3\xA9"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["\xEF\xBF\xBD","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: (left out)
+rootPaths=[]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: null  true  false  0  -1  1.5  ""  []  {}  7
+rootPaths=["/income/One", ""]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One",""],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "x"
+rootPaths=["/income/One", "x"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","x"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "a\u0000b"
+rootPaths=["/income/One", "a"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","a"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: " x "
+rootPaths=["/income/One", " x "]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One"," x "],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "/"
+rootPaths=["/income/One", "/"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "/a/../b/"
+rootPaths=["/income/One", "/a/../b/"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/a/../b/"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "e\u0301"
+rootPaths=["/income/One", "e\xCC\x81"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","e\xCC\x81"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "\ud83d\ude00"
+rootPaths=["/income/One", "\xF0\x9F\x98\x80"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","\xF0\x9F\x98\x80"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /root_paths/1: "\ud83d"
+rootPaths=["/income/One", "\xEF\xBF\xBD"]
+written="{"command":"execute","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"
+# /output: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="output is not an execute-<token>.json file name"
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output=""
+recorded=false
+swap=false
+deleteLocal=false
+-written
+# /swap_after: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+recorded=false
+swap=false
+deleteLocal=false
+written="{"command":"execute","format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000}\x0A"
+# /swap_after: true
+# /swap_after: false
+swap=false
+deleteLocal=false
+written="{"command":"execute","delete_after":false,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":false}\x0A"
+# /delete_after: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+recorded=false
+swap=false
+deleteLocal=false
+written="{"command":"execute","format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000}\x0A"
+# /delete_after: true
+# /delete_after: false
+deleteLocal=false
+written="{"command":"execute","delete_after":false,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-20260102T030405.json","pid":4321,"root_paths":["/income/One","/income/Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":250000,"swap_after":true}\x0A"

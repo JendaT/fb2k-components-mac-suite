@@ -1,0 +1,20 @@
+[
+ {
+  "id": "itk_00000001",
+  "paths": [
+   {
+    "path": "/income/One/01.flac",
+    "kind": "audio"
+   },
+   {
+    "path": "/income/One/cover.jpg",
+    "kind": "artifact",
+    "to": "/library/One/cover.jpg"
+   }
+  ]
+ },
+ {
+  "id": "itk_00000002",
+  "paths": []
+ }
+]

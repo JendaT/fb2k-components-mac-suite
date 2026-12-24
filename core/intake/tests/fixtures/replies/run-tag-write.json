@@ -1,0 +1,10 @@
+{
+ "format": 1,
+ "command": "tag-apply",
+ "form": "undo",
+ "release_dir": "/library/One",
+ "undo_id": "u_000000000001",
+ "label": "One",
+ "ids": [],
+ "output": "tagwrite-20260102T030405.json"
+}

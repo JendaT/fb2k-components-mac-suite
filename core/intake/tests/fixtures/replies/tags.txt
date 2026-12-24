@@ -1,0 +1,3277 @@
+# as it is
+ok=true
+error=""
+skipped=0
+id="itk_00000001"
+rootPath="/income/One"
+releaseDir=""
+status="proposed"
+filesFrom=#0
+filesFromRaw="income"
+tidal=false
+mb.present=true
+mb.releaseId="aaaaaaaa-0000-4000-8000-000000000001"
+mb.hasDistance=true
+mb.distance=0.040000000000000001
+mb.search=true
+mb.alternatives.count=1
+mb.alternatives.0.releaseId="bbbbbbbb-0000-4000-8000-000000000001"
+mb.alternatives.0.title="One"
+mb.alternatives.0.date="2026"
+mb.alternatives.0.country="DE"
+mb.alternatives.0.format="CD"
+mb.alternatives.0.catno="FX-1"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0.20000000000000001
+mb.alternatives.0.trackCount=2
+discogs.present=true
+discogs.releaseId="1005"
+discogs.hasDistance=false
+discogs.distance=0
+discogs.search=false
+discogs.alternatives.count=0
+canonical=true
+mbAlignment=#0
+discogsAlignment=#1
+album.count=1
+album.0.field="ALBUM"
+album.0.alias="IPRD"
+album.0.path=""
+album.0.writable=true
+album.0.current.count=1
+album.0.current.0.value=["One"]
+album.0.current.0.paths=["01.wav"]
+album.0.candidates.count=1
+album.0.candidates.0.source=#1
+album.0.candidates.0.sourceKey="mb"
+album.0.candidates.0.value=["One (2026)"]
+album.0.candidates.0.hint=#0
+album.0.candidates.0.hintRaw="better"
+album.0.candidates.0.reasons=["fills"]
+album.0.candidates.0.agree=["mb", "discogs"]
+tracks.count=2
+tracks.0.path="01.wav"
+tracks.0.disc=1
+tracks.0.track=2
+tracks.0.writable=true
+tracks.0.notWritableReason=""
+tracks.0.fields.count=1
+tracks.0.fields.0.field="TITLE"
+tracks.0.fields.0.alias=""
+tracks.0.fields.0.path="01.wav"
+tracks.0.fields.0.writable=true
+tracks.0.fields.0.current.count=1
+tracks.0.fields.0.current.0.value=["01"]
+tracks.0.fields.0.current.0.paths=["01.wav"]
+tracks.0.fields.0.candidates.count=1
+tracks.0.fields.0.candidates.0.source=#2
+tracks.0.fields.0.candidates.0.sourceKey="discogs"
+tracks.0.fields.0.candidates.0.value=["Intro"]
+tracks.0.fields.0.candidates.0.hint=#1
+tracks.0.fields.0.candidates.0.hintRaw="worse"
+tracks.0.fields.0.candidates.0.reasons=[]
+tracks.0.fields.0.candidates.0.agree=["discogs"]
+tracks.1.path="02.m4a"
+tracks.1.disc=0
+tracks.1.track=0
+tracks.1.writable=false
+tracks.1.notWritableReason="fsha1_key"
+tracks.1.fields.count=0
+notWritable.count=1
+notWritable.0.path="02.m4a"
+notWritable.0.reason="fsha1_key"
+choices.present=true
+choices.stale=false
+choices.written=false
+choices.by="user"
+choices.madeAt="2026-01-02T03:04:05Z"
+choices.appliedAt=""
+choices.releaseMb="aaaaaaaa-0000-4000-8000-000000000001"
+choices.releaseDiscogs="1005"
+choices.changes.count=1
+choices.changes.0.path=""
+choices.changes.0.field="ALBUM"
+choices.changes.0.source=#1
+choices.changes.0.value=["One (2026)"]
+undo.count=1
+undo.0.undoId="u_000000000001"
+undo.0.ts="2026-01-02T03:04:05Z"
+undo.0.state="done"
+undo.0.tagChanges=3
+issues=["recovery_pending", "write_in_progress"]
+recoveryPending=true
+writeInProgress=true
+# /: null  true  false  0  -1  1.5  ""  "x"
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /: []
+ok=false
+error="tags data has no entry for itk_00000001"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /: {}
+ok=false
+error="tags data is not an array"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+ok=false
+error="tags data has no entry for itk_00000001"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/id: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="tags data has no entry for itk_00000001"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/root_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+rootPath=""
+# /0/root_path: "x"
+rootPath="x"
+# /0/root_path: "a\u0000b"
+rootPath="a\x00b"
+# /0/root_path: " x "
+rootPath=" x "
+# /0/root_path: "/"
+rootPath="/"
+# /0/root_path: "/a/../b/"
+rootPath="/a/../b/"
+# /0/root_path: "e\u0301"
+rootPath="e\xCC\x81"
+# /0/root_path: "\ud83d\ude00"
+rootPath="\xF0\x9F\x98\x80"
+# /0/root_path: "\ud83d"
+rootPath="\xEF\xBF\xBD"
+# /0/release_dir: (left out)  null  true  false  0  -1  1.5  ""  []  {}
+# /0/release_dir: "x"
+releaseDir="x"
+# /0/status: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+status=""
+# /0/status: "x"
+status="x"
+# /0/status: "a\u0000b"
+status="a\x00b"
+# /0/status: " x "
+status=" x "
+# /0/status: "/"
+status="/"
+# /0/status: "/a/../b/"
+status="/a/../b/"
+# /0/status: "e\u0301"
+status="e\xCC\x81"
+# /0/status: "\ud83d\ude00"
+status="\xF0\x9F\x98\x80"
+# /0/status: "\ud83d"
+status="\xEF\xBF\xBD"
+# /0/files_from: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+error="tags entry has no files_from"
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/files_from: ""
+filesFrom=#2
+filesFromRaw=""
+# /0/files_from: "x"
+filesFrom=#2
+filesFromRaw="x"
+# /0/files_from: "a\u0000b"
+filesFrom=#2
+filesFromRaw="a\x00b"
+# /0/files_from: " x "
+filesFrom=#2
+filesFromRaw=" x "
+# /0/files_from: "/"
+filesFrom=#2
+filesFromRaw="/"
+# /0/files_from: "/a/../b/"
+filesFrom=#2
+filesFromRaw="/a/../b/"
+# /0/files_from: "e\u0301"
+filesFrom=#2
+filesFromRaw="e\xCC\x81"
+# /0/files_from: "\ud83d\ude00"
+filesFrom=#2
+filesFromRaw="\xF0\x9F\x98\x80"
+# /0/files_from: "\ud83d"
+filesFrom=#2
+filesFromRaw="\xEF\xBF\xBD"
+# /0/sources: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /0/sources/0/key: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+# /0/sources/0/label: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+# /0/sources/1: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/1/key: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/1/release_id: (left out)  null  true  false  ""  []  {}
+mb.releaseId=""
+# /0/sources/1/release_id: 0
+mb.releaseId="0"
+# /0/sources/1/release_id: -1
+mb.releaseId="-1"
+# /0/sources/1/release_id: 1.5
+mb.releaseId="1.5"
+# /0/sources/1/release_id: "x"
+mb.releaseId="x"
+# /0/sources/1/release_id: "a\u0000b"
+mb.releaseId="a\x00b"
+# /0/sources/1/release_id: " x "
+mb.releaseId=" x "
+# /0/sources/1/release_id: "/"
+mb.releaseId="/"
+# /0/sources/1/release_id: "/a/../b/"
+mb.releaseId="/a/../b/"
+# /0/sources/1/release_id: "e\u0301"
+mb.releaseId="e\xCC\x81"
+# /0/sources/1/release_id: "\ud83d\ude00"
+mb.releaseId="\xF0\x9F\x98\x80"
+# /0/sources/1/release_id: "\ud83d"
+mb.releaseId="\xEF\xBF\xBD"
+# /0/sources/1/release_id: 7
+mb.releaseId="7"
+# /0/sources/1/distance: (left out)  null  true  false  ""  "x"  []  {}  "7"
+mb.hasDistance=false
+mb.distance=0
+# /0/sources/1/distance: 0  -0
+mb.distance=0
+# /0/sources/1/distance: -1
+mb.distance=-1
+# /0/sources/1/distance: 1.5
+mb.distance=1.5
+# /0/sources/1/distance: 1  1.0
+mb.distance=1
+# /0/sources/1/distance: 1e2
+mb.distance=100
+# /0/sources/1/distance: -0.0
+mb.distance=-0
+# /0/sources/1/distance: 2147483648
+mb.distance=2147483648
+# /0/sources/1/distance: 9223372036854775807  9223372036854775808
+mb.distance=9.2233720368547758e+18
+# /0/sources/1/distance: 18446744073709551616
+mb.distance=1.8446744073709552e+19
+# /0/sources/1/distance: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/sources/1/search: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+mb.search=false
+# /0/sources/1/search: true
+# /0/sources/1/alternatives: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+mb.alternatives.count=0
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/1/alternatives/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+mb.alternatives.count=0
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/1/alternatives/0/release_id: (left out)  null  true  false  ""  []  {}
+mb.alternatives.count=0
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+# /0/sources/1/alternatives/0/release_id: 0
+mb.alternatives.0.releaseId="0"
+# /0/sources/1/alternatives/0/release_id: -1
+mb.alternatives.0.releaseId="-1"
+# /0/sources/1/alternatives/0/release_id: 1.5
+mb.alternatives.0.releaseId="1.5"
+# /0/sources/1/alternatives/0/release_id: "x"
+mb.alternatives.0.releaseId="x"
+# /0/sources/1/alternatives/0/release_id: "a\u0000b"
+mb.alternatives.0.releaseId="a\x00b"
+# /0/sources/1/alternatives/0/release_id: " x "
+mb.alternatives.0.releaseId=" x "
+# /0/sources/1/alternatives/0/release_id: "/"
+mb.alternatives.0.releaseId="/"
+# /0/sources/1/alternatives/0/release_id: "/a/../b/"
+mb.alternatives.0.releaseId="/a/../b/"
+# /0/sources/1/alternatives/0/release_id: "e\u0301"
+mb.alternatives.0.releaseId="e\xCC\x81"
+# /0/sources/1/alternatives/0/release_id: "\ud83d\ude00"
+mb.alternatives.0.releaseId="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/release_id: "\ud83d"
+mb.alternatives.0.releaseId="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/release_id: 7
+mb.alternatives.0.releaseId="7"
+# /0/sources/1/alternatives/0/distance: (left out)  null  true  false  ""  "x"  []  {}  "7"
+mb.alternatives.0.hasDistance=false
+mb.alternatives.0.distance=0
+# /0/sources/1/alternatives/0/distance: 0  -0
+mb.alternatives.0.distance=0
+# /0/sources/1/alternatives/0/distance: -1
+mb.alternatives.0.distance=-1
+# /0/sources/1/alternatives/0/distance: 1.5
+mb.alternatives.0.distance=1.5
+# /0/sources/1/alternatives/0/distance: 1  1.0
+mb.alternatives.0.distance=1
+# /0/sources/1/alternatives/0/distance: 1e2
+mb.alternatives.0.distance=100
+# /0/sources/1/alternatives/0/distance: -0.0
+mb.alternatives.0.distance=-0
+# /0/sources/1/alternatives/0/distance: 2147483648
+mb.alternatives.0.distance=2147483648
+# /0/sources/1/alternatives/0/distance: 9223372036854775807  9223372036854775808
+mb.alternatives.0.distance=9.2233720368547758e+18
+# /0/sources/1/alternatives/0/distance: 18446744073709551616
+mb.alternatives.0.distance=1.8446744073709552e+19
+# /0/sources/1/alternatives/0/distance: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/sources/1/alternatives/0/title: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+mb.alternatives.0.title=""
+# /0/sources/1/alternatives/0/title: "x"
+mb.alternatives.0.title="x"
+# /0/sources/1/alternatives/0/title: "a\u0000b"
+mb.alternatives.0.title="a\x00b"
+# /0/sources/1/alternatives/0/title: " x "
+mb.alternatives.0.title=" x "
+# /0/sources/1/alternatives/0/title: "/"
+mb.alternatives.0.title="/"
+# /0/sources/1/alternatives/0/title: "/a/../b/"
+mb.alternatives.0.title="/a/../b/"
+# /0/sources/1/alternatives/0/title: "e\u0301"
+mb.alternatives.0.title="e\xCC\x81"
+# /0/sources/1/alternatives/0/title: "\ud83d\ude00"
+mb.alternatives.0.title="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/title: "\ud83d"
+mb.alternatives.0.title="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/date: (left out)  null  true  false  ""  []  {}
+mb.alternatives.0.date=""
+# /0/sources/1/alternatives/0/date: 0
+mb.alternatives.0.date="0"
+# /0/sources/1/alternatives/0/date: -1
+mb.alternatives.0.date="-1"
+# /0/sources/1/alternatives/0/date: 1.5
+mb.alternatives.0.date="1.5"
+# /0/sources/1/alternatives/0/date: "x"
+mb.alternatives.0.date="x"
+# /0/sources/1/alternatives/0/date: "a\u0000b"
+mb.alternatives.0.date="a\x00b"
+# /0/sources/1/alternatives/0/date: " x "
+mb.alternatives.0.date=" x "
+# /0/sources/1/alternatives/0/date: "/"
+mb.alternatives.0.date="/"
+# /0/sources/1/alternatives/0/date: "/a/../b/"
+mb.alternatives.0.date="/a/../b/"
+# /0/sources/1/alternatives/0/date: "e\u0301"
+mb.alternatives.0.date="e\xCC\x81"
+# /0/sources/1/alternatives/0/date: "\ud83d\ude00"
+mb.alternatives.0.date="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/date: "\ud83d"
+mb.alternatives.0.date="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/date: 7
+mb.alternatives.0.date="7"
+# /0/sources/1/alternatives/0/country: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+mb.alternatives.0.country=""
+# /0/sources/1/alternatives/0/country: "x"
+mb.alternatives.0.country="x"
+# /0/sources/1/alternatives/0/country: "a\u0000b"
+mb.alternatives.0.country="a\x00b"
+# /0/sources/1/alternatives/0/country: " x "
+mb.alternatives.0.country=" x "
+# /0/sources/1/alternatives/0/country: "/"
+mb.alternatives.0.country="/"
+# /0/sources/1/alternatives/0/country: "/a/../b/"
+mb.alternatives.0.country="/a/../b/"
+# /0/sources/1/alternatives/0/country: "e\u0301"
+mb.alternatives.0.country="e\xCC\x81"
+# /0/sources/1/alternatives/0/country: "\ud83d\ude00"
+mb.alternatives.0.country="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/country: "\ud83d"
+mb.alternatives.0.country="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/format: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+mb.alternatives.0.format=""
+# /0/sources/1/alternatives/0/format: "x"
+mb.alternatives.0.format="x"
+# /0/sources/1/alternatives/0/format: "a\u0000b"
+mb.alternatives.0.format="a\x00b"
+# /0/sources/1/alternatives/0/format: " x "
+mb.alternatives.0.format=" x "
+# /0/sources/1/alternatives/0/format: "/"
+mb.alternatives.0.format="/"
+# /0/sources/1/alternatives/0/format: "/a/../b/"
+mb.alternatives.0.format="/a/../b/"
+# /0/sources/1/alternatives/0/format: "e\u0301"
+mb.alternatives.0.format="e\xCC\x81"
+# /0/sources/1/alternatives/0/format: "\ud83d\ude00"
+mb.alternatives.0.format="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/format: "\ud83d"
+mb.alternatives.0.format="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/catno: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+mb.alternatives.0.catno=""
+# /0/sources/1/alternatives/0/catno: "x"
+mb.alternatives.0.catno="x"
+# /0/sources/1/alternatives/0/catno: "a\u0000b"
+mb.alternatives.0.catno="a\x00b"
+# /0/sources/1/alternatives/0/catno: " x "
+mb.alternatives.0.catno=" x "
+# /0/sources/1/alternatives/0/catno: "/"
+mb.alternatives.0.catno="/"
+# /0/sources/1/alternatives/0/catno: "/a/../b/"
+mb.alternatives.0.catno="/a/../b/"
+# /0/sources/1/alternatives/0/catno: "e\u0301"
+mb.alternatives.0.catno="e\xCC\x81"
+# /0/sources/1/alternatives/0/catno: "\ud83d\ude00"
+mb.alternatives.0.catno="\xF0\x9F\x98\x80"
+# /0/sources/1/alternatives/0/catno: "\ud83d"
+mb.alternatives.0.catno="\xEF\xBF\xBD"
+# /0/sources/1/alternatives/0/track_count: (left out)  null  true  false  -1  ""  "x"  []  {}  9223372036854775807  "7"
+mb.alternatives.0.trackCount=-1
+# /0/sources/1/alternatives/0/track_count: 0  -0  -0.0  9223372036854775808
+mb.alternatives.0.trackCount=0
+# /0/sources/1/alternatives/0/track_count: 1.5  1  1.0
+mb.alternatives.0.trackCount=1
+# /0/sources/1/alternatives/0/track_count: 1e2
+mb.alternatives.0.trackCount=100
+# /0/sources/1/alternatives/0/track_count: 2147483648
+mb.alternatives.0.trackCount=-2147483648
+# /0/sources/1/alternatives/0/track_count: 18446744073709551616
+mb.alternatives.0.trackCount=2147483647
+# /0/sources/1/alternatives/0/track_count: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/sources/2: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+discogs.present=false
+discogs.releaseId=""
+# /0/sources/2/key: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+discogs.present=false
+discogs.releaseId=""
+# /0/sources/2/release_id: (left out)  null  true  false  ""  []  {}
+discogs.releaseId=""
+# /0/sources/2/release_id: 0  -0
+discogs.releaseId="0"
+# /0/sources/2/release_id: -1
+discogs.releaseId="-1"
+# /0/sources/2/release_id: 1.5
+discogs.releaseId="1.5"
+# /0/sources/2/release_id: "x"
+discogs.releaseId="x"
+# /0/sources/2/release_id: 1  1.0
+discogs.releaseId="1"
+# /0/sources/2/release_id: 1e2
+discogs.releaseId="100"
+# /0/sources/2/release_id: -0.0
+discogs.releaseId="-0"
+# /0/sources/2/release_id: 2147483648
+discogs.releaseId="2147483648"
+# /0/sources/2/release_id: 9223372036854775807
+discogs.releaseId="9223372036854775807"
+# /0/sources/2/release_id: 9223372036854775808
+discogs.releaseId="9223372036854775808"
+# /0/sources/2/release_id: 18446744073709551616
+discogs.releaseId="18446744073709551616"
+# /0/sources/2/release_id: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/sources/2/release_id: "7"
+discogs.releaseId="7"
+# /0/sources/2/alternatives: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /0/sources/3: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+canonical=false
+# /0/sources/3/key: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+canonical=false
+# /0/alignment: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+mbAlignment=#2
+discogsAlignment=#2
+# /0/alignment/mb: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+mbAlignment=#2
+# /0/alignment/discogs: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+discogsAlignment=#2
+# /0/album: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+error="tags entry has no album or tracks array"
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/album: []
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0: (left out)
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/field: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/field: "x"
+album.0.field="x"
+# /0/album/0/field: "a\u0000b"
+album.0.field="a\x00b"
+# /0/album/0/field: " x "
+album.0.field=" x "
+# /0/album/0/field: "/"
+album.0.field="/"
+# /0/album/0/field: "/a/../b/"
+album.0.field="/a/../b/"
+# /0/album/0/field: "e\u0301"
+album.0.field="e\xCC\x81"
+# /0/album/0/field: "\ud83d\ude00"
+album.0.field="\xF0\x9F\x98\x80"
+# /0/album/0/field: "\ud83d"
+album.0.field="\xEF\xBF\xBD"
+# /0/album/0/alias: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+album.0.alias=""
+# /0/album/0/alias: "x"
+album.0.alias="x"
+# /0/album/0/alias: "a\u0000b"
+album.0.alias="a\x00b"
+# /0/album/0/alias: " x "
+album.0.alias=" x "
+# /0/album/0/alias: "/"
+album.0.alias="/"
+# /0/album/0/alias: "/a/../b/"
+album.0.alias="/a/../b/"
+# /0/album/0/alias: "e\u0301"
+album.0.alias="e\xCC\x81"
+# /0/album/0/alias: "\ud83d\ude00"
+album.0.alias="\xF0\x9F\x98\x80"
+# /0/album/0/alias: "\ud83d"
+album.0.alias="\xEF\xBF\xBD"
+# /0/album/0/current: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current: []
+album.0.current.count=0
+-album.0.current.0.value
+-album.0.current.0.paths
+# /0/album/0/current/0: (left out)
+album.0.current.count=0
+-album.0.current.0.value
+-album.0.current.0.paths
+# /0/album/0/current/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current/0/value: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current/0/value: []
+album.0.current.0.value=[]
+# /0/album/0/current/0/value/0: (left out)
+album.0.current.0.value=[]
+# /0/album/0/current/0/value/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current/0/value/0: ""
+album.0.current.0.value=[""]
+# /0/album/0/current/0/value/0: "x"
+album.0.current.0.value=["x"]
+# /0/album/0/current/0/value/0: "a\u0000b"
+album.0.current.0.value=["a\x00b"]
+# /0/album/0/current/0/value/0: " x "
+album.0.current.0.value=[" x "]
+# /0/album/0/current/0/value/0: "/"
+album.0.current.0.value=["/"]
+# /0/album/0/current/0/value/0: "/a/../b/"
+album.0.current.0.value=["/a/../b/"]
+# /0/album/0/current/0/value/0: "e\u0301"
+album.0.current.0.value=["e\xCC\x81"]
+# /0/album/0/current/0/value/0: "\ud83d\ude00"
+album.0.current.0.value=["\xF0\x9F\x98\x80"]
+# /0/album/0/current/0/value/0: "\ud83d"
+album.0.current.0.value=["\xEF\xBF\xBD"]
+# /0/album/0/current/0/paths: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current/0/paths: []
+album.0.current.0.paths=[]
+# /0/album/0/current/0/paths/0: (left out)
+album.0.current.0.paths=[]
+# /0/album/0/current/0/paths/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/current/0/paths/0: ""
+album.0.current.0.paths=[""]
+# /0/album/0/current/0/paths/0: "x"
+album.0.current.0.paths=["x"]
+# /0/album/0/current/0/paths/0: "a\u0000b"
+album.0.current.0.paths=["a\x00b"]
+# /0/album/0/current/0/paths/0: " x "
+album.0.current.0.paths=[" x "]
+# /0/album/0/current/0/paths/0: "/"
+album.0.current.0.paths=["/"]
+# /0/album/0/current/0/paths/0: "/a/../b/"
+album.0.current.0.paths=["/a/../b/"]
+# /0/album/0/current/0/paths/0: "e\u0301"
+album.0.current.0.paths=["e\xCC\x81"]
+# /0/album/0/current/0/paths/0: "\ud83d\ude00"
+album.0.current.0.paths=["\xF0\x9F\x98\x80"]
+# /0/album/0/current/0/paths/0: "\ud83d"
+album.0.current.0.paths=["\xEF\xBF\xBD"]
+# /0/album/0/candidates: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+album.count=0
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates: []
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0: (left out)
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0/source: (left out)  null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0/source: ""
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey=""
+# /0/album/0/candidates/0/source: "x"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="x"
+# /0/album/0/candidates/0/source: "a\u0000b"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="a\x00b"
+# /0/album/0/candidates/0/source: " x "
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey=" x "
+# /0/album/0/candidates/0/source: "/"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="/"
+# /0/album/0/candidates/0/source: "/a/../b/"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="/a/../b/"
+# /0/album/0/candidates/0/source: "e\u0301"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="e\xCC\x81"
+# /0/album/0/candidates/0/source: "\ud83d\ude00"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="\xF0\x9F\x98\x80"
+# /0/album/0/candidates/0/source: "\ud83d"
+album.0.candidates.0.source=#6
+album.0.candidates.0.sourceKey="\xEF\xBF\xBD"
+# /0/album/0/candidates/0/value: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0/value: []
+album.0.candidates.0.value=[]
+# /0/album/0/candidates/0/value/0: (left out)
+album.0.candidates.0.value=[]
+# /0/album/0/candidates/0/value/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+album.0.candidates.count=0
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+# /0/album/0/candidates/0/value/0: ""
+album.0.candidates.0.value=[""]
+# /0/album/0/candidates/0/value/0: "x"
+album.0.candidates.0.value=["x"]
+# /0/album/0/candidates/0/value/0: "a\u0000b"
+album.0.candidates.0.value=["a\x00b"]
+# /0/album/0/candidates/0/value/0: " x "
+album.0.candidates.0.value=[" x "]
+# /0/album/0/candidates/0/value/0: "/"
+album.0.candidates.0.value=["/"]
+# /0/album/0/candidates/0/value/0: "/a/../b/"
+album.0.candidates.0.value=["/a/../b/"]
+# /0/album/0/candidates/0/value/0: "e\u0301"
+album.0.candidates.0.value=["e\xCC\x81"]
+# /0/album/0/candidates/0/value/0: "\ud83d\ude00"
+album.0.candidates.0.value=["\xF0\x9F\x98\x80"]
+# /0/album/0/candidates/0/value/0: "\ud83d"
+album.0.candidates.0.value=["\xEF\xBF\xBD"]
+# /0/album/0/candidates/0/hint: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw=""
+# /0/album/0/candidates/0/hint: "x"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="x"
+# /0/album/0/candidates/0/hint: "a\u0000b"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="a\x00b"
+# /0/album/0/candidates/0/hint: " x "
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw=" x "
+# /0/album/0/candidates/0/hint: "/"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="/"
+# /0/album/0/candidates/0/hint: "/a/../b/"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="/a/../b/"
+# /0/album/0/candidates/0/hint: "e\u0301"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="e\xCC\x81"
+# /0/album/0/candidates/0/hint: "\ud83d\ude00"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="\xF0\x9F\x98\x80"
+# /0/album/0/candidates/0/hint: "\ud83d"
+album.0.candidates.0.hint=#4
+album.0.candidates.0.hintRaw="\xEF\xBF\xBD"
+# /0/album/0/candidates/0/reasons: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+album.0.candidates.0.reasons=[]
+# /0/album/0/candidates/0/reasons/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+album.0.candidates.0.reasons=[]
+# /0/album/0/candidates/0/reasons/0: ""
+album.0.candidates.0.reasons=[""]
+# /0/album/0/candidates/0/reasons/0: "x"
+album.0.candidates.0.reasons=["x"]
+# /0/album/0/candidates/0/reasons/0: "a\u0000b"
+album.0.candidates.0.reasons=["a\x00b"]
+# /0/album/0/candidates/0/reasons/0: " x "
+album.0.candidates.0.reasons=[" x "]
+# /0/album/0/candidates/0/reasons/0: "/"
+album.0.candidates.0.reasons=["/"]
+# /0/album/0/candidates/0/reasons/0: "/a/../b/"
+album.0.candidates.0.reasons=["/a/../b/"]
+# /0/album/0/candidates/0/reasons/0: "e\u0301"
+album.0.candidates.0.reasons=["e\xCC\x81"]
+# /0/album/0/candidates/0/reasons/0: "\ud83d\ude00"
+album.0.candidates.0.reasons=["\xF0\x9F\x98\x80"]
+# /0/album/0/candidates/0/reasons/0: "\ud83d"
+album.0.candidates.0.reasons=["\xEF\xBF\xBD"]
+# /0/album/0/candidates/0/agree: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+album.0.candidates.0.agree=[]
+# /0/album/0/candidates/0/agree/0: (left out)
+album.0.candidates.0.agree=["discogs"]
+# /0/album/0/candidates/0/agree/0: null  true  false  0  -1  1.5  []  {}  7
+album.0.candidates.0.agree=[]
+# /0/album/0/candidates/0/agree/0: ""  "x"  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"
+album.0.candidates.0.agree=["", "discogs"]
+# /0/album/0/candidates/0/agree/1: (left out)  null  true  false  0  -1  1.5  []  {}  7
+album.0.candidates.0.agree=["mb"]
+# /0/album/0/candidates/0/agree/1: ""  "x"  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"
+album.0.candidates.0.agree=["mb", ""]
+# /0/tracks: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+error="tags entry has no album or tracks array"
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/tracks: []
+tracks.count=0
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/0: (left out)
+tracks.count=1
+tracks.0.path="02.m4a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=false
+tracks.0.notWritableReason="fsha1_key"
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+tracks.count=1
+tracks.0.path="02.m4a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=false
+tracks.0.notWritableReason="fsha1_key"
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/0/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+tracks.count=1
+tracks.0.path="02.m4a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=false
+tracks.0.notWritableReason="fsha1_key"
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/0/path: "x"
+tracks.0.path="x"
+tracks.0.fields.0.path="x"
+tracks.0.fields.0.current.0.paths=["x"]
+# /0/tracks/0/path: "a\u0000b"
+tracks.0.path="a\x00b"
+tracks.0.fields.0.path="a\x00b"
+tracks.0.fields.0.current.0.paths=["a\x00b"]
+# /0/tracks/0/path: " x "
+tracks.0.path=" x "
+tracks.0.fields.0.path=" x "
+tracks.0.fields.0.current.0.paths=[" x "]
+# /0/tracks/0/path: "/"
+tracks.0.path="/"
+tracks.0.fields.0.path="/"
+tracks.0.fields.0.current.0.paths=["/"]
+# /0/tracks/0/path: "/a/../b/"
+tracks.0.path="/a/../b/"
+tracks.0.fields.0.path="/a/../b/"
+tracks.0.fields.0.current.0.paths=["/a/../b/"]
+# /0/tracks/0/path: "e\u0301"
+tracks.0.path="e\xCC\x81"
+tracks.0.fields.0.path="e\xCC\x81"
+tracks.0.fields.0.current.0.paths=["e\xCC\x81"]
+# /0/tracks/0/path: "\ud83d\ude00"
+tracks.0.path="\xF0\x9F\x98\x80"
+tracks.0.fields.0.path="\xF0\x9F\x98\x80"
+tracks.0.fields.0.current.0.paths=["\xF0\x9F\x98\x80"]
+# /0/tracks/0/path: "\ud83d"
+tracks.0.path="\xEF\xBF\xBD"
+tracks.0.fields.0.path="\xEF\xBF\xBD"
+tracks.0.fields.0.current.0.paths=["\xEF\xBF\xBD"]
+# /0/tracks/0/disc: (left out)  null  true  false  0  ""  "x"  []  {}  -0  -0.0  9223372036854775808  "7"
+tracks.0.disc=0
+# /0/tracks/0/disc: -1  9223372036854775807
+tracks.0.disc=-1
+# /0/tracks/0/disc: 1.5  1  1.0
+# /0/tracks/0/disc: 1e2
+tracks.0.disc=100
+# /0/tracks/0/disc: 2147483648
+tracks.0.disc=-2147483648
+# /0/tracks/0/disc: 18446744073709551616
+tracks.0.disc=2147483647
+# /0/tracks/0/disc: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/tracks/0/track: (left out)  null  true  false  0  ""  "x"  []  {}  -0  -0.0  9223372036854775808  "7"
+tracks.0.track=0
+# /0/tracks/0/track: -1  9223372036854775807
+tracks.0.track=-1
+# /0/tracks/0/track: 1.5  1  1.0
+tracks.0.track=1
+# /0/tracks/0/track: 1e2
+tracks.0.track=100
+# /0/tracks/0/track: 2147483648
+tracks.0.track=-2147483648
+# /0/tracks/0/track: 18446744073709551616
+tracks.0.track=2147483647
+# /0/tracks/0/track: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/tracks/0/writable: (left out)  null  true  0  -1  1.5  ""  "x"  []  {}  1
+# /0/tracks/0/writable: false
+tracks.0.writable=false
+tracks.0.fields.0.writable=false
+# /0/tracks/0/fields: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0: (left out)
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/field: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/field: "x"
+tracks.0.fields.0.field="x"
+# /0/tracks/0/fields/0/field: "a\u0000b"
+tracks.0.fields.0.field="a\x00b"
+# /0/tracks/0/fields/0/field: " x "
+tracks.0.fields.0.field=" x "
+# /0/tracks/0/fields/0/field: "/"
+tracks.0.fields.0.field="/"
+# /0/tracks/0/fields/0/field: "/a/../b/"
+tracks.0.fields.0.field="/a/../b/"
+# /0/tracks/0/fields/0/field: "e\u0301"
+tracks.0.fields.0.field="e\xCC\x81"
+# /0/tracks/0/fields/0/field: "\ud83d\ude00"
+tracks.0.fields.0.field="\xF0\x9F\x98\x80"
+# /0/tracks/0/fields/0/field: "\ud83d"
+tracks.0.fields.0.field="\xEF\xBF\xBD"
+# /0/tracks/0/fields/0/alias: (left out)  null  true  false  0  -1  1.5  ""  []  {}
+# /0/tracks/0/fields/0/alias: "x"
+tracks.0.fields.0.alias="x"
+# /0/tracks/0/fields/0/current: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/current: []
+tracks.0.fields.0.current.0.value=[]
+# /0/tracks/0/fields/0/current/0: (left out)
+tracks.0.fields.0.current.0.value=[]
+# /0/tracks/0/fields/0/current/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/current/0: ""
+tracks.0.fields.0.current.0.value=[""]
+# /0/tracks/0/fields/0/current/0: "x"
+tracks.0.fields.0.current.0.value=["x"]
+# /0/tracks/0/fields/0/current/0: "a\u0000b"
+tracks.0.fields.0.current.0.value=["a\x00b"]
+# /0/tracks/0/fields/0/current/0: " x "
+tracks.0.fields.0.current.0.value=[" x "]
+# /0/tracks/0/fields/0/current/0: "/"
+tracks.0.fields.0.current.0.value=["/"]
+# /0/tracks/0/fields/0/current/0: "/a/../b/"
+tracks.0.fields.0.current.0.value=["/a/../b/"]
+# /0/tracks/0/fields/0/current/0: "e\u0301"
+tracks.0.fields.0.current.0.value=["e\xCC\x81"]
+# /0/tracks/0/fields/0/current/0: "\ud83d\ude00"
+tracks.0.fields.0.current.0.value=["\xF0\x9F\x98\x80"]
+# /0/tracks/0/fields/0/current/0: "\ud83d"
+tracks.0.fields.0.current.0.value=["\xEF\xBF\xBD"]
+# /0/tracks/0/fields/0/candidates: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+tracks.0.fields.count=0
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates: []
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0: (left out)
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0/source: (left out)  null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0/source: ""
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey=""
+# /0/tracks/0/fields/0/candidates/0/source: "x"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="x"
+# /0/tracks/0/fields/0/candidates/0/source: "a\u0000b"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="a\x00b"
+# /0/tracks/0/fields/0/candidates/0/source: " x "
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey=" x "
+# /0/tracks/0/fields/0/candidates/0/source: "/"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="/"
+# /0/tracks/0/fields/0/candidates/0/source: "/a/../b/"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="/a/../b/"
+# /0/tracks/0/fields/0/candidates/0/source: "e\u0301"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="e\xCC\x81"
+# /0/tracks/0/fields/0/candidates/0/source: "\ud83d\ude00"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="\xF0\x9F\x98\x80"
+# /0/tracks/0/fields/0/candidates/0/source: "\ud83d"
+tracks.0.fields.0.candidates.0.source=#6
+tracks.0.fields.0.candidates.0.sourceKey="\xEF\xBF\xBD"
+# /0/tracks/0/fields/0/candidates/0/value: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0/value: []
+tracks.0.fields.0.candidates.0.value=[]
+# /0/tracks/0/fields/0/candidates/0/value/0: (left out)
+tracks.0.fields.0.candidates.0.value=[]
+# /0/tracks/0/fields/0/candidates/0/value/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+tracks.0.fields.0.candidates.count=0
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+# /0/tracks/0/fields/0/candidates/0/value/0: ""
+tracks.0.fields.0.candidates.0.value=[""]
+# /0/tracks/0/fields/0/candidates/0/value/0: "x"
+tracks.0.fields.0.candidates.0.value=["x"]
+# /0/tracks/0/fields/0/candidates/0/value/0: "a\u0000b"
+tracks.0.fields.0.candidates.0.value=["a\x00b"]
+# /0/tracks/0/fields/0/candidates/0/value/0: " x "
+tracks.0.fields.0.candidates.0.value=[" x "]
+# /0/tracks/0/fields/0/candidates/0/value/0: "/"
+tracks.0.fields.0.candidates.0.value=["/"]
+# /0/tracks/0/fields/0/candidates/0/value/0: "/a/../b/"
+tracks.0.fields.0.candidates.0.value=["/a/../b/"]
+# /0/tracks/0/fields/0/candidates/0/value/0: "e\u0301"
+tracks.0.fields.0.candidates.0.value=["e\xCC\x81"]
+# /0/tracks/0/fields/0/candidates/0/value/0: "\ud83d\ude00"
+tracks.0.fields.0.candidates.0.value=["\xF0\x9F\x98\x80"]
+# /0/tracks/0/fields/0/candidates/0/value/0: "\ud83d"
+tracks.0.fields.0.candidates.0.value=["\xEF\xBF\xBD"]
+# /0/tracks/0/fields/0/candidates/0/hint: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw=""
+# /0/tracks/0/fields/0/candidates/0/hint: "x"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="x"
+# /0/tracks/0/fields/0/candidates/0/hint: "a\u0000b"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="a\x00b"
+# /0/tracks/0/fields/0/candidates/0/hint: " x "
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw=" x "
+# /0/tracks/0/fields/0/candidates/0/hint: "/"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="/"
+# /0/tracks/0/fields/0/candidates/0/hint: "/a/../b/"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="/a/../b/"
+# /0/tracks/0/fields/0/candidates/0/hint: "e\u0301"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="e\xCC\x81"
+# /0/tracks/0/fields/0/candidates/0/hint: "\ud83d\ude00"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="\xF0\x9F\x98\x80"
+# /0/tracks/0/fields/0/candidates/0/hint: "\ud83d"
+tracks.0.fields.0.candidates.0.hint=#4
+tracks.0.fields.0.candidates.0.hintRaw="\xEF\xBF\xBD"
+# /0/tracks/0/fields/0/candidates/0/reasons: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /0/tracks/0/fields/0/candidates/0/agree: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+tracks.0.fields.0.candidates.0.agree=[]
+# /0/tracks/0/fields/0/candidates/0/agree/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+tracks.0.fields.0.candidates.0.agree=[]
+# /0/tracks/0/fields/0/candidates/0/agree/0: ""  "x"  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"
+tracks.0.fields.0.candidates.0.agree=[""]
+# /0/tracks/1: (left out)
+tracks.count=1
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+tracks.count=1
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/1/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+skipped=1
+tracks.count=1
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+# /0/tracks/1/path: "x"
+tracks.1.path="x"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "a\u0000b"
+tracks.1.path="a\x00b"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: " x "
+tracks.1.path=" x "
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "/"
+tracks.1.path="/"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "/a/../b/"
+tracks.1.path="/a/../b/"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "e\u0301"
+tracks.1.path="e\xCC\x81"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "\ud83d\ude00"
+tracks.1.path="\xF0\x9F\x98\x80"
+tracks.1.notWritableReason=""
+# /0/tracks/1/path: "\ud83d"
+tracks.1.path="\xEF\xBF\xBD"
+tracks.1.notWritableReason=""
+# /0/tracks/1/disc: (left out)  null  true  false  0  ""  "x"  []  {}
+# /0/tracks/1/disc: -1
+tracks.1.disc=-1
+# /0/tracks/1/disc: 1.5
+tracks.1.disc=1
+# /0/tracks/1/track: (left out)  null  true  false  0  ""  "x"  []  {}
+# /0/tracks/1/track: -1
+tracks.1.track=-1
+# /0/tracks/1/track: 1.5
+tracks.1.track=1
+# /0/tracks/1/writable: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1
+# /0/tracks/1/fields: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /0/not_writable: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+tracks.1.notWritableReason=""
+notWritable.count=0
+-notWritable.0.path
+-notWritable.0.reason
+# /0/not_writable/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+tracks.1.notWritableReason=""
+notWritable.count=0
+-notWritable.0.path
+-notWritable.0.reason
+# /0/not_writable/0/path: (left out)  null  true  false  0  -1  1.5  []  {}  7
+tracks.1.notWritableReason=""
+notWritable.count=0
+-notWritable.0.path
+-notWritable.0.reason
+# /0/not_writable/0/path: ""
+tracks.1.notWritableReason=""
+notWritable.0.path=""
+# /0/not_writable/0/path: "x"
+tracks.1.notWritableReason=""
+notWritable.0.path="x"
+# /0/not_writable/0/path: "a\u0000b"
+tracks.1.notWritableReason=""
+notWritable.0.path="a\x00b"
+# /0/not_writable/0/path: " x "
+tracks.1.notWritableReason=""
+notWritable.0.path=" x "
+# /0/not_writable/0/path: "/"
+tracks.1.notWritableReason=""
+notWritable.0.path="/"
+# /0/not_writable/0/path: "/a/../b/"
+tracks.1.notWritableReason=""
+notWritable.0.path="/a/../b/"
+# /0/not_writable/0/path: "e\u0301"
+tracks.1.notWritableReason=""
+notWritable.0.path="e\xCC\x81"
+# /0/not_writable/0/path: "\ud83d\ude00"
+tracks.1.notWritableReason=""
+notWritable.0.path="\xF0\x9F\x98\x80"
+# /0/not_writable/0/path: "\ud83d"
+tracks.1.notWritableReason=""
+notWritable.0.path="\xEF\xBF\xBD"
+# /0/not_writable/0/reason: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+tracks.1.notWritableReason=""
+notWritable.0.reason=""
+# /0/not_writable/0/reason: "x"
+tracks.1.notWritableReason="x"
+notWritable.0.reason="x"
+# /0/not_writable/0/reason: "a\u0000b"
+tracks.1.notWritableReason="a\x00b"
+notWritable.0.reason="a\x00b"
+# /0/not_writable/0/reason: " x "
+tracks.1.notWritableReason=" x "
+notWritable.0.reason=" x "
+# /0/not_writable/0/reason: "/"
+tracks.1.notWritableReason="/"
+notWritable.0.reason="/"
+# /0/not_writable/0/reason: "/a/../b/"
+tracks.1.notWritableReason="/a/../b/"
+notWritable.0.reason="/a/../b/"
+# /0/not_writable/0/reason: "e\u0301"
+tracks.1.notWritableReason="e\xCC\x81"
+notWritable.0.reason="e\xCC\x81"
+# /0/not_writable/0/reason: "\ud83d\ude00"
+tracks.1.notWritableReason="\xF0\x9F\x98\x80"
+notWritable.0.reason="\xF0\x9F\x98\x80"
+# /0/not_writable/0/reason: "\ud83d"
+tracks.1.notWritableReason="\xEF\xBF\xBD"
+notWritable.0.reason="\xEF\xBF\xBD"
+# /0/choices: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices: {}
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/stale: (left out)  null  false  0  -1  1.5  ""  "x"  []  {}  1
+# /0/choices/stale: true
+choices.stale=true
+# /0/choices/by: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+choices.by=""
+# /0/choices/by: "x"
+choices.by="x"
+# /0/choices/by: "a\u0000b"
+choices.by="a\x00b"
+# /0/choices/by: " x "
+choices.by=" x "
+# /0/choices/by: "/"
+choices.by="/"
+# /0/choices/by: "/a/../b/"
+choices.by="/a/../b/"
+# /0/choices/by: "e\u0301"
+choices.by="e\xCC\x81"
+# /0/choices/by: "\ud83d\ude00"
+choices.by="\xF0\x9F\x98\x80"
+# /0/choices/by: "\ud83d"
+choices.by="\xEF\xBF\xBD"
+# /0/choices/made_at: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+choices.madeAt=""
+# /0/choices/made_at: "x"
+choices.madeAt="x"
+# /0/choices/made_at: "a\u0000b"
+choices.madeAt="a\x00b"
+# /0/choices/made_at: " x "
+choices.madeAt=" x "
+# /0/choices/made_at: "/"
+choices.madeAt="/"
+# /0/choices/made_at: "/a/../b/"
+choices.madeAt="/a/../b/"
+# /0/choices/made_at: "e\u0301"
+choices.madeAt="e\xCC\x81"
+# /0/choices/made_at: "\ud83d\ude00"
+choices.madeAt="\xF0\x9F\x98\x80"
+# /0/choices/made_at: "\ud83d"
+choices.madeAt="\xEF\xBF\xBD"
+# /0/choices/applied_at: (left out)  null  true  false  0  -1  1.5  ""  []  {}
+# /0/choices/applied_at: "x"
+choices.written=true
+choices.appliedAt="x"
+# /0/choices/releases: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+choices.releaseMb=""
+choices.releaseDiscogs=""
+# /0/choices/releases/mb: (left out)  null  true  false  ""  []  {}
+choices.releaseMb=""
+# /0/choices/releases/mb: 0
+choices.releaseMb="0"
+# /0/choices/releases/mb: -1
+choices.releaseMb="-1"
+# /0/choices/releases/mb: 1.5
+choices.releaseMb="1.5"
+# /0/choices/releases/mb: "x"
+choices.releaseMb="x"
+# /0/choices/releases/mb: "a\u0000b"
+choices.releaseMb="a\x00b"
+# /0/choices/releases/mb: " x "
+choices.releaseMb=" x "
+# /0/choices/releases/mb: "/"
+choices.releaseMb="/"
+# /0/choices/releases/mb: "/a/../b/"
+choices.releaseMb="/a/../b/"
+# /0/choices/releases/mb: "e\u0301"
+choices.releaseMb="e\xCC\x81"
+# /0/choices/releases/mb: "\ud83d\ude00"
+choices.releaseMb="\xF0\x9F\x98\x80"
+# /0/choices/releases/mb: "\ud83d"
+choices.releaseMb="\xEF\xBF\xBD"
+# /0/choices/releases/mb: 7
+choices.releaseMb="7"
+# /0/choices/releases/discogs: (left out)  null  true  false  ""  []  {}
+choices.releaseDiscogs=""
+# /0/choices/releases/discogs: 0
+choices.releaseDiscogs="0"
+# /0/choices/releases/discogs: -1
+choices.releaseDiscogs="-1"
+# /0/choices/releases/discogs: 1.5
+choices.releaseDiscogs="1.5"
+# /0/choices/releases/discogs: "x"
+choices.releaseDiscogs="x"
+# /0/choices/releases/discogs: "a\u0000b"
+choices.releaseDiscogs="a\x00b"
+# /0/choices/releases/discogs: " x "
+choices.releaseDiscogs=" x "
+# /0/choices/releases/discogs: "/"
+choices.releaseDiscogs="/"
+# /0/choices/releases/discogs: "/a/../b/"
+choices.releaseDiscogs="/a/../b/"
+# /0/choices/releases/discogs: "e\u0301"
+choices.releaseDiscogs="e\xCC\x81"
+# /0/choices/releases/discogs: "\ud83d\ude00"
+choices.releaseDiscogs="\xF0\x9F\x98\x80"
+# /0/choices/releases/discogs: "\ud83d"
+choices.releaseDiscogs="\xEF\xBF\xBD"
+# /0/choices/releases/discogs: 7
+choices.releaseDiscogs="7"
+# /0/choices/changes: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0: (left out)
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/path: (left out)  null  ""
+# /0/choices/changes/0/path: true  false  0  -1  1.5  []  {}
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/path: "x"
+choices.changes.0.path="x"
+# /0/choices/changes/0/field: (left out)  null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/field: ""
+choices.changes.0.field=""
+# /0/choices/changes/0/field: "x"
+choices.changes.0.field="x"
+# /0/choices/changes/0/field: "a\u0000b"
+choices.changes.0.field="a\x00b"
+# /0/choices/changes/0/field: " x "
+choices.changes.0.field=" x "
+# /0/choices/changes/0/field: "/"
+choices.changes.0.field="/"
+# /0/choices/changes/0/field: "/a/../b/"
+choices.changes.0.field="/a/../b/"
+# /0/choices/changes/0/field: "e\u0301"
+choices.changes.0.field="e\xCC\x81"
+# /0/choices/changes/0/field: "\ud83d\ude00"
+choices.changes.0.field="\xF0\x9F\x98\x80"
+# /0/choices/changes/0/field: "\ud83d"
+choices.changes.0.field="\xEF\xBF\xBD"
+# /0/choices/changes/0/source: (left out)  null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/source: ""  "x"  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"
+choices.changes.0.source=#6
+# /0/choices/changes/0/value: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/value: []
+choices.changes.0.value=[]
+# /0/choices/changes/0/value/0: (left out)
+choices.changes.0.value=[]
+# /0/choices/changes/0/value/0: null  true  false  0  -1  1.5  []  {}  7
+skipped=1
+choices.changes.count=0
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+# /0/choices/changes/0/value/0: ""
+choices.changes.0.value=[""]
+# /0/choices/changes/0/value/0: "x"
+choices.changes.0.value=["x"]
+# /0/choices/changes/0/value/0: "a\u0000b"
+choices.changes.0.value=["a\x00b"]
+# /0/choices/changes/0/value/0: " x "
+choices.changes.0.value=[" x "]
+# /0/choices/changes/0/value/0: "/"
+choices.changes.0.value=["/"]
+# /0/choices/changes/0/value/0: "/a/../b/"
+choices.changes.0.value=["/a/../b/"]
+# /0/choices/changes/0/value/0: "e\u0301"
+choices.changes.0.value=["e\xCC\x81"]
+# /0/choices/changes/0/value/0: "\ud83d\ude00"
+choices.changes.0.value=["\xF0\x9F\x98\x80"]
+# /0/choices/changes/0/value/0: "\ud83d"
+choices.changes.0.value=["\xEF\xBF\xBD"]
+# /0/undo: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+undo.count=0
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/undo/0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+undo.count=0
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/undo/0/undo_id: (left out)  null  true  false  0  -1  1.5  []  {}  7
+undo.count=0
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/undo/0/undo_id: ""
+undo.0.undoId=""
+# /0/undo/0/undo_id: "x"
+undo.0.undoId="x"
+# /0/undo/0/undo_id: "a\u0000b"
+undo.0.undoId="a\x00b"
+# /0/undo/0/undo_id: " x "
+undo.0.undoId=" x "
+# /0/undo/0/undo_id: "/"
+undo.0.undoId="/"
+# /0/undo/0/undo_id: "/a/../b/"
+undo.0.undoId="/a/../b/"
+# /0/undo/0/undo_id: "e\u0301"
+undo.0.undoId="e\xCC\x81"
+# /0/undo/0/undo_id: "\ud83d\ude00"
+undo.0.undoId="\xF0\x9F\x98\x80"
+# /0/undo/0/undo_id: "\ud83d"
+undo.0.undoId="\xEF\xBF\xBD"
+# /0/undo/0/ts: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+undo.0.ts=""
+# /0/undo/0/ts: "x"
+undo.0.ts="x"
+# /0/undo/0/ts: "a\u0000b"
+undo.0.ts="a\x00b"
+# /0/undo/0/ts: " x "
+undo.0.ts=" x "
+# /0/undo/0/ts: "/"
+undo.0.ts="/"
+# /0/undo/0/ts: "/a/../b/"
+undo.0.ts="/a/../b/"
+# /0/undo/0/ts: "e\u0301"
+undo.0.ts="e\xCC\x81"
+# /0/undo/0/ts: "\ud83d\ude00"
+undo.0.ts="\xF0\x9F\x98\x80"
+# /0/undo/0/ts: "\ud83d"
+undo.0.ts="\xEF\xBF\xBD"
+# /0/undo/0/state: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+undo.0.state=""
+# /0/undo/0/state: "x"
+undo.0.state="x"
+# /0/undo/0/state: "a\u0000b"
+undo.0.state="a\x00b"
+# /0/undo/0/state: " x "
+undo.0.state=" x "
+# /0/undo/0/state: "/"
+undo.0.state="/"
+# /0/undo/0/state: "/a/../b/"
+undo.0.state="/a/../b/"
+# /0/undo/0/state: "e\u0301"
+undo.0.state="e\xCC\x81"
+# /0/undo/0/state: "\ud83d\ude00"
+undo.0.state="\xF0\x9F\x98\x80"
+# /0/undo/0/state: "\ud83d"
+undo.0.state="\xEF\xBF\xBD"
+# /0/undo/0/tag_changes: (left out)  null  true  false  0  ""  "x"  []  {}  -0  -0.0  9223372036854775808  "7"
+undo.0.tagChanges=0
+# /0/undo/0/tag_changes: -1  9223372036854775807
+undo.0.tagChanges=-1
+# /0/undo/0/tag_changes: 1.5  1  1.0
+undo.0.tagChanges=1
+# /0/undo/0/tag_changes: 1e2
+undo.0.tagChanges=100
+# /0/undo/0/tag_changes: 2147483648
+undo.0.tagChanges=-2147483648
+# /0/undo/0/tag_changes: 18446744073709551616
+undo.0.tagChanges=2147483647
+# /0/undo/0/tag_changes: 1e400
+ok=false
+error="tags data is null"
+id=""
+rootPath=""
+status=""
+filesFrom=#2
+filesFromRaw=""
+mb.present=false
+mb.releaseId=""
+mb.hasDistance=false
+mb.distance=0
+mb.search=false
+mb.alternatives.count=0
+discogs.present=false
+discogs.releaseId=""
+canonical=false
+mbAlignment=#2
+discogsAlignment=#2
+album.count=0
+tracks.count=0
+notWritable.count=0
+choices.present=false
+choices.by=""
+choices.madeAt=""
+choices.releaseMb=""
+choices.releaseDiscogs=""
+choices.changes.count=0
+undo.count=0
+issues=[]
+recoveryPending=false
+writeInProgress=false
+-mb.alternatives.0.releaseId
+-mb.alternatives.0.title
+-mb.alternatives.0.date
+-mb.alternatives.0.country
+-mb.alternatives.0.format
+-mb.alternatives.0.catno
+-mb.alternatives.0.hasDistance
+-mb.alternatives.0.distance
+-mb.alternatives.0.trackCount
+-album.0.field
+-album.0.alias
+-album.0.path
+-album.0.writable
+-album.0.current.count
+-album.0.current.0.value
+-album.0.current.0.paths
+-album.0.candidates.count
+-album.0.candidates.0.source
+-album.0.candidates.0.sourceKey
+-album.0.candidates.0.value
+-album.0.candidates.0.hint
+-album.0.candidates.0.hintRaw
+-album.0.candidates.0.reasons
+-album.0.candidates.0.agree
+-tracks.0.path
+-tracks.0.disc
+-tracks.0.track
+-tracks.0.writable
+-tracks.0.notWritableReason
+-tracks.0.fields.count
+-tracks.0.fields.0.field
+-tracks.0.fields.0.alias
+-tracks.0.fields.0.path
+-tracks.0.fields.0.writable
+-tracks.0.fields.0.current.count
+-tracks.0.fields.0.current.0.value
+-tracks.0.fields.0.current.0.paths
+-tracks.0.fields.0.candidates.count
+-tracks.0.fields.0.candidates.0.source
+-tracks.0.fields.0.candidates.0.sourceKey
+-tracks.0.fields.0.candidates.0.value
+-tracks.0.fields.0.candidates.0.hint
+-tracks.0.fields.0.candidates.0.hintRaw
+-tracks.0.fields.0.candidates.0.reasons
+-tracks.0.fields.0.candidates.0.agree
+-tracks.1.path
+-tracks.1.disc
+-tracks.1.track
+-tracks.1.writable
+-tracks.1.notWritableReason
+-tracks.1.fields.count
+-notWritable.0.path
+-notWritable.0.reason
+-choices.changes.0.path
+-choices.changes.0.field
+-choices.changes.0.source
+-choices.changes.0.value
+-undo.0.undoId
+-undo.0.ts
+-undo.0.state
+-undo.0.tagChanges
+# /0/issues: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+issues=[]
+recoveryPending=false
+writeInProgress=false
+# /0/issues/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+issues=["write_in_progress"]
+recoveryPending=false
+# /0/issues/0: ""
+issues=["", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "x"
+issues=["x", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "a\u0000b"
+issues=["a\x00b", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: " x "
+issues=[" x ", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "/"
+issues=["/", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "/a/../b/"
+issues=["/a/../b/", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "e\u0301"
+issues=["e\xCC\x81", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "\ud83d\ude00"
+issues=["\xF0\x9F\x98\x80", "write_in_progress"]
+recoveryPending=false
+# /0/issues/0: "\ud83d"
+issues=["\xEF\xBF\xBD", "write_in_progress"]
+recoveryPending=false
+# /0/issues/1: (left out)  null  true  false  0  -1  1.5  []  {}  7
+issues=["recovery_pending"]
+writeInProgress=false
+# /0/issues/1: ""
+issues=["recovery_pending", ""]
+writeInProgress=false
+# /0/issues/1: "x"
+issues=["recovery_pending", "x"]
+writeInProgress=false
+# /0/issues/1: "a\u0000b"
+issues=["recovery_pending", "a\x00b"]
+writeInProgress=false
+# /0/issues/1: " x "
+issues=["recovery_pending", " x "]
+writeInProgress=false
+# /0/issues/1: "/"
+issues=["recovery_pending", "/"]
+writeInProgress=false
+# /0/issues/1: "/a/../b/"
+issues=["recovery_pending", "/a/../b/"]
+writeInProgress=false
+# /0/issues/1: "e\u0301"
+issues=["recovery_pending", "e\xCC\x81"]
+writeInProgress=false
+# /0/issues/1: "\ud83d\ude00"
+issues=["recovery_pending", "\xF0\x9F\x98\x80"]
+writeInProgress=false
+# /0/issues/1: "\ud83d"
+issues=["recovery_pending", "\xEF\xBF\xBD"]
+writeInProgress=false

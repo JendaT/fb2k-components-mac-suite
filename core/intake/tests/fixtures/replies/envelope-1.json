@@ -1,0 +1,19 @@
+{
+ "ok": false,
+ "data": [
+  {
+   "id": "itk_00000001"
+  }
+ ],
+ "errors": [
+  {
+   "code": "E_NO_RULES",
+   "msg": "no rules",
+   "path": "/rules",
+   "path_exists": true,
+   "found": [
+    "a.yaml"
+   ]
+  }
+ ]
+}

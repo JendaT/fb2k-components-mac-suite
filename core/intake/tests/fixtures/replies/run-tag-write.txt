@@ -1,0 +1,202 @@
+# as it is
+ok=true
+error=""
+command="tag-apply"
+provisional=true
+pid=0
+start.seconds=0
+start.micros=0
+ids=[]
+rootPaths=[]
+output="tagwrite-20260102T030405.json"
+recorded=false
+swap=false
+deleteLocal=false
+form="undo"
+releaseDir="/library/One"
+undoId="u_000000000001"
+label="One"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /: null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+error="not a JSON object"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /: {}
+ok=false
+error="format is not 1"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /format: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1.0  1e2  -0  -0.0  2147483648  9223372036854775807  9223372036854775808  18446744073709551616  "7"
+ok=false
+error="format is not 1"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /format: 1
+# /format: 1e400
+ok=false
+error="not a JSON object"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /command: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="command is not execute, resume or tag-apply"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /form: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="form is not store, write, undo, clear or recover"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /release_dir: (left out)  ""
+ok=false
+error="ids is not an array of one id (or none, with release_dir)"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /release_dir: null  true  false  0  -1  1.5  []  {}  7
+ok=false
+error="release_dir is not a string"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /release_dir: "x"  "a\u0000b"  " x "  "e\u0301"  "\ud83d\ude00"  "\ud83d"
+ok=false
+error="release_dir is not an absolute path"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /release_dir: "/"
+releaseDir="/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/","undo_id":"u_000000000001"}\x0A"
+# /release_dir: "/a/../b/"
+releaseDir="/a/../b/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/a/../b/","undo_id":"u_000000000001"}\x0A"
+# /undo_id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+undoId=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One"}\x0A"
+# /undo_id: "x"
+undoId="x"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"x"}\x0A"
+# /undo_id: "a\u0000b"
+undoId="a"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"a"}\x0A"
+# /undo_id: " x "
+undoId=" x "
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":" x "}\x0A"
+# /undo_id: "/"
+undoId="/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"/"}\x0A"
+# /undo_id: "/a/../b/"
+undoId="/a/../b/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"/a/../b/"}\x0A"
+# /undo_id: "e\u0301"
+undoId="e\xCC\x81"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"e\xCC\x81"}\x0A"
+# /undo_id: "\ud83d\ude00"
+undoId="\xF0\x9F\x98\x80"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"\xF0\x9F\x98\x80"}\x0A"
+# /undo_id: "\ud83d"
+undoId="\xEF\xBF\xBD"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"One","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"\xEF\xBF\xBD"}\x0A"
+# /label: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+label=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "x"
+label="x"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "a\u0000b"
+label="a"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: " x "
+label=" x "
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":" x ","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "/"
+label="/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"/","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "/a/../b/"
+label="/a/../b/"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"/a/../b/","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "e\u0301"
+label="e\xCC\x81"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"e\xCC\x81","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "\ud83d\ude00"
+label="\xF0\x9F\x98\x80"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xF0\x9F\x98\x80","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /label: "\ud83d"
+label="\xEF\xBF\xBD"
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-20260102T030405.json","release_dir":"/library/One","undo_id":"u_000000000001"}\x0A"
+# /ids: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+ok=false
+error="ids is not an array of one id (or none, with release_dir)"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written
+# /ids: []
+# /output: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+ok=false
+error="output is not an execute-<token>.json file name"
+command="execute"
+provisional=false
+output=""
+form="write"
+releaseDir=""
+undoId=""
+label=""
+-written

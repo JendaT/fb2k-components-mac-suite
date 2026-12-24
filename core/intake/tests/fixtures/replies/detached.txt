@@ -1,0 +1,110 @@
+# as it is
+outcome="failed"
+detail=""
+hasData=false
+ids=[]
+errors.count=1
+errors.0.code="E_LOCKED"
+errors.0.msg="busy"
+errors.0.hasPath=false
+errors.0.path=""
+errors.0.hasNoRules=false
+# /: null  true  false  0  -1  1.5  ""  "x"
+outcome="no-cli"
+detail="stdout is not one JSON value"
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not one JSON value"
+# /: []
+outcome="no-cli"
+detail="stdout is not a JSON object"
+errors.0.code="E_NO_CLI"
+errors.0.msg="stdout is not a JSON object"
+# /: {}
+outcome="no-cli"
+detail="envelope has no boolean ok"
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+# /ok: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+outcome="no-cli"
+detail="envelope has no boolean ok"
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no boolean ok"
+# /ok: true
+outcome="no-cli"
+detail="exit 0 with errors"
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 0 with errors"
+# /ok: false
+# /data: (left out)
+outcome="no-cli"
+detail="envelope has no data member"
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no data member"
+# /data: null  []
+# /data: true  false  0  -1  1.5  ""  "x"  {}
+outcome="partial"
+hasData=true
+# /errors: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+outcome="no-cli"
+detail="envelope has no errors array"
+errors.0.code="E_NO_CLI"
+errors.0.msg="envelope has no errors array"
+# /errors: []
+outcome="no-cli"
+detail="exit 2 without errors"
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 2 without errors"
+# /errors/0: (left out)
+outcome="no-cli"
+detail="exit 2 without errors"
+errors.0.code="E_NO_CLI"
+errors.0.msg="exit 2 without errors"
+# /errors/0: null  true  false  0  -1  1.5  ""  "x"  []
+outcome="no-cli"
+detail="malformed error entry"
+errors.0.code="E_NO_CLI"
+errors.0.msg="malformed error entry"
+# /errors/0: {}
+outcome="no-cli"
+detail="error entry without a code"
+errors.0.code="E_NO_CLI"
+errors.0.msg="error entry without a code"
+# /errors/0/code: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+outcome="no-cli"
+detail="error entry without a code"
+errors.0.code="E_NO_CLI"
+errors.0.msg="error entry without a code"
+# /errors/0/code: "x"
+errors.0.code="x"
+# /errors/0/code: "a\u0000b"
+errors.0.code="a"
+# /errors/0/code: " x "
+errors.0.code=" x "
+# /errors/0/code: "/"
+errors.0.code="/"
+# /errors/0/code: "/a/../b/"
+errors.0.code="/a/../b/"
+# /errors/0/code: "e\u0301"
+errors.0.code="e\xCC\x81"
+# /errors/0/code: "\ud83d\ude00"
+errors.0.code="\xF0\x9F\x98\x80"
+# /errors/0/code: "\ud83d"
+errors.0.code="\xEF\xBF\xBD"
+# /errors/0/msg: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+errors.0.msg=""
+# /errors/0/msg: "x"
+errors.0.msg="x"
+# /errors/0/msg: "a\u0000b"
+errors.0.msg="a"
+# /errors/0/msg: " x "
+errors.0.msg=" x "
+# /errors/0/msg: "/"
+errors.0.msg="/"
+# /errors/0/msg: "/a/../b/"
+errors.0.msg="/a/../b/"
+# /errors/0/msg: "e\u0301"
+errors.0.msg="e\xCC\x81"
+# /errors/0/msg: "\ud83d\ude00"
+errors.0.msg="\xF0\x9F\x98\x80"
+# /errors/0/msg: "\ud83d"
+errors.0.msg="\xEF\xBF\xBD"

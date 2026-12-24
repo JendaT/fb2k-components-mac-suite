@@ -1,0 +1,40 @@
+{
+ "id": "itk_00000001",
+ "root_path": "/income/One",
+ "release_dir": null,
+ "mode": "write",
+ "recovered": "rolled_back",
+ "undo_id": "u_000000000001",
+ "applied": [
+  {
+   "path": "01.wav",
+   "field": "TITLE",
+   "scope": "track",
+   "source": "mb",
+   "reason": "picked",
+   "before": [
+    "01"
+   ],
+   "after": [
+    "Intro"
+   ]
+  }
+ ],
+ "skipped": [
+  {
+   "path": null,
+   "field": "ALBUM",
+   "reason": "weak_match"
+  }
+ ],
+ "target_path": {
+  "before": "/library/A",
+  "after": "/library/B"
+ },
+ "replaced_spellings": [
+  "Fixture"
+ ],
+ "issues": [
+  "x"
+ ]
+}

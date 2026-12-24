@@ -1,0 +1,22 @@
+{
+ "python": {
+  "path": "/usr/bin/python3",
+  "source": "path",
+  "version": "3.12.1",
+  "error": null
+ },
+ "beets": "2.0.0",
+ "mutagen": null,
+ "scripts": {
+  "shim": "/rules/shim.py",
+  "tag_io": null
+ },
+ "shim_override": false,
+ "tools": {
+  "flac": "/bin/flac",
+  "zeta": null,
+  "alpha": "/bin/alpha"
+ },
+ "discogs_token": "ok",
+ "discogs_token_file": "/rules/token"
+}

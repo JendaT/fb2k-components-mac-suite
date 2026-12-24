@@ -1,0 +1,233 @@
+# as it is
+verdict="pass"
+detail=""
+info.cli="0.6.0"
+info.hasCommands=true
+info.commands=["status", "income"]
+info.hasFeatures=true
+info.features=["bootstrap-safe"]
+parsed.cli="0.6.0"
+parsed.hasCommands=true
+parsed.commands=["status", "income"]
+parsed.hasFeatures=true
+parsed.features=["bootstrap-safe"]
+# /: null  true  false  0  -1  1.5  ""  "x"
+verdict="data-not-object"
+detail="version data is null, not an object"
+info.cli=""
+info.hasCommands=false
+info.commands=[]
+info.hasFeatures=false
+info.features=[]
+parsed.cli=""
+parsed.hasCommands=false
+parsed.commands=[]
+parsed.hasFeatures=false
+parsed.features=[]
+# /: []
+verdict="data-not-object"
+detail="version data is an array, not an object"
+info.cli=""
+info.hasCommands=false
+info.commands=[]
+info.hasFeatures=false
+info.features=[]
+parsed.cli=""
+parsed.hasCommands=false
+parsed.commands=[]
+parsed.hasFeatures=false
+parsed.features=[]
+# /: {}
+verdict="schema-missing"
+detail="version data has no schema"
+info.cli=""
+info.hasCommands=false
+info.commands=[]
+info.hasFeatures=false
+info.features=[]
+parsed.cli=""
+parsed.hasCommands=false
+parsed.commands=[]
+parsed.hasFeatures=false
+parsed.features=[]
+# /cli: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+info.cli=""
+parsed.cli=""
+# /cli: "x"
+info.cli="x"
+parsed.cli="x"
+# /cli: "a\u0000b"
+info.cli="a"
+parsed.cli="a"
+# /cli: " x "
+info.cli=" x "
+parsed.cli=" x "
+# /cli: "/"
+info.cli="/"
+parsed.cli="/"
+# /cli: "/a/../b/"
+info.cli="/a/../b/"
+parsed.cli="/a/../b/"
+# /cli: "e\u0301"
+info.cli="e\xCC\x81"
+parsed.cli="e\xCC\x81"
+# /cli: "\ud83d\ude00"
+info.cli="\xF0\x9F\x98\x80"
+parsed.cli="\xF0\x9F\x98\x80"
+# /cli: "\ud83d"
+info.cli="\xEF\xBF\xBD"
+parsed.cli="\xEF\xBF\xBD"
+# /schema: (left out)  null
+verdict="schema-missing"
+detail="version data has no schema"
+# /schema: true  false
+verdict="schema-not-integer"
+detail="schema is a boolean, not an integer"
+# /schema: 0  -0
+verdict="schema-unsupported"
+detail="schema 0, supported 1"
+# /schema: -1
+verdict="schema-unsupported"
+detail="schema -1, supported 1"
+# /schema: 1.5  1.0  1e2  -0.0  18446744073709551616
+verdict="schema-not-integer"
+detail="schema is a non-integer number, not an integer"
+# /schema: ""  "x"  "7"
+verdict="schema-not-integer"
+detail="schema is a string, not an integer"
+# /schema: []
+verdict="schema-not-integer"
+detail="schema is an array, not an integer"
+# /schema: {}
+verdict="schema-not-integer"
+detail="schema is an object, not an integer"
+# /schema: 1
+# /schema: 2147483648
+verdict="schema-unsupported"
+detail="schema 2147483648, supported 1"
+# /schema: 9223372036854775807
+verdict="schema-unsupported"
+detail="schema 9223372036854775807, supported 1"
+# /schema: 9223372036854775808
+verdict="schema-unsupported"
+detail="schema -9223372036854775808, supported 1"
+# /schema: 1e400
+verdict="data-not-object"
+detail="version data is null, not an object"
+info.cli=""
+info.hasCommands=false
+info.commands=[]
+info.hasFeatures=false
+info.features=[]
+parsed.cli=""
+parsed.hasCommands=false
+parsed.commands=[]
+parsed.hasFeatures=false
+parsed.features=[]
+# /engine: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+# /commands: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+info.hasCommands=false
+info.commands=[]
+parsed.hasCommands=false
+parsed.commands=[]
+# /commands: []
+info.commands=[]
+parsed.commands=[]
+# /commands/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+info.commands=["income"]
+parsed.commands=["income"]
+# /commands/0: ""
+info.commands=["", "income"]
+parsed.commands=["", "income"]
+# /commands/0: "x"
+info.commands=["x", "income"]
+parsed.commands=["x", "income"]
+# /commands/0: "a\u0000b"
+info.commands=["a", "income"]
+parsed.commands=["a", "income"]
+# /commands/0: " x "
+info.commands=[" x ", "income"]
+parsed.commands=[" x ", "income"]
+# /commands/0: "/"
+info.commands=["/", "income"]
+parsed.commands=["/", "income"]
+# /commands/0: "/a/../b/"
+info.commands=["/a/../b/", "income"]
+parsed.commands=["/a/../b/", "income"]
+# /commands/0: "e\u0301"
+info.commands=["e\xCC\x81", "income"]
+parsed.commands=["e\xCC\x81", "income"]
+# /commands/0: "\ud83d\ude00"
+info.commands=["\xF0\x9F\x98\x80", "income"]
+parsed.commands=["\xF0\x9F\x98\x80", "income"]
+# /commands/0: "\ud83d"
+info.commands=["\xEF\xBF\xBD", "income"]
+parsed.commands=["\xEF\xBF\xBD", "income"]
+# /commands/1: (left out)  null  true  false  0  -1  1.5  []  {}  7
+info.commands=["status"]
+parsed.commands=["status"]
+# /commands/1: ""
+info.commands=["status", ""]
+parsed.commands=["status", ""]
+# /commands/1: "x"
+info.commands=["status", "x"]
+parsed.commands=["status", "x"]
+# /commands/1: "a\u0000b"
+info.commands=["status", "a"]
+parsed.commands=["status", "a"]
+# /commands/1: " x "
+info.commands=["status", " x "]
+parsed.commands=["status", " x "]
+# /commands/1: "/"
+info.commands=["status", "/"]
+parsed.commands=["status", "/"]
+# /commands/1: "/a/../b/"
+info.commands=["status", "/a/../b/"]
+parsed.commands=["status", "/a/../b/"]
+# /commands/1: "e\u0301"
+info.commands=["status", "e\xCC\x81"]
+parsed.commands=["status", "e\xCC\x81"]
+# /commands/1: "\ud83d\ude00"
+info.commands=["status", "\xF0\x9F\x98\x80"]
+parsed.commands=["status", "\xF0\x9F\x98\x80"]
+# /commands/1: "\ud83d"
+info.commands=["status", "\xEF\xBF\xBD"]
+parsed.commands=["status", "\xEF\xBF\xBD"]
+# /features: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+info.hasFeatures=false
+info.features=[]
+parsed.hasFeatures=false
+parsed.features=[]
+# /features: []
+info.features=[]
+parsed.features=[]
+# /features/0: (left out)  null  true  false  0  -1  1.5  []  {}  7
+info.features=[]
+parsed.features=[]
+# /features/0: ""
+info.features=[""]
+parsed.features=[""]
+# /features/0: "x"
+info.features=["x"]
+parsed.features=["x"]
+# /features/0: "a\u0000b"
+info.features=["a"]
+parsed.features=["a"]
+# /features/0: " x "
+info.features=[" x "]
+parsed.features=[" x "]
+# /features/0: "/"
+info.features=["/"]
+parsed.features=["/"]
+# /features/0: "/a/../b/"
+info.features=["/a/../b/"]
+parsed.features=["/a/../b/"]
+# /features/0: "e\u0301"
+info.features=["e\xCC\x81"]
+parsed.features=["e\xCC\x81"]
+# /features/0: "\ud83d\ude00"
+info.features=["\xF0\x9F\x98\x80"]
+parsed.features=["\xF0\x9F\x98\x80"]
+# /features/0: "\ud83d"
+info.features=["\xEF\xBF\xBD"]
+parsed.features=["\xEF\xBF\xBD"]

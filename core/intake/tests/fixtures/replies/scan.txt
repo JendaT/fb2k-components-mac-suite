@@ -1,0 +1,153 @@
+# as it is
+counted=true
+writtenCount=1
+keptCount=1
+written.count=1
+written.0.id="itk_00000001"
+written.0.rootPath="/income/One"
+written.0.status="resolved"
+written.0.tierEligible="cd"
+deferred=["/income/Three"]
+# /: null  true  false  0  -1  1.5  ""  "x"  []  {}
+counted=false
+writtenCount=0
+keptCount=0
+written.count=0
+deferred=[]
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+writtenCount=0
+keptCount=0
+written.count=0
+deferred=[]
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0/written: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+writtenCount=0
+written.count=0
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0/written/0: (left out)
+writtenCount=0
+written.count=0
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0/written/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+written.count=0
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0/written/0/id: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+written.count=0
+-written.0.id
+-written.0.rootPath
+-written.0.status
+-written.0.tierEligible
+# /0/written/0/id: "x"
+written.0.id="x"
+# /0/written/0/id: "a\u0000b"
+written.0.id="a"
+# /0/written/0/id: " x "
+written.0.id=" x "
+# /0/written/0/id: "/"
+written.0.id="/"
+# /0/written/0/id: "/a/../b/"
+written.0.id="/a/../b/"
+# /0/written/0/id: "e\u0301"
+written.0.id="e\xCC\x81"
+# /0/written/0/id: "\ud83d\ude00"
+written.0.id="\xF0\x9F\x98\x80"
+# /0/written/0/id: "\ud83d"
+written.0.id="\xEF\xBF\xBD"
+# /0/written/0/root_path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+written.0.rootPath=""
+# /0/written/0/root_path: "x"
+written.0.rootPath="x"
+# /0/written/0/root_path: "a\u0000b"
+written.0.rootPath="a"
+# /0/written/0/root_path: " x "
+written.0.rootPath=" x "
+# /0/written/0/root_path: "/"
+written.0.rootPath="/"
+# /0/written/0/root_path: "/a/../b/"
+written.0.rootPath="/a/../b/"
+# /0/written/0/root_path: "e\u0301"
+written.0.rootPath="e\xCC\x81"
+# /0/written/0/root_path: "\ud83d\ude00"
+written.0.rootPath="\xF0\x9F\x98\x80"
+# /0/written/0/root_path: "\ud83d"
+written.0.rootPath="\xEF\xBF\xBD"
+# /0/written/0/status: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+written.0.status=""
+# /0/written/0/status: "x"
+written.0.status="x"
+# /0/written/0/status: "a\u0000b"
+written.0.status="a"
+# /0/written/0/status: " x "
+written.0.status=" x "
+# /0/written/0/status: "/"
+written.0.status="/"
+# /0/written/0/status: "/a/../b/"
+written.0.status="/a/../b/"
+# /0/written/0/status: "e\u0301"
+written.0.status="e\xCC\x81"
+# /0/written/0/status: "\ud83d\ude00"
+written.0.status="\xF0\x9F\x98\x80"
+# /0/written/0/status: "\ud83d"
+written.0.status="\xEF\xBF\xBD"
+# /0/written/0/tier_eligible: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+written.0.tierEligible=""
+# /0/written/0/tier_eligible: "x"
+written.0.tierEligible="x"
+# /0/written/0/tier_eligible: "a\u0000b"
+written.0.tierEligible="a"
+# /0/written/0/tier_eligible: " x "
+written.0.tierEligible=" x "
+# /0/written/0/tier_eligible: "/"
+written.0.tierEligible="/"
+# /0/written/0/tier_eligible: "/a/../b/"
+written.0.tierEligible="/a/../b/"
+# /0/written/0/tier_eligible: "e\u0301"
+written.0.tierEligible="e\xCC\x81"
+# /0/written/0/tier_eligible: "\ud83d\ude00"
+written.0.tierEligible="\xF0\x9F\x98\x80"
+# /0/written/0/tier_eligible: "\ud83d"
+written.0.tierEligible="\xEF\xBF\xBD"
+# /0/kept: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+keptCount=0
+# /0/kept/0: (left out)
+keptCount=0
+# /0/kept/0: null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+# /0/deferred: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+deferred=[]
+# /0/deferred/0: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+deferred=[]
+# /0/deferred/0: "x"
+deferred=["x"]
+# /0/deferred/0: "a\u0000b"
+deferred=["a"]
+# /0/deferred/0: " x "
+deferred=[" x "]
+# /0/deferred/0: "/"
+deferred=["/"]
+# /0/deferred/0: "/a/../b/"
+deferred=["/a/../b/"]
+# /0/deferred/0: "e\u0301"
+deferred=["e\xCC\x81"]
+# /0/deferred/0: "\ud83d\ude00"
+deferred=["\xF0\x9F\x98\x80"]
+# /0/deferred/0: "\ud83d"
+deferred=["\xEF\xBF\xBD"]
+# /1: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /1/written: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+# /1/kept: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}

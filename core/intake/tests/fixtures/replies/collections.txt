@@ -1,0 +1,405 @@
+# as it is
+ok=true
+error=""
+skipped=0
+duplicates=1
+collections.count=2
+collections.0.name="One"
+collections.0.hasArtists=true
+collections.0.artists=12
+collections.0.hasReleases=true
+collections.0.releases=3.5
+collections.1.name="Two"
+collections.1.hasArtists=true
+collections.1.artists=0
+collections.1.hasReleases=true
+collections.1.releases=0
+# /: null  true  false  0  -1  1.5  ""  "x"
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /: []
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /: {}
+ok=false
+error="data is not an array"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /0: (left out)
+duplicates=0
+collections.0.name="Two"
+collections.0.artists=0
+collections.0.releases=0
+collections.1.name="One"
+collections.1.artists=1
+collections.1.hasReleases=false
+# /0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+duplicates=0
+collections.0.name="Two"
+collections.0.artists=0
+collections.0.releases=0
+collections.1.name="One"
+collections.1.artists=1
+collections.1.hasReleases=false
+# /0/collection: (left out)  null  true  false  0  -1  1.5  ""  []  {}  "a\u0000b"  7
+skipped=1
+duplicates=0
+collections.0.name="Two"
+collections.0.artists=0
+collections.0.releases=0
+collections.1.name="One"
+collections.1.artists=1
+collections.1.hasReleases=false
+# /0/collection: "x"
+duplicates=0
+collections.count=3
+collections.0.name="x"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: " x "
+duplicates=0
+collections.count=3
+collections.0.name=" x "
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: "/"
+duplicates=0
+collections.count=3
+collections.0.name="/"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: "/a/../b/"
+duplicates=0
+collections.count=3
+collections.0.name="/a/../b/"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: "e\u0301"
+duplicates=0
+collections.count=3
+collections.0.name="e\xCC\x81"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: "\ud83d\ude00"
+duplicates=0
+collections.count=3
+collections.0.name="\xF0\x9F\x98\x80"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/collection: "\ud83d"
+duplicates=0
+collections.count=3
+collections.0.name="\xEF\xBF\xBD"
+collections.2.name="One"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /0/artists: (left out)  null  true  false  ""  "x"  []  {}  "7"
+collections.0.hasArtists=false
+collections.0.artists=0
+# /0/artists: 0  -0
+collections.0.artists=0
+# /0/artists: -1
+collections.0.artists=-1
+# /0/artists: 1.5
+collections.0.artists=1.5
+# /0/artists: 1  1.0
+collections.0.artists=1
+# /0/artists: 1e2
+collections.0.artists=100
+# /0/artists: -0.0
+collections.0.artists=-0
+# /0/artists: 2147483648
+collections.0.artists=2147483648
+# /0/artists: 9223372036854775807  9223372036854775808
+collections.0.artists=9.2233720368547758e+18
+# /0/artists: 18446744073709551616
+collections.0.artists=1.8446744073709552e+19
+# /0/artists: 1e400
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /0/releases: (left out)  null  true  false  ""  "x"  []  {}  "7"
+collections.0.hasReleases=false
+collections.0.releases=0
+# /0/releases: 0  -0
+collections.0.releases=0
+# /0/releases: -1
+collections.0.releases=-1
+# /0/releases: 1.5
+collections.0.releases=1.5
+# /0/releases: 1  1.0
+collections.0.releases=1
+# /0/releases: 1e2
+collections.0.releases=100
+# /0/releases: -0.0
+collections.0.releases=-0
+# /0/releases: 2147483648
+collections.0.releases=2147483648
+# /0/releases: 9223372036854775807  9223372036854775808
+collections.0.releases=9.2233720368547758e+18
+# /0/releases: 18446744073709551616
+collections.0.releases=1.8446744073709552e+19
+# /0/releases: 1e400
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /1: (left out)
+collections.count=1
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+collections.count=1
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /1/collection: (left out)  null  true  false  0  -1  1.5  ""  []  {}  "a\u0000b"  7
+skipped=1
+collections.count=1
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /1/collection: "x"
+collections.1.name="x"
+# /1/collection: " x "
+collections.1.name=" x "
+# /1/collection: "/"
+collections.1.name="/"
+# /1/collection: "/a/../b/"
+collections.1.name="/a/../b/"
+# /1/collection: "e\u0301"
+collections.1.name="e\xCC\x81"
+# /1/collection: "\ud83d\ude00"
+collections.1.name="\xF0\x9F\x98\x80"
+# /1/collection: "\ud83d"
+collections.1.name="\xEF\xBF\xBD"
+# /1/artists: (left out)  null  true  false  ""  "x"  []  {}  "7"
+collections.1.hasArtists=false
+# /1/artists: 0  -0
+# /1/artists: -1
+collections.1.artists=-1
+# /1/artists: 1.5
+collections.1.artists=1.5
+# /1/artists: 1  1.0
+collections.1.artists=1
+# /1/artists: 1e2
+collections.1.artists=100
+# /1/artists: -0.0
+collections.1.artists=-0
+# /1/artists: 2147483648
+collections.1.artists=2147483648
+# /1/artists: 9223372036854775807  9223372036854775808
+collections.1.artists=9.2233720368547758e+18
+# /1/artists: 18446744073709551616
+collections.1.artists=1.8446744073709552e+19
+# /1/artists: 1e400
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /1/releases: (left out)  null  true  false  ""  "x"  []  {}  "7"
+collections.1.hasReleases=false
+# /1/releases: 0  -0
+# /1/releases: -1
+collections.1.releases=-1
+# /1/releases: 1.5
+collections.1.releases=1.5
+# /1/releases: 1  1.0
+collections.1.releases=1
+# /1/releases: 1e2
+collections.1.releases=100
+# /1/releases: -0.0
+collections.1.releases=-0
+# /1/releases: 2147483648
+collections.1.releases=2147483648
+# /1/releases: 9223372036854775807  9223372036854775808
+collections.1.releases=9.2233720368547758e+18
+# /1/releases: 18446744073709551616
+collections.1.releases=1.8446744073709552e+19
+# /1/releases: 1e400
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases
+# /2: (left out)
+duplicates=0
+# /2: null  true  false  0  -1  1.5  ""  "x"  []  {}
+skipped=1
+duplicates=0
+# /2/collection: (left out)  null  true  false  0  -1  1.5  ""  []  {}  "a\u0000b"  7
+skipped=1
+duplicates=0
+# /2/collection: "x"
+duplicates=0
+collections.count=3
+collections.2.name="x"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: " x "
+duplicates=0
+collections.count=3
+collections.2.name=" x "
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: "/"
+duplicates=0
+collections.count=3
+collections.2.name="/"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: "/a/../b/"
+duplicates=0
+collections.count=3
+collections.2.name="/a/../b/"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: "e\u0301"
+duplicates=0
+collections.count=3
+collections.2.name="e\xCC\x81"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: "\ud83d\ude00"
+duplicates=0
+collections.count=3
+collections.2.name="\xF0\x9F\x98\x80"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/collection: "\ud83d"
+duplicates=0
+collections.count=3
+collections.2.name="\xEF\xBF\xBD"
+collections.2.hasArtists=true
+collections.2.artists=1
+collections.2.hasReleases=false
+collections.2.releases=0
+# /2/artists: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  1  1.0  1e2  -0  -0.0  2147483648  9223372036854775807  9223372036854775808  18446744073709551616  "7"
+# /2/artists: 1e400
+ok=false
+error="data is null"
+duplicates=0
+collections.count=0
+-collections.0.name
+-collections.0.hasArtists
+-collections.0.artists
+-collections.0.hasReleases
+-collections.0.releases
+-collections.1.name
+-collections.1.hasArtists
+-collections.1.artists
+-collections.1.hasReleases
+-collections.1.releases

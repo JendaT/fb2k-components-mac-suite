@@ -1,0 +1,152 @@
+[
+ {
+  "id": "itk_00000001",
+  "root_path": "/income/One",
+  "release_dir": null,
+  "status": "proposed",
+  "files_from": "income",
+  "sources": [
+   {
+    "key": "current",
+    "label": "Tidal"
+   },
+   {
+    "key": "mb",
+    "release_id": "aaaaaaaa-0000-4000-8000-000000000001",
+    "distance": 0.04,
+    "search": true,
+    "alternatives": [
+     {
+      "release_id": "bbbbbbbb-0000-4000-8000-000000000001",
+      "distance": 0.2,
+      "title": "One",
+      "date": "2026",
+      "country": "DE",
+      "format": "CD",
+      "catno": "FX-1",
+      "track_count": 2
+     }
+    ]
+   },
+   {
+    "key": "discogs",
+    "release_id": 1005,
+    "alternatives": []
+   },
+   {
+    "key": "canonical"
+   }
+  ],
+  "alignment": {
+   "mb": "full",
+   "discogs": "partial"
+  },
+  "album": [
+   {
+    "field": "ALBUM",
+    "alias": "IPRD",
+    "current": [
+     {
+      "value": [
+       "One"
+      ],
+      "paths": [
+       "01.wav"
+      ]
+     }
+    ],
+    "candidates": [
+     {
+      "source": "mb",
+      "value": [
+       "One (2026)"
+      ],
+      "hint": "better",
+      "reasons": [
+       "fills"
+      ],
+      "agree": [
+       "mb",
+       "discogs"
+      ]
+     }
+    ]
+   }
+  ],
+  "tracks": [
+   {
+    "path": "01.wav",
+    "disc": 1,
+    "track": 2,
+    "writable": true,
+    "fields": [
+     {
+      "field": "TITLE",
+      "alias": null,
+      "current": [
+       "01"
+      ],
+      "candidates": [
+       {
+        "source": "discogs",
+        "value": [
+         "Intro"
+        ],
+        "hint": "worse",
+        "reasons": [],
+        "agree": [
+         "discogs"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "path": "02.m4a",
+    "disc": null,
+    "track": null,
+    "writable": false,
+    "fields": []
+   }
+  ],
+  "not_writable": [
+   {
+    "path": "02.m4a",
+    "reason": "fsha1_key"
+   }
+  ],
+  "choices": {
+   "stale": false,
+   "by": "user",
+   "made_at": "2026-01-02T03:04:05Z",
+   "applied_at": null,
+   "releases": {
+    "mb": "aaaaaaaa-0000-4000-8000-000000000001",
+    "discogs": "1005"
+   },
+   "changes": [
+    {
+     "path": null,
+     "field": "ALBUM",
+     "source": "mb",
+     "value": [
+      "One (2026)"
+     ]
+    }
+   ]
+  },
+  "undo": [
+   {
+    "undo_id": "u_000000000001",
+    "ts": "2026-01-02T03:04:05Z",
+    "state": "done",
+    "tag_changes": 3
+   }
+  ],
+  "issues": [
+   "recovery_pending",
+   "write_in_progress"
+  ]
+ }
+]

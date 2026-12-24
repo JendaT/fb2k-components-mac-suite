@@ -1,0 +1,56 @@
+# run file: empty
+{"command":"execute","format":1,"ids":[],"output":"","pid":0,"start_sec":0,"start_usec":0}\x0A
+# run file: execute
+{"command":"execute","format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-1.json","pid":4321,"root_paths":["/income/\x5C"One\x5C"\x5C\x5C \x5Cu0001\x7F\x5Ct\x5Cn/","/income/Caf\xC3\xA9 \xF0\x9F\x98\x80 \xE2\x80\xA8"],"start_sec":1700000000,"start_usec":5}\x0A
+# run file: resume, provisional, paths that don't match the ids
+{"command":"resume","delete_after":false,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-1.json","swap_after":false}\x0A
+# run file: with follow-ups
+{"command":"resume","delete_after":true,"format":1,"ids":["itk_00000001","itk_00000002"],"output":"execute-1.json","swap_after":true}\x0A
+# run file: an id that isn't UTF-8
+{"command":"resume","delete_after":true,"format":1,"ids":[""],"output":"execute-1.json","root_paths":["/income/\x5C"One\x5C"\x5C\x5C \x5Cu0001\x7F\x5Ct\x5Cn/"],"swap_after":true}\x0A
+# run file: tag write, store
+{"command":"tag-apply","form":"store","format":1,"ids":["itk_00000001"],"label":"A / B","output":"","pid":0,"release_dir":"/library/One","start_sec":0,"start_usec":0}\x0A
+# run file: tag write, write
+{"command":"tag-apply","form":"write","format":1,"ids":["itk_00000001"],"label":"A / B","output":"","pid":0,"release_dir":"/library/One","start_sec":0,"start_usec":0}\x0A
+# run file: tag write, undo
+{"command":"tag-apply","form":"undo","format":1,"ids":["itk_00000001"],"label":"A / B","output":"","pid":0,"release_dir":"/library/One","start_sec":0,"start_usec":0,"undo_id":"u_000000000001"}\x0A
+# run file: tag write, clear
+{"command":"tag-apply","form":"clear","format":1,"ids":["itk_00000001"],"label":"A / B","output":"","pid":0,"release_dir":"/library/One","start_sec":0,"start_usec":0}\x0A
+# run file: tag write, recover
+{"command":"tag-apply","form":"recover","format":1,"ids":["itk_00000001"],"label":"A / B","output":"","pid":0,"release_dir":"/library/One","start_sec":0,"start_usec":0}\x0A
+# setup spec: empty
+{"income":[],"library":"","hires_library":null,"journal_path":""}
+# setup spec: one library
+{"income":[{"name":"dump","path":"/income/dump","source_type":"web"},{"name":"Caf\xC3\xA9 \x5C"x\x5C"","path":"/income/a\x5C\x5Cb/\x5Cu0001","source_type":"soulseek"}],"library":"/library","hires_library":null,"journal_path":"/journal.jsonl"}
+# setup spec: two libraries
+{"income":[{"name":"dump","path":"/income/dump","source_type":"web"},{"name":"Caf\xC3\xA9 \x5C"x\x5C"","path":"/income/a\x5C\x5Cb/\x5Cu0001","source_type":"soulseek"}],"library":"/library","hires_library":"/hires \xF0\x9F\x98\x80","journal_path":"/journal.jsonl"}
+# setup spec: a path that isn't UTF-8
+{"income":[{"name":"dump","path":"/income/dump","source_type":"web"},{"name":"Caf\xC3\xA9 \x5C"x\x5C"","path":"/income/a\x5C\x5Cb/\x5Cu0001","source_type":"soulseek"}],"library":"bad \xFF byte","hires_library":"/hires \xF0\x9F\x98\x80","journal_path":"/journal.jsonl"}
+# choices: nothing opened
+ok=false error=the reply named no files_from changes=0 leftOut=0
+
+# choices: an interrupted write
+ok=true error= changes=1 leftOut=0
+{"changes":[{"expect":[{"paths":["01.wav"],"value":["One"]}],"field":"ALBUM","path":null,"source":"mb","value":["One (2026)"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+# choices: as stored
+ok=true error= changes=1 leftOut=0
+{"changes":[{"expect":[{"paths":["01.wav"],"value":["One"]}],"field":"ALBUM","path":null,"source":"mb","value":["One (2026)"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+pick=0
+# choices: a track's candidate
+ok=true error= changes=2 leftOut=0
+{"changes":[{"expect":[{"paths":["01.wav"],"value":["One"]}],"field":"ALBUM","path":null,"source":"mb","value":["One (2026)"]},{"expect":["01"],"field":"TITLE","path":"01.wav","source":"discogs","value":["Intro"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+pick=0
+# choices: a typed title
+ok=true error= changes=2 leftOut=0
+{"changes":[{"expect":[{"paths":["01.wav"],"value":["One"]}],"field":"ALBUM","path":null,"source":"mb","value":["One (2026)"]},{"expect":["01"],"field":"TITLE","path":"01.wav","source":"user","value":["Caf\xC3\xA9 / \x5C"x\x5C" \x5C\x5C \x5Cu0001; Two"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+pick=0
+# choices: an emptied album
+ok=true error= changes=2 leftOut=0
+{"changes":[{"expect":[{"paths":["01.wav"],"value":["One"]}],"field":"ALBUM","path":null,"source":"user","value":[]},{"expect":["01"],"field":"TITLE","path":"01.wav","source":"user","value":["Caf\xC3\xA9 / \x5C"x\x5C" \x5C\x5C \x5Cu0001; Two"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+pick=0
+# choices: the album as it was
+ok=true error= changes=1 leftOut=0
+{"changes":[{"expect":["01"],"field":"TITLE","path":"01.wav","source":"user","value":["Caf\xC3\xA9 / \x5C"x\x5C" \x5C\x5C \x5Cu0001; Two"]}],"files_from":"income","releases":{"discogs":"1005","mb":"aaaaaaaa-0000-4000-8000-000000000001"}}
+# choices: no picks
+ok=false error=no changes picked changes=0 leftOut=0
+

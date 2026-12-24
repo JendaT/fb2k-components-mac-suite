@@ -1,0 +1,215 @@
+# as it is
+list=#1
+error=""
+roots.count=2
+roots.0.listed=true
+roots.0.listError=""
+roots.0.files.count=2
+roots.0.files.0.path="/income/One/01.flac"
+roots.0.files.0.kind="audio"
+roots.0.files.0.to=""
+roots.0.files.1.path="/income/One/cover.jpg"
+roots.0.files.1.kind="artifact"
+roots.0.files.1.to="/library/One/cover.jpg"
+roots.1.listed=true
+roots.1.listError=""
+roots.1.files.count=0
+# /: null  true  false  0  -1  1.5  ""  "x"  []  {}
+list=#3
+error="it leaves this album out"
+roots.0.listed=false
+roots.0.files.count=0
+roots.1.listed=false
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+roots.0.listed=false
+roots.0.listError="it leaves this album out"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/id: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+roots.0.listed=false
+roots.0.listError="it leaves this album out"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+roots.0.listed=false
+roots.0.listError="it lists no files for this album"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths: []
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/0: (left out)
+roots.0.files.count=1
+roots.0.files.0.path="/income/One/cover.jpg"
+roots.0.files.0.kind="artifact"
+roots.0.files.0.to="/library/One/cover.jpg"
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/0: null  true  false  0  -1  1.5  ""  "x"  []  {}
+roots.0.listed=false
+roots.0.listError="it lists no files for this album"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/0/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+roots.0.listed=false
+roots.0.listError="it lists no files for this album"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/0/path: "x"
+roots.0.files.0.path="x"
+# /0/paths/0/path: "a\u0000b"
+roots.0.files.0.path="a"
+# /0/paths/0/path: " x "
+roots.0.files.0.path=" x "
+# /0/paths/0/path: "/"
+roots.0.files.0.path="/"
+# /0/paths/0/path: "/a/../b/"
+roots.0.files.0.path="/a/../b/"
+# /0/paths/0/path: "e\u0301"
+roots.0.files.0.path="e\xCC\x81"
+# /0/paths/0/path: "\ud83d\ude00"
+roots.0.files.0.path="\xF0\x9F\x98\x80"
+# /0/paths/0/path: "\ud83d"
+roots.0.files.0.path="\xEF\xBF\xBD"
+# /0/paths/0/kind: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+roots.0.files.0.kind=""
+# /0/paths/0/kind: "x"
+roots.0.files.0.kind="x"
+# /0/paths/0/kind: "a\u0000b"
+roots.0.files.0.kind="a"
+# /0/paths/0/kind: " x "
+roots.0.files.0.kind=" x "
+# /0/paths/0/kind: "/"
+roots.0.files.0.kind="/"
+# /0/paths/0/kind: "/a/../b/"
+roots.0.files.0.kind="/a/../b/"
+# /0/paths/0/kind: "e\u0301"
+roots.0.files.0.kind="e\xCC\x81"
+# /0/paths/0/kind: "\ud83d\ude00"
+roots.0.files.0.kind="\xF0\x9F\x98\x80"
+# /0/paths/0/kind: "\ud83d"
+roots.0.files.0.kind="\xEF\xBF\xBD"
+# /0/paths/1: (left out)
+roots.0.files.count=1
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/1: null  true  false  0  -1  1.5  ""  "x"  []  {}
+roots.0.listed=false
+roots.0.listError="it lists no files for this album"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/1/path: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+roots.0.listed=false
+roots.0.listError="it lists no files for this album"
+roots.0.files.count=0
+-roots.0.files.0.path
+-roots.0.files.0.kind
+-roots.0.files.0.to
+-roots.0.files.1.path
+-roots.0.files.1.kind
+-roots.0.files.1.to
+# /0/paths/1/path: "x"
+roots.0.files.1.path="x"
+# /0/paths/1/path: "a\u0000b"
+roots.0.files.1.path="a"
+# /0/paths/1/path: " x "
+roots.0.files.1.path=" x "
+# /0/paths/1/path: "/"
+roots.0.files.1.path="/"
+# /0/paths/1/path: "/a/../b/"
+roots.0.files.1.path="/a/../b/"
+# /0/paths/1/path: "e\u0301"
+roots.0.files.1.path="e\xCC\x81"
+# /0/paths/1/path: "\ud83d\ude00"
+roots.0.files.1.path="\xF0\x9F\x98\x80"
+# /0/paths/1/path: "\ud83d"
+roots.0.files.1.path="\xEF\xBF\xBD"
+# /0/paths/1/kind: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+roots.0.files.1.kind=""
+# /0/paths/1/kind: "x"
+roots.0.files.1.kind="x"
+# /0/paths/1/kind: "a\u0000b"
+roots.0.files.1.kind="a"
+# /0/paths/1/kind: " x "
+roots.0.files.1.kind=" x "
+# /0/paths/1/kind: "/"
+roots.0.files.1.kind="/"
+# /0/paths/1/kind: "/a/../b/"
+roots.0.files.1.kind="/a/../b/"
+# /0/paths/1/kind: "e\u0301"
+roots.0.files.1.kind="e\xCC\x81"
+# /0/paths/1/kind: "\ud83d\ude00"
+roots.0.files.1.kind="\xF0\x9F\x98\x80"
+# /0/paths/1/kind: "\ud83d"
+roots.0.files.1.kind="\xEF\xBF\xBD"
+# /0/paths/1/to: (left out)  null  true  false  0  -1  1.5  ""  []  {}  7
+roots.0.files.1.to=""
+# /0/paths/1/to: "x"
+roots.0.files.1.to="x"
+# /0/paths/1/to: "a\u0000b"
+roots.0.files.1.to="a"
+# /0/paths/1/to: " x "
+roots.0.files.1.to=" x "
+# /0/paths/1/to: "/"
+roots.0.files.1.to="/"
+# /0/paths/1/to: "/a/../b/"
+roots.0.files.1.to="/a/../b/"
+# /0/paths/1/to: "e\u0301"
+roots.0.files.1.to="e\xCC\x81"
+# /0/paths/1/to: "\ud83d\ude00"
+roots.0.files.1.to="\xF0\x9F\x98\x80"
+# /0/paths/1/to: "\ud83d"
+roots.0.files.1.to="\xEF\xBF\xBD"
+# /1: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}
+roots.1.listed=false
+roots.1.listError="it leaves this album out"
+# /1/id: (left out)  null  true  false  0  -1  1.5  ""  "x"  []  {}  "a\u0000b"  " x "  "/"  "/a/../b/"  "e\u0301"  "\ud83d\ude00"  "\ud83d"  7
+roots.1.listed=false
+roots.1.listError="it leaves this album out"
+# /1/paths: (left out)  null  true  false  0  -1  1.5  ""  "x"  {}
+roots.1.listed=false
+roots.1.listError="it lists no files for this album"
+# /1/paths: []

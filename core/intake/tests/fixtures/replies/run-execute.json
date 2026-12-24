@@ -1,0 +1,18 @@
+{
+ "format": 1,
+ "command": "execute",
+ "pid": 4321,
+ "start_sec": 1700000000,
+ "start_usec": 250000,
+ "ids": [
+  "itk_00000001",
+  "itk_00000002"
+ ],
+ "root_paths": [
+  "/income/One",
+  "/income/Café"
+ ],
+ "output": "execute-20260102T030405.json",
+ "swap_after": true,
+ "delete_after": true
+}

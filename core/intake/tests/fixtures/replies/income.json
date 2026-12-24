@@ -1,0 +1,12 @@
+[
+ {
+  "name": "dump",
+  "path": "/income/dump",
+  "exists": true
+ },
+ {
+  "name": "local",
+  "path": "/income/local",
+  "exists": false
+ }
+]

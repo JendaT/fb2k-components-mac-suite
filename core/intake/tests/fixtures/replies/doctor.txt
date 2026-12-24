@@ -1,0 +1,502 @@
+# as it is
+ok=true
+why=""
+python.path="/usr/bin/python3"
+python.source="path"
+python.version="3.12.1"
+python.error=none
+beets="2.0.0"
+mutagen=none
+shimScript="/rules/shim.py"
+tagIoScript=none
+shimOverride=false
+tools.count=3
+tools.0.name="flac"
+tools.0.path="/bin/flac"
+tools.1.name="alpha"
+tools.1.path="/bin/alpha"
+tools.2.name="zeta"
+tools.2.path=none
+discogsToken="ok"
+discogsTokenFile="/rules/token"
+# /: null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="doctor data is not an object"
+python.path=""
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /: {}
+ok=false
+why="doctor data: python is not an object"
+python.path=""
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="doctor data: python is not an object"
+python.path=""
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python: {}
+ok=false
+why="doctor data: python.path is not a string"
+python.path=""
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python/path: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: python.path is not a string"
+python.path=""
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python/path: ""
+python.path=""
+# /python/path: "x"
+python.path="x"
+# /python/path: "a\u0000b"
+python.path="a"
+# /python/path: " x "
+python.path=" x "
+# /python/path: "/"
+python.path="/"
+# /python/path: "/a/../b/"
+python.path="/a/../b/"
+# /python/path: "e\u0301"
+python.path="e\xCC\x81"
+# /python/path: "\ud83d\ude00"
+python.path="\xF0\x9F\x98\x80"
+# /python/path: "\ud83d"
+python.path="\xEF\xBF\xBD"
+# /python/source: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: python.source is not a string"
+python.source=""
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python/source: ""
+python.source=""
+# /python/source: "x"
+python.source="x"
+# /python/source: "a\u0000b"
+python.source="a"
+# /python/source: " x "
+python.source=" x "
+# /python/source: "/"
+python.source="/"
+# /python/source: "/a/../b/"
+python.source="/a/../b/"
+# /python/source: "e\u0301"
+python.source="e\xCC\x81"
+# /python/source: "\ud83d\ude00"
+python.source="\xF0\x9F\x98\x80"
+# /python/source: "\ud83d"
+python.source="\xEF\xBF\xBD"
+# /python/version: (left out)  null
+python.version=none
+# /python/version: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: python.version is not a string or null"
+python.version=none
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python/version: ""
+python.version=""
+# /python/version: "x"
+python.version="x"
+# /python/version: "a\u0000b"
+python.version="a"
+# /python/version: " x "
+python.version=" x "
+# /python/version: "/"
+python.version="/"
+# /python/version: "/a/../b/"
+python.version="/a/../b/"
+# /python/version: "e\u0301"
+python.version="e\xCC\x81"
+# /python/version: "\ud83d\ude00"
+python.version="\xF0\x9F\x98\x80"
+# /python/version: "\ud83d"
+python.version="\xEF\xBF\xBD"
+# /python/error: (left out)  null
+# /python/error: true  false  0  -1  1.5  []  {}
+ok=false
+why="doctor data: python.error is not a string or null"
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /python/error: ""
+python.error=""
+# /python/error: "x"
+python.error="x"
+# /beets: (left out)  null
+beets=none
+# /beets: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: beets is not a string or null"
+beets=none
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /beets: ""
+beets=""
+# /beets: "x"
+beets="x"
+# /beets: "a\u0000b"
+beets="a"
+# /beets: " x "
+beets=" x "
+# /beets: "/"
+beets="/"
+# /beets: "/a/../b/"
+beets="/a/../b/"
+# /beets: "e\u0301"
+beets="e\xCC\x81"
+# /beets: "\ud83d\ude00"
+beets="\xF0\x9F\x98\x80"
+# /beets: "\ud83d"
+beets="\xEF\xBF\xBD"
+# /mutagen: (left out)  null
+# /mutagen: true  false  0  -1  1.5  []  {}
+ok=false
+why="doctor data: mutagen is not a string or null"
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /mutagen: ""
+mutagen=""
+# /mutagen: "x"
+mutagen="x"
+# /scripts: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="doctor data: scripts is not an object"
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /scripts: {}
+shimScript=none
+# /scripts/shim: (left out)  null
+shimScript=none
+# /scripts/shim: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: scripts.shim is not a string or null"
+shimScript=none
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /scripts/shim: ""
+shimScript=""
+# /scripts/shim: "x"
+shimScript="x"
+# /scripts/shim: "a\u0000b"
+shimScript="a"
+# /scripts/shim: " x "
+shimScript=" x "
+# /scripts/shim: "/"
+shimScript="/"
+# /scripts/shim: "/a/../b/"
+shimScript="/a/../b/"
+# /scripts/shim: "e\u0301"
+shimScript="e\xCC\x81"
+# /scripts/shim: "\ud83d\ude00"
+shimScript="\xF0\x9F\x98\x80"
+# /scripts/shim: "\ud83d"
+shimScript="\xEF\xBF\xBD"
+# /scripts/tag_io: (left out)  null
+# /scripts/tag_io: true  false  0  -1  1.5  []  {}
+ok=false
+why="doctor data: scripts.tag_io is not a string or null"
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /scripts/tag_io: ""
+tagIoScript=""
+# /scripts/tag_io: "x"
+tagIoScript="x"
+# /shim_override: (left out)  null  0  -1  1.5  ""  "x"  []  {}  1
+ok=false
+why="doctor data: shim_override is not a boolean"
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /shim_override: true
+shimOverride=true
+# /shim_override: false
+# /tools: (left out)  null  true  false  0  -1  1.5  ""  "x"  []
+ok=false
+why="doctor data: tools is not an object"
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /tools: {}
+tools.count=0
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /tools/flac: (left out)
+tools.count=2
+tools.0.name="alpha"
+tools.0.path="/bin/alpha"
+tools.1.name="zeta"
+tools.1.path=none
+-tools.2.name
+-tools.2.path
+# /tools/flac: null
+tools.0.path=none
+# /tools/flac: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: tools.flac is not a string or null"
+tools.count=0
+discogsToken=""
+discogsTokenFile=""
+-tools.0.name
+-tools.0.path
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /tools/flac: ""
+tools.0.path=""
+# /tools/flac: "x"
+tools.0.path="x"
+# /tools/flac: "a\u0000b"
+tools.0.path="a"
+# /tools/flac: " x "
+tools.0.path=" x "
+# /tools/flac: "/"
+tools.0.path="/"
+# /tools/flac: "/a/../b/"
+tools.0.path="/a/../b/"
+# /tools/flac: "e\u0301"
+tools.0.path="e\xCC\x81"
+# /tools/flac: "\ud83d\ude00"
+tools.0.path="\xF0\x9F\x98\x80"
+# /tools/flac: "\ud83d"
+tools.0.path="\xEF\xBF\xBD"
+# /tools/zeta: (left out)
+tools.count=2
+-tools.2.name
+-tools.2.path
+# /tools/zeta: null
+# /tools/zeta: true  false  0  -1  1.5  []  {}
+ok=false
+why="doctor data: tools.zeta is not a string or null"
+tools.count=2
+discogsToken=""
+discogsTokenFile=""
+-tools.2.name
+-tools.2.path
+# /tools/zeta: ""
+tools.2.path=""
+# /tools/zeta: "x"
+tools.2.path="x"
+# /tools/alpha: (left out)
+tools.count=2
+tools.1.name="zeta"
+tools.1.path=none
+-tools.2.name
+-tools.2.path
+# /tools/alpha: null
+tools.1.path=none
+# /tools/alpha: true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: tools.alpha is not a string or null"
+tools.count=1
+discogsToken=""
+discogsTokenFile=""
+-tools.1.name
+-tools.1.path
+-tools.2.name
+-tools.2.path
+# /tools/alpha: ""
+tools.1.path=""
+# /tools/alpha: "x"
+tools.1.path="x"
+# /tools/alpha: "a\u0000b"
+tools.1.path="a"
+# /tools/alpha: " x "
+tools.1.path=" x "
+# /tools/alpha: "/"
+tools.1.path="/"
+# /tools/alpha: "/a/../b/"
+tools.1.path="/a/../b/"
+# /tools/alpha: "e\u0301"
+tools.1.path="e\xCC\x81"
+# /tools/alpha: "\ud83d\ude00"
+tools.1.path="\xF0\x9F\x98\x80"
+# /tools/alpha: "\ud83d"
+tools.1.path="\xEF\xBF\xBD"
+# /discogs_token: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: discogs_token is not a string"
+discogsToken=""
+discogsTokenFile=""
+# /discogs_token: ""
+discogsToken=""
+# /discogs_token: "x"
+discogsToken="x"
+# /discogs_token: "a\u0000b"
+discogsToken="a"
+# /discogs_token: " x "
+discogsToken=" x "
+# /discogs_token: "/"
+discogsToken="/"
+# /discogs_token: "/a/../b/"
+discogsToken="/a/../b/"
+# /discogs_token: "e\u0301"
+discogsToken="e\xCC\x81"
+# /discogs_token: "\ud83d\ude00"
+discogsToken="\xF0\x9F\x98\x80"
+# /discogs_token: "\ud83d"
+discogsToken="\xEF\xBF\xBD"
+# /discogs_token_file: (left out)  null  true  false  0  -1  1.5  []  {}  7
+ok=false
+why="doctor data: discogs_token_file is not a string"
+discogsTokenFile=""
+# /discogs_token_file: ""
+discogsTokenFile=""
+# /discogs_token_file: "x"
+discogsTokenFile="x"
+# /discogs_token_file: "a\u0000b"
+discogsTokenFile="a"
+# /discogs_token_file: " x "
+discogsTokenFile=" x "
+# /discogs_token_file: "/"
+discogsTokenFile="/"
+# /discogs_token_file: "/a/../b/"
+discogsTokenFile="/a/../b/"
+# /discogs_token_file: "e\u0301"
+discogsTokenFile="e\xCC\x81"
+# /discogs_token_file: "\ud83d\ude00"
+discogsTokenFile="\xF0\x9F\x98\x80"
+# /discogs_token_file: "\ud83d"
+discogsTokenFile="\xEF\xBF\xBD"
