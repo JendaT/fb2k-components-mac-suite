@@ -60,7 +60,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Sets `look` on every JLShellPanelView in `view`'s tree, `view` included.
 /// Stops at JLShellSlotView, so it never descends into hosted components.
-void JLShellRestylePanels(NSView* view, const jl::shell::EffectiveLook& look);
+JL_HIDDEN void JLShellRestylePanels(NSView* view, const jl::shell::EffectiveLook& look);
 
 /// A panel holding one child controller that fills it.
 @interface JLShellPanelViewController : NSViewController
