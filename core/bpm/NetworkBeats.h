@@ -1,6 +1,6 @@
 //
 //  NetworkBeats.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Beats and downbeats from a beat-tracking network's frame logits (Beat
 //  This!, JKU Linz, MIT: github.com/CPJKU/beat_this), for buildBeatGrid. The

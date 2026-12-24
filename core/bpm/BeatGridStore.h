@@ -1,6 +1,6 @@
 //
 //  BeatGridStore.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  A track's beat grid as stored per track (the metadb index blob) and
 //  served through jl_beatgrid: the API's summary, regions and bars, or the

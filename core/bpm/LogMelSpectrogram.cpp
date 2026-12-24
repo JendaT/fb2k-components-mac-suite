@@ -1,6 +1,6 @@
 //
 //  LogMelSpectrogram.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 
 #include "bpm/LogMelSpectrogram.h"

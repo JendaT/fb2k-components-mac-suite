@@ -1,10 +1,9 @@
 //
 //  TestHarness.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Shared check macros, counters and pass/fail epilogue for the standalone
-//  Core unit tests. Plain C++ except the NSArray helper, so the same header
-//  works for both Objective-C++ and plain C++ suites.
+//  unit tests, C++ and Objective-C++.
 //
 
 #pragma once

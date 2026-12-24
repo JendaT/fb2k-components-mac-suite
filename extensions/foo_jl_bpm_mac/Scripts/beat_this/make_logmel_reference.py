@@ -1,4 +1,4 @@
-# Writes Tests/fixtures/logmel_reference.bin: Beat This!'s log-mel front end
+# Writes core/bpm/tests/fixtures/logmel_reference.bin: Beat This!'s log-mel front end
 # (torchaudio, as upstream's LogMelSpect, in float64) over a fixed 2.5 s test signal, for
 # LogMelSpectrogramTests. The signal is a formula, so the C++ test builds the
 # same samples. Needs the beat_this package (see README.md here).

@@ -1,6 +1,6 @@
 //
 //  BeatGridAnalyzer.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Beat grid and per-bar statistics from the onset envelope, for the
 //  seekbar's phrase markers (spec: "Beatgrid & Phrase Markers", Solution A).

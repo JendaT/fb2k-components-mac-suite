@@ -1,6 +1,6 @@
 //
 //  TempoEstimator.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 
 #include "bpm/TempoEstimator.h"

@@ -1,6 +1,6 @@
 //
 //  GridTypes.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The values a beat grid is stored and served as, and the rule for how a
 //  phrase is drawn. Same layouts, numbers and rule as the public

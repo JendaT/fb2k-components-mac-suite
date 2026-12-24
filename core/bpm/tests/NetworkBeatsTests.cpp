@@ -1,6 +1,6 @@
 //
 //  NetworkBeatsTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Chunking and peak picking around the beat network, against values from
 //  upstream's split_piece and minimal postprocessor (beat_this 1.1.0).

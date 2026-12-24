@@ -9,7 +9,7 @@ end's test fixture. Nothing here runs during a normal build.
 | Script | Writes |
 |---|---|
 | `convert_beat_this.py` | `Resources/BeatThisSmall0.mlpackage` (small0, float32, macOS 12+) |
-| `make_logmel_reference.py` | `Tests/fixtures/logmel_reference.bin` (torchaudio's log-mel of a test signal) |
+| `make_logmel_reference.py` | `core/bpm/tests/fixtures/logmel_reference.bin` (torchaudio's log-mel of a test signal) |
 
 ## Setup
 
@@ -22,7 +22,7 @@ git clone https://github.com/CPJKU/beat_this /tmp/beat_this   # used at b95c8ab 
 VIRTUAL_ENV=/tmp/beat-this-env uv pip install "torch==2.7.0" "torchaudio==2.7.0" "coremltools==9.0" \
     "numpy==2.5.4" "einops==0.8.2" "rotary-embedding-torch==0.9.1" "soxr==1.1.0" -e /tmp/beat_this
 /tmp/beat-this-env/bin/python convert_beat_this.py
-/tmp/beat-this-env/bin/python make_logmel_reference.py ../../Tests/fixtures/logmel_reference.bin
+/tmp/beat-this-env/bin/python make_logmel_reference.py ../../../../core/bpm/tests/fixtures/logmel_reference.bin
 ```
 
 The first run downloads the small0 checkpoint (8 MB) from JKU's server into

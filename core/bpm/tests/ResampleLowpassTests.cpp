@@ -1,6 +1,6 @@
 //
 //  ResampleLowpassTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The soxr-like top-band roll-off: its response, alignment and streaming.
 //

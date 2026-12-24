@@ -13,6 +13,8 @@
 //  `SortOrderTests --record <file>` writes the file with the orders of today.
 //
 
+#import <Foundation/Foundation.h>
+
 #include "bpm/tests/TestHarness.h"
 
 @interface Row : NSObject

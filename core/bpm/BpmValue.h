@@ -1,6 +1,6 @@
 //
 //  BpmValue.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Reading, writing and comparing BPM tag values. Plain C++, unit tested.
 //

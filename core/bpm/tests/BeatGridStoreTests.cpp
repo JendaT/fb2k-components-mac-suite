@@ -1,6 +1,6 @@
 //
 //  BeatGridStoreTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The stored grid: round trip with and without sections, "analysed
 //  without a grid", blobs of another version or damaged ones reading as

@@ -1,6 +1,6 @@
 //
 //  BeatGridAnalyzerTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The beat grid on synthetic audio: click tracks (steady, jittered, with a
 //  phase jump, a tempo ramp, a silence), band energies on pure tones, and

@@ -1,6 +1,6 @@
 //
 //  LogMelSpectrogramTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The front end against torchaudio's output for the same signal
 //  (fixtures/logmel_reference.bin, from

@@ -1,6 +1,6 @@
 //
 //  Dot.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 
 #pragma once

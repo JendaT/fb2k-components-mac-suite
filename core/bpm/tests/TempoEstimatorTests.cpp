@@ -1,6 +1,6 @@
 //
 //  TempoEstimatorTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Unit tests for the onset envelope and tempo estimator on synthetic drum
 //  patterns. These check the mechanics (period, precision, range, input

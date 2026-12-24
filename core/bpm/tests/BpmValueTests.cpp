@@ -1,6 +1,6 @@
 //
 //  BpmValueTests.cpp
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  Unit tests for BPM tag parsing, formatting and comparison.
 //

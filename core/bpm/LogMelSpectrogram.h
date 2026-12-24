@@ -1,6 +1,6 @@
 //
 //  LogMelSpectrogram.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The Beat This! network's input, computed as upstream does it with
 //  torchaudio (MelSpectrogram + log1p) so the network sees what it was

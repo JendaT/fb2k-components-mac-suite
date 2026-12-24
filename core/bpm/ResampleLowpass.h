@@ -1,6 +1,6 @@
 //
 //  ResampleLowpass.h
-//  foo_jl_bpm_mac
+//  core/bpm
 //
 //  The response of soxr's high-quality resampler at 22.05 kHz, for the beat
 //  network's input. Beat This! was trained on audio resampled with soxr

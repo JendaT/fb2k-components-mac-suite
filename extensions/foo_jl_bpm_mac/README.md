@@ -38,22 +38,27 @@ Never call `xcodebuild` directly; `build.sh` keeps output in the local `build/` 
 ## Project Structure
 
 ```
+core/bpm/                          # The analysis, plain C++ (from the repository's root)
+├── TempoEstimator.h/cpp           # Onset envelope + tempo estimation
+├── BpmValue.h/cpp                 # BPM tag parsing, formatting, comparison
+├── BeatGridAnalyzer.h/cpp         # Beat grid: regions, master grid, bars, phrases
+├── BeatGridStore.h/cpp            # Stored grid blob
+├── GridTypes.h                    # Grid values, as in shared/jl_beatgrid_types.h
+├── NetworkBeats.h/cpp             # Beat This! chunking and peak picking
+├── LogMelSpectrogram.h/cpp        # Beat This! front end (matches torchaudio)
+├── ResampleLowpass.h/cpp          # soxr HQ's response at 22.05 kHz
+└── tests/                         # Its unit tests and recorded results (run by build.sh)
+
 foo_jl_bpm_mac/
 ├── src/
-│   ├── Core/
-│   │   ├── TempoEstimator.h/cpp   # Onset envelope + tempo estimation (pure C++, Accelerate)
-│   │   ├── BpmValue.h/cpp         # BPM tag parsing, formatting, comparison (pure C++)
-│   │   ├── BeatGridAnalyzer.h/cpp # Beat grid: regions, master grid, bars, phrases (pure C++)
-│   │   ├── BeatGridStore.h/cpp    # Stored grid blob
-│   │   ├── NetworkBeats.h/cpp     # Beat This! chunking and peak picking
-│   │   ├── LogMelSpectrogram.h/cpp  # Beat This! front end (matches torchaudio)
-│   │   └── ResampleLowpass.h/cpp  # soxr HQ's response at 22.05 kHz
 │   ├── Integration/
 │   │   ├── Main.mm                # Component registration
 │   │   ├── BpmMenu.mm             # BPM context menu
 │   │   ├── BpmAnalysis.h/mm       # TIDAL lookup + local analysis in a threaded_process
 │   │   ├── BpmJob.h               # Per-track state shared by analysis and review window
 │   │   ├── BpmTagWriter.h/mm      # BPM tag writes via metadb_io_v2
+│   │   ├── CoreNamespace.h        # core/bpm in the component's namespace
+│   │   ├── BeatGridApi.h          # Grid values to shared/jl_beatgrid_types.h
 │   │   ├── BeatGridService.h/mm   # jl_beatgrid provider: storage, queue, notify
 │   │   ├── TrackDecode.h/mm       # One decode: onset envelope + network beats
 │   │   ├── BeatThisModel.h/mm     # The bundled model on Core ML
@@ -62,7 +67,7 @@ foo_jl_bpm_mac/
 │       └── BpmResultsWindowController.h/mm  # Review window
 ├── Resources/
 │   └── BeatThisSmall0.mlpackage   # Beat This! small0, compiled by Xcode at build time
-├── Tests/                         # Standalone Core unit tests (run by build.sh)
+├── Tests/                         # Unit tests of the Mac side (run by build.sh)
 └── Scripts/
     └── beat_this/                 # Rebuild the model and the front end's test fixture
 ```
