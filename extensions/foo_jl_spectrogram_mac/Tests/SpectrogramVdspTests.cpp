@@ -25,25 +25,36 @@ std::string fixture() {
 // What the system's own functions answer to fixed input. They may answer
 // differently in the last bits on another macOS or processor, and the columns
 // then do too: only there a tolerance has to do.
-std::string systemMark() {
+// The last bits also depend on whether a buffer starts on a multiple of 64
+// bytes, which the heap doesn't promise. These always do; `shift` moves where
+// the search for such a start begins.
+std::string systemMark(std::size_t shift = 0) {
+    std::vector<std::vector<float>> memory;
+    auto buffer = [&](std::size_t count) {
+        memory.emplace_back(count + shift + 16);
+        float* p = memory.back().data() + shift;
+        while (reinterpret_cast<std::uintptr_t>(p) % 64 != 0) ++p;
+        return p;
+    };
     std::uint64_t hash = 14695981039346656037ull;
     auto add = [&](float v) { hash = (hash ^ std::bit_cast<std::uint32_t>(v)) * 1099511628211ull; };
     references::Noise noise;
     for (int log2 = 8; log2 <= 16; ++log2) {
         const vDSP_Length half = vDSP_Length(1) << (log2 - 1);
-        std::vector<float> re(half), im(half), power(half), db(half);
+        memory.clear();
+        float *re = buffer(half), *im = buffer(half), *power = buffer(half), *db = buffer(half);
         for (vDSP_Length i = 0; i < half; ++i) {
             re[i] = (float)noise.next();
             im[i] = (float)noise.next();
         }
         FFTSetup setup = vDSP_create_fftsetup(log2, kFFTRadix2);
-        DSPSplitComplex split = {re.data(), im.data()};
+        DSPSplitComplex split = {re, im};
         vDSP_fft_zrip(setup, &split, 1, log2, kFFTDirection_Forward);
         vDSP_destroy_fftsetup(setup);
         const float one = 1.0f;
-        vDSP_zvmags(&split, 1, power.data(), 1, half);
-        vDSP_vdbcon(power.data(), 1, &one, db.data(), 1, half, 0);
-        for (float v : db) add(v);
+        vDSP_zvmags(&split, 1, power, 1, half);
+        vDSP_vdbcon(power, 1, &one, db, 1, half, 0);
+        for (vDSP_Length i = 0; i < half; ++i) add(db[i]);
     }
     for (int i = 1; i < 2000; ++i) {
         const double x = i * 0.37;
@@ -65,6 +76,12 @@ bool sameBits(const std::vector<float>& a, const std::vector<float>& b) {
 }
 
 } // namespace
+
+// Otherwise the columns below are compared with a tolerance for no reason.
+TEST(systemMarkIgnoresWhereItsBuffersLie) {
+    const std::string mark = systemMark();
+    for (std::size_t shift : {4, 8, 12, 20}) CHECK(systemMark(shift) == mark);
+}
 
 TEST(columnsAreTheRecordedOnes) {
     const std::vector<references::Case> cases = references::cases();
@@ -102,7 +119,7 @@ TEST(columnsAreTheRecordedOnes) {
             for (std::size_t i = 0; i < column.size() && i < found->second.size(); ++i) {
                 worst = std::max(worst, std::fabs(column[i] - found->second[i]));
             }
-            CHECK_NEAR(worst, 0.0, 1e-3);
+            CHECK_NEAR(worst, 0.0, 1e-4);
         }
     }
     jl::test::current = "";

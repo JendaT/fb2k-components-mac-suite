@@ -147,6 +147,18 @@ TEST(levelMapping) {
     CHECK(written);   // every row is written
 }
 
+// Silence is -200 dB in every mode, seen here on a scale that reaches below it.
+TEST(silenceLevel) {
+    for (int mode : {SpectrogramEngine::ModeStandard, SpectrogramEngine::ModeMultiRes, SpectrogramEngine::ModeReassigned}) {
+        SpectrogramEngine::Settings s;
+        s.mode = mode;
+        s.topDb = -150.0f;
+        s.rangeDb = 100.0f;
+        const std::vector<float> column = render(s, 1000.0, 0.0);
+        CHECK(std::all_of(column.begin(), column.end(), [](float v) { return std::fabs(v - 0.5f) < 0.001f; }));
+    }
+}
+
 TEST(slope) {
     SpectrogramEngine::Settings s;
     const double amp = std::pow(10.0, -40.0 / 20.0);
