@@ -16,7 +16,7 @@ import sys
 
 LIBRARIES = {('common', 'sqlite'), ('common', 'gzip')}
 SCRIPTS = {'.sh', '.py', '.rb'}
-PLATFORM_FILES = {'common/Base.h', 'common/Path.h', 'common/Numbers.cpp'}
+PLATFORM_FILES = {'common/Base.h', 'common/Path.h', 'common/Numbers.cpp', 'common/Codec.cpp'}
 ACCELERATE_FILE = 'common/RealFft.cpp'
 SDK_ROOTS = ('SDK/', 'helpers/', 'pfc/', 'foobar2000/')
 # (file, rule): what one file may do although the rule is right for the others.
