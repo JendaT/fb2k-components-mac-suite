@@ -93,12 +93,12 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        clang++ -x objective-c++ -std=c++17 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        clang++ -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             -framework Foundation -framework Accelerate \
             -o "$out"
     else
-        clang++ -std=c++17 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        clang++ -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             -framework Accelerate \
             -o "$out"

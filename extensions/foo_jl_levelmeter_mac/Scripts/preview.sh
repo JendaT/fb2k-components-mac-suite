@@ -20,7 +20,7 @@ BIN="$PROJECT_DIR/build/tests/MeterPreview"
 
 mkdir -p "$(dirname "$BIN")"
 [[ "$MODE" == --* ]] || mkdir -p "$OUT_DIR"
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tools/MeterPreview.mm" \
     "$PROJECT_DIR/src/UI/MeterRenderer.mm" \
     "$PROJECT_DIR"/src/Core/*.cpp \

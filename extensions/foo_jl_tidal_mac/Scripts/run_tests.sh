@@ -17,7 +17,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-OBJCXX_FLAGS=(-x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall
+OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
               -fsanitize=address,undefined -fno-omit-frame-pointer)
 
 echo "==> Compiling unit tests (ManifestParser)..."
@@ -261,9 +261,8 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/search_service_tests"
 
-# C++20 for shared/jl_source_contract.h; the later -std wins.
 echo "==> Compiling unit tests (SourceEngine)..."
-clang++ "${OBJCXX_FLAGS[@]}" -std=c++20 \
+clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \

@@ -15,17 +15,17 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 mkdir -p "$TEST_BUILD_DIR"
 
 echo "==> Compiling unit tests (ScrobbleRules)..."
-clang++ -std=c++17 -O1 -Wall \
+clang++ -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/ScrobbleRulesTests.cpp" \
     -o "$TEST_BUILD_DIR/scrobble_rules_tests"
 
 echo "==> Compiling unit tests (PlaybackTracker)..."
-clang++ -std=c++17 -O1 -Wall \
+clang++ -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/PlaybackTrackerTests.cpp" \
     -o "$TEST_BUILD_DIR/playback_tracker_tests"
 
 echo "==> Compiling unit tests (Model parsing)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/ModelParsingTests.mm" \
     "$PROJECT_DIR/src/Core/RecentTrack.mm" \
     "$PROJECT_DIR/src/Core/TopAlbum.mm" \
@@ -34,12 +34,12 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/model_parsing_tests"
 
 echo "==> Compiling unit tests (StreakWalker)..."
-clang++ -std=c++17 -O1 -Wall \
+clang++ -std=gnu++20 -O1 -Wall \
     "$PROJECT_DIR/Tests/StreakWalkerTests.cpp" \
     -o "$TEST_BUILD_DIR/streak_walker_tests"
 
 echo "==> Compiling unit tests (Queue + Streak)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueAndStreakTests.mm" \
     "$PROJECT_DIR/src/Core/ScrobbleQueueModel.mm" \
     "$PROJECT_DIR/src/Core/ScrobbleTrack.mm" \
@@ -47,13 +47,13 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/queue_streak_tests"
 
 echo "==> Compiling unit tests (Widget layout)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/WidgetLayoutTests.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/widget_layout_tests"
 
 echo "==> Compiling unit tests (Last.fm protocol)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/LastFmProtocolTests.mm" \
     "$PROJECT_DIR/src/LastFm/LastFmRequestBuilder.mm" \
     "$PROJECT_DIR/src/LastFm/LastFmResponseParser.mm" \
@@ -63,7 +63,7 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/lastfm_protocol_tests"
 
 echo "==> Compiling unit tests (RateLimiter)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/RateLimiterTests.mm" \
     "$PROJECT_DIR/src/Services/RateLimiter.mm" \
     -framework Foundation \

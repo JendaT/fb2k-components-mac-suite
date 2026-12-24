@@ -20,7 +20,7 @@ TEST_BUILD_DIR="$PROJECT_DIR/build/tests"
 
 mkdir -p "$TEST_BUILD_DIR"
 
-CXXFLAGS="-x objective-c++ -std=gnu++17 -fobjc-arc -O1 -Wall"
+CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall"
 FRAMEWORKS="-framework Foundation -framework CoreGraphics -framework ImageIO -framework Network"
 
 if [ "$1" = "--renders" ]; then

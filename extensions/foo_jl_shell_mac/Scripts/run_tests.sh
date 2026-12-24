@@ -22,7 +22,7 @@ FAILED=0
 for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp; do
     name="$(basename "$test_file" .cpp)"
     echo "==> Compiling $name..."
-    clang++ -std=c++20 -O1 -Wall -Wextra \
+    clang++ -std=gnu++20 -O1 -Wall -Wextra \
         "$test_file" "${CORE_SOURCES[@]}" \
         -o "$TEST_BUILD_DIR/$name"
     echo "==> Running $name..."

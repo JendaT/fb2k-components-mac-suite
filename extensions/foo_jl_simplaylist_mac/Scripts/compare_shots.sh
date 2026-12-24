@@ -61,7 +61,7 @@ die() { printf 'compare_shots: %s\n' "$*" >&2; exit "$EXIT_ERROR"; }
 build_pixel_diff() {
     [ ! -x "$PIXEL_DIFF" ] || [ "$PIXEL_DIFF_SOURCE" -nt "$PIXEL_DIFF" ] || return 0
     mkdir -p "$(dirname "$PIXEL_DIFF")" || die "can't create $(dirname "$PIXEL_DIFF")"
-    clang++ -x objective-c++ -std=c++17 -O2 -Wall "$PIXEL_DIFF_SOURCE" \
+    clang++ -x objective-c++ -std=gnu++20 -O2 -Wall "$PIXEL_DIFF_SOURCE" \
         -framework CoreGraphics -framework ImageIO -framework CoreFoundation \
         -o "$PIXEL_DIFF" || die "PixelDiff didn't compile"
 }

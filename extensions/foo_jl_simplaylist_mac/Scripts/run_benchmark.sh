@@ -22,7 +22,7 @@ mkdir -p "$BENCH_BUILD_DIR"
 OUT_FILE="${1:-$BENCH_BUILD_DIR/scroll-fill-$(date +%Y%m%d-%H%M%S).txt}"
 
 echo "==> Compiling scroll-fill benchmark (-O2)..."
-clang++ -x objective-c++ -std=c++17 -fobjc-arc -O2 -Wall \
+clang++ -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall \
     "$PROJECT_DIR/Tests/ScrollFillBenchmark.mm" \
     "$PROJECT_DIR/src/Core/PlaylistLayoutModel.mm" \
     "$PROJECT_DIR/src/Core/DecorationStore.mm" \
