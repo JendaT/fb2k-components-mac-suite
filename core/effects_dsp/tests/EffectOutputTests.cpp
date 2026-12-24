@@ -1,6 +1,8 @@
 // The recorded output of all effects, see EffectCases.h.
 #include "EffectCases.h"
 #include "common/tests/Check.h"
+#include "effects_dsp/EchoProcessor.h"
+#include "effects_dsp/PresetCodec.h"
 
 using namespace jl::effects_dsp;
 
@@ -17,6 +19,36 @@ struct Nothing : cases::Effect {
     void endOfPlayback() override {}
     double latency() override { return 0; }
 };
+
+template <class Processor> struct InPlace : Nothing {
+    explicit InPlace(const jl::Bytes& preset) : processor(decodePreset<typename Processor::Params>(preset)) {}
+    bool chunk(std::vector<double>& data, unsigned channels, unsigned rate) override {
+        processor.process(data.data(), data.size() / channels, channels, rate);
+        return true;
+    }
+    void flush() override { processor.reset(); }
+    Processor processor;
+};
+
+// Bit by bit where the arithmetic is that of the reference; elsewhere within the tolerance, relative to the loudest value.
+template <class Tested> void compare(const std::string& effect, double tolerance, bool sameBits = cases::fusesMultiplyAdd()) {
+    for (const cases::Case& c : cases::all()) {
+        if (c.effect != effect || !c.stops.empty()) continue;
+        Tested tested(c.preset);
+        const cases::Recording now = cases::record(c, tested);
+        const cases::Recording& then = recordings().at(c.effect + " " + c.name);
+        const int before = jl::test::failures;
+        CHECK_EQ(now.chunks, then.chunks);
+        CHECK_EQ(now.samples.size(), then.samples.size());
+        if (sameBits) CHECK_EQ(now.hash, then.hash);
+        double loudest = 1;
+        for (const double v : then.samples) loudest = std::max(loudest, std::fabs(v));
+        for (std::size_t i = 0; i < std::min(now.samples.size(), then.samples.size()); ++i) {
+            CHECK_NEAR(now.samples[i], then.samples[i], sameBits ? 0 : tolerance * loudest);
+        }
+        if (jl::test::failures != before) std::printf("     in the case %s %s\n", c.effect.c_str(), c.name.c_str());
+    }
+}
 
 } // namespace
 
@@ -44,3 +76,5 @@ TEST(input) {
     }
     CHECK_EQ(passed, 2);
 }
+
+TEST(echo) { compare<InPlace<EchoProcessor>>("echo", 1e-12); }
