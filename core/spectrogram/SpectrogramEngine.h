@@ -1,10 +1,9 @@
 //
 //  SpectrogramEngine.h
-//  foo_jl_spectrogram_mac
 //
 //  Turns a window of mono PCM into one spectrogram column: a normalized level
-//  (0..1) per pixel row. Pure C++ on top of Accelerate (no SDK, no Cocoa), so
-//  it can be exercised offline with synthetic signals.
+//  (0..1) per pixel row. Pure C++ (no SDK, no Cocoa), so it can be exercised
+//  offline with synthetic signals.
 //
 //  In multi-resolution mode three FFTs share one centre point: a long window
 //  resolves bass pitch, a short one keeps treble transients sharp, and rows in
@@ -19,9 +18,11 @@
 
 #pragma once
 
-#include <Accelerate/Accelerate.h>
-#include <cstdint>
+#include "common/RealFft.h"
+#include <memory>
 #include <vector>
+
+JL_COMPONENT_BEGIN(spectrogram)
 
 class SpectrogramEngine {
 public:
@@ -54,8 +55,13 @@ public:
         float  slopeDb   = 0.0f;    // tilt around 1 kHz, dB per octave
     };
 
-    SpectrogramEngine();
-    ~SpectrogramEngine();
+    // The level of `count` bins in dB, 10 log10(re^2 + im^2 + 1e-20). This runs
+    // for every bin of every column, so a platform may bring faster loops,
+    // whose last bits then show in its columns.
+    using BinLevels = void (*)(const float* re, const float* im, float* db, int count);
+    static void binLevels(const float* re, const float* im, float* db, int count);
+
+    explicit SpectrogramEngine(BinLevels levels = binLevels);
     SpectrogramEngine(const SpectrogramEngine&) = delete;
     SpectrogramEngine& operator=(const SpectrogramEngine&) = delete;
 
@@ -121,11 +127,16 @@ private:
     bool     _dirty = true;
     int      _length = 0;
 
-    FFTSetup _setup = nullptr;
+    static constexpr int kMaxLog2 = 16;
+    std::unique_ptr<jl::RealFft<float>> _ffts[kMaxLog2 + 1];   // by log2 of the size; those in use
+    bool     _fftsUsable = true;
+    BinLevels _levels;
     Stage    _stages[3];            // long, base, short
     std::vector<Row> _rowTable;
-    std::vector<float> _windowed, _re, _im, _power;
+    std::vector<float> _windowed, _re, _im;
     std::vector<float> _dRe, _dIm;   // derivative-window spectrum
     std::vector<double> _rowPower;   // reassigned power accumulated per row
     const float* _windowedSource = nullptr;  // samples of the column being rendered
 };
+
+JL_COMPONENT_END

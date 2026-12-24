@@ -70,9 +70,8 @@ See [docs/spectrogram.md](../../docs/spectrogram.md) for the full settings refer
 foo_jl_spectrogram_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── SpectrogramEngine.h/cpp     # PCM window -> one column of levels (pure C++ + Accelerate)
-│   │   ├── SpectrogramColormaps.h      # Color ramps and lookup tables (pure C++)
-│   │   ├── SpectrogramClock.h          # Columns due per frame from the stream time (pure C++)
+│   │   ├── SpectrogramCore.h           # The panel's names for the code in core/spectrogram
+│   │   ├── SpectrogramVdsp.h/cpp       # Accelerate's level conversion for the engine
 │   │   ├── SpectrogramConfig.h         # Config keys, enums, defaults, configStore accessors
 │   │   ├── SpectrogramThemes.h         # Applies a colormap preset to the stored colors
 │   │   └── ShellHostParams.h           # JL Shell's jl_host / jl_slot parameters (SDK-free)
@@ -91,6 +90,12 @@ foo_jl_spectrogram_mac/
 │   └── Info.plist
 ├── Scripts/
 └── README.md
+
+core/spectrogram/                       # At the repository's root: plain C++
+├── SpectrogramEngine.h/cpp             # PCM window -> one column of levels
+├── SpectrogramColormaps.h              # Color ramps and lookup tables
+├── SpectrogramClock.h                  # Columns due per frame from the stream time
+└── tests/
 ```
 
 ## Technical Details

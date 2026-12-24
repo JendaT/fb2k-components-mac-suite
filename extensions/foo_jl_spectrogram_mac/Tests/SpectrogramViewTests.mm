@@ -9,7 +9,6 @@
 //  the lines and texts it draws are written down on their way.
 //  Run with JL_RECORD=1 to write the file again.
 //
-// TEST_DEPS: src/Core/SpectrogramEngine.cpp
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
@@ -21,7 +20,6 @@
 #include <string>
 #include <vector>
 
-__asm__(".linker_option \"-framework\", \"Accelerate\"");
 __asm__(".linker_option \"-framework\", \"Cocoa\"");
 __asm__(".linker_option \"-framework\", \"QuartzCore\"");
 

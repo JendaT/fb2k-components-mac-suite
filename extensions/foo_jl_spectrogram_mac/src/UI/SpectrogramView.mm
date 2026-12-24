@@ -6,7 +6,6 @@
 #import "SpectrogramView.h"
 #include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
-#include "../Core/SpectrogramEngine.h"
 #include "../Core/SpectrogramThemes.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"

@@ -2,32 +2,24 @@
 //  SpectrogramVdspTests.cpp
 //  foo_jl_spectrogram_mac
 //
-//  The columns the panel draws, against the recorded ones, bit for bit.
+//  The columns the panel draws, against the recorded ones (columns.txt in
+//  core/spectrogram/tests/fixtures), bit for bit.
 //  Run with JL_RECORD=1 to write the file again.
 //
-// TEST_DEPS: src/Core/SpectrogramEngine.cpp
 
 #include "common/tests/Check.h"
-#include "SpectrogramReferences.h"
+#include "spectrogram/tests/SpectrogramReferences.h"
+#include "../src/Core/SpectrogramVdsp.h"
 #include <Accelerate/Accelerate.h>
 #include <cstdlib>
-#include <new>
 
-// The last bits of vDSP's transform depend on whether its buffers start on a
-// multiple of 64 bytes, so here all of them do.
-void* operator new(std::size_t size) {
-    void* p = nullptr;
-    if (posix_memalign(&p, 64, size ? size : 1) != 0) throw std::bad_alloc();
-    return p;
-}
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+using jl::spectrogram::SpectrogramEngine;
 
 namespace {
 
 std::string fixture() {
     const std::string here = __FILE__;
-    return here.substr(0, here.rfind('/')) + "/fixtures/columns.txt";
+    return here.substr(0, here.rfind('/')) + "/../../../core/spectrogram/tests/fixtures/columns.txt";
 }
 
 // What the system's own functions answer to fixed input. They may answer
@@ -80,7 +72,7 @@ TEST(columnsAreTheRecordedOnes) {
         std::ofstream file(fixture(), std::ios::binary);
         file << "system " << systemMark() << "\n";
         for (const references::Case& c : cases) {
-            SpectrogramEngine engine;
+            SpectrogramEngine engine(spectrogramVdspLevels);
             file << references::lineOf(c, references::render(engine, c)) << "\n";
         }
     }
@@ -92,13 +84,13 @@ TEST(columnsAreTheRecordedOnes) {
 
     const auto recorded = references::read(fixture());
     CHECK_EQ(recorded.size(), cases.size() + 1);
-    SpectrogramEngine shared;   // keeps its buffers from case to case, as in a panel
+    SpectrogramEngine shared(spectrogramVdspLevels);   // keeps its buffers from case to case, as in a panel
     for (const references::Case& c : cases) {
         jl::test::current = c.name.c_str();
         const auto found = recorded.find(c.name);
         CHECK(found != recorded.end());
         if (found == recorded.end()) continue;
-        SpectrogramEngine fresh;
+        SpectrogramEngine fresh(spectrogramVdspLevels);
         for (SpectrogramEngine* engine : {&fresh, &shared}) {
             const std::vector<float> column = references::render(*engine, c);
             CHECK_EQ(column.size(), found->second.size());

@@ -13,9 +13,9 @@
 # A module that has moved to core/ comes from libcore.a instead, and the tests of
 # core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources are declared in the test file itself with a comment line:
-#   // TEST_DEPS: src/Core/SpectrogramEngine.cpp
+#   // TEST_DEPS: src/Core/SpectrogramVdsp.cpp
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++
-# linked against Accelerate (the engine's FFT). Tests/stubs has the few SDK
+# linked against Accelerate (the engine's loops). Tests/stubs has the few SDK
 # types that the view and the themes need.
 #
 # Tests run under ASan+UBSan (tests only — never the component build).

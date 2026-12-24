@@ -1,16 +1,18 @@
 //
 //  SpectrogramEngine.cpp
-//  foo_jl_spectrogram_mac
 //
 
-#include "SpectrogramEngine.h"
+#include "spectrogram/SpectrogramEngine.h"
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <numbers>
+
+JL_COMPONENT_BEGIN(spectrogram)
 
 namespace {
     constexpr int kMinFft = 256;
     constexpr int kMaxFft = 65536;
-    constexpr int kMaxLog2 = 16;
 
     // Crossovers of the multi-resolution mode. Each blends over one octave.
     constexpr double kLowSplitHz  = 200.0;   // long -> base between 200 and 400 Hz
@@ -45,12 +47,12 @@ namespace {
     inline double hzOfMel(double mel) { return 700.0 * (std::exp(mel) - 1.0); }
 }
 
-SpectrogramEngine::SpectrogramEngine() {
-    _setup = vDSP_create_fftsetup(kMaxLog2, kFFTRadix2);
-}
+SpectrogramEngine::SpectrogramEngine(BinLevels levels) : _levels(levels) {}
 
-SpectrogramEngine::~SpectrogramEngine() {
-    if (_setup) vDSP_destroy_fftsetup(_setup);
+void SpectrogramEngine::binLevels(const float* re, const float* im, float* db, int count) {
+    for (int k = 0; k < count; ++k) {
+        db[k] = 10.0f * std::log10(re[k] * re[k] + im[k] * im[k] + 1e-20f);
+    }
 }
 
 void SpectrogramEngine::configure(const Settings& settings) {
@@ -157,7 +159,7 @@ void SpectrogramEngine::rebuild() {
         st.dwindow.resize(st.size);
         double sum = 0.0, sumSq = 0.0;
         const bool bh = _settings.window == WindowBlackmanHarris;
-        const double dx = 2.0 * M_PI / st.size;   // d(x)/dn
+        const double dx = 2.0 * std::numbers::pi / st.size;   // d(x)/dn
         for (int n = 0; n < st.size; ++n) {
             const double x = dx * n;
             const double w = bh
@@ -171,13 +173,13 @@ void SpectrogramEngine::rebuild() {
             sum += w;
             sumSq += w * w;
         }
-        // vDSP's real FFT returns twice the mathematical DFT, so a sine of
+        // RealFft returns twice the mathematical DFT, so a sine of
         // amplitude A peaks at A * sum(window). Dividing by the sum up front
         // makes the squared magnitude read directly in dBFS. The derivative
         // window only enters as a ratio to it, so it gets the same factor.
         const float norm = (float)(1.0 / sum);
-        vDSP_vsmul(st.window.data(), 1, &norm, st.window.data(), 1, st.size);
-        vDSP_vsmul(st.dwindow.data(), 1, &norm, st.dwindow.data(), 1, st.size);
+        for (float& w : st.window) w *= norm;
+        for (float& w : st.dwindow) w *= norm;
         // A tone's energy summed over its whole lobe, relative to its peak bin
         // (Parseval): reassignment gathers the lobe into one row.
         st.lobe = (float)(st.size * sumSq / (sum * sum));
@@ -186,7 +188,6 @@ void SpectrogramEngine::rebuild() {
     _windowed.resize(_length);
     _re.resize(_length / 2);
     _im.resize(_length / 2);
-    _power.resize(_length / 2);
     _dRe.resize(_length / 2);
     _dIm.resize(_length / 2);
     _rowPower.assign(_rows, 0.0);
@@ -224,6 +225,17 @@ void SpectrogramEngine::rebuild() {
         row.tapA = makeTap(_stages[row.a], f0, f1, fc);
         if (row.b != row.a) row.tapB = makeTap(_stages[row.b], f0, f1, fc);
     }
+
+    // Transforms for the stages that a row reads
+    _fftsUsable = true;
+    for (int log2n = 0; log2n <= kMaxLog2; ++log2n) {
+        const bool used = std::any_of(std::begin(_stages), std::end(_stages), [&](const Stage& st) {
+            return st.log2n == log2n && st.binHi >= st.binLo;
+        });
+        if (!used) _ffts[log2n].reset();
+        else if (!_ffts[log2n]) _ffts[log2n] = std::make_unique<jl::RealFft<float>>(log2n);
+        if (used && _ffts[log2n]->size() == 0) _fftsUsable = false;
+    }
 }
 
 float SpectrogramEngine::readTap(const Stage& stage, const Tap& tap) const {
@@ -240,27 +252,20 @@ float SpectrogramEngine::readTap(const Stage& stage, const Tap& tap) const {
 
 void SpectrogramEngine::renderColumn(const float* samples, float* out) {
     if (_dirty) rebuild();
-    if (!_setup || _rows <= 0) return;
+    if (!_fftsUsable || _rows <= 0) return;
     _windowedSource = samples;
 
     for (int s = 0; s < 3; ++s) {
         Stage& st = _stages[s];
         if (st.binHi < st.binLo) continue;  // no row reads this stage
 
-        const int half = st.size / 2;
-        vDSP_vmul(samples + st.offset, 1, st.window.data(), 1, _windowed.data(), 1, st.size);
-        DSPSplitComplex split = { _re.data(), _im.data() };
-        vDSP_ctoz((const DSPComplex*)_windowed.data(), 2, &split, 1, half);
-        vDSP_fft_zrip(_setup, &split, 1, st.log2n, kFFTDirection_Forward);
+        const float* in = samples + st.offset;
+        for (int n = 0; n < st.size; ++n) _windowed[n] = in[n] * st.window[n];
+        _ffts[st.log2n]->forward(_windowed.data(), _re.data(), _im.data());
         _im[0] = 0.0f;  // packed format keeps the Nyquist term here
 
         const int lo = st.binLo;
-        const int count = st.binHi - lo + 1;
-        DSPSplitComplex used = { _re.data() + lo, _im.data() + lo };
-        vDSP_zvmags(&used, 1, _power.data(), 1, count);
-        const float eps = 1e-20f, ref = 1.0f;
-        vDSP_vsadd(_power.data(), 1, &eps, _power.data(), 1, count);
-        vDSP_vdbcon(_power.data(), 1, &ref, st.db.data() + lo, 1, count, 0);
+        _levels(_re.data() + lo, _im.data() + lo, st.db.data() + lo, st.binHi - lo + 1);
 
         if (st.reassign) reassignStage(st);
     }
@@ -292,15 +297,14 @@ void SpectrogramEngine::renderColumn(const float* samples, float* out) {
 // lobe lands in one row: thin lines from a window short enough for sharp kicks.
 void SpectrogramEngine::reassignStage(Stage& st) {
     const int half = st.size / 2;
-    vDSP_vmul(_windowedSource + st.offset, 1, st.dwindow.data(), 1, _windowed.data(), 1, st.size);
-    DSPSplitComplex dsplit = { _dRe.data(), _dIm.data() };
-    vDSP_ctoz((const DSPComplex*)_windowed.data(), 2, &dsplit, 1, half);
-    vDSP_fft_zrip(_setup, &dsplit, 1, st.log2n, kFFTDirection_Forward);
+    const float* in = _windowedSource + st.offset;
+    for (int n = 0; n < st.size; ++n) _windowed[n] = in[n] * st.dwindow[n];
+    _ffts[st.log2n]->forward(_windowed.data(), _dRe.data(), _dIm.data());
     _dIm[0] = 0.0f;
 
     std::fill(_rowPower.begin(), _rowPower.end(), 0.0);
     const double binHz = _sampleRate / st.size;
-    const double toBins = st.size / (2.0 * M_PI);
+    const double toBins = st.size / (2.0 * std::numbers::pi);
     const int scale = _settings.scale;
     const double minHz = _settings.minHz, maxHz = _settings.maxHz;
     const double floorPower = std::pow(10.0, kReassignFloorDb / 10.0);
@@ -333,3 +337,5 @@ void SpectrogramEngine::reassignStage(Stage& st) {
         st.rowDb[r] = m > 0.0 ? (float)(10.0 * std::log10(m * invLobe)) : kSilenceDb;
     }
 }
+
+JL_COMPONENT_END

@@ -4,7 +4,7 @@
 //
 //  Reads mono analysis windows from the foobar2000 visualisation stream at
 //  arbitrary stream times. The SDK boundary for the spectrogram: everything
-//  it feeds (src/Core/SpectrogramEngine) is SDK-free.
+//  it feeds (core/spectrogram/SpectrogramEngine) is SDK-free.
 //
 
 #pragma once

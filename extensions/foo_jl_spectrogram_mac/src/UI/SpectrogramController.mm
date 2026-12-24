@@ -8,7 +8,7 @@
 #include "../Core/ShellHostParams.h"
 #include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
-#include "../Core/SpectrogramEngine.h"
+#include "../Core/SpectrogramVdsp.h"
 #include "../Integration/SpectrogramSource.h"
 #include <memory>
 #include <vector>
@@ -139,7 +139,7 @@ namespace {
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _engine = std::make_unique<SpectrogramEngine>();
+        _engine = std::make_unique<SpectrogramEngine>(spectrogramVdspLevels);
         _source = std::make_unique<SpectrogramSource>();
         _presentation = spectrogram_host::presentationFor(spectrogram_host::fromParameters(parameters));
     }

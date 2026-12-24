@@ -10,7 +10,6 @@
 #include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramThemes.h"
-#include "../Core/SpectrogramEngine.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"

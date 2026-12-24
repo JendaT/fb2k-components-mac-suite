@@ -6,7 +6,7 @@
 // then eight hex digits, the bits of a float, for each row.
 //
 
-#include "../src/Core/SpectrogramEngine.h"
+#include "spectrogram/SpectrogramEngine.h"
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -18,6 +18,8 @@
 #include <vector>
 
 namespace references {
+
+using jl::spectrogram::SpectrogramEngine;
 
 enum class Signal { Mix, Noise, Click, Sweep, Silence };
 
