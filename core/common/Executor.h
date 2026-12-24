@@ -4,7 +4,9 @@
 JL_BEGIN
 using Task = std::function<void()>;
 enum class Priority { UserInitiated, Default, Utility, Background };
-class TimerToken {                                                 // cancels when destroyed; move only
+// Cancels when destroyed; move only. Reset on the thread or lane that the task belongs to, the task doesn't start any more;
+// reset elsewhere, it may just be running. A task may reset its own token.
+class TimerToken {
 public:
     TimerToken() = default;
     explicit TimerToken(Task cancel) : cancel_(std::move(cancel)) {}
@@ -19,11 +21,11 @@ private:
 struct Lane {                                                      // starts tasks in order; serial unless made wider
     virtual ~Lane() = default;
     virtual void post(Task t) = 0;
-    virtual void runAndWait(Task t) = 0;                           // serial lanes only
+    virtual void runAndWait(Task t) = 0;                           // serial lanes only, not from a task of the same lane; may run t on the calling thread. Waits while suspended
     [[nodiscard]] virtual TimerToken after(Millis delay, Task t) = 0;   // on this lane; does not advance in sleep
-    virtual void dropPending() = 0;                                // tasks that haven't started; a running one looks at its CancelToken
-    virtual void suspend() = 0; virtual void resume() = 0;         // holds tasks that haven't started
-    virtual bool waitIdle(Millis limit) = 0;                       // false: time ran out
+    virtual void dropPending() = 0;                                // tasks that haven't started, delayed ones too, but not one that runAndWait waits for; a running one looks at its CancelToken
+    virtual void suspend() = 0; virtual void resume() = 0;         // holds tasks that haven't started; calls don't add up
+    virtual bool waitIdle(Millis limit) = 0;                       // false: time ran out. Tasks whose delay hasn't passed don't count
 };
 enum class WhileTracking { Fire, Wait };                           // Wait: not while a menu is open or the mouse drags a control, but right after
 struct Executor {
@@ -47,6 +49,9 @@ private:
 };
 class LifeToken {                                                  // stands in for a weak self in a callback; main thread only
 public:
+    LifeToken() = default;
+    LifeToken(const LifeToken&) = delete;                          // a copy would keep the callbacks of a dead owner alive
+    LifeToken& operator=(const LifeToken&) = delete;
     template <class F> auto guard(F f) const { return [w = std::weak_ptr<char>(alive_), f = std::move(f)](auto&&... a) mutable { if (w.lock()) f(std::forward<decltype(a)>(a)...); }; }
     void renew() { alive_ = std::make_shared<char>(); }            // drops every callback handed out so far
 private:
