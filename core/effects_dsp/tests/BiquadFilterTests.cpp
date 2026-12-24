@@ -5,13 +5,13 @@
 //  Gain of each filter type at 0 Hz and at half the sample rate.
 //
 
-#include "../src/Core/BiquadFilter.h"
+#include "effects_dsp/BiquadFilter.h"
 
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 
-using namespace effects_dsp;
+using namespace jl::effects_dsp;
 
 namespace {
 

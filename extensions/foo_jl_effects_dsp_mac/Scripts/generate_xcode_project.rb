@@ -43,9 +43,6 @@ uuid_core_group = generate_uuid
 uuid_effects_group = generate_uuid
 uuid_ui_group = generate_uuid
 uuid_integration_group = generate_uuid
-uuid_thirdparty_group = generate_uuid
-uuid_freeverb_group = generate_uuid
-uuid_soundtouch_group = generate_uuid
 uuid_resources_group = generate_uuid
 
 # Framework references
@@ -80,8 +77,6 @@ core_files = Dir.glob("src/Core/*.{cpp,h,mm}").map { |f| File.basename(f) }
 effects_files = Dir.glob("src/Effects/*.{cpp,h,mm}").map { |f| File.basename(f) }
 ui_files = Dir.glob("src/UI/*.{cpp,h,mm}").map { |f| File.basename(f) }
 integration_files = Dir.glob("src/Integration/*.{cpp,h,mm}").map { |f| File.basename(f) }
-freeverb_files = Dir.glob("src/ThirdParty/Freeverb/*.{cpp,h}").map { |f| File.basename(f) }
-soundtouch_files = Dir.glob("src/ThirdParty/SoundTouch/*.{cpp,h}").map { |f| File.basename(f) }
 
 # Collect resource files (XIB, etc.)
 resource_files = Dir.glob("Resources/*.xib").map { |f| File.basename(f) }
@@ -90,8 +85,7 @@ resource_files = Dir.glob("Resources/*.xib").map { |f| File.basename(f) }
 file_uuids = {}
 file_ref_uuids = {}
 
-[core_files, effects_files, ui_files, integration_files, freeverb_files, soundtouch_files].flatten.each do |file|
-  # Use prefixed keys for ThirdParty files to avoid name collisions
+[core_files, effects_files, ui_files, integration_files].flatten.each do |file|
   file_uuids[file] = generate_uuid
   file_ref_uuids[file] = generate_uuid
 end
@@ -110,8 +104,6 @@ puts "  Core files: #{core_files.join(', ')}"
 puts "  Effects files: #{effects_files.join(', ')}"
 puts "  UI files: #{ui_files.join(', ')}"
 puts "  Integration files: #{integration_files.join(', ')}"
-puts "  Freeverb files: #{freeverb_files.join(', ')}"
-puts "  SoundTouch files: #{soundtouch_files.join(', ')}"
 puts "  Resource files: #{resource_files.join(', ')}"
 
 # Create the .xcodeproj bundle
@@ -131,7 +123,7 @@ pbxproj_content = <<~PBXPROJ
 PBXPROJ
 
 # Add build file entries for source files
-[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files], ['Freeverb', freeverb_files], ['SoundTouch', soundtouch_files]].each do |group, files|
+[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')  # Don't compile headers
     pbxproj_content += "\t\t#{file_uuids[file]} /* #{file} in Sources */ = {isa = PBXBuildFile; fileRef = #{file_ref_uuids[file]} /* #{file} */; };\n"
@@ -165,7 +157,7 @@ pbxproj_content += <<~PBXPROJ
 PBXPROJ
 
 # Add file references for source files
-[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files], ['Freeverb', freeverb_files], ['SoundTouch', soundtouch_files]].each do |group, files|
+[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     file_type = if file.end_with?('.h')
       'sourcecode.c.h'
@@ -249,7 +241,6 @@ pbxproj_content += <<~PBXPROJ
 				#{uuid_effects_group} /* Effects */,
 				#{uuid_ui_group} /* UI */,
 				#{uuid_integration_group} /* Integration */,
-				#{uuid_thirdparty_group} /* ThirdParty */,
 			);
 			path = src;
 			sourceTree = "<group>";
@@ -308,43 +299,6 @@ end
 pbxproj_content += <<~PBXPROJ
 			);
 			path = Integration;
-			sourceTree = "<group>";
-		};
-		#{uuid_thirdparty_group} /* ThirdParty */ = {
-			isa = PBXGroup;
-			children = (
-				#{uuid_freeverb_group} /* Freeverb */,
-				#{uuid_soundtouch_group} /* SoundTouch */,
-			);
-			path = ThirdParty;
-			sourceTree = "<group>";
-		};
-		#{uuid_freeverb_group} /* Freeverb */ = {
-			isa = PBXGroup;
-			children = (
-PBXPROJ
-
-freeverb_files.each do |file|
-  pbxproj_content += "\t\t\t\t#{file_ref_uuids[file]} /* #{file} */,\n"
-end
-
-pbxproj_content += <<~PBXPROJ
-			);
-			path = Freeverb;
-			sourceTree = "<group>";
-		};
-		#{uuid_soundtouch_group} /* SoundTouch */ = {
-			isa = PBXGroup;
-			children = (
-PBXPROJ
-
-soundtouch_files.each do |file|
-  pbxproj_content += "\t\t\t\t#{file_ref_uuids[file]} /* #{file} */,\n"
-end
-
-pbxproj_content += <<~PBXPROJ
-			);
-			path = SoundTouch;
 			sourceTree = "<group>";
 		};
 		#{uuid_resources_group} /* Resources */ = {
@@ -466,7 +420,7 @@ pbxproj_content += <<~PBXPROJ
 PBXPROJ
 
 # Add all source files (not headers) to sources build phase
-[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files], ['Freeverb', freeverb_files], ['SoundTouch', soundtouch_files]].each do |group, files|
+[['Core', core_files], ['Effects', effects_files], ['UI', ui_files], ['Integration', integration_files]].each do |group, files|
   files.each do |file|
     next if file.end_with?('.h')
     pbxproj_content += "\t\t\t\t#{file_uuids[file]} /* #{file} in Sources */,\n"
@@ -586,7 +540,6 @@ pbxproj_content += <<~PBXPROJ
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000",
 					"$(PROJECT_DIR)/#{SDK_PATH}/pfc",
 					"$(PROJECT_DIR)/src",
-					"$(PROJECT_DIR)/src/ThirdParty/SoundTouch",
 				);
 				LIBRARY_SEARCH_PATHS = (
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000/SDK/build/Release",
@@ -621,7 +574,6 @@ pbxproj_content += <<~PBXPROJ
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000",
 					"$(PROJECT_DIR)/#{SDK_PATH}/pfc",
 					"$(PROJECT_DIR)/src",
-					"$(PROJECT_DIR)/src/ThirdParty/SoundTouch",
 				);
 				LIBRARY_SEARCH_PATHS = (
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000/SDK/build/Release",

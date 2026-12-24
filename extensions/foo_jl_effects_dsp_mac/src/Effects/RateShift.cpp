@@ -1,6 +1,6 @@
 #include "RateShift.h"
 #include "Core/MetadataReader.h"
-#include "ThirdParty/SoundTouch/SoundTouch.h"
+#include "SoundTouch/SoundTouch.h"
 #include <vector>
 
 namespace effects_dsp {

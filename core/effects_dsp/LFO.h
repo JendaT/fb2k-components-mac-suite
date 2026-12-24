@@ -1,12 +1,10 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
+#include "common/Base.h"
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
-namespace effects_dsp {
+JL_COMPONENT_BEGIN(effects_dsp)
 
 enum class LFOWaveform {
     Sine,
@@ -26,7 +24,7 @@ public:
         float out = 0.0f;
         switch (m_waveform) {
         case LFOWaveform::Sine:
-            out = static_cast<float>(std::sin(2.0 * M_PI * m_phase));
+            out = static_cast<float>(std::sin(2.0 * std::numbers::pi * m_phase));
             break;
         case LFOWaveform::Triangle:
             // Triangle: rises from -1 to 1 over [0, 0.5], falls from 1 to -1 over [0.5, 1]
@@ -47,7 +45,7 @@ public:
     float value() const {
         switch (m_waveform) {
         case LFOWaveform::Sine:
-            return static_cast<float>(std::sin(2.0 * M_PI * m_phase));
+            return static_cast<float>(std::sin(2.0 * std::numbers::pi * m_phase));
         case LFOWaveform::Triangle:
             if (m_phase < 0.5)
                 return static_cast<float>(4.0 * m_phase - 1.0);
@@ -69,4 +67,4 @@ private:
     double m_phase = 0.0;
 };
 
-} // namespace effects_dsp
+JL_COMPONENT_END

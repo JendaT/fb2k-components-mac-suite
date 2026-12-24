@@ -1,10 +1,12 @@
 #include "Chorus.h"
-#include "Core/LFO.h"
+#include "effects_dsp/LFO.h"
 #include <vector>
 #include <cmath>
 #include <algorithm>
 
 namespace effects_dsp {
+
+using namespace jl::effects_dsp;
 
 // Max delay: 50ms at 192kHz
 static const size_t kMaxDelaySamples = 9600;

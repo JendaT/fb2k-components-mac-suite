@@ -1,5 +1,5 @@
 #include "Reverb.h"
-#include "ThirdParty/Freeverb/revmodel.h"
+#include "Freeverb/revmodel.h"
 #include <vector>
 
 namespace effects_dsp {

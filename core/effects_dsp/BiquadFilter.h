@@ -2,8 +2,9 @@
 
 #include <cmath>
 #include <vector>
+#include "common/Base.h"
 
-namespace effects_dsp {
+JL_COMPONENT_BEGIN(effects_dsp)
 
 enum class BiquadType : int {
     Lowpass = 0,
@@ -21,7 +22,7 @@ enum class BiquadType : int {
     Count
 };
 
-static const char* biquad_type_names[] = {
+inline constexpr const char* biquad_type_names[] = {
     "Lowpass",
     "Highpass",
     "Bandpass (CSG)",
@@ -89,4 +90,4 @@ private:
     std::vector<BiquadState> m_states;
 };
 
-} // namespace effects_dsp
+JL_COMPONENT_END

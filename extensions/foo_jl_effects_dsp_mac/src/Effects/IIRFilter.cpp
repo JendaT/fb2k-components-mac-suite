@@ -1,7 +1,9 @@
 #include "IIRFilter.h"
-#include "Core/BiquadFilter.h"
+#include "effects_dsp/BiquadFilter.h"
 
 namespace effects_dsp {
+
+using namespace jl::effects_dsp;
 
 class dsp_iir_filter : public dsp_impl_base {
 public:

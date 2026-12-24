@@ -1,13 +1,10 @@
-#include "BiquadFilter.h"
+#include "effects_dsp/BiquadFilter.h"
+#include <numbers>
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
-namespace effects_dsp {
+JL_COMPONENT_BEGIN(effects_dsp)
 
 void BiquadFilter::recalculate() {
-    double w0 = 2.0 * M_PI * m_freq / m_sample_rate;
+    double w0 = 2.0 * std::numbers::pi * m_freq / m_sample_rate;
     double cos_w0 = std::cos(w0);
     double sin_w0 = std::sin(w0);
     double alpha = sin_w0 / (2.0 * m_q);
@@ -166,4 +163,4 @@ void BiquadFilter::flush() {
     for (auto& s : m_states) s.reset();
 }
 
-} // namespace effects_dsp
+JL_COMPONENT_END

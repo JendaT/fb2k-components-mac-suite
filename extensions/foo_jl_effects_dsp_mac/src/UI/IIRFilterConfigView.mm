@@ -1,7 +1,7 @@
 #import "EffectConfigBase.h"
 #import "ParameterSlider.h"
 #include "Effects/IIRFilter.h"
-#include "Core/BiquadFilter.h"
+#include "effects_dsp/BiquadFilter.h"
 
 static const CGFloat kLabelWidth = 100.0;
 
@@ -35,8 +35,8 @@ static const CGFloat kLabelWidth = 100.0;
     _typePopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     _typePopup.translatesAutoresizingMaskIntoConstraints = NO;
     _typePopup.font = [NSFont systemFontOfSize:12];
-    for (int i = 0; i < static_cast<int>(effects_dsp::BiquadType::Count); ++i) {
-        [_typePopup addItemWithTitle:@(effects_dsp::biquad_type_names[i])];
+    for (int i = 0; i < static_cast<int>(jl::effects_dsp::BiquadType::Count); ++i) {
+        [_typePopup addItemWithTitle:@(jl::effects_dsp::biquad_type_names[i])];
     }
     [_typePopup selectItemAtIndex:params.filter_type];
     _typePopup.target = self;
@@ -82,8 +82,8 @@ static const CGFloat kLabelWidth = 100.0;
 }
 
 - (void)updateGainEnabled {
-    auto type = static_cast<effects_dsp::BiquadType>(_typePopup.indexOfSelectedItem);
-    BOOL enabled = effects_dsp::biquad_type_uses_gain(type);
+    auto type = static_cast<jl::effects_dsp::BiquadType>(_typePopup.indexOfSelectedItem);
+    BOOL enabled = jl::effects_dsp::biquad_type_uses_gain(type);
     _gainSlider.alphaValue = enabled ? 1.0 : 0.4;
     // Slider still works but visually indicates relevance
 }

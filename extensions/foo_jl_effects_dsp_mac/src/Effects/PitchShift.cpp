@@ -1,6 +1,6 @@
 #include "PitchShift.h"
 #include "Core/MetadataReader.h"
-#include "ThirdParty/SoundTouch/SoundTouch.h"
+#include "SoundTouch/SoundTouch.h"
 #include <vector>
 #include <cstring>
 

@@ -1,8 +1,10 @@
 #include "WahWah.h"
-#include "Core/BiquadFilter.h"
-#include "Core/LFO.h"
+#include "effects_dsp/BiquadFilter.h"
+#include "effects_dsp/LFO.h"
 
 namespace effects_dsp {
+
+using namespace jl::effects_dsp;
 
 class dsp_wahwah : public dsp_impl_base {
 public:

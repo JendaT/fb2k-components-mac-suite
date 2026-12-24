@@ -1,5 +1,5 @@
 #include "Phaser.h"
-#include "Core/LFO.h"
+#include "effects_dsp/LFO.h"
 #include <vector>
 #include <cmath>
 #include <cstring>
@@ -9,6 +9,8 @@
 #endif
 
 namespace effects_dsp {
+
+using namespace jl::effects_dsp;
 
 static const int kMaxStages = 12;
 static const int kMaxChannels = 8;
