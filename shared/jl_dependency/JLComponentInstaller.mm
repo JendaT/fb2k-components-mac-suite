@@ -10,6 +10,8 @@
 
 #import "JLComponentInstaller.h"
 
+#include "jl_suite_core.h"
+
 #import <CommonCrypto/CommonDigest.h>
 
 #include <atomic>
@@ -29,6 +31,9 @@ NSString *const kLockName = @"lock";
 NSString *const kSetAsideName = @"set-aside";
 NSString *const kUserAgent = @"foobar2000-jl-components";
 constexpr NSUInteger kMaxSmallBytes = 1024 * 1024;   // API answers and SHA256SUMS
+constexpr NSUInteger kMaxListBytes = 4 * 1024 * 1024;  // one page of the release list (100 releases: 0.5 MB)
+constexpr int kMaxListPages = 3;
+constexpr NSUInteger kListPageSize = 100;
 constexpr int64_t kTransferTimeout = 300;            // seconds for one transfer
 constexpr size_t kTagsToTry = 5;
 constexpr NSTimeInterval kStaleWorkFiles = 60 * 60;  // left by an install that died
@@ -192,6 +197,8 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
         if (![tag isKindOfClass:[NSString class]] || ![assets isKindOfClass:[NSArray class]]) continue;
         Release release;
         release.tag = utf8(tag);
+        id title = r[@"name"];
+        if ([title isKindOfClass:[NSString class]]) release.title = utf8(title);
         // Anything not plainly false counts as a draft / prerelease
         release.draft = ![draft isKindOfClass:[NSNumber class]] || [draft boolValue];
         release.prerelease = ![pre isKindOfClass:[NSNumber class]] || [pre boolValue];
@@ -202,6 +209,8 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
             Asset asset;
             asset.name = utf8(name);
             asset.url = utf8(url);
+            id digest = a[@"digest"];
+            if ([digest isKindOfClass:[NSString class]]) asset.digest = utf8(digest);
             asset.size = [size isKindOfClass:[NSNumber class]] ? [size unsignedLongLongValue] : 0;
             release.assets.push_back(asset);
         }
@@ -229,6 +238,10 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
 // queue. nil with `problem` set on any failure; `status` the HTTP status
 // when there was an answer.
 - (NSData *)get:(NSString *)urlString accept:(NSString *)accept status:(NSInteger *)status problem:(NSString **)problem {
+    return [self get:urlString accept:accept limit:kMaxSmallBytes status:status problem:problem];
+}
+
+- (NSData *)get:(NSString *)urlString accept:(NSString *)accept limit:(NSUInteger)limit status:(NSInteger *)status problem:(NSString **)problem {
     *problem = nil;
     if (status) *status = 0;
     NSURL *url = [NSURL URLWithString:urlString];
@@ -253,7 +266,7 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
         code = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
         if (error) failure = [NSString stringWithFormat:@"Download failed (%@).", error.localizedDescription];
         else if (code != 200) failure = [NSString stringWithFormat:@"GitHub answered with status %ld.", (long)code];
-        else if (data.length > kMaxSmallBytes) failure = @"GitHub's answer is unexpectedly large.";
+        else if (data.length > limit) failure = @"GitHub's answer is unexpectedly large.";
         else result = data;
         dispatch_semaphore_signal(done);
     }];
@@ -460,6 +473,30 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
     return nil;
 }
 
+- (void)listReleases:(void (^)(std::vector<Release>, BOOL, NSString *))done {
+    _cancelled = false;
+    dispatch_async(_queue, ^{
+        std::vector<Release> all;
+        NSString *problem = nil;
+        BOOL complete = NO;
+        for (int page = 1; page <= kMaxListPages && !complete; page++) {
+            NSString *url = [NSString stringWithFormat:@"https://api.github.com/repos/%@/releases?per_page=%lu&page=%d",
+                                                       self->_descriptor.repository, (unsigned long)kListPageSize, page];
+            NSData *json = [self get:url accept:@"application/vnd.github+json" limit:kMaxListBytes status:nullptr problem:&problem];
+            if (!json) break;
+            id root = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+            if (![root isKindOfClass:[NSArray class]]) {
+                problem = @"GitHub's release list could not be read.";
+                break;
+            }
+            const std::vector<Release> some = [JLComponentInstaller releasesFromJSON:json];
+            all.insert(all.end(), some.begin(), some.end());
+            complete = ((NSArray *)root).count < kListPageSize;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(all, complete, problem); });
+    });
+}
+
 #pragma mark - Install lock
 
 // flock on <work>/lock, held for the whole install: the kernel lets go when
@@ -546,16 +583,19 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
 - (NSString *)installFrom:(JLReleaseInfo *)release zip:(NSString *)zip staging:(NSString *)staging {
     NSString *problem = nil;
     // 1. The checksum, then the package
-    [self report:@"Downloading the checksum" fraction:-1];
-    NSData *sums = [self get:release.sumsURL accept:nil status:nullptr problem:&problem];
-    if (!sums) return problem ?: @"The checksum file could not be downloaded.";
-    const std::string expected = findSha256(std::string(static_cast<const char *>(sums.bytes), sums.length), utf8(_descriptor.assetName));
-    if (expected.empty()) return @"The release's checksum file does not list the package.";
+    std::string expected = utf8(release.sha256);
+    if (!release.sha256) {
+        [self report:@"Downloading the checksum" fraction:-1];
+        NSData *sums = [self get:release.sumsURL accept:nil status:nullptr problem:&problem];
+        if (!sums) return problem ?: @"The checksum file could not be downloaded.";
+        expected = findSha256(std::string(static_cast<const char *>(sums.bytes), sums.length), utf8(_descriptor.assetName));
+        if (expected.empty()) return @"The release's checksum file does not list the package.";
+    }
     if (_cancelled) return @"Cancelled.";
     [self report:@"Downloading" fraction:0];
     if ((problem = [self downloadPackage:release to:zip])) return _cancelled ? @"Cancelled." : problem;
     if (_cancelled) return @"Cancelled.";
-    return [self installPackage:zip size:release.packageSize sha256:ns(expected) staging:staging];
+    return [self installPackage:zip size:release.packageSize sha256:ns(expected) version:release.sha256 ? release.version : nil staging:staging];
 }
 
 // The unpacked tree: only folders and plain files, all inside the bundle,
@@ -590,9 +630,20 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
     return nil;
 }
 
+// Whether the bundle has code for the processor type this process runs as
+- (BOOL)runsHere:(NSString *)bundlePath {
+#if defined(__arm64__)
+    const NSInteger mine = NSBundleExecutableArchitectureARM64;
+#else
+    const NSInteger mine = NSBundleExecutableArchitectureX86_64;
+#endif
+    return [[NSBundle bundleWithPath:bundlePath].executableArchitectures containsObject:@(mine)];
+}
+
 // Steps 2-4 on a downloaded package: exactly what the release lists, a
-// well-formed archive of this one component, into place
-- (NSString *)installPackage:(NSString *)zip size:(uint64_t)packageSize sha256:(NSString *)expected staging:(NSString *)staging {
+// well-formed archive of this one component, into place. `exact`: the only
+// version accepted; nil for any from the descriptor's minimum up.
+- (NSString *)installPackage:(NSString *)zip size:(uint64_t)packageSize sha256:(NSString *)expected version:(NSString *)exact staging:(NSString *)staging {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSString *component = _descriptor.component;
     NSString *bundleName = [component stringByAppendingPathExtension:@"component"];
@@ -622,7 +673,11 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
     if ((problem = [self checkUnpacked:staging bundle:staged])) return problem;
     NSString *executable = [[staged stringByAppendingPathComponent:@"Contents/MacOS"] stringByAppendingPathComponent:component];
     if (![fm isExecutableFileAtPath:executable]) return @"The package has no executable.";
+    if (![self runsHere:staged]) return @"Not available for this Mac's processor.";
     NSString *version = [JLComponentInstaller versionOfBundleAt:staged];
+    if (exact && ![version isEqualToString:exact]) {
+        return [NSString stringWithFormat:@"The package holds version %@, not %@.", version ?: @"none", exact];
+    }
     if (compare(parseVersion(utf8(version)), parseVersion(utf8(_descriptor.minVersion))) < 0) {
         return [NSString stringWithFormat:@"The package's version (%@) is older than needed.", version ?: @"none"];
     }
@@ -687,6 +742,22 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
         NSString *path = [work stringByAppendingPathComponent:name];
         NSDate *modified = [fm attributesOfItemAtPath:path error:nil].fileModificationDate;
         if (modified && -modified.timeIntervalSinceNow > kStaleWorkFiles) [fm removeItemAtPath:path error:nil];
+    }
+}
+
++ (void)cleanUpSuiteAtLaunch:(NSString *)userComponents {
+    NSString *folder = [userComponents stringByResolvingSymlinksInPath];
+    NSString *aside = [[[folder stringByDeletingLastPathComponent] stringByAppendingPathComponent:kWorkFolder]
+        stringByAppendingPathComponent:kSetAsideName];
+    NSMutableSet<NSString *> *components = [NSMutableSet set];
+    for (NSString *name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:aside error:nil]) {
+        NSString *component = ns(componentFromSetAside(utf8(name)));
+        if (component.length) [components addObject:component];
+    }
+    for (NSString *component in components) {
+        JLDependencyDescriptor *d = [[JLDependencyDescriptor alloc] init];
+        d.component = component;
+        [[[JLComponentInstaller alloc] initWithDescriptor:d userComponents:folder] cleanUpAtLaunch];
     }
 }
 
