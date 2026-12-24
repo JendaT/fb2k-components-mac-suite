@@ -6280,7 +6280,7 @@ and neither the keys nor VoiceOver were tried in foobar2000.
 - **Putting the mark back can start a fill.** In Instant every change of the marked source asks for a settle. After a source whose
   own settle has come, the Browser takes the focus first and the mark put back counts as settled. After one only passed over, the
   mark goes back first, so its pending settle is cancelled and the first source's runs, if it hadn't.
-- **A row's focus marks its source,** so a walk that ends in the result rows can't also keep the old mark. The row wins (S46).
+- **A row's focus marks its source,** so a walk that ends in the result rows puts the old mark back first and takes that source's first row.
 - **A field editor's command doesn't say how the key was pressed.** Ctrl+N is `moveDown:` too. `JLSearchBar` reads repeats and
   modifiers from `NSApp.currentEvent`; an arrow's own Function and NumericPad flags aren't modifiers.
 - **The search_flow trial's five Downs:** its sandbox has Local alone, one source, where Down goes to the tracks as before. Four

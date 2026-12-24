@@ -293,7 +293,7 @@ Track counts and tracks come first; albums and artists follow a moment later. Gr
 
 In the field:
 - **Return** - Show every match in the Browser, from the source marked ↵
-- **Down** - With several sources, mark the next one; on the last, or with one source, move into the results while they show, to that source's first row, otherwise go to the Browser. The source marked before the first Down is marked again, unless you landed on a result row, which marks its own source. Holding the key doesn't move on
+- **Down** - With several sources, mark the next one; on the last, or with one source, move into the results while they show, to the first row of the source you started from, otherwise go to the Browser. The source marked before the first Down is marked again, unless you landed on a result row, which marks its own source. Holding the key doesn't move on
 - **Up** - Back to the source before
 - **Tab** - Straight to the tracks of the source marked ↵
 - **Esc** - Clear the text; when it is already empty, go to the Browser

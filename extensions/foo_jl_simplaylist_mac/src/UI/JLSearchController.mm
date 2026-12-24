@@ -882,8 +882,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     return [self tracksFromField:YES];
 }
 
-// Down past the last source. Where the results show, its first row, which marks its source as any row does (S46); with
-// none usable yet the field keeps the focus and the walk goes on. Otherwise the Browser as it is, and the mark from before
+// Down past the last source. Where the results show, the first row of the source marked before the walk, or the first there
+// is; the row marks its source as any row does (S46). With none usable yet the field keeps the focus and the walk goes on. Otherwise the Browser as it is, and the mark from before
 // the walk is back with nothing written for it. In Instant, a source whose settle hasn't come was only passed over: the
 // mark goes back first, and the Browser is that one's.
 - (void)downToTracks {
@@ -896,10 +896,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self applyCover];
     const BOOL applies = instantApplies(_instant);
     if (_covered) {
-        if ([self focusFirstRow]) {
-            _walk.end();
-            return;
-        }
+        const SourceWalk walk = _walk;
+        SearchSession::Mark last = _session->mark();
+        _walk.putBack(*_session);
+        if ([self focusFirstRow]) return;
+        _session->putBackMark(std::move(last));
+        _walk = walk;
         if (!applies) return;
     }
     if (!_browser) return;  // nowhere to go: the mark stays

@@ -989,8 +989,8 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **Down in the field (amends 3.3 and S46):** with several visible sources and text, it marks the next source, whether or not
   the results cover the Browser. On the last one it goes to the tracks. With one source, or no text, it goes there at once, as
   before.
-- **The tracks:** while the results cover, the marked source's first usable row, which marks its source as any focused row does
-  (S46). With no usable row yet, or no embedded Browser to go to, the focus and the mark stay. Uncovered, the Browser as it is, and the mark from before the first
+- **The tracks:** while the results cover, the first usable row of the source marked before the walk, or the first there is; it marks its
+  source as any focused row does (S46). With no usable row yet, or no embedded Browser to go to, the focus and the mark stay. Uncovered, the Browser as it is, and the mark from before the first
   Down is back, chosen or not as it was, so walking through doesn't leave the last source chosen.
 - **What ends a walk:** Return, Right or Left at the text's end, Tab, a click on a source, another text, and the focus leaving
   the field. The mark stays where it is and S46's rules apply.
