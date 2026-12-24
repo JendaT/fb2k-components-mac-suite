@@ -7,7 +7,7 @@
 //  Two views share this controller and AlbumArtView, its root:
 //  - Classic, the panel as it has always been: the image fitted to the panel,
 //    hover arrows that change this panel's artwork type, one fetch per call.
-//  - Hero (the default, HeroSettings.h says which a panel shows): an
+//  - Hero (the default, album_art/HeroSettings.h says which a panel shows): an
 //    AlbumArtHeroView over AlbumArtView's art area. One extractor session per
 //    track fetches every image the track has; the start image is decoded off
 //    main with its palette and backdrops; the others are decoded on demand,
@@ -32,7 +32,7 @@
 #include "../Core/ArtPalette.h"
 #include "../Core/HeroBackdrop.h"
 #include "../Core/HeroImage.h"
-#include "../Core/HeroSettings.h"
+#include "../Core/HeroSlots.h"
 #include "../Core/ShellHostParams.h"
 #include "../Core/ShutdownGate.h"
 
@@ -43,7 +43,7 @@
 #include <string>
 
 using namespace albumart_config;
-using albumart_hero::ViewChoice;
+using jl::album_art::ViewChoice;
 
 NSNotificationName const JLAlbumArtSettingsChangedNotification = @"JLAlbumArtSettingsChangedNotification";
 
@@ -236,7 +236,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
         _availableTypes = @[];
 
-        _viewChoice = albumart_hero::resolveView(_viewParam, _typeGiven, [self storedView]);
+        _viewChoice = jl::album_art::resolveView(_viewParam, _typeGiven, [self storedView]);
         [self readSlideshowSettings];
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(settingsChanged:)
@@ -299,11 +299,11 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 - (void)readSlideshowSettings {
     const int64_t absent = INT64_MIN;
-    const int64_t on = getConfigInt(albumart_hero::kSlideshowKey, absent);
-    const int64_t seconds = getConfigInt(albumart_hero::kSlideshowSecondsKey, absent);
-    _slideshowOn = albumart_hero::slideshowOn(on == absent ? std::nullopt : std::optional<long long>(on));
+    const int64_t on = getConfigInt(jl::album_art::kSlideshowKey, absent);
+    const int64_t seconds = getConfigInt(jl::album_art::kSlideshowSecondsKey, absent);
+    _slideshowOn = jl::album_art::slideshowOn(on == absent ? std::nullopt : std::optional<long long>(on));
     _slideshowSeconds =
-        albumart_hero::slideshowSeconds(seconds == absent ? std::nullopt : std::optional<long long>(seconds));
+        jl::album_art::slideshowSeconds(seconds == absent ? std::nullopt : std::optional<long long>(seconds));
 }
 
 - (void)postSettingsChanged {
@@ -316,8 +316,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
         _heroView.slideshowEnabled = _slideshowOn;
         _heroView.slideshowInterval = _slideshowSeconds;
     }
-    if (!_sessionView && !albumart_hero::viewParamDecides(_viewParam, _typeGiven)) {
-        [self requestView:albumart_hero::resolveView(std::nullopt, false, [self storedView])];
+    if (!_sessionView && !jl::album_art::viewParamDecides(_viewParam, _typeGiven)) {
+        [self requestView:jl::album_art::resolveView(std::nullopt, false, [self storedView])];
     }
 }
 
@@ -1073,7 +1073,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     NSMenuItem *interval = [[NSMenuItem alloc] initWithTitle:@"Slideshow Interval" action:nil keyEquivalent:@""];
     NSMenu *intervals = [[NSMenu alloc] initWithTitle:@"Slideshow Interval"];
     intervals.autoenablesItems = NO;
-    for (int seconds : albumart_hero::kSlideshowSecondsChoices) {
+    for (int seconds : jl::album_art::kSlideshowSecondsChoices) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithFormat:@"%d Seconds", seconds]
                                                       action:@selector(menuSlideshowInterval:)
                                                keyEquivalent:@""];
@@ -1180,22 +1180,22 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 // otherwise it is saved for every panel of its kind.
 - (void)menuSelectView:(NSMenuItem*)sender {
     const ViewChoice view = sender.tag == 0 ? ViewChoice::Hero : ViewChoice::Classic;
-    if (albumart_hero::viewParamDecides(_viewParam, _typeGiven)) {
+    if (jl::album_art::viewParamDecides(_viewParam, _typeGiven)) {
         _sessionView = YES;
         [self requestView:view];
         return;
     }
-    setConfigString(albumart_hero::viewKey(_hostSlot).c_str(), albumart_hero::viewStoredName(view));
+    setConfigString(albumart_hero::viewKey(_hostSlot).c_str(), jl::album_art::viewStoredName(view));
     [self postSettingsChanged];
 }
 
 - (void)menuToggleSlideshow:(NSMenuItem*)sender {
-    setConfigInt(albumart_hero::kSlideshowKey, _slideshowOn ? 0 : 1);
+    setConfigInt(jl::album_art::kSlideshowKey, _slideshowOn ? 0 : 1);
     [self postSettingsChanged];
 }
 
 - (void)menuSlideshowInterval:(NSMenuItem*)sender {
-    setConfigInt(albumart_hero::kSlideshowSecondsKey, sender.tag);
+    setConfigInt(jl::album_art::kSlideshowSecondsKey, sender.tag);
     [self postSettingsChanged];
 }
 

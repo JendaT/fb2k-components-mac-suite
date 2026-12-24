@@ -9,7 +9,7 @@
 
 #include "../fb2k_sdk.h"
 #include "AlbumArtConfig.h"
-#include "HeroSettings.h"
+#include "album_art/HeroSettings.h"
 #include "ShutdownGate.h"
 #include <memory>
 #include <vector>
@@ -19,8 +19,8 @@
 @class AlbumArtController;
 #endif
 
-// TrackSource (which track a panel shows) is in HeroSettings.h, beside the
-// rule that picks it.
+// Which track a panel shows; the rule that picks it is beside it.
+using jl::album_art::TrackSource;
 
 // Callback manager for album art controllers. Every callback arrives on main.
 // It keeps the playing track, and tells the panels on main that the track to

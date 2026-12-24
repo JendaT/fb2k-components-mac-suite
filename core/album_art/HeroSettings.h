@@ -1,6 +1,5 @@
 //
 //  HeroSettings.h
-//  foo_jl_album_art_mac
 //
 //  Which view a panel shows (Hero or Classic), which track it follows, and the
 //  Hero view's Slideshow settings: the rules, with no storage. The controller
@@ -9,7 +8,7 @@
 //
 //  View
 //  - Keys: "view.layout" outside JL Shell, "view.shell.<slot>" inside it
-//    (contextName: page, sidebar, inspector, drawer, pane, top, bar, and
+//    (page, sidebar, inspector, drawer, pane, top, bar, and
 //    "shell" for a slot this build doesn't know). Values "hero" or
 //    "classic"; anything else means no stored choice. Instance GUIDs don't
 //    persist, so every layout panel shares one choice, and so does every
@@ -34,23 +33,24 @@
 //  - "hero.slideshow_seconds": int, 5, 10, 20 or 30; absent or anything else
 //    is 10.
 //
-//  Pure C++17 (ShellHostParams.h's parse half). Tested by
-//  Tests/HeroSettingsTests.mm.
+//  The host's slot comes in as a name or a flag, so nothing here depends on how a
+//  host describes itself. Tested by tests/HeroSettingsTests.cpp.
 //
 
 #pragma once
 
-#include "ShellHostParams.h"
+#include "common/Text.h"
 
 #include <optional>
 #include <string>
+#include <string_view>
+
+JL_COMPONENT_BEGIN(album_art)
 
 // Which track a panel shows. SelectionFirst: the active playlist's first
 // selected item, else the playing track. PlayingFirst: the playing track, else
 // the selection.
 enum class TrackSource { SelectionFirst, PlayingFirst };
-
-namespace albumart_hero {
 
 enum class ViewChoice { Hero, Classic };
 
@@ -65,8 +65,8 @@ inline constexpr int kSlideshowSecondsChoices[] = {5, 10, 20, 30};
 
 // "hero" or "classic", ASCII case-insensitive; anything else is no choice.
 inline std::optional<ViewChoice> parseView(const std::string& s) {
-    if (albumart_host::detail::equalsAsciiNoCase(s, "hero")) return ViewChoice::Hero;
-    if (albumart_host::detail::equalsAsciiNoCase(s, "classic")) return ViewChoice::Classic;
+    if (text::equalsAsciiCase(s, "hero")) return ViewChoice::Hero;
+    if (text::equalsAsciiCase(s, "classic")) return ViewChoice::Classic;
     return std::nullopt;
 }
 
@@ -92,15 +92,16 @@ inline ViewChoice resolveView(const std::optional<std::string>& param, bool type
     return ViewChoice::Hero;
 }
 
-// The configStore key (after the component's prefix) for a slot's view.
-inline std::string viewKey(albumart_host::HostSlot slot) {
-    if (!albumart_host::inShell(slot)) return "view.layout";
-    return std::string("view.shell.") + albumart_host::contextName(slot);
+// The configStore key (after the component's prefix) for a panel's view.
+// shellSlot: the name of its slot in JL Shell, empty outside it.
+inline std::string viewKey(std::string_view shellSlot) {
+    if (shellSlot.empty()) return "view.layout";
+    return "view.shell." + std::string(shellSlot);
 }
 
-inline TrackSource trackSourceFor(albumart_host::HostSlot slot, ViewChoice view,
-                                  bool pageFollowsPlayback = kPageFollowsPlayback) {
-    if (pageFollowsPlayback && slot == albumart_host::HostSlot::Page && view == ViewChoice::Hero) {
+// onPage: the panel is on JL Shell's Now Playing page.
+inline TrackSource trackSourceFor(bool onPage, ViewChoice view, bool pageFollowsPlayback = kPageFollowsPlayback) {
+    if (pageFollowsPlayback && onPage && view == ViewChoice::Hero) {
         return TrackSource::PlayingFirst;
     }
     return TrackSource::SelectionFirst;
@@ -117,4 +118,4 @@ inline int slideshowSeconds(std::optional<long long> stored) {
     return kSlideshowSecondsDefault;
 }
 
-}  // namespace albumart_hero
+JL_COMPONENT_END
