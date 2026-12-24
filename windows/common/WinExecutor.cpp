@@ -8,6 +8,7 @@
 #include <deque>
 #include <map>
 #include <mutex>
+#include <set>
 JL_BEGIN
 namespace {
 void run(const Task& t) noexcept { t(); }
@@ -145,10 +146,84 @@ TimerToken once(Millis delay, Task fired) {
     return PoolTimer::start(PoolTimer::By::Awake, awakeNow() + d, 0, leewayOf(d), std::move(fired));
 }
 
+// Timers of the pool run at once and in any order. Those of one list call back one at a time, in the order they are due
+// and of equal ones the older first: whichever comes takes all that are due along.
+class TimerList : public std::enable_shared_from_this<TimerList> {
+public:
+    using By = PoolTimer::By;
+    explicit TimerList(By by) : by_(by) {}
+    std::int64_t now() const { return by_ == By::Awake ? awakeNow() : wallNow(); }
+    TimerToken once(Millis delay, Task fired) {
+        const std::int64_t d = units(delay);
+        return start(now() + d, 0, leewayOf(d), std::move(fired));
+    }
+    TimerToken start(std::int64_t due, std::int64_t interval, DWORD leeway, Task fired) {
+        std::unique_lock lock(mutex_);
+        const std::uint64_t id = ++lastId_;
+        entries_[id] = {due, interval, std::make_shared<Task>(std::move(fired)), {}};
+        order_.emplace(due, id);
+        lock.unlock();
+        TimerToken timer = PoolTimer::start(by_, due, interval, leeway, [self = shared_from_this(), due] { self->takeDue(due); });
+        lock.lock();
+        if (const auto it = entries_.find(id); it != entries_.end()) it->second.timer = std::move(timer);
+        lock.unlock();
+        return TimerToken([self = shared_from_this(), id] { self->cancel(id); });
+    }
+
+private:
+    struct Entry { std::int64_t due = 0, interval = 0; std::shared_ptr<Task> fired; TimerToken timer; };
+
+    // reached: a time that has been, even if the wall clock was set back since.
+    void takeDue(std::int64_t reached) {
+        std::lock_guard turn(turn_);
+        for (;;) {
+            std::shared_ptr<Task> fired;
+            Entry gone;                                            // goes without the lock
+            {
+                std::lock_guard lock(mutex_);
+                const std::int64_t time = std::max(now(), reached);
+                if (order_.empty() || order_.begin()->first > time) return;
+                const std::uint64_t id = order_.begin()->second;
+                order_.erase(order_.begin());
+                const auto it = entries_.find(id);
+                Entry& e = it->second;
+                fired = e.fired;
+                if (e.interval > 0) {                              // the same schedule as the pool timer's
+                    e.due += e.interval * ((time - e.due) / e.interval + 1);
+                    order_.emplace(e.due, id);
+                } else {
+                    gone = std::move(e);
+                    entries_.erase(it);
+                }
+            }
+            (*fired)();
+        }
+    }
+    void cancel(std::uint64_t id) {
+        Entry gone;                                                // goes without the lock
+        std::lock_guard lock(mutex_);
+        const auto it = entries_.find(id);
+        if (it == entries_.end()) return;
+        order_.erase({it->second.due, id});
+        gone = std::move(it->second);
+        entries_.erase(it);
+    }
+
+    const By by_;
+    std::mutex turn_;                                              // held while calling back; taken before mutex_
+    std::mutex mutex_;
+    std::map<std::uint64_t, Entry> entries_;
+    std::set<std::pair<std::int64_t, std::uint64_t>> order_;
+    std::uint64_t lastId_ = 0;
+};
+
 // ---- Main thread
 
 // Tasks wait here and one message each brings them to the main thread. The message loops of menus and modal windows
 // deliver it too. A task that opens one doesn't hold up those behind it, since their message is posted before it runs.
+//
+// The system hands out posted messages before input, painting and its timers. So when tasks have had the thread for a slice
+// and one of those is waiting, the next message comes a moment later.
 class MainQueue : public std::enable_shared_from_this<MainQueue> {
 public:
     static std::shared_ptr<MainQueue> make() {
@@ -191,6 +266,7 @@ public:
 
 private:
     static constexpr UINT kWake = WM_APP;
+    static constexpr std::chrono::milliseconds kSlice{8};          // half a frame
     static LRESULT CALLBACK windowProc(HWND w, UINT message, WPARAM a, LPARAM b) {
         const auto held = reinterpret_cast<std::shared_ptr<MainQueue>*>(GetWindowLongPtrW(w, GWLP_USERDATA));
         if (message == kWake && held) {
@@ -208,35 +284,58 @@ private:
     void wake() {
         if (awake_ || tasks_.empty() || !window_) return;
         awake_ = PostMessageW(window_, kWake, 0, 0) != 0;
-        if (awake_ || retry_) return;
-        // The thread's message queue is full.
-        retry_ = once(Millis(10), [weak = weak_from_this()] {
+        if (!awake_ && !retry_) retry_ = wakeAfter(Millis(10));    // the thread's message queue is full
+    }
+    TimerToken wakeAfter(Millis delay) {
+        return once(delay, [weak = weak_from_this()] {
             if (const auto q = weak.lock()) {
                 TimerToken done;
                 std::lock_guard lock(q->mutex_);
                 done = std::move(q->retry_);
+                if (std::exchange(q->resting_, false)) {
+                    q->awake_ = false;
+                    q->sliceStart_ = std::chrono::steady_clock::now();
+                }
                 q->wake();
             }
         });
     }
+    // With the lock held, on the main thread. True: the others get it now.
+    bool rest() {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - lastEnd_ >= kSlice) sliceStart_ = now;           // they just had it
+        if (now - sliceStart_ < kSlice || HIWORD(GetQueueStatus(QS_INPUT | QS_PAINT | QS_TIMER)) == 0) return false;
+        resting_ = awake_ = true;                                  // a post meanwhile sends no message
+        return true;
+    }
     void runNext() {
         Task t;
+        TimerToken old;                                            // goes without the lock
         {
             std::lock_guard lock(mutex_);
             awake_ = false;
             if (tasks_.empty()) return;
+            if (rest()) {
+                old = std::exchange(retry_, wakeAfter(Millis(1)));
+                return;
+            }
             t = std::move(tasks_.front());
             tasks_.pop_front();
             wake();
         }
         run(t);
+        t = nullptr;
+        std::lock_guard lock(mutex_);
+        lastEnd_ = std::chrono::steady_clock::now();
     }
 
     const DWORD thread_ = GetCurrentThreadId();
     std::mutex mutex_;
     std::deque<Task> tasks_;
     HWND window_ = nullptr;
-    bool awake_ = false;                                           // a message is on its way
+    bool awake_ = false;                                           // a message is on its way, or a rest is
+    bool resting_ = false;
+    std::chrono::steady_clock::time_point sliceStart_{}, lastEnd_{};
     TimerToken retry_;
 };
 
@@ -247,15 +346,15 @@ bool isTracking(DWORD thread) {
     return info.hwndCapture || (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE | GUI_INMOVESIZE)) != 0;
 }
 
-// A pool timer whose task runs on the main thread.
+// A timer whose task runs on the main thread.
 class MainTimer : public std::enable_shared_from_this<MainTimer> {
 public:
-    MainTimer(std::shared_ptr<MainQueue> main, Task t, bool repeats, WhileTracking w)
-        : main_(std::move(main)), task_(std::make_shared<Task>(std::move(t))), repeats_(repeats), tracking_(w) {}
+    MainTimer(std::shared_ptr<MainQueue> main, std::shared_ptr<TimerList> list, Task t, bool repeats, WhileTracking w)
+        : main_(std::move(main)), list_(std::move(list)), task_(std::make_shared<Task>(std::move(t))), repeats_(repeats), tracking_(w) {}
 
-    TimerToken start(PoolTimer::By by, std::int64_t due, std::int64_t interval, DWORD leeway) {
+    TimerToken start(std::int64_t due, std::int64_t interval, DWORD leeway) {
         const auto self = shared_from_this();
-        TimerToken timer = PoolTimer::start(by, due, interval, leeway, [self] { self->fired(); });
+        TimerToken timer = list_->start(due, interval, leeway, [self] { self->fired(); });
         {
             std::lock_guard lock(mutex_);
             timer_ = std::move(timer);
@@ -283,7 +382,7 @@ private:
                 // The system doesn't tell when a menu closes or a drag ends.
                 posted_ = true;
                 lock.unlock();
-                TimerToken again = once(Millis(30), [self = shared_from_this()] { self->main_->post([self] { self->turn(); }); });
+                TimerToken again = list_->once(Millis(30), [self = shared_from_this()] { self->main_->post([self] { self->turn(); }); });
                 lock.lock();
                 old = std::exchange(retry_, std::move(again));
                 lock.unlock();
@@ -307,6 +406,7 @@ private:
     }
 
     const std::shared_ptr<MainQueue> main_;
+    const std::shared_ptr<TimerList> list_;
     std::mutex mutex_;
     std::shared_ptr<Task> task_;
     const bool repeats_;
@@ -320,8 +420,9 @@ private:
 struct PoolLane final : LaneHost {
     explicit PoolLane(Priority p) : priority(p) {}
     void start(Task t) override { submit(priority, std::move(t)); }
-    TimerToken timer(Millis delay, Task fired) override { return once(delay, std::move(fired)); }
+    TimerToken timer(Millis delay, Task fired) override { return timers->once(delay, std::move(fired)); }
     const Priority priority;
+    const std::shared_ptr<TimerList> timers = std::make_shared<TimerList>(TimerList::By::Awake);
 };
 
 class WinExecutor final : public Executor {
@@ -333,18 +434,18 @@ public:
     std::shared_ptr<Lane> makeLane(std::string, Priority p, int width) override { return std::make_shared<QueuedLane>(std::make_unique<PoolLane>(p), width); }
     TimerToken after(Millis delay, Task onMain, WhileTracking w) override {
         const std::int64_t d = units(delay);
-        return timer(std::move(onMain), false, w)->start(PoolTimer::By::Awake, awakeNow() + d, 0, leewayOf(d));
+        return timer(awake_, std::move(onMain), false, w)->start(awakeNow() + d, 0, leewayOf(d));
     }
     TimerToken every(Millis interval, Millis tolerance, Task onMain, WhileTracking w) override {
         const std::int64_t step = units(std::max(interval, Millis(1)));
-        return timer(std::move(onMain), true, w)->start(PoolTimer::By::Awake, awakeNow() + step, step, static_cast<DWORD>(std::clamp<Millis>(tolerance, Millis(0), std::chrono::hours(24)).count()));
+        return timer(awake_, std::move(onMain), true, w)->start(awakeNow() + step, step, static_cast<DWORD>(std::clamp<Millis>(tolerance, Millis(0), std::chrono::hours(24)).count()));
     }
     TimerToken atWall(WallTime when, Task onMain) override {
         constexpr std::int64_t k1970 = 116444736000000000;         // in these units since 1601
         const std::int64_t now = wallNow();
         const std::int64_t micros = std::clamp<std::int64_t>(when.time_since_epoch().count(), -k1970 / 10, (now - k1970 + kFar) / 10);
         const std::int64_t due = k1970 + micros * 10;
-        return timer(std::move(onMain), false, WhileTracking::Fire)->start(PoolTimer::By::Wall, due, 0, leewayOf(std::max<std::int64_t>(due - now, 0)));
+        return timer(wall_, std::move(onMain), false, WhileTracking::Fire)->start(due, 0, leewayOf(std::max<std::int64_t>(due - now, 0)));
     }
     // The caller works too, so this ends even if the pool has no thread to spare.
     void parallelFor(std::size_t n, const std::function<void(std::size_t)>& body) override {
@@ -373,8 +474,9 @@ public:
         shared->changed.wait(lock, [&] { return shared->done == n; });
     }
 private:
-    std::shared_ptr<MainTimer> timer(Task t, bool repeats, WhileTracking w) { return std::make_shared<MainTimer>(main_, std::move(t), repeats, w); }
+    std::shared_ptr<MainTimer> timer(const std::shared_ptr<TimerList>& list, Task t, bool repeats, WhileTracking w) { return std::make_shared<MainTimer>(main_, list, std::move(t), repeats, w); }
     const std::shared_ptr<MainQueue> main_ = MainQueue::make();
+    const std::shared_ptr<TimerList> awake_ = std::make_shared<TimerList>(TimerList::By::Awake), wall_ = std::make_shared<TimerList>(TimerList::By::Wall);
 };
 }
 std::shared_ptr<Executor> makeExecutor() { return std::make_shared<WinExecutor>(); }

@@ -58,6 +58,54 @@ TEST(tasksGoOnInsideAModalLoop) {
     CHECK_EQ(deepest, 1);
 }
 
+// Posted messages come before painting, timers and input, so a task that posts itself could keep all three away.
+TEST(windowsGoOnWhileTasksPostThemselves) {
+    static int paints, ticks;
+    paints = ticks = 0;
+    WNDCLASSW c{};
+    c.lpszClassName = L"jl.test.paint";
+    c.lpfnWndProc = [](HWND w, UINT m, WPARAM a, LPARAM b) -> LRESULT {
+        if (m == WM_PAINT) { ++paints; ValidateRect(w, nullptr); return 0; }
+        if (m == WM_TIMER) { ++ticks; return 0; }
+        return DefWindowProcW(w, m, a, b);
+    };
+    RegisterClassW(&c);
+    const HWND w = CreateWindowW(c.lpszClassName, L"", WS_POPUP | WS_VISIBLE, 0, 0, 50, 50, nullptr, nullptr, nullptr, nullptr);
+    CHECK(w != nullptr);
+    SetTimer(w, 1, 10, nullptr);
+    const auto x = newExecutor();
+    int turns = 0;
+    bool stop = false;
+    std::function<void()> again = [&] {
+        ++turns;
+        InvalidateRect(w, nullptr, FALSE);
+        const auto end = std::chrono::steady_clock::now() + 2ms;
+        while (std::chrono::steady_clock::now() < end) {}
+        if (!stop) x->postMain(again);
+    };
+    x->postMain(again);
+    const auto end = std::chrono::steady_clock::now() + kLong;
+    MSG m;
+    while ((paints < 20 || ticks < 20) && std::chrono::steady_clock::now() < end && GetMessageW(&m, nullptr, 0, 0)) DispatchMessageW(&m);
+    CHECK(paints >= 20);
+    CHECK(ticks >= 20);
+    CHECK(turns >= 20);                                            // nor do they keep the tasks away
+    std::printf("%d turns, %d paints, %d timer messages\n", turns, paints, ticks);
+    stop = true;
+    pumpMain(20ms);
+
+    // With painting always due, short tasks still go by the slice and not one for each pause.
+    stop = false;
+    std::vector<int> seen;
+    x->postMain([&] { InvalidateRect(w, nullptr, FALSE); });
+    for (int i = 0; i < 5000; ++i) x->postMain([&, i] { seen.push_back(i); });
+    CHECK(pumpUntil([&] { return seen.size() == 5000; }));
+    CHECK(std::ranges::is_sorted(seen));
+    KillTimer(w, 1);
+    DestroyWindow(w);
+    UnregisterClassW(c.lpszClassName, nullptr);
+}
+
 // A thread's message queue holds 10,000. A task that finds it full must still arrive.
 TEST(fullMessageQueue) {
     const auto x = newExecutor();
