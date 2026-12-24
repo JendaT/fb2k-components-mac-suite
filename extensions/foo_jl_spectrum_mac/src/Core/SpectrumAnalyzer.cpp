@@ -4,11 +4,12 @@
 //
 
 #include "SpectrumAnalyzer.h"
-#include "SpectrumConfig.h"
+#include "SpectrumSettings.h"
 #include <Accelerate/Accelerate.h>
 #include <cmath>
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace {
     // Convert a normalized magnitude (a full-scale sine reads 1.0) into a
@@ -49,17 +50,17 @@ namespace {
     // Samples beyond this (+60 dBFS), NaN or infinite are garbage from a broken
     // decoder or DSP and read as silence; one of them would otherwise turn
     // every bin into NaN and keep the averaged spectrum NaN from then on.
-    inline float cleanSample(audio_sample v) {
+    inline float cleanSample(double v) {
         const float f = (float)v;
         return std::fabs(f) <= 1000.0f ? f : 0.0f;
     }
 
     // Mid is the channel average (what the core's mono mode shows); side is
     // half the difference of the first two channels. `side` may be null.
-    void splitMidSide(const audio_sample* data, unsigned channels, size_t count, float* mid, float* side) {
+    void splitMidSide(const double* data, unsigned channels, size_t count, float* mid, float* side) {
         const float invCh = 1.0f / (float)channels;
         for (size_t i = 0; i < count; ++i) {
-            const audio_sample* f = data + i * channels;
+            const double* f = data + i * channels;
             float sum = 0.0f;
             for (unsigned c = 0; c < channels; ++c) sum += cleanSample(f[c]);
             mid[i] = sum * invCh;
@@ -77,7 +78,7 @@ namespace {
     constexpr double kFbTimeBack = 0.01;
 }
 
-SpectrumAnalyzer::SpectrumAnalyzer() {
+SpectrumAnalyzer::SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader) : _reader(std::move(reader)) {
     configure(Settings{});
 }
 
@@ -247,10 +248,6 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     _bandsDirty = true;  // bin ranges depend on sample rate, computed lazily
 }
 
-void SpectrumAnalyzer::releaseStream() {
-    _stream.release();
-}
-
 void SpectrumAnalyzer::mapFilterBankBands() {
     const int bars = _settings.barCount;
     const int bands = (int)_fbBands.size();
@@ -392,6 +389,7 @@ void SpectrumAnalyzer::rebuildBands() {
 
 bool SpectrumAnalyzer::readAudio(double t) {
     const int n = _settings.fftSize;
+    SpectrumAudio audio;
 
     // Centre the FFT frame on the playback position, like the core's own
     // spectrum. Without enough look-ahead fall back to the frame ending there;
@@ -401,12 +399,12 @@ bool SpectrumAnalyzer::readAudio(double t) {
         // second is too short for large FFTs at low sample rates.
         const double backlog = std::max(1.0, len + 0.1);
         if (backlog > _backlogSec) {
-            _stream->request_backlog(backlog);
+            _reader->requestHistory(backlog);
             _backlogSec = backlog;
         }
-        return _stream->get_chunk_absolute(_chunk, t - len * 0.5, len) ||
-               _stream->get_chunk_absolute(_chunk, t - len, len) ||
-               _stream->get_chunk_absolute(_chunk, t, len);
+        return _reader->read(t - len * 0.5, len, audio) ||
+               _reader->read(t - len, len, audio) ||
+               _reader->read(t, len, audio);
     };
 
     // The frame length depends on the sample rate, which only a chunk tells:
@@ -414,16 +412,16 @@ bool SpectrumAnalyzer::readAudio(double t) {
     for (int attempt = 0; attempt < 2; ++attempt) {
         const double sr = _lastSampleRate > 0 ? _lastSampleRate : 44100.0;
         if (!read(n / sr)) return false;
-        const double chunkRate = _chunk.get_sample_rate();
+        const double chunkRate = audio.rate;
         if (chunkRate <= 0 || chunkRate == _lastSampleRate) break;
         _lastSampleRate = chunkRate;
         _bandsDirty = true;
         if (chunkRate == sr) break;   // the assumed rate was right
     }
 
-    const unsigned channels = _chunk.get_channel_count();
-    const size_t frames = _chunk.get_sample_count();
-    const audio_sample* data = _chunk.get_data();
+    const unsigned channels = audio.channels;
+    const size_t frames = audio.frames;
+    const double* data = audio.samples;
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
     const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
@@ -455,8 +453,9 @@ bool SpectrumAnalyzer::readFilterBank(double now) {
 
     // Ahead of playback (see below) or paused: nothing new to feed.
     if (now > _fbEnd) {
+        SpectrumAudio audio;
         double from = _fbEnd;
-        bool ok = _stream->get_chunk_absolute(_chunk, from, now - from);
+        bool ok = _reader->read(from, now - from, audio);
         if (!ok) {
             // No audio behind the playback position (just started or
             // seeked): take what is buffered ahead of it, and feed nothing
@@ -467,16 +466,16 @@ bool SpectrumAnalyzer::readFilterBank(double now) {
                 _fbSide.resetStream();
             }
             from = now;
-            ok = _stream->get_chunk_absolute(_chunk, from, kFbPreRoll);
+            ok = _reader->read(from, kFbPreRoll, audio);
         }
-        const double rate = ok ? (double)_chunk.get_sample_rate() : 0.0;
-        const unsigned channels = ok ? _chunk.get_channel_count() : 0;
-        const audio_sample* data = ok ? _chunk.get_data() : nullptr;
+        const double rate = ok ? audio.rate : 0.0;
+        const unsigned channels = ok ? audio.channels : 0;
+        const double* data = ok ? audio.samples : nullptr;
         if (!(rate > 0.0) || channels == 0 || data == nullptr) {
             _fbEnd = -1.0;   // retry from scratch next tick
             return false;
         }
-        const size_t frames = _chunk.get_sample_count();
+        const size_t frames = audio.frames;
         if (frames > 0) {
             if (rate != _fbRate) {
                 // The first audio, a new sample rate or a new band table.
@@ -681,13 +680,13 @@ bool SpectrumAnalyzer::tick(double dt) {
 
     bool gotData = false;
     const bool filterBank = _settings.analysis == spectrum_config::AnalysisFilterBank;
-    if (_stream.is_empty()) ensureStream();
+    if (!_reader->isOpen()) ensureStream();
     try {
-        if (_stream.is_valid()) {
+        if (_reader->isOpen()) {
             const auto attemptAt = _readyLogged ? std::chrono::steady_clock::time_point{}
                                                 : std::chrono::steady_clock::now();
             double t = 0;
-            const bool hasTime = _stream->get_absolute_time(t);
+            const bool hasTime = _reader->now(t);
             if (hasTime) gotData = filterBank ? readFilterBank(t) : readAudio(t);
             else _fbEnd = -1.0;   // stopped: the filter bank restarts with playback
             if (!_readyLogged) noteReadAttempt(hasTime, gotData, attemptAt);
@@ -759,23 +758,19 @@ bool SpectrumAnalyzer::tick(double dt) {
 }
 
 void SpectrumAnalyzer::ensureStream() {
-    if (_stream.is_valid()) return;
+    if (_reader->isOpen()) return;
     try {
-        auto vm = visualisation_manager::get();
-        if (vm.is_valid()) {
-            vm->create_stream(_stream, 0);
-            if (_stream.is_valid()) {
-                _stream->set_channel_mode(visualisation_stream_v2::channel_mode_default);
-                // The history one frame needs, asked for now so a stream kept
-                // while hidden has it when first read. readAudio() raises it
-                // for lower sample rates.
-                _backlogSec = 0.0;
-                const double backlog = std::max(1.0, _settings.fftSize / 44100.0 + 0.1);
-                _stream->request_backlog(backlog);
-                _backlogSec = backlog;
-                _readyLogged = false;
-                _readyTiming = false;
-            }
+        _reader->open();
+        if (_reader->isOpen()) {
+            // The history one frame needs, asked for now so a stream kept
+            // while hidden has it when first read. readAudio() raises it
+            // for lower sample rates.
+            _backlogSec = 0.0;
+            const double backlog = std::max(1.0, _settings.fftSize / 44100.0 + 0.1);
+            _reader->requestHistory(backlog);
+            _backlogSec = backlog;
+            _readyLogged = false;
+            _readyTiming = false;
         }
     } catch (...) {
         // No visualisation manager or no v2 stream: no audio, tick() retries.
@@ -796,7 +791,7 @@ void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
     _readyLogged = true;
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - _readyFrom).count();
-    FB2K_console_formatter() << "[Spectrum] stream ready after " << (int64_t)ms << " ms";
+    _reader->noteReady((int64_t)ms);
 }
 
 void SpectrumAnalyzer::reset() {
@@ -815,5 +810,5 @@ void SpectrumAnalyzer::suspend() {
     // Lets the core stop the visualisation backend once no stream is left.
     // Never per idle frame: a new stream would have to warm up again.
     reset();
-    releaseStream();
+    _reader->close();
 }

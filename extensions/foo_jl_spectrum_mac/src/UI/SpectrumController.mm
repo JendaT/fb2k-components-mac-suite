@@ -8,6 +8,7 @@
 #include "../Core/ShellHostParams.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
+#include "../Integration/SpectrumSource.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -142,7 +143,7 @@ namespace {
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _analyzer = std::make_unique<SpectrumAnalyzer>();
+        _analyzer = std::make_unique<SpectrumAnalyzer>(std::make_unique<SpectrumSource>());
         _presentation = spectrum_host::presentationFor(spectrum_host::fromParameters(parameters));
     }
     return self;

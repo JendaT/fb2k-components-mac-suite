@@ -2,7 +2,8 @@
 //  SpectrumAnalyzer.h
 //  foo_jl_spectrum_mac
 //
-//  Reads PCM from the foobar2000 visualisation stream, runs a windowed FFT
+//  Reads PCM from the foobar2000 visualisation stream (through
+//  SpectrumReader), runs a windowed FFT
 //  on it (vDSP; Hann or Blackman-Harris) or a fractional-octave filter bank
 //  (FilterBank.h), and maps the result into a fixed number of frequency bars,
 //  with temporal smoothing and falling peak caps. Pure C++ (no Cocoa), driven
@@ -12,10 +13,11 @@
 
 #pragma once
 
-#include "../fb2k_sdk.h"
 #include "FilterBank.h"
+#include "SpectrumReader.h"
 #include <chrono>
 #include <deque>
+#include <memory>
 #include <vector>
 
 struct OpaqueFFTSetup;  // vDSP FFTSetup
@@ -49,7 +51,7 @@ public:
         float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
     };
 
-    SpectrumAnalyzer();
+    explicit SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader);
     ~SpectrumAnalyzer();
     SpectrumAnalyzer(const SpectrumAnalyzer&) = delete;
     SpectrumAnalyzer& operator=(const SpectrumAnalyzer&) = delete;
@@ -105,7 +107,6 @@ private:
     // Display level (0..1) of one bar, read off the first `binCount` bins of
     // `mag`; `cumPow` is the running sum of mag^2 (needed for octave smoothing).
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
-    void releaseStream();
     // The "stream ready" line's timing, after each read attempt until logged.
     void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
@@ -126,14 +127,13 @@ private:
     void clearPeakHistory();
 
     Settings _settings;
-    service_ptr_t<visualisation_stream_v2> _stream;
+    const std::unique_ptr<SpectrumReader> _reader;
     double _backlogSec = 0.0;     // history requested from the stream
     // The "stream ready" console line: once per created stream, on its first
     // read with audio, timed from the first read attempt during playback.
     bool _readyLogged = true;
     bool _readyTiming = false;
     std::chrono::steady_clock::time_point _readyFrom;
-    audio_chunk_impl _chunk;      // reused by readAudio (up to fftSize x channels)
 
     // FFT
     OpaqueFFTSetup* _fftSetup = nullptr;
