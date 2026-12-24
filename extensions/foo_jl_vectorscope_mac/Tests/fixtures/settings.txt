@@ -1,0 +1,215 @@
+default lissajous 0
+default connect 1
+default bandTrace 1
+default showCorrelation 1
+default bandMode 1
+default showGrid 1
+default showLabels 1
+default glass 0
+default meterPosition 4
+default barThickness 12
+default gridOpacity 32
+default colorMode 0
+default dotSize 0
+default persistence 0.101
+default rangeHold 0.2
+default brightness 1.53294
+default traceColorLight FF3C434B
+default bgColorLight FFF4F5F6
+default gridColorLight FF6E767E
+default traceColorDark FFE6EDF2
+default bgColorDark FF0F1113
+default gridColorDark FFD5DCE2
+default bandLight0 FFB86A00
+default bandDark0 FFFFB000
+default bandLight1 FF3C434B
+default bandDark1 FFE6EDF2
+default bandLight2 FF2D6CC0
+default bandDark2 FF6FB7FF
+default analyzer.integration 0.284
+default analyzer.multiband 1
+default analyzer.bandTrace 1
+default analyzer.lowHz 160
+default analyzer.highHz 2000
+default analyzer.lissajous 0
+default analyzer.autoGain 1
+default analyzer.manualGain 1
+default glassView 0
+default appearance inherited
+scope_style -1 :
+scope_style 0 :
+scope_style 1 : lissajous 1 analyzer.lissajous 1
+scope_style 2 :
+scope_style 4294967301 :
+draw_mode -1 :
+draw_mode 0 :
+draw_mode 1 : connect 0
+draw_mode 2 :
+draw_mode 4294967301 :
+trace_color_mode -1 : bandTrace 0 analyzer.bandTrace 0
+trace_color_mode 0 : bandTrace 0 analyzer.bandTrace 0
+trace_color_mode 1 :
+trace_color_mode 2 : bandTrace 0 analyzer.bandTrace 0
+trace_color_mode 4294967301 : bandTrace 0 analyzer.bandTrace 0
+dot_size -1 :
+dot_size 0 :
+dot_size 1 :
+dot_size 9 :
+dot_size 10 : dotSize 1
+dot_size 25 : dotSize 2.5
+dot_size 80 : dotSize 8
+dot_size 81 : dotSize 8
+dot_size 4294967301 : dotSize 8
+persistence_ms -1 : persistence 0.02
+persistence_ms 0 : persistence 0.02
+persistence_ms 19 : persistence 0.02
+persistence_ms 20 : persistence 0.02
+persistence_ms 500 : persistence 0.5
+persistence_ms 2000 : persistence 2
+persistence_ms 2001 : persistence 2
+persistence_ms 4294967301 : persistence 2
+brightness -1 : brightness 0.1
+brightness 0 : brightness 0.1
+brightness 50 : brightness 0.632456
+brightness 100 : brightness 4
+brightness 101 : brightness 4
+brightness 4294967301 : brightness 4
+auto_gain -1 :
+auto_gain 0 : analyzer.autoGain 0
+auto_gain 1 :
+auto_gain 2 :
+auto_gain 4294967301 :
+gain_db -1 :
+gain_db 0 :
+gain_db 12 : analyzer.manualGain 3.98107
+gain_db 36 : analyzer.manualGain 63.0957
+gain_db 37 : analyzer.manualGain 63.0957
+gain_db 4294967301 : analyzer.manualGain 63.0957
+show_correlation -1 :
+show_correlation 0 : showCorrelation 0 analyzer.multiband 0
+show_correlation 1 :
+show_correlation 2 :
+show_correlation 4294967301 :
+correlation_mode -1 : bandMode 0 analyzer.multiband 0
+correlation_mode 0 : bandMode 0 analyzer.multiband 0
+correlation_mode 1 :
+correlation_mode 2 : bandMode 0 analyzer.multiband 0
+correlation_mode 4294967301 : bandMode 0 analyzer.multiband 0
+correlation_position -1 : meterPosition -1
+correlation_position 0 : meterPosition 0
+correlation_position 1 : meterPosition 1
+correlation_position 2 : meterPosition 2
+correlation_position 3 : meterPosition 3
+correlation_position 4 :
+correlation_position 5 : meterPosition 5
+correlation_position 4294967301 : meterPosition 5
+correlation_bar_thickness -1 : barThickness 4
+correlation_bar_thickness 3 : barThickness 4
+correlation_bar_thickness 4 : barThickness 4
+correlation_bar_thickness 10 : barThickness 10
+correlation_bar_thickness 24 : barThickness 24
+correlation_bar_thickness 25 : barThickness 24
+correlation_bar_thickness 4294967301 : barThickness 24
+integration_ms -1 : analyzer.integration 0.1
+integration_ms 99 : analyzer.integration 0.1
+integration_ms 100 : analyzer.integration 0.1
+integration_ms 500 : analyzer.integration 0.5
+integration_ms 3000 : analyzer.integration 3
+integration_ms 3001 : analyzer.integration 3
+integration_ms 4294967301 : analyzer.integration 3
+correlation_range_hold_ms -1 : rangeHold 0
+correlation_range_hold_ms 0 : rangeHold 0
+correlation_range_hold_ms 1 : rangeHold 0.001
+correlation_range_hold_ms 1000 : rangeHold 1
+correlation_range_hold_ms 5000 : rangeHold 5
+correlation_range_hold_ms 5001 : rangeHold 5
+correlation_range_hold_ms 4294967301 : rangeHold 5
+xover_low_hz -1 : analyzer.lowHz 40
+xover_low_hz 39 : analyzer.lowHz 40
+xover_low_hz 40 : analyzer.lowHz 40
+xover_low_hz 300 : analyzer.lowHz 300
+xover_low_hz 1000 : analyzer.lowHz 1000
+xover_low_hz 1001 : analyzer.lowHz 1000
+xover_low_hz 4294967301 : analyzer.lowHz 1000
+xover_high_hz -1 : analyzer.highHz 1000
+xover_high_hz 999 : analyzer.highHz 1000
+xover_high_hz 1000 : analyzer.highHz 1000
+xover_high_hz 4000 : analyzer.highHz 4000
+xover_high_hz 12000 : analyzer.highHz 12000
+xover_high_hz 12001 : analyzer.highHz 12000
+xover_high_hz 4294967301 : analyzer.highHz 12000
+show_grid -1 :
+show_grid 0 : showGrid 0
+show_grid 1 :
+show_grid 2 :
+show_grid 4294967301 :
+show_labels -1 :
+show_labels 0 : showLabels 0
+show_labels 1 :
+show_labels 2 :
+show_labels 4294967301 :
+grid_opacity -1 : gridOpacity 0
+grid_opacity 0 : gridOpacity 0
+grid_opacity 50 : gridOpacity 50
+grid_opacity 100 : gridOpacity 100
+grid_opacity 101 : gridOpacity 100
+grid_opacity 4294967301 : gridOpacity 100
+glass_background -1 : glass 1 glassView 1
+glass_background 0 :
+glass_background 1 : glass 1 glassView 1
+glass_background 2 : glass 1 glassView 1
+glass_background 4294967301 : glass 1 glassView 1
+color_mode -1 :
+color_mode 0 :
+color_mode 1 : colorMode 1 appearance NSAppearanceNameAqua
+color_mode 2 : colorMode 2 appearance NSAppearanceNameDarkAqua
+color_mode 3 : colorMode 2
+color_mode 4294967301 : colorMode 2
+trace_color_light -1 : traceColorLight FFFFFFFF
+trace_color_light 0 : traceColorLight 00000000
+trace_color_light 2148606515 : traceColorLight 80112233
+trace_color_light 4294967301 : traceColorLight 00000005
+bg_color_light -1 : bgColorLight FFFFFFFF
+bg_color_light 0 : bgColorLight 00000000
+bg_color_light 2148606515 : bgColorLight 80112233
+bg_color_light 4294967301 : bgColorLight 00000005
+grid_color_light -1 : gridColorLight FFFFFFFF
+grid_color_light 0 : gridColorLight 00000000
+grid_color_light 2148606515 : gridColorLight 80112233
+grid_color_light 4294967301 : gridColorLight 00000005
+trace_color_dark -1 : traceColorDark FFFFFFFF
+trace_color_dark 0 : traceColorDark 00000000
+trace_color_dark 2148606515 : traceColorDark 80112233
+trace_color_dark 4294967301 : traceColorDark 00000005
+bg_color_dark -1 : bgColorDark FFFFFFFF
+bg_color_dark 0 : bgColorDark 00000000
+bg_color_dark 2148606515 : bgColorDark 80112233
+bg_color_dark 4294967301 : bgColorDark 00000005
+grid_color_dark -1 : gridColorDark FFFFFFFF
+grid_color_dark 0 : gridColorDark 00000000
+grid_color_dark 2148606515 : gridColorDark 80112233
+grid_color_dark 4294967301 : gridColorDark 00000005
+band_low_color_light -1 : bandLight0 FFFFFFFF
+band_low_color_light 0 : bandLight0 00000000
+band_low_color_light 2148606515 : bandLight0 80112233
+band_low_color_light 4294967301 : bandLight0 00000005
+band_mid_color_light -1 : bandLight1 FFFFFFFF
+band_mid_color_light 0 : bandLight1 00000000
+band_mid_color_light 2148606515 : bandLight1 80112233
+band_mid_color_light 4294967301 : bandLight1 00000005
+band_high_color_light -1 : bandLight2 FFFFFFFF
+band_high_color_light 0 : bandLight2 00000000
+band_high_color_light 2148606515 : bandLight2 80112233
+band_high_color_light 4294967301 : bandLight2 00000005
+band_low_color_dark -1 : bandDark0 FFFFFFFF
+band_low_color_dark 0 : bandDark0 00000000
+band_low_color_dark 2148606515 : bandDark0 80112233
+band_low_color_dark 4294967301 : bandDark0 00000005
+band_mid_color_dark -1 : bandDark1 FFFFFFFF
+band_mid_color_dark 0 : bandDark1 00000000
+band_mid_color_dark 2148606515 : bandDark1 80112233
+band_mid_color_dark 4294967301 : bandDark1 00000005
+band_high_color_dark -1 : bandDark2 FFFFFFFF
+band_high_color_dark 0 : bandDark2 00000000
+band_high_color_dark 2148606515 : bandDark2 80112233
+band_high_color_dark 4294967301 : bandDark2 00000005

@@ -88,6 +88,10 @@ foo_jl_vectorscope_mac/
 │   ├── StereoAnalysisTests.cpp
 │   ├── PhosphorBufferTests.cpp
 │   ├── ScopeLayoutTests.cpp
+│   ├── ScopeReferenceTests.mm         # The whole panel against fixtures/, on a fake SDK
+│   ├── ScopeSignal.h                  # The audio behind fixtures/
+│   ├── FakeSdk/                       # Settings store and stream for ScopeReferenceTests
+│   ├── fixtures/                      # Settings, themes, bar readings, trace pixels, pictures
 │   └── TestHarness.h
 ├── Resources/
 │   └── Info.plist

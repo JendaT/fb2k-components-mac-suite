@@ -1,0 +1,187 @@
+count 15
+menu 0 11 12 13 14 1 2 3 4 5 6 7 8 9 10
+theme -1 (none) : matches 13
+theme 0 Custom : matches 13
+theme 1 Default (Blue) : matches 1
+  foo_jl_vectorscope.band_high_color_dark FF4DA3F0
+  foo_jl_vectorscope.band_high_color_light FF2E7DD1
+  foo_jl_vectorscope.band_low_color_dark FFF5A623
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FF4DD0A8
+  foo_jl_vectorscope.band_mid_color_light FF1F8F6B
+  foo_jl_vectorscope.bg_color_dark FF161616
+  foo_jl_vectorscope.bg_color_light FFF2F2F2
+  foo_jl_vectorscope.grid_color_dark FF909090
+  foo_jl_vectorscope.grid_color_light FF808080
+  foo_jl_vectorscope.trace_color_dark FF4DA3F0
+  foo_jl_vectorscope.trace_color_light FF2E7DD1
+theme 2 Classic (Green) : matches 2
+  foo_jl_vectorscope.band_high_color_dark FF4DA3F0
+  foo_jl_vectorscope.band_high_color_light FF2E7DD1
+  foo_jl_vectorscope.band_low_color_dark FFFFB000
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FF33FF66
+  foo_jl_vectorscope.band_mid_color_light FF1B8A3A
+  foo_jl_vectorscope.bg_color_dark FF0A0A0A
+  foo_jl_vectorscope.bg_color_light FFF4F4F4
+  foo_jl_vectorscope.grid_color_dark FF4D4D4D
+  foo_jl_vectorscope.grid_color_light FF9AA0A0
+  foo_jl_vectorscope.trace_color_dark FF33FF66
+  foo_jl_vectorscope.trace_color_light FF1B8A3A
+theme 3 Nord : matches 3
+  foo_jl_vectorscope.band_high_color_dark FF88C0D0
+  foo_jl_vectorscope.band_high_color_light FF5E81AC
+  foo_jl_vectorscope.band_low_color_dark FFEBCB8B
+  foo_jl_vectorscope.band_low_color_light FFB37A1E
+  foo_jl_vectorscope.band_mid_color_dark FFA3BE8C
+  foo_jl_vectorscope.band_mid_color_light FF5E8D4E
+  foo_jl_vectorscope.bg_color_dark FF2E3440
+  foo_jl_vectorscope.bg_color_light FFECEFF4
+  foo_jl_vectorscope.grid_color_dark FF4C566A
+  foo_jl_vectorscope.grid_color_light FFB0B6C0
+  foo_jl_vectorscope.trace_color_dark FF88C0D0
+  foo_jl_vectorscope.trace_color_light FF5E81AC
+theme 4 Dracula : matches 4
+  foo_jl_vectorscope.band_high_color_dark FF8BE9FD
+  foo_jl_vectorscope.band_high_color_light FF0E9BB5
+  foo_jl_vectorscope.band_low_color_dark FFFFB86C
+  foo_jl_vectorscope.band_low_color_light FFD97706
+  foo_jl_vectorscope.band_mid_color_dark FFBD93F9
+  foo_jl_vectorscope.band_mid_color_light FF8B5CF6
+  foo_jl_vectorscope.bg_color_dark FF282A36
+  foo_jl_vectorscope.bg_color_light FFF8F8F2
+  foo_jl_vectorscope.grid_color_dark FF44475A
+  foo_jl_vectorscope.grid_color_light FFCFCFD6
+  foo_jl_vectorscope.trace_color_dark FFBD93F9
+  foo_jl_vectorscope.trace_color_light FF8B5CF6
+theme 5 Gruvbox : matches 5
+  foo_jl_vectorscope.band_high_color_dark FF83A598
+  foo_jl_vectorscope.band_high_color_light FF076678
+  foo_jl_vectorscope.band_low_color_dark FFFE8019
+  foo_jl_vectorscope.band_low_color_light FFC46A08
+  foo_jl_vectorscope.band_mid_color_dark FFB8BB26
+  foo_jl_vectorscope.band_mid_color_light FF79740E
+  foo_jl_vectorscope.bg_color_dark FF282828
+  foo_jl_vectorscope.bg_color_light FFFBF1C7
+  foo_jl_vectorscope.grid_color_dark FF504945
+  foo_jl_vectorscope.grid_color_light FFBDB4A0
+  foo_jl_vectorscope.trace_color_dark FFFE8019
+  foo_jl_vectorscope.trace_color_light FFD65D0E
+theme 6 Solarized : matches 6
+  foo_jl_vectorscope.band_high_color_dark FF6C71C4
+  foo_jl_vectorscope.band_high_color_light FF6C71C4
+  foo_jl_vectorscope.band_low_color_dark FFB58900
+  foo_jl_vectorscope.band_low_color_light FFB58900
+  foo_jl_vectorscope.band_mid_color_dark FF2AA198
+  foo_jl_vectorscope.band_mid_color_light FF2AA198
+  foo_jl_vectorscope.bg_color_dark FF002B36
+  foo_jl_vectorscope.bg_color_light FFFDF6E3
+  foo_jl_vectorscope.grid_color_dark FF586E75
+  foo_jl_vectorscope.grid_color_light FF93A1A1
+  foo_jl_vectorscope.trace_color_dark FF268BD2
+  foo_jl_vectorscope.trace_color_light FF268BD2
+theme 7 Tokyo Night : matches 7
+  foo_jl_vectorscope.band_high_color_dark FF7AA2F7
+  foo_jl_vectorscope.band_high_color_light FF3D59A1
+  foo_jl_vectorscope.band_low_color_dark FFE0AF68
+  foo_jl_vectorscope.band_low_color_light FFB15C00
+  foo_jl_vectorscope.band_mid_color_dark FF9ECE6A
+  foo_jl_vectorscope.band_mid_color_light FF587539
+  foo_jl_vectorscope.bg_color_dark FF1A1B26
+  foo_jl_vectorscope.bg_color_light FFD5D6DB
+  foo_jl_vectorscope.grid_color_dark FF414868
+  foo_jl_vectorscope.grid_color_light FFA8AECB
+  foo_jl_vectorscope.trace_color_dark FF7AA2F7
+  foo_jl_vectorscope.trace_color_light FF3D59A1
+theme 8 Catppuccin : matches 8
+  foo_jl_vectorscope.band_high_color_dark FF89DCEB
+  foo_jl_vectorscope.band_high_color_light FF1E66F5
+  foo_jl_vectorscope.band_low_color_dark FFF9E2AF
+  foo_jl_vectorscope.band_low_color_light FFC7791A
+  foo_jl_vectorscope.band_mid_color_dark FFCBA6F7
+  foo_jl_vectorscope.band_mid_color_light FF8839EF
+  foo_jl_vectorscope.bg_color_dark FF1E1E2E
+  foo_jl_vectorscope.bg_color_light FFEFF1F5
+  foo_jl_vectorscope.grid_color_dark FF45475A
+  foo_jl_vectorscope.grid_color_light FFBCC0CC
+  foo_jl_vectorscope.trace_color_dark FFCBA6F7
+  foo_jl_vectorscope.trace_color_light FF8839EF
+theme 9 Monokai : matches 9
+  foo_jl_vectorscope.band_high_color_dark FF66D9EF
+  foo_jl_vectorscope.band_high_color_light FF1F9FB5
+  foo_jl_vectorscope.band_low_color_dark FFFD971F
+  foo_jl_vectorscope.band_low_color_light FFCF7A00
+  foo_jl_vectorscope.band_mid_color_dark FFA6E22E
+  foo_jl_vectorscope.band_mid_color_light FF4E9A06
+  foo_jl_vectorscope.bg_color_dark FF272822
+  foo_jl_vectorscope.bg_color_light FFF8F8F2
+  foo_jl_vectorscope.grid_color_dark FF49483E
+  foo_jl_vectorscope.grid_color_light FFC8C8B8
+  foo_jl_vectorscope.trace_color_dark FFA6E22E
+  foo_jl_vectorscope.trace_color_light FF4E9A06
+theme 10 Sunset : matches 10
+  foo_jl_vectorscope.band_high_color_dark FFA78BFA
+  foo_jl_vectorscope.band_high_color_light FF7C4DDB
+  foo_jl_vectorscope.band_low_color_dark FFFFB347
+  foo_jl_vectorscope.band_low_color_light FFC77700
+  foo_jl_vectorscope.band_mid_color_dark FFF472B6
+  foo_jl_vectorscope.band_mid_color_light FFC2399A
+  foo_jl_vectorscope.bg_color_dark FF1A0F0A
+  foo_jl_vectorscope.bg_color_light FFFFF3EC
+  foo_jl_vectorscope.grid_color_dark FF4D3326
+  foo_jl_vectorscope.grid_color_light FFD8B8A0
+  foo_jl_vectorscope.trace_color_dark FFFF6B35
+  foo_jl_vectorscope.trace_color_light FFE8551A
+theme 11 P31 green : matches 11
+  foo_jl_vectorscope.band_high_color_dark FF6FB7FF
+  foo_jl_vectorscope.band_high_color_light FF2D6CC0
+  foo_jl_vectorscope.band_low_color_dark FFFFB000
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FF4CFF7C
+  foo_jl_vectorscope.band_mid_color_light FF1B8A3A
+  foo_jl_vectorscope.bg_color_dark FF0C120E
+  foo_jl_vectorscope.bg_color_light FFF1F5F2
+  foo_jl_vectorscope.grid_color_dark FFB8E6C4
+  foo_jl_vectorscope.grid_color_light FF5F7A66
+  foo_jl_vectorscope.trace_color_dark FF4CFF7C
+  foo_jl_vectorscope.trace_color_light FF1B8A3A
+theme 12 P3 amber : matches 12
+  foo_jl_vectorscope.band_high_color_dark FF59CEDF
+  foo_jl_vectorscope.band_high_color_light FF2A8FA8
+  foo_jl_vectorscope.band_low_color_dark FFFFB000
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FFCA9F35
+  foo_jl_vectorscope.band_mid_color_light FF6B8E12
+  foo_jl_vectorscope.bg_color_dark FF130F07
+  foo_jl_vectorscope.bg_color_light FFF7F3EA
+  foo_jl_vectorscope.grid_color_dark FFE8D4AE
+  foo_jl_vectorscope.grid_color_light FF7D6E55
+  foo_jl_vectorscope.trace_color_dark FFFFB000
+  foo_jl_vectorscope.trace_color_light FFB86A00
+theme 13 P4 white : matches 13
+  foo_jl_vectorscope.band_high_color_dark FF6FB7FF
+  foo_jl_vectorscope.band_high_color_light FF2D6CC0
+  foo_jl_vectorscope.band_low_color_dark FFFFB000
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FFE6EDF2
+  foo_jl_vectorscope.band_mid_color_light FF3C434B
+  foo_jl_vectorscope.bg_color_dark FF0F1113
+  foo_jl_vectorscope.bg_color_light FFF4F5F6
+  foo_jl_vectorscope.grid_color_dark FFD5DCE2
+  foo_jl_vectorscope.grid_color_light FF6E767E
+  foo_jl_vectorscope.trace_color_dark FFE6EDF2
+  foo_jl_vectorscope.trace_color_light FF3C434B
+theme 14 P7 blue : matches 14
+  foo_jl_vectorscope.band_high_color_dark FF6FB7FF
+  foo_jl_vectorscope.band_high_color_light FF2D6CC0
+  foo_jl_vectorscope.band_low_color_dark FFFFB000
+  foo_jl_vectorscope.band_low_color_light FFB86A00
+  foo_jl_vectorscope.band_mid_color_dark FF4CFF7C
+  foo_jl_vectorscope.band_mid_color_light FF1B8A3A
+  foo_jl_vectorscope.bg_color_dark FF0A0E15
+  foo_jl_vectorscope.bg_color_light FFF0F4F9
+  foo_jl_vectorscope.grid_color_dark FFC4D6EC
+  foo_jl_vectorscope.grid_color_light FF64748A
+  foo_jl_vectorscope.trace_color_dark FF6FB7FF
+  foo_jl_vectorscope.trace_color_light FF2D6CC0
+theme 15 (none) : matches 13

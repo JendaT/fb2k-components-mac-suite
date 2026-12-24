@@ -13,7 +13,11 @@
 # core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources are declared in the test file itself with a comment line:
 #   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
-# .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
+# .mm tests compile as Objective-C++ with Cocoa and find Tests/FakeSdk in place of
+# the SDK; .cpp tests as plain C++.
+#
+# ScopeReferenceTests compares the panel with Tests/fixtures. To record those
+# again: JL_RECORD=1 ./Scripts/run_tests.sh
 #
 # Tests run under ASan+UBSan (tests only — never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.
@@ -99,8 +103,10 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+            -I "$PROJECT_DIR/Tests/FakeSdk" -include "$PROJECT_DIR/src/Prefix.pch" \
+            "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"" \
             "${sources[@]}" \
-            -framework Foundation \
+            -framework Cocoa -framework QuartzCore \
             -o "$out"
     else
         core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
