@@ -6,8 +6,7 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 
-#include <spawn.h>
-#include <unistd.h>
+#include "jl_dependency_restart.h"
 
 #include <algorithm>
 #include <cmath>
@@ -250,31 +249,10 @@ NSString *userComponentsFolder() {
 
 #pragma mark - Restart and resume
 
-// foobar2000's own restart command where the host has one; else a detached
-// shell that waits (two minutes at most) for this process to end and opens
-// the app again. The app's path is the shell's $0, never part of the script.
 - (void)restartFoobar {
-    if (standard_commands::main_restart()) return;
-    NSString *app = [NSBundle mainBundle].bundlePath;
-    const std::string script = "i=0; while /bin/kill -0 " + std::to_string(getpid()) +
-                               " 2>/dev/null; do i=$((i+1)); [ $i -gt 600 ] && exit 0; /bin/sleep 0.2; done; "
-                               "/usr/bin/open \"$0\"";
-    const std::string appPath = utf8(app);
-    char *argv[] = { const_cast<char *>("/bin/sh"), const_cast<char *>("-c"), const_cast<char *>(script.c_str()),
-                     const_cast<char *>(appPath.c_str()), nullptr };
-    posix_spawnattr_t attr;
-    posix_spawnattr_init(&attr);
-    // Its own session, and none of this process's open files
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT);
-    pid_t child = 0;
-    const int spawned = posix_spawn(&child, "/bin/sh", nullptr, &attr, argv, nullptr);
-    posix_spawnattr_destroy(&attr);
-    if (spawned != 0) {
-        _failedMessage = @"foobar2000 could not restart itself; quit and open it again.";
-        [self refresh];
-        return;
-    }
-    if (!standard_commands::main_exit()) [NSApp terminate:nil];
+    if (JLRestartFoobar()) return;
+    _failedMessage = @"foobar2000 could not restart itself; quit and open it again.";
+    [self refresh];
 }
 
 - (void)writeResumeNote:(NSString *)version {
