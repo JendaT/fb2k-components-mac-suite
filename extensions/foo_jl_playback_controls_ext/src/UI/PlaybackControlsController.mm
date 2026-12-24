@@ -11,8 +11,12 @@
 #import "PlaybackControlsStackedView.h"
 #import "../Core/PlaybackControlsConfig.h"
 #include "../Core/ShellHostParams.h"
+#include "playback_controls/ControlsMenu.h"
+#include "playback_controls/ControlsState.h"
 #include "playback_controls/StepVolume.h"
 
+using jl::MenuItem;
+using jl::playback_controls::DisplayMode;
 using playback_controls_host::Layout;
 
 // The classic view already implements the display methods; this says so
@@ -34,13 +38,6 @@ static __weak PlaybackControlsController *s_activeController = nil;
 @property (nonatomic, copy, nullable) NSString *instanceId;
 
 // Writeable versions of readonly properties
-@property (nonatomic, assign, readwrite) BOOL isPlaying;
-@property (nonatomic, assign, readwrite) BOOL isPaused;
-@property (nonatomic, assign, readwrite) float currentVolume;
-@property (nonatomic, assign, readwrite) double playbackTime;
-@property (nonatomic, assign, readwrite) double trackLength;
-@property (nonatomic, copy, readwrite) NSString *topRowText;
-@property (nonatomic, copy, readwrite) NSString *bottomRowText;
 @property (nonatomic, assign, readwrite) BOOL isEditingMode;
 
 // Compiled titleformat scripts
@@ -53,9 +50,8 @@ static __weak PlaybackControlsController *s_activeController = nil;
     // From the host's parameters at init (jl_host / jl_slot); never saved.
     // Stacked in JL Shell's bar and top band, classic everywhere else.
     Layout _layout;
-    // What the volume control showed last: 0 not yet, 1 the slider, 2 steps.
-    // Only for the console line when it changes.
-    int _volumeModeShown;
+    jl::playback_controls::ControlsState _state;
+    jl::playback_controls::VolumeModeLog _volumeModeLog;
 }
 
 + (nullable instancetype)activeController {
@@ -67,9 +63,6 @@ static __weak PlaybackControlsController *s_activeController = nil;
     if (self) {
         _instanceId = params[@"instance_id"];
         _layout = playback_controls_host::layoutFor(playback_controls_host::fromParameters(params));
-        _topRowText = @"Not Playing";
-        _bottomRowText = @"";
-        _currentVolume = 0.0f;
         _isEditingMode = NO;
 
         [self compileTitleFormatScripts];
@@ -144,6 +137,17 @@ static __weak PlaybackControlsController *s_activeController = nil;
     }
 }
 
+#pragma mark - State
+
+- (BOOL)isPlaying { return _state.playing; }
+- (BOOL)isPaused { return _state.paused; }
+- (float)currentVolume { return _state.volume; }
+- (double)playbackTime { return _state.time; }
+- (double)trackLength { return _state.length; }
+// nil if the text isn't valid UTF-8, which the views show as empty
+- (NSString *)topRowText { return [NSString stringWithUTF8String:_state.topRow.c_str()]; }
+- (NSString *)bottomRowText { return [NSString stringWithUTF8String:_state.bottomRow.c_str()]; }
+
 #pragma mark - Titleformat Compilation
 
 - (void)compileTitleFormatScripts {
@@ -204,8 +208,8 @@ static __weak PlaybackControlsController *s_activeController = nil;
         try {
             auto pc = playback_control::get();
 
-            self.isPlaying = pc->is_playing();
-            self.isPaused = pc->is_paused();
+            _state.playing = pc->is_playing();
+            _state.paused = pc->is_paused();
 
             // Update button states in view
             [self.controlsView updatePlayPauseState:self.isPlaying isPaused:self.isPaused];
@@ -223,17 +227,14 @@ static __weak PlaybackControlsController *s_activeController = nil;
             auto pc = playback_control::get();
 
             if (!pc->is_playing()) {
-                self.topRowText = @"Not Playing";
-                self.bottomRowText = @"";
-                self.playbackTime = 0;
-                self.trackLength = 0;
+                _state.clearTrack();
             } else {
                 // Format top row
                 if (_topRowScript.is_valid()) {
                     pfc::string8 result;
                     pc->playback_format_title(NULL, result, _topRowScript, NULL,
                                               playback_control::display_level_all);
-                    self.topRowText = [NSString stringWithUTF8String:result.c_str()];
+                    _state.topRow = result.c_str();
                 }
 
                 // Format bottom row
@@ -241,15 +242,15 @@ static __weak PlaybackControlsController *s_activeController = nil;
                     pfc::string8 result;
                     pc->playback_format_title(NULL, result, _bottomRowScript, NULL,
                                               playback_control::display_level_all);
-                    self.bottomRowText = [NSString stringWithUTF8String:result.c_str()];
+                    _state.bottomRow = result.c_str();
                 }
 
                 // Get timing info
-                self.playbackTime = pc->playback_get_position();
+                _state.time = pc->playback_get_position();
 
                 metadb_handle_ptr track;
                 if (pc->get_now_playing(track)) {
-                    self.trackLength = track->get_length();
+                    _state.length = track->get_length();
                 }
             }
 
@@ -269,9 +270,9 @@ static __weak PlaybackControlsController *s_activeController = nil;
             const bool custom = pc->custom_volume_is_active();
             const int min = custom ? pc->custom_volume_min() : 0;
             const int max = custom ? pc->custom_volume_max() : 0;
-            self.currentVolume = pc->get_volume();
+            _state.volume = pc->get_volume();
             const auto shown = jl::playback_controls::displayFor(
-                custom, self.currentVolume, custom ? pc->custom_volume_get() : 0, min, max);
+                custom, _state.volume, custom ? pc->custom_volume_get() : 0, min, max);
 
             if (shown.stepped) {
                 [self.controlsView updateStepVolume:shown.value
@@ -281,15 +282,8 @@ static __weak PlaybackControlsController *s_activeController = nil;
                 [self.controlsView updateVolume:shown.db];
             }
 
-            const int mode = shown.stepped ? 2 : 1;
-            if (mode != _volumeModeShown) {
-                if (shown.stepped) {
-                    FB2K_console_formatter() << "[PlaybackControls] Output device volume: steps, "
-                                             << shown.value << " (" << min << " to " << max << ")";
-                } else if (_volumeModeShown != 0) {
-                    console::info("[PlaybackControls] Volume: dB slider");
-                }
-                _volumeModeShown = mode;
+            if (const auto line = _volumeModeLog.line(shown, min, max)) {
+                console::info(("[PlaybackControls] " + *line).c_str());
             }
         } catch (...) {
             console::error("[PlaybackControls] Failed to read the volume");
@@ -456,61 +450,49 @@ static __weak PlaybackControlsController *s_activeController = nil;
 }
 
 - (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point {
+    const auto mode = static_cast<DisplayMode>(playback_controls_config::getDisplayMode(_instanceId.UTF8String));
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Playback Controls"];
-
-    // Edit layout option
-    NSMenuItem *editItem = [[NSMenuItem alloc] initWithTitle:self.isEditingMode ? @"Done Editing" : @"Edit Layout"
-                                                      action:@selector(toggleEditModeFromMenu:)
-                                               keyEquivalent:@""];
-    editItem.target = self;
-    [menu addItem:editItem];
-
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    // Display mode submenu
-    NSMenuItem *modeItem = [[NSMenuItem alloc] initWithTitle:@"Display Mode" action:nil keyEquivalent:@""];
-    NSMenu *modeSubmenu = [[NSMenu alloc] init];
-
-    NSMenuItem *fullMode = [[NSMenuItem alloc] initWithTitle:@"Full"
-                                                      action:@selector(setDisplayModeFull:)
-                                               keyEquivalent:@""];
-    fullMode.target = self;
-    fullMode.state = (playback_controls_config::getDisplayMode(_instanceId.UTF8String) == playback_controls_config::DisplayModeFull)
-                     ? NSControlStateValueOn : NSControlStateValueOff;
-    [modeSubmenu addItem:fullMode];
-
-    NSMenuItem *compactMode = [[NSMenuItem alloc] initWithTitle:@"Compact"
-                                                         action:@selector(setDisplayModeCompact:)
-                                                  keyEquivalent:@""];
-    compactMode.target = self;
-    compactMode.state = (playback_controls_config::getDisplayMode(_instanceId.UTF8String) == playback_controls_config::DisplayModeCompact)
-                        ? NSControlStateValueOn : NSControlStateValueOff;
-    [modeSubmenu addItem:compactMode];
-
-    modeItem.submenu = modeSubmenu;
-    [menu addItem:modeItem];
-
+    [self addItems:jl::playback_controls::controlsMenu(self.isEditingMode, mode) to:menu];
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
-- (void)toggleEditModeFromMenu:(id)sender {
-    if (self.isEditingMode) {
-        [self exitEditingMode];
-    } else {
-        [self enterEditingMode];
+- (void)addItems:(const std::vector<MenuItem> &)items to:(NSMenu *)menu {
+    for (const MenuItem &item : items) {
+        if (item.kind == MenuItem::Kind::Separator) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
+        const BOOL command = item.kind == MenuItem::Kind::Command;
+        NSMenuItem *menuItem = [[NSMenuItem alloc] initWithTitle:@(item.title.c_str())
+                                                          action:command ? @selector(menuItemChosen:) : nil
+                                                   keyEquivalent:@""];
+        if (command) {
+            menuItem.target = self;
+            menuItem.tag = item.id;
+            menuItem.state = item.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        } else {
+            menuItem.submenu = [[NSMenu alloc] init];
+            [self addItems:item.children to:menuItem.submenu];
+        }
+        [menu addItem:menuItem];
     }
 }
 
-- (void)setDisplayModeFull:(id)sender {
-    playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeFull,
-                                             _instanceId.UTF8String);
-    // Would need to reload view to apply
-}
-
-- (void)setDisplayModeCompact:(id)sender {
-    playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeCompact,
-                                             _instanceId.UTF8String);
-    // Would need to reload view to apply
+- (void)menuItemChosen:(NSMenuItem *)sender {
+    switch (sender.tag) {
+        case jl::playback_controls::MenuToggleEditing:
+            [self controlsViewDidRequestEditMode:self.controlsView];
+            break;
+        // The view would have to be reloaded to apply these
+        case jl::playback_controls::MenuFull:
+            playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeFull,
+                                                     _instanceId.UTF8String);
+            break;
+        case jl::playback_controls::MenuCompact:
+            playback_controls_config::setDisplayMode(playback_controls_config::DisplayModeCompact,
+                                                     _instanceId.UTF8String);
+            break;
+    }
 }
 
 @end

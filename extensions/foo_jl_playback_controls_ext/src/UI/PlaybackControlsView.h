@@ -29,16 +29,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point;
 @end
 
-// Button type identifiers
-typedef NS_ENUM(NSInteger, PlaybackButtonType) {
-    PlaybackButtonTypePrevious = 0,
-    PlaybackButtonTypeStop = 1,
-    PlaybackButtonTypePlayPause = 2,
-    PlaybackButtonTypeNext = 3,
-    PlaybackButtonTypeVolume = 4,
-    PlaybackButtonTypeTrackInfo = 5
-};
-
 @interface PlaybackControlsView : NSView <NSDraggingSource, NSDraggingDestination>
 
 @property (nonatomic, weak, nullable) id<PlaybackControlsViewDelegate> delegate;

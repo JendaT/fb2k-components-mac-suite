@@ -6,8 +6,10 @@
 //
 
 #import "VolumeSliderView.h"
-#include "playback_controls/StepVolume.h"
+#include "playback_controls/VolumeModel.h"
 
+using jl::playback_controls::Speaker;
+using jl::playback_controls::VolumeModel;
 namespace stepper = jl::playback_controls::stepper;
 
 @interface VolumeSliderView ()
@@ -17,23 +19,17 @@ namespace stepper = jl::playback_controls::stepper;
 @property (nonatomic, strong) NSButton *stepDownButton;
 @property (nonatomic, strong) NSButton *stepUpButton;
 @property (nonatomic, strong) NSTextField *stepValueLabel;
-@property (nonatomic, assign, readwrite) BOOL stepped;
-@property (nonatomic, assign, readwrite) float volumeDB;
-@property (nonatomic, assign) float previousVolumeDB;
-@property (nonatomic, assign) BOOL isMuted;
 
 @end
 
-@implementation VolumeSliderView
+@implementation VolumeSliderView {
+    VolumeModel _model;
+}
 
 - (instancetype)initWithOrientation:(VolumeSliderOrientation)orientation {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _orientation = orientation;
-        _volumeDB = 0.0f;
-        _previousVolumeDB = 0.0f;
-        _isMuted = NO;
-
         [self setupViews];
     }
     return self;
@@ -45,7 +41,7 @@ namespace stepper = jl::playback_controls::stepper;
 
 - (void)setupViews {
     // Create mute button
-    self.muteButton = [NSButton buttonWithImage:[self volumeIconForDB:self.volumeDB]
+    self.muteButton = [NSButton buttonWithImage:[self speakerIcon]
                                          target:self
                                          action:@selector(muteButtonClicked:)];
     self.muteButton.bezelStyle = NSBezelStyleTexturedRounded;
@@ -56,7 +52,7 @@ namespace stepper = jl::playback_controls::stepper;
     self.slider = [[NSSlider alloc] init];
     self.slider.minValue = 0;
     self.slider.maxValue = 100;
-    self.slider.doubleValue = [self sliderValueFromDB:self.volumeDB];
+    self.slider.doubleValue = _model.slider();
     self.slider.target = self;
     self.slider.action = @selector(sliderChanged:);
     self.slider.continuous = YES;
@@ -97,7 +93,7 @@ namespace stepper = jl::playback_controls::stepper;
     }
 
     [self setupConstraints];
-    [self showStepper:NO];
+    [self updateVisibility];
 }
 
 - (NSButton *)stepButtonWithSymbol:(NSString *)symbol label:(NSString *)label direction:(NSInteger)direction {
@@ -115,8 +111,8 @@ namespace stepper = jl::playback_controls::stepper;
     return button;
 }
 
-- (void)showStepper:(BOOL)stepped {
-    self.stepped = stepped;
+- (void)updateVisibility {
+    const BOOL stepped = self.stepped;
     self.slider.hidden = stepped;
     self.muteButton.hidden = stepped;
     self.stepDownButton.hidden = !stepped;
@@ -174,77 +170,47 @@ namespace stepper = jl::playback_controls::stepper;
     }
 }
 
-#pragma mark - Volume Conversion
+#pragma mark - Model
 
-// Convert dB to slider value (0-100)
-// foobar2000 uses 0 dB = max, -100 dB = mute
-// We use a logarithmic-ish scale for better UX
-- (double)sliderValueFromDB:(float)db {
-    if (db <= -100) return 0;
-    if (db >= 0) return 100;
-
-    // Linear mapping for simplicity
-    // -100 dB -> 0, 0 dB -> 100
-    return 100.0 + db;
+- (float)volumeDB {
+    return _model.display().db;
 }
 
-// Convert slider value (0-100) to dB
-- (float)dbFromSliderValue:(double)value {
-    if (value <= 0) return -100.0f;
-    if (value >= 100) return 0.0f;
-
-    // Linear mapping
-    return (float)(value - 100.0);
+- (BOOL)stepped {
+    return _model.display().stepped;
 }
 
-#pragma mark - Icon Selection
-
-- (NSImage *)volumeIconForDB:(float)db {
-    NSString *symbolName;
-
-    if (db <= -100 || self.isMuted) {
-        symbolName = @"speaker.slash.fill";
-    } else if (db < -50) {
-        symbolName = @"speaker.fill";
-    } else if (db < -20) {
-        symbolName = @"speaker.wave.1.fill";
-    } else if (db < -5) {
-        symbolName = @"speaker.wave.2.fill";
-    } else {
-        symbolName = @"speaker.wave.3.fill";
+- (NSImage *)speakerIcon {
+    NSString *symbolName = nil;
+    switch (_model.speaker()) {
+        case Speaker::Muted: symbolName = @"speaker.slash.fill"; break;
+        case Speaker::NoWaves: symbolName = @"speaker.fill"; break;
+        case Speaker::OneWave: symbolName = @"speaker.wave.1.fill"; break;
+        case Speaker::TwoWaves: symbolName = @"speaker.wave.2.fill"; break;
+        case Speaker::ThreeWaves: symbolName = @"speaker.wave.3.fill"; break;
     }
-
     return [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
+}
+
+- (void)updateSlider {
+    self.slider.doubleValue = _model.slider();
+    self.muteButton.image = [self speakerIcon];
+    [self updateVisibility];
 }
 
 #pragma mark - Actions
 
+// The view is up to date before the delegate hears of a change: it may set the volume or the steps at once.
 - (void)sliderChanged:(id)sender {
-    float newDB = [self dbFromSliderValue:self.slider.doubleValue];
-    self.volumeDB = newDB;
-    self.isMuted = (newDB <= -100);
-
-    [self updateMuteButtonIcon];
-    [self.delegate volumeSliderView:self didChangeVolume:newDB];
+    const float db = _model.drag(self.slider.doubleValue);
+    [self updateSlider];
+    [self.delegate volumeSliderView:self didChangeVolume:db];
 }
 
 - (void)muteButtonClicked:(id)sender {
-    if (self.isMuted) {
-        // Unmute - restore previous volume
-        self.isMuted = NO;
-        self.volumeDB = self.previousVolumeDB;
-        self.slider.doubleValue = [self sliderValueFromDB:self.volumeDB];
-        [self.delegate volumeSliderView:self didChangeVolume:self.volumeDB];
-    } else {
-        // Mute - save current volume and set to -100
-        self.previousVolumeDB = self.volumeDB;
-        self.isMuted = YES;
-        self.volumeDB = -100.0f;
-        self.slider.doubleValue = 0;
-        [self.delegate volumeSliderView:self didChangeVolume:-100.0f];
-    }
-
-    [self updateMuteButtonIcon];
+    const float db = _model.toggleMute();
+    [self updateSlider];
+    [self.delegate volumeSliderView:self didChangeVolume:db];
 }
 
 - (void)stepButtonClicked:(NSButton *)sender {
@@ -253,26 +219,19 @@ namespace stepper = jl::playback_controls::stepper;
     }
 }
 
-- (void)updateMuteButtonIcon {
-    self.muteButton.image = [self volumeIconForDB:self.isMuted ? -100 : self.volumeDB];
-}
-
 #pragma mark - External Update
 
 - (void)setVolumeDB:(float)volumeDB {
-    _volumeDB = volumeDB;
-    _isMuted = (volumeDB <= -100);
-
-    self.slider.doubleValue = [self sliderValueFromDB:volumeDB];
-    [self updateMuteButtonIcon];
-    if (self.stepped) [self showStepper:NO];
+    _model.setDb(volumeDB);
+    [self updateSlider];
 }
 
 - (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
+    _model.setSteps(value, canStepDown, canStepUp);
     self.stepValueLabel.stringValue = [NSString stringWithFormat:@"%d", value];
     self.stepDownButton.enabled = canStepDown;
     self.stepUpButton.enabled = canStepUp;
-    if (!self.stepped) [self showStepper:YES];
+    [self updateVisibility];
 }
 
 - (void)setOrientation:(VolumeSliderOrientation)orientation {
@@ -294,10 +253,7 @@ namespace stepper = jl::playback_controls::stepper;
 
 - (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag
              point:(NSPoint)point userData:(void *)userData {
-    if (self.isMuted) {
-        return @"Muted";
-    }
-    return [NSString stringWithFormat:@"%.1f dB", self.volumeDB];
+    return @(_model.tooltip().c_str());
 }
 
 - (void)viewDidMoveToWindow {

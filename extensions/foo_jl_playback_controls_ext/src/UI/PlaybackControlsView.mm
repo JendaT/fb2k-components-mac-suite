@@ -8,15 +8,23 @@
 #import "PlaybackControlsView.h"
 #import <QuartzCore/QuartzCore.h>
 #import "TrackInfoView.h"
+#import "ViewGeometry.h"
 #import "VolumeSliderView.h"
+#include "playback_controls/ButtonOrder.h"
+#include "playback_controls/ClassicLayout.h"
+#include "playback_controls/ControlsState.h"
+
+using jl::playback_controls::Button;
+using jl::playback_controls::ButtonOrder;
+namespace classic = jl::playback_controls::classic;
 
 static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.playbackcontrols.button";
 
 @interface PlaybackControlsView () <TrackInfoViewDelegate, VolumeSliderViewDelegate>
 
 @property (nonatomic, strong) NSStackView *stackView;
-@property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;
-@property (nonatomic, strong) NSMutableArray<NSNumber *> *currentOrder;
+@property (nonatomic, strong) NSMutableArray<NSView *> *buttonViews;  // by the numbers of Button
+@property (nonatomic, copy) NSArray<NSNumber *> *currentOrder;        // as read, or as the last drop left it
 
 // Transport buttons
 @property (nonatomic, strong) NSButton *previousButton;
@@ -39,16 +47,20 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 @end
 
-@implementation PlaybackControlsView
+@implementation PlaybackControlsView {
+    std::optional<ButtonOrder> _order;
+}
 
 - (instancetype)initWithCompactMode:(BOOL)compact {
-    self = [super initWithFrame:NSMakeRect(0, 0, 400, compact ? 32 : 50)];
+    const jl::Size size = classic::initialSize(compact);
+    self = [super initWithFrame:NSMakeRect(0, 0, size.w, size.h)];
     if (self) {
         _isCompactMode = compact;
         _isEditingMode = NO;
         _dropTargetIndex = -1;
         _buttonViews = [NSMutableArray array];
-        _currentOrder = [NSMutableArray arrayWithArray:@[@0, @1, @2, @3, @4, @5]];
+        _order.emplace(compact);
+        _currentOrder = [self savedOrder];
 
         [self setupViews];
         [self setupGestureRecognizers];
@@ -61,17 +73,17 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     // Create stack view
     self.stackView = [[NSStackView alloc] init];
     self.stackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    self.stackView.spacing = 4;
+    self.stackView.spacing = classic::kSpacing;
     self.stackView.alignment = NSLayoutAttributeCenterY;
     self.stackView.distribution = NSStackViewDistributionFill;
     self.stackView.translatesAutoresizingMaskIntoConstraints = NO;
 
     [self addSubview:self.stackView];
     [NSLayoutConstraint activateConstraints:@[
-        [self.stackView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:8],
-        [self.stackView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-8],
-        [self.stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:4],
-        [self.stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-4]
+        [self.stackView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:classic::kMarginX],
+        [self.stackView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-classic::kMarginX],
+        [self.stackView.topAnchor constraintEqualToAnchor:self.topAnchor constant:classic::kMarginY],
+        [self.stackView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-classic::kMarginY]
     ]];
 
     // Create buttons
@@ -91,23 +103,23 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     // Previous button
     self.previousButton = [self createButtonWithSymbol:@"backward.fill"
                                                 action:@selector(previousTapped:)
-                                                   tag:PlaybackButtonTypePrevious];
+                                                   tag:(NSInteger)Button::Previous];
 
     // Stop button (hidden in compact mode)
     self.stopButton = [self createButtonWithSymbol:@"stop.fill"
                                             action:@selector(stopTapped:)
-                                               tag:PlaybackButtonTypeStop];
+                                               tag:(NSInteger)Button::Stop];
     self.stopButton.hidden = self.isCompactMode;
 
     // Play/Pause button
     self.playPauseButton = [self createButtonWithSymbol:@"play.fill"
                                                  action:@selector(playPauseTapped:)
-                                                    tag:PlaybackButtonTypePlayPause];
+                                                    tag:(NSInteger)Button::PlayPause];
 
     // Next button
     self.nextButton = [self createButtonWithSymbol:@"forward.fill"
                                             action:@selector(nextTapped:)
-                                               tag:PlaybackButtonTypeNext];
+                                               tag:(NSInteger)Button::Next];
 
     // Store button views
     [self.buttonViews addObject:self.previousButton];
@@ -129,8 +141,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     button.translatesAutoresizingMaskIntoConstraints = NO;
 
     [NSLayoutConstraint activateConstraints:@[
-        [button.widthAnchor constraintEqualToConstant:28],
-        [button.heightAnchor constraintEqualToConstant:28]
+        [button.widthAnchor constraintEqualToConstant:classic::kButtonSize],
+        [button.heightAnchor constraintEqualToConstant:classic::kButtonSize]
     ]];
 
     return button;
@@ -141,10 +153,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     self.volumeSlider.delegate = self;
     self.volumeSlider.translatesAutoresizingMaskIntoConstraints = NO;
 
-    CGFloat width = self.isCompactMode ? 60 : 100;
     [NSLayoutConstraint activateConstraints:@[
-        [self.volumeSlider.widthAnchor constraintEqualToConstant:width],
-        [self.volumeSlider.heightAnchor constraintEqualToConstant:24]
+        [self.volumeSlider.widthAnchor constraintEqualToConstant:classic::volumeWidth(self.isCompactMode)],
+        [self.volumeSlider.heightAnchor constraintEqualToConstant:classic::kVolumeHeight]
     ]];
 
     [self.buttonViews addObject:self.volumeSlider];
@@ -171,20 +182,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     }
 
     // Add views in current order
-    for (NSNumber *index in self.currentOrder) {
-        NSInteger idx = index.integerValue;
-        if (idx >= 0 && idx < (NSInteger)self.buttonViews.count) {
-            NSView *view = self.buttonViews[idx];
-
-            // Skip hidden items in compact mode
-            if (self.isCompactMode) {
-                if (idx == PlaybackButtonTypeStop || idx == PlaybackButtonTypeTrackInfo) {
-                    continue;
-                }
-            }
-
-            [self.stackView addArrangedSubview:view];
-        }
+    for (const Button button : _order->shown()) {
+        [self.stackView addArrangedSubview:self.buttonViews[(NSUInteger)button]];
     }
 }
 
@@ -194,7 +193,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     self.longPressRecognizer = [[NSPressGestureRecognizer alloc]
                                 initWithTarget:self
                                 action:@selector(handleLongPress:)];
-    self.longPressRecognizer.minimumPressDuration = 0.5;
+    self.longPressRecognizer.minimumPressDuration = classic::kLongPressSeconds;
     [self addGestureRecognizer:self.longPressRecognizer];
 }
 
@@ -232,14 +231,10 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 #pragma mark - State Updates
 
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused {
-    NSString *symbolName;
-    if (!isPlaying) {
-        symbolName = @"play.fill";
-    } else if (isPaused) {
-        symbolName = @"play.fill";
-    } else {
-        symbolName = @"pause.fill";
-    }
+    jl::playback_controls::ControlsState state;
+    state.playing = isPlaying;
+    state.paused = isPaused;
+    NSString *symbolName = state.showsPause() ? @"pause.fill" : @"play.fill";
 
     self.playPauseButton.image = [NSImage imageWithSystemSymbolName:symbolName
                                            accessibilityDescription:nil];
@@ -261,11 +256,24 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 #pragma mark - Button Order
 
 - (NSArray<NSNumber *> *)buttonOrder {
-    return [self.currentOrder copy];
+    return self.currentOrder;
+}
+
+- (NSArray<NSNumber *> *)savedOrder {
+    NSMutableArray<NSNumber *> *order = [NSMutableArray array];
+    for (const std::int64_t number : _order->saved()) {
+        [order addObject:@((NSInteger)number)];
+    }
+    return order;
 }
 
 - (void)setButtonOrder:(NSArray<NSNumber *> *)order {
-    self.currentOrder = [order mutableCopy];
+    std::vector<std::int64_t> numbers;
+    for (NSNumber *number in order) {
+        numbers.push_back(number.integerValue);
+    }
+    _order->set(std::move(numbers));
+    self.currentOrder = order;
     [self arrangeViewsInOrder];
 }
 
@@ -286,9 +294,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         view.wantsLayer = YES;
 
         CABasicAnimation *rotation = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
-        rotation.fromValue = @(-0.03);
-        rotation.toValue = @(0.03);
-        rotation.duration = 0.1;
+        rotation.fromValue = @(-classic::kJiggleRadians);
+        rotation.toValue = @(classic::kJiggleRadians);
+        rotation.duration = classic::kJiggleSeconds;
         rotation.repeatCount = HUGE_VALF;
         rotation.autoreverses = YES;
         [view.layer addAnimation:rotation forKey:@"jiggle"];
@@ -303,6 +311,15 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 #pragma mark - Drag and Drop Source
 
+// In the stack view's coordinates; see ClassicLayout.h
+- (std::vector<jl::Rect>)itemFrames {
+    std::vector<jl::Rect> frames;
+    for (NSView *view in self.stackView.arrangedSubviews) {
+        frames.push_back(coreRect(view.frame));
+    }
+    return frames;
+}
+
 - (void)mouseDown:(NSEvent *)event {
     if (!self.isEditingMode) {
         [super mouseDown:event];
@@ -312,11 +329,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
     // Find which view was clicked
-    for (NSView *view in self.stackView.arrangedSubviews) {
-        if (NSPointInRect(location, view.frame)) {
-            self.draggedView = view;
-            break;
-        }
+    if (const auto index = classic::itemAt(corePoint(location), [self itemFrames])) {
+        self.draggedView = self.stackView.arrangedSubviews[*index];
     }
 }
 
@@ -328,11 +342,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     // Calculate drag distance
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-    NSPoint viewCenter = NSMakePoint(NSMidX(self.draggedView.frame), NSMidY(self.draggedView.frame));
-    CGFloat distance = hypot(location.x - viewCenter.x, location.y - viewCenter.y);
 
     // Start drag if moved enough
-    if (distance > 5) {
+    if (classic::startsDrag(corePoint(location), coreRect(self.draggedView.frame))) {
         NSInteger idx = [self.stackView.arrangedSubviews indexOfObject:self.draggedView];
         NSData *data = [NSKeyedArchiver archivedDataWithRootObject:@(idx)
                                              requiringSecureCoding:NO
@@ -397,17 +409,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
     NSPoint location = [self convertPoint:[sender draggingLocation] fromView:nil];
 
-    // Find target index based on position
-    NSInteger targetIndex = 0;
-    for (NSView *view in self.stackView.arrangedSubviews) {
-        if (location.x > NSMidX(view.frame)) {
-            targetIndex++;
-        } else {
-            break;
-        }
-    }
-
-    self.dropTargetIndex = targetIndex;
+    self.dropTargetIndex = (NSInteger)classic::dropIndex(location.x, [self itemFrames]);
     [self setNeedsDisplay:YES];
 
     return NSDragOperationMove;
@@ -431,26 +433,15 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
                                                                  error:nil];
     if (!sourceIndex) return NO;
 
-    NSInteger srcIdx = sourceIndex.integerValue;
-    NSInteger dstIdx = self.dropTargetIndex;
-
-    if (srcIdx < 0 || srcIdx >= (NSInteger)self.stackView.arrangedSubviews.count) return NO;
-    if (dstIdx < 0) dstIdx = 0;
-    if (dstIdx > (NSInteger)self.stackView.arrangedSubviews.count) {
-        dstIdx = self.stackView.arrangedSubviews.count;
-    }
+    const std::int64_t from = sourceIndex.integerValue;
+    const auto place = _order->move(from, self.dropTargetIndex);
+    if (!place) return NO;
+    self.currentOrder = [self savedOrder];
 
     // Reorder in stack view
-    NSView *view = self.stackView.arrangedSubviews[srcIdx];
+    NSView *view = self.stackView.arrangedSubviews[(NSUInteger)from];
     [self.stackView removeArrangedSubview:view];
-
-    if (dstIdx > srcIdx) dstIdx--;
-    if (dstIdx < 0) dstIdx = 0;
-
-    [self.stackView insertArrangedSubview:view atIndex:dstIdx];
-
-    // Update current order
-    [self updateOrderFromStackView];
+    [self.stackView insertArrangedSubview:view atIndex:(NSInteger)*place];
 
     self.dropTargetIndex = -1;
     [self setNeedsDisplay:YES];
@@ -458,16 +449,6 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     [self.delegate controlsViewDidChangeButtonOrder:self];
 
     return YES;
-}
-
-- (void)updateOrderFromStackView {
-    [self.currentOrder removeAllObjects];
-    for (NSView *view in self.stackView.arrangedSubviews) {
-        NSInteger idx = [self.buttonViews indexOfObject:view];
-        if (idx != NSNotFound) {
-            [self.currentOrder addObject:@(idx)];
-        }
-    }
 }
 
 #pragma mark - Drawing
@@ -479,17 +460,11 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     if (self.isEditingMode && self.dropTargetIndex >= 0) {
         [[NSColor controlAccentColor] setFill];
 
-        CGFloat x = 8;
-        if (self.dropTargetIndex < (NSInteger)self.stackView.arrangedSubviews.count) {
-            NSView *targetView = self.stackView.arrangedSubviews[self.dropTargetIndex];
-            x = NSMinX(targetView.frame) - 2;
-        } else if (self.stackView.arrangedSubviews.count > 0) {
-            NSView *lastView = self.stackView.arrangedSubviews.lastObject;
-            x = NSMaxX(lastView.frame) + 2;
-        }
-
-        NSRect indicator = NSMakeRect(x, 4, 3, self.bounds.size.height - 8);
-        [[NSBezierPath bezierPathWithRoundedRect:indicator xRadius:1.5 yRadius:1.5] fill];
+        NSRect indicator = viewRect(classic::dropLine((std::size_t)self.dropTargetIndex, [self itemFrames],
+                                                      self.bounds.size.height));
+        [[NSBezierPath bezierPathWithRoundedRect:indicator
+                                         xRadius:classic::kDropLineRadius
+                                         yRadius:classic::kDropLineRadius] fill];
     }
 }
 

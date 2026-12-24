@@ -11,6 +11,7 @@
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
 #include "../Core/ShellHostParams.h"
+#include "playback_controls/ControlsState.h"
 
 namespace stacked = playback_controls_host::stacked;
 
@@ -165,8 +166,11 @@ namespace stacked = playback_controls_host::stacked;
 
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused {
     // Paused shows play, as in the classic layout
-    _playPauseButton.showsPause = isPlaying && !isPaused;
-    _trackInfoView.topRowColor = isPlaying ? [NSColor labelColor] : [NSColor secondaryLabelColor];
+    jl::playback_controls::ControlsState state;
+    state.playing = isPlaying;
+    state.paused = isPaused;
+    _playPauseButton.showsPause = state.showsPause();
+    _trackInfoView.topRowColor = state.dimsTrack() ? [NSColor secondaryLabelColor] : [NSColor labelColor];
 }
 
 - (void)updateVolume:(float)volumeDB {

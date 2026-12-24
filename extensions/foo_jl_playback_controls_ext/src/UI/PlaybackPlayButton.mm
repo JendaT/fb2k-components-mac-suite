@@ -6,6 +6,10 @@
 //
 
 #import "PlaybackPlayButton.h"
+#import "ViewGeometry.h"
+#include "playback_controls/PlayButton.h"
+
+namespace play_button = jl::playback_controls::play_button;
 
 @implementation PlaybackPlayButton {
     CGFloat _diameter;
@@ -49,9 +53,7 @@
 }
 
 - (NSRect)circleRect {
-    NSRect bounds = self.bounds;
-    CGFloat d = MIN(_diameter, MIN(NSWidth(bounds), NSHeight(bounds)));
-    return NSMakeRect(NSMidX(bounds) - d / 2, NSMidY(bounds) - d / 2, d, d);
+    return viewRect(play_button::circle(coreRect(self.bounds), _diameter));
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -60,15 +62,8 @@
     NSRect circle = [self circleRect];
     CGContextRef ctx = NSGraphicsContext.currentContext.CGContext;
 
-    CGFloat alpha = 1.0;
-    if (!self.isEnabled) {
-        alpha = 0.35;
-    } else if (self.isHighlighted) {
-        alpha = 0.7;
-    }
-
     CGContextSaveGState(ctx);
-    CGContextSetAlpha(ctx, alpha);
+    CGContextSetAlpha(ctx, play_button::alpha(self.isEnabled, self.isHighlighted));
     CGContextBeginTransparencyLayer(ctx, NULL);
 
     [[NSColor labelColor] setFill];
@@ -77,11 +72,7 @@
     NSImage *icon = _showsPause ? _pauseImage : _playImage;
     if (icon) {
         NSSize size = icon.size;
-        // play.fill is a triangle: nudged right so it looks centred in the circle
-        CGFloat nudge = _showsPause ? 0 : 1;
-        NSRect iconRect = NSMakeRect(round(NSMidX(circle) - size.width / 2 + nudge),
-                                     round(NSMidY(circle) - size.height / 2),
-                                     size.width, size.height);
+        NSRect iconRect = viewRect(play_button::icon(coreRect(circle), {size.width, size.height}, _showsPause));
         // The symbol is a template (black); tint it in its own layer
         CGContextBeginTransparencyLayerWithRect(ctx, NSRectToCGRect(iconRect), NULL);
         [icon drawInRect:iconRect];
