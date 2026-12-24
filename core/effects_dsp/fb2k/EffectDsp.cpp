@@ -4,6 +4,7 @@
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
+#include "effects_dsp/VibratoProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
 
 JL_COMPONENT_BEGIN(effects_dsp)
@@ -14,5 +15,6 @@ template class EffectDsp<IIRFilterProcessor>;
 template class EffectDsp<WahWahProcessor>;
 template class EffectDsp<PhaserProcessor>;
 template class EffectDsp<ChorusProcessor>;
+template class EffectDsp<VibratoProcessor>;
 
 JL_COMPONENT_END

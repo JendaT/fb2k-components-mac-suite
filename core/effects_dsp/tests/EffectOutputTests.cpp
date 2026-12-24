@@ -6,6 +6,7 @@
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
+#include "effects_dsp/VibratoProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
 #include "effects_dsp/PresetCodec.h"
 
@@ -88,3 +89,4 @@ TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
 TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
 TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
 TEST(chorus) { compare<InPlace<ChorusProcessor>>("chorus", 1e-6); }
+TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 1e-6); }
