@@ -1,12 +1,15 @@
 # The foobar2000 SDK's static libraries for Windows, as its .vcxproj files list them.
-# FB2K_SDK_LIBS is a folder where cmake/build_sdk_libs.sh has built them; without it they are built here.
+# cmake/build_sdk_libs.sh builds them once per SDK, into fb2k-sdk-libs/<name of the SDK's folder> in the toolchain
+# folder. FB2K_SDK_LIBS names another folder with them. Without either they are built here.
 set(FB2K_SDK_PATH "${CMAKE_CURRENT_LIST_DIR}/../SDK-2026-10-01" CACHE PATH "foobar2000 SDK")
 get_filename_component(_sdk "${FB2K_SDK_PATH}" REALPATH)
 
-if(NOT DEFINED FB2K_SDK_LIBS AND EXISTS "${FB2K_WIN_TOOLCHAIN}/fb2k-sdk-libs/fb2k_sdk.lib")
-  set(FB2K_SDK_LIBS "${FB2K_WIN_TOOLCHAIN}/fb2k-sdk-libs")
+get_filename_component(_sdk_name "${_sdk}" NAME)
+
+# Not a cache entry: a tree that gets another SDK has to look again.
+if(NOT DEFINED FB2K_SDK_LIBS AND EXISTS "${FB2K_WIN_TOOLCHAIN}/fb2k-sdk-libs/${_sdk_name}/fb2k_sdk.lib")
+  set(FB2K_SDK_LIBS "${FB2K_WIN_TOOLCHAIN}/fb2k-sdk-libs/${_sdk_name}")
 endif()
-set(FB2K_SDK_LIBS "${FB2K_SDK_LIBS}" CACHE PATH "Folder with the SDK's libraries for Windows, already built")
 
 function(_fb2k_sdk_lib name dir)
   cmake_parse_arguments(A "" "" "EXCLUDE" ${ARGN})
