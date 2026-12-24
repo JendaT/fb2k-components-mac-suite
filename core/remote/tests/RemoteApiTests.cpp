@@ -7,6 +7,8 @@
 #include "remote/RemoteApi.h"
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
+#include <fstream>
 
 using namespace jl::remote;
 
@@ -178,6 +180,24 @@ TEST(parseNumber) {
     CHECK(!parseNumber("1.5.2", v));  // two dots
     CHECK(parseNumber("+" + std::string(31, '9'), v) && v == 1e31);  // 32 characters
     CHECK(!parseNumber(std::string(33, '9'), v));  // 33 characters
+}
+
+// numbers.txt holds the bits of the double, or "refused", recorded while strtod did the work.
+TEST(recordedNumbers) {
+    std::ifstream file(JL_FIXTURES "/numbers.txt", std::ios::binary);
+    int lines = 0;
+    for (std::string line; std::getline(file, line); ++lines) {
+        const std::string text = line.substr(line.find('\t') + 1);
+        double v = 0;
+        std::string got = "refused";
+        if (parseNumber(text, v)) {
+            std::uint64_t bits;
+            std::memcpy(&bits, &v, sizeof bits);
+            got = formatItemKey(bits);
+        }
+        CHECK_EQ(got + "\t" + text, line);
+    }
+    CHECK_EQ(lines, 1498);
 }
 
 // Every text of up to 6 of these characters, against strtod in the C locale.

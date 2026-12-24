@@ -127,7 +127,7 @@ bool parseNumber(const std::string& text, double& out) {
     for (char c : text) {
         if (!((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+')) return false;
     }
-    // The page may send a plus sign, which core's parser refuses. A second sign stays an error.
+    // One leading plus sign is accepted, which parseDouble refuses.
     std::string_view number = text;
     if (number[0] == '+') {
         number.remove_prefix(1);
