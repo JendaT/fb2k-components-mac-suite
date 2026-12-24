@@ -310,6 +310,7 @@ struct ViewSettings {
     bool showDbGuides = kDefaultShowDbGuides;
     int topDb = kDefaultTopDb;
     int rangeDb = kDefaultRangeDb;
+    double slopeDbPerOct = kDefaultSlopeTenths / 10.0;   // the levels' tilt around 1 kHz; the readout takes it out
     bool showFreqAxis = kDefaultShowFreqAxis;
     bool showLegend = kDefaultShowLegend;
     int gridOpacity = kDefaultGridOpacity;

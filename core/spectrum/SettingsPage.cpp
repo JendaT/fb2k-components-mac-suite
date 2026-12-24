@@ -253,7 +253,7 @@ std::vector<SettingRow> settingsRows() {
         store.setInt(kKeyMaxHz, std::max(static_cast<int>(hz), getNumber(store, kKeyMinHz, kDefaultMinHz) + 100));
     };
     add(slider(kKeySlopeTenths, kDefaultSlopeTenths, "Slope", 0, kMaxSlopeTenths, "",
-        "Tilts the spectrum around 1 kHz so high frequencies read higher")).format = [](double tenths) { return num::fixed(tenths / 10.0, 1) + " dB/oct"; };
+        "Tilts the drawing around 1 kHz so high frequencies sit higher; the hover readout shows the true level")).format = [](double tenths) { return num::fixed(tenths / 10.0, 1) + " dB/oct"; };
 
     add(heading("Motion"));
     add(choice(kKeySmoothingMode, kDefaultSmoothingMode, "Smoothing mode", {{SmoothingAttackDecay, "Attack / decay"}, {SmoothingRms, "RMS average"}},

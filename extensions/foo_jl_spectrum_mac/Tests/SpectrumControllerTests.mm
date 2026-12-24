@@ -27,6 +27,8 @@ static CFTimeInterval screenTime() { return g_now; }
 namespace {
 session::Playback *g_playback = nullptr;
 bool g_inWindow = false, g_covered = false;
+bool g_settling = false;             // the readout's level is still falling
+int g_redraws = 0;                   // asked for without new levels
 NSInteger g_width = 40;
 NSMenu *g_menu = nil;
 std::shared_ptr<jl::ManualClock> g_clock = std::make_shared<jl::ManualClock>();
@@ -112,6 +114,8 @@ static FakeLink *g_link = nil;
 }
 - (void)reloadSettings {}
 - (NSInteger)autoBarCount { return g_width; }
+- (BOOL)isReadoutSettling { return g_settling; }
+- (void)setNeedsDisplay:(BOOL)needs { g_redraws++; }
 - (void)setSampleRate:(double)rate { g_playback->rate(rate); }
 - (void)clearBars { g_playback->clear(); }
 - (void)setBarsData:(const float *)bars shadow:(const float *)shadow peaks:(const float *)peaks side:(const float *)side count:(NSInteger)count {
@@ -133,7 +137,7 @@ void prepare(session::Playback &playback) {
     stub::makeStream = [] { return std::shared_ptr<visualisation_stream_v2>(std::make_shared<Stream>()); };
     stub::log.clear();
     spectrumServices().settings = jl::makeMemorySettings();
-    g_inWindow = g_covered = false;
+    g_inWindow = g_covered = g_settling = false;
     g_link = nil;
     g_width = 40;
 }
@@ -187,6 +191,32 @@ TEST(sessionAsRecorded) {
         const std::string told = session::script(p, playback, [](double s) { g_clock->advance(std::chrono::duration_cast<jl::MonoTime>(std::chrono::duration<double>(s))); });
         record::compareWithFile([[@(__FILE__) stringByDeletingLastPathComponent] stringByAppendingString:@"/../../../core/spectrum/tests/fixtures/session.txt"].UTF8String, told);
         p.leave();   // AppKit frees the views, and asks more of a window
+    }
+    g_playback = nullptr;
+}
+
+// In silence nothing is drawn, but for a readout whose level still falls.
+TEST(aFallingReadoutGetsFrames) {
+    session::Playback playback;
+    playback.stream.playing = false;
+    @autoreleasepool {
+        prepare(playback);
+        Panel p{panel()};
+        p.enter();
+        p.show();
+        double now = 1;
+        const auto redraws = [&] { g_redraws = 0; p.frame(now += 1 / 60.0); return g_redraws; };
+        redraws();
+        CHECK_EQ(redraws(), 0);
+        g_settling = true;
+        CHECK_EQ(redraws(), 1);
+        CHECK_EQ(redraws(), 1);
+        p.cover(true);
+        CHECK_EQ(redraws(), 0);
+        p.cover(false);
+        g_settling = false;
+        CHECK_EQ(redraws(), 0);
+        p.leave();
     }
     g_playback = nullptr;
 }

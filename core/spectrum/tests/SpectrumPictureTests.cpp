@@ -34,11 +34,12 @@ struct Panel {
     std::string drawing() {
         std::string out;
         drawn::TextCanvas canvas(out);
-        picture.draw(canvas, {scene.size, scene.scale, scene.hostIsDark, scene.mouse});
+        picture.draw(canvas, {scene.size, scene.scale, scene.hostIsDark, scene.mouse, now});
         return out;
     }
 
     scenes::Scene scene;
+    double now = 0;
     std::unique_ptr<jl::SettingsStore> store;
     SpectrumPicture picture{std::make_shared<drawn::SizedText>()};
 };
@@ -128,14 +129,67 @@ TEST(clearedLevelsLeaveTheScales) {
 
 TEST(silenceIsBelowTheScale) {
     Panel p({.name = "", .size = {360, 180}, .mouse = jl::Point{100, 100}});
+    p.set("slope_tenths", 0);
     p.picture.clearLevels();
     CHECK(has(p.drawing(), "\"< -90 dB\""));
 }
 
-// The same anywhere over a bar: it shows the bar's level at its centre.
+// The slope tilts the drawing, by the bar's centre frequency, and not what the
+// readout says of it: bars at the same height have other levels then.
+TEST(readoutLeavesTheSlopeOut) {
+    Panel p({.name = "", .size = {360, 180}, .settings = {{"draw_mode", DrawModeBars}, {"show_db_guides", 0}, {"show_freq_axis", 0},
+             {"freq_scale", FreqScaleLog}, {"min_hz", 125}, {"max_hz", 8000}, {"slope_tenths", 0}}});
+    const std::vector<float> half(6, 0.5f);       // an octave each: 177 Hz to 5.66 kHz
+    p.picture.setLevels(half, half, half, {});
+    const auto over = [&](double x) { p.scene.mouse = jl::Point{x, 100}; return p.drawing(); };
+    CHECK(has(over(30), "\"-45.0 dB\"") && has(over(330), "\"-45.0 dB\""));
+    p.set("slope_tenths", 20);
+    CHECK(has(over(30), "\"-40.0 dB\""));         // 2.5 octaves below 1 kHz, where 2 dB per octave draw it 5 dB lower
+    CHECK(has(over(330), "\"-50.0 dB\""));
+}
+
+// While the curve moves, the box stays where it is and the level holds.
+TEST(readoutHoldsStill) {
+    Panel p({.name = "", .size = {360, 180}, .settings = {{"slope_tenths", 0}}, .mouse = jl::Point{100, 100}});
+    const auto at = [&](double now, float level) {
+        const std::vector<float> flat(24, level);
+        p.picture.setLevels(flat, flat, flat, {});
+        p.now = now;
+        return p.drawing();
+    };
+    const std::string loud = at(1.0, 0.9f), quiet = at(1.1, 0.2f);
+    CHECK(has(loud, "\"-9.0 dB\"") && has(quiet, "\"-9.0 dB\""));
+    const jl::Rect box = readoutBox(loud), then = readoutBox(quiet);
+    CHECK(box.x == then.x && box.y == then.y && box.w == then.w);
+    CHECK(p.picture.isReadoutSettling());
+    for (double now = 1.1; now < 8; now += 0.05) at(now, 0.2f);
+    CHECK(has(at(8, 0.2f), "\"-72.0 dB\""));
+    CHECK(!p.picture.isReadoutSettling());
+
+    at(9, 0.9f);
+    at(9.1, 0.2f);
+    CHECK(p.picture.isReadoutSettling());
+    p.scene.mouse.reset();                        // gone: nothing is held, and no frames are asked for
+    at(9.2, 0.2f);
+    CHECK(!p.picture.isReadoutSettling());
+    p.scene.mouse = jl::Point{100, 100};
+    CHECK(has(at(9.3, 0.2f), "\"-72.0 dB\""));
+}
+
+// The same anywhere over a bar: it shows the bar's level at its centre. Only the box goes with the mouse.
 TEST(readoutOfTheBarUnderTheMouse) {
     Panel p({.name = "", .size = {360, 180}, .settings = {{"draw_mode", DrawModeBars}, {"show_db_guides", 0}}, .count = 8});
-    const auto over = [&](double x) { p.scene.mouse = jl::Point{x, 100}; return p.drawing(); };
+    const auto over = [&](double x) {
+        p.scene.mouse = jl::Point{x, 100};
+        const std::string drawing = p.drawing();
+        std::string said;                         // the crosshair and the dot, and the box's texts without their places
+        for (std::size_t at = drawing.find('"'); at != std::string::npos; at = drawing.find('"', at + 1)) {
+            const std::size_t end = drawing.find('"', at + 1);
+            said += drawing.substr(at, end - at + 1);
+            at = end;
+        }
+        return drawing.substr(0, drawing.find(" rounded ")) + said;
+    };
     const std::string third = over(2 * 45 + 1);
     CHECK_EQ(over(2 * 45 + 0.75 * 45), third);
     CHECK_EQ(over(3 * 45 - 1), third);

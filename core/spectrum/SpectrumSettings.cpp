@@ -169,6 +169,7 @@ ViewSettings getViewSettings(SettingsStore& store) {
     v.showDbGuides = store.getBool(kKeyShowDbGuides, kDefaultShowDbGuides);
     v.topDb = getTopDb(store);
     v.rangeDb = getRangeDb(store);
+    v.slopeDbPerOct = getNumber(store, kKeySlopeTenths, kDefaultSlopeTenths) / 10.0;
     v.showFreqAxis = store.getBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
     v.showLegend = store.getBool(kKeyShowLegend, kDefaultShowLegend);
     v.gridOpacity = getNumber(store, kKeyGridOpacity, kDefaultGridOpacity);

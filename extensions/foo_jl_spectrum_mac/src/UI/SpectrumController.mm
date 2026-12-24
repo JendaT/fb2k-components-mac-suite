@@ -277,7 +277,11 @@ namespace {
         const auto frame = _session->frame(now, visible, jl::spectrum::isPlaying);
         if (frame.lateBy) jl::spectrum::noteLateStart(*frame.lateBy);
         if (frame.live) [self.spectrumView setSampleRate:_session->sampleRate()];
-        if (!frame.changed) return;
+        if (!frame.changed) {
+            // The readout may still be falling after the levels have settled.
+            if (visible && [self.spectrumView isReadoutSettling]) [self.spectrumView setNeedsDisplay:YES];
+            return;
+        }
         const auto &side = _session->side();
         [self.spectrumView setBarsData:_session->bars().data()
                                 shadow:_session->shadow().data()

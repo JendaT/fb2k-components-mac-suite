@@ -24,7 +24,7 @@ row	22	choice	Stereo	Mid + side adds the stereo difference (L-R) as a second lin
 row	23	choice	Frequency scale		0	0	0		Logarithmic=0;Linear=1;Logarithmic (compact bass)=2
 row	24	integer	Lowest frequency		10	2000	0	Hz	
 row	25	integer	Highest frequency	Limited to half the sample rate	1000	24000	0	Hz	
-row	26	slider	Slope	Tilts the spectrum around 1 kHz so high frequencies read higher	0	60	1		
+row	26	slider	Slope	Tilts the drawing around 1 kHz so high frequencies sit higher; the hover readout shows the true level	0	60	1		
 row	27	heading	Motion		0	0	0		
 row	28	choice	Smoothing mode	RMS average averages signal power over time, so levels rise and fall evenly like a real-time analyzer	0	0	0		Attack / decay=0;RMS average=1
 row	29	slider	Smoothing		0	100	1		
