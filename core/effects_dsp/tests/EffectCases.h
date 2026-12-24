@@ -10,6 +10,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -84,12 +85,16 @@ inline std::vector<Case> all() {
             {run(44100, 2, 900), run(44100, 6, 500), run(88200, 6, 500), flush(), run(88200, 6, 300)}, {}},
         {"wahwah", "nan-range", preset(1.5f, 0.7f, 2.5f, 700.0f, nan), {run(44100, 1, 300)}, {}},
 
-        {"phaser", "default", {}, {run(44100, 2, 6000)}, {}},
+        // With feedback the output grows without limit and is NaN after some 50 frames, by default too.
+        {"phaser", "default", {}, {run(44100, 2, 48, {20})}, {}},
+        {"phaser", "default-to-nan", {}, {run(44100, 2, 6000)}, {}},
+        {"phaser", "no-feedback", preset(0.5f, 0.7f, 0.0f, std::int32_t{6}, 0.5f), {run(44100, 2, 6000)}, {}},
+        {"phaser", "one-stage", preset(5.0f, 1.0f, 0.0f, std::int32_t{1}, 1.0f), {run(48000, 1, 10000, uneven)}, {}},
         {"phaser", "strongest", preset(5.0f, 1.0f, 0.99f, std::int32_t{12}, 1.0f), {run(48000, 1, 4000, uneven)}, {}},
-        {"phaser", "too-many-stages", preset(0.5f, 0.7f, 0.7f, std::int32_t{20}, 0.5f), {run(44100, 2, 1500)}, {}},
+        {"phaser", "too-many-stages", preset(0.5f, 0.7f, 0.0f, std::int32_t{20}, 0.5f), {run(44100, 2, 1500)}, {}},
         {"phaser", "no-stages", preset(0.5f, 0.7f, 0.5f, std::int32_t{0}, 0.5f), {run(44100, 2, 300)}, {}},
         {"phaser", "negative-stages", preset(0.5f, 0.7f, 0.5f, std::int32_t{-3}, 0.5f), {run(44100, 2, 300)}, {}},
-        {"phaser", "formats-flush", preset(2.0f, 0.5f, 0.6f, std::int32_t{4}, 0.4f),
+        {"phaser", "formats-flush", preset(2.0f, 0.5f, 0.0f, std::int32_t{4}, 0.4f),
             {run(44100, 10, 700), run(96000, 2, 700), flush(), run(96000, 2, 400)}, {}},
 
         {"chorus", "default", {}, {run(44100, 2, 6000)}, {}},
@@ -260,7 +265,7 @@ inline std::map<std::string, Recording> readRecordings(const std::string& path) 
         for (std::size_t i = 0; i + 16 <= samples.size(); i += 17) {
             r.samples.push_back(std::bit_cast<double>(static_cast<std::uint64_t>(std::stoull(samples.substr(i, 16), nullptr, 16))));
         }
-        out[name] = r;
+        if (!out.emplace(name, r).second) throw std::runtime_error("recorded twice: " + name);
     }
     return out;
 }

@@ -148,6 +148,7 @@ int main(int argc, char** argv) {
         ++count;
         if (!c.stops.empty()) {
             ++stops;
+            effects.flush();                        // or the child writes it too
             const std::string text = stopOf(c);
             if (text.find(c.stops) != std::string::npos) continue;
             std::fprintf(stderr, "%s %s didn't stop at %s: %s\n", c.effect.c_str(), c.name.c_str(), c.stops.c_str(), text.c_str());
