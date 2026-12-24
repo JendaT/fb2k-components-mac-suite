@@ -1,6 +1,7 @@
 // The recorded output of all effects, see EffectCases.h.
 #include "EffectCases.h"
 #include "common/tests/Check.h"
+#include "effects_dsp/ChorusProcessor.h"
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
@@ -86,3 +87,4 @@ TEST(tremolo) { compare<InPlace<TremoloProcessor>>("tremolo", 1e-7); }
 TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
 TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
 TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
+TEST(chorus) { compare<InPlace<ChorusProcessor>>("chorus", 1e-6); }
