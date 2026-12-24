@@ -6,6 +6,7 @@
 //  centre reads 0 dB), selectivity, white noise, DC, reset and hold.
 //
 
+#include "common/Codec.h"
 #include "common/tests/Check.h"
 #include "spectrum/FilterBank.h"
 
@@ -106,6 +107,13 @@ TEST(compactHz) {
     CHECK_THAT(compactHz(999.6) == "1k", "rounds up into kilo");
     CHECK_THAT(compactHz(31.62) == "31.6", "three significant digits");
     CHECK_THAT(compactHz(0.0) == "0", "zero");
+
+    // Every tenth of a hertz up to 24 kHz, as printf wrote them.
+    jl::Fnv1a64 all;
+    for (int i = 0; i <= 240000; ++i) {
+        for (char c : compactHz(i / 10.0) + "\n") all.add((std::uint8_t)c);
+    }
+    CHECK_THAT(all.state == 0xb816e900cfe84445ull, "all texts up to 24 kHz");
 }
 
 TEST(bandTable) {

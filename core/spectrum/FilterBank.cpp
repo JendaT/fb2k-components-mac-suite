@@ -3,11 +3,11 @@
 //
 
 #include "spectrum/FilterBank.h"
+#include "common/Numbers.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstdio>
 #include <numbers>
 
 JL_COMPONENT_BEGIN(spectrum)
@@ -100,9 +100,7 @@ std::string compactHz(double f) {
     const bool kilo = f >= 1000.0;
     const double v = kilo ? f / 1000.0 : f;
     const int intDigits = v >= 100 ? 3 : (v >= 10 ? 2 : 1);
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.*f", std::max(0, 3 - intDigits), v);
-    std::string s = buf;
+    std::string s = jl::num::fixed(v, std::max(0, 3 - intDigits));
     if (s.find('.') != std::string::npos) {
         while (!s.empty() && s.back() == '0') s.pop_back();
         if (!s.empty() && s.back() == '.') s.pop_back();
