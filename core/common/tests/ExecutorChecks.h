@@ -135,6 +135,73 @@ TEST(laneDelayCancelled) {
     CHECK_EQ(ran, 0);
 }
 
+// Tasks that block all threads of a shared pool don't hold up a lane's delay.
+TEST(laneDelayWhileThePoolIsBlocked) {
+    const auto x = newExecutor();
+    const auto lane = x->makeLane("test.blocked", Priority::Default);
+    std::atomic<int> left = 200;
+    std::atomic<bool> ran = false;
+    Flag go;
+    for (int i = 0; i < 200; ++i) x->post(Priority::Default, [&] { go.wait(); --left; });
+    std::this_thread::sleep_for(100ms);                            // so that they have the threads
+    const TimerToken t = lane->after(10ms, [&] { ran = true; });
+    CHECK(pumpUntil([&] { return ran.load(); }));
+    go.set();
+    CHECK(pumpUntil([&] { return left == 0; }));
+}
+
+TEST(delaysKeepTheirOrder) {
+    const auto x = newExecutor();
+    const std::vector<int> expected{0, 1, 2, 3};
+    for (const int first : {0, 4}) {                               // four at once, or a millisecond apart
+        const auto delay = [&](int i) { return Millis(first ? first + i : 0); };
+        int wrongOnMain = 0, wrongOnLane = 0;
+        for (int round = 0; round < 100; ++round) {
+            for (const WhileTracking w : {WhileTracking::Fire, WhileTracking::Wait}) {
+                std::vector<int> seen;
+                std::vector<TimerToken> tokens;
+                for (int i = 0; i < 4; ++i) tokens.push_back(x->after(delay(i), [&, i] { seen.push_back(i); }, w));
+                CHECK(pumpUntil([&] { return seen.size() == 4; }));
+                wrongOnMain += seen != expected;
+            }
+            const auto lane = x->makeLane("test.order", Priority::Default);
+            std::vector<int> seen;
+            std::vector<TimerToken> tokens;
+            Flag all;
+            for (int i = 0; i < 4; ++i) tokens.push_back(lane->after(delay(i), [&, i] { seen.push_back(i); if (seen.size() == 4) all.set(); }));
+            all.wait();
+            CHECK(lane->waitIdle(kLong));
+            wrongOnLane += seen != expected;
+        }
+        CHECK_EQ(wrongOnMain, 0);
+        CHECK_EQ(wrongOnLane, 0);
+    }
+}
+
+// Whether a task ran or was dropped: what it captured may still call the host as it goes.
+TEST(laneIsBusyUntilCapturesAreGone) {
+    struct Slow { Flag& in; Flag& go; ~Slow() { in.set(); go.wait(); } };
+    const auto x = newExecutor();
+    const auto lane = x->makeLane("test.captures", Priority::Default);
+    {
+        Flag in, go;
+        lane->post([s = std::make_shared<Slow>(in, go)] {});
+        in.wait();
+        CHECK(!lane->waitIdle(0ms));
+        go.set();
+        CHECK(lane->waitIdle(kLong));
+    }
+    Flag in, go;
+    lane->suspend();
+    lane->post([s = std::make_shared<Slow>(in, go)] {});
+    std::thread dropper([&] { lane->dropPending(); });
+    in.wait();
+    CHECK(!lane->waitIdle(0ms));
+    go.set();
+    CHECK(lane->waitIdle(kLong));
+    dropper.join();
+}
+
 TEST(laneDrop) {
     const auto x = newExecutor();
     const auto lane = x->makeLane("test.drop", Priority::Default);
@@ -191,6 +258,21 @@ TEST(runAndWaitComesAfterWhatWasPosted) {
         if (seen != std::vector<int>{0, 1, 2, 3, 4, 5}) CHECK(false);
     }
     CHECK_EQ(seen.size(), 6);
+}
+
+// Only its own task may run on the calling thread, which is often main.
+TEST(runAndWaitLeavesTheOthersToWorkers) {
+    const auto x = newExecutor();
+    const auto lane = x->makeLane("test.wait-workers", Priority::Default);
+    int ran = 0, onMain = 0;                                       // without a lock: the lane is one
+    for (int round = 1; round <= 100; ++round) {
+        for (int i = 0; i < 20; ++i) lane->post([&] { ++ran; onMain += x->onMain(); });
+        int before = 0;
+        lane->runAndWait([&] { before = ran; });
+        if (before != round * 20) CHECK_EQ(before, round * 20);
+    }
+    CHECK_EQ(ran, 2000);
+    CHECK_EQ(onMain, 0);
 }
 
 TEST(runAndWaitOnASuspendedLane) {
