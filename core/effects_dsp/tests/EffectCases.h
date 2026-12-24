@@ -277,5 +277,13 @@ inline bool fusesMultiplyAdd() {
     return x * x + y != 0;
 }
 
+// SoundTouch has its own code for x64, which returns stereo in even numbers of frames, so x64 has its own reference.
+inline const char* referenceName() { return fusesMultiplyAdd() ? "effects.txt" : "effects-x64.txt"; }
+
+// Whether the case ends the process here: the x64 code doesn't check this one.
+inline bool stops(const Case& c) {
+    return !c.stops.empty() && (fusesMultiplyAdd() || c.stops != "numSamples > ilength");
+}
+
 } // namespace cases
 JL_COMPONENT_END

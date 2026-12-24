@@ -1,6 +1,6 @@
-// Writes tests/fixtures/effects.txt and presets.txt: what the component's registered effects make of the cases in
+// Writes tests/fixtures/effects.txt (effects-x64.txt with -arch x86_64) and presets.txt: what the component's registered effects make of the cases in
 // tests/EffectCases.h, through the foobar2000 SDK's own interface. It knows the effects only by their GUIDs and
-// src/Effects/*.h, so it can be built from any version of the component, on arm64:
+// src/Effects/*.h, so it can be built from any version of the component:
 //
 //   cd extensions/foo_jl_effects_dsp_mac
 //   S=../../SDK-2026-10-01
@@ -139,14 +139,13 @@ std::string hexOf(const jl::Bytes& data) { return data.empty() ? "-" : jl::hexLo
 
 int main(int argc, char** argv) {
     if (argc != 2) { std::fprintf(stderr, "usage: record_reference <folder>\n"); return 2; }
-    if (!cases::fusesMultiplyAdd()) { std::fprintf(stderr, "record on arm64\n"); return 1; }
     const std::string folder = argv[1];
 
-    std::ofstream effects(folder + "/effects.txt", std::ios::binary);
+    std::ofstream effects(folder + "/" + cases::referenceName(), std::ios::binary);
     int stops = 0, count = 0;
     for (const cases::Case& c : cases::all()) {
         ++count;
-        if (!c.stops.empty()) {
+        if (cases::stops(c)) {
             ++stops;
             effects.flush();                        // or the child writes it too
             const std::string text = stopOf(c);
