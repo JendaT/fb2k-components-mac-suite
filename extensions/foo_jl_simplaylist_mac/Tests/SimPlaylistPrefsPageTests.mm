@@ -69,6 +69,10 @@
 #include <string>
 #include <vector>
 
+// The "?" brings the suite popover's button along (PreferencesCommon.h); the popover needs the
+// foobar2000 SDK, so this page is laid out without it.
+extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+
 using namespace simplaylist::prefs_cards;
 namespace prefs_text = simplaylist::prefs_text;
 
