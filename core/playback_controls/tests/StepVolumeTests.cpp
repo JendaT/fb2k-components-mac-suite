@@ -8,15 +8,10 @@
 //
 
 #include "common/tests/Check.h"
+#include "playback_controls/ClassicLayout.h"
 #include "playback_controls/StepVolume.h"
 
 using namespace jl::playback_controls;
-
-namespace {
-// The classic view's volume widths, full and compact, copied as literals.
-constexpr double kClassicVolumeWidth = 100;
-constexpr double kClassicCompactVolumeWidth = 60;
-}
 
 TEST(customVolumeOff) {
     VolumeDisplay d = displayFor(false, -12.5f, 40, 0, 100);
@@ -58,6 +53,6 @@ TEST(oddRanges) {
 
 TEST(stepperWidth) {
     CHECK_EQ(stepper::kMinWidth, 60.0);               // 16 + 2 + 24 + 2 + 16
-    CHECK(stepper::kMinWidth <= kClassicVolumeWidth);
-    CHECK(stepper::kMinWidth <= kClassicCompactVolumeWidth);
+    CHECK(stepper::kMinWidth <= classic::volumeWidth(false));
+    CHECK(stepper::kMinWidth <= classic::volumeWidth(true));
 }

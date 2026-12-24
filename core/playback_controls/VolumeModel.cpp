@@ -1,0 +1,58 @@
+#include "playback_controls/VolumeModel.h"
+#include "common/Numbers.h"
+
+JL_COMPONENT_BEGIN(playback_controls)
+
+double VolumeModel::sliderFromDb(float db) {
+    if (db <= -100.0f) return 0;
+    if (db >= 0.0f) return 100;
+    return 100.0 + db;
+}
+
+float VolumeModel::dbFromSlider(double slider) {
+    if (slider <= 0) return -100.0f;
+    if (slider >= 100) return 0.0f;
+    return static_cast<float>(slider - 100.0);
+}
+
+void VolumeModel::setDb(float db) {
+    display_.db = db;
+    display_.stepped = false;
+}
+
+void VolumeModel::setSteps(int value, bool canStepDown, bool canStepUp) {
+    display_.stepped = true;
+    display_.value = value;
+    display_.canStepDown = canStepDown;
+    display_.canStepUp = canStepUp;
+}
+
+float VolumeModel::drag(double slider) {
+    setDb(dbFromSlider(slider));
+    return display_.db;
+}
+
+float VolumeModel::toggleMute() {
+    if (muted()) {
+        setDb(beforeMute_);
+    } else {
+        beforeMute_ = display_.db;
+        setDb(-100.0f);
+    }
+    return display_.db;
+}
+
+Speaker VolumeModel::speaker() const {
+    if (muted()) return Speaker::Muted;
+    if (display_.db < -50.0f) return Speaker::NoWaves;
+    if (display_.db < -20.0f) return Speaker::OneWave;
+    if (display_.db < -5.0f) return Speaker::TwoWaves;
+    return Speaker::ThreeWaves;
+}
+
+std::string VolumeModel::tooltip() const {
+    if (muted()) return "Muted";
+    return num::fixed(display_.db, 1) + " dB";
+}
+
+JL_COMPONENT_END
