@@ -126,6 +126,8 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
     BOOL isLastFm = info->protocol == ProtocolLastFm;
     RateLimiter *limiter = isLastFm
         ? [[RateLimiter alloc] initWithTokensPerSecond:LastFm::kTokensPerSecond burstCapacity:LastFm::kBurstCapacity]
+        // Libre.fm blocks clients after a few quick requests
+        : info->protocol == ProtocolGnuFm ? [[RateLimiter alloc] initWithTokensPerSecond:0.2 burstCapacity:2]
         : [[RateLimiter alloc] initWithTokensPerSecond:1 burstCapacity:20];
     ScrobbleCache *cache = [[ScrobbleCache alloc] initWithFileURL:[self queueFileURL]];
     _submitter = [[ScrobbleSubmitter alloc] initWithBackend:backend cache:cache rateLimiter:limiter];
@@ -324,7 +326,7 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
         server = ScrobbleNormalizedServer(typedServer ?: @"", NSStringOrNil(_info->pathSuffix));
         if (!server) return completion(@"Enter the full address, starting with https:// or http://.");
         if (ScrobbleServerIsInsecure(server)) {
-            return completion(@"This address would send your password or token over the internet unencrypted. Use https://.");
+            return completion(@"macOS allows unencrypted http:// only on the local network. Use https:// for this address.");
         }
     }
 

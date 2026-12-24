@@ -90,15 +90,16 @@
         }
 
         // Parse JSON response
-        NSError* jsonError = nil;
         NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data
                                                              options:0
-                                                               error:&jsonError];
-        if (jsonError || ![json isKindOfClass:[NSDictionary class]]) {
+                                                               error:nil];
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? ((NSHTTPURLResponse*)response).statusCode : 200;
+        if (![json isKindOfClass:[NSDictionary class]]) {
+            NSString* message = status == 200 ? @"Unexpected reply from the server"
+                                              : [NSString stringWithFormat:@"HTTP %ld", (long)status];
             dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, jsonError ?: [NSError errorWithDomain:LastFmErrorDomain
-                                                                 code:LastFmErrorOperationFailed
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"Invalid response"}]);
+                completion(nil, LastFmMakeError(LastFmErrorOperationFailed, message));
             });
             return;
         }
@@ -113,8 +114,6 @@
         }
 
         // An HTTP failure without an API error code is a server problem
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
-            ? ((NSHTTPURLResponse*)response).statusCode : 200;
         if (status < 200 || status > 299) {
             NSError* httpError = LastFmMakeError(LastFmErrorOperationFailed,
                 [NSString stringWithFormat:@"HTTP %ld", (long)status]);

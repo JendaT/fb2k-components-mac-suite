@@ -582,10 +582,12 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 ### [Unreleased]
 
 #### Added
+- **More services**: Scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers, any number at once, each with its own queue.
 - **Slideshow**: Header button cycles through Recent Tracks and the top charts; right-click sets interval and screens.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names.
 
 #### Changed
+- **Preferences**: A services list with status replaces the Last.fm account section; the queue table shows the service.
 - **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
 - **Empty and error screens**: Header row stays visible above the message.

@@ -45,7 +45,9 @@ typedef NS_ENUM(NSInteger, ListenBrainzTokenCheck) {
 /// already there; a trailing "/1" is removed. Nil when it isn't an address.
 NSString *_Nullable ScrobbleNormalizedServer(NSString *input, NSString *_Nullable suffix);
 
-/// Whether sending a token to this address would cross the internet unencrypted
+/// Whether sending a token to this address would cross the internet unencrypted.
+/// Matches what macOS allows an app without network exceptions, like foobar2000:
+/// plain http only to this computer, private addresses, .local and bare names.
 BOOL ScrobbleServerIsInsecure(NSString *server);
 
 NS_ASSUME_NONNULL_END

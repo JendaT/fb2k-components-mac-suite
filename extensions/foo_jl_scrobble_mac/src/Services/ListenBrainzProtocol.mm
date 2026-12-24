@@ -22,8 +22,10 @@ static NSDictionary *JSONDictionary(NSData *data) {
         @"submission_client": kClientName,
         @"submission_client_version": version,
     } mutableCopy];
-    if (track.duration > 0) {
-        info[@"duration_ms"] = @(track.duration * 1000);
+    // In seconds: Maloja doesn't read duration_ms, and ListenBrainz refuses a
+    // listen with both, or with more than 24 days
+    if (track.duration > 0 && track.duration <= 24 * 24 * 3600) {
+        info[@"duration"] = @(track.duration);
     }
     if (track.trackNumber > 0) {
         info[@"tracknumber"] = [NSString stringWithFormat:@"%ld", (long)track.trackNumber];
@@ -146,11 +148,13 @@ BOOL ScrobbleServerIsInsecure(NSString *server) {
     NSURLComponents *parts = [NSURLComponents componentsWithString:server];
     if (![parts.scheme isEqual:@"http"]) return NO;
 
-    NSString *host = parts.host.lowercaseString;
-    if ([host isEqual:@"localhost"] || [host isEqual:@"::1"] || [host isEqual:@"[::1]"] ||
-        [host hasSuffix:@".local"] || ![host containsString:@"."]) {
-        return NO;
+    NSString *host = [parts.host.lowercaseString
+        stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"[]"]];
+    if ([host containsString:@":"]) {  // IPv6: loopback, private, link-local
+        return ![host isEqual:@"::1"] &&
+               [host rangeOfString:@"^(f[cd]|fe[89ab])" options:NSRegularExpressionSearch].location == NSNotFound;
     }
+    if ([host isEqual:@"localhost"] || [host hasSuffix:@".local"] || ![host containsString:@"."]) return NO;
     NSArray<NSString *> *octets = [host componentsSeparatedByString:@"."];
     NSCharacterSet *notDigits = NSCharacterSet.decimalDigitCharacterSet.invertedSet;
     for (NSString *octet in octets) {
@@ -159,6 +163,6 @@ BOOL ScrobbleServerIsInsecure(NSString *server) {
     if (octets.count != 4) return YES;
     NSInteger a = octets[0].integerValue, b = octets[1].integerValue;
     BOOL isPrivate = a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) ||
-                     (a == 100 && b >= 64 && b <= 127);  // Last one: Tailscale and other CGNAT
+                     (a == 169 && b == 254);
     return !isPrivate;
 }

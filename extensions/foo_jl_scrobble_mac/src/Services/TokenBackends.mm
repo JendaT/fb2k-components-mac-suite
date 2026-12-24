@@ -92,7 +92,10 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
         if (check == ListenBrainzTokenInvalid) {
             return completion([ScrobbleSignInResult failure:@"The server rejected this token."]);
         }
-        if (check == ListenBrainzTokenUnknown && status != 200) {
+        // listenbrainz.org may answer with a bot check instead of JSON. Anywhere
+        // else a web page means the address is wrong.
+        BOOL mayBeBotCheck = status == 200 && [server isEqualToString:@"https://api.listenbrainz.org"];
+        if (check == ListenBrainzTokenUnknown && !mayBeBotCheck) {
             return completion([ScrobbleSignInResult failure:
                 [NSString stringWithFormat:@"No ListenBrainz service at this address (HTTP %ld).", (long)status]]);
         }
@@ -177,7 +180,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
         if (status == 0) return completion(NoReply(error));
         if (IsRedirect(status)) return completion(NotFollowed(status, headers));
         NSDictionary *reply = Dictionary(data);
-        if (mayRenew && [AtProtoProtocol isExpiredSessionStatus:status reply:reply]) {
+        if (mayRenew && [AtProtoProtocol needsNewSessionForStatus:status reply:reply]) {
             self->_accessToken = nil;
             return [self write:record key:key mayRenew:NO completion:completion];
         }

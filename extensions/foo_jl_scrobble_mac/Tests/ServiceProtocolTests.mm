@@ -53,7 +53,8 @@ int main(void) {
         CHECK([listen[@"listened_at"] isEqual:@1750000000], "start time");
         CHECK([meta[@"artist_name"] isEqual:@"Björk & Co"] && [meta[@"track_name"] isEqual:@"Song"], "names");
         CHECK(meta[@"release_name"] == nil, "no empty release name");
-        CHECK([meta[@"additional_info"][@"duration_ms"] isEqual:@200000], "duration in ms");
+        CHECK([meta[@"additional_info"][@"duration"] isEqual:@200], "duration in seconds");
+        CHECK(meta[@"additional_info"][@"duration_ms"] == nil, "not both durations");
         t.album = @"Album";
         t.trackNumber = 3;
         meta = [ListenBrainzProtocol nowPlayingForTrack:t clientVersion:@"9"][@"payload"][0][@"track_metadata"];
@@ -115,10 +116,11 @@ int main(void) {
     {
         g_context = "insecure";
         for (NSString *s in @[@"https://x.org", @"http://localhost:1", @"http://127.0.0.1", @"http://192.168.1.5:42010",
-                              @"http://10.0.0.2", @"http://172.20.0.1", @"http://100.100.1.1", @"http://nas", @"http://nas.local"]) {
+                              @"http://10.0.0.2", @"http://172.20.0.1", @"http://[::1]:80", @"http://[fd00::1]", @"http://nas", @"http://nas.local"]) {
             CHECK(!ScrobbleServerIsInsecure(s), s.UTF8String);
         }
-        for (NSString *s in @[@"http://x.org", @"http://8.8.8.8", @"http://172.32.0.1", @"http://10.evil.com", @"http://10.0.0.evil"]) {
+        for (NSString *s in @[@"http://x.org", @"http://8.8.8.8", @"http://172.32.0.1", @"http://10.evil.com", @"http://10.0.0.evil",
+                              @"http://100.100.1.1", @"http://[2001:db8::1]"]) {
             CHECK(ScrobbleServerIsInsecure(s), s.UTF8String);
         }
     }
@@ -159,7 +161,9 @@ int main(void) {
         CHECK([AtProtoProtocol resultForStatus:401 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomeNeedsSignIn, "401");
         CHECK([AtProtoProtocol resultForStatus:400 reply:@{@"error": @"InvalidRequest"} headers:nil].outcome == ScrobbleSubmitOutcomeDrop, "invalid record");
         CHECK([AtProtoProtocol resultForStatus:503 reply:nil headers:nil].outcome == ScrobbleSubmitOutcomeRetry, "503");
-        CHECK([AtProtoProtocol isExpiredSessionStatus:400 reply:@{@"error": @"ExpiredToken"}], "expired");
+        CHECK([AtProtoProtocol needsNewSessionForStatus:400 reply:@{@"error": @"ExpiredToken"}], "expired");
+        CHECK([AtProtoProtocol needsNewSessionForStatus:400 reply:@{@"error": @"InvalidToken"}], "invalid token");
+        CHECK(![AtProtoProtocol needsNewSessionForStatus:400 reply:@{@"error": @"InvalidRequest"}], "bad record is not the token");
     }
     }  // autoreleasepool
 

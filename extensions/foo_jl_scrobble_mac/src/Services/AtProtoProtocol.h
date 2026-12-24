@@ -29,12 +29,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Where the identity document of a DID is published
 + (nullable NSURL *)identityURLForDID:(NSString *)did;
 
-/// `error` is the reply's "error" string
 + (ScrobbleSubmitResult *)resultForStatus:(NSInteger)status
                                     reply:(nullable NSDictionary *)reply
                                   headers:(nullable NSDictionary *)headers;
 
-+ (BOOL)isExpiredSessionStatus:(NSInteger)status reply:(nullable NSDictionary *)reply;
+/// The access token is no longer good; the app password may still be
++ (BOOL)needsNewSessionForStatus:(NSInteger)status reply:(nullable NSDictionary *)reply;
 
 @end
 

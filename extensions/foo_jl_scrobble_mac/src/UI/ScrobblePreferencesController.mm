@@ -114,7 +114,7 @@
     };
 
     // ===== Title (non-bold, matches foobar2000 style) =====
-    NSTextField *title = JLCreatePreferencesTitle(@"Scrobbler");
+    NSTextField *title = JLCreatePreferencesTitle(@"Last.fm Scrobbler");
     addRow(title, 30);
     JLAddPreferencesInfoButton(container, title, self, @selector(showComponentInfo:));
 

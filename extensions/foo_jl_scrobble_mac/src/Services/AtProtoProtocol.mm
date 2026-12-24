@@ -83,8 +83,9 @@ static BOOL Matches(NSString *text, NSString *pattern) {
     return nil;
 }
 
-+ (BOOL)isExpiredSessionStatus:(NSInteger)status reply:(NSDictionary *)reply {
-    return (status == 400 || status == 401) && [reply[@"error"] isEqual:@"ExpiredToken"];
++ (BOOL)needsNewSessionForStatus:(NSInteger)status reply:(NSDictionary *)reply {
+    return status == 401 || (status == 400 && ([reply[@"error"] isEqual:@"ExpiredToken"] ||
+                                               [reply[@"error"] isEqual:@"InvalidToken"]));
 }
 
 + (ScrobbleSubmitResult *)resultForStatus:(NSInteger)status reply:(NSDictionary *)reply headers:(NSDictionary *)headers {

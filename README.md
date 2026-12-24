@@ -246,6 +246,7 @@ Last.fm integration for scrobbling and now-playing updates. An absolute necesity
 - Automatic track scrobbling after 50% or 4 minutes
 - Now Playing notifications
 - Browser-based Last.fm authentication
+- Also scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers
 - Offline queue with automatic retry
 - Library-only and dynamic source filtering
 

@@ -5,10 +5,12 @@ All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in
 ## [Unreleased]
 
 ### Added
+- **More services**: Scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and other GNU FM or ListenBrainz servers, any number at once, each with its own queue; connect them in the preferences.
 - **Slideshow**: New header button cycles through Recent Tracks, Top Albums, Top Artists and Top Tracks; right-click sets the interval (5 s to 1 hour) and which screens are included.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names, ready to copy.
 
 ### Changed
+- **Preferences**: A services list with status replaces the Last.fm account section and the session counter; the queue table shows the service.
 - **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
 - **Empty and error screens**: The header row stays visible above the message.

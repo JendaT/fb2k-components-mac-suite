@@ -19,12 +19,13 @@
 JL_COMPONENT_ABOUT(
     "Last.fm Scrobbler",
     SCROBBLE_VERSION,
-    "Scrobbles to Last.fm and shows your stats in a layout widget.\n\n"
+    "Scrobbles to Last.fm and other services, and shows your Last.fm stats in a layout widget.\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
     "- Automatic scrobbling after 50% or 4 minutes played\n"
     "- Now Playing notifications\n"
+    "- Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers\n"
     "- Browser-based Last.fm authentication\n"
     "- Offline queue with automatic retry\n"
     "- Scrobble queue viewer in preferences\n"

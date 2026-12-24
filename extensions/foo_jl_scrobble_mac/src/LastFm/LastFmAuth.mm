@@ -6,6 +6,7 @@
 //
 
 #import "LastFmAuth.h"
+#import "../Services/ScrobblePolicy.h"
 #import "LastFmClient.h"
 #import "LastFmConstants.h"
 #import "LastFmErrors.h"
@@ -138,7 +139,9 @@
 - (void)startPolling {
     __weak typeof(self) weakSelf = self;
 
-    _pollTimer = [NSTimer scheduledTimerWithTimeInterval:LastFm::kAuthPollInterval
+    // Libre.fm blocks clients that ask more often than every few seconds
+    NSTimeInterval interval = _client.endpoint.isLastFm ? LastFm::kAuthPollInterval : 10;
+    _pollTimer = [NSTimer scheduledTimerWithTimeInterval:interval
                                                  repeats:YES
                                                    block:^(NSTimer* timer) {
         [weakSelf checkTokenApproval];
@@ -178,7 +181,9 @@
 
         if (session) {
             [strongSelf handleAuthSuccess:session];
-        } else if (error.code == LastFmErrorNotAuthorized) {
+        } else if (error.code == LastFmErrorNotAuthorized ||
+                   ScrobbleActionForError(error) == ScrobbleErrorActionRetry) {
+            // Not approved yet, or a passing problem: the timeout ends it
             strongSelf.state = LastFmAuthStateWaitingForApproval;
         } else {
             [strongSelf handleAuthError:error];
