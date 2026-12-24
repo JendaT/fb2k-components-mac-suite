@@ -4,7 +4,7 @@
 //
 //  Volume control: a dB slider with a mute button or, for an output with
 //  foobar2000's custom volume (a UPnP renderer, for one), "-", the device's
-//  value and "+" in the same width. See Core/StepVolume.h.
+//  value and "+" in the same width. See core/playback_controls/StepVolume.h.
 //
 
 #pragma once

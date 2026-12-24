@@ -1,6 +1,5 @@
 //
 //  StepVolume.h
-//  foo_jl_playback_controls_ext
 //
 //  What the volume control shows. Most outputs take a dB volume, and the
 //  slider sets it. Some, such as UPnP renderers, use foobar2000's custom
@@ -13,12 +12,13 @@
 //  The stepper sits inside VolumeSliderView, in the width the host gives the
 //  slider, so it is never wider than the slider it replaces.
 //
-//  Plain C++, no SDK. Tested by Tests/StepVolumeTests.cpp.
+//  Tested by tests/StepVolumeTests.cpp.
 //
 
 #pragma once
+#include "common/Base.h"
 
-namespace playback_controls_volume {
+JL_COMPONENT_BEGIN(playback_controls)
 
 struct VolumeDisplay {
     bool stepped = false;      // "-" value "+" in place of the slider
@@ -28,10 +28,10 @@ struct VolumeDisplay {
     bool canStepUp = true;
 };
 
-// customActive, value, min and max from playback_control_v3; db from
-// get_volume(). A device that reports no usable range (max <= min) leaves
-// both buttons on: the core ignores a step it can't take.
-inline VolumeDisplay displayFor(bool customActive, float db, int value, int min, int max) {
+// All but db come from playback_control_v3, db from get_volume(). A device
+// that reports no usable range (highest <= lowest) leaves both buttons on:
+// the core ignores a step it can't take.
+inline VolumeDisplay displayFor(bool customActive, float db, int value, int lowest, int highest) {
     VolumeDisplay d;
     if (!customActive) {
         d.db = db;
@@ -39,9 +39,9 @@ inline VolumeDisplay displayFor(bool customActive, float db, int value, int min,
     }
     d.stepped = true;
     d.value = value;
-    if (max > min) {
-        d.canStepDown = value > min;
-        d.canStepUp = value < max;
+    if (highest > lowest) {
+        d.canStepDown = value > lowest;
+        d.canStepUp = value < highest;
     }
     return d;
 }
@@ -56,4 +56,4 @@ constexpr double kValueMinWidth = 24;  // three digits at 11 pt, with the label'
 constexpr double kMinWidth = 2 * kButtonWidth + 2 * kGap + kValueMinWidth;  // 60
 }  // namespace stepper
 
-}  // namespace playback_controls_volume
+JL_COMPONENT_END

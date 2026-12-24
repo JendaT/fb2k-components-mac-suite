@@ -14,6 +14,7 @@
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/ShellHostParams.h"
+#include "playback_controls/StepVolume.h"
 #include "TestHarness.h"
 
 #include <map>
@@ -163,6 +164,9 @@ void testStackedMeasurements() {
     CHECK(stacked::kPlayButtonSize <= stacked::kControlsRowHeight, "Play/Pause fits row 2");
     CHECK(stacked::kButtonSize <= stacked::kControlsRowHeight, "the other buttons fit row 2");
     CHECK(stacked::kVolumeHeight <= stacked::kControlsRowHeight, "the volume fits row 2");
+    CHECK(jl::playback_controls::stepper::kMinWidth <= stacked::kVolumeWidth, "the stepper fits the volume's width");
+    CHECK(jl::playback_controls::stepper::kButtonHeight <= stacked::kVolumeHeight,
+          "the stepper's buttons fit the volume's height");
 
     g_context = "stacked measurements: JL Shell's slots";
     CHECK(kStackedFixedWidth <= kShellControlsWidth, "row 2's fixed part fits the 320 pt controls slot");

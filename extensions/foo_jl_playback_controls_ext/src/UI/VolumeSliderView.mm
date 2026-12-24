@@ -6,9 +6,9 @@
 //
 
 #import "VolumeSliderView.h"
-#include "../Core/StepVolume.h"
+#include "playback_controls/StepVolume.h"
 
-namespace stepper = playback_controls_volume::stepper;
+namespace stepper = jl::playback_controls::stepper;
 
 @interface VolumeSliderView ()
 

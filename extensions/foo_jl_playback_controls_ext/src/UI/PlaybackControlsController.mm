@@ -11,7 +11,7 @@
 #import "PlaybackControlsStackedView.h"
 #import "../Core/PlaybackControlsConfig.h"
 #include "../Core/ShellHostParams.h"
-#include "../Core/StepVolume.h"
+#include "playback_controls/StepVolume.h"
 
 using playback_controls_host::Layout;
 
@@ -270,7 +270,7 @@ static __weak PlaybackControlsController *s_activeController = nil;
             const int min = custom ? pc->custom_volume_min() : 0;
             const int max = custom ? pc->custom_volume_max() : 0;
             self.currentVolume = pc->get_volume();
-            const auto shown = playback_controls_volume::displayFor(
+            const auto shown = jl::playback_controls::displayFor(
                 custom, self.currentVolume, custom ? pc->custom_volume_get() : 0, min, max);
 
             if (shown.stepped) {
