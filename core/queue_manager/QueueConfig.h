@@ -13,6 +13,9 @@
 
 JL_COMPONENT_BEGIN(queue_manager)
 
+// A stored name is this prefix followed by one of the keys below.
+static const char* const kConfigPrefix = "foo_jl_queue_manager.";
+
 // Config keys
 static const char* const kKeyVisibleColumns = "visible_columns";
 static const char* const kKeyColumnWidthsJson = "column_widths_json";

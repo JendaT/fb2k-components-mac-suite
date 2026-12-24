@@ -10,10 +10,10 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 
-namespace queue_config {
+#include "CoreNames.h"
+#include "queue_manager/QueueConfig.h"
 
-// Config key prefix for this component
-static const char* const kConfigPrefix = "foo_jl_queue_manager.";
+namespace queue_config {
 
 // Get integer config value with default
 inline int64_t getConfigInt(const char* key, int64_t defaultVal) {

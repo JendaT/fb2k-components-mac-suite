@@ -25,12 +25,16 @@ static void check(bool condition, const char* name) {
     }
 }
 
-static void checkText(const char* got, const char* want) {
+static void checkText(const std::string& got, const char* want) {
     g_checks++;
-    if (std::string(got) != want) {
+    if (got != want) {
         g_failures++;
-        printf("FAIL: got \"%s\" want \"%s\"\n", got, want);
+        printf("FAIL: got \"%s\" want \"%s\"\n", got.c_str(), want);
     }
+}
+
+static std::string storedName(const char* key) {
+    return std::string(kConfigPrefix) + key;
 }
 
 static std::string describe(const ColumnInfo& c) {
@@ -40,13 +44,13 @@ static std::string describe(const ColumnInfo& c) {
 }
 
 int main() {
-    checkText(kKeyVisibleColumns, "visible_columns");
-    checkText(kKeyColumnWidthsJson, "column_widths_json");
-    checkText(kKeyTransparentBackground, "transparent_background");
-    checkText(kKeyPersistQueue, "persist_queue");
-    checkText(kKeySavedQueue, "saved_queue");
-    checkText(kKeyStopAfterQueue, "stop_after_queue");
-    checkText(kKeyStopAfterQueueOnce, "stop_after_queue_once");
+    checkText(storedName(kKeyVisibleColumns), "foo_jl_queue_manager.visible_columns");
+    checkText(storedName(kKeyColumnWidthsJson), "foo_jl_queue_manager.column_widths_json");
+    checkText(storedName(kKeyTransparentBackground), "foo_jl_queue_manager.transparent_background");
+    checkText(storedName(kKeyPersistQueue), "foo_jl_queue_manager.persist_queue");
+    checkText(storedName(kKeySavedQueue), "foo_jl_queue_manager.saved_queue");
+    checkText(storedName(kKeyStopAfterQueue), "foo_jl_queue_manager.stop_after_queue");
+    checkText(storedName(kKeyStopAfterQueueOnce), "foo_jl_queue_manager.stop_after_queue_once");
 
     checkText(kDefaultVisibleColumns, "queue_index,artist_title,duration");
     checkText(kDefaultColumnWidthsJson, "{}");
@@ -67,7 +71,7 @@ int main() {
     const size_t count = sizeof(columns) / sizeof(columns[0]);
     check(kAvailableColumnsCount == count, "number of columns");
     for (size_t i = 0; i < count && i < kAvailableColumnsCount; i++) {
-        checkText(describe(kAvailableColumns[i]).c_str(), columns[i]);
+        checkText(describe(kAvailableColumns[i]), columns[i]);
         check(findColumn(kAvailableColumns[i].identifier) == &kAvailableColumns[i], "column found by identifier");
     }
     check(findColumn("") == nullptr, "empty identifier");
