@@ -4,17 +4,12 @@
 
 #include "remote/HttpRequest.h"
 
-#include <cctype>
+#include "common/Text.h"
 #include <cstdlib>
 
 JL_COMPONENT_BEGIN(remote)
 
 namespace {
-
-std::string toLower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
 
 std::string trim(const std::string& s) {
     size_t b = 0, e = s.size();
@@ -97,7 +92,7 @@ ParseResult parseRequest(const std::string& buffer) {
         if (colon == std::string::npos || colon == 0) return error(400);
         const std::string name = line.substr(0, colon);
         if (name.find(' ') != std::string::npos || name.find('\t') != std::string::npos) return error(400);
-        req.headers.emplace(toLower(name), trim(line.substr(colon + 1)));
+        req.headers.emplace(text::lowerAscii(name), trim(line.substr(colon + 1)));
     }
 
     if (!req.header("transfer-encoding").empty()) return error(501);
