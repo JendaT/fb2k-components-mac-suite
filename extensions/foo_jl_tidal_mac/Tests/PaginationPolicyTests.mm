@@ -49,12 +49,30 @@ static void testDegenerateLimit(void) {
              JLTidalPageActionDone, "negative limit never pages");
 }
 
+static void testStatedTotal(void) {
+    CHECK_EQ([Policy actionAfterPageCount:3 accumulated:3 total:5 limit:50 ceiling:10000],
+             JLTidalPageActionContinue, "short page below the total continues");
+    CHECK_EQ([Policy actionAfterPageCount:2 accumulated:5 total:5 limit:50 ceiling:10000],
+             JLTidalPageActionDone, "total reached");
+    CHECK_EQ([Policy actionAfterPageCount:50 accumulated:50 total:50 limit:50 ceiling:10000],
+             JLTidalPageActionDone, "full page at the total is the last");
+    CHECK_EQ([Policy actionAfterPageCount:0 accumulated:3 total:5 limit:50 ceiling:10000],
+             JLTidalPageActionDone, "an empty page ends it, below the total");
+    CHECK_EQ([Policy actionAfterPageCount:50 accumulated:50 total:0 limit:50 ceiling:10000],
+             JLTidalPageActionContinue, "a full page past the total: the total is wrong");
+    CHECK_EQ([Policy actionAfterPageCount:3 accumulated:10000 total:20000 limit:50 ceiling:10000],
+             JLTidalPageActionFailCeiling, "the ceiling holds");
+    CHECK_EQ([Policy actionAfterPageCount:3 accumulated:3 total:-1 limit:50 ceiling:10000],
+             JLTidalPageActionDone, "no total: a short page is the last");
+}
+
 int main(void) {
     @autoreleasepool {
         testShortPageCompletes();
         testFullPageContinues();
         testCeilingFailsHard();
         testDegenerateLimit();
+        testStatedTotal();
     }
     return testHarnessFinish("PaginationPolicyTests");
 }

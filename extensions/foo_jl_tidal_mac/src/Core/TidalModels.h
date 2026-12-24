@@ -18,6 +18,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly) NSString *trackID;
 @property (nonatomic, copy, readonly) NSString *title;
 @property (nonatomic, copy, readonly, nullable) NSString *artist;
+@property (nonatomic, copy, readonly, nullable) NSString *artistID;  // the main artist's
 @property (nonatomic, copy, readonly, nullable) NSString *album;
 @property (nonatomic, copy, readonly, nullable) NSString *albumID;  // for "Go to Album"
 @property (nonatomic, copy, readonly, nullable) NSString *albumArtist;

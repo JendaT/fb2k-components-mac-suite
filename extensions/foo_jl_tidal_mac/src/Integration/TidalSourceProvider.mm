@@ -2,19 +2,20 @@
 //  TidalSourceProvider.mm
 //  foo_jl_tidal_mac
 //
-//  Converts between jl_source_api.h's types and tidal::SourceEngine's, and
+//  Converts between jl_source_api_v2.h's types and tidal::SourceEngine's, and
 //  stores track info in the metadb before a resolve delivers: nothing else
 //  reads it for the host, and a handle without info has no title.
 //
 
 #include "../fb2k_sdk.h"
-#include "../../../../shared/jl_source_api.h"
+#include "../../../../shared/jl_source_api_v2.h"
 #include "TidalSourceProvider.h"
 #include "TidalInputDecoder.h"
 #include "TidalPrefsGuid.h"
 #import "../API/RateLimiter.h"
 #include "../Core/TidalLog.h"
 #include "../Core/TidalQuit.h"
+#import "../Core/TidalRelated.h"
 #include "../Core/TidalSourceGuid.h"
 #include "../Core/URLUtils.h"
 #import "../Services/TidalAuthService.h"
@@ -43,6 +44,8 @@ static_assert((uint32_t)ts_status_ok == jl_source_ok && (uint32_t)ts_status_canc
               (uint32_t)ts_status_offline == jl_source_offline &&
               (uint32_t)ts_status_rate_limited == jl_source_rate_limited &&
               (uint32_t)ts_status_timeout == jl_source_timeout);
+static_assert((uint32_t)ts_relation_radio == jl_relation_radio && (uint32_t)ts_relation_album == jl_relation_album &&
+              (uint32_t)ts_relation_artist == jl_relation_artist);
 static_assert(ts_total_unknown == jl_total_unknown && jl_total_unknown == UINT32_MAX);
 
 // Runs `body`, letting neither a C++ nor an Objective-C exception out. False
@@ -252,7 +255,7 @@ void failLater(std::shared_ptr<Delivery> delivery) {
     });
 }
 
-class TidalSourceProvider : public jl_source_provider {
+class TidalSourceProvider : public jl_source_provider_v2 {
 public:
     GUID get_guid() override { return kTidalSourceGuid; }
     void get_name(pfc::string_base &out) override { out = "TIDAL"; }
@@ -321,6 +324,22 @@ public:
         });
         if (!started) failLater(delivery);
         return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
+    }
+
+    // A TIDAL track has one subsong.
+    bool related(const char *location, uint32_t, jl_relation relation, jl_entity_kind &kind,
+                 pfc::string_base &id) override {
+        bool found = false;
+        guarded("related", [&] {
+            const auto ref = relatedRef((ts_relation)relation, location ? location : "", [](NSString *trackID) {
+                return [[JLTidalStreamResolver shared] cachedTrackForID:trackID];
+            });
+            if (!ref) return;
+            id = ref->id.c_str();
+            kind = (jl_entity_kind)ref->kind;
+            found = true;
+        });
+        return found;
     }
 };
 

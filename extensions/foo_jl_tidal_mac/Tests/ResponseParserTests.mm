@@ -196,6 +196,20 @@ static void testPlainItemLists(void) {
     CHECK_STREQ(playlists[0].playlistUUID, @"pl-1", "playlist uuid");
 }
 
+static void testArtistID(void) {
+    NSMutableDictionary *d = [trackDict(@"1", @"T", nil) mutableCopy];
+    CHECK([Parser tracksFromItems:@[d]][0].artistID == nil, "artist without an id -> nil");
+    NSArray *artists = @[@{@"id": @8, @"name": @"First"}, @{@"id": @9, @"name": @"Second"}];
+    d[@"artists"] = artists;
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"8", "no id on artist -> the first of artists");
+    d[@"artist"] = @{@"id": @7, @"name": @"Artist"};
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"7", "artist.id wins, stringified");
+    d[@"artist"] = [NSNull null];
+    CHECK_STREQ([Parser tracksFromItems:@[d]][0].artistID, @"8", "null artist -> the first of artists");
+    d[@"artists"] = @[@{@"id": [NSNull null], @"name": @"First"}];
+    CHECK([Parser tracksFromItems:@[d]][0].artistID == nil, "null ids -> nil");
+}
+
 static void testDisplayTitle(void) {
     NSMutableDictionary *d = [trackDict(@"1", @"Breakfast", nil) mutableCopy];
     CHECK_STREQ([Parser tracksFromItems:@[d]][0].displayTitle, @"Breakfast", "no version -> title alone");
@@ -225,6 +239,36 @@ static void testWrappedItemLists(void) {
         @{@"item": @{@"id": @5, @"title": @"FavLP"}}]];
     CHECK_EQ(albums.count, (NSUInteger)1, "wrapped album parsed");
     CHECK_STREQ(albums[0].title, @"FavLP", "wrapped album title");
+}
+
+static void testListingPages(void) {
+    NSDictionary *good = @{@"items": @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"uuid": @"pl-2", @"title": @"Mix"}],
+                           @"totalNumberOfItems": @7};
+    JLTidalListingPage *page = [Parser playlistPageFromResponse:good strict:YES];
+    CHECK(page.entries.count == 2 && page.itemCount == 2 && page.total == 7, "every entry read");
+    page = [Parser playlistPageFromResponse:@{@"items": @[]} strict:YES];
+    CHECK(page != nil && page.itemCount == 0 && page.total == -1, "an empty listing is a listing");
+
+    NSDictionary *bad = @{@"items": @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"title": @"No id"}]};
+    CHECK([Parser playlistPageFromResponse:bad strict:YES] == nil, "strict: an entry without an id");
+    page = [Parser playlistPageFromResponse:bad strict:NO];
+    CHECK(page.entries.count == 1 && page.itemCount == 2, "lenient: left out, but counted");
+
+    for (id json in @[@{}, @{@"items": [NSNull null]}, @[], [NSNull null]]) {
+        CHECK([Parser trackPageFromResponse:json strict:YES] == nil, "strict: no items is not empty");
+        CHECK_EQ([Parser trackPageFromResponse:json strict:NO].itemCount, (NSInteger)0, "lenient: no items is empty");
+    }
+
+    // A video is no track; a withdrawn track is one; a null entry is a gap.
+    NSDictionary *withdrawn = @{@"id": @3, @"title": @"Gone", @"streamReady": @NO, @"allowStreaming": @NO};
+    NSArray *mixed = @[@{@"item": trackDict(@"1", @"A", nil), @"type": @"track"},
+                       @{@"item": @{@"id": @2, @"title": @"Clip"}, @"type": @"video"},
+                       @{@"id": @4, @"title": @"Clip", @"type": @"Music Video"}, withdrawn];
+    page = [Parser trackPageFromResponse:@{@"items": mixed} strict:YES];
+    CHECK(page.itemCount == 4 && page.entries.count == 2, "videos are counted, not read");
+    CHECK_STREQ([page.entries.lastObject trackID], @"3", "a withdrawn track reads as a track");
+    NSArray *gap = [mixed arrayByAddingObject:@{@"item": [NSNull null], @"type": @"track"}];
+    CHECK([Parser trackPageFromResponse:@{@"items": gap} strict:YES] == nil, "strict: a null track");
 }
 
 // GET /v1/albums/<id>: the saver files and tags downloads by this artist,
@@ -375,8 +419,10 @@ int main(void) {
         testSessionsResponse();
         testRefreshResponse();
         testPlainItemLists();
+        testArtistID();
         testDisplayTitle();
         testWrappedItemLists();
+        testListingPages();
         testSingleAlbumResponse();
         testFolderItems();
         testFolderListing();

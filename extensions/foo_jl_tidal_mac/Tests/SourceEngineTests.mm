@@ -181,7 +181,8 @@ static SourceEngine makeEngine(JLTidalAPI *api, JLTidalTrackSeeder seeder = nil)
     JLTidalAPI *source = [api sourceClient];
     SourceEngineDeps deps;
     deps.search = [[JLTidalSearchService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
-    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
+    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed
+                                                 albumArtists:nil];
     deps.hasSession = [] { return g_signedIn.load(); };
     deps.lastRefresh = [] { return g_refresh.load(); };
     deps.rateLimitDelay = [] { return g_rateLimitDelay; };
@@ -240,6 +241,9 @@ static StubReply *catalogueReply(NSURLRequest *request) {
     }
     if ([path isEqualToString:@"/v1/artists/9/toptracks"]) {
         return [StubReply status:200 json:@{@"items": trackItems(900, 2)}];
+    }
+    if ([path isEqualToString:@"/v1/tracks/31/radio"]) {
+        return [StubReply status:200 json:@{@"items": trackItems(31, 3)}];
     }
     if ([path isEqualToString:@"/v1/search"]) {
         NSString *query = queryValue(request.URL, @"query");
@@ -650,6 +654,43 @@ static void testResolve(void) {
     checkContract(host, "resolve");
 }
 
+// On the source's gate, and a track without a radio is said in those words.
+static void testResolveRadio(void) {
+    reset(^StubReply *(NSURLRequest *r, NSInteger i) { return catalogueReply(r); });
+    SourceEngine engine = makeEngine(makeStubbedAPI());
+    auto host = std::make_shared<Host>();
+    RunPtr run = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    CHECK(ended(run), "radio: completed");
+    CHECK(run->status == ts_status_ok && run->message.empty() && run->locations.count == 3, "radio: resolved");
+    CHECK_STREQ(run->locations.firstObject, @"tidal://track/31", "radio: the seed first");
+    CHECK_STREQ(run->tracks[@"tidal://track/32"].title, @"t32", "radio: with its tracks");
+
+    // catalogueReply answers 404.
+    RunPtr none = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:99")]);
+    CHECK(ended(none), "no radio: completed");
+    CHECK(none->status == ts_status_failed && none->message == "No radio for this track", "no radio: message (%s)",
+          none->message.c_str());
+    CHECK_EQ(none->prepares, 0, "no radio: nothing prepared");
+
+    // A radio asks TIDAL, so a long rate limit refuses it.
+    const NSUInteger before = requestCount();
+    g_rateLimitDelay = 20;
+    RunPtr limited = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    CHECK(ended(limited, 1), "radio while limited: completed");
+    CHECK(limited->status == ts_status_rate_limited && requestCount() == before, "radio while limited: refused");
+    g_rateLimitDelay = 0;
+
+    reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; });
+    RunPtr flying = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    CHECK(waitUntil(5, ^BOOL { return requestCount() == 1 && [JLTidalAPI sourceRequestSlotsInUse] == 1; }),
+          "radio: holds a source slot");
+    CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "radio: and no shared slot");
+    host->cancel(flying);
+    CHECK(ended(flying, 1) && flying->status == ts_status_cancelled, "radio: cancelled");
+    checkContract(host, "radio");
+    CHECK(slotsBack(), "radio: slots back");
+}
+
 // A row still on screen keeps its info when the shared cache has moved on.
 static void testSearchedTracksKept(void) {
     reset(^StubReply *(NSURLRequest *r, NSInteger i) {
@@ -852,6 +893,7 @@ int main(void) {
         testUnauthorized();
         testSearchCancel();
         testResolve();
+        testResolveRadio();
         testSearchedTracksKept();
         testResolveCancel();
         testSharedGateFull();

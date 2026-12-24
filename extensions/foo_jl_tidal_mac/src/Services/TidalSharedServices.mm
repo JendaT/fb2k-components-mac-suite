@@ -2,9 +2,9 @@
 //  TidalSharedServices.mm
 //  foo_jl_tidal_mac
 //
-//  The component's search and resolve services, wired to the shared API
-//  client, the auth service's session and the stream resolver's metadata
-//  cache. Kept apart from the services themselves so the unit tests can
+//  The component's search and resolve services and album artist store, wired
+//  to the shared API client, the auth service's session and the stream
+//  resolver's metadata cache. Kept apart from the services themselves so the unit tests can
 //  build those without the fb2k-bound auth service and resolver.
 //
 //  SimPlaylist's search source gets services on the shared client's
@@ -14,6 +14,7 @@
 
 #import "TidalSearchService.h"
 #import "TidalResolveService.h"
+#import "TidalAlbumArtistStore.h"
 #import "TidalAuthService.h"
 #import "TidalStreamResolver.h"
 #import "../API/TidalAPI.h"
@@ -54,6 +55,19 @@ static JLTidalTrackSeeder sharedTrackSeeder(void) {
 
 @end
 
+@implementation JLTidalAlbumArtistStore (Shared)
+
++ (instancetype)shared {
+    static JLTidalAlbumArtistStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store = [[JLTidalAlbumArtistStore alloc] initWithAPI:[JLTidalAPI shared]];
+    });
+    return store;
+}
+
+@end
+
 @implementation JLTidalResolveService (Shared)
 
 + (instancetype)shared {
@@ -62,7 +76,8 @@ static JLTidalTrackSeeder sharedTrackSeeder(void) {
     dispatch_once(&once, ^{
         service = [[JLTidalResolveService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
                                                 sessionCheck:sharedSessionCheck()
-                                                 trackSeeder:sharedTrackSeeder()];
+                                                 trackSeeder:sharedTrackSeeder()
+                                                albumArtists:[JLTidalAlbumArtistStore shared]];
     });
     return service;
 }

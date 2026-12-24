@@ -1142,12 +1142,17 @@ Display P3 colors contributed by @Scannou (#55).
 - **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
 - **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 - **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
+- **Track radio**: Up to 100 tracks like a TIDAL track, for SimPlaylist 2.1.
+- **Artist and album of a track**: SimPlaylist 2.1 can open a TIDAL track's artist or album on TIDAL.
+- **Album artist**: ALBUM ARTIST on tracks of TIDAL albums you open or find; tracks already seen need Reload Info.
 
 #### Changed
 - **Device-code sign-in**: Labelled AAC only; an existing session keeps working until you switch.
 
 #### Fixed
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
+- **Renamed playlists**: Pull and Push find a synced playlist after you rename it, and Pull never renames it back or removes it.
+- **Playlist sync safety**: Pull no longer empties a playlist after an incomplete answer, unclear names are skipped, and another TIDAL account is refused.
 
 ### [0.4.1] - 2026-11-15
 

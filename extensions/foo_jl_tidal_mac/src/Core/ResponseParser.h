@@ -38,6 +38,16 @@ NS_ASSUME_NONNULL_BEGIN
              malformedItemCount:(NSInteger)malformedItemCount;
 @end
 
+/// One page of a paged listing.
+@interface JLTidalListingPage : NSObject
+/// The entries that could be read.
+@property (nonatomic, copy, readonly) NSArray *entries;
+/// Entries the response had, read or not. Paging goes by this count.
+@property (nonatomic, readonly) NSInteger itemCount;
+/// The response's totalNumberOfItems; -1 when absent.
+@property (nonatomic, readonly) NSInteger total;
+@end
+
 @interface JLTidalResponseParser : NSObject
 
 /// Extract `data[].id` from a JSON:API collection document (openapi.tidal.com).
@@ -83,6 +93,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// key; entries without the wrapper are parsed directly.
 + (NSArray<JLTidalTrack *> *)tracksFromWrappedItems:(nullable NSArray *)items;
 + (NSArray<JLTidalAlbum *> *)albumsFromWrappedItems:(nullable NSArray *)items;
+
+/// Listing pages, entries wrapped in "item" or not. A video is no track and is
+/// left out of a track page. With `strict` the result is nil when `items` is
+/// missing or any other entry can't be read: sync removes what a listing
+/// doesn't have, so a gap must not pass for a removal. A withdrawn track still
+/// has its id and reads as a track.
++ (nullable JLTidalListingPage *)trackPageFromResponse:(nullable id)json strict:(BOOL)strict;
++ (nullable JLTidalListingPage *)albumPageFromResponse:(nullable id)json strict:(BOOL)strict;
++ (nullable JLTidalListingPage *)playlistPageFromResponse:(nullable id)json strict:(BOOL)strict;
 
 /// v2 folders listing items: keeps only entries with itemType == FOLDER
 /// that carry an id (see JLTidalPlaylistFolder -initWithDictionary:).

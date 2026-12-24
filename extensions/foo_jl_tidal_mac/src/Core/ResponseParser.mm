@@ -40,6 +40,33 @@ static BOOL JLTidalIsString(id obj) {
 
 @end
 
+@implementation JLTidalListingPage
+
+- (instancetype)initWithEntries:(NSArray *)entries itemCount:(NSInteger)itemCount total:(NSInteger)total {
+    self = [super init];
+    if (self) {
+        _entries = [entries copy];
+        _itemCount = itemCount;
+        _total = total;
+    }
+    return self;
+}
+
+@end
+
+// {"item": {...}, "type": "video"}, or a bare video object ("Music Video").
+static BOOL JLTidalIsVideoEntry(NSDictionary *entry) {
+    id item = entry[@"item"];
+    id types[] = {entry[@"type"], JLTidalIsDictionary(item) ? item[@"type"] : nil};
+    for (id type : types) {
+        if (JLTidalIsString(type) &&
+            [type rangeOfString:@"video" options:NSCaseInsensitiveSearch].location != NSNotFound) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 @implementation JLTidalResponseParser
 
 + (NSArray<NSString *> *)trackIDsFromJSONAPIData:(id)data {
@@ -216,6 +243,44 @@ static BOOL JLTidalIsString(id obj) {
         }
     }
     return [albums copy];
+}
+
+// `parse` reads one entry: its model object in an array, or an empty array.
++ (JLTidalListingPage *)pageFromResponse:(id)json
+                                  strict:(BOOL)strict
+                              skipVideos:(BOOL)skipVideos
+                                   parse:(NSArray *(^)(NSArray *entry))parse {
+    NSDictionary *response = JLTidalIsDictionary(json) ? json : nil;
+    id items = response[@"items"];
+    if (![items isKindOfClass:[NSArray class]]) {
+        return strict ? nil : [[JLTidalListingPage alloc] initWithEntries:@[] itemCount:0 total:-1];
+    }
+    NSMutableArray *entries = [NSMutableArray array];
+    for (id item in (NSArray *)items) {
+        if (skipVideos && JLTidalIsDictionary(item) && JLTidalIsVideoEntry(item)) continue;
+        NSArray *parsed = parse(@[item]);
+        if (parsed.count == 0 && strict) return nil;
+        [entries addObjectsFromArray:parsed];
+    }
+    id total = response[@"totalNumberOfItems"];
+    return [[JLTidalListingPage alloc] initWithEntries:entries
+                                             itemCount:(NSInteger)((NSArray *)items).count
+                                                 total:[total isKindOfClass:[NSNumber class]] ? [total integerValue] : -1];
+}
+
++ (JLTidalListingPage *)trackPageFromResponse:(id)json strict:(BOOL)strict {
+    return [self pageFromResponse:json strict:strict skipVideos:YES
+                            parse:^NSArray *(NSArray *entry) { return [self tracksFromWrappedItems:entry]; }];
+}
+
++ (JLTidalListingPage *)albumPageFromResponse:(id)json strict:(BOOL)strict {
+    return [self pageFromResponse:json strict:strict skipVideos:NO
+                            parse:^NSArray *(NSArray *entry) { return [self albumsFromWrappedItems:entry]; }];
+}
+
++ (JLTidalListingPage *)playlistPageFromResponse:(id)json strict:(BOOL)strict {
+    return [self pageFromResponse:json strict:strict skipVideos:NO
+                            parse:^NSArray *(NSArray *entry) { return [self playlistsFromItems:entry]; }];
 }
 
 #pragma mark - v2 folders listing

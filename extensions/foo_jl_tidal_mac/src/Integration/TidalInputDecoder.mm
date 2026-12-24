@@ -13,6 +13,7 @@
 #import "../Core/TidalConfig.h"
 #import "../Core/TidalErrors.h"
 #import "../Core/StreamCache.h"
+#import "../Services/TidalAlbumArtistStore.h"
 #import "../Services/TidalStreamResolver.h"
 #import "../API/TidalConstants.h"
 #import <dispatch/dispatch.h>
@@ -180,8 +181,13 @@ static void applyTrackMeta(file_info& p_info, JLTidalTrack* track, bool logField
     if (track.album) {
         p_info.meta_set("ALBUM", [track.album UTF8String]);
     }
-    if (track.albumArtist) {
-        p_info.meta_set("ALBUM ARTIST", [track.albumArtist UTF8String]);
+    // A track's own record names no album artist; the album's does, once TIDAL
+    // has sent it (TidalAlbumArtistStore.h).
+    NSString *albumArtist = track.albumArtist.length > 0
+        ? track.albumArtist
+        : [[JLTidalAlbumArtistStore shared] cachedArtistForAlbumID:track.albumID];
+    if (albumArtist.length > 0) {
+        p_info.meta_set("ALBUM ARTIST", [albumArtist UTF8String]);
     }
     // The catalogue duration is whole seconds; the inner decoder knows the
     // exact length. Only fill in when it has not already been established, or
@@ -227,6 +233,43 @@ void fillTidalTrackInfo(file_info &info, JLTidalTrack *track) {
     applyTrackMeta(info, track, false);
     if (track.trackID.length > 0) {
         info.info_set(kTidalMetadataTrackID.UTF8String, track.trackID.UTF8String);
+    }
+}
+
+// The library's stored info for a playlist entry; false when it has none.
+static bool storedInfo(const std::string& path, metadb_info_container::ptr& out) {
+    metadb_handle_ptr handle;
+    metadb::get()->handle_create(handle, make_playable_location(path.c_str(), 0));
+    return handle->get_info_ref(out);
+}
+
+// An album artist not known right now, after a restart or a failed lookup, must
+// not cost the entry the one it already has.
+static void keepStoredAlbumArtist(file_info& p_info, const metadb_info_container::ptr& stored) {
+    if (p_info.meta_exists("ALBUM ARTIST")) return;
+    const char* artist = stored->info().meta_get("ALBUM ARTIST", 0);
+    if (artist && *artist) p_info.meta_set("ALBUM ARTIST", artist);
+}
+
+// Has the track's album artist looked up for applyTrackMeta. Gives up after 5
+// seconds; the lookup goes on and the next read finds its answer. No error
+// when it fails.
+static void waitForAlbumArtist(JLTidalTrack* track, abort_callback& p_abort) {
+    if (track.albumArtist.length > 0 || track.albumID.length == 0) return;
+    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+    [[JLTidalAlbumArtistStore shared] lookUpArtistForAlbumID:track.albumID
+                                                  completion:^(NSString *artist) {
+        dispatch_semaphore_signal(semaphore);
+    }];
+    int attempts = 0;
+    while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
+        if (p_abort.is_aborting()) {
+            pfc::throw_exception_with_message<exception_aborted>("Operation aborted");
+        }
+        if (++attempts > 50) {
+            logDebug("TidalInfoReader: album artist lookup timed out");
+            return;
+        }
     }
 }
 
@@ -286,6 +329,7 @@ TidalInputDecoder::~TidalInputDecoder() {
 
 void TidalInputDecoder::open(const char* p_path, abort_callback& p_abort) {
     std::string path(p_path);
+    m_path = path;
     m_abortFlag = false;
     m_403Retry = false;
 
@@ -764,6 +808,10 @@ void TidalInputDecoder::get_info(t_uint32 p_subsong, file_info& p_info, abort_ca
     // fb2k commit blank TITLE/ARTIST/ALBUM over the inner decoder's own tags.
     if (m_trackInfo) {
         applyTrackMeta(p_info, m_trackInfo, false);
+        metadb_info_container::ptr stored;
+        if (!p_info.meta_exists("ALBUM ARTIST") && storedInfo(m_path, stored)) {
+            keepStoredAlbumArtist(p_info, stored);
+        }
     }
 
     // Off means Tidal tracks carry no ReplayGain at all, whatever the inner
@@ -965,6 +1013,7 @@ void TidalInfoReader::open(const char* p_path, abort_callback& p_abort) {
         return;
     }
 
+    m_path = pathStr;
     m_trackID = parsed->id;
     logDebug(("TidalInfoReader: track ID = " + m_trackID).c_str());
 
@@ -1015,7 +1064,15 @@ void TidalInfoReader::get_info(t_uint32 p_subsong, file_info& p_info, abort_call
               ", hasTrackInfo=" + (m_trackInfo ? "yes" : "no")).c_str());
 
     if (m_trackInfo) {
+        // The album is asked for only when the entry has info already, i.e. on
+        // Reload Info. A first read happens while tracks are being added, and
+        // the browser's Play and a pull wait for all of them: there the album
+        // artist is set only when it is known already.
+        metadb_info_container::ptr stored;
+        const bool reload = storedInfo(m_path, stored);
+        if (reload) waitForAlbumArtist(m_trackInfo, p_abort);
         applyTrackMeta(p_info, m_trackInfo, true);
+        if (reload) keepStoredAlbumArtist(p_info, stored);
     } else {
         // Fallback if metadata fetch failed - show track ID so user knows what it is
         logDebug("TidalInfoReader: no track info, using fallback");

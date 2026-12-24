@@ -96,6 +96,7 @@ echo "==> Compiling unit tests (SyncPlanner)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SyncPlannerTests.mm" \
     "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/Core/TidalLog.mm" \
@@ -108,6 +109,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm" \
     "$PROJECT_DIR/src/Core/ResponseParser.mm" \
     "$PROJECT_DIR/src/Core/SyncPlanner.mm" \
+    "$PROJECT_DIR/src/Core/SyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
@@ -255,15 +257,37 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/source_mapping_tests"
 
+echo "==> Compiling unit tests (Related)..."
+core_cxx "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RelatedTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    "$PROJECT_DIR/src/Core/TidalModels.mm" \
+    "$PROJECT_DIR/src/Core/ManifestParser.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    "$PROJECT_DIR/src/Core/TidalLog.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/related_tests"
+
 echo "==> Compiling unit tests (SearchService)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "${API_CLIENT_SOURCES[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/search_service_tests"
+
+echo "==> Compiling unit tests (AlbumArtistStore)..."
+core_cxx "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/AlbumArtistStoreTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    -framework Foundation -framework Security \
+    -o "$TEST_BUILD_DIR/album_artist_store_tests"
 
 echo "==> Compiling unit tests (SourceEngine)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -271,6 +295,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
@@ -304,7 +329,9 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/search_results_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/source_mapping_tests"
+"$TEST_BUILD_DIR/related_tests"
 "$TEST_BUILD_DIR/search_service_tests"
+"$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
 
 core_tests_build

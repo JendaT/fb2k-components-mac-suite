@@ -54,6 +54,9 @@ typedef void (^JLTidalBoolCompletion)(BOOL success, NSError * _Nullable error);
 typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Nullable error);
 typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
 
+/// Told of album records an answer carried.
+typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
+
 @interface JLTidalAPI : NSObject
 
 /// Shared API client instance
@@ -73,13 +76,18 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 /// valid to a local clock check.
 @property (atomic, copy, nullable) void (^tokenRefreshHandler)(BOOL force, void (^completion)(BOOL success));
 
+/// Installed once, at startup. Called with every album record TIDAL sends (a
+/// search's, favourites, an artist's, a single album), on any thread and before
+/// that request's own completion.
+@property (atomic, copy, nullable) JLTidalAlbumNoter albumNoter;
+
 /// A client for SimPlaylist's search source (TidalSourceProvider's search and
 /// resolve). Its requests take a gate of 2 slots of their own and never one of
 /// the 4 every other request shares (browser, lookups, album store, sync,
 /// decoder), so a search never waits behind those. Everything else is this
-/// client's: session, token refresh, URL session (this client's
+/// client's: session, token refresh, album noter, URL session (this client's
 /// -cancelAllRequests ends its requests too), rate limiter, retry ladder. Set
-/// the session and refresh handler here, never on the client returned. Each
+/// the session and the handlers here, never on the client returned. Each
 /// call returns a new client; they all share the one source gate.
 - (JLTidalAPI *)sourceClient;
 
@@ -120,8 +128,15 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
                        completion:(JLTidalDataCompletion)completion;
 
 /// Get track metadata
-- (void)getTrackMetadataForTrackID:(NSString *)trackID
-                        completion:(JLTidalDataCompletion)completion;
+- (JLTidalRequestHandle *)getTrackMetadataForTrackID:(NSString *)trackID
+                                          completion:(JLTidalDataCompletion)completion;
+
+/// Tracks like this one, in TIDAL's order, the track itself first. One page:
+/// TIDAL has 100 at most. TrackNotFound when the track has no radio. nil for
+/// an empty track ID (completion ran).
+- (nullable JLTidalRequestHandle *)getTrackRadioForTrackID:(NSString *)trackID
+                                                     limit:(NSInteger)limit
+                                                completion:(JLTidalTracksCompletion)completion;
 
 #pragma mark - Search API
 
@@ -159,9 +174,10 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 
 /// One album (GET /v1/albums/<id>): artist, title, release date. A track's
 /// own album object carries no artist; this does ("Various Artists" for a
-/// compilation). Fails with InvalidResponse when the answer has no id.
-- (void)getAlbumForAlbumID:(NSString *)albumID
-                completion:(JLTidalAlbumCompletion)completion;
+/// compilation). Fails with InvalidResponse when the answer has no id. nil for
+/// an unusable album ID (completion ran).
+- (nullable JLTidalRequestHandle *)getAlbumForAlbumID:(NSString *)albumID
+                                           completion:(JLTidalAlbumCompletion)completion;
 
 /// Get tracks for an album (ordered by track number)
 /// One page of an album's tracks. nil for an empty album ID (completion ran).
@@ -175,6 +191,11 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 /// JLTidalErrorCancelled.
 - (JLTidalOperationHandle *)getAlbumTracksForAlbumID:(NSString *)albumID
                                           completion:(JLTidalTracksCompletion)completion;
+
+/// The same for sync: a page without its items, or with an entry that can't be
+/// read, fails the fetch instead of giving fewer tracks.
+- (JLTidalOperationHandle *)getCompleteAlbumTracksForAlbumID:(NSString *)albumID
+                                                  completion:(JLTidalTracksCompletion)completion;
 
 #pragma mark - Artist API
 
@@ -196,8 +217,9 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
                         completion:(JLTidalTracksCompletion)completion;
 
 /// Get ALL favorite tracks, paging until a short page. Fails (nil result)
-/// on any page error or when the pagination ceiling is hit — never returns
-/// a partial list as if complete.
+/// on any page error, when the pagination ceiling is hit, when a page has no
+/// items or an entry that can't be read, or below the stated total — never returns a partial list as
+/// if complete.
 - (void)getAllFavoriteTracksWithCompletion:(JLTidalTracksCompletion)completion;
 
 /// Get user's favorite albums
@@ -220,7 +242,9 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 #pragma mark - Playlists API
 
 /// Get user's playlists. Pages internally until a short page, so the
-/// result is always the complete list (or an error — never truncated).
+/// result is always the complete list (or an error — never truncated). A list
+/// with a playlist twice, with fewer than its stated total, or with neither
+/// playlists nor a total is read once more from the start, then it is an error.
 - (void)getUserPlaylistsWithCompletion:(JLTidalPlaylistsCompletion)completion;
 
 /// Get tracks for a playlist (single page). nil for an empty UUID (completion ran).
@@ -229,13 +253,17 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
                                                            offset:(NSInteger)offset
                                                        completion:(JLTidalTracksCompletion)completion;
 
-/// Get ALL tracks for a playlist, paging until a short page (same failure
-/// semantics as getAllFavoriteTracksWithCompletion:). Cancels like
-/// getAlbumTracksForAlbumID:completion:.
+/// Get ALL tracks for a playlist, paging until a short page. Entries that
+/// can't be read are left out. Cancels like getAlbumTracksForAlbumID:completion:.
 - (JLTidalOperationHandle *)getAllPlaylistTracksForPlaylistID:(NSString *)playlistUUID
                                                    completion:(JLTidalTracksCompletion)completion;
 
-/// Create a new playlist
+/// The same for sync, with the failure semantics of
+/// getAllFavoriteTracksWithCompletion:.
+- (JLTidalOperationHandle *)getCompletePlaylistTracksForPlaylistID:(NSString *)playlistUUID
+                                                        completion:(JLTidalTracksCompletion)completion;
+
+/// Create a new playlist. An answer without the playlist's id is an error.
 - (void)createPlaylistWithTitle:(NSString *)title
                     description:(nullable NSString *)description
                      completion:(JLTidalPlaylistCompletion)completion;

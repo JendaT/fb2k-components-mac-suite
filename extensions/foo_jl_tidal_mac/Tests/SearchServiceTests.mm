@@ -14,6 +14,7 @@
 #import <Foundation/Foundation.h>
 #import "../src/Services/TidalSearchService.h"
 #import "../src/Services/TidalResolveService.h"
+#import "../src/Services/TidalAlbumArtistStore.h"
 #import "../src/Core/TidalErrors.h"
 #include "../src/Core/TidalQuit.h"
 #import "StubURLProtocol.h"
@@ -74,10 +75,18 @@ static JLTidalSearchService *makeSearch(JLTidalAPI *api, SeedLog *seeds) {
                                          trackSeeder:^(NSArray<JLTidalTrack *> *tracks) { [seeds seed:tracks]; }];
 }
 
-static JLTidalResolveService *makeResolve(JLTidalAPI *api, SeedLog *seeds) {
+static JLTidalResolveService *makeResolve(JLTidalAPI *api, SeedLog *seeds, JLTidalAlbumArtistStore *artists = nil) {
     return [[JLTidalResolveService alloc] initWithAPI:api
                                          sessionCheck:^BOOL { return g_signedIn; }
-                                          trackSeeder:^(NSArray<JLTidalTrack *> *tracks) { [seeds seed:tracks]; }];
+                                          trackSeeder:^(NSArray<JLTidalTrack *> *tracks) { [seeds seed:tracks]; }
+                                         albumArtists:artists];
+}
+
+// A store told of every album record `api` sees, as Main.mm wires the shared one.
+static JLTidalAlbumArtistStore *makeArtists(JLTidalAPI *api) {
+    JLTidalAlbumArtistStore *store = [[JLTidalAlbumArtistStore alloc] initWithAPI:api];
+    api.albumNoter = ^(NSArray<JLTidalAlbum *> *albums) { [store noteAlbums:albums]; };
+    return store;
 }
 
 @interface SearchOutcome : Outcome
@@ -280,6 +289,18 @@ static StubReply *resolveResponder(NSURLRequest *r, NSInteger i) {
     if ([path isEqualToString:@"/v1/artists/9/toptracks"]) {
         return [StubReply status:200 json:@{@"items": trackItems(900, 2)}];
     }
+    if ([path isEqualToString:@"/v1/tracks/31"]) {
+        return [StubReply status:200 json:@{@"id": @31, @"artist": @{@"id": @9}, @"album": @{@"id": @77}}];
+    }
+    if ([path isEqualToString:@"/v1/tracks/34"]) return [StubReply status:200 json:@{@"id": @34}];
+    if ([path isEqualToString:@"/v1/tracks/404"]) return [StubReply status:404 json:nil];
+    if ([path isEqualToString:@"/v1/tracks/31/radio"]) {
+        // The seed first, then ids in no order.
+        return [StubReply status:200 json:@{@"items": @[@{@"id": @31}, @{@"id": @905}, @{@"id": @12}, @{@"id": @77}],
+                                            @"limit": @100, @"offset": @0, @"totalNumberOfItems": @4}];
+    }
+    if ([path isEqualToString:@"/v1/tracks/32/radio"]) return [StubReply status:404 json:nil];
+    if ([path isEqualToString:@"/v1/tracks/33/radio"]) return [StubReply status:200 json:@{@"items": @[]}];
     if ([path isEqualToString:@"/v1/search"]) {
         // 50 a page, for ever: the 300-track cap ends it.
         return [StubReply status:200 json:@{@"tracks": searchBlock(trackItems(10000 + offset, 50), 100000)}];
@@ -397,6 +418,107 @@ static void testResolveQuery(void) {
     CHECK(slotsBack(), "query: slots back");
 }
 
+static void testResolveRadio(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), seeds);
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_mix, @"radio:track:31")], o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "radio: answered");
+    JLTidalResolveResult *r = o.value;
+    NSArray *expected = @[@"tidal://track/31", @"tidal://track/905", @"tidal://track/12", @"tidal://track/77"];
+    CHECK(o.error == nil && [r.locations isEqualToArray:expected], "radio: TIDAL's order, the seed first");
+    CHECK_EQ(r.tracksByLocation.count, 4u, "radio: the fetched tracks by location");
+    CHECK_EQ(seeds.trackIDs.count, 4u, "radio: seeded");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "radio: one request");
+    CHECK_STREQ(queryValue([StubURLProtocol requests].firstObject, @"limit"), @"100", "radio: 100 asked for");
+
+    for (NSString *identifier in @[@"radio:track:32", @"radio:track:33"]) {
+        Outcome *none = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_mix, identifier)], none);
+        CHECK(waitUntil(5, ^BOOL { return none.calls > 0; }), "no radio: answered");
+        CHECK_EQ(none.error.code, JLTidalErrorNoRadio, "no radio: 207 (%ld)", (long)none.error.code);
+        CHECK_STREQ(none.error.localizedDescription, @"No radio for this track", "no radio: message");
+    }
+
+    const NSUInteger before = [StubURLProtocol requests].count;
+    for (NSString *identifier in @[@"m", @"31", @"radio:track:", @"radio:track:3x", @"radio:artist:31"]) {
+        Outcome *bad = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_mix, identifier)], bad);
+        CHECK(waitUntil(2, ^BOOL { return bad.calls > 0; }), "other mix: answered");
+        CHECK_EQ(bad.error.code, JLTidalErrorUnsupportedURLType, "other mix: refused '%s'", identifier.UTF8String);
+    }
+    CHECK_EQ([StubURLProtocol requests].count, before, "other mix: no request");
+
+    // In flight.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
+    Outcome *c = [Outcome new];
+    JLTidalOperationHandle *op = runResolve(service, @[ref(tidal::ts_kind_mix, @"radio:track:31")], c);
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 1; }), "radio cancel: request sent");
+    [op cancel];
+    CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "radio cancel: answered at once");
+    CHECK_EQ(c.error.code, JLTidalErrorCancelled, "radio cancel: 901");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "radio cancel: request aborted");
+    CHECK(slotsBack(), "radio: slots back");
+}
+
+// The album and artist of a track: its record first, then as the plain id.
+static void testResolveOfTrack(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), seeds);
+    Outcome *album = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_album, @"of-track:31")], album);
+    CHECK(waitUntil(5, ^BOOL { return album.calls > 0; }), "album of a track: answered");
+    JLTidalResolveResult *a = album.value;
+    CHECK(album.error == nil && a.locations.count == 103, "album of a track: the whole album (%lu)",
+          (unsigned long)a.locations.count);
+    CHECK_STREQ([StubURLProtocol requests].firstObject.path, @"/v1/tracks/31", "album of a track: the track first");
+    CHECK_EQ([StubURLProtocol requests].count, 3u, "album of a track: the track and two pages");
+    CHECK_EQ(seeds.trackIDs.count, 103u, "album of a track: seeded");
+
+    Outcome *artist = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_artist, @"of-track:31")], artist);
+    CHECK(waitUntil(5, ^BOOL { return artist.calls > 0; }), "artist of a track: answered");
+    JLTidalResolveResult *t = artist.value;
+    CHECK(artist.error == nil && t.locations.count == 2, "artist of a track: the top tracks");
+    CHECK_STREQ(t.locations.firstObject, @"tidal://track/900", "artist of a track: in order");
+
+    struct Row { NSString *identifier; NSInteger code; NSUInteger requests; };
+    const Row rows[] = {
+        {@"of-track:404", JLTidalErrorTrackNotFound, 1},
+        {@"of-track:34", JLTidalErrorInvalidResponse, 1},  // a track that names neither
+        {@"of-track:3x", JLTidalErrorInvalidURL, 0},
+        {@"of-track:", JLTidalErrorInvalidURL, 0},
+    };
+    for (const Row &row : rows) {
+        const NSUInteger before = [StubURLProtocol requests].count;
+        Outcome *bad = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_artist, row.identifier)], bad);
+        CHECK(waitUntil(5, ^BOOL { return bad.calls > 0; }), "%s: answered", row.identifier.UTF8String);
+        CHECK_EQ(bad.error.code, row.code, "%s: error %ld", row.identifier.UTF8String, (long)bad.error.code);
+        CHECK_EQ([StubURLProtocol requests].count - before, row.requests, "%s: requests", row.identifier.UTF8String);
+    }
+
+    // Cancelled during the lookup, then during what follows it.
+    for (NSUInteger hangAt = 0; hangAt < 2; ++hangAt) {
+        [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+            return i == (NSInteger)hangAt ? [StubReply hang] : resolveResponder(r, i);
+        }];
+        Outcome *c = [Outcome new];
+        JLTidalOperationHandle *op = runResolve(service, @[ref(tidal::ts_kind_album, @"of-track:31")], c);
+        CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == hangAt + 1; }),
+              "of-track cancel %lu: request sent", (unsigned long)hangAt);
+        [op cancel];
+        CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "of-track cancel: answered at once");
+        CHECK_EQ(c.error.code, JLTidalErrorCancelled, "of-track cancel: 901");
+        CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "of-track cancel: aborted");
+        spin(0.2);
+        CHECK(c.calls == 1 && [StubURLProtocol requests].count == hangAt + 1, "of-track cancel: nothing more");
+    }
+    CHECK(slotsBack(), "of-track: slots back");
+}
+
 static void testResolveCancel(void) {
     // Album page 1 answers, page 2 hangs.
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
@@ -425,6 +547,154 @@ static void testResolveCancel(void) {
     CHECK_EQ(o.calls, 1, "cancel: one answer");
     CHECK_EQ([StubURLProtocol requests].count, sent, "cancel: no further page");
     CHECK(slotsBack(), "cancel: slots back");
+}
+
+#pragma mark - Album artists
+
+static NSUInteger requestsFor(NSString *path) {
+    NSUInteger count = 0;
+    for (NSURL *url in [StubURLProtocol requests]) count += [url.path isEqualToString:path];
+    return count;
+}
+
+static void testAlbumsNoted(void) {
+    NSDictionary *album = @{@"id": @10, @"title": @"A", @"artist": @{@"id": @1, @"name": @"Noted"}};
+    NSDictionary *bare = @{@"id": @11, @"title": @"B"};
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        if ([r.URL.path hasSuffix:@"/favorites/albums"]) {
+            return [StubReply status:200 json:@{@"items": @[@{@"item": album}]}];
+        }
+        if ([r.URL.path hasSuffix:@"/albums"]) return [StubReply status:200 json:@{@"items": @[album]}];
+        return [StubReply status:200 json:@{@"albums": searchBlock(@[album, bare], 2)}];
+    }];
+    // The search source's client passes them on to its owner's noter.
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalAlbumArtistStore *artists = makeArtists(api);
+    SearchOutcome *o = [SearchOutcome new];
+    runSearch(makeSearch([api sourceClient], [SeedLog new]), @"q", JLTidalSearchKindAlbums, 1, o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "noted, search: answered");
+    CHECK_STREQ([artists cachedArtistForAlbumID:@"10"], @"Noted", "noted, search: the album's artist");
+    CHECK(![artists hasAnswerForAlbumID:@"11"], "noted, search: an album without one is not remembered");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "noted, search: no request of its own");
+
+    JLTidalAPI *other = makeStubbedAPI();
+    JLTidalAlbumArtistStore *fromArtist = makeArtists(other);
+    Outcome *a = [Outcome new];
+    [other getArtistAlbumsForArtistID:@"9" limit:50 completion:^(NSArray *albums, NSError *error) {
+        [a record:albums error:error];
+    }];
+    CHECK(waitUntil(5, ^BOOL { return a.calls > 0; }), "noted, artist's albums: answered");
+    CHECK_STREQ([fromArtist cachedArtistForAlbumID:@"10"], @"Noted", "noted, artist's albums");
+
+    JLTidalAPI *third = makeStubbedAPI();
+    JLTidalAlbumArtistStore *fromFavourites = makeArtists(third);
+    Outcome *f = [Outcome new];
+    [third getFavoriteAlbumsWithLimit:50 offset:0 completion:^(NSArray *albums, NSError *error) {
+        [f record:albums error:error];
+    }];
+    CHECK(waitUntil(5, ^BOOL { return f.calls > 0; }), "noted, favourites: answered");
+    CHECK_STREQ([fromFavourites cachedArtistForAlbumID:@"10"], @"Noted", "noted, favourites");
+    CHECK(slotsBack(), "noted: slots back");
+}
+
+static void testResolveAlbumArtist(void) {
+    StubReply *(^record)(void) = ^{
+        return [StubReply status:200 json:@{@"id": @77, @"artist": @{@"id": @1, @"name": @"Various Artists"}}];
+    };
+    // Unknown: the record next to the tracks. Then known: the tracks alone.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [r.URL.path isEqualToString:@"/v1/albums/77"] ? record() : resolveResponder(r, i);
+    }];
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalAlbumArtistStore *artists = makeArtists(api);
+    JLTidalResolveService *service = makeResolve([api sourceClient], [SeedLog new], artists);
+    for (NSString *identifier in @[@"77", @"of-track:31"]) {
+        Outcome *o = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_album, identifier)], o);
+        CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "album artist: answered");
+        CHECK(o.error == nil && ((JLTidalResolveResult *)o.value).locations.count == 103, "album artist: the tracks");
+        CHECK_STREQ([artists cachedArtistForAlbumID:@"77"], @"Various Artists", "album artist: known at delivery");
+        CHECK_EQ(requestsFor(@"/v1/albums/77"), 1u, "album artist: asked once, not again when known");
+    }
+
+    // An of-track ref whose album isn't known yet.
+    JLTidalAlbumArtistStore *fresh = makeArtists(api);
+    Outcome *of = [Outcome new];
+    runResolve(makeResolve([api sourceClient], [SeedLog new], fresh), @[ref(tidal::ts_kind_album, @"of-track:31")], of);
+    CHECK(waitUntil(5, ^BOOL { return of.calls > 0; }), "album artist of a track's album: answered");
+    CHECK_STREQ([fresh cachedArtistForAlbumID:@"77"], @"Various Artists", "album artist of a track's album: known");
+
+    // The tracks wait for the record.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [r.URL.path isEqualToString:@"/v1/albums/77"] ? [StubReply hang] : resolveResponder(r, i);
+    }];
+    JLTidalAlbumArtistStore *late = makeArtists(api);
+    JLTidalResolveService *waiting = makeResolve([api sourceClient], [SeedLog new], late);
+    Outcome *w = [Outcome new];
+    runResolve(waiting, @[ref(tidal::ts_kind_album, @"77")], w);
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 3; }), "record late: all requested");
+    spin(0.2);
+    CHECK_EQ(w.calls, 0, "record late: not delivered yet");
+    [StubURLProtocol releaseHungWithStatus:200 json:@{@"id": @77, @"artist": @{@"name": @"Late"}}];
+    CHECK(waitUntil(5, ^BOOL { return w.calls > 0; }), "record late: answered");
+    CHECK_STREQ([late cachedArtistForAlbumID:@"77"], @"Late", "record late: known at delivery");
+
+    // The record never answers: the tracks come without it, and it is let go.
+    const NSInteger stopped = [StubURLProtocol stoppedCount];
+    JLTidalAlbumArtistStore *never = makeArtists(api);
+    Outcome *n = [Outcome new];
+    runResolve(makeResolve([api sourceClient], [SeedLog new], never), @[ref(tidal::ts_kind_album, @"77")], n);
+    CHECK(waitUntil(5, ^BOOL { return n.calls > 0; }), "record never: tracks after the wait");
+    JLTidalResolveResult *without = n.value;
+    CHECK(n.error == nil && without.locations.count > 0 && without.failedRefCount == 0, "record never: delivered as usual");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == stopped + 1; }), "record never: aborted");
+
+    // Cancelled with only the record in flight.
+    JLTidalResolveService *dropped = makeResolve([api sourceClient], [SeedLog new], makeArtists(api));
+    Outcome *c = [Outcome new];
+    JLTidalOperationHandle *op = runResolve(dropped, @[ref(tidal::ts_kind_album, @"77")], c);
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 9; }), "record cancel: all requested");
+    CHECK(waitUntil(2, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 1; }), "record cancel: tracks are in");
+    [op cancel];
+    CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "record cancel: answered at once");
+    CHECK_EQ(c.error.code, JLTidalErrorCancelled, "record cancel: 901");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == stopped + 2; }), "record cancel: aborted");
+    spin(0.2);
+    CHECK_EQ(c.calls, 1, "record cancel: one answer");
+
+    // Failing, and naming no artist: as if nobody had asked.
+    for (int fails = 0; fails < 2; ++fails) {
+        [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+            if (![r.URL.path isEqualToString:@"/v1/albums/77"]) return resolveResponder(r, i);
+            return fails ? [StubReply status:404 json:nil] : [StubReply status:200 json:@{@"id": @77}];
+        }];
+        JLTidalAlbumArtistStore *none = makeArtists(api);
+        Outcome *o = [Outcome new];
+        runResolve(makeResolve([api sourceClient], [SeedLog new], none), @[ref(tidal::ts_kind_album, @"77")], o);
+        CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "no record %d: answered", fails);
+        JLTidalResolveResult *result = o.value;
+        CHECK(o.error == nil && result.locations.count == 103, "no record %d: the tracks all the same", fails);
+        CHECK(result.failedRefCount == 0 && result.message == nil, "no record %d: nothing said", fails);
+        CHECK([none cachedArtistForAlbumID:@"77"] == nil, "no record %d: no artist", fails);
+    }
+    CHECK(slotsBack(), "album artist: slots back");
+}
+
+// Only an album ref asks for a record.
+static void testNoAlbumRequests(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    JLTidalAPI *api = makeStubbedAPI();
+    JLTidalResolveService *service = makeResolve([api sourceClient], [SeedLog new], makeArtists(api));
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_mix, @"radio:track:31"), ref(tidal::ts_kind_artist, @"9"),
+                          ref(tidal::ts_kind_playlist, @"pl-1"), ref(tidal::ts_kind_query, @"q"),
+                          ref(tidal::ts_kind_track, @"1")], o);
+    CHECK(waitUntil(10, ^BOOL { return o.calls > 0; }), "no album requests: answered");
+    CHECK(o.error == nil && ((JLTidalResolveResult *)o.value).failedRefCount == 0, "no album requests: resolved");
+    for (NSURL *url in [StubURLProtocol requests]) {
+        CHECK(![url.path hasPrefix:@"/v1/albums"], "no album requests: %s", url.path.UTF8String);
+    }
+    CHECK(slotsBack(), "no album requests: slots back");
 }
 
 #pragma mark - Quit
@@ -458,7 +728,12 @@ int main(void) {
         testResolveInOrder();
         testResolveFailures();
         testResolveQuery();
+        testResolveRadio();
+        testResolveOfTrack();
         testResolveCancel();
+        testAlbumsNoted();
+        testResolveAlbumArtist();
+        testNoAlbumRequests();
         testNothingDeliveredWhileQuitting();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");
         CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "no source slot left taken at the end");

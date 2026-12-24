@@ -9,6 +9,7 @@
 //  deadlocks the client after four), and every completion must have run
 //  exactly once. SimPlaylist's search source has a request gate of its own
 //  (-sourceClient): it never takes a shared slot and gets its own back.
+//  Also the listings sync relies on: what counts as complete.
 //
 
 #import <Foundation/Foundation.h>
@@ -530,6 +531,169 @@ static void testSourceClientShares(void) {
     CHECK(slotsBack(), "source paged: slots back");
 }
 
+#pragma mark - Complete listings
+
+typedef void (^ListingFetch)(JLTidalAPI *api, void (^done)(NSArray *entries, NSError *error));
+
+static Outcome *fetchListing(ListingFetch fetch, StubResponder responder) {
+    [StubURLProtocol resetWithResponder:responder];
+    JLTidalAPI *api = makeStubbedAPI();
+    Outcome *o = [Outcome new];
+    fetch(api, ^(NSArray *entries, NSError *error) { [o record:entries error:error]; });
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "listing: completes");
+    CHECK(slotsBack(), "listing: slots back");
+    return o;
+}
+
+static NSArray *trackEntries(int first, int count) {
+    NSMutableArray *entries = [NSMutableArray array];
+    for (int i = 0; i < count; ++i) [entries addObject:@{@"id": @(first + i), @"title": @"t"}];
+    return entries;
+}
+
+static void testCompleteTrackFetches(void) {
+    ListingFetch playlist = ^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api getCompletePlaylistTracksForPlaylistID:@"p" completion:done];
+    };
+    ListingFetch favorites = ^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api getAllFavoriteTracksWithCompletion:done];
+    };
+    ListingFetch album = ^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api getCompleteAlbumTracksForAlbumID:@"77" completion:done];
+    };
+    NSArray<ListingFetch> *fetches = @[playlist, favorites, album];
+    const int limits[] = {200, 200, 100};
+    for (NSUInteger k = 0; k < fetches.count; ++k) {
+        ListingFetch fetch = fetches[k];
+        const int limit = limits[k];
+
+        // Answers that say nothing about the tracks.
+        NSArray<StubReply *> *silent = @[[StubReply status:204 json:nil], [StubReply status:200 json:nil],
+                                         [StubReply status:200 json:@{}],
+                                         [StubReply status:200 json:@{@"items": @[], @"totalNumberOfItems": @9}]];
+        for (StubReply *reply in silent) {
+            Outcome *o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) { return reply; });
+            CHECK(o.value == nil, "tracks %lu: no list", (unsigned long)k);
+            CHECK_EQ(o.error.code, JLTidalErrorInvalidResponse, "tracks %lu: an error", (unsigned long)k);
+        }
+        Outcome *o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": @[]}];
+        });
+        CHECK(o.error == nil && o.value != nil && [o.value count] == 0, "tracks %lu: really empty", (unsigned long)k);
+
+        // The second page says nothing: not the end of the list.
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return i == 0 ? [StubReply status:200 json:@{@"items": trackEntries(1, limit)}] : [StubReply status:204 json:nil];
+        });
+        CHECK(o.value == nil && o.error != nil, "tracks %lu: an empty second answer fails", (unsigned long)k);
+
+        // A video in a full page: left out, the next page still follows.
+        NSArray *withVideo = [trackEntries(1, limit - 1)
+            arrayByAddingObject:@{@"item": @{@"id": @5000}, @"type": @"video"}];
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": i == 0 ? withVideo : trackEntries(1000, 3)}];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)(limit + 2), "tracks %lu: both pages, no video", (unsigned long)k);
+        NSString *offset = [NSString stringWithFormat:@"offset=%d", limit];
+        CHECK([[StubURLProtocol requests].lastObject.query containsString:offset], "tracks %lu: next offset", (unsigned long)k);
+
+        // A short page below the stated total is not the end.
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": i == 0 ? trackEntries(1, 3) : trackEntries(4, 2),
+                                                @"totalNumberOfItems": @5}];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)5, "tracks %lu: paged on to the total", (unsigned long)k);
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)2, "tracks %lu: in two requests", (unsigned long)k);
+        CHECK([[StubURLProtocol requests].lastObject.query containsString:@"offset=3"],
+              "tracks %lu: from what was received", (unsigned long)k);
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            NSArray *none = @[];
+            return [StubReply status:200 json:@{@"items": i == 0 ? trackEntries(1, 3) : none, @"totalNumberOfItems": @5}];
+        });
+        CHECK(o.value == nil, "tracks %lu: ending below the total is no list", (unsigned long)k);
+        CHECK_EQ(o.error.code, JLTidalErrorInvalidResponse, "tracks %lu: but an error", (unsigned long)k);
+        NSArray *oneVideo = @[@{@"id": @1, @"title": @"t"}, @{@"item": @{@"id": @2}, @"type": @"video"}];
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": oneVideo, @"totalNumberOfItems": @2}];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)1, "tracks %lu: a video counts toward the total", (unsigned long)k);
+
+        // An unreadable entry fails the fetch.
+        NSArray *withGap = [trackEntries(1, 2) arrayByAddingObject:@{@"title": @"no id"}];
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:@{@"items": withGap}];
+        });
+        CHECK(o.value == nil && o.error != nil, "tracks %lu: an unreadable entry fails", (unsigned long)k);
+    }
+
+    // Outside sync such an entry is left out, and doesn't end the paging.
+    NSArray *withGap = [trackEntries(1, 199) arrayByAddingObject:@{@"title": @"no id"}];
+    Outcome *o = fetchListing(^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api getAllPlaylistTracksForPlaylistID:@"p" completion:done];
+    }, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"items": i == 0 ? withGap : trackEntries(1000, 1)}];
+    });
+    CHECK_EQ([o.value count], (NSUInteger)200, "lenient: both pages without the entry");
+}
+
+static void testCompletePlaylistListing(void) {
+    ListingFetch fetch = ^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api getUserPlaylistsWithCompletion:done];
+    };
+    NSDictionary *a = @{@"uuid": @"a", @"title": @"A"};
+    NSDictionary *b = @{@"uuid": @"b", @"title": @"B"};
+    NSDictionary *good = @{@"items": @[a, b], @"totalNumberOfItems": @2};
+    NSDictionary *repeated = @{@"items": @[a, a], @"totalNumberOfItems": @2};
+    NSDictionary *tooFew = @{@"items": @[a], @"totalNumberOfItems": @2};
+
+    Outcome *o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"items": @[a, b]}];
+    });
+    CHECK_EQ([o.value count], (NSUInteger)2, "playlists: no total stated is fine");
+    // {what the first reading answers, page by page}
+    NSDictionary *end = @{@"items": @[], @"totalNumberOfItems": @2};
+    NSDictionary *silent = @{@"items": @[]};
+    NSArray<NSArray<NSDictionary *> *> *bad = @[@[repeated], @[tooFew, end], @[silent]];
+    for (NSArray<NSDictionary *> *pages in bad) {
+        const NSInteger count = (NSInteger)pages.count;
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:i < count ? pages[(NSUInteger)i] : good];
+        });
+        CHECK_EQ([o.value count], (NSUInteger)2, "playlists: good at the second reading");
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)(count + 1), "playlists: read twice");
+        o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+            return [StubReply status:200 json:pages[(NSUInteger)(i % count)]];
+        });
+        CHECK(o.value == nil && o.error.code == JLTidalErrorInvalidResponse, "playlists: bad twice is an error");
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)(2 * count), "playlists: no third reading");
+    }
+    o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:i == 0 ? tooFew : @{@"items": @[b], @"totalNumberOfItems": @2}];
+    });
+    CHECK_EQ([o.value count], (NSUInteger)2, "playlists: a short page below the total is not the end");
+    o = fetchListing(fetch, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:200 json:@{@"items": @[], @"totalNumberOfItems": @0}];
+    });
+    CHECK(o.error == nil && o.value != nil && [o.value count] == 0, "playlists: none, and TIDAL says so");
+}
+
+static void testCreatePlaylistAnswer(void) {
+    ListingFetch create = ^(JLTidalAPI *api, void (^done)(NSArray *, NSError *)) {
+        [api createPlaylistWithTitle:@"New" description:nil completion:^(JLTidalPlaylist *playlist, NSError *error) {
+            done(playlist ? @[playlist] : nil, error);
+        }];
+    };
+    Outcome *o = fetchListing(create, ^StubReply *(NSURLRequest *r, NSInteger i) {
+        return [StubReply status:201 json:@{@"uuid": @"new", @"title": @"New"}];
+    });
+    CHECK(o.error == nil && [o.value count] == 1, "create: the playlist comes back");
+    for (StubReply *reply in @[[StubReply status:204 json:nil], [StubReply status:201 json:@{@"title": @"New"}]]) {
+        o = fetchListing(create, ^StubReply *(NSURLRequest *r, NSInteger i) { return reply; });
+        CHECK(o.value == nil && o.error.code == JLTidalErrorInvalidResponse, "create: no id is an error");
+        CHECK_EQ([StubURLProtocol requests].count, (NSUInteger)1, "create: not sent again");
+    }
+}
+
 int main(void) {
     @autoreleasepool {
         testPlainRequest();
@@ -545,6 +709,9 @@ int main(void) {
         testSearchURLs();
         testSourceGate();
         testSourceClientShares();
+        testCompleteTrackFetches();
+        testCompletePlaylistListing();
+        testCreatePlaylistAnswer();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");
         CHECK_EQ([JLTidalAPI sourceRequestSlotsInUse], 0, "no source slot left taken at the end");
     }

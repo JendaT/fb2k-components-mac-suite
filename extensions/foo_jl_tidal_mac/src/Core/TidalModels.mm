@@ -122,6 +122,8 @@ static NSString *stringIDFromValue(id value) {
         if ([artist isKindOfClass:[NSDictionary class]]) {
             id artistName = artist[@"name"];
             if ([artistName isKindOfClass:[NSString class]]) _artist = artistName;
+            NSString *artistID = stringIDFromValue(artist[@"id"]);
+            if (artistID.length > 0) _artistID = artistID;
         } else if ([artist isKindOfClass:[NSString class]]) {
             _artist = artist;
         }
@@ -137,6 +139,12 @@ static NSString *stringIDFromValue(id value) {
                 if (JLTidalIsString(name) && [name length] > 0) [names addObject:name];
             }
             if (names.count > 0) _allArtists = [names copy];
+
+            id firstArtist = artists.firstObject;
+            if (!_artistID && [firstArtist isKindOfClass:[NSDictionary class]]) {
+                NSString *firstID = stringIDFromValue(firstArtist[@"id"]);
+                if (firstID.length > 0) _artistID = firstID;
+            }
         }
 
         // Fallback to artists array (plural) if singular artist is missing

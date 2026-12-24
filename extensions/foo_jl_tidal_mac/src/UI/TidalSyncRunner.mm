@@ -120,8 +120,8 @@ typedef void (^JLTidalSyncApplyBlock)(JLTidalSyncReport *report, void (^completi
             // Moves count: a pull that only moves playlists into their TIDAL
             // folders still has to show its preview.
             if (report.totalCreated == 0 && report.totalUpdated == 0 && report.totalRenamed == 0 &&
-                (!includesDeletions || report.totalDeleted == 0)) {
-                [self finishWithMessage:emptyMessage showAlert:YES];
+                (!includesDeletions || (report.totalDeleted == 0 && report.totalUnlinked == 0))) {
+                [self finishWithMessage:[report messageForNoChanges:emptyMessage] showAlert:YES];
                 return;
             }
 
@@ -158,6 +158,8 @@ typedef void (^JLTidalSyncApplyBlock)(JLTidalSyncReport *report, void (^completi
             case JLTidalSyncChangeTypeRename: action = @"Move"; break;
             case JLTidalSyncChangeTypeUpdate: action = @"Update"; break;
             case JLTidalSyncChangeTypeDelete: action = @"Remove"; break;
+            case JLTidalSyncChangeTypeUnlink: action = @"Keep, gone from TIDAL"; break;
+            case JLTidalSyncChangeTypeSkip: action = [@"Skip, " stringByAppendingString:change.skipDescription]; break;
             default: continue;
         }
         if (change.changeType == JLTidalSyncChangeTypeRename) {

@@ -181,6 +181,10 @@ TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh las
         case JLTidalErrorCancelled:
             out.status = ts_status_cancelled;
             return out;
+        case JLTidalErrorNoRadio:
+            out.status = ts_status_failed;
+            out.shown = utf8(message);
+            break;
         default:
             out.status = ts_status_failed;
             break;

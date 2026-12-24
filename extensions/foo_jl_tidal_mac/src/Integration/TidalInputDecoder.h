@@ -68,6 +68,7 @@ private:
     // Seconds of audio delivered so far (reset by seek).
     double decodedSeconds() const { return m_decodedSeconds; }
 
+    std::string m_path;  // as the playlist entry has it
     std::string m_trackID;
     // Quality pinned on the playlist entry ("?q="); empty = global preference.
     std::optional<JLTidalQuality> m_pinnedQuality;
@@ -104,6 +105,7 @@ public:
     t_filestats get_file_stats(abort_callback& p_abort) override;
 
 private:
+    std::string m_path;
     std::string m_trackID;
     __strong JLTidalTrack* m_trackInfo;
 };

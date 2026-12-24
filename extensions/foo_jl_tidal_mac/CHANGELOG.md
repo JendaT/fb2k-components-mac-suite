@@ -10,12 +10,27 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Paste a link**: Pasting a TIDAL track or album link into the browser search opens the album with that track selected.
 - **Share links**: "Copy Share Link" in the browser's track menu and "Copy TIDAL share link" in the playlist context menu copy https://tidal.com links.
 - **SimPlaylist search**: TIDAL is a source in SimPlaylist's search: counts, tracks, albums and artists as you type; Return shows up to 300 tracks. Needs SimPlaylist 2.1.
+- **Track radio**: SimPlaylist can ask for a TIDAL track's radio: up to 100 tracks like it, the track itself first. Needs SimPlaylist 2.1.
+- **Artist and album of a track**: SimPlaylist can open the TIDAL artist (top tracks) or album of a TIDAL track. Needs SimPlaylist 2.1.
+- **Album artist**: New TIDAL tracks get ALBUM ARTIST when their album was opened from SimPlaylist's search or seen on TIDAL since foobar2000 started; Reload Info fills it on the others and on tracks already seen.
 
 ### Changed
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
 
 ### Fixed
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
+- **Renamed playlists**: Pull and Push find a synced playlist after you rename it; it keeps your name, and stays when its TIDAL playlist is deleted.*
+- **Pull removals**: Only playlists the sync knows are removed, and only when TIDAL's listing was read completely; a "TIDAL » ..." playlist of your own stays.*
+- **Pull safety**: A playlist keeps its tracks until the new ones have arrived, and an incomplete answer from TIDAL no longer empties it.*
+- **Own files in synced playlists**: Pull keeps a local file whose ISRC matches a TIDAL track, as it does downloaded files; the preview counts the ones an update would remove.*
+- **Empty TIDAL playlists**: Pull never empties a local playlist because the one on TIDAL is empty.*
+- **Unread playlists**: The preview says how many playlists TIDAL's answer could not be read for.*
+- **Favorites**: Pull notices changed favorite tracks when their number stays the same, and fills a favorite album that stayed empty.*
+- **Playlists with one name**: Pull and Push skip a playlist when it isn't clear which one is synced, and the preview says so.*
+- **Account check**: Pull and Push refuse when the synced playlists belong to another TIDAL account.*
+- **Push duplicates**: A Push that fails halfway or an unreadable sync file no longer makes the next Push create playlists again, nor does a playlist you kept after TIDAL removed it.*
+
+\* Not tested against a TIDAL account; only the planning and the reading of TIDAL's answers have unit tests.
 
 ### Technical
 - **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.

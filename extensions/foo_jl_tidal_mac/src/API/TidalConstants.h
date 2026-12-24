@@ -29,6 +29,7 @@ static NSString * const kTidalAPIv2BaseURL = @"https://api.tidal.com/v2";
 static NSString * const kTidalOpenAPIBaseURL = @"https://openapi.tidal.com/v2";
 static NSString * const kTidalPlaybackInfoEndpoint = @"/v1/tracks/%@/playbackinfopostpaywall";
 static NSString * const kTidalTrackMetadataEndpoint = @"/v1/tracks/%@";
+static NSString * const kTidalTrackRadioEndpoint = @"/v1/tracks/%@/radio";
 
 // CDN endpoints (returned dynamically in playback info)
 // These are just for reference - actual URLs come from API responses
