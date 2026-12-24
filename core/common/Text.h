@@ -21,6 +21,9 @@ std::string fold(std::string_view s, unsigned flags);               // stringByF
 std::string lower(std::string_view s);
 std::string upper(std::string_view s);
 struct Match { std::size_t at, length; };                           // bytes of the haystack
+// Foundation searches in another way if the needle begins with a digit or a Devanagari, Bengali or Gujarati letter:
+// FoldCase then ignores marks and width too. That way's own rules are missing here: with FoldCase "2" is also found in
+// "\u00B2", but "1\u0438" not in "1\u0439". TextFoundationTests.mm has the list.
 std::optional<Match> find(std::string_view haystack, std::string_view needle, unsigned flags, std::size_t from = 0);   // rangeOfString:, normalization-aware
 bool equalFolded(std::string_view a, std::string_view b, unsigned flags);
 int compareNumeric(std::string_view a, std::string_view b, unsigned flags);   // digit runs as numbers, no locale
