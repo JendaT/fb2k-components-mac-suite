@@ -241,6 +241,16 @@ static void testWrappedItemLists(void) {
     CHECK_STREQ(albums[0].title, @"FavLP", "wrapped album title");
 }
 
+static void testCompleteListing(void) {
+    NSArray *good = @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"uuid": @"pl-2", @"title": @"Mix"}];
+    CHECK([Parser isEveryItemOf:good parsedInto:[Parser playlistsFromItems:good]], "every entry read");
+    CHECK([Parser isEveryItemOf:@[] parsedInto:@[]], "an empty listing is complete");
+    NSArray *bad = @[@{@"uuid": @"pl-1", @"title": @"Mix"}, @{@"title": @"No id"}];
+    CHECK(![Parser isEveryItemOf:bad parsedInto:[Parser playlistsFromItems:bad]], "an entry without an id");
+    CHECK(![Parser isEveryItemOf:nil parsedInto:[Parser playlistsFromItems:nil]], "no items is not empty");
+    CHECK(![Parser isEveryItemOf:[NSNull null] parsedInto:@[]], "null items is not empty");
+}
+
 // GET /v1/albums/<id>: the saver files and tags downloads by this artist,
 // title and release date (a track's own album object has no artist).
 static void testSingleAlbumResponse(void) {
@@ -392,6 +402,7 @@ int main(void) {
         testArtistID();
         testDisplayTitle();
         testWrappedItemLists();
+        testCompleteListing();
         testSingleAlbumResponse();
         testFolderItems();
         testFolderListing();

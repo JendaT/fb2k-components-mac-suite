@@ -84,6 +84,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSArray<JLTidalTrack *> *)tracksFromWrappedItems:(nullable NSArray *)items;
 + (NSArray<JLTidalAlbum *> *)albumsFromWrappedItems:(nullable NSArray *)items;
 
+/// Whether `parsed` holds every entry of a response's `items`. NO when items
+/// is missing or an entry could not be read: such a page must not pass for a
+/// complete listing, because sync removes playlists a listing doesn't have.
++ (BOOL)isEveryItemOf:(nullable id)items parsedInto:(NSArray *)parsed;
+
 /// v2 folders listing items: keeps only entries with itemType == FOLDER
 /// that carry an id (see JLTidalPlaylistFolder -initWithDictionary:).
 + (NSArray<JLTidalPlaylistFolder *> *)foldersFromItems:(nullable NSArray *)items;

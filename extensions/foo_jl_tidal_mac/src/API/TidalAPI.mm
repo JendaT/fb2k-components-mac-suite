@@ -1075,6 +1075,14 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 - (void)getFavoriteAlbumsWithLimit:(NSInteger)limit
                             offset:(NSInteger)offset
                         completion:(JLTidalAlbumsCompletion)completion {
+    [self getFavoriteAlbumsWithLimit:limit offset:offset requireEveryItem:NO completion:completion];
+}
+
+// `requireEveryItem`: a page with an entry that can't be read is an error.
+- (void)getFavoriteAlbumsWithLimit:(NSInteger)limit
+                            offset:(NSInteger)offset
+                  requireEveryItem:(BOOL)requireEveryItem
+                        completion:(JLTidalAlbumsCompletion)completion {
     NSString *userId = self.session.userId;
     if (!userId.length) {
         completion(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"No user ID available"));
@@ -1094,6 +1102,12 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
         NSArray<JLTidalAlbum *> *albums =
             [JLTidalResponseParser albumsFromWrappedItems:json[@"items"]];
+        if (requireEveryItem &&
+            ![JLTidalResponseParser isEveryItemOf:json[@"items"] parsedInto:albums]) {
+            completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                @"The favorite album listing could not be read completely"));
+            return;
+        }
         [self noteAlbums:albums];
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite albums",
                           (unsigned long)albums.count] UTF8String]);
@@ -1104,7 +1118,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 - (void)getAllFavoriteAlbumsWithCompletion:(JLTidalAlbumsCompletion)completion {
     JLTidalPageFetch pageFetch = ^id<JLTidalCancellable>(NSInteger limit, NSInteger offset,
                                                         JLTidalPageCompletion pageCompletion) {
-        [self getFavoriteAlbumsWithLimit:limit offset:offset
+        [self getFavoriteAlbumsWithLimit:limit offset:offset requireEveryItem:YES
                               completion:^(NSArray<JLTidalAlbum *> *albums, NSError *error) {
             pageCompletion(albums, error);
         }];
@@ -1186,7 +1200,13 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
                 pageCompletion(nil, error);
                 return;
             }
-            pageCompletion([JLTidalResponseParser playlistsFromItems:json[@"items"]], nil);
+            NSArray<JLTidalPlaylist *> *playlists = [JLTidalResponseParser playlistsFromItems:json[@"items"]];
+            if (![JLTidalResponseParser isEveryItemOf:json[@"items"] parsedInto:playlists]) {
+                pageCompletion(nil, JLTidalError(JLTidalErrorInvalidResponse,
+                    @"The playlist listing could not be read completely"));
+                return;
+            }
+            pageCompletion(playlists, nil);
         }];
     };
 

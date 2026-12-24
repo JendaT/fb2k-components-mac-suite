@@ -218,6 +218,10 @@ static BOOL JLTidalIsString(id obj) {
     return [albums copy];
 }
 
++ (BOOL)isEveryItemOf:(id)items parsedInto:(NSArray *)parsed {
+    return [items isKindOfClass:[NSArray class]] && ((NSArray *)items).count == parsed.count;
+}
+
 #pragma mark - v2 folders listing
 
 static BOOL JLTidalItemHasType(NSDictionary *item, NSString *itemType) {
