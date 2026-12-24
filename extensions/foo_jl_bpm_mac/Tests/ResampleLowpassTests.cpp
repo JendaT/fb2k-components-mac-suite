@@ -6,9 +6,11 @@
 //
 
 #include "TestHarness.h"
+#include "../src/Core/Dot.h"
 #include "../src/Core/ResampleLowpass.h"
 
 #include <cmath>
+#include <cstdint>
 #include <vector>
 
 using namespace bpm;
@@ -101,9 +103,25 @@ void testAlignmentAndStreaming() {
     CHECK_EQ(runAll(few, 50).size(), 50, "shorter than the filter: still as many out as in");
 }
 
+// Whole numbers, so any order of adding gives the exact sum
+void testDot() {
+    g_context = "dot";
+    std::vector<float> a, b;
+    bool exact = true;
+    for (int n = 0; n < 70; n++) {
+        int64_t sum = 0;
+        for (int i = 0; i < n; i++) sum += (i % 13 - 6) * (3 * i + 1);
+        exact = exact && dot(a.data(), b.data(), a.size()) == static_cast<float>(sum);
+        a.push_back(static_cast<float>(n % 13 - 6));
+        b.push_back(static_cast<float>(3 * n + 1));
+    }
+    CHECK(exact, "every length from 0 to 69");
+}
+
 } // namespace
 
 int main() {
+    testDot();
     testResponse();
     testAlignmentAndStreaming();
     testDecimation();

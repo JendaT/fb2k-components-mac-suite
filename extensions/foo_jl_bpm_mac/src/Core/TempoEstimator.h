@@ -2,8 +2,8 @@
 //  TempoEstimator.h
 //  foo_jl_bpm_mac
 //
-//  Tempo (BPM) estimation from decoded audio. Plain C++ on Accelerate, with
-//  no foobar2000 SDK dependency, so it is unit tested standalone.
+//  Tempo (BPM) estimation from decoded audio. Plain C++ with no
+//  foobar2000 SDK dependency, so it is unit tested standalone.
 //
 //  Method (follows librosa's tempo estimator, ISC licensed; reimplemented,
 //  no code copied):

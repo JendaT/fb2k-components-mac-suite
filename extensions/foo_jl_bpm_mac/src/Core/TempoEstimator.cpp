@@ -5,12 +5,13 @@
 
 #include "TempoEstimator.h"
 
+#include "Dot.h"
 #include "common/RealFft.h"
-
-#include <Accelerate/Accelerate.h>
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <numeric>
 
 namespace bpm {
 
@@ -45,6 +46,14 @@ int log2Of(size_t powerOfTwo) {
     int bits = 0;
     while ((static_cast<size_t>(1) << bits) < powerOfTwo) bits++;
     return bits;
+}
+
+// Periodic Hann window: value n would be 0 again
+void fillHann(std::vector<float> &window, double gain) {
+    const double step = 2.0 * std::numbers::pi / static_cast<double>(window.size());
+    for (size_t i = 0; i < window.size(); i++) {
+        window[i] = static_cast<float>(gain * (0.5 - 0.5 * std::cos(step * static_cast<double>(i))));
+    }
 }
 
 // max(0, x - local mean): removes loudness swells so only onsets remain.
@@ -111,7 +120,7 @@ struct OnsetEnvelope::Impl {
         highStart = std::clamp<size_t>(static_cast<size_t>(std::ceil(kBandHighHz / binHz)), lowEnd, half);
 
         window.resize(frameSize);
-        vDSP_hann_window(window.data(), frameSize, vDSP_HANN_DENORM);
+        fillHann(window, 1.0);
         frame.resize(frameSize);
         real.resize(half);
         imag.resize(half);
@@ -123,27 +132,24 @@ struct OnsetEnvelope::Impl {
     void processFrames() {
         size_t readPos = 0;
         while (pending.size() - readPos >= frameSize) {
-            vDSP_vmul(pending.data() + readPos, 1, window.data(), 1, frame.data(), 1, frameSize);
+            for (size_t i = 0; i < frameSize; i++) frame[i] = pending[readPos + i] * window[i];
 
             // Twice the DFT: the band energies and the compression are tuned with it
             fft->forward(frame.data(), real.data(), imag.data());
             imag[0] = 0.0f;  // packed Nyquist; bin 0 is not used either
-            DSPSplitComplex split{real.data(), imag.data()};
-            vDSP_zvabs(&split, 1, magnitude.data(), 1, half);
+            for (size_t k = 0; k < half; k++) magnitude[k] = std::sqrt(real[k] * real[k] + imag[k] * imag[k]);
 
             // Band energies from the unscaled magnitudes (bin 0 is DC)
             const size_t edges[4] = { 1, lowEnd, highStart, half };
             const float norm = 1.0f / (static_cast<float>(frameSize) * static_cast<float>(frameSize));
             for (int b = 0; b < 3; b++) {
-                float energy = 0.0f;
-                if (edges[b + 1] > edges[b]) vDSP_svesq(magnitude.data() + edges[b], 1, &energy, edges[b + 1] - edges[b]);
+                const float *from = magnitude.data() + edges[b];
+                const float energy = edges[b + 1] > edges[b] ? dot(from, from, edges[b + 1] - edges[b]) : 0.0f;
                 bands[b].push_back(energy * norm);
             }
 
             const float scale = kCompression / static_cast<float>(frameSize);
-            vDSP_vsmul(magnitude.data() + 1, 1, &scale, magnitude.data() + 1, 1, fluxBins);
-            const int count = static_cast<int>(fluxBins);
-            vvlog1pf(logMag.data(), magnitude.data() + 1, &count);
+            for (size_t k = 0; k < fluxBins; k++) logMag[k] = std::log1p(magnitude[k + 1] * scale);
 
             float flux = 0.0f;
             if (havePrevious) {
@@ -226,7 +232,7 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
 
     jl::RealFft<float> fft(log2Of(fftSize));
     std::vector<float> taper(win), buffer(fftSize), real(half), imag(half), ac(fftSize);
-    vDSP_hann_window(taper.data(), win, vDSP_HANN_NORM);
+    fillHann(taper, std::sqrt(8.0 / 3.0));  // unit mean square; scales the zero lag compared with 1e-12 below
 
     std::vector<double> sum(win, 0.0);
     size_t used = 0;
@@ -236,12 +242,10 @@ std::vector<double> averageAutocorrelation(const std::vector<float> &novelty, si
         // Remove the window's mean first: the envelope is never negative, and
         // its mean alone would correlate at every lag, so noise would look
         // like a pulse.
-        float mean = 0.0f;
-        vDSP_meanv(novelty.data() + start, 1, &mean, win);
-        const float negMean = -mean;
+        const float *from = novelty.data() + start;
+        const float mean = static_cast<float>(std::accumulate(from, from + win, 0.0) / static_cast<double>(win));
         std::fill(buffer.begin(), buffer.end(), 0.0f);
-        vDSP_vsadd(novelty.data() + start, 1, &negMean, buffer.data(), 1, win);
-        vDSP_vmul(buffer.data(), 1, taper.data(), 1, buffer.data(), 1, win);
+        for (size_t i = 0; i < win; i++) buffer[i] = (from[i] - mean) * taper[i];
 
         fft.forward(buffer.data(), real.data(), imag.data());
 

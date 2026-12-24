@@ -5,10 +5,11 @@
 
 #include "ResampleLowpass.h"
 
-#include <Accelerate/Accelerate.h>
+#include "Dot.h"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace bpm {
 
@@ -37,7 +38,7 @@ ResampleLowpass::ResampleLowpass(int factor) : factor_(std::max(1, factor)) {
     // length for the transition width, cutoff halfway through it
     const double rate = kOutputRate * factor_;
     const double beta = 0.1102 * (kAttenuationDb - 8.7);
-    const double transition = 2.0 * M_PI * (kStopHz - kPassHz) / rate;
+    const double transition = 2.0 * std::numbers::pi * (kStopHz - kPassHz) / rate;
     size_t n = static_cast<size_t>(std::ceil((kAttenuationDb - 8.0) / (2.285 * transition)));
     // Odd, with a delay of a whole number of outputs
     const size_t step = 2 * static_cast<size_t>(factor_);
@@ -48,7 +49,7 @@ ResampleLowpass::ResampleLowpass(int factor) : factor_(std::max(1, factor)) {
     const double half = static_cast<double>(n - 1) / 2.0, norm = besselI0(beta);
     for (size_t i = 0; i < n; i++) {
         const double k = static_cast<double>(i) - half;
-        const double sinc = k == 0.0 ? 1.0 : std::sin(2.0 * M_PI * cutoff * k) / (2.0 * M_PI * cutoff * k);
+        const double sinc = k == 0.0 ? 1.0 : std::sin(2.0 * std::numbers::pi * cutoff * k) / (2.0 * std::numbers::pi * cutoff * k);
         const double r = k / half;
         const double window = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / norm;
         taps_[i] = 2.0 * cutoff * sinc * window;
@@ -61,14 +62,14 @@ ResampleLowpass::ResampleLowpass(int factor) : factor_(std::max(1, factor)) {
     delayToSkip_ = (n - 1) / 2 / static_cast<size_t>(factor_);
 }
 
-// Every output whose window is complete; symmetric taps make vDSP's
+// Every output whose window is complete; symmetric taps make the
 // correlation the convolution
 void ResampleLowpass::filter(std::vector<float> &out) {
     const size_t n = tapsFloat_.size(), f = static_cast<size_t>(factor_);
     if (history_.size() < n) return;
     const size_t m = (history_.size() - n) / f + 1;
     scratch_.resize(m);
-    vDSP_desamp(history_.data(), static_cast<vDSP_Stride>(f), tapsFloat_.data(), scratch_.data(), m, n);
+    for (size_t i = 0; i < m; i++) scratch_[i] = dot(history_.data() + i * f, tapsFloat_.data(), n);
     const size_t skip = std::min(delayToSkip_, m);
     delayToSkip_ -= skip;
     const size_t owed = (received_ + f - 1) / f - produced_;

@@ -8,7 +8,7 @@
 //  frames per second) with a periodic Hann window, frames centred on their
 //  hop (reflect padding at both ends), magnitudes over sqrt(1024), 128 mel
 //  bands on the Slaney scale from 30 Hz to 11 kHz (triangles not area
-//  normalised), then log(1 + 1000 x). Plain C++ on Accelerate, unit tested
+//  normalised), then log(1 + 1000 x). Plain C++, unit tested
 //  against torchaudio's output (Tests/fixtures/logmel_reference.bin).
 //
 //  Streams: samples go in as they are decoded and frames come out as soon as
