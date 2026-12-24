@@ -1,7 +1,8 @@
 #pragma once
-#include <foobar2000/SDK/dsp.h>
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
 
-namespace effects_dsp {
+JL_COMPONENT_BEGIN(effects_dsp)
 
 // Reads a float value from the currently playing track's metadata.
 // Used by SoundTouch effects to override parameters via tags.
@@ -18,4 +19,4 @@ private:
     static metadb_handle_ptr s_current_track;
 };
 
-} // namespace effects_dsp
+JL_COMPONENT_END

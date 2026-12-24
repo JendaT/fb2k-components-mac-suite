@@ -1,9 +1,11 @@
 #include "TempoShift.h"
-#include "Core/MetadataReader.h"
+#include "effects_dsp/fb2k/MetadataReader.h"
 #include "SoundTouch/SoundTouch.h"
 #include <vector>
 
 namespace effects_dsp {
+
+using namespace jl::effects_dsp;
 
 class dsp_temposhift : public dsp_impl_base {
 public:

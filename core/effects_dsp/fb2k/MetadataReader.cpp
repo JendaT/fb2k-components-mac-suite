@@ -1,7 +1,7 @@
-#include "MetadataReader.h"
+#include "effects_dsp/fb2k/MetadataReader.h"
 #include <cstdlib>
 
-namespace effects_dsp {
+JL_COMPONENT_BEGIN(effects_dsp)
 
 metadb_handle_ptr MetadataReader::s_current_track;
 
@@ -28,4 +28,4 @@ float MetadataReader::read_float(const char* field_name, float default_value) {
     return result;
 }
 
-} // namespace effects_dsp
+JL_COMPONENT_END
