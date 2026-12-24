@@ -4,8 +4,8 @@
 
 #include "remote/NetworkPolicy.h"
 
+#include "common/Text.h"
 #include "common/Url.h"
-#include <cctype>
 #include <cstdint>
 #include <cstring>
 
@@ -34,20 +34,16 @@ bool isLocalIPv6(const uint8_t a[16]) {
     return false;
 }
 
-std::string toLower(std::string s) {
-    for (char& c : s) c = (char)std::tolower((unsigned char)c);
-    return s;
-}
-
 bool endsWith(const std::string& s, const std::string& suffix) {
     return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-// Host names are letters, digits, hyphens and dots; nothing else is accepted.
+// Host names (lower case here) are letters, digits, hyphens and dots; nothing else is accepted.
 bool isPlainHostName(const std::string& s) {
     if (s.empty()) return false;
     for (char c : s) {
-        if (!std::isalnum((unsigned char)c) && c != '-' && c != '.') return false;
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
+        if (!ok) return false;
     }
     return true;
 }
@@ -62,7 +58,7 @@ bool isLocalNetworkAddress(const std::string& ipIn) {
 }
 
 bool isAllowedHost(const std::string& hostHeader) {
-    std::string host = toLower(hostHeader);
+    std::string host = text::lowerAscii(hostHeader);
     if (host.empty()) return false;
 
     if (host[0] == '[') {
