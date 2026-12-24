@@ -5582,9 +5582,12 @@ says `why=no_row`.
 |---|---|---|
 | `source_radio` | The element goes to the radio of Fake A's track 2: its 6 tracks, the entity `{Fake A's GUID}/radio/<location>` with no trace of the id `related()` gave, the seed focused, the panel and the strip's icon in the Radio style. Cmd+Z brings the list before and the search view's style, Cmd+Shift+Z the radio's | `came= undo= redo= kinds_ok=`, what was shown (`count= want= list_ok= entity_ok= label_ok= id_absent= focus_ok= resolves= related_refs=`), and `kind= style= lit= want_style=`, again with `undo_` and `redo_` |
 | `source_menu` | The same radio from the Browser panel's track menu: "Fake A Track Radio", and each of Local's album and artist items with Fake A's under it (`pairs`). The source is asked and the Browser written again | `titled= enabled= pairs= sent= came= kinds_ok=`, then as above |
+| `source_sorted` | That radio reversed, as by a sort: still the Radio kind, with no label; Cmd+Z: its own order, Radio. A track removed: the search view; Cmd+Z: Radio. A track added, and Cmd+Z: the same | `done= list_ok= kind= style= lit= want_style=`, each with `sort_`, `unsort_`, `less_`, `unless_`, `more_` and `unmore_` |
+| `source_late` | A radio whose `resolve()` takes 1.5 s, another Show written in the Browser meanwhile: that one stays | `began= waiting= ended= newer= kept= related_refs=` |
 | `source_failed` | "No radio for this track" in the strip, the Browser as it was | `began= ended= line_ok= kept= resolves=` |
 | `source_album`, `source_artist` | A link's click in the Browser panel, as the view ends its wait: Fake A's | `came= kinds_ok= asks=`, then as above |
-| `source_save` | Save as Playlist on a radio of Fake A's, unmarked, and on one with TIDAL's GUID, marked `radio:tidal` and of the Radio kind. The mark stays in the overlay; both playlists are removed | `unmarked= marked= kinds_ok= removed=` |
+| `source_offline` | An artist link of Fake A's whose `resolve()` ends offline: Local's artist, with no word of Fake A's in the strip | `came= to_local= silent= related_refs=` |
+| `source_save` | Save as Playlist on a radio of Fake A's, unmarked, and on one with TIDAL's GUID, reversed first, marked `radio:tidal` and of the Radio kind. The mark stays in the overlay; both playlists are removed | `unmarked= sorted= marked= kinds_ok= removed=` |
 | `source_signed_out` | Fake A signed out: its radio item grey, no album or artist item of its, an artist link to Local | `grey= local_only= came= to_local= resolves=` |
 
 Each has one line, `# search_stream_source`: `step= ok= playing= guard_stops=` and its fields. A row with no tag for a link says
@@ -5712,7 +5715,10 @@ Browser, the embedded Browser on none), `k9_away` (a scratch playlist D of 200 t
 an adopt applied), `k9_back` (the Browser active again: Search, Rows, an adopt applied); at both, every draw after the
 switch in the target's style and an open with one derive in it in each of the two panels that follow the active playlist,
 every other derive a landing's; `k10_off` and `k10_on` (Browsing pinned off and on through `browsingChanged`: Main's
-List, then Rows through case (a)), `cleanup`.
+List, then Rows through case (a)); `k12_radio` (a source's radio put into the active Browser as a Show does, the Radio
+kind's style pinned to Grid: Radio, Grid), `k12_undo`, `k12_redo` and `k12_end` (the host's undo, redo and undo, which reach the
+panel as two switches and no item event, D303: Search in Rows, Radio in Grid, Search in Rows; the embedded Browser, which
+shows no playlist here, isn't judged in these four), `cleanup`.
 
 Lines:
 

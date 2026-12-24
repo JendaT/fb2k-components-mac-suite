@@ -38,6 +38,8 @@ struct Slot {
     struct Related {
         metadb_handle_list tracks;
         std::string message;  // resolve() fails with it
+        jl_source_status status = jl_source_failed;  // and with this
+        int64_t delayMs = 0;
     };
     std::map<uint32_t, Related> related;  // by jl_relation
 };
@@ -199,6 +201,7 @@ struct Resolve {
     jl_source_status status = jl_source_failed;
     metadb_handle_list tracks;
     std::string message;
+    int64_t delayMs = 0;
     bool cancelled = false;
 };
 
@@ -251,7 +254,8 @@ bool resolveRelated(size_t slot, const jl_entity_ref &ref, Resolve &resolve) {
         state.stats.relatedRefs++;
         resolve.tracks = related.second.tracks;
         resolve.message = related.second.message;
-        resolve.status = resolve.message.empty() ? jl_source_ok : jl_source_failed;
+        resolve.status = resolve.message.empty() ? jl_source_ok : related.second.status;
+        resolve.delayMs = related.second.delayMs;
         return true;
     }
     return false;
@@ -286,7 +290,7 @@ jl_source_task::ptr startResolve(size_t slot, const jl_entity_ref *refs, size_t 
             resolve->message = "Fake can't resolve";
         }
     }
-    afterMs(0, ^{
+    afterMs(resolve->delayMs, ^{
         if (g_quitting) return;
         if (resolve->cancelled) {
             resolve->notify->on_resolved(jl_source_cancelled, metadb_handle_list(), "");
@@ -423,9 +427,10 @@ std::string albumId(size_t slot, uint32_t album) {
     return "fake-" + std::to_string(slot) + "-album-" + std::to_string(album);
 }
 
-void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message) {
+void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message,
+                jl_source_status status, int64_t delayMs) {
     if (slot >= kSlots) return;
-    slots()[slot].related[(uint32_t)relation] = {metadb_handle_list(tracks), message};
+    slots()[slot].related[(uint32_t)relation] = {metadb_handle_list(tracks), message, status, delayMs};
 }
 
 void clearRelated(size_t slot) {

@@ -103,8 +103,10 @@ void setAlbumTracks(size_t slot, uint32_t album, metadb_handle_list_cref tracks)
 std::string albumId(size_t slot, uint32_t album);
 
 // What stands in that relation to every track of the slot (setTracks): related() says yes from then on, and resolve()
-// gives these. With a message resolve() fails with it instead. clearRelated: no to every relation again.
-void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message = "");
+// gives these, delayMs after it was asked. With a message resolve() fails with it and status instead. clearRelated: no to
+// every relation again.
+void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message = "",
+                jl_source_status status = jl_source_failed, int64_t delayMs = 0);
 void clearRelated(size_t slot);
 // In every id related() gives, and in nothing else: an origin that has it broke jl_source_api_v2.h's rule.
 extern const char *const kRelatedId;

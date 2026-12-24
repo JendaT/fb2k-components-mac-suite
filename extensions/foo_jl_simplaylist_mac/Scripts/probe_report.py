@@ -12049,10 +12049,15 @@ SEARCH_STREAM_SOURCE_WANTS = {
     "source_radio": SEARCH_STREAM_SHOWN + (("kind", "radio"), ("undo", "1"), ("undo_kind", "search"), ("redo", "1"),
                                            ("redo_kind", "radio")),
     "source_menu": SEARCH_STREAM_SHOWN + (("titled", "1"), ("enabled", "1"), ("sent", "1"), ("kind", "radio")),
+    "source_sorted": tuple((prefix + field, value) for prefix, kind in (
+        ("sort_", "radio"), ("unsort_", "radio"), ("less_", "search"), ("unless_", "radio"), ("more_", "search"),
+        ("unmore_", "radio")) for field, value in (("done", "1"), ("list_ok", "1"), ("kind", kind))),
+    "source_late": (("began", "1"), ("waiting", "1"), ("ended", "1"), ("newer", "1"), ("kept", "1"), ("related_refs", "1")),
     "source_failed": (("began", "1"), ("ended", "1"), ("line_ok", "1"), ("kept", "1")),
     "source_album": SEARCH_STREAM_SHOWN + (("kind", "search"),),
     "source_artist": SEARCH_STREAM_SHOWN + (("kind", "search"),),
-    "source_save": (("unmarked", "1"), ("marked", "1"), ("kinds_ok", "1"), ("removed", "2")),
+    "source_offline": (("came", "1"), ("to_local", "1"), ("silent", "1"), ("related_refs", "1")),
+    "source_save": (("unmarked", "1"), ("sorted", "1"), ("marked", "1"), ("kinds_ok", "1"), ("removed", "2")),
     "source_signed_out": (("grey", "1"), ("local_only", "1"), ("came", "1"), ("to_local", "1"), ("resolves", "0"))}
 SEARCH_STREAM_ORDER = "Local,Fake_A,Fake_B,Fake_C"
 SEARCH_STREAM_NOTED = "noted"
@@ -12414,8 +12419,9 @@ def search_stream_check_source(launch):
         if reasons:
             problems.append("%s: %s" % (step, ", ".join(reasons)))
     return (SEARCH_STREAM_SOURCE, not problems, "; ".join(problems) if problems else
-            "the radio in its own style, undone and redone with it, and again from the track menu; \"No radio for this track\" in "
-            "the strip; album and artist links to Fake A, to Local when it is signed out; a saved radio marked for TIDAL alone")
+            "the radio in its own style, undone and redone with it, and again from the track menu; the style kept by a sort, not "
+            "by a track removed or added; a late radio dropped for a newer Show; \"No radio for this track\" in the strip; album "
+            "and artist links to Fake A, to Local when it is signed out or offline; a saved radio marked for TIDAL alone")
 
 
 def search_stream_check_sections(launch):
@@ -14558,7 +14564,8 @@ KINDS_MAIN_STEPS = ("setup", "visit_b", "visit_c", "visit_a", "k1", "k2", "k3", 
     "k4_ac", "k6_to_b", "k6_preview", "k6_revert") + KINDS_K5_STEPS + (
     "k7_to_c", "k7", "k7_undo", "k8_to_a", "k8_done_show", "k8_done_switch",
     "k8_done_again", "k8_done_end", "k8_done_restore", "k8_skip_show", "k8_skip_switch", "k8_skip_end", "cleanup")
-KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on", "cleanup")
+KINDS_RADIO_STEPS = ("k12_radio", "k12_undo", "k12_redo", "k12_end")  # the embedded Browser isn't judged in them
+KINDS_SEARCH_STEPS = ("k11", "k9_away", "k9_back", "k10_off", "k10_on") + KINDS_RADIO_STEPS + ("cleanup",)
 # What no step may write to the store: the style keys, the three kind style keys and any suite key, which the trial holds in
 # the overlay. A step's keys_written names each write as "# welcome_writes" does, a suite key by its full name, with a count.
 KINDS_UNWRITTEN = ("display_style", "linked_display_style", "search_display_style", "radio_display_style", "row_size",
@@ -14781,22 +14788,28 @@ def kinds_search_checks(launch):
                    not wrong, "; ".join(wrong) if wrong else "; ".join(
                        "%s %s (%s) on %s" % (p, first[p].get("style"), first[p].get("kind"), first[p].get("playlist"))
                        for p in want)))
+    embedded = [name for name in KINDS_SEARCH_STEPS if name not in KINDS_RADIO_STEPS]
     away, back = steps.get("k9_away"), steps.get("k9_back")
     k9_ok = (away is not None and back is not None and away.get("kind") == "main" and away.get("playlist") == "D" and
              back.get("kind") == "search" and back.get("pin") == "kind" and back.get("playlist") == "browser" and
              kinds_switch_check(away, True, 2) and kinds_switch_check(back, True, 2) and
-             all(steps.get(name, {}).get("browser_style") == "rows" for name in KINDS_SEARCH_STEPS))
+             all(steps.get(name, {}).get("browser_style") == "rows" for name in embedded))
     checks.append(("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list "
                    "one in List, the embedded Browser in Rows; one derive in each switching panel's open",
                    k9_ok, "%s; %s; %s; %s; the embedded Browser %s" % (
                        kinds_step_text(away or {}), kinds_step_text(back or {}), kinds_switch_text(away),
                        kinds_switch_text(back),
-                       ", ".join(steps.get(name, {}).get("browser_style", "-") for name in KINDS_SEARCH_STEPS))))
+                       ", ".join(steps.get(name, {}).get("browser_style", "-") for name in embedded))))
     off, on = steps.get("k10_off", {}), steps.get("k10_on", {})
     k10_ok = (off.get("style") == "list" and off.get("kind") == "main" and on.get("style") == "rows" and
               on.get("kind") == "search" and off.get("adopts") == "0" and on.get("adopts") == "0")
     checks.append(("K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)", k10_ok,
                    "%s; %s" % (kinds_step_text(off), kinds_step_text(on))))
+    radio = [steps.get(name, {}) for name in KINDS_RADIO_STEPS]
+    k12_ok = [(step.get("style"), step.get("kind"), step.get("playlist")) for step in radio] == [
+        ("grid", "radio", "browser"), ("rows", "search", "browser")] * 2
+    checks.append(("K12: a radio in the active Browser was undone and redone with its kind and style in the panel that "
+                   "follows it (S50, D303)", k12_ok, "; ".join(kinds_step_text(step) for step in radio)))
     idle = launch.kinds_idle or {}
     checks.append(("The quit's count saw Browsing on and owner reads", idle.get("browsing_seen") == "1" and
                    to_int(idle.get("owner_reads"), 0) > 0, "browsing_seen %s, owner_reads %s" % (
