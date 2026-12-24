@@ -6,38 +6,13 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/FrameStats.h"
-
-#include <cmath>
-#include <cstdio>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
-
-#define CHECK_NEAR(actual, expected, eps)                                        \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        const double a_ = (actual), e_ = (expected);                             \
-        if (std::fabs(a_ - e_) > (eps)) {                                        \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s = %.9f, expected %.9f\n", __FILE__,      \
-                        __LINE__, #actual, a_, e_);                              \
-        }                                                                        \
-    } while (0)
 
 using jl::shell::FrameStats;
 using jl::shell::FrameSummary;
 
-static void testEmpty() {
+TEST(Empty) {
     FrameStats stats;
     const FrameSummary s = stats.summarize(1.0 / 120.0);
     CHECK(s.frames == 0);
@@ -46,7 +21,7 @@ static void testEmpty() {
     CHECK_NEAR(s.expectedIntervalMs, 1000.0 / 120.0, 1e-9);
 }
 
-static void testSteady60() {
+TEST(Steady60) {
     FrameStats stats;
     const double dt = 1.0 / 60.0;
     for (int i = 0; i < 60; ++i) stats.addInterval(dt);
@@ -59,7 +34,7 @@ static void testSteady60() {
     CHECK_NEAR(s.p95IntervalMs, 1000.0 / 60.0, 1e-9);
 }
 
-static void testOneStallAt120Hz() {
+TEST(OneStallAt120Hz) {
     FrameStats stats;
     const double dt = 1.0 / 120.0;
     for (int i = 0; i < 99; ++i) stats.addInterval(dt);
@@ -74,7 +49,7 @@ static void testOneStallAt120Hz() {
     CHECK(s.meanFps < 120.0);
 }
 
-static void testP95PicksTheTail() {
+TEST(P95PicksTheTail) {
     FrameStats stats;
     // 90 smooth frames and 10 frames at 30 ms: the 95th percentile is 30 ms.
     for (int i = 0; i < 90; ++i) stats.addInterval(0.008);
@@ -84,7 +59,7 @@ static void testP95PicksTheTail() {
     CHECK(s.slowFrames == 10); // 30 ms > 1.5 x 8.33 ms
 }
 
-static void testIgnoresNonPositive() {
+TEST(IgnoresNonPositive) {
     FrameStats stats;
     stats.addInterval(0.0);
     stats.addInterval(-0.01);
@@ -94,7 +69,7 @@ static void testIgnoresNonPositive() {
     CHECK(stats.intervalCount() == 0);
 }
 
-static void testDefaultExpected() {
+TEST(DefaultExpected) {
     FrameStats stats;
     stats.addInterval(0.05);
     const FrameSummary s = stats.summarize(0.0);
@@ -102,23 +77,11 @@ static void testDefaultExpected() {
     CHECK(s.slowFrames == 1); // 50 ms > 1.5 x 16.7 ms
 }
 
-static void testSlowFactorBoundary() {
+TEST(SlowFactorBoundary) {
     FrameStats stats;
     const double dt = 0.010;
     stats.addInterval(dt * 1.5);         // exactly at the threshold: not slow
     stats.addInterval(dt * 1.5 + 1e-6);  // just over: slow
     const FrameSummary s = stats.summarize(dt);
     CHECK(s.slowFrames == 1);
-}
-
-int main() {
-    testEmpty();
-    testSteady60();
-    testOneStallAt120Hz();
-    testP95PicksTheTail();
-    testIgnoresNonPositive();
-    testDefaultExpected();
-    testSlowFactorBoundary();
-    std::printf("FrameStats: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures == 0 ? 0 : 1;
 }

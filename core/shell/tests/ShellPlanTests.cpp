@@ -7,24 +7,12 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellPlan.h"
 
-#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 using Names = std::vector<std::string>;
@@ -62,7 +50,7 @@ static bool isPages(const std::vector<Region>& pages, const Names& names, const 
 
 static const Names kInspectorDefault{"biography", "jl_fileinfo"};
 
-static void testBarBottomDefaults() {
+TEST(BarBottomDefaults) {
     const ShellPlan p = makePlan(withPreset(Preset::BarBottom), parseLayoutParams({}), resolverMissing());
     CHECK(!p.tabs);
     CHECK(!p.meter);
@@ -90,7 +78,7 @@ static void testBarBottomDefaults() {
     CHECK(p.leftOut.empty());
 }
 
-static void testWaveTopEdges() {
+TEST(WaveTopEdges) {
     const ShellPlan p = makePlan(withPreset(Preset::WaveTop), parseLayoutParams({}), resolverMissing());
     CHECK(p.seekbarEdge == Edge::Top);
     CHECK(p.controlsEdge == Edge::Bottom);
@@ -100,13 +88,13 @@ static void testWaveTopEdges() {
     CHECK((elements(p.pages) == Names{"simplaylist", "albumart_ext"}));
 }
 
-static void testLayoutLineEdges() {
+TEST(LayoutLineEdges) {
     const ShellPlan p = makePlan(withPreset(Preset::LayoutLine), parseLayoutParams({}), resolverMissing());
     CHECK(p.seekbarEdge == Edge::Bottom);
     CHECK(p.controlsEdge == Edge::Bottom);
 }
 
-static void testEdgeNoneExactlyWhenAbsent() {
+TEST(EdgeNoneExactlyWhenAbsent) {
     const ShellPlan p = makePlan(withPreset(Preset::WaveTop), parseLayoutParams({}),
                                  resolverMissing({"playback_controls", "waveform-seekbar"}));
     CHECK(!p.controls && p.controlsEdge == Edge::None);
@@ -117,7 +105,7 @@ static void testEdgeNoneExactlyWhenAbsent() {
     CHECK(!line.seekbar && line.seekbarEdge == Edge::None);
 }
 
-static void testUnresolvedLeftOutUnderPresets() {
+TEST(UnresolvedLeftOutUnderPresets) {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
         const ShellPlan p = makePlan(withPreset(preset), parseLayoutParams({}),
                                      resolverMissing({"plorg", "albumart_ext", "biography", "jl_fileinfo", "vectorscope"}));
@@ -130,7 +118,7 @@ static void testUnresolvedLeftOutUnderPresets() {
     }
 }
 
-static void testUnresolvedPlaceholdersUnderLayoutLine() {
+TEST(UnresolvedPlaceholdersUnderLayoutLine) {
     const ShellPlan p = makePlan(withPreset(Preset::LayoutLine),
                                  parseLayoutParams({{"sidebar", "foo"}, {"pages", "simplaylist,bar"},
                                                     {"inspector", "baz"}, {"controls", "qux"},
@@ -147,7 +135,7 @@ static void testUnresolvedPlaceholdersUnderLayoutLine() {
     CHECK(p.leftOut.empty());
 }
 
-static void testLayoutLineMissingKeysGetDefaults() {
+TEST(LayoutLineMissingKeysGetDefaults) {
     // Only pages= and titles= given: the rest are the defaults that resolve.
     const ShellPlan p = makePlan(withPreset(Preset::LayoutLine),
                                  parseLayoutParams({{"pages", "simplaylist,spectrum"}, {"titles", "List,Spec"}}),
@@ -172,7 +160,7 @@ static void testLayoutLineMissingKeysGetDefaults() {
     CHECK(r.pages.empty());
 }
 
-static void testCheckboxesIgnoredUnderLayoutLine() {
+TEST(CheckboxesIgnoredUnderLayoutLine) {
     ShellSettings s = withPreset(Preset::LayoutLine);
     s.sidebar = false;
     s.inspector = false;
@@ -186,7 +174,7 @@ static void testCheckboxesIgnoredUnderLayoutLine() {
     CHECK(isPages(q.inspector, kInspectorDefault) && !q.inspectorShown);
 }
 
-static void testRegionKeysIgnoredUnderPresets() {
+TEST(RegionKeysIgnoredUnderPresets) {
     const LayoutParams line = parseLayoutParams({{"sidebar", "none"}, {"pages", "spectrum"}, {"titles", "X"},
                                                  {"inspector", "queue_manager"}, {"controls", "none"},
                                                  {"seekbar", "none"}});
@@ -197,7 +185,7 @@ static void testRegionKeysIgnoredUnderPresets() {
     CHECK(withKeys.titles.empty());
 }
 
-static void testPreferencesApplyInEveryWindowPreset() {
+TEST(PreferencesApplyInEveryWindowPreset) {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
         ShellSettings s = withPreset(preset);
         s.look = Look::Solid;
@@ -220,13 +208,13 @@ static void testPreferencesApplyInEveryWindowPreset() {
     CHECK(makePlan(none, parseLayoutParams({}), resolverMissing()).pane.empty());
 }
 
-static void testMeterFromLine() {
+TEST(MeterFromLine) {
     CHECK(makePlan(ShellSettings(), parseLayoutParams({{"meter", "1"}}), resolverMissing()).meter);
     CHECK(!makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing()).meter);
     CHECK(makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}, {"meter", "1"}}), resolverMissing()).meter);
 }
 
-static void testTabsModeAsIn020() {
+TEST(TabsModeAsIn020) {
     // Settings must not matter in tabs mode (the Playlist page's element
     // aside, testPlaylistChoicesInTabsMode).
     ShellSettings s = withPreset(Preset::WaveTop);
@@ -273,7 +261,7 @@ static void testTabsModeAsIn020() {
 
 // --- drawers (P12) ---------------------------------------------------------
 
-static void testDrawerDefaultsResolve() {
+TEST(DrawerDefaultsResolve) {
     // Album List missing: Library is left out, Queue stays.
     const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing({"albumlist"}));
     CHECK((p.sidebarDrawer == Names{"queue_manager"}));
@@ -297,7 +285,7 @@ static void testDrawerDefaultsResolve() {
     CHECK(makePlan(s, parseLayoutParams({}), resolverMissing()).sidebarDrawer.empty());
 }
 
-static void testDrawerNeedsItsSide() {
+TEST(DrawerNeedsItsSide) {
     // No sidebar region (its default doesn't resolve): no sidebar drawer, and
     // its tabs aren't even looked at.
     const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing({"plorg"}));
@@ -329,7 +317,7 @@ static void testDrawerNeedsItsSide() {
     CHECK((t.sidebarDrawer == Names{"queue_manager", "albumlist"}));
 }
 
-static void testDrawerLineKeys() {
+TEST(DrawerLineKeys) {
     ShellSettings stored;
     stored.sidebarDrawer = {"albumlist"};
     stored.inspectorDrawer = {"cloud_browser", "tidal-browser"};
@@ -361,7 +349,7 @@ static void testDrawerLineKeys() {
     CHECK((makePlan(stored, none, resolverMissing()).sidebarDrawer == Names{"albumlist"}));
 }
 
-static void testDrawerOneInstanceEach() {
+TEST(DrawerOneInstanceEach) {
     ShellSettings s = withPreset(Preset::LayoutLine);
     s.sidebarDrawer = {"queue_manager", "albumlist"};
     s.inspectorDrawer = {"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
@@ -412,7 +400,7 @@ static ElementIdentity aliasIdentity() {
     };
 }
 
-static void testDrawerOneInstanceByIdentity() {
+TEST(DrawerOneInstanceByIdentity) {
     ShellSettings s = withPreset(Preset::LayoutLine);
     s.sidebarDrawer = {"queue_manager", "albumlist"};
     s.inspectorDrawer = {"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
@@ -466,7 +454,7 @@ static ShellPlan modePlan(PaneMode mode, Names vis, std::set<std::string> missin
     return makePlan(s, parseLayoutParams({}), resolverMissing(missing));
 }
 
-static void testPaneModes() {
+TEST(PaneModes) {
     const Names both{"spectrum", "vectorscope"};
     const Names keepAll{"spectrum", "vectorscope", "spectrogram"};
     const std::set<std::string> noSpectrogram{"spectrogram"};
@@ -517,7 +505,7 @@ static void testPaneModes() {
     CHECK((p.leftOut == Names{"vectorscope", "spectrogram"}));
 }
 
-static void testPaneModeInEveryWindowPreset() {
+TEST(PaneModeInEveryWindowPreset) {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
         ShellSettings s = withPreset(preset);
         s.paneMode = PaneMode::SpectrogramOverPages;
@@ -531,7 +519,7 @@ static void testPaneModeInEveryWindowPreset() {
     CHECK(t.paneMode == PaneMode::Vis && t.pane.empty() && t.overlay.empty() && t.paneKeep.empty());
 }
 
-static void testSlotFor() {
+TEST(SlotFor) {
     CHECK(std::strcmp(slotFor(Edge::Top), "top") == 0);
     CHECK(std::strcmp(slotFor(Edge::Bottom), "bar") == 0);
     CHECK(std::strcmp(slotFor(Edge::None), "") == 0);
@@ -546,14 +534,14 @@ static ShellSettings withChoices(Preset preset, const char* sidebar, const char*
     return s;
 }
 
-static void testChoiceDefaultsMatchPlanDefaults() {
+TEST(ChoiceDefaultsMatchPlanDefaults) {
     // The first choices are the elements the presets showed before P12-9.
     CHECK(std::strcmp(sidebarElementChoices().front().element, kDefaultSidebar) == 0);
     CHECK(playlistElementChoices().front().element == defaultPages().front());
     CHECK(playlistElementChoices().front().element == defaultTabsPages().front());
 }
 
-static void testPlaylistChoicesUnderPresets() {
+TEST(PlaylistChoicesUnderPresets) {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
         const ShellPlan p =
             makePlan(withChoices(preset, "playlist-picker", "playlist"), parseLayoutParams({}), resolverMissing());
@@ -597,7 +585,7 @@ static void testPlaylistChoicesUnderPresets() {
     }
 }
 
-static void testPlaylistChoicesUnderLayoutLine() {
+TEST(PlaylistChoicesUnderLayoutLine) {
     const ShellSettings s = withChoices(Preset::LayoutLine, "playlist-picker", "playlist");
 
     // Keys the line leaves out: the choices fill in.
@@ -627,7 +615,7 @@ static void testPlaylistChoicesUnderLayoutLine() {
     CHECK((v.leftOut == Names{"playlist-picker"}));
 }
 
-static void testPlaylistChoicesInTabsMode() {
+TEST(PlaylistChoicesInTabsMode) {
     const ShellSettings s = withChoices(Preset::BarBottom, "playlist-picker", "playlist");
 
     // The Playlist page's element replaces simplaylist in tabs mode's default
@@ -672,7 +660,7 @@ static ElementIdentity coreAliasIdentity() {
 
 // --- the inspector's pages (B2: Biography and File Info) -------------------
 
-static void testInspectorDefaultList() {
+TEST(InspectorDefaultList) {
     CHECK(std::strcmp(kDefaultInspector, "biography,jl_fileinfo") == 0);
     CHECK(defaultInspector() == kInspectorDefault);
     // Every window preset, and a line without inspector=: both pages, in order.
@@ -691,7 +679,7 @@ static void testInspectorDefaultList() {
     }
 }
 
-static void testInspectorDefaultEntryMissing() {
+TEST(InspectorDefaultEntryMissing) {
     // M6, a default entry: one that doesn't resolve is left out on its own,
     // so without SimPlaylist's File Info the default is Biography alone.
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
@@ -720,7 +708,7 @@ static void testInspectorDefaultEntryMissing() {
     CHECK((t.leftOut == Names{"jl_fileinfo"}));
 }
 
-static void testInspectorLineEntries() {
+TEST(InspectorLineEntries) {
     const ShellSettings s = withPreset(Preset::LayoutLine);
     // M6, a line's entry: it stays, marked missing (a placeholder page).
     const ShellPlan p = makePlan(s, parseLayoutParams({{"inspector", "biography,jl_fileinfo"}}),
@@ -753,7 +741,7 @@ static void testInspectorLineEntries() {
     }
 }
 
-static void testInspectorOneOfEach() {
+TEST(InspectorOneOfEach) {
     const ShellSettings s = withPreset(Preset::LayoutLine);
     // A name repeated: the repeat is left out, the first keeps its place.
     const ShellPlan p = makePlan(s, parseLayoutParams({{"inspector", "biography,jl_fileinfo,biography"}}),
@@ -790,7 +778,7 @@ static void testInspectorOneOfEach() {
     CHECK((v.leftOut == Names{"jl_fileinfo", "biography"}));
 }
 
-static void testInspectorListInTabsMode() {
+TEST(InspectorListInTabsMode) {
     // Tabs mode reads inspector= as it reads pages=: a page per name, a
     // placeholder for one that doesn't resolve, and no default.
     const ShellPlan p = makePlan(ShellSettings(), parseLayoutParams({{"mode", "tabs"}, {"inspector", "biography,jl_fileinfo"}}),
@@ -804,7 +792,7 @@ static void testInspectorListInTabsMode() {
               .inspector.empty());
 }
 
-static void testInspectorDiff() {
+TEST(InspectorDiff) {
     const auto all = resolverMissing();
     const LayoutParams none = parseLayoutParams({});
     const ShellPlan base = makePlan(withPreset(Preset::LayoutLine), none, all);
@@ -830,7 +818,7 @@ static void testInspectorDiff() {
 
 // --- the Browser page (SimPlaylist 2.1's jl_search; unified search item 13) -
 
-static void testSearchPageChoice() {
+TEST(SearchPageChoice) {
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop}) {
         const ShellSettings s = withChoices(preset, "plorg", kSearchPageElement);
         // SimPlaylist stays the first page, so the shell still opens on it.
@@ -877,7 +865,7 @@ static void testSearchPageChoice() {
     CHECK((elements(w.pages) == Names{"simplaylist", "spectrum"}));
 }
 
-static void testPlaylistChoicesOneInstanceEach() {
+TEST(PlaylistChoicesOneInstanceEach) {
     ShellSettings s = withChoices(Preset::LayoutLine, "playlist-picker", "playlist");
 
     // The chosen sidebar element and the chosen Playlist page are shown, so a
@@ -927,7 +915,7 @@ static void testPlaylistChoicesOneInstanceEach() {
     CHECK((v.inspectorDrawer == Names{"lastfm_scrobbler", "tidal-browser", "cloud_browser"}));
 }
 
-static void testPlaylistChoicesDiff() {
+TEST(PlaylistChoicesDiff) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     for (Preset preset : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
@@ -972,7 +960,7 @@ static ShellSettings waveTopWith(ControlsPlace place) {
     return s;
 }
 
-static void testControlsPlaceUnderWaveTop() {
+TEST(ControlsPlaceUnderWaveTop) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     const struct {
@@ -998,7 +986,7 @@ static void testControlsPlaceUnderWaveTop() {
     }
 }
 
-static void testControlsFallBackToTheBar() {
+TEST(ControlsFallBackToTheBar) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     // A hidden side: the bar (D401).
@@ -1032,7 +1020,7 @@ static void testControlsFallBackToTheBar() {
     CHECK(p.controlsColumn == Column::Middle);
 }
 
-static void testControlsPlaceIgnoredElsewhere() {
+TEST(ControlsPlaceIgnoredElsewhere) {
     const auto all = resolverMissing();
     for (ControlsPlace place : {ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
         ShellSettings s;
@@ -1056,14 +1044,14 @@ static void testControlsPlaceIgnoredElsewhere() {
     }
 }
 
-static void testControlsAbsentGivesNoPlace() {
+TEST(ControlsAbsentGivesNoPlace) {
     for (ControlsPlace place : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
         const ShellPlan p = makePlan(waveTopWith(place), parseLayoutParams({}), resolverMissing({"playback_controls"}));
         CHECK(!p.controls && p.controlsEdge == Edge::None && p.controlsColumn == Column::None);
     }
 }
 
-static void testControlsInvariant() {
+TEST(ControlsInvariant) {
     // The controls are present exactly when one of controlsEdge and
     // controlsColumn is set, never both, over every combination.
     int combinations = 0;
@@ -1102,7 +1090,7 @@ static void testControlsInvariant() {
     CHECK(combinations == 3 * 4 * 4 * 8 * 2);
 }
 
-static void testControlsDiff() {
+TEST(ControlsDiff) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     const ShellPlan bar = makePlan(waveTopWith(ControlsPlace::Bar), none, all);
@@ -1145,7 +1133,7 @@ static void testControlsDiff() {
     CHECK(describeChanges(diff(sidebar, middle)) == "controls");
 }
 
-static void testFooterKept() {
+TEST(FooterKept) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     const ShellPlan bar = makePlan(waveTopWith(ControlsPlace::Bar), none, all);
@@ -1236,7 +1224,7 @@ static void testFooterKept() {
     CHECK(rebuilt > 0);  // the sidebar choice under Waveform on top is among the pairs
 }
 
-static void testColumnName() {
+TEST(ColumnName) {
     CHECK(std::strcmp(columnName(Column::Sidebar), "sidebar") == 0);
     CHECK(std::strcmp(columnName(Column::Middle), "middle") == 0);
     CHECK(std::strcmp(columnName(Column::Inspector), "inspector") == 0);
@@ -1245,7 +1233,7 @@ static void testColumnName() {
 
 // --- diff ------------------------------------------------------------------
 
-static void testDiffFromSettings() {
+TEST(DiffFromSettings) {
     const LayoutParams none = parseLayoutParams({});
     const auto all = resolverMissing();
     const ShellPlan base = makePlan(ShellSettings(), none, all);
@@ -1350,7 +1338,7 @@ static void testDiffFromSettings() {
     CHECK(diff(base, noted) == 0);
 }
 
-static void testDiffEachFlagAlone() {
+TEST(DiffEachFlagAlone) {
     const ShellPlan base = makePlan(ShellSettings(), parseLayoutParams({}), resolverMissing());
     ShellPlan p;
 
@@ -1388,7 +1376,7 @@ static void testDiffEachFlagAlone() {
     CHECK(SidebarDrawer == 512 && InspectorDrawer == 1024 && Controls == 2048);
 }
 
-static void testDescribeChanges() {
+TEST(DescribeChanges) {
     CHECK(describeChanges(0) == "none");
     CHECK(describeChanges(Band) == "band");
     CHECK(describeChanges(Band | Restyle) == "restyle,band");
@@ -1401,53 +1389,4 @@ static void testDescribeChanges() {
           "inspector-drawer,pages,band,controls,pane");
     CHECK(describeChanges(Controls) == "controls");
     CHECK(describeChanges(Pane | Controls | Band) == "band,controls,pane");
-}
-
-int main() {
-    testBarBottomDefaults();
-    testWaveTopEdges();
-    testLayoutLineEdges();
-    testEdgeNoneExactlyWhenAbsent();
-    testUnresolvedLeftOutUnderPresets();
-    testUnresolvedPlaceholdersUnderLayoutLine();
-    testLayoutLineMissingKeysGetDefaults();
-    testCheckboxesIgnoredUnderLayoutLine();
-    testRegionKeysIgnoredUnderPresets();
-    testPreferencesApplyInEveryWindowPreset();
-    testMeterFromLine();
-    testTabsModeAsIn020();
-    testDrawerDefaultsResolve();
-    testDrawerNeedsItsSide();
-    testDrawerLineKeys();
-    testDrawerOneInstanceEach();
-    testDrawerOneInstanceByIdentity();
-    testPaneModes();
-    testPaneModeInEveryWindowPreset();
-    testChoiceDefaultsMatchPlanDefaults();
-    testPlaylistChoicesUnderPresets();
-    testPlaylistChoicesUnderLayoutLine();
-    testPlaylistChoicesInTabsMode();
-    testInspectorDefaultList();
-    testInspectorDefaultEntryMissing();
-    testInspectorLineEntries();
-    testInspectorOneOfEach();
-    testInspectorListInTabsMode();
-    testInspectorDiff();
-    testSearchPageChoice();
-    testPlaylistChoicesOneInstanceEach();
-    testPlaylistChoicesDiff();
-    testSlotFor();
-    testControlsPlaceUnderWaveTop();
-    testControlsFallBackToTheBar();
-    testControlsPlaceIgnoredElsewhere();
-    testControlsAbsentGivesNoPlace();
-    testControlsInvariant();
-    testControlsDiff();
-    testFooterKept();
-    testColumnName();
-    testDiffFromSettings();
-    testDiffEachFlagAlone();
-    testDescribeChanges();
-    std::printf("ShellPlan: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

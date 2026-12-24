@@ -6,26 +6,13 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellLayoutParams.h"
-
-#include <cstdio>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 using Names = std::vector<std::string>;
 
-static void testEmpty() {
+TEST(Empty) {
     const LayoutParams p = parseLayoutParams({});
     CHECK(!p.tabs);
     CHECK(!p.meter);
@@ -36,7 +23,7 @@ static void testEmpty() {
     CHECK(!hasRegionKeys(p));
 }
 
-static void testMode() {
+TEST(Mode) {
     CHECK(parseLayoutParams({{"mode", "tabs"}}).tabs);
     CHECK(parseLayoutParams({{"mode", " TABS "}}).tabs);
     CHECK(!parseLayoutParams({{"mode", "window"}}).tabs);
@@ -44,7 +31,7 @@ static void testMode() {
     CHECK(!parseLayoutParams({{"mode", ""}}).tabs);
 }
 
-static void testMeterDefaultsOff() {
+TEST(MeterDefaultsOff) {
     // Default 0 in both modes (D347); only meter=1 turns it on.
     CHECK(!parseLayoutParams({}).meter);
     CHECK(!parseLayoutParams({{"mode", "tabs"}}).meter);
@@ -56,7 +43,7 @@ static void testMeterDefaultsOff() {
     CHECK(!parseLayoutParams({{"meter", ""}}).meter);
 }
 
-static void testChromeGiven() {
+TEST(ChromeGiven) {
     CHECK(parseLayoutParams({{"chrome", "fullbleed"}}).chromeGiven);
     CHECK(parseLayoutParams({{"chrome", "standard"}}).chromeGiven);
     CHECK(parseLayoutParams({{"chrome", ""}}).chromeGiven);
@@ -65,7 +52,7 @@ static void testChromeGiven() {
     CHECK(!hasRegionKeys(parseLayoutParams({{"chrome", "fullbleed"}})));
 }
 
-static void testSingleRegions() {
+TEST(SingleRegions) {
     const LayoutParams p = parseLayoutParams({
         {"sidebar", "  plorg "},
         {"inspector", "none"},
@@ -79,7 +66,7 @@ static void testSingleRegions() {
     CHECK(hasRegionKeys(p));
 }
 
-static void testEmptyValues() {
+TEST(EmptyValues) {
     // Window mode: an empty value means none.
     const LayoutParams w = parseLayoutParams({{"sidebar", ""}, {"pages", "  "}, {"titles", ""}});
     CHECK(w.sidebar && w.sidebar->empty());
@@ -92,7 +79,7 @@ static void testEmptyValues() {
     CHECK(!t.titles);
 }
 
-static void testLists() {
+TEST(Lists) {
     const LayoutParams p = parseLayoutParams({{"pages", " simplaylist , ,none,albumart_ext,NONE, spectrum "}});
     CHECK(p.pages && (*p.pages == Names{"simplaylist", "albumart_ext", "spectrum"}));
     CHECK(hasRegionKeys(p));
@@ -100,7 +87,7 @@ static void testLists() {
     CHECK((*parseLayoutParams({{"pages", "simplaylist"}}).pages == Names{"simplaylist"}));
 }
 
-static void testTitles() {
+TEST(Titles) {
     // Empty items keep their place: an empty title keeps the built-in label.
     const LayoutParams p = parseLayoutParams({{"titles", " Playlist ,, Art "}});
     CHECK(p.titles && (*p.titles == Names{"Playlist", "", "Art"}));
@@ -112,7 +99,7 @@ static void testTitles() {
     CHECK((*parseLayoutParams({{"titles", "A,none"}}).titles == Names{"A", "none"}));
 }
 
-static void testDrawers() {
+TEST(Drawers) {
     // Lists like pages=: items trimmed, empty and "none" items dropped, any element name.
     const LayoutParams p = parseLayoutParams({{"sidebar_drawer", " queue_manager , ,albumlist "},
                                               {"inspector_drawer", "cloud_browser,NONE,spectrum,lastfm_scrobbler,x"}});
@@ -137,7 +124,7 @@ static void testDrawers() {
     CHECK(parseLayoutParams({{"mode", "tabs"}, {"sidebar_drawer", "none"}}).sidebarDrawer->empty());
 }
 
-static void testInspectorList() {
+TEST(InspectorList) {
     // B2: inspector= is a list like pages=; a single value stays one page.
     CHECK((*parseLayoutParams({{"inspector", "biography"}}).inspector == Names{"biography"}));
     CHECK((*parseLayoutParams({{"inspector", " biography , jl_fileinfo "}}).inspector ==
@@ -159,7 +146,7 @@ static void testInspectorList() {
            Names{"biography", "jl_fileinfo"}));
 }
 
-static void testParseNameList() {
+TEST(ParseNameList) {
     CHECK(parseNameList("").empty());
     CHECK(parseNameList("none").empty());
     CHECK(parseNameList(" , ,NONE").empty());
@@ -167,27 +154,10 @@ static void testParseNameList() {
     CHECK((parseNameList(" a ,\tb\t, none ,c") == Names{"a", "b", "c"}));
 }
 
-static void testRegionKeysEach() {
+TEST(RegionKeysEach) {
     for (const char* key : {"sidebar", "pages", "titles", "inspector", "controls", "seekbar", "sidebar_drawer",
                             "inspector_drawer"}) {
         CHECK(hasRegionKeys(parseLayoutParams({{key, "x"}})));
     }
     CHECK(!hasRegionKeys(parseLayoutParams({{"mode", "window"}, {"meter", "1"}, {"jl_host", "shell"}})));
-}
-
-int main() {
-    testEmpty();
-    testMode();
-    testMeterDefaultsOff();
-    testChromeGiven();
-    testSingleRegions();
-    testEmptyValues();
-    testLists();
-    testTitles();
-    testDrawers();
-    testInspectorList();
-    testParseNameList();
-    testRegionKeysEach();
-    std::printf("ShellLayoutParams: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

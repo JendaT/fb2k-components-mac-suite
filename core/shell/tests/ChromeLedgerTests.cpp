@@ -8,25 +8,12 @@
 //  Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ChromeLedger.h"
-
-#include <cstdio>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 
-static void testEmpty() {
+TEST(Empty) {
     ChromeLedger ledger;
     CHECK(ledger.empty());
     CHECK(!ledger.effective().has_value());
@@ -38,7 +25,7 @@ static void testEmpty() {
 
 /// A then B, release A, release B: the originals are saved once (A's first
 /// request) and restored once (B's release).
-static void testTwoOwners() {
+TEST(TwoOwners) {
     ChromeLedger ledger;
     int saves = 0, restores = 0;
     if (ledger.request(1, Titlebar::FullBleed)) ++saves;
@@ -58,7 +45,7 @@ static void testTwoOwners() {
     CHECK(!ledger.release(2));
 }
 
-static void testLatestWins() {
+TEST(LatestWins) {
     ChromeLedger ledger;
     ledger.request(1, Titlebar::Compact);
     ledger.request(2, Titlebar::FullBleed);
@@ -76,7 +63,7 @@ static void testLatestWins() {
     CHECK(ledger.effective() == Titlebar::Compact);
 }
 
-static void testYield() {
+TEST(Yield) {
     ChromeLedger ledger;
     // Only under Compact.
     ledger.request(1, Titlebar::FullBleed);
@@ -109,13 +96,4 @@ static void testYield() {
     ledger.release(3);
     CHECK(!ledger.yielded());
     CHECK(ledger.request(4, Titlebar::FullBleed));  // a first request again
-}
-
-int main() {
-    testEmpty();
-    testTwoOwners();
-    testLatestWins();
-    testYield();
-    std::printf("ChromeLedger: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

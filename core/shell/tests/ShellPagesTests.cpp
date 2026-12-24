@@ -9,30 +9,18 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellPages.h"
 #include "shell/ShellSettings.h"
 
-#include <cstdio>
 #include <string>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 using Names = std::vector<std::string>;
 
 // --- S2: the stored form -------------------------------------------------------
 
-static void testParsePageFolds() {
+TEST(ParsePageFolds) {
     CHECK(parsePageFolds("").empty());
     CHECK(parsePageFolds(",,,").empty());
     CHECK((parsePageFolds("simplaylist=1,jl_search=0") == PageFolds{{"simplaylist", true}, {"jl_search", false}}));
@@ -49,7 +37,7 @@ static void testParsePageFolds() {
     CHECK((parsePageFolds("JL_Search=1") == PageFolds{{"JL_Search", true}}));
 }
 
-static void testPageFoldsToStored() {
+TEST(PageFoldsToStored) {
     CHECK(pageFoldsToStored({}).empty());
     // Name order, whatever order they were set in.
     CHECK(pageFoldsToStored({{"simplaylist", true}, {"jl_search", false}, {"albumart_ext", true}}) ==
@@ -64,14 +52,14 @@ static void testPageFoldsToStored() {
 
 // --- S2: the fold a page wants ---------------------------------------------------
 
-static void testFoldFollowsPage() {
+TEST(FoldFollowsPage) {
     CHECK(foldFollowsPage(true, false));
     CHECK(!foldFollowsPage(false, false));  // no Browser page: one shared fold, as before
     CHECK(!foldFollowsPage(true, true));    // Spectrogram over the Playlist covers every page
     CHECK(!foldFollowsPage(false, true));
 }
 
-static void testPageWantsPaneOpen() {
+TEST(PageWantsPaneOpen) {
     // Nothing stored yet: every page as before (pane_open), the Browser page folded.
     for (bool shared : {false, true}) {
         CHECK(pageWantsPaneOpen({}, "simplaylist", shared) == shared);
@@ -90,7 +78,7 @@ static void testPageWantsPaneOpen() {
     CHECK(pageWantsPaneOpen(folds, "JL_Search", true));
 }
 
-static void testFoldsAfterToggle() {
+TEST(FoldsAfterToggle) {
     const Names pages{"simplaylist", "jl_search", "albumart_ext"};
     // The review's case: pane_open 0, no page toggled since the upgrade. Opening
     // the pane on the Browser page writes jl_search=1 and pane_open=1; the
@@ -132,7 +120,7 @@ static void testFoldsAfterToggle() {
 
 // A short walk through S2 as the column applies it: a toggle stores
 // foldsAfterToggle and writes pane_open; page switches read.
-static void testFoldWalk() {
+TEST(FoldWalk) {
     const Names pages{"simplaylist", "jl_search", "albumart_ext"};
     PageFolds folds;
     bool shared = true;  // pane_open from before S2: the pane was left open
@@ -163,7 +151,7 @@ static void testFoldWalk() {
 
 // --- S4, S5: the pages ------------------------------------------------------------
 
-static void testPageIndices() {
+TEST(PageIndices) {
     CHECK(browserPageIndex({}) == -1);
     CHECK(playlistPageIndex({}) == -1);
     const Names withBrowser{"simplaylist", "jl_search", "albumart_ext"};
@@ -182,7 +170,7 @@ static void testPageIndices() {
     CHECK(playlistPageIndex({"SimPlaylist", "playlist-picker"}) == -1);
 }
 
-static void testBrowsingEnabled() {
+TEST(BrowsingEnabled) {
     CHECK(browsingEnabled(1));
     CHECK(!browsingEnabled(0));
     CHECK(!browsingEnabled(2));
@@ -191,7 +179,7 @@ static void testBrowsingEnabled() {
     CHECK(std::string(kBrowserOwnerKey) == "jl.browsing.owner.browser");
 }
 
-static void testParseGuidText() {
+TEST(ParseGuidText) {
     // pfc::print_guid's form: upper case, no braces.
     const auto upper = parseGuidText("F98B565F-C40A-4B98-9EA8-49D1DF21EE65");
     const GuidBytes expected{0xF9, 0x8B, 0x56, 0x5F, 0xC4, 0x0A, 0x4B, 0x98,
@@ -223,7 +211,7 @@ static ActivationFacts facts(bool on, bool toBrowser, bool hasBrowser, bool hasP
     return f;
 }
 
-static void testPageForActivePlaylist() {
+TEST(PageForActivePlaylist) {
     // The Browser playlist made active: the Browser page, unless it shows already.
     CHECK(pageForActivePlaylist(facts(true, true, true, true, false)) == PageSwitch::Browser);
     CHECK(pageForActivePlaylist(facts(true, true, true, false, false)) == PageSwitch::Browser);
@@ -244,7 +232,7 @@ static void testPageForActivePlaylist() {
     CHECK(pageForActivePlaylist(ActivationFacts{}) == PageSwitch::None);
 }
 
-static void testDeferredChangeHolds() {
+TEST(DeferredChangeHolds) {
     const GuidBytes a{1}, b{2};
     // The drag hovered another playlist and the drop left it active: it holds.
     CHECK(deferredChangeHolds(a, b));
@@ -254,20 +242,4 @@ static void testDeferredChangeHolds() {
     CHECK(deferredChangeHolds(std::nullopt, a));
     CHECK(deferredChangeHolds(a, std::nullopt));
     CHECK(!deferredChangeHolds(std::nullopt, std::nullopt));
-}
-
-int main() {
-    testParsePageFolds();
-    testPageFoldsToStored();
-    testFoldFollowsPage();
-    testPageWantsPaneOpen();
-    testFoldsAfterToggle();
-    testFoldWalk();
-    testPageIndices();
-    testBrowsingEnabled();
-    testParseGuidText();
-    testPageForActivePlaylist();
-    testDeferredChangeHolds();
-    std::printf("ShellPages: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

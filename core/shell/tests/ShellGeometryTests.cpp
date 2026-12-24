@@ -8,21 +8,8 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellGeometry.h"
-
-#include <cstdio>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 
@@ -30,7 +17,7 @@ static bool isFrame(const std::optional<SlotFrame>& f, double x, double y, doubl
     return f && *f == SlotFrame{x, y, w, h};
 }
 
-static void testBandHeights() {
+TEST(BandHeights) {
     CHECK(bandHeight(Edge::Bottom) == 76);
     CHECK(bandHeight(Edge::Top) == 136);
     CHECK(bandHeight(Edge::None) == 0);
@@ -39,7 +26,7 @@ static void testBandHeights() {
     CHECK(bandSlotHeight(Edge::None) == 0);
 }
 
-static void testWhatFits() {
+TEST(WhatFits) {
     // Playback Controls' stacked group (foo_jl_playback_controls_ext,
     // ShellHostParams.h / PlaybackControlsStackedView): title row 16, gap 4,
     // controls row 32.
@@ -58,7 +45,7 @@ static void testWhatFits() {
     CHECK(kControlsWidth >= 238);
 }
 
-static void testBandSlotsWorkedExample() {
+TEST(BandSlotsWorkedExample) {
     // Bottom bar under "Player bar at the bottom": 1440 - 2 * 8 = 1424 wide.
     BandSlots bar = bandSlots(1424, Edge::Bottom, true, true);
     CHECK(isFrame(bar.controls, 12, 8, 320, 60));
@@ -74,7 +61,7 @@ static void testBandSlotsWorkedExample() {
     CHECK(!controlsOnly.seekbar);
 }
 
-static void testBandSlotsEdgeCases() {
+TEST(BandSlotsEdgeCases) {
     // Nothing on the edge, or no edge.
     BandSlots none = bandSlots(1424, Edge::Bottom, false, false);
     CHECK(!none.controls && !none.seekbar);
@@ -96,14 +83,14 @@ static void testBandSlotsEdgeCases() {
     CHECK(oneMore.seekbar && oneMore.seekbar->width == 1);
 }
 
-static void testTopOffset() {
+TEST(TopOffset) {
     CHECK(topOffset(0) == 8);    // standard titlebar: the content starts below it
     CHECK(topOffset(4) == 8);
     CHECK(topOffset(8) == 8);
     CHECK(topOffset(38) == 38);  // full-bleed, as measured in run 2
 }
 
-static void testWorkedExampleRows() {
+TEST(WorkedExampleRows) {
     // Window 1440 x 900, full-bleed, inset 38.
     const double window = 900, inset = 38;
     const double barTop = window - kGap - bandHeight(Edge::Bottom);  // 816
@@ -123,7 +110,7 @@ static void testWorkedExampleRows() {
     CHECK(1424 - kSidebarMetrics.initial - kInspectorMetrics.initial - 2 * kGap == 888);
 }
 
-static void testSideWidth() {
+TEST(SideWidth) {
     CHECK(sideWidth(0, kSidebarMetrics) == 240);
     CHECK(sideWidth(-5, kSidebarMetrics) == 240);
     CHECK(sideWidth(300, kSidebarMetrics) == 300);
@@ -135,14 +122,14 @@ static void testSideWidth() {
     CHECK(sideWidth(500, kInspectorMetrics) == 380);
 }
 
-static void testInitialWidthsMinimum() {
+TEST(InitialWidthsMinimum) {
     CHECK(initialWidthsMinimum(true, true) == 200 + 8 + 320 + 8 + 220);
     CHECK(initialWidthsMinimum(true, false) == 200 + 8 + 320);
     CHECK(initialWidthsMinimum(false, true) == 320 + 8 + 220);
     CHECK(initialWidthsMinimum(false, false) == 320);
 }
 
-static void testFitSideWidths() {
+TEST(FitSideWidths) {
     // Room for everything: the wanted widths.
     SideWidths roomy = fitSideWidths(1424, SideWidths{240, 280});
     CHECK(roomy.sidebar == 240 && roomy.inspector == 280);
@@ -181,12 +168,12 @@ static void testFitSideWidths() {
     CHECK(neither.sidebar == 0 && neither.inspector == 0);
 }
 
-static void testSlotNames() {
+TEST(SlotNames) {
     CHECK(std::string(slotFor(Edge::Bottom)) == "bar");
     CHECK(std::string(slotFor(Edge::Top)) == "top");
 }
 
-static void testDefaultPaneHeight() {
+TEST(DefaultPaneHeight) {
     // The worked example's columns: 770 (bottom preset), 626 (top preset).
     CHECK(defaultPaneHeight(770) == 381);
     CHECK(defaultPaneHeight(626) == 309);
@@ -197,7 +184,7 @@ static void testDefaultPaneHeight() {
     CHECK(defaultPaneHeight(-50) == 0);
 }
 
-static void testClampPaneHeight() {
+TEST(ClampPaneHeight) {
     // Column 900: the pane between 120 and 900 - 8 - 160 = 732.
     CHECK(clampPaneHeight(446, 900) == 446);
     CHECK(clampPaneHeight(50, 900) == 120);
@@ -227,7 +214,7 @@ static void testClampPaneHeight() {
     CHECK(held);
 }
 
-static void testColumnHoldsPane() {
+TEST(ColumnHoldsPane) {
     CHECK(columnHoldsPane(288));    // 120 + 8 + 160
     CHECK(columnHoldsPane(900));
     CHECK(!columnHoldsPane(287));
@@ -236,7 +223,7 @@ static void testColumnHoldsPane() {
     CHECK(clampPaneHeight(500, 288) == 120 && clampPaneHeight(500, 287) == 139.5);
 }
 
-static void testOpenPaneMinimums() {
+TEST(OpenPaneMinimums) {
     // A column that holds both: the usual minimums, whatever height
     // clampPaneHeight gives.
     CHECK((openPaneMinimums(446, 900) == PaneMinimums{160, 120}));
@@ -271,7 +258,7 @@ static void testOpenPaneMinimums() {
     CHECK(usual);
 }
 
-static void testPaneHeightFromStored() {
+TEST(PaneHeightFromStored) {
     CHECK(paneHeight(0, 770) == 381);      // nothing stored: half
     CHECK(paneHeight(-3, 770) == 381);
     CHECK(paneHeight(300, 770) == 300);
@@ -280,7 +267,7 @@ static void testPaneHeightFromStored() {
     CHECK(paneHeight(300, 250) == 121);    // short column: equal shares
 }
 
-static void testPaneItemFrames() {
+TEST(PaneItemFrames) {
     using K = PaneKind;
     // Worked example, bottom preset: content 888 wide, pane 381 tall.
     // Spectrum takes what Vectorscope's square leaves.
@@ -323,7 +310,7 @@ static void testPaneItemFrames() {
     CHECK(paneItemFrames(888, 381, {}).empty());
 }
 
-static void testPaneFitsTheWorkedExample() {
+TEST(PaneFitsTheWorkedExample) {
     // Bottom preset at 1440 x 900: the content column is the split, 770
     // tall; the pane opens at half, the pages panel (header included) keeps
     // the other half.
@@ -333,7 +320,7 @@ static void testPaneFitsTheWorkedExample() {
     CHECK(column - kGap - pane >= kPagesMinHeight + kHeaderHeight);
 }
 
-static void testOverflowPinPriorities() {
+TEST(OverflowPinPriorities) {
     // A drawer tab's pins must lose to the side column's holding priorities,
     // or the tab's own hugging moves that split (P12-3: drawer 384 -> 120 pt,
     // sidebar 240 -> 200 pt with a pin above them).
@@ -348,7 +335,7 @@ static void testOverflowPinPriorities() {
 
 // --- the column footer (P13b) -------------------------------------------------
 
-static void testColumnFooterSlot() {
+TEST(ColumnFooterSlot) {
     CHECK(kColumnFooterHeight == 76 && kColumnFooterHeight == bandHeight(Edge::Bottom));
     CHECK(kColumnFooterReserve == 84);
     CHECK(columnFooterSlot(320) == (SlotFrame{8, 8, 304, 60}));
@@ -363,7 +350,7 @@ static void testColumnFooterSlot() {
     CHECK(16 + 4 + 32 <= columnFooterSlot(320).height);
 }
 
-static void testControlsColumnWidth() {
+TEST(ControlsColumnWidth) {
     // Playback Controls' stacked row 2: buttons 3 x 28 + 32 + 3 x 6 = 134,
     // then 12 to the time label, at least 12 to the volume, volume 80.
     CHECK(kControlsFixedWidth == 134 + 12 + 12 + 80);
@@ -379,7 +366,7 @@ static void testControlsColumnWidth() {
     CHECK(kContentMin >= kControlsColumnMinWidth);
 }
 
-static void testSideMetricsHoldingControls() {
+TEST(SideMetricsHoldingControls) {
     const SideMetrics sidebar = sideMetricsHoldingControls(kSidebarMetrics);
     CHECK(sidebar.minimum == 320 && sidebar.maximum == 320 && sidebar.initial == 320);
     CHECK(sidebar.holding == kSidebarMetrics.holding);
@@ -397,7 +384,7 @@ static void testSideMetricsHoldingControls() {
     CHECK(sideWidth(0, inspector) == 320 && sideWidth(280, inspector) == 320 && sideWidth(350, inspector) == 350);
 }
 
-static void testControlsSideMinimum() {
+TEST(ControlsSideMinimum) {
     // Room above 320: 320.
     CHECK(controlsSideMinimum(1424, 280, true, kSidebarMetrics) == 320);
     CHECK(controlsSideMinimum(1424, 0, false, kInspectorMetrics) == 320);
@@ -420,7 +407,7 @@ static void testControlsSideMinimum() {
     CHECK(split - minimum - other - 2 * kGap >= kContentMin);
 }
 
-static void testFoldHeight() {
+TEST(FoldHeight) {
     CHECK(foldHeight(770, false) == 770);
     CHECK(foldHeight(770, true) == 686);
     CHECK(foldHeight(84, true) == 0);
@@ -446,7 +433,7 @@ static ShellPlan bandsPlan(Edge controls, Edge seekbar, bool tabs = false) {
     return plan;
 }
 
-static void testSplitHeightFor() {
+TEST(SplitHeightFor) {
     // The worked example (window 900, full-bleed inset 38), as
     // testWorkedExampleRows computes it by hand.
     CHECK(splitHeightFor(bandsPlan(Edge::Bottom, Edge::Bottom), 900, 38) == 770);
@@ -474,7 +461,7 @@ static void testSplitHeightFor() {
 
 // --- Compact titlebar (P13c) ------------------------------------------------
 
-static void testCompactLightsRoom() {
+TEST(CompactLightsRoom) {
     // Measured offscreen on macOS 27: zoom button x 55-69, the first column at kGap.
     CHECK(compactLightsRoom(69, 8, false, false) == 69);
     CHECK(compactLightsRoom(68.5, 8, false, false) == 69);  // whole points, rounded up
@@ -488,7 +475,7 @@ static void testCompactLightsRoom() {
     CHECK(kCompactLightsGap == 8);
 }
 
-static void testCompactStrip() {
+TEST(CompactStrip) {
     CHECK(compactStrip(28) == 20);
     CHECK(compactStrip(32) == 24);    // measured offscreen on macOS 27 (titlebar 32)
     CHECK(compactStrip(52) == 44);
@@ -498,14 +485,14 @@ static void testCompactStrip() {
     CHECK(kCompactStripMin == 20);
 }
 
-static void testCompactButton() {
+TEST(CompactButton) {
     CHECK(kCompactButtonWidth == 42 && kCompactButtonHeight == 24);
     CHECK(kCompactButtonReserve == 50);
     CHECK(kCompactStripButtonHeight == 20);
     CHECK(kCompactStripButtonHeight <= compactStrip(28));  // it fits the smallest strip
 }
 
-static void testBandWithStrip() {
+TEST(BandWithStrip) {
     // The band grows by the strip; None stays 0.
     CHECK(bandHeight(Edge::Top, 24) == 160);
     CHECK(bandHeight(Edge::Top, 24, true) == 46);
@@ -546,7 +533,7 @@ static void testBandWithStrip() {
     }
 }
 
-static void testFrameFromWindowTop() {
+TEST(FrameFromWindowTop) {
     // The zoom button measured offscreen on macOS 27 (x 55-69, y 9-23 from
     // the top) in a window 872 tall: y 849 in window coordinates.
     const SlotFrame zoom{55, 849, 14, 14};
@@ -563,7 +550,7 @@ static void testFrameFromWindowTop() {
     CHECK(frameFromWindowTop(SlotFrame{55, 849, 0, 14}, 872) == SlotFrame{});
 }
 
-static void testSplitHeightWithStrip() {
+TEST(SplitHeightWithStrip) {
     ShellPlan plan;
     plan.seekbar = Region{"waveform-seekbar"};
     plan.seekbarEdge = Edge::Top;
@@ -584,7 +571,7 @@ static void testSplitHeightWithStrip() {
 
 // --- Compact notches (P15) -----------------------------------------------------
 
-static void testCompactLeadingNotch() {
+TEST(CompactLeadingNotch) {
     // Measured offscreen on macOS 27: zoom button x 55-69, y 9-23 from the
     // root's top; the panel starts at (kGap, kGap). 8 past the button each way.
     CHECK(compactLeadingNotch(69, 23, false, false) == (Notch{69, 23}));
@@ -600,7 +587,7 @@ static void testCompactLeadingNotch() {
     CHECK(Notch{}.empty() && (Notch{10, 0}).empty() && (Notch{0, 10}).empty() && !(Notch{1, 1}).empty());
 }
 
-static void testCompactTrailingNotch() {
+TEST(CompactTrailingNotch) {
     // In a header: the button 42 x 24 centred at 18, kGap from the edge.
     CHECK(compactTrailingNotch(kHeaderHeight / 2, kCompactButtonHeight) == (Notch{58, 38}));
     CHECK(compactTrailingNotch(18, 24).width == kGap + kCompactButtonWidth + kCompactLightsGap);
@@ -613,7 +600,7 @@ static void testCompactTrailingNotch() {
     CHECK(compactTrailingNotch(-40, 20).empty());
 }
 
-static void testFitNotches() {
+TEST(FitNotches) {
     const Notch lights{69, 23}, header{44, 38}, strip{44, 26};
     // One column holding both (a single visible column): the deeper one,
     // capped at the header.
@@ -647,7 +634,7 @@ static bool isVertex(const OutlineVertex& v, double x, double y, double radius, 
     return v == OutlineVertex{x, y, radius, own, concave};
 }
 
-static void testNotchedOutline() {
+TEST(NotchedOutline) {
     // No notches: the rounded rectangle's own corners.
     const auto plain = notchedOutline(400, 300, 12, Notch{}, Notch{});
     CHECK(plain.size() == 4);
@@ -722,7 +709,7 @@ static void testNotchedOutline() {
     CHECK(notchedOutline(30, 30, -4, Notch{}, Notch{})[0].radius == 0);
 }
 
-static void testInsetOutline() {
+TEST(InsetOutline) {
     // The rectangle: every edge in, every radius less.
     const auto plain = insetOutline(notchedOutline(100, 50, 12, Notch{}, Notch{}), 0.25);
     CHECK(plain.size() == 4 && isVertex(plain[0], 0.25, 0.25, 11.75, true, false) &&
@@ -746,7 +733,7 @@ static void testInsetOutline() {
     CHECK(insetOutline({}, 1).empty());
 }
 
-static void testNotchedGlassParts() {
+TEST(NotchedGlassParts) {
     // No notches: one glass, the whole band.
     const GlassParts plain = notchedGlassParts(1424, 136, 12, Notch{}, Notch{});
     CHECK(plain.body == (SlotFrame{0, 0, 1424, 136}) && plain.tab == SlotFrame{});
@@ -769,7 +756,7 @@ static void testNotchedGlassParts() {
     CHECK(notchedGlassParts(0, 160, 12, Notch{69, 24}, Notch{}) == GlassParts{});
 }
 
-static void testNotchedContentCorners() {
+TEST(NotchedContentCorners) {
     // The first column's header: the 23 pt notch's corner curves down to 35,
     // above the page area at 36, so nothing to round; with Large corners to
     // 41, so the page area's leading corner takes the 18 pt curve.
@@ -803,7 +790,7 @@ static bool insideCornerCurve(const OutlineVertex& corner, bool leading, double 
     return (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
 }
 
-static void testNotchesWorkedExample() {
+TEST(NotchesWorkedExample) {
     // Compact on macOS 27 (offscreen): titlebar 32, so the strip is 24;
     // zoom button x 55-69, y 9-23 from the root's top, lights mid 16.
     const double strip = compactStrip(32);
@@ -838,47 +825,4 @@ static void testNotchesWorkedExample() {
     // In full screen only the trailing notch stays (the buttons are in the hidden titlebar).
     CHECK(fitNotches(compactLeadingNotch(0, 0, true, false), compactTrailingNotch(18, 24), kHeaderHeight) ==
           (Notches{Notch{}, Notch{58, 36}}));
-}
-
-int main() {
-    testBandHeights();
-    testWhatFits();
-    testBandSlotsWorkedExample();
-    testBandSlotsEdgeCases();
-    testTopOffset();
-    testWorkedExampleRows();
-    testSideWidth();
-    testInitialWidthsMinimum();
-    testFitSideWidths();
-    testSlotNames();
-    testDefaultPaneHeight();
-    testClampPaneHeight();
-    testColumnHoldsPane();
-    testOpenPaneMinimums();
-    testPaneHeightFromStored();
-    testPaneItemFrames();
-    testPaneFitsTheWorkedExample();
-    testOverflowPinPriorities();
-    testColumnFooterSlot();
-    testControlsColumnWidth();
-    testSideMetricsHoldingControls();
-    testControlsSideMinimum();
-    testFoldHeight();
-    testSplitHeightFor();
-    testCompactLightsRoom();
-    testCompactStrip();
-    testCompactButton();
-    testBandWithStrip();
-    testFrameFromWindowTop();
-    testSplitHeightWithStrip();
-    testCompactLeadingNotch();
-    testCompactTrailingNotch();
-    testFitNotches();
-    testNotchedOutline();
-    testInsetOutline();
-    testNotchedGlassParts();
-    testNotchedContentCorners();
-    testNotchesWorkedExample();
-    std::printf("ShellGeometry: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

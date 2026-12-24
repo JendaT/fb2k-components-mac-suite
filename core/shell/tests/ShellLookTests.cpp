@@ -9,22 +9,10 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellLook.h"
 
-#include <cstdio>
 #include <string>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 
@@ -33,7 +21,7 @@ static EffectiveLook standardLook(Look stored, bool reduceTransparency, bool has
     return effectiveLook(stored, Corners::Standard, GlassStyle::Frosted, reduceTransparency, false, hasLiquidGlass);
 }
 
-static void testEffectiveLook() {
+TEST(EffectiveLook) {
     // Glass on macOS 26 and later: Liquid Glass on the bands.
     CHECK((standardLook(Look::Glass, false, true) == EffectiveLook{Look::Glass, true}));
     // Glass before macOS 26: still Glass, without Liquid Glass.
@@ -47,7 +35,7 @@ static void testEffectiveLook() {
     CHECK((standardLook(Look::Solid, true, true) == EffectiveLook{Look::Solid, false}));
 }
 
-static void testBandSurface() {
+TEST(BandSurface) {
     CHECK(bandSurface(standardLook(Look::Glass, false, true)) == BandSurface::LiquidGlass);
     CHECK(bandSurface(standardLook(Look::Glass, false, false)) == BandSurface::GlassFill);
     CHECK(bandSurface(standardLook(Look::Glass, true, true)) == BandSurface::SolidFill);
@@ -63,7 +51,7 @@ static void testBandSurface() {
     }
 }
 
-static void testRadius() {
+TEST(Radius) {
     // Large corners in every look, on every system; Standard is today's 12.
     for (Look stored : {Look::Glass, Look::Solid}) {
         for (GlassStyle glass : {GlassStyle::Frosted, GlassStyle::Clear}) {
@@ -80,7 +68,7 @@ static void testRadius() {
     CHECK(kRadius == 12 && kRadiusLarge == 18);
 }
 
-static void testClear() {
+TEST(Clear) {
     // Clear glass is drawn for Glass, with or without Liquid Glass.
     for (bool lg : {false, true}) {
         const EffectiveLook clear = effectiveLook(Look::Glass, Corners::Standard, GlassStyle::Clear, false, false, lg);
@@ -111,7 +99,7 @@ static void testClear() {
     CHECK((standardLook(Look::Glass, false, true) == EffectiveLook{Look::Glass, true, kRadius, false}));
 }
 
-static void testBandStyle() {
+TEST(BandStyle) {
     const EffectiveLook liquid = effectiveLook(Look::Glass, Corners::Large, GlassStyle::Clear, false, false, true);
     CHECK((bandStyle(liquid) == BandStyle{BandSurface::LiquidGlass, kRadiusLarge, true}));
     const EffectiveLook fill = effectiveLook(Look::Glass, Corners::Standard, GlassStyle::Clear, false, false, false);
@@ -139,26 +127,26 @@ static void testBandStyle() {
     CHECK(!(bandStyle(frosted) == bandStyle(effectiveLook(Look::Glass, Corners::Standard, GlassStyle::Clear, false, false, true))));
 }
 
-static void testTabsBandStyle() {
+TEST(TabsBandStyle) {
     // Tabs mode: 0.2.0's surface at 12, never Clear.
     CHECK((tabsBandStyle(true) == BandStyle{BandSurface::LiquidGlass, kRadius, false}));
     CHECK((tabsBandStyle(false) == BandStyle{BandSurface::Vibrancy, kRadius, false}));
 }
 
-static void testTabsBandSurface() {
+TEST(TabsBandSurface) {
     // 0.2.0's surface: Liquid Glass on macOS 26 and later, vibrancy before.
     CHECK(tabsBandSurface(true) == BandSurface::LiquidGlass);
     CHECK(tabsBandSurface(false) == BandSurface::Vibrancy);
 }
 
-static void testSurfaceNames() {
+TEST(SurfaceNames) {
     CHECK(std::string(surfaceName(BandSurface::LiquidGlass)) == "liquid glass");
     CHECK(std::string(surfaceName(BandSurface::Vibrancy)) == "vibrancy");
     CHECK(std::string(surfaceName(BandSurface::GlassFill)) == "glass fill");
     CHECK(std::string(surfaceName(BandSurface::SolidFill)) == "solid fill");
 }
 
-static void testLookNote() {
+TEST(LookNote) {
     CHECK(lookNote(false, true) == LookNote::None);
     CHECK(lookNote(false, false) == LookNote::NoLiquidGlass);
     CHECK(lookNote(true, true) == LookNote::ReduceTransparency);
@@ -166,26 +154,11 @@ static void testLookNote() {
     CHECK(lookNote(true, false) == LookNote::ReduceTransparency);
 }
 
-static void testGlassNote() {
+TEST(GlassNote) {
     // Only when Glass is chosen and drawn, and Increase Contrast keeps it Frosted.
     CHECK(glassNote(Look::Glass, false, true) == LookNote::IncreaseContrast);
     CHECK(glassNote(Look::Glass, false, false) == LookNote::None);
     CHECK(glassNote(Look::Glass, true, true) == LookNote::None);   // Solid is drawn
     CHECK(glassNote(Look::Solid, false, true) == LookNote::None);
     CHECK(glassNote(Look::Solid, false, false) == LookNote::None);
-}
-
-int main() {
-    testEffectiveLook();
-    testBandSurface();
-    testRadius();
-    testClear();
-    testBandStyle();
-    testTabsBandStyle();
-    testTabsBandSurface();
-    testSurfaceNames();
-    testLookNote();
-    testGlassNote();
-    std::printf("ShellLook: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }

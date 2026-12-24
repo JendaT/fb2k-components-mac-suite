@@ -6,23 +6,11 @@
 //  Built and run by Scripts/run_tests.sh, which gates Scripts/build.sh.
 //
 
+#include "common/tests/Check.h"
 #include "shell/ShellSettings.h"
 
-#include <cstdio>
 #include <cstring>
 #include <string>
-
-static int g_checks = 0;
-static int g_failures = 0;
-
-#define CHECK(cond)                                                              \
-    do {                                                                         \
-        ++g_checks;                                                              \
-        if (!(cond)) {                                                           \
-            ++g_failures;                                                        \
-            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);          \
-        }                                                                        \
-    } while (0)
 
 using namespace jl::shell;
 using Stored = std::map<std::string, std::string>;
@@ -36,7 +24,7 @@ static bool sameSettings(const ShellSettings& a, const ShellSettings& b) {
            a.playlistElement == b.playlistElement && a.controlsPlace == b.controlsPlace;
 }
 
-static void testDefaults() {
+TEST(Defaults) {
     const ShellSettings s = parseSettings({});
     CHECK(s.preset == Preset::BarBottom);
     CHECK(s.look == Look::Solid);
@@ -58,7 +46,7 @@ static void testDefaults() {
     CHECK(s.controlsPlace == ControlsPlace::Bar);
 }
 
-static void testKnownValues() {
+TEST(KnownValues) {
     CHECK(parseSettings({{keys::kLayoutPreset, "bar_bottom"}}).preset == Preset::BarBottom);
     CHECK(parseSettings({{keys::kLayoutPreset, "wave_top"}}).preset == Preset::WaveTop);
     CHECK(parseSettings({{keys::kLayoutPreset, "layout_line"}}).preset == Preset::LayoutLine);
@@ -74,7 +62,7 @@ static void testKnownValues() {
     CHECK(s.inspector && s.titlebar == Titlebar::FullBleed && s.preset == Preset::BarBottom);
 }
 
-static void testUnknownValues() {
+TEST(UnknownValues) {
     const ShellSettings s = parseSettings({
         {keys::kLayoutPreset, "Wave_Top"},  // values are exact
         {keys::kAppearance, "neon"},
@@ -98,13 +86,13 @@ static void testUnknownValues() {
     CHECK(!parseSettings({{keys::kShowSidebar, "2"}, {keys::kShowInspector, "0"}}).inspector);
 }
 
-static void testVisNone() {
+TEST(VisNone) {
     CHECK(parseSettings({{keys::kVisElements, "none"}}).vis.empty());
     CHECK(parseSettings({{keys::kVisElements, " NONE "}}).vis.empty());
     CHECK(visToStored({}) == "none");
 }
 
-static void testVisCandidateFilter() {
+TEST(VisCandidateFilter) {
     CHECK((parseSettings({{keys::kVisElements, "spectrum"}}).vis == Names{"spectrum"}));
     CHECK((parseSettings({{keys::kVisElements, "vectorscope"}}).vis == Names{"vectorscope"}));
     CHECK((parseSettings({{keys::kVisElements, "levelmeter,vectorscope"}}).vis == Names{"vectorscope"}));
@@ -120,13 +108,13 @@ static void testVisCandidateFilter() {
     CHECK((parseSettings({{keys::kVisElements, "none,spectrum"}}).vis == Names{"spectrum"}));
 }
 
-static void testVisDeduplication() {
+TEST(VisDeduplication) {
     CHECK((parseSettings({{keys::kVisElements, "spectrum,spectrum"}}).vis == Names{"spectrum"}));
     CHECK((parseSettings({{keys::kVisElements, "vectorscope,spectrum,vectorscope"}}).vis ==
            Names{"spectrum", "vectorscope"}));
 }
 
-static void testRoundTrip() {
+TEST(RoundTrip) {
     for (Preset p : {Preset::BarBottom, Preset::WaveTop, Preset::LayoutLine}) {
         CHECK(parseSettings({{keys::kLayoutPreset, presetToStored(p)}}).preset == p);
     }
@@ -174,7 +162,7 @@ static void testRoundTrip() {
     CHECK(sameSettings(parseSettings(stored), s));
 }
 
-static void testKeyTable() {
+TEST(KeyTable) {
     const auto& table = settingKeys();
     CHECK(table.size() == 15);
     int ints = 0;
@@ -187,7 +175,7 @@ static void testKeyTable() {
 
 // --- titlebar (P13c, D402-D404) -------------------------------------------
 
-static void testTitlebarMatrix() {
+TEST(TitlebarMatrix) {
     CHECK(std::strcmp(keys::kTitlebar, "titlebar") == 0);
     bool found = false;
     for (const SettingKey& key : settingKeys()) {
@@ -228,7 +216,7 @@ static void testTitlebarMatrix() {
     }
 }
 
-static void testTitlebarRoundTrip() {
+TEST(TitlebarRoundTrip) {
     for (Titlebar t : {Titlebar::Standard, Titlebar::FullBleed, Titlebar::Compact}) {
         CHECK(parseSettings({{keys::kTitlebar, titlebarToStored(t)}}).titlebar == t);
         // As Preferences writes it: both keys.
@@ -250,7 +238,7 @@ static void testTitlebarRoundTrip() {
     CHECK(s.preset == Preset::BarBottom && s.look == Look::Solid && s.sidebar && s.inspector);
 }
 
-static void testCandidates() {
+TEST(Candidates) {
     const auto& c = visCandidates();
     CHECK(c.size() == 2);
     CHECK(std::strcmp(c[0].element, "spectrum") == 0 && c[0].kind == PaneKind::Flexible);
@@ -264,7 +252,7 @@ static void testCandidates() {
     CHECK(paneKindOf("") == PaneKind::Flexible);
 }
 
-static void testStateKeysAreNotSettings() {
+TEST(StateKeysAreNotSettings) {
     // The pane's open state and height are state the shell writes itself:
     // not settings, so writing them never posts the notification or reaches
     // parseSettings.
@@ -293,7 +281,7 @@ static void testStateKeysAreNotSettings() {
 static const Names kSidebarDefault{"queue_manager", "albumlist"};
 static const Names kInspectorDefault{"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
 
-static void testDrawerKeys() {
+TEST(DrawerKeys) {
     CHECK(std::strcmp(keys::kSidebarDrawer, "sidebar_drawer") == 0);
     CHECK(std::strcmp(keys::kInspectorDrawer, "inspector_drawer") == 0);
     bool sidebar = false, inspector = false;
@@ -304,7 +292,7 @@ static void testDrawerKeys() {
     CHECK(sidebar && inspector);  // both settings, stored as strings
 }
 
-static void testDrawerCandidates() {
+TEST(DrawerCandidates) {
     const auto& c = drawerCandidates();
     CHECK(c.size() == 5);
     const char* const elements[] = {"queue_manager", "albumlist", "lastfm_scrobbler", "tidal-browser", "cloud_browser"};
@@ -322,7 +310,7 @@ static void testDrawerCandidates() {
     CHECK(defaultInspectorDrawer() == kInspectorDefault);
 }
 
-static void testDrawerParse() {
+TEST(DrawerParse) {
     const auto sidebar = [](const char* value) { return parseSettings({{keys::kSidebarDrawer, value}}).sidebarDrawer; };
     const auto inspector = [](const char* value) {
         return parseSettings({{keys::kInspectorDrawer, value}}).inspectorDrawer;
@@ -362,7 +350,7 @@ static void testDrawerParse() {
     CHECK(s.sidebarDrawer.empty() && s.inspectorDrawer == kInspectorDefault);
 }
 
-static void testDrawerRoundTrip() {
+TEST(DrawerRoundTrip) {
     for (const Names& list : {Names{}, Names{"albumlist"}, Names{"queue_manager", "albumlist"},
                               Names{"cloud_browser", "queue_manager", "lastfm_scrobbler"}, kInspectorDefault}) {
         CHECK(parseSettings({{keys::kSidebarDrawer, visToStored(list)}}).sidebarDrawer == list);
@@ -373,7 +361,7 @@ static void testDrawerRoundTrip() {
 
 // --- Preferences' drawer rows (P12-4) --------------------------------------
 
-static void testDrawerRowFromList() {
+TEST(DrawerRowFromList) {
     CHECK((drawerRowFromList({}) == DrawerRow{"", "", ""}));
     CHECK((drawerRowFromList({"albumlist"}) == DrawerRow{"albumlist", "", ""}));
     CHECK((drawerRowFromList(kSidebarDefault) == DrawerRow{"queue_manager", "albumlist", ""}));
@@ -383,7 +371,7 @@ static void testDrawerRowFromList() {
            DrawerRow{"queue_manager", "albumlist", "lastfm_scrobbler"}));
 }
 
-static void testDrawerChoice() {
+TEST(DrawerChoice) {
     const DrawerRow sidebar{"queue_manager", "albumlist", ""};
     const DrawerRow inspector{"lastfm_scrobbler", "tidal-browser", "cloud_browser"};
     // A candidate not in the row fills a None position or replaces a tab.
@@ -414,7 +402,7 @@ static void testDrawerChoice() {
     CHECK((drawerListAfterChoice(sidebar, 3, "cloud_browser") == Names{"queue_manager", "albumlist"}));
 }
 
-static void testDrawerChoiceStores() {
+TEST(DrawerChoiceStores) {
     // What Preferences writes reads back as the list it chose, compacted;
     // an emptied row stores "none", which reads as no drawer, not the default.
     const auto storedRow = [](const Names& list) {
@@ -433,7 +421,7 @@ static void testDrawerChoiceStores() {
 
 // --- pane modes (P12-5) -----------------------------------------------------
 
-static void testPaneModeKey() {
+TEST(PaneModeKey) {
     CHECK(std::strcmp(keys::kPaneMode, "pane_mode") == 0);
     bool found = false;
     for (const SettingKey& key : settingKeys()) {
@@ -442,7 +430,7 @@ static void testPaneModeKey() {
     CHECK(found);  // a setting (the menus post the notification), stored as a string
 }
 
-static void testPaneModeParse() {
+TEST(PaneModeParse) {
     CHECK(parseSettings({{keys::kPaneMode, "vis"}}).paneMode == PaneMode::Vis);
     CHECK(parseSettings({{keys::kPaneMode, "spectrogram"}}).paneMode == PaneMode::Spectrogram);
     CHECK(parseSettings({{keys::kPaneMode, "spectrogram_over_pages"}}).paneMode == PaneMode::SpectrogramOverPages);
@@ -457,7 +445,7 @@ static void testPaneModeParse() {
     CHECK((parseSettings({{keys::kPaneMode, "spectrogram"}}).vis == Names{"spectrum", "vectorscope"}));
 }
 
-static void testPaneModeRoundTrip() {
+TEST(PaneModeRoundTrip) {
     for (PaneMode m : {PaneMode::Vis, PaneMode::Spectrogram, PaneMode::SpectrogramOverPages}) {
         CHECK(parseSettings({{keys::kPaneMode, paneModeToStored(m)}}).paneMode == m);
     }
@@ -466,7 +454,7 @@ static void testPaneModeRoundTrip() {
     CHECK(std::strcmp(paneModeToStored(PaneMode::SpectrogramOverPages), "spectrogram_over_pages") == 0);
 }
 
-static void testSpectrogramIsNoCandidate() {
+TEST(SpectrogramIsNoCandidate) {
     // No checkbox for it and no vis_elements change: it is the modes' alone.
     for (const VisCandidate& candidate : visCandidates()) CHECK(std::strcmp(candidate.element, "spectrogram") != 0);
     CHECK((parseSettings({{keys::kVisElements, "spectrogram"}}).vis == Names{"spectrum", "vectorscope"}));
@@ -475,7 +463,7 @@ static void testSpectrogramIsNoCandidate() {
 
 // --- look variants (P12-6) --------------------------------------------------
 
-static void testLookVariantKeys() {
+TEST(LookVariantKeys) {
     CHECK(std::strcmp(keys::kCornerRadius, "corner_radius") == 0);
     CHECK(std::strcmp(keys::kGlass, "glass") == 0);
     // Settings written by Preferences, stored as strings.
@@ -489,7 +477,7 @@ static void testLookVariantKeys() {
     CHECK(found == 2);
 }
 
-static void testCornersParse() {
+TEST(CornersParse) {
     CHECK(parseSettings({{keys::kCornerRadius, "standard"}}).corners == Corners::Standard);
     CHECK(parseSettings({{keys::kCornerRadius, "large"}}).corners == Corners::Large);
     CHECK(parseSettings({{keys::kCornerRadius, " large\t"}}).corners == Corners::Large);  // trimmed
@@ -503,7 +491,7 @@ static void testCornersParse() {
     CHECK(s.glass == GlassStyle::Frosted && s.look == Look::Solid);
 }
 
-static void testGlassParse() {
+TEST(GlassParse) {
     CHECK(parseSettings({{keys::kGlass, "frosted"}}).glass == GlassStyle::Frosted);
     CHECK(parseSettings({{keys::kGlass, "clear"}}).glass == GlassStyle::Clear);
     CHECK(parseSettings({{keys::kGlass, "\tclear "}}).glass == GlassStyle::Clear);  // trimmed
@@ -517,7 +505,7 @@ static void testGlassParse() {
     CHECK(s.glass == GlassStyle::Clear && s.look == Look::Solid && s.corners == Corners::Standard);
 }
 
-static void testLookVariantRoundTrip() {
+TEST(LookVariantRoundTrip) {
     for (Corners c : {Corners::Standard, Corners::Large}) {
         CHECK(parseSettings({{keys::kCornerRadius, cornersToStored(c)}}).corners == c);
     }
@@ -532,7 +520,7 @@ static void testLookVariantRoundTrip() {
 
 // --- element choices (P12-9) -------------------------------------------------
 
-static void testElementChoiceKeys() {
+TEST(ElementChoiceKeys) {
     CHECK(std::strcmp(keys::kSidebarElement, "sidebar_element") == 0);
     CHECK(std::strcmp(keys::kPlaylistElement, "playlist_element") == 0);
     // Settings written by Preferences, stored as strings.
@@ -546,7 +534,7 @@ static void testElementChoiceKeys() {
     CHECK(found == 2);
 }
 
-static void testElementChoices() {
+TEST(ElementChoices) {
     const auto& sidebar = sidebarElementChoices();
     CHECK(sidebar.size() == 2);
     CHECK(sidebar.size() == 2 && std::strcmp(sidebar[0].element, "plorg") == 0 &&
@@ -568,7 +556,7 @@ static void testElementChoices() {
     CHECK(ShellSettings().playlistElement == playlist[0].element);
 }
 
-static void testElementChoiceParse() {
+TEST(ElementChoiceParse) {
     CHECK(parseSettings({{keys::kSidebarElement, "plorg"}}).sidebarElement == "plorg");
     CHECK(parseSettings({{keys::kSidebarElement, "playlist-picker"}}).sidebarElement == "playlist-picker");
     CHECK(parseSettings({{keys::kSidebarElement, " playlist-picker\t"}}).sidebarElement == "playlist-picker");  // trimmed
@@ -597,7 +585,7 @@ static void testElementChoiceParse() {
 
 // --- controls place (P13b) ---------------------------------------------------
 
-static void testControlsPlaceKey() {
+TEST(ControlsPlaceKey) {
     CHECK(std::strcmp(keys::kControlsPlace, "controls_place") == 0);
     // A setting written by Preferences, stored as a string.
     int found = 0;
@@ -610,7 +598,7 @@ static void testControlsPlaceKey() {
     CHECK(found == 1);
 }
 
-static void testControlsPlaceParse() {
+TEST(ControlsPlaceParse) {
     CHECK(parseSettings({{keys::kControlsPlace, "bar"}}).controlsPlace == ControlsPlace::Bar);
     CHECK(parseSettings({{keys::kControlsPlace, "sidebar"}}).controlsPlace == ControlsPlace::Sidebar);
     CHECK(parseSettings({{keys::kControlsPlace, "middle"}}).controlsPlace == ControlsPlace::Middle);
@@ -629,7 +617,7 @@ static void testControlsPlaceParse() {
     CHECK(t.controlsPlace == ControlsPlace::Bar && t.preset == Preset::WaveTop);
 }
 
-static void testControlsPlaceRoundTrip() {
+TEST(ControlsPlaceRoundTrip) {
     for (ControlsPlace p : {ControlsPlace::Bar, ControlsPlace::Sidebar, ControlsPlace::Middle, ControlsPlace::Inspector}) {
         CHECK(parseSettings({{keys::kControlsPlace, controlsPlaceToStored(p)}}).controlsPlace == p);
     }
@@ -639,7 +627,7 @@ static void testControlsPlaceRoundTrip() {
     CHECK(std::strcmp(controlsPlaceToStored(ControlsPlace::Inspector), "inspector") == 0);
 }
 
-static void testJoinedTitles() {
+TEST(JoinedTitles) {
     CHECK(joinedTitles({}) == "");
     CHECK(joinedTitles({"Queue"}) == "Queue");
     CHECK(joinedTitles({"Queue", "Library"}) == "Queue and Library");
@@ -647,49 +635,9 @@ static void testJoinedTitles() {
     CHECK(joinedTitles({"A", "B", "C", "D"}) == "A, B, C and D");
 }
 
-static void testHelpers() {
+TEST(Helpers) {
     CHECK(trimmed("  a b \t") == "a b");
     CHECK(trimmed(" \t ").empty());
     CHECK(equalsIgnoringCase("NoNe", "none"));
     CHECK(!equalsIgnoringCase("non", "none"));
-}
-
-int main() {
-    testDefaults();
-    testKnownValues();
-    testUnknownValues();
-    testVisNone();
-    testVisCandidateFilter();
-    testVisDeduplication();
-    testRoundTrip();
-    testKeyTable();
-    testTitlebarMatrix();
-    testTitlebarRoundTrip();
-    testCandidates();
-    testStateKeysAreNotSettings();
-    testDrawerKeys();
-    testDrawerCandidates();
-    testDrawerParse();
-    testDrawerRoundTrip();
-    testDrawerRowFromList();
-    testDrawerChoice();
-    testDrawerChoiceStores();
-    testPaneModeKey();
-    testPaneModeParse();
-    testPaneModeRoundTrip();
-    testSpectrogramIsNoCandidate();
-    testLookVariantKeys();
-    testCornersParse();
-    testGlassParse();
-    testLookVariantRoundTrip();
-    testElementChoiceKeys();
-    testElementChoices();
-    testElementChoiceParse();
-    testControlsPlaceKey();
-    testControlsPlaceParse();
-    testControlsPlaceRoundTrip();
-    testJoinedTitles();
-    testHelpers();
-    std::printf("ShellSettings: %d checks, %d failures\n", g_checks, g_failures);
-    return g_failures ? 1 : 0;
 }
