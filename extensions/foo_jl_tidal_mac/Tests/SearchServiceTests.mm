@@ -639,16 +639,26 @@ static void testResolveAlbumArtist(void) {
     CHECK(waitUntil(5, ^BOOL { return w.calls > 0; }), "record late: answered");
     CHECK_STREQ([late cachedArtistForAlbumID:@"77"], @"Late", "record late: known at delivery");
 
+    // The record never answers: the tracks come without it, and it is let go.
+    const NSInteger stopped = [StubURLProtocol stoppedCount];
+    JLTidalAlbumArtistStore *never = makeArtists(api);
+    Outcome *n = [Outcome new];
+    runResolve(makeResolve([api sourceClient], [SeedLog new], never), @[ref(tidal::ts_kind_album, @"77")], n);
+    CHECK(waitUntil(5, ^BOOL { return n.calls > 0; }), "record never: tracks after the wait");
+    JLTidalResolveResult *without = n.value;
+    CHECK(n.error == nil && without.locations.count > 0 && without.failedRefCount == 0, "record never: delivered as usual");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == stopped + 1; }), "record never: aborted");
+
     // Cancelled with only the record in flight.
     JLTidalResolveService *dropped = makeResolve([api sourceClient], [SeedLog new], makeArtists(api));
     Outcome *c = [Outcome new];
     JLTidalOperationHandle *op = runResolve(dropped, @[ref(tidal::ts_kind_album, @"77")], c);
-    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 6; }), "record cancel: all requested");
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 9; }), "record cancel: all requested");
     CHECK(waitUntil(2, ^BOOL { return [JLTidalAPI sourceRequestSlotsInUse] == 1; }), "record cancel: tracks are in");
     [op cancel];
     CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "record cancel: answered at once");
     CHECK_EQ(c.error.code, JLTidalErrorCancelled, "record cancel: 901");
-    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "record cancel: aborted");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == stopped + 2; }), "record cancel: aborted");
     spin(0.2);
     CHECK_EQ(c.calls, 1, "record cancel: one answer");
 

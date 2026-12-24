@@ -16,6 +16,8 @@
 static const NSInteger kArtistTopTracks = 50;
 // All TIDAL has for a track's radio.
 static const NSInteger kRadioTracks = 100;
+// How long an album's tracks wait for its record, which names the album artist.
+static const NSTimeInterval kAlbumRecordGrace = 2;
 // Search page size for query refs, as the browser's search.
 static const NSInteger kQueryPageSize = 50;
 
@@ -204,7 +206,9 @@ static NSString *trackLocation(NSString *trackID) {
 
 // The album's tracks and, for their ALBUM ARTIST, its record when the artist
 // isn't known. The client notes the record before its completion runs, so the
-// artist is there when the tracks are delivered.
+// artist is there when the tracks are delivered. A record still missing
+// kAlbumRecordGrace after the tracks came is given up: it must not cost the
+// album.
 - (void)fetchAlbum:(NSString *)albumID
          operation:(JLTidalOperationHandle *)operation
               done:(JLTidalRefDone)done {
@@ -217,19 +221,26 @@ static NSString *trackLocation(NSString *trackID) {
     __block NSError *tracksError = nil;
     dispatch_group_t both = dispatch_group_create();
     dispatch_group_enter(both);
-    [operation addChild:[_api getAlbumTracksForAlbumID:albumID
-                                            completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-        albumTracks = tracks;
-        tracksError = error;
-        dispatch_group_leave(both);
-    }]];
-    dispatch_group_enter(both);
-    [operation addChild:[_api getAlbumForAlbumID:albumID completion:^(JLTidalAlbum *album, NSError *error) {
+    JLTidalRequestHandle *record =
+        [_api getAlbumForAlbumID:albumID completion:^(JLTidalAlbum *album, NSError *error) {
         if (error) {
             tidal::logDebug([[NSString stringWithFormat:@"Album %@ artist not fetched: %@",
                               albumID, error.localizedDescription] UTF8String]);
         }
         dispatch_group_leave(both);
+    }];
+    [operation addChild:record];
+    dispatch_group_enter(both);
+    [operation addChild:[_api getAlbumTracksForAlbumID:albumID
+                                            completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+        albumTracks = tracks;
+        tracksError = error;
+        dispatch_group_leave(both);
+        const NSTimeInterval grace = error ? 0 : kAlbumRecordGrace;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(grace * NSEC_PER_SEC)),
+                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            [record cancel];  // nothing when it has answered; else it answers as cancelled
+        });
     }]];
     dispatch_group_notify(both, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         done(albumTracks, tracksError);
