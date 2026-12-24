@@ -142,7 +142,14 @@ core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
 
+echo "==> Compiling unit tests (URLUtils, old and new)..."
+core_cxx "${CXXFLAGS[@]}" "$FIXTURES" \
+    "$PROJECT_DIR/Tests/URLUtilsCompareTests.mm" \
+    "$PROJECT_DIR/src/Core/URLUtils.mm" \
+    -o "$TEST_BUILD_DIR/url_compare_tests"
+
 echo "==> Running unit tests..."
+"$TEST_BUILD_DIR/url_compare_tests"
 "$TEST_BUILD_DIR/url_tests"
 "$TEST_BUILD_DIR/cue_tests"
 "$TEST_BUILD_DIR/tagmapper_tests"
