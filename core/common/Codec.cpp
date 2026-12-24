@@ -1,6 +1,7 @@
 #include "common/Codec.h"
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <cstring>
 #include <random>
 
@@ -208,8 +209,14 @@ void Fnv1a64::add(ByteView data) {
     for (const std::uint8_t b : data) state = (state ^ b) * 1099511628211ull;
 }
 
+void Fnv1a64::add(std::uint8_t value) { add(ByteView(&value, 1)); }
+
+void Fnv1a64::add(std::uint32_t value) {
+    for (int shift = 0; shift < 32; shift += 8) add(static_cast<std::uint8_t>(value >> shift));
+}
+
 void Fnv1a64::add(std::uint64_t value) {
-    for (int shift = 0; shift < 64; shift += 8) state = (state ^ (value >> shift & 0xFF)) * 1099511628211ull;
+    for (int shift = 0; shift < 64; shift += 8) add(static_cast<std::uint8_t>(value >> shift));
 }
 
 std::optional<Uuid> Uuid::parse(std::string_view s) {
@@ -245,6 +252,7 @@ std::string Uuid::text(bool upper) const {
 }
 
 void randomBytes(std::span<std::uint8_t> out) {
+#if defined(_WIN32)
     std::random_device source;
     while (!out.empty()) {
         const std::uint32_t value = source();
@@ -252,6 +260,9 @@ void randomBytes(std::span<std::uint8_t> out) {
         std::memcpy(out.data(), &value, count);
         out = out.subspan(count);
     }
+#else
+    arc4random_buf(out.data(), out.size());                // random_device may open a file, which can fail
+#endif
 }
 
 RandomSource& systemRandom() {

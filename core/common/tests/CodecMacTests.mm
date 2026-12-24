@@ -2,7 +2,9 @@
 #import <Foundation/Foundation.h>
 #include "common/Codec.h"
 #include "common/tests/Check.h"
+#include <fcntl.h>
 #include <random>
+#include <sys/resource.h>
 
 using namespace jl;
 
@@ -79,4 +81,19 @@ TEST(uuidsLikeNSUUID) {
         [id getUUIDBytes:raw];
         CHECK(std::equal(ours->bytes.begin(), ours->bytes.end(), raw));
     }
+}
+
+TEST(randomWithoutFileDescriptors) {
+    rlimit before;
+    CHECK(getrlimit(RLIMIT_NOFILE, &before) == 0);
+    rlimit none = before;
+    none.rlim_cur = 0;
+    CHECK(setrlimit(RLIMIT_NOFILE, &none) == 0);
+    const int file = open("/dev/urandom", O_RDONLY);
+    const Uuid a = Uuid::random(), b = Uuid::random();
+    const std::uint64_t drawn = systemRandom().below(10);
+    CHECK(setrlimit(RLIMIT_NOFILE, &before) == 0);
+    CHECK(file < 0);                                       // no file could be opened meanwhile
+    CHECK(a != b);
+    CHECK(drawn < 10);
 }

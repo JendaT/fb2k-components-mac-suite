@@ -1,6 +1,7 @@
 #pragma once
 #include "common/Base.h"
 #include <array>
+#include <concepts>
 JL_BEGIN
 using Sha256 = std::array<std::uint8_t, 32>;
 using Md5 = std::array<std::uint8_t, 16>;
@@ -11,10 +12,13 @@ std::string base64(ByteView data);
 std::string base64Url(ByteView data);                  // no padding
 std::optional<Bytes> decodeBase64(std::string_view s); // strict: padded, no space or line break
 std::optional<Bytes> decodeBase64Url(std::string_view s);   // the same, and padding is refused
-struct Fnv1a64 {                                       // low byte first for integers; stored in the group cache
+struct Fnv1a64 {                                       // stored in the group cache
     std::uint64_t state = 14695981039346656037ull;
     void add(ByteView data);
+    void add(std::uint8_t value);                      // an integer adds all bytes of its type, low byte first
+    void add(std::uint32_t value);
     void add(std::uint64_t value);
+    template <std::integral T> void add(T) = delete;   // the width changes the hash, so nothing is widened silently
 };
 struct Uuid {
     std::array<std::uint8_t, 16> bytes{};              // text order, not the Windows GUID struct's
@@ -23,7 +27,7 @@ struct Uuid {
     std::string text(bool upper) const;
     auto operator<=>(const Uuid&) const = default;
 };
-void randomBytes(std::span<std::uint8_t> out);         // std::random_device: the OS source on both platforms; throws if there is none
+void randomBytes(std::span<std::uint8_t> out);         // the OS source; on Windows it throws if there is none, on the Mac it can't fail
 struct RandomSource { virtual ~RandomSource() = default; virtual std::uint64_t below(std::uint64_t bound) = 0; };   // shuffle, play router; 0 for a bound of 0
 RandomSource& systemRandom();                          // any thread
 class LittleEndianReader {                             // bounds-checked; ok() turns false and stays so, with 0 for all that follows

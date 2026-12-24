@@ -13,7 +13,9 @@ double leadingDouble(std::string_view s);
 // As on the Mac: rounded from the exact value, ties to even; "nan", "inf", "-inf"; a negative count means 6.
 std::string fixed(double v, int decimals);            // "%.*f"
 std::string significant(double v, int digits);        // "%.*g"
-std::string shortest(double v);                       // fewest digits that read back the same, laid out like "%.16g"
+// Fewest digits that read back the same, laid out like "%.16g". Not Foundation's text: significant(v, 16) is
+// -[NSNumber stringValue], significant(v, 17) is what NSJSONSerialization writes.
+std::string shortest(double v);
 std::string hex(std::uint64_t v, int minDigits = 0);  // lower case
 // Casting NaN or an out-of-range double to an integer is undefined; these are not.
 std::int64_t toInt64(double v);                       // truncates, saturates, NaN is 0

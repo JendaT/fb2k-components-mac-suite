@@ -129,6 +129,26 @@ TEST(shortestIsTheShortest) {
     for (std::uint64_t bits = 1; bits < 3000; ++bits) check(std::bit_cast<double>(bits));
 }
 
+// What saved files hold: shortest differs from both, as in 1e23.
+TEST(foundationsOwnTextForNumbers) {
+    const auto check = [](double v) {
+        @autoreleasepool {
+            CHECK_EQ(num::significant(v, 16), @(v).stringValue.UTF8String);
+            NSData* json = [NSJSONSerialization dataWithJSONObject:@[ @(v) ] options:0 error:nil];
+            CHECK_EQ("[" + num::significant(v, 17) + "]", std::string(static_cast<const char*>(json.bytes), json.length));
+        }
+    };
+    for (const double v : {0.0, -0.0, 0.1, 0.1 + 0.2, 1.0, -100.0, 1e15, 1e16, 1e17, 1e23, 1e-5, 0.0001, 5e-324, 1.7976931348623157e308}) check(v);
+    std::mt19937_64 random(6);
+    for (int i = 0; i < 50000; ++i) {
+        const double v = std::bit_cast<double>(random());
+        if (std::isfinite(v)) check(v);
+        check(static_cast<double>(static_cast<std::int64_t>(random()) >> 34) / 1000);
+    }
+    CHECK_EQ(num::shortest(1e23), "1e+23");
+    CHECK_EQ(@(1e23).stringValue.UTF8String, std::string("9.999999999999999e+22"));
+}
+
 TEST(theLocaleDoesNotMatter) {
     CHECK(std::setlocale(LC_ALL, "de_DE.UTF-8") != nullptr);
     char text[16];

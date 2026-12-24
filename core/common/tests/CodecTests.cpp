@@ -8,6 +8,7 @@ using namespace jl;
 namespace {
 ByteView bytes(std::string_view s) { return {reinterpret_cast<const std::uint8_t*>(s.data()), s.size()}; }
 std::string text(const std::optional<Bytes>& b) { return b ? std::string(b->begin(), b->end()) : "(nothing)"; }
+template <class T> concept Hashable = requires(Fnv1a64 h, T v) { h.add(v); };
 }
 
 TEST(sha256Vectors) {
@@ -23,6 +24,20 @@ TEST(md5Vectors) {
     CHECK_EQ(hexLower(md5(bytes("abc"))), "900150983cd24fb0d6963f7d28e17f72");
     CHECK_EQ(hexLower(md5(bytes("12345678901234567890123456789012345678901234567890123456789012345678901234567890"))),
              "57edf4a22be3c955ac49da2e2107b67a");
+}
+
+// Around the length where the padding needs a block of its own.
+TEST(hashPadding) {
+    const struct { std::size_t size; const char* sha; const char* md; } cases[] = {
+        {55, "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318", "ef1772b6dff9a122358552954ad0df65"},
+        {56, "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a", "3b0c8ac703f828b04c6c197006d17218"},
+        {63, "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34", "b06521f39153d618550606be297466d5"},
+        {64, "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb", "014842d480b571495a4a0363793f7367"}};
+    for (const auto& c : cases) {
+        const std::string data(c.size, 'a');
+        CHECK_EQ(hexLower(sha256(bytes(data))), c.sha);
+        CHECK_EQ(hexLower(md5(bytes(data))), c.md);
+    }
 }
 
 TEST(base64Vectors) {
@@ -65,6 +80,21 @@ TEST(fnvVectors) {
     number.add(0x0102030405060708ull);
     spelled.add(bytes("\x08\x07\x06\x05\x04\x03\x02\x01"));
     CHECK_EQ(number.state, spelled.state);
+}
+
+TEST(fnvAddsTheWidthOfTheType) {
+    Fnv1a64 track;                                         // as SimPlaylist's layout fingerprints store it
+    track.add(bytes("file:///a.flac"));
+    track.add(std::uint32_t{3});
+    CHECK_EQ(track.state, 0x59d45fd88241be88ull);
+    Fnv1a64 item;                                          // as Remote's item keys: a 0 between path and subsong
+    item.add(bytes("file:///a.flac"));
+    item.add(std::uint8_t{0});
+    item.add(std::uint32_t{3});
+    CHECK_EQ(item.state, 0xaba4ba6d23dabcd2ull);
+    CHECK(Hashable<std::uint8_t> && Hashable<std::uint32_t> && Hashable<std::uint64_t> && Hashable<ByteView>);
+    CHECK(!Hashable<int> && !Hashable<std::int64_t> && !Hashable<std::uint16_t> && !Hashable<char> && !Hashable<bool>);
+    CHECK(!Hashable<double>);
 }
 
 TEST(uuidText) {
@@ -121,6 +151,14 @@ TEST(randomBelowABound) {
     for (const int n : counts) CHECK_NEAR(n, 1000, 290);   // ten standard deviations
     constexpr std::uint64_t kBig = (1ull << 63) + 1;
     for (int i = 0; i < 100; ++i) CHECK(random.below(kBig) < kBig);
+}
+
+// Three quarters of the range: a plain remainder would give the first of the three parts half of all draws.
+TEST(randomBelowIsEven) {
+    constexpr std::uint64_t kPart = 1ull << 62;
+    int first = 0;
+    for (int i = 0; i < 6000; ++i) first += systemRandom().below(3 * kPart) < kPart;
+    CHECK_NEAR(first, 2000, 365);                          // ten standard deviations
 }
 
 TEST(littleEndianReader) {
