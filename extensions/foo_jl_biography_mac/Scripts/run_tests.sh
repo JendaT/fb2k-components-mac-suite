@@ -89,13 +89,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/cache_keys_tests"
 
-echo "==> Compiling unit tests (BiographyEmptyMessage)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/BiographyEmptyMessageTests.mm" \
-    "$PROJECT_DIR/src/Core/BiographyEmptyMessage.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/empty_message_tests"
-
 # The renamed function keeps the database out of the user's folders; the test defines it.
 echo "==> Compiling unit tests (RecordedBehaviour)..."
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
@@ -143,7 +136,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/musicbrainz_parsing_tests"
 "$TEST_BUILD_DIR/wikipedia_parsing_tests"
 "$TEST_BUILD_DIR/cache_keys_tests"
-"$TEST_BUILD_DIR/empty_message_tests"
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/view_layout_tests"
 

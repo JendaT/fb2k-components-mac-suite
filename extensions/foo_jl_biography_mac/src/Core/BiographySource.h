@@ -2,20 +2,21 @@
 //  BiographySource.h
 //  foo_jl_biography_mac
 //
-//  Source enum shared by biography and gallery models.
+//  core's source enum for Objective-C.
 //  Foundation-only so SDK-free Core code can use it without pulling in AppKit.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+#include "biography/BiographySource.h"
 
 typedef NS_ENUM(NSInteger, BiographySource) {
-    BiographySourceUnknown = 0,
-    BiographySourceLastFm,
-    BiographySourceWikipedia,
-    BiographySourceAudioDb,
-    BiographySourceFanartTv,
-    BiographySourceDeezer,
-    BiographySourceCache
+    BiographySourceUnknown = static_cast<NSInteger>(jl::biography::BiographySource::Unknown),
+    BiographySourceLastFm = static_cast<NSInteger>(jl::biography::BiographySource::LastFm),
+    BiographySourceWikipedia = static_cast<NSInteger>(jl::biography::BiographySource::Wikipedia),
+    BiographySourceAudioDb = static_cast<NSInteger>(jl::biography::BiographySource::AudioDb),
+    BiographySourceFanartTv = static_cast<NSInteger>(jl::biography::BiographySource::FanartTv),
+    BiographySourceDeezer = static_cast<NSInteger>(jl::biography::BiographySource::Deezer),
+    BiographySourceCache = static_cast<NSInteger>(jl::biography::BiographySource::Cache)
 };

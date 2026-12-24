@@ -2,16 +2,14 @@
 //  RateLimiter.mm
 //  foo_jl_biography_mac
 //
-//  Token bucket rate limiter implementation
+//  core's token bucket behind a lock
 //
 
 #import "RateLimiter.h"
+#include "common/Collections.h"
 
 @implementation BiographyRateLimiter {
-    double _tokensPerSecond;
-    NSInteger _burstCapacity;
-    double _availableTokens;
-    CFAbsoluteTime _lastRefillTime;
+    std::optional<jl::TokenBucket> _bucket;
     BiographyClockSource _clock;
 }
 
@@ -24,56 +22,32 @@
                             clockSource:(BiographyClockSource)clock {
     self = [super init];
     if (self) {
-        _tokensPerSecond = rate;
-        _burstCapacity = capacity;
-        _availableTokens = capacity;  // Start full
         _clock = clock ?: ^double { return CFAbsoluteTimeGetCurrent(); };
-        _lastRefillTime = _clock();
+        _bucket.emplace(rate, static_cast<double>(capacity), [self now]);
     }
     return self;
 }
 
-- (void)refillTokens {
-    CFAbsoluteTime now = _clock();
-    CFAbsoluteTime elapsed = now - _lastRefillTime;
-
-    if (elapsed > 0) {
-        double tokensToAdd = elapsed * _tokensPerSecond;
-        _availableTokens = MIN(_burstCapacity, _availableTokens + tokensToAdd);
-        _lastRefillTime = now;
-    }
+// The bucket only looks at differences, so it doesn't matter when the clock's zero was.
+- (jl::WallTime)now {
+    return jl::fromUnixSeconds(_clock());
 }
 
 - (BOOL)tryAcquire {
     @synchronized(self) {
-        [self refillTokens];
-
-        if (_availableTokens >= 1.0) {
-            _availableTokens -= 1.0;
-            return YES;
-        }
-
-        return NO;
+        return _bucket->tryTake([self now]);
     }
 }
 
 - (NSTimeInterval)waitTimeForNextToken {
     @synchronized(self) {
-        [self refillTokens];
-
-        if (_availableTokens >= 1.0) {
-            return 0;
-        }
-
-        double tokensNeeded = 1.0 - _availableTokens;
-        return tokensNeeded / _tokensPerSecond;
+        return std::chrono::duration<double>(_bucket->waitFor([self now])).count();
     }
 }
 
 - (double)availableTokens {
     @synchronized(self) {
-        [self refillTokens];
-        return _availableTokens;
+        return _bucket->tokens([self now]);
     }
 }
 

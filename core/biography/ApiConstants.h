@@ -1,0 +1,25 @@
+#pragma once
+#include "common/DateTime.h"
+JL_COMPONENT_BEGIN(biography)
+inline constexpr std::string_view kLastFmApiBaseUrl = "https://ws.audioscrobbler.com/2.0/";
+inline constexpr std::string_view kMusicBrainzApiBaseUrl = "https://musicbrainz.org/ws/2/";
+inline constexpr std::string_view kWikipediaApiBaseUrl = "https://en.wikipedia.org/api/rest_v1/";
+inline constexpr std::string_view kFanartTvApiBaseUrl = "https://webservice.fanart.tv/v3/music/";
+inline constexpr std::string_view kAudioDbApiBaseUrl = "https://www.theaudiodb.com/api/v1/json/";
+
+struct RateLimit { double perSecond = 0; int burst = 0; };
+inline constexpr RateLimit kLastFmRate{1, 5};
+inline constexpr RateLimit kMusicBrainzRate{1, 1};                 // the service allows no bursts
+inline constexpr RateLimit kAudioDbRate{0.5, 5};                   // 30 a minute
+inline constexpr RateLimit kWikipediaRate{2, 10};
+inline constexpr RateLimit kFanartTvRate{2, 5};                    // no documented limit
+
+inline constexpr std::chrono::seconds kDefaultRequestTimeout{30};
+inline constexpr std::chrono::seconds kImageDownloadTimeout{60};
+inline constexpr std::chrono::seconds kBiographyFresh{7 * 24 * 60 * 60};
+inline constexpr std::int64_t kMaxDatabaseBytes = 100 * 1024 * 1024;
+
+// Pictures that stand for "no picture": Last.fm's star, and Deezer's silhouette, which is served under the MD5 of nothing.
+inline constexpr std::string_view kLastFmPlaceholderHash = "2a96cbd8b46e442fc41c2b86b821562f";
+inline constexpr std::string_view kDeezerPlaceholderHash = "d41d8cd98f00b204e9800998ecf8427e";
+JL_COMPONENT_END

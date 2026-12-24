@@ -2,49 +2,42 @@
 //  BiographyAPIConstants.h
 //  foo_jl_biography_mac
 //
-//  API constants and rate limiter configurations
+//  The numbers and addresses of core's ApiConstants.h for Objective-C, and what only the Mac component has
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+#import "../Core/CoreStrings.h"
+#include "biography/ApiConstants.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - API Base URLs
 
-static NSString * const kLastFmApiBaseUrl = @"https://ws.audioscrobbler.com/2.0/";
-static NSString * const kMusicBrainzApiBaseUrl = @"https://musicbrainz.org/ws/2/";
-static NSString * const kWikipediaApiBaseUrl = @"https://en.wikipedia.org/api/rest_v1/";
-static NSString * const kFanartTvApiBaseUrl = @"https://webservice.fanart.tv/v3/music/";
-static NSString * const kAudioDbApiBaseUrl = @"https://www.theaudiodb.com/api/v1/json/";
+static NSString * const kLastFmApiBaseUrl = toNSString(jl::biography::kLastFmApiBaseUrl);
+static NSString * const kMusicBrainzApiBaseUrl = toNSString(jl::biography::kMusicBrainzApiBaseUrl);
+static NSString * const kWikipediaApiBaseUrl = toNSString(jl::biography::kWikipediaApiBaseUrl);
+static NSString * const kFanartTvApiBaseUrl = toNSString(jl::biography::kFanartTvApiBaseUrl);
+static NSString * const kAudioDbApiBaseUrl = toNSString(jl::biography::kAudioDbApiBaseUrl);
 
 #pragma mark - Rate Limiter Constants
 
-// ARCH-15: Last.fm: 1 request per second, 5 burst
-static const double kLastFmRatePerSecond = 1.0;
-static const NSInteger kLastFmBurstCapacity = 5;
-
-// MusicBrainz: Strict 1 req/sec, no bursting
-static const double kMusicBrainzRatePerSecond = 1.0;
-static const NSInteger kMusicBrainzBurstCapacity = 1;
-
-// TheAudioDB: 30/min = 0.5/sec
-static const double kAudioDbRatePerSecond = 0.5;
-static const NSInteger kAudioDbBurstCapacity = 5;
-
-// Wikipedia: Generous limits
-static const double kWikipediaRatePerSecond = 2.0;
-static const NSInteger kWikipediaBurstCapacity = 10;
-
-// Fanart.tv: No documented limit, use reasonable defaults
-static const double kFanartTvRatePerSecond = 2.0;
-static const NSInteger kFanartTvBurstCapacity = 5;
+static const double kLastFmRatePerSecond = jl::biography::kLastFmRate.perSecond;
+static const NSInteger kLastFmBurstCapacity = jl::biography::kLastFmRate.burst;
+static const double kMusicBrainzRatePerSecond = jl::biography::kMusicBrainzRate.perSecond;
+static const NSInteger kMusicBrainzBurstCapacity = jl::biography::kMusicBrainzRate.burst;
+static const double kAudioDbRatePerSecond = jl::biography::kAudioDbRate.perSecond;
+static const NSInteger kAudioDbBurstCapacity = jl::biography::kAudioDbRate.burst;
+static const double kWikipediaRatePerSecond = jl::biography::kWikipediaRate.perSecond;
+static const NSInteger kWikipediaBurstCapacity = jl::biography::kWikipediaRate.burst;
+static const double kFanartTvRatePerSecond = jl::biography::kFanartTvRate.perSecond;
+static const NSInteger kFanartTvBurstCapacity = jl::biography::kFanartTvRate.burst;
 
 #pragma mark - Timeout Constants
 
-static const NSTimeInterval kDefaultRequestTimeout = 30.0;
-static const NSTimeInterval kImageDownloadTimeout = 60.0;
+static const NSTimeInterval kDefaultRequestTimeout = jl::biography::kDefaultRequestTimeout.count();
+static const NSTimeInterval kImageDownloadTimeout = jl::biography::kImageDownloadTimeout.count();
 
 #pragma mark - User Agent
 
@@ -52,21 +45,18 @@ static NSString * const kBiographyUserAgent = @"foo_jl_biography/1.1.0 (foobar20
 
 #pragma mark - Cache TTL (seconds)
 
-static const NSTimeInterval kBiographyCacheTTL = 7 * 24 * 60 * 60;  // 7 days
+static const NSTimeInterval kBiographyCacheTTL = jl::biography::kBiographyFresh.count();
 static const NSTimeInterval kImageCacheTTL = 30 * 24 * 60 * 60;      // 30 days
 static const NSTimeInterval kMbidCacheTTL = 365 * 24 * 60 * 60;      // 1 year (permanent)
 
 #pragma mark - Cache Size Limits
 
-static const NSUInteger kMaxCacheSizeBytes = 100 * 1024 * 1024;  // 100 MB
+static const NSUInteger kMaxCacheSizeBytes = jl::biography::kMaxDatabaseBytes;
 static const NSUInteger kMaxImageCacheSizeBytes = 200 * 1024 * 1024;  // 200 MB
 
 #pragma mark - Placeholder Image Hashes
 
-// QUAL-15: Named constants for default placeholder image hashes (used to skip empty images)
-// Last.fm default star icon placeholder
-static NSString * const kLastFmPlaceholderHash = @"2a96cbd8b46e442fc41c2b86b821562f";
-// Deezer default silhouette placeholder
-static NSString * const kDeezerPlaceholderHash = @"d41d8cd98f00b204e9800998ecf8427e";
+static NSString * const kLastFmPlaceholderHash = toNSString(jl::biography::kLastFmPlaceholderHash);
+static NSString * const kDeezerPlaceholderHash = toNSString(jl::biography::kDeezerPlaceholderHash);
 
 NS_ASSUME_NONNULL_END

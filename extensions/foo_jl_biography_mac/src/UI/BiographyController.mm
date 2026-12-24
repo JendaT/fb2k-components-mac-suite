@@ -10,7 +10,7 @@
 #import "../Core/BiographyData.h"
 #import "../Core/BiographyRequest.h"
 #import "../Core/BiographyFetcher.h"
-#import "../Core/BiographyEmptyMessage.h"
+#import "../Core/CoreStrings.h"
 #import "../Core/ArtistGalleryCoordinator.h"
 #import "../Core/ArtistGalleryData.h"
 #import "../Core/ArtistImage.h"
@@ -20,6 +20,7 @@
 #import "BiographyEmptyView.h"
 #import "LightboxWindowController.h"
 #import <QuartzCore/QuartzCore.h>
+#include "biography/BiographyText.h"
 
 // Debounce delay for rapid track changes (in seconds)
 static const NSTimeInterval kDebounceDelay = 0.3;
@@ -235,7 +236,7 @@ static const NSTimeInterval kDebounceDelay = 0.3;
     self.currentArtist = nil;
     self.biographyData = nil;
 
-    [self.emptyView setMessage:[BiographyEmptyMessage messageForArtist:nil]];
+    [self.emptyView setMessage:toNSString(jl::biography::emptyMessage({}))];
     [self transitionToState:BiographyViewStateEmpty];
 }
 
@@ -279,7 +280,7 @@ static const NSTimeInterval kDebounceDelay = 0.3;
         // QUAL-13: No biography is not an error - show empty state, naming
         // the artist so it does not read as "No track playing"
         if (!data || !data.hasBiography) {
-            [strongSelf.emptyView setMessage:[BiographyEmptyMessage messageForArtist:request.artistName]];
+            [strongSelf.emptyView setMessage:toNSString(jl::biography::emptyMessage(toUtf8(request.artistName)))];
             [strongSelf transitionToState:BiographyViewStateEmpty];
             return;
         }
