@@ -86,7 +86,7 @@ core_cxx "${CXXFLAGS[@]}" \
     -o "$TEST_BUILD_DIR/range_reader_tests"
 
 echo "==> Compiling unit tests (WebMIndex)..."
-clang++ "${CXXFLAGS[@]}" \
+core_cxx "${CXXFLAGS[@]}" \
     "$PROJECT_DIR/Tests/WebMIndexTests.mm" \
     -o "$TEST_BUILD_DIR/webm_index_tests"
 
