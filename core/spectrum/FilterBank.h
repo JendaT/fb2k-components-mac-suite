@@ -1,6 +1,5 @@
 //
 //  FilterBank.h
-//  foo_jl_spectrum_mac
 //
 //  Fractional-octave filter bank, the way hardware real-time analysers
 //  measure: one band-pass filter per band, and each band's level is the RMS
@@ -16,7 +15,9 @@
 #include <cstddef>
 #include <string>
 #include <vector>
+#include "common/Base.h"
 
+JL_COMPONENT_BEGIN(spectrum)
 namespace filterbank {
 
 // Bands per octave the table offers: 1, 3, 6 or 12.
@@ -113,3 +114,4 @@ private:
 };
 
 } // namespace filterbank
+JL_COMPONENT_END

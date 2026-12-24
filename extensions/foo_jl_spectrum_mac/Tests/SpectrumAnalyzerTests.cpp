@@ -8,7 +8,6 @@
 //
 //  With an argument, writes what it shows now to that file instead.
 //
-// TEST_DEPS: src/Core/FilterBank.cpp
 // TEST_LIBS: -framework Accelerate
 
 #include "../src/Core/SpectrumAnalyzer.h"

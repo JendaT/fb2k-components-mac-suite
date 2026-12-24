@@ -1,9 +1,8 @@
 //
 //  FilterBank.cpp
-//  foo_jl_spectrum_mac
 //
 
-#include "FilterBank.h"
+#include "spectrum/FilterBank.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +10,7 @@
 #include <cstdio>
 #include <numbers>
 
+JL_COMPONENT_BEGIN(spectrum)
 namespace filterbank {
 
 namespace {
@@ -301,3 +301,4 @@ void FilterBank::update() {
 }
 
 } // namespace filterbank
+JL_COMPONENT_END

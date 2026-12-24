@@ -86,7 +86,7 @@ enum WindowType {
 // How the spectrum is measured
 enum Analysis {
     AnalysisFft = 0,         // Windowed FFT
-    AnalysisFilterBank = 1   // One band-pass filter per fractional-octave band (Core/FilterBank.h)
+    AnalysisFilterBank = 1   // One band-pass filter per fractional-octave band (core/spectrum/FilterBank.h)
 };
 
 // Which channels the spectrum shows

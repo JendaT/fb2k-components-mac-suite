@@ -1,0 +1,1 @@
+jl_component(spectrum)

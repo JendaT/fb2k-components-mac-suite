@@ -13,7 +13,7 @@
 
 #pragma once
 
-#include "FilterBank.h"
+#include "spectrum/FilterBank.h"
 #include "SpectrumReader.h"
 #include <chrono>
 #include <deque>
@@ -21,6 +21,8 @@
 #include <vector>
 
 struct OpaqueFFTSetup;  // vDSP FFTSetup
+
+namespace filterbank = jl::spectrum::filterbank;
 
 class SpectrumAnalyzer {
 public:

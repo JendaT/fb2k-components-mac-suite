@@ -10,11 +10,13 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "FilterBank.h"
+#include "spectrum/FilterBank.h"
 #include "SpectrumSettings.h"
 #include <cmath>
 #include <algorithm>
 #include <vector>
+
+namespace filterbank = jl::spectrum::filterbank;
 
 namespace spectrum_config {
 
