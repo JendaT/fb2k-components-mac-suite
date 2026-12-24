@@ -3,17 +3,17 @@
 //  foo_jl_queue_manager
 //
 //  Unit tests for QueuePersistence (queue save/restore serialization).
-//  Pure C++, compiled standalone; run as a gating phase by Scripts/build.sh.
+//  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
-#include "../src/Core/QueuePersistence.h"
+#include "queue_manager/QueuePersistence.h"
 
 #include <cstdio>
 #include <string>
 #include <vector>
 
-using queue_persist::SavedEntry;
-using queue_persist::kNoPlaylist;
+using jl::queue_manager::SavedEntry;
+using jl::queue_manager::kNoPlaylist;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -36,7 +36,7 @@ static SavedEntry entry(const std::string& path, uint32_t subsong, size_t playli
 }
 
 static void checkRoundTrip(const std::vector<SavedEntry>& in, const char* name) {
-    auto out = queue_persist::deserialize(queue_persist::serialize(in));
+    auto out = jl::queue_manager::deserialize(jl::queue_manager::serialize(in));
     check(out == in, name);
 }
 
@@ -57,17 +57,17 @@ int main() {
 
     // Orphan item index is not persisted
     {
-        auto out = queue_persist::deserialize(
-            queue_persist::serialize({entry("file:///o.flac", 0, kNoPlaylist, 42)}));
+        auto out = jl::queue_manager::deserialize(
+            jl::queue_manager::serialize({entry("file:///o.flac", 0, kNoPlaylist, 42)}));
         check(out.size() == 1 && out[0].playlist == kNoPlaylist && out[0].item == 0,
               "orphan item index normalized");
     }
 
     // Header handling
-    check(queue_persist::deserialize("").empty(), "empty blob");
-    check(queue_persist::deserialize("QMQ2\n0\t0\t0\tfile:///a\n").empty(), "unknown version");
-    check(queue_persist::deserialize("0\t0\t0\tfile:///a\n").empty(), "missing header");
-    check(queue_persist::deserialize("QMQ1").empty(), "header only, no newline");
+    check(jl::queue_manager::deserialize("").empty(), "empty blob");
+    check(jl::queue_manager::deserialize("QMQ2\n0\t0\t0\tfile:///a\n").empty(), "unknown version");
+    check(jl::queue_manager::deserialize("0\t0\t0\tfile:///a\n").empty(), "missing header");
+    check(jl::queue_manager::deserialize("QMQ1").empty(), "header only, no newline");
 
     // Malformed lines are skipped, good lines kept
     {
@@ -85,7 +85,7 @@ int main() {
             "99999999999999999999999\t1\t0\tfile:///hugeplaylist\n"
             "\n"
             "-\t0\t3\tfile:///good2\n";
-        auto out = queue_persist::deserialize(blob);
+        auto out = jl::queue_manager::deserialize(blob);
         check(out.size() == 2, "malformed lines skipped");
         if (out.size() == 2) {
             check(out[0].path == "file:///good1" && out[0].playlist == 0 && out[0].item == 1,
@@ -97,7 +97,7 @@ int main() {
 
     // Missing trailing newline on last entry
     {
-        auto out = queue_persist::deserialize("QMQ1\n-\t0\t0\tfile:///last");
+        auto out = jl::queue_manager::deserialize("QMQ1\n-\t0\t0\tfile:///last");
         check(out.size() == 1 && out[0].path == "file:///last", "no trailing newline");
     }
 
@@ -116,9 +116,9 @@ int main() {
             "-\t0\t7\tfile:///Music/album.cue\n"
             "0\t0\t0\tfile:///we\\tird\\\\na\\nme\\r.mp3\n"
             "1\t18446744073709551614\t4294967295\tfile:///\xC4\x8D" "es\xFF.flac\n";
-        check(queue_persist::serialize(entries) == blob, "exact bytes written");
-        check(queue_persist::deserialize(blob) == entries, "exact bytes read");
-        check(queue_persist::serialize({}) == "QMQ1\n", "exact bytes of an empty queue");
+        check(jl::queue_manager::serialize(entries) == blob, "exact bytes written");
+        check(jl::queue_manager::deserialize(blob) == entries, "exact bytes read");
+        check(jl::queue_manager::serialize({}) == "QMQ1\n", "exact bytes of an empty queue");
     }
 
     // Large queue

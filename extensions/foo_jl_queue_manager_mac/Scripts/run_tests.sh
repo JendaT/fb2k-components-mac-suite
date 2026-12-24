@@ -1,9 +1,10 @@
 #!/bin/bash
 #
-# run_tests.sh - Compile and run unit tests for pure-logic Core models.
+# run_tests.sh - Compile and run the unit tests of src/Core and of
+# core/queue_manager.
 #
-# The models under test are pure C++ or Foundation-only (no foobar2000
-# SDK), so they compile standalone with clang in ~1s — no Xcode target or
+# The code under test is pure C++ or Foundation-only (no foobar2000
+# SDK), so it compiles standalone with clang in ~1s — no Xcode target or
 # SDK needed. Invoked as a gating phase by build.sh; exits non-zero on
 # any failure.
 
@@ -19,35 +20,6 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (QueueConfig)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/QueueConfigTests.cpp" \
-    -o "$TEST_BUILD_DIR/config_tests"
-
-echo "==> Compiling unit tests (QueueReorderPlanner)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/QueueReorderPlannerTests.cpp" \
-    "$PROJECT_DIR/src/Core/QueueReorderPlanner.cpp" \
-    -o "$TEST_BUILD_DIR/reorder_tests"
-
-echo "==> Compiling unit tests (QueueFormatting)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/QueueFormattingTests.cpp" \
-    "$PROJECT_DIR/src/Core/QueueFormatting.cpp" \
-    -o "$TEST_BUILD_DIR/formatting_tests"
-
-echo "==> Compiling unit tests (QueuePersistence)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/QueuePersistenceTests.cpp" \
-    "$PROJECT_DIR/src/Core/QueuePersistence.cpp" \
-    -o "$TEST_BUILD_DIR/persistence_tests"
-
-echo "==> Compiling unit tests (StopAfterQueuePolicy)..."
-core_cxx -std=gnu++20 -O1 -Wall \
-    "$PROJECT_DIR/Tests/StopAfterQueuePolicyTests.cpp" \
-    "$PROJECT_DIR/src/Core/StopAfterQueuePolicy.cpp" \
-    -o "$TEST_BUILD_DIR/stopafterqueue_tests"
-
 echo "==> Compiling unit tests (QueueDropParser)..."
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueDropParserTests.mm" \
@@ -56,11 +28,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/dropparser_tests"
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/config_tests"
-"$TEST_BUILD_DIR/reorder_tests"
-"$TEST_BUILD_DIR/formatting_tests"
-"$TEST_BUILD_DIR/persistence_tests"
-"$TEST_BUILD_DIR/stopafterqueue_tests"
 "$TEST_BUILD_DIR/dropparser_tests"
 
 core_tests_build

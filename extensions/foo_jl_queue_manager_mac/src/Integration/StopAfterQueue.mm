@@ -10,9 +10,10 @@
 
 #import "StopAfterQueue.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/QueueConfig.h"
+#include "../Core/CoreNames.h"
+#include "queue_manager/QueueConfig.h"
 #include "../Core/QueueOperations.h"
-#include "../Core/StopAfterQueuePolicy.h"
+#include "queue_manager/StopAfterQueuePolicy.h"
 
 namespace stop_after_queue {
 

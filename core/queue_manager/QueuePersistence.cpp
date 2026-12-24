@@ -8,12 +8,12 @@
 //  Paths escape backslash, tab, CR and LF so any byte sequence round-trips.
 //
 
-#include "QueuePersistence.h"
+#include "queue_manager/QueuePersistence.h"
 
 #include <cerrno>
 #include <cstdlib>
 
-namespace queue_persist {
+JL_COMPONENT_BEGIN(queue_manager)
 
 namespace {
 
@@ -54,7 +54,7 @@ bool unescapePath(const std::string& in, std::string& out) {
     return true;
 }
 
-bool parseUnsigned(const std::string& s, unsigned long long max, unsigned long long& out) {
+bool parseUnsigned(const std::string& s, unsigned long long limit, unsigned long long& out) {
     if (s.empty() || s.size() > 20) return false;
     for (char c : s) {
         if (c < '0' || c > '9') return false;
@@ -62,7 +62,7 @@ bool parseUnsigned(const std::string& s, unsigned long long max, unsigned long l
     errno = 0;
     char* end = nullptr;
     unsigned long long v = std::strtoull(s.c_str(), &end, 10);
-    if (errno != 0 || *end != '\0' || v > max) return false;
+    if (errno != 0 || *end != '\0' || v > limit) return false;
     out = v;
     return true;
 }
@@ -152,4 +152,4 @@ std::vector<SavedEntry> deserialize(const std::string& blob) {
     return result;
 }
 
-} // namespace queue_persist
+JL_COMPONENT_END

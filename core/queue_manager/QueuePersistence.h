@@ -8,12 +8,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace queue_persist {
+JL_COMPONENT_BEGIN(queue_manager)
 
 // Playlist value for entries not tied to a playlist position
 static const size_t kNoPlaylist = ~(size_t)0;
@@ -37,4 +39,4 @@ std::string serialize(const std::vector<SavedEntry>& entries);
 // list; malformed lines are skipped so one bad entry never loses the rest.
 std::vector<SavedEntry> deserialize(const std::string& blob);
 
-} // namespace queue_persist
+JL_COMPONENT_END

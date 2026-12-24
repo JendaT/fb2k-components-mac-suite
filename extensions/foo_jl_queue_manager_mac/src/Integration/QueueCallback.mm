@@ -10,9 +10,10 @@
 #import "StopAfterQueue.h"
 #include <foobar2000/SDK/foobar2000.h>
 #include "../Core/ConfigHelper.h"
-#include "../Core/QueueConfig.h"
+#include "../Core/CoreNames.h"
+#include "queue_manager/QueueConfig.h"
 #include "../Core/QueueOperations.h"
-#include "../Core/QueuePersistence.h"
+#include "queue_manager/QueuePersistence.h"
 
 namespace {
 

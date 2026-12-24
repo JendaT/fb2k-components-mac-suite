@@ -5,9 +5,9 @@
 //  Pure multi-item move planning — see QueueReorderPlanner.h.
 //
 
-#include "QueueReorderPlanner.h"
+#include "queue_manager/QueueReorderPlanner.h"
 
-namespace queue_reorder {
+JL_COMPONENT_BEGIN(queue_manager)
 
 std::vector<size_t> planMove(size_t itemCount,
                              const std::vector<size_t>& sortedSources,
@@ -69,4 +69,4 @@ std::vector<InsertSlot> planInsert(size_t itemCount, size_t insertCount, size_t 
     return plan;
 }
 
-}  // namespace queue_reorder
+JL_COMPONENT_END

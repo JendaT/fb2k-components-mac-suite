@@ -6,9 +6,10 @@
 //
 
 #include "QueueOperations.h"
-#include "QueueConfig.h"
-#include "QueueFormatting.h"
-#include "QueueReorderPlanner.h"
+#include "CoreNames.h"
+#include "queue_manager/QueueConfig.h"
+#include "queue_manager/QueueFormatting.h"
+#include "queue_manager/QueueReorderPlanner.h"
 #include <unordered_map>
 
 namespace queue_ops {

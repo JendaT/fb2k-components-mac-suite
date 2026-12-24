@@ -4,15 +4,15 @@
 //
 //  Unit tests for QueueConfig: stored key names, defaults and the column
 //  table. The names are in users' settings, so a change has to fail here.
-//  Pure C++, compiled standalone; run as a gating phase by Scripts/build.sh.
+//  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
-#include "../src/Core/QueueConfig.h"
+#include "queue_manager/QueueConfig.h"
 
 #include <cstdio>
 #include <string>
 
-using namespace queue_config;
+using namespace jl::queue_manager;
 
 static int g_failures = 0;
 static int g_checks = 0;

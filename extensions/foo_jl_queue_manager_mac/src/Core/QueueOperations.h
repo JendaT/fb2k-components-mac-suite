@@ -9,7 +9,8 @@
 #pragma once
 
 #include <foobar2000/SDK/foobar2000.h>
-#include "QueuePersistence.h"
+#include "CoreNames.h"
+#include "queue_manager/QueuePersistence.h"
 #include <vector>
 #include <string>
 

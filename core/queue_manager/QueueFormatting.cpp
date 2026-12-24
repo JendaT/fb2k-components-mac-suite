@@ -6,12 +6,12 @@
 //  Behavior matches the previous pfc-based implementations exactly.
 //
 
-#include "QueueFormatting.h"
+#include "queue_manager/QueueFormatting.h"
 
 #include <cmath>
 #include <cstdint>
 
-namespace queue_format {
+JL_COMPONENT_BEGIN(queue_manager)
 
 namespace {
 
@@ -48,4 +48,4 @@ std::string statusTextForCount(size_t count) {
     return std::to_string(count) + " items in queue";
 }
 
-}  // namespace queue_format
+JL_COMPONENT_END

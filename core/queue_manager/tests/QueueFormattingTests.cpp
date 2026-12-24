@@ -3,10 +3,10 @@
 //  foo_jl_queue_manager
 //
 //  Unit tests for QueueFormatting (duration and status bar text).
-//  Pure C++, compiled standalone; run as a gating phase by Scripts/build.sh.
+//  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
-#include "../src/Core/QueueFormatting.h"
+#include "queue_manager/QueueFormatting.h"
 
 #include <cmath>
 #include <cstdio>
@@ -17,7 +17,7 @@ static int g_checks = 0;
 
 static void checkDuration(double seconds, const char* want, const char* name) {
     g_checks++;
-    std::string got = queue_format::formatDurationSeconds(seconds);
+    std::string got = jl::queue_manager::formatDurationSeconds(seconds);
     if (got != want) {
         g_failures++;
         printf("FAIL [%s] formatDurationSeconds(%g): got \"%s\" want \"%s\"\n",
@@ -27,7 +27,7 @@ static void checkDuration(double seconds, const char* want, const char* name) {
 
 static void checkStatus(size_t count, const char* want, const char* name) {
     g_checks++;
-    std::string got = queue_format::statusTextForCount(count);
+    std::string got = jl::queue_manager::statusTextForCount(count);
     if (got != want) {
         g_failures++;
         printf("FAIL [%s] statusTextForCount(%zu): got \"%s\" want \"%s\"\n",

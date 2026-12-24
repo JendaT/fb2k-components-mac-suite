@@ -3,9 +3,9 @@
 //  foo_jl_queue_manager
 //
 
-#include "StopAfterQueuePolicy.h"
+#include "queue_manager/StopAfterQueuePolicy.h"
 
-namespace queue_stop {
+JL_COMPONENT_BEGIN(queue_manager)
 
 Actions StopAfterQueuePolicy::onQueueAdvancedToEmpty(bool enabled, TrackId consumed) {
     Actions a;
@@ -73,4 +73,4 @@ Actions StopAfterQueuePolicy::onPlaybackStopped(StopReason reason, bool stopAfte
     return a;
 }
 
-} // namespace queue_stop
+JL_COMPONENT_END

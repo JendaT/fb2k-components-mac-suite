@@ -8,10 +8,10 @@
 //  list, then insert them (in original order) at the adjusted destination.
 //  The planner's order applied to the identity list must equal it, except
 //  the planner signals identity results (no-op moves) with an empty vector.
-//  Pure C++, compiled standalone; run as a gating phase by Scripts/build.sh.
+//  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
-#include "../src/Core/QueueReorderPlanner.h"
+#include "queue_manager/QueueReorderPlanner.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -63,7 +63,7 @@ static std::string describe(const std::vector<size_t>& v) {
 static void checkMove(size_t itemCount, const std::vector<size_t>& sources,
                       size_t dest, const char* name) {
     g_checks++;
-    std::vector<size_t> got = queue_reorder::planMove(itemCount, sources, dest);
+    std::vector<size_t> got = jl::queue_manager::planMove(itemCount, sources, dest);
     std::vector<size_t> want = simulateMove(itemCount, sources, dest);
     if (isIdentity(want)) {
         if (!got.empty()) {
@@ -96,7 +96,7 @@ static void checkMove(size_t itemCount, const std::vector<size_t>& sources,
 static void checkEmpty(size_t itemCount, const std::vector<size_t>& sources,
                        size_t dest, const char* name) {
     g_checks++;
-    std::vector<size_t> got = queue_reorder::planMove(itemCount, sources, dest);
+    std::vector<size_t> got = jl::queue_manager::planMove(itemCount, sources, dest);
     if (!got.empty()) {
         g_failures++;
         printf("FAIL [%s] N=%zu sources=%s dest=%zu: expected empty, got %s\n",
@@ -172,7 +172,7 @@ int main() {
                 expected.insert(expected.begin() + std::min(d, n), added.begin(), added.end());
 
                 std::vector<size_t> got;
-                for (const auto& slot : queue_reorder::planInsert(n, k, d)) {
+                for (const auto& slot : jl::queue_manager::planInsert(n, k, d)) {
                     got.push_back(slot.inserted ? 1000 + slot.index : slot.index);
                 }
 

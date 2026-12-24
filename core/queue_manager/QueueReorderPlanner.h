@@ -13,10 +13,12 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <vector>
 
-namespace queue_reorder {
+JL_COMPONENT_BEGIN(queue_manager)
 
 // Plan moving the items at `sortedSources` (ascending, unique queue rows)
 // so they sit contiguously, in their original relative order, at
@@ -47,4 +49,4 @@ struct InsertSlot {
 // Returns the full new queue sequence, size itemCount + insertCount.
 std::vector<InsertSlot> planInsert(size_t itemCount, size_t insertCount, size_t destRow);
 
-}  // namespace queue_reorder
+JL_COMPONENT_END

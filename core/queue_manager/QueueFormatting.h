@@ -11,10 +11,12 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <string>
 
-namespace queue_format {
+JL_COMPONENT_BEGIN(queue_manager)
 
 // Track length in seconds -> "m:ss", "h:mm:ss", or "--:--" for
 // non-positive lengths. Fractional seconds are truncated.
@@ -23,4 +25,4 @@ std::string formatDurationSeconds(double lengthSeconds);
 // Status bar text: "" for empty, "1 item in queue", "N items in queue".
 std::string statusTextForCount(size_t count);
 
-}  // namespace queue_format
+JL_COMPONENT_END

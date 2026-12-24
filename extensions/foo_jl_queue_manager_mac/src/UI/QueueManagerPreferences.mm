@@ -7,7 +7,8 @@
 
 #import "QueueManagerPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/QueueConfig.h"
+#include "../Core/CoreNames.h"
+#include "queue_manager/QueueConfig.h"
 #include "../Core/ConfigHelper.h"
 #import "../Integration/StopAfterQueue.h"
 #import "../../../../shared/PreferencesCommon.h"

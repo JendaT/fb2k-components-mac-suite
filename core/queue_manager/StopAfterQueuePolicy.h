@@ -10,9 +10,11 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstdint>
 
-namespace queue_stop {
+JL_COMPONENT_BEGIN(queue_manager)
 
 // Opaque track identity (the integration layer passes metadb_handle
 // pointers it keeps alive). 0 = no track.
@@ -63,4 +65,4 @@ private:
     TrackId m_armedTrack = 0;
 };
 
-} // namespace queue_stop
+JL_COMPONENT_END

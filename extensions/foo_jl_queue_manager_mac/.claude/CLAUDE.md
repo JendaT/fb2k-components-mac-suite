@@ -95,16 +95,19 @@ bool match_name(const char* name) override {
 ## File Structure
 
 ```
+core/queue_manager/          # At the repository's root: plain C++, no SDK, with tests/
+  QueueConfig.h              # Configuration constants, column table
+  QueueReorderPlanner.h/cpp  # Drag-reorder move planning
+  QueueFormatting.h/cpp      # Duration/status text formatting
+  QueuePersistence.h/cpp     # Saved-queue serialization for restore on restart
+  StopAfterQueuePolicy.h/cpp # Stop After Queue decisions
+
 src/
   Core/
+    CoreNames.h              # The component's names for core/queue_manager
     ConfigHelper.h           # fb2k::configStore wrapper (SDK-bound)
-    QueueConfig.h            # Configuration constants
     QueueOperations.h/cpp    # SDK queue operations wrapper (SDK-bound)
-    QueueReorderPlanner.h/cpp  # Drag-reorder move planning (SDK-free, tested)
-    QueueFormatting.h/cpp    # Duration/status text formatting (SDK-free, tested)
     QueueDropParser.h/mm     # SimPlaylist drag payload decoding (Foundation-only, tested)
-    QueuePersistence.h/cpp   # Saved-queue serialization for restore on restart (SDK-free, tested)
-    StopAfterQueuePolicy.h/cpp  # Stop After Queue decisions (SDK-free, tested)
   Integration/
     Main.mm                  # UI element registration
     QueueCallbackManager.h/mm  # Singleton callback dispatcher
@@ -115,10 +118,10 @@ src/
     QueueItemWrapper.h/mm    # Safe wrapper for t_playback_queue_item
     QueueRowView.h/mm        # Custom row view (selection style)
     QueueManagerPreferences.h/mm  # Preferences page
-Tests/                       # Standalone unit tests for SDK-free Core units
+Tests/                       # Standalone unit tests for SDK-free units of src/Core
 Scripts/
   build.sh                   # Build (runs unit tests first; tests gate the build)
-  run_tests.sh               # Compiles/runs Tests/ with bare clang (no SDK/Xcode)
+  run_tests.sh               # Compiles/runs Tests/ and core tests with bare clang (no SDK/Xcode)
   generate_xcode_project.rb  # Xcode project generator
   install.sh                 # Component installer
 Resources/

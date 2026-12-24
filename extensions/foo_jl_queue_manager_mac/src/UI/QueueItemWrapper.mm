@@ -7,7 +7,8 @@
 
 #import "QueueItemWrapper.h"
 #include "../Core/QueueOperations.h"
-#include "../Core/QueueConfig.h"
+#include "../Core/CoreNames.h"
+#include "queue_manager/QueueConfig.h"
 
 @implementation QueueItemWrapper
 

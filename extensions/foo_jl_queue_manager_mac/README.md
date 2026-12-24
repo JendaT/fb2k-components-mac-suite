@@ -69,15 +69,16 @@ Use the standard foobar2000 context menu:
 
 ## Project Structure
 
+Settings names, saved-queue format, text formatting, move planning and the Stop After Queue decisions are in
+`core/queue_manager` at the repository's root, with their tests.
+
 ```
 foo_jl_queue_manager/
 ├── src/
 │   ├── Core/
 │   │   ├── ConfigHelper.h          # fb2k::configStore wrapper
-│   │   ├── QueueConfig.h           # Configuration constants
+│   │   ├── CoreNames.h             # Names for core/queue_manager
 │   │   ├── QueueOperations.h/cpp   # SDK queue operations wrapper
-│   │   ├── QueuePersistence.h/cpp  # Saved-queue serialization
-│   │   ├── StopAfterQueuePolicy.h/cpp  # Stop After Queue decisions
 │   ├── UI/
 │   │   ├── QueueManagerController.h/mm  # Main view controller
 │   │   ├── QueueItemWrapper.h/mm   # Safe wrapper for queue items

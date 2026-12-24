@@ -3,14 +3,14 @@
 //  foo_jl_queue_manager
 //
 //  Unit tests for StopAfterQueuePolicy ("Stop After Queue" decisions).
-//  Pure C++, compiled standalone; run as a gating phase by Scripts/build.sh.
+//  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
-#include "../src/Core/StopAfterQueuePolicy.h"
+#include "queue_manager/StopAfterQueuePolicy.h"
 
 #include <cstdio>
 
-using namespace queue_stop;
+using namespace jl::queue_manager;
 
 static int g_failures = 0;
 static int g_checks = 0;

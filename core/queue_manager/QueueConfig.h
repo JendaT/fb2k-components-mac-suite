@@ -7,9 +7,11 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstring>
 
-namespace queue_config {
+JL_COMPONENT_BEGIN(queue_manager)
 
 // Config keys
 static const char* const kKeyVisibleColumns = "visible_columns";
@@ -83,4 +85,4 @@ static const int kMinHeight = 100;
 static const int kStatusBarHeight = 22;
 // Note: Row/header heights now use fb2k_ui::rowHeight() and fb2k_ui::headerHeight() functions
 
-} // namespace queue_config
+JL_COMPONENT_END
