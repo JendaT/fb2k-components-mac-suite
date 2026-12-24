@@ -38,19 +38,20 @@ Rules:
 ### How the build enforces it
 
 1. **CMake** builds `jl_common` and `jl_<component>` with no SDK path, no framework, no prefix header, on Apple clang and on clang-cl. An SDK or Windows include fails there. In the Mac component the same files get that target's prefix header, which brings in the SDK, so the component build proves nothing about layering; CMake alone does.
-2. **`core/check_layers.sh`**, the first CTest and part of every Mac `run_tests.sh`, refuses in core: Apple headers (a native Mac compile would find them), `long`, `std::regex`, `std::locale`, `std::filesystem`, `wchar_t`, floating `std::from_chars`/`to_chars`, `std::format`, `u8""`, `near`/`far`/`min`/`max` macros' names as identifiers, `M_PI`, `__restrict__`, `__builtin_*`, `strcasecmp`, `gmtime_r`, a header named like a standard one ignoring case, an include of another component. It has a negative control for each, as `check_sdk_free.sh` has. `third_party` folders are left out: SoundTouch and Freeverb use `long` and stay unedited.
+2. **`core/check_layers.sh`**, the first CTest and part of every Mac `run_tests.sh`, refuses in core: Apple headers (a native Mac compile would find them), `long`, `std::regex`, `std::locale`, `std::filesystem`, `wchar_t`, floating `std::from_chars`/`to_chars`, `std::format`, `u8""`, `near`/`far`/`min`/`max` macros' names as identifiers, `M_PI`, `__restrict__`, `__builtin_*`, `strcasecmp`, `gmtime_r`, a header named like a standard one ignoring case, an include of another component. Also refused: conditions on the compiler or processor outside the four files above, the Windows macro names of section 14, anything that ends the process, an include whose name isn't literal, `@import` and `__has_include`, and, outside tests, threads, `<fstream>` and `fopen`, clocks and `random_device`. Exceptions are named in the script by file and rule (`common/Codec.cpp` for `systemRandom`). A file of a kind or in a place that the builds would skip is refused as well: only `.h` and `.cpp`, tests named `*Tests`, `.mm` only in `tests` and `tools`, scripts only in `tools`. It has a negative control for each, as `check_sdk_free.sh` has. `third_party` folders are left out: SoundTouch and Freeverb use `long` and stay unedited.
 3. **Exports:** `nm -gU` on the linked Mac component must list no `jl::` name. Look at the linked file: in an object file `nm` also lists hidden names. (Tried with a small library: the namespace attribute in `Base.h` alone leaves none, templates included.) The Mac loader merges weak symbols of different bundles, so two components with different versions of `core/common` would otherwise share functions.
 4. **Two files of one name:** the generator helper stops if two `.cpp` or `.mm` in one component have the same name, because the Xcode generators key files by name.
-5. **Registered services:** a file that only registers an SDK service leaves no unresolved symbol when it's missing from the build. `shared/scripts/check_services.sh <component>` compares the class names in `nm -U <binary> | c++filt | grep 'vtable for service_impl'` with the list in `core/<component>/services.txt`, namespaces left out. The list is recorded from the component as it is before its first step. (The command was tried on an installed Vectorscope: element, preferences page and quit handler are in its output.)
+5. **Registered services:** a file that only registers an SDK service leaves no unresolved symbol when it's missing from the build. `shared/scripts/check_services.sh <component>` compares the class names in `nm -U <binary> | c++filt | grep 'service_factory_.*::instance_create'` with the list in `core/<component>/services.txt`, namespaces left out. The list is recorded from the component as it is before its first step. (The vtable of `service_impl…`, which an earlier version of this plan used, also exists for a class that is made with `service_new` and never registered. A class registered several times counts once, so the check misses one of several.)
+6. **Stale projects:** `do_build` in `shared/scripts/lib.sh` fails if the Xcode project lacks a core source, so a build without `--regenerate` can't leave out a new file.
 
 ### Build files
 
-- `core/CMakeLists.txt` adds every folder in `core/` that has a `CMakeLists.txt`. Adding a component touches no shared file. Options: C++20, `-Wall -Wextra -Werror` / `/W4 /WX`, `/utf-8 /fp:precise /permissive- /Zc:__cplusplus`, `NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE`; `-ffp-contract=off` for DSP targets if step 1 of a component shows a difference without it.
+- `core/CMakeLists.txt` adds every folder in `core/` that has a `CMakeLists.txt`. A component's folder without one may hold `services.txt` and nothing else: CMake, the project generators and `core_tests.sh` stop otherwise. Adding a component touches no shared file. Options: C++20, `-Wall -Wextra -Werror` / `/W4 /WX`, `/utf-8 /fp:precise /permissive- /Zc:__cplusplus`, `NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE`; `-ffp-contract=off` for DSP targets if step 1 of a component shows a difference without it.
 - **Third-party code** gets targets of its own, without warnings as errors, and its headers are `SYSTEM` includes.
 - **`assert` is on in both builds.** No Mac component defines `NDEBUG`, a CMake Release build does. The core targets, SoundTouch's included, therefore drop `NDEBUG` from the CMake flags, so that both platforms stop at the same input. Whether SoundTouch's asserts should stay on is question 4.
 - **`core/<component>/fb2k` is a CMake `OBJECT` library**, not a static one: a linker skips objects of a static library that nothing refers to, and service factories are such objects.
 - The SDK targets exist only when `cmake/fb2k_sdk.cmake` is loaded, that is, for Windows. On the Mac the component build compiles that layer.
-- Build trees: `build/core-mac`, `build/core-win` in the worktree (ignored by git). The SDK's Windows libraries are built once in one place and passed in as `FB2K_SDK_LIBS`, not once per worktree.
+- Build trees: `build/core-mac`, `build/core-win` in the worktree (ignored by git). The SDK's Windows libraries are built once in one place, in a folder named after the SDK, and found there; `FB2K_SDK_LIBS` names another place.
 - **`shared/core_sources.rb`**, one helper for all 19 generators. It returns the `.cpp` of `core/common`, `core/fb2k`, `core/<component>`, `core/<component>/fb2k`, the `.cpp`/`.mm` of `shared/mac`, and the opt-in libraries, and adds `../../core` and `../../shared/mac` to the header search paths. Core files are compiled like the rest of the target, prefix header included: it's a setting of the target, and the generators have no flags per file. Hiding rests on the namespace attribute alone, which gate 3 checks; SDK exceptions cross bundles and need their type info visible, so the target gets no `-fvisibility=hidden`. Headers aren't added to the project, or Xcode's header map would find `Json.h` without its folder.
 - **One definition of `FOOBAR2000_HAVE_CFG_VAR_LEGACY` per component.** It adds virtual functions to classes in the SDK's `cfg_var.h`, so two files that disagree on it have different layouts of one class. 17 components define it in the prefix header, which `fb2k` files get too. Playback Controls has no prefix header and defines it in `src/fb2k_sdk.h`: there the helper sets it as a preprocessor definition of the target. Intake leaves it undefined on purpose, and so does Windows.
 - **`shared/scripts/core_tests.sh`**, sourced by every `run_tests.sh`. It runs the layer check, compiles the component's core files once into `build/tests/libcore.a` with that script's sanitizers, links it to the remaining Mac tests, and builds and runs `core/common/tests` and `core/<component>/tests`. So `build.sh` keeps gating on everything. What the scripts need for that:
@@ -60,11 +61,11 @@ Rules:
   - **Modules in either place.** Scripts that link `src/Core/<Module>` by name, and the `TEST_DEPS` lines in tests, take a file that has moved from `libcore.a`; a file in neither place is an error. Shell links all of `src/Core/*.cpp`: that list may be empty.
   - **Coverage** reports list `core/<component>` beside `src/Core`.
   - Scripts that list files one by one (Biography, Cloud Streamer, Plorg, Queue Manager, Scrobble, Tidal) are edited in the commit that moves the file.
-- Both helpers do nothing for a component without a folder in `core/`. They go in once, in wave 0, and no later step edits a generator or the test hook, except to drop a source folder that has become empty.
+- Both helpers only add search paths for a component without a `CMakeLists.txt` in its folder in `core/`. They go in once, in wave 0, and no later step edits a generator or the test hook, except to drop a source folder that has become empty.
 
 ### Tests
 
-`core/common/tests/Check.h`: `CHECK(x)`, `CHECK_EQ(a, b)`, `CHECK_NEAR(a, b, tol)`, `TEST(name)`, and a `main` that runs all and returns non-zero on a failure. Nothing else; no test framework. One `FooTests.cpp` is one program. Fixtures lie in `core/<component>/tests/fixtures` and are found through `JL_FIXTURES`.
+`core/common/tests/Check.h`: `CHECK(x)`, `CHECK_EQ(a, b)`, `CHECK_NEAR(a, b, tol)`, `TEST(name)`, and a `main` that runs all and returns non-zero on a failure. The counters are atomic, so lane tests can check on any thread, and a program that ends before all tests have run fails even with `exit(0)`. Nothing else; no test framework. One `FooTests.cpp` is one program. Fixtures lie in `core/<component>/tests/fixtures` and are found through `JL_FIXTURES`.
 
 `core/common/tests/Fakes.h` has `ManualClock`, `ManualExecutor` (`runMain()`, `runLane(name)`, `advance(ms)`), `MemoryFiles` (can fail the nth call and turn unreachable), `FakeHttp`, `FakeProcesses`, `FixedTextMeasurer`.
 
@@ -1270,7 +1271,7 @@ Also:
 **Every step** ("standard" in the tables):
 
 1. `core` configured, built and tested on the Mac; `core` built for Windows.
-2. `./Scripts/build.sh --regenerate` in the component prints `BUILD SUCCEEDED`, all tests in it green. Without the flag an existing Xcode project doesn't know new files, and the build can succeed without them.
+2. `./Scripts/build.sh --regenerate` in the component prints `BUILD SUCCEEDED`, all tests in it green. Without the flag an existing Xcode project doesn't know new files; the build stops if one of core's is missing.
 3. No exported `jl::` name in the linked component, and `check_services.sh` finds the services it had before.
 4. The diff has no change in a stored key, GUID, file format or visible text.
 
@@ -1653,8 +1654,8 @@ Contracts between components (play router, playlist kinds, source, decorator, st
 | `build/core-mac` and `build/core-win` | 1.3 MB and 0.9 MB (measured in wave 0 with the 26 headers and one test program; every Windows test adds under 1 MB of program). They grow with the code, but stay small beside a component build |
 
 - **At most 9 build trees at once: 8 components and SimPlaylist**, about 6.6 GB. The remainder is for the shared SDK libraries, fixtures and builds with sanitizers. If less than 8 GB is free, no new tree is started.
-- **One build at a time**, on the whole machine: component builds, test runs and installs. The rule in `CLAUDE.md` allows one agent that builds; the others report "not built" and the orchestrator builds each in turn. A syntax check of single files needs no turn.
-- The user allowed up to 32 agents. More than 9 writers gain nothing: files, disk and the single build are the limits. The rest can be used for reading, comparing against the maps, reviewing diffs and writing fixtures.
+- **At most 4 builds at once** on the whole machine, each through `core/tools/build_slot.sh` (section 18). Nothing in `build.sh` forces that, so every brief has to say it. SimPlaylist is built without others beside it: some of its suites hold time bounds. After `kill -9` on `build_slot.sh` its command goes on without a slot; end it with a plain `kill`.
+- The user allowed up to 32 agents. More than 9 writers gain nothing: files, disk and the 4 builds at once are the limits. The rest can be used for reading, comparing against the maps, reviewing diffs and writing fixtures.
 - After a component passes its gates, its `build/` folders are deleted; after its commits are picked, its worktree goes.
 - The orchestrator creates worktrees from the tip of `dev/cpp-core`, as `CLAUDE.md` describes, with the SDK link and, for Scrobble and Biography, the `SecretConfig.h` link. `SecretConfig.h` is never copied or committed.
 
@@ -1789,7 +1790,7 @@ Where this section differs from an earlier one, this section holds.
 
 **Core tests link the static runtime** (`/MT`), so that they run Microsoft's code and not Wine's copy of it.
 
-**SDK libraries for Windows:** `cmake/build_sdk_libs.sh` builds them once into `fb2k-sdk-libs` in the toolchain folder (13 MB). `cmake/fb2k_sdk.cmake` uses them from there without a setting, and builds them from source if they are missing.
+**SDK libraries for Windows:** `cmake/build_sdk_libs.sh` builds them once into `fb2k-sdk-libs/<name of the SDK's folder>` in the toolchain folder (13 MB, about 10 seconds). `cmake/fb2k_sdk.cmake` uses them from there without a setting, and builds them from source if they are missing, so another SDK never gets the old libraries. Several runs of the script at once don't disturb each other.
 
 ### Commands, from the worktree's root
 
@@ -1804,8 +1805,10 @@ cmake -S core -B build/core-win -G Ninja --toolchain "$PWD/cmake/win-x64-clang-c
 
 ### Conventions
 
-- A component is on the core once `core/<component>/CMakeLists.txt` exists. It holds one line, `jl_component(<component>)`, with `LIBS jl_sqlite jl_gzip` if needed. Until then the helpers only add search paths, so `services.txt` can lie in the folder beforehand.
-- Sources lie flat in `core/<component>`; the only subfolders are `fb2k`, `third_party` and `tests`. Tests are `tests/*Tests.cpp`, and on the Mac also `*Tests.mm`. The layer check refuses any other folder.
+- A component is on the core once `core/<component>/CMakeLists.txt` exists. It holds one line, `jl_component(<component>)`, with `LIBS jl_sqlite jl_gzip` if needed. Until then the helpers only add search paths, so `services.txt` can lie in the folder beforehand; any other file there stops the builds.
+- Sources lie flat in `core/<component>`; the only subfolders are `fb2k`, `third_party`, `tests` and `tools`. Tests are `tests/*Tests.cpp`, and on the Mac also `*Tests.mm`; helpers beside them are headers. The layer check refuses any other folder, name or kind of file.
 - Two source files of one component, `core/common` and `shared/mac` included, can't share a name: the generator stops.
-- `core/check_layers.sh` also refuses `from_chars` and `to_chars` outside `common/Numbers.cpp`, and names that are macros on Windows, such as `near` and `far`.
-- `core/<component>/services.txt` was recorded in wave 0 from every component as it was. A step that adds or removes a service on purpose changes it by hand.
+- `core/check_layers.sh` also refuses `from_chars` and `to_chars` outside `common/Numbers.cpp`. Section 2 lists the rest.
+- `core/<component>/services.txt` was recorded in wave 0 from every component as it was, and lists only what the component registers. A step that adds or removes a service on purpose changes it by hand.
+- Build components as Release. `build.sh --debug` didn't link Vectorscope before wave 0 either (`pfc::myassert` undefined); the others weren't tried.
+- Album Art's `ShutdownGateTests` has time limits. It failed at a load average of about 80, with other sessions building, and passed on the same code at about 40. Run it again under less load before looking for a cause in the code.
