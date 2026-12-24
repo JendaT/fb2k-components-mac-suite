@@ -44,7 +44,7 @@
 # Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
 # and drops with compile with no SDK, plain and as the probe build, after a negative
 # control that shows the SDK can't be reached; shared/JLPlayRouterCore.h,
-# shared/jl_playlist_kinds.h, src/Core/WelcomeSheetPolicy.h and src/Core/StatusLineModel.h
+# shared/jl_playlist_kinds.h, core/simplaylist/WelcomeSheetPolicy.h and core/simplaylist/StatusLineModel.h
 # compile as plain C++, and shared/jl_pasteboard.h with Foundation and AppKit alone.
 #
 # Scripts/check_block_captures.py is the suite block_captures: no block literal in src/ uses a

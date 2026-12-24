@@ -31,7 +31,8 @@
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "../src/Core/CoreNames.h"
 
 using namespace fixtures;
 

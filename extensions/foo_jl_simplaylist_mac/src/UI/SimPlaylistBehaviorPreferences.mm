@@ -14,11 +14,12 @@
 #import "../Core/SimPlaylistNotifications.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
-#include "../Core/BrowsingPrefs.h"
+#include "simplaylist/BrowsingPrefs.h"
 #include "../Core/PanelHostParams.h"
-#include "../Core/PatternWarnings.h"
-#include "../Core/PrefsRules.h"
-#include "../Core/PrefsText.h"
+#include "simplaylist/PatternWarnings.h"
+#include "simplaylist/PrefsRules.h"
+#include "simplaylist/PrefsText.h"
+#include "../Core/CoreNames.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/LibrarySelectionSort.h"
 #include "../Integration/PlayRouterService.h"
@@ -47,7 +48,7 @@ using simplaylist::prefs_cards::selectClampedItem;
 @property (nonatomic, copy) NSString *librarySortPatternApplied;
 @property (nonatomic, strong) SimPlaylistPatternNoteRow *librarySortNoteRow;  // under the note (P11-2)
 @property (nonatomic, strong) NSPopUpButton *finderOpenBehaviorPopup;
-@property (nonatomic, strong) NSButton *browsingCheckbox;         // jl.browsing.enabled (S20, Core/BrowsingPrefs.h)
+@property (nonatomic, strong) NSButton *browsingCheckbox;         // jl.browsing.enabled (S20, core/simplaylist/BrowsingPrefs.h)
 @property (nonatomic, strong) NSPopUpButton *searchEnginePopup;  // search_engine
 @property (nonatomic, strong) NSPopUpButton *searchModePopup;         // search_mode (S43, K2)
 @property (nonatomic, strong) NSButton *searchSplitLocalCheckbox;  // search_split_local (S43, K5)
@@ -154,7 +155,7 @@ using simplaylist::prefs_cards::selectClampedItem;
 
 #pragma mark - Browsing and Search (S20, U2-2)
 
-// The checkbox as the key reads (Core/BrowsingPrefs.h: checked at 1 only). Reads; writes nothing.
+// The checkbox as the key reads (core/simplaylist/BrowsingPrefs.h: checked at 1 only). Reads; writes nothing.
 - (void)refreshBrowsingCheckbox {
     const int64_t mode = simplaylist_config::getSharedConfigInt(jl_router::kModeKey, 0);
     _browsingCheckbox.state = simplaylist::browsingBoxChecked(mode) ? NSControlStateValueOn : NSControlStateValueOff;

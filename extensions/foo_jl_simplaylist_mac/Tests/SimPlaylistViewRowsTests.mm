@@ -34,7 +34,8 @@
 #import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/Core/DecorationStore.h"
 #import "../../../shared/UIStyles.h"
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "../src/Core/CoreNames.h"
 
 #include <cmath>
 #include <set>

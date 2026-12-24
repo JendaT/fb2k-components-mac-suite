@@ -11,7 +11,8 @@
 #import <Foundation/Foundation.h>
 #import "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/PlayingGuardDecision.h"
+#include "simplaylist/PlayingGuardDecision.h"
+#include "../Core/CoreNames.h"
 #include "PlayRouterService.h"
 
 #include <atomic>

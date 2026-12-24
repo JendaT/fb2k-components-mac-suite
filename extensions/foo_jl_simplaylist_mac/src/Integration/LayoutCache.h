@@ -12,7 +12,8 @@
 #include "../Core/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
 #include "../Core/PlaylistViewportSession.h"
-#include "../Core/ShowHold.h"
+#include "simplaylist/ShowHold.h"
+#include "../Core/CoreNames.h"
 
 #include <cstdint>
 #include <optional>
@@ -54,13 +55,13 @@ public:
 void markLayoutDirty(size_t playlist);
 
 // An added, removed or replaced event, from inside the host's callback: markLayoutDirty's mark, and the playlist's set mark
-// (Core/ShowHold.h's SetMarks, S43), which a reorder or a modified event leaves as it is. The set mark is kept with or
+// (core/simplaylist/ShowHold.h's SetMarks, S43), which a reorder or a modified event leaves as it is. The set mark is kept with or
 // without a store, and in mode 0 too, so one check after Browsing was off sees what changed then. Main thread.
 void markPlaylistItems(size_t playlist);
 // The playlist's set mark now; 0 with no such event this session. Main thread.
 uint64_t playlistSetMark(const PlaylistRef &ref);
 
-// W18b, for the role band's memo (Core/RoleListMemo.h), neither of which makes the store: the store's mark sequence now,
+// W18b, for the role band's memo (core/simplaylist/RoleListMemo.h), neither of which makes the store: the store's mark sequence now,
 // none while there's no store; and whether ref has been marked after sequence, true ("can't tell") with no store. With no
 // store no mark is made (markLayoutDirty), so an entry is only made once marks are kept. Main thread.
 std::optional<uint64_t> layoutMarkSequenceIfStore();

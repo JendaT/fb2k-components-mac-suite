@@ -28,7 +28,7 @@
 //  (jl_chrome), and bindRef (jl_bind=guid), the playlist the panel shows whichever is active (p7-design D205, D206), with
 //  showsBand its band above the header (D224). A role bind shows the play router's Browser or Now Playing with Browsing on,
 //  and an empty list with "Browsing is off" with it off (W14, D226). Unknown shows the active playlist, as with no jl_bind.
-//  style (jl_style) fixes the panel's display style: the controller folds it into every load (Core/DisplayStyle.h,
+//  style (jl_style) fixes the panel's display style: the controller folds it into every load (core/simplaylist/DisplayStyle.h,
 //  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (UI/SimPlaylistStyleMenu.h).
 //
 //  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
@@ -37,9 +37,10 @@
 
 #pragma once
 
-#include "DisplayStyle.h"
-#include "PlaylistRef.h"
-#include "SimPlaylistSettings.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "CoreNames.h"
 
 #include <optional>
 #include <string>

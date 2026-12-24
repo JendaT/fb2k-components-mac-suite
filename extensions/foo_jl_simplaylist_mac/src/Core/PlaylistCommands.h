@@ -31,10 +31,11 @@
 
 #import <Foundation/Foundation.h>
 
-#include "ColumnSort.h"
-#include "FocusEcho.h"
-#include "PlaylistEditHost.h"
-#include "PlaylistRef.h"
+#include "simplaylist/ColumnSort.h"
+#include "simplaylist/FocusEcho.h"
+#include "simplaylist/PlaylistEditHost.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <memory>
 #include <optional>

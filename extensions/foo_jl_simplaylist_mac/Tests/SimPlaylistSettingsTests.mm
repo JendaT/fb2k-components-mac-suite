@@ -8,7 +8,8 @@
 // TEST_DEPS: src/Core/GroupLayout.mm
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "../src/Core/CoreNames.h"
 #import "../src/Core/GroupLayout.h"
 #import "TestHarness.h"
 
@@ -28,7 +29,7 @@ struct FieldRow {
 
 // One row per field. The same check as in SimPlaylistSettings.cpp, so that a new field stops
 // the tests from compiling here too, next to the table it needs a row in.
-static_assert(sizeof(SimPlaylistSettings) == 200, "A settings field changed: add its row below, then update this");
+static_assert(sizeof(SimPlaylistSettings) - 3 * sizeof(std::string) == 128, "A settings field changed: add its row below, then update this");
 
 std::vector<FieldRow> fieldRows() {
     return {

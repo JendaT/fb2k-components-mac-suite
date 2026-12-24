@@ -10,7 +10,8 @@
 
 #pragma once
 
-#include "../Core/TagEditRules.h"
+#include "simplaylist/TagEditRules.h"
+#include "../Core/CoreNames.h"
 #include "../fb2k_sdk.h"
 
 #include <functional>

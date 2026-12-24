@@ -20,7 +20,8 @@
 #import "SimPlaylistView+Styles.h"
 #import "SimPlaylistViewDrawing.h"
 #import "../Core/ColumnDefinition.h"
-#include "../Core/TagEditRules.h"
+#include "simplaylist/TagEditRules.h"
+#include "../Core/CoreNames.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <algorithm>

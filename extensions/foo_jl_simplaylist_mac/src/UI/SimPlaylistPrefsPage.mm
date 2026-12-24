@@ -11,14 +11,15 @@
 #import "SimPlaylistShellPreview.h"
 #import "../../../../shared/PreferencesCommon.h"
 
-#include "../Core/BrowsingPrefs.h"
-#include "../Core/LocalScope.h"
-#include "../Core/ConfigDefaults.h"
-#include "../Core/DisplayStyleOptions.h"
-#include "../Core/KindStyle.h"
-#include "../Core/PatternWarnings.h"
-#include "../Core/PrefsRules.h"
-#include "../Core/PrefsText.h"
+#include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/LocalScope.h"
+#include "simplaylist/ConfigDefaults.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "simplaylist/KindStyle.h"
+#include "simplaylist/PatternWarnings.h"
+#include "simplaylist/PrefsRules.h"
+#include "simplaylist/PrefsText.h"
+#include "../Core/CoreNames.h"
 
 #include <algorithm>
 #include <cmath>
@@ -156,7 +157,7 @@ NSArray<NSString *> *headerDisplayItems() {
     return items;
 }
 
-// One of the Display Style card's pop-ups' items (Core/DisplayStyleOptions.h's prefs* titles).
+// One of the Display Style card's pop-ups' items (core/simplaylist/DisplayStyleOptions.h's prefs* titles).
 NSArray<NSString *> *displayStyleItems(simplaylist::DisplayStylePrefsControl control) {
     NSMutableArray<NSString *> *items = [NSMutableArray array];
     const long count = (long)simplaylist::prefsItemCount(control);
@@ -164,7 +165,7 @@ NSArray<NSString *> *displayStyleItems(simplaylist::DisplayStylePrefsControl con
     return items;
 }
 
-// A kind pop-up's items (Core/KindStyle.h): Same as Playlists, then the Style pop-up's three.
+// A kind pop-up's items (core/simplaylist/KindStyle.h): Same as Playlists, then the Style pop-up's three.
 NSArray<NSString *> *kindStyleItems() {
     NSMutableArray<NSString *> *items = [NSMutableArray array];
     for (long item = 0; item < (long)simplaylist::kKindPopupItemCount; item++) {
@@ -1123,7 +1124,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 
     // "Use different pattern for the group" (P9-6, after PR #26 by Scannou): the box and its (?), whose text ends with the
     // advice to fix the tags instead, then the field indented under it with its line. The controller enables them
-    // (Core/PrefsRules.h).
+    // (core/simplaylist/PrefsRules.h).
     _c.groupPatternCheckbox = [self addCheckbox:prefs_text::kGroupPatternCheckbox
                                            hint:nullptr
                                               x:x

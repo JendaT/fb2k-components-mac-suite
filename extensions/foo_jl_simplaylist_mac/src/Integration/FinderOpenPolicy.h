@@ -5,7 +5,7 @@
 //  The Finder-open override: what the preference makes of the host replacing the
 //  active playlist when files are opened from Finder. One policy for the host,
 //  however many panels exist, including none. The detector is
-//  Core/FinderOpenDetector.h. Moved from PlaylistCallbacks.mm (B5a).
+//  core/simplaylist/FinderOpenDetector.h. Moved from PlaylistCallbacks.mm (B5a).
 //
 
 #pragma once

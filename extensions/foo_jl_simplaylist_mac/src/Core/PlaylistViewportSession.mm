@@ -9,7 +9,8 @@
 #include "PlaylistViewportSession.h"
 
 #include "OpenPathTimers.h"
-#include "SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "CoreNames.h"
 
 #include <algorithm>
 #include <cmath>

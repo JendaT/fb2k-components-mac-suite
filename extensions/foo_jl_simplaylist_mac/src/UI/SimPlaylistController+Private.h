@@ -26,13 +26,14 @@
 #pragma once
 
 #import "SimPlaylistController.h"
-#include "../Core/ColumnSort.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/ColumnSort.h"
+#include "simplaylist/KindStyle.h"
 #include "../Core/PanelHostParams.h"
 #include "../Core/PlaylistFind.h"
-#include "../Core/PlaylistRef.h"
-#include "../Core/RoleBandText.h"
-#include "../Core/RolePanelPlan.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/RoleBandText.h"
+#include "simplaylist/RolePanelPlan.h"
+#include "../Core/CoreNames.h"
 
 #include <atomic>
 #include <cstdint>
@@ -87,7 +88,7 @@ class SdkPlaylistHost;
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
     simplaylist::RoleTarget *_roleTarget;
     simplaylist::PanelRole _panelRole;
-    // What the panel last resolved for the playlist it shows (display-profiles design A.2, A.3; Core/KindStyle.h): its
+    // What the panel last resolved for the playlist it shows (display-profiles design A.2, A.3; core/simplaylist/KindStyle.h): its
     // kind and the style its settings take over display_style, jl_style first. Set in -loadView, by -panelStoredSettings
     // and by an open's adopt (-adoptStyleForOpen:); the welcome sheet's rule and the probe's "# kind_style" read it.
     simplaylist::KindPin _kindPin;
@@ -97,7 +98,7 @@ class SdkPlaylistHost;
     unsigned _bandNoteSerial;
     // The panel's header sort (P9-7, P9-D14, N4): its mark while it still describes the list on screen, none for none.
     // Set by the header sort category after a sort's own flush, ended by what SimPlaylistController+HeaderSort.h names
-    // (Core/ColumnSort.h's SortMarkKeeper).
+    // (core/simplaylist/ColumnSort.h's SortMarkKeeper).
     simplaylist::SortMarkKeeper _sortMark;
     // The status line's (p9s-design S5, SimPlaylistController+Status.h): the panel's draw order, set at its view's first
     // draw from a process-wide counter, 0 before; and its status pill, made at the first line the host shows on it (D3),

@@ -16,9 +16,10 @@
 #include <utility>
 #import "ArtImage.h"
 #import "ArtWash.h"
-#include "ArtBudget.h"
-#include "ArtNegatives.h"
-#include "ArtPathPolicy.h"
+#include "simplaylist/ArtBudget.h"
+#include "simplaylist/ArtNegatives.h"
+#include "simplaylist/ArtPathPolicy.h"
+#include "CoreNames.h"
 #include "ArtStore.h"
 #include "ConfigHelper.h"
 #include "OpenPathTimers.h"

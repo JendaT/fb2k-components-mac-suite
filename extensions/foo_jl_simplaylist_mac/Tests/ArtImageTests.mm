@@ -16,7 +16,8 @@
 #import <Cocoa/Cocoa.h>
 #import "../src/Core/ArtImage.h"
 #import "../src/Core/ArtWash.h"
-#include "../src/Core/ArtSize.h"
+#include "simplaylist/ArtSize.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <algorithm>

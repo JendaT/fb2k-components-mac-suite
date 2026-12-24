@@ -6,8 +6,9 @@
 //
 
 #import "PlaylistImport.h"
-#import "../Core/ImportSorter.h"
-#import "../Core/PlaylistActionPlan.h"
+#import "simplaylist/ImportSorter.h"
+#import "simplaylist/PlaylistActionPlan.h"
+#include "../Core/CoreNames.h"
 #import "../Core/TitleFormatHelper.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"

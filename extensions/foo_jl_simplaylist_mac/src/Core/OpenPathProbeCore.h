@@ -12,8 +12,9 @@
 
 #pragma once
 
-#include "PrefsControls.h"
-#include "PrefsRules.h"
+#include "simplaylist/PrefsControls.h"
+#include "simplaylist/PrefsRules.h"
+#include "CoreNames.h"
 #include "ShellTrialCard.h"
 #include "VolumeLocality.h"
 

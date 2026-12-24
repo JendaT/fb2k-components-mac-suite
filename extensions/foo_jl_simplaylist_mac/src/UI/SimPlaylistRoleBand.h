@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The band (p7-design D224, 3.9): one line at the column header's height above it, which says what a bound panel shows
-//  (Core/RoleBandText.h), with an optional button at its right end. The controller makes it for a panel that shows a
+//  (core/simplaylist/RoleBandText.h), with an optional button at its right end. The controller makes it for a panel that shows a
 //  playlist by jl_bind=guid or a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and sets its text
 //  and button (SimPlaylistController+Binding.mm); every other panel has none. Drawn as the column header's background is, glass and
 //  accent included, so the two read as one strip.

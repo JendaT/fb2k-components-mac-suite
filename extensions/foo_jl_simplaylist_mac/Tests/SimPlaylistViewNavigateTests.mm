@@ -33,7 +33,8 @@
 #import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/UI/SimPlaylistView+Links.h"
 #import "../src/UI/SimPlaylistView+ListParts.h"
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "../src/Core/CoreNames.h"
 
 #include <cmath>
 #include <objc/runtime.h>

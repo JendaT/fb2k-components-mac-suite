@@ -4,7 +4,7 @@
 //
 //  The Preferences pages in cards (UI/SimPlaylistPrefsPage.h, p9-design P9-4), laid out offscreen with no window around
 //  a stub target that answers every action (the gate's refresh and the column count's changes in a borderless window,
-//  never ordered in). SimPlaylist's page and the Behavior page: every row of Core/PrefsControls.h has exactly one
+//  never ordered in). SimPlaylist's page and the Behavior page: every row of core/simplaylist/PrefsControls.h has exactly one
 //  control with its id on its own page and none on the other, of its kind, whose action reaches the target; the other
 //  ids are there once. The Behavior page (S47): two cards side by side, 660 wide in any pane, no Try JL Shell, the
 //  Browsing and Search card's controls in order, the library sort field and its note row, which grows its card and moves
@@ -24,11 +24,11 @@
 //  indented under it with PR #26's pattern as its placeholder, its line, the warning box with its lead and text, then
 //  the subgroup pattern. -layoutReport fails a page with a control moved onto another or out of its card. Each card's
 //  labels fit (P9-Q): the library sort note shows whole, and every text a pattern's line can show but a preview (each
-//  typo warning of Core/PatternWarnings.h, the library note) fits in each line; the report counts a label cut at its
+//  typo warning of core/simplaylist/PatternWarnings.h, the library note) fits in each line; the report counts a label cut at its
 //  last line, a one-line label too narrow and a hint too low, and counts a preview longer than its line apart. The note
 //  rows (P11-2, D356), under the three pattern lines at 2, 3 and 4 columns, and the library's on Behavior:
 //  empty, hidden and of no height as built,
-//  each inside its own card; each field note of Core/PatternWarnings.h shows whole in each, after the info symbol,
+//  each inside its own card; each field note of core/simplaylist/PatternWarnings.h shows whole in each, after the info symbol,
 //  under its line, and each replace button with its title whole and its action reaching the target; the row's card
 //  grows by the row's height and the views under it, the cards under it in its column and Try JL Shell move by as much,
 //  the other cards stay, the report clean; emptied, every view is back where it was; all three shown at once stay with
@@ -62,15 +62,16 @@
 #import "../src/UI/SimPlaylistPrefsCards.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"
 #import "../src/UI/SimPlaylistShellPreview.h"
-#include "../src/Core/BrowsingPrefs.h"
-#include "../src/Core/ConfigDefaults.h"
-#include "../src/Core/DisplayStyle.h"
-#include "../src/Core/HelpMarkup.h"
-#include "../src/Core/LocalScope.h"
-#include "../src/Core/PatternWarnings.h"
-#include "../src/Core/PrefsControls.h"
-#include "../src/Core/PrefsText.h"
-#include "../src/Core/ShellPreviewLayout.h"
+#include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/ConfigDefaults.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/HelpMarkup.h"
+#include "simplaylist/LocalScope.h"
+#include "simplaylist/PatternWarnings.h"
+#include "simplaylist/PrefsControls.h"
+#include "simplaylist/PrefsText.h"
+#include "simplaylist/ShellPreviewLayout.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <algorithm>
@@ -223,7 +224,7 @@ NSString *popoverText(NSButton *button) {
     return popoverTextView(button).string;
 }
 
-// What a (?) text in Core/HelpMarkup.h's markup shows: its markers gone.
+// What a (?) text in core/simplaylist/HelpMarkup.h's markup shows: its markers gone.
 NSString *shownText(const char *markup) {
     return ns(simplaylist::help_markup::plainText(markup).c_str());
 }
@@ -382,7 +383,7 @@ int differingSamples(NSBitmapImageRep *a, NSBitmapImageRep *b) {
     return differ;
 }
 
-// Every row of Core/PrefsControls.h of that page has exactly one control there with its id, of its kind, whose action
+// Every row of core/simplaylist/PrefsControls.h of that page has exactly one control there with its id, of its kind, whose action
 // reaches the target once, and no row of the other page has one.
 void checkRowControls(NSView *page, PrefsPageTestTarget *target, simplaylist::PrefsControl::Page where) {
     for (const simplaylist::PrefsControl &row : simplaylist::kPrefsControls) {

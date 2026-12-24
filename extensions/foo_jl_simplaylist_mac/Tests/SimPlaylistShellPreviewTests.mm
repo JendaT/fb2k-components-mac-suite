@@ -19,8 +19,9 @@
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistShellPreview.h"
-#include "../src/Core/PrefsText.h"
-#include "../src/Core/ShellPreviewLayout.h"
+#include "simplaylist/PrefsText.h"
+#include "simplaylist/ShellPreviewLayout.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <cmath>

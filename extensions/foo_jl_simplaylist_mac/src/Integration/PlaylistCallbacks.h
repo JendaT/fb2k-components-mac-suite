@@ -9,7 +9,8 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "../Core/CoreNames.h"
 
 #include <optional>
 

@@ -19,8 +19,9 @@
 
 #pragma once
 
-#include "ConfigRead.h"
-#include "PlaylistRef.h"
+#include "simplaylist/ConfigRead.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>

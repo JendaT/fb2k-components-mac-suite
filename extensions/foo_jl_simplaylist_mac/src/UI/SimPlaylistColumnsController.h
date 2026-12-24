@@ -13,7 +13,8 @@
 
 #import <Cocoa/Cocoa.h>
 #import "SimPlaylistHeaderBar.h"
-#include "../Core/ColumnSort.h"
+#include "simplaylist/ColumnSort.h"
+#include "../Core/CoreNames.h"
 #include "../fb2k_sdk.h"
 
 #include <vector>
@@ -33,7 +34,7 @@ NS_ASSUME_NONNULL_BEGIN
 // a separator. nil for none.
 - (nullable NSMenuItem *)columnsControllerDisplayStyleItem:(SimPlaylistColumnsController *)controller;
 // The header sort (p9-design P9-7). What the column menu's sort block shows for this column, the stored one under the
-// pointer: Core/ColumnSort.h's headerSortItems, from whether the column can sort, the commands' state and the panel's mark.
+// pointer: core/simplaylist/ColumnSort.h's headerSortItems, from whether the column can sort, the commands' state and the panel's mark.
 - (std::vector<simplaylist::HeaderSortItem>)columnsController:(SimPlaylistColumnsController *)controller
                                            sortStateForColumn:(ColumnDefinition *)column;
 // A click on its cell (descending nil: the next direction, P9-D12) or a sort item (@NO ascending, @YES descending).

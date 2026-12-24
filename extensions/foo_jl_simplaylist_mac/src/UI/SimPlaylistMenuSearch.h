@@ -23,7 +23,7 @@
 //  element tried again on the next run-loop turn (backStep). It never runs foobar2000's search.
 //
 //  Go to the album or artist (S43, K6): the element that runs a navigation from a panel (navigationOwner), among those the
-//  user can reach (searchReachable), by Core/BrowserLinks.h's order.
+//  user can reach (searchReachable), by core/simplaylist/BrowserLinks.h's order.
 //
 //  AppKit only, no SDK. Main thread.
 //
@@ -32,7 +32,8 @@
 
 #import <AppKit/AppKit.h>
 
-#include "../Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../Core/CoreNames.h"
 
 #include <optional>
 #include <vector>

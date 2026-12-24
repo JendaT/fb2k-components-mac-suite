@@ -17,8 +17,9 @@
 
 #import "SimPlaylistController.h"
 #import "SimPlaylistStatusPill.h"
-#include "../Core/PlaylistRef.h"
-#include "../Core/StatusLineModel.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/StatusLineModel.h"
+#include "../Core/CoreNames.h"
 
 #include <optional>
 
@@ -27,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistController (Status) <SimPlaylistStatusPillDelegate>
 
 // The panel's draw order: from 1, in the order the panels first drew, never reused; kNoPanel (0) before its first draw.
-// The host's id for the panel (Core/StatusLineModel.h's PanelId).
+// The host's id for the panel (core/simplaylist/StatusLineModel.h's PanelId).
 - (simplaylist::status::PanelId)statusDrawOrder;
 
 // The panel rule's facts (D6, D7), active being the host's active playlist, read once by the host for all panels: drawn

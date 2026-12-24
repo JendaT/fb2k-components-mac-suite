@@ -41,8 +41,9 @@
 #import "../src/UI/SimPlaylistView+ListParts.h"
 #import "../src/Core/DecorationStore.h"
 #import "../../../shared/UIStyles.h"
-#include "../src/Core/DisplayStyle.h"
-#include "../src/Core/GridLayout.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/GridLayout.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Core/PlaylistViewportSession.h"
 
 #include <algorithm>

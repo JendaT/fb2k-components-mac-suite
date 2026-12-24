@@ -11,10 +11,11 @@
 // TEST_DEPS: src/Core/PlaylistLayoutModel.mm
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
 #import "../src/Core/GroupBuilder.h"
 #import "../src/Core/GroupLayout.h"
-#include "../src/Core/GroupPadding.h"
+#include "simplaylist/GroupPadding.h"
+#include "../src/Core/CoreNames.h"
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "TestHarness.h"
 

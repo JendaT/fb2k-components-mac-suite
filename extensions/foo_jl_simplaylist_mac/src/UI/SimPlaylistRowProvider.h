@@ -17,7 +17,8 @@
 #import <Cocoa/Cocoa.h>
 #import "SimPlaylistView.h"
 #include "../fb2k_sdk.h"
-#include "../Core/PlaylistHost.h"
+#include "simplaylist/PlaylistHost.h"
+#include "../Core/CoreNames.h"
 
 #include <memory>
 #include <vector>

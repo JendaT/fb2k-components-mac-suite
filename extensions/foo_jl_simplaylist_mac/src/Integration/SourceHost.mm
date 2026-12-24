@@ -9,17 +9,18 @@
 #include "SourceHost.h"
 
 #include "../../../../shared/jl_source_api_v2.h"
-#include "../Core/ConfigDefaults.h"
+#include "simplaylist/ConfigDefaults.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/LocalQuery.h"
-#include "../Core/LocalScope.h"
+#include "simplaylist/LocalQuery.h"
+#include "simplaylist/LocalScope.h"
 #if SIMPLAYLIST_PROBE
 #include "../Core/ProbeMainTime.h"
 #endif
-#include "../Core/SearchElementPolicy.h"
+#include "simplaylist/SearchElementPolicy.h"
 #include "../Core/SearchNavigation.h"
-#include "../Core/SearchSession.h"
-#include "../Core/ShowHold.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/ShowHold.h"
+#include "../Core/CoreNames.h"
 #include "LocalSearch.h"
 #include "PlayRouterService.h"
 
@@ -427,7 +428,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
         return true;
     }
 
-    // A verb on a result item, as things are now (Core/SearchRowVerbs.h). The provider's natural context is read for a
+    // A verb on a result item, as things are now (core/simplaylist/SearchRowVerbs.h). The provider's natural context is read for a
     // row's kind; one that throws is hidden and the verb does nothing.
     SearchRowVerbs::Plan planFor(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb) {
         using namespace SearchRowVerbs;

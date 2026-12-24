@@ -14,9 +14,10 @@
 
 #pragma once
 
-#include "../Core/PlaylistHost.h"
-#include "../Core/PlaylistRef.h"
-#include "../Core/PlaylistTarget.h"
+#include "simplaylist/PlaylistHost.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/PlaylistTarget.h"
+#include "../Core/CoreNames.h"
 
 #include <functional>
 #include <optional>

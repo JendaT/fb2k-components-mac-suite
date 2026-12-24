@@ -4,7 +4,7 @@
 //
 //  In-place tag editing in List and Rows (S47): the view's edit state, a class extension whose ivar the main
 //  @implementation constructs, and the entry points SimPlaylistView.mm and SimPlaylistView+Links.mm call, implemented in
-//  SimPlaylistView+Edit.mm. The rules are Core/TagEditRules.h's; docs/TAG_EDITING.md has the whole path.
+//  SimPlaylistView+Edit.mm. The rules are core/simplaylist/TagEditRules.h's; docs/TAG_EDITING.md has the whole path.
 //
 //  - A click on the text of the track that was the only one selected waits as a link's click does, in the same wait
 //    (SimPlaylistView+Links.h, LinkState's pendingEdit). Then the delegate is asked for the tag, and the field opens.

@@ -16,7 +16,8 @@
 #pragma once
 
 #include "PlaylistDelta.h"
-#include "PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <atomic>
 #include <cstddef>

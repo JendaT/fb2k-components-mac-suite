@@ -30,20 +30,21 @@
 #import "SimPlaylistRowProvider.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "../Core/DisplayStyle.h"
-#include "../Core/DisplayStyleOptions.h"
-#include "../Core/FocusEcho.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "simplaylist/FocusEcho.h"
+#include "simplaylist/KindStyle.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistChangeFlush.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/SimPlaylistSettings.h"
-#include "../Core/StylePreview.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "simplaylist/StylePreview.h"
+#include "../Core/CoreNames.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
 #include "../Integration/ConfigAnchorStore.h"
 #import "../Integration/DragSourceBuilder.h"
@@ -88,7 +89,7 @@
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
     // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
-    // panel's own tracks, by the panel side's followSelection (Core/SelectionHolderPolicy.h).
+    // panel's own tracks, by the panel side's followSelection (core/simplaylist/SelectionHolderPolicy.h).
     ui_selection_holder::ptr _selectionHolder;
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
@@ -452,7 +453,7 @@
 
 // The settings as stored, as this panel shows them, with what differs from those it shows applied; the classes applied.
 // While the Display Style menu shows an option on this panel, the option is kept over what's stored, so another panel's
-// change, or the option's own keys once chosen, can't undo the preview (Core/StylePreview.h). The stored settings carry the
+// change, or the option's own keys once chosen, can't undo the preview (core/simplaylist/StylePreview.h). The stored settings carry the
 // style the playlist's kind pins (-panelStoredSettings), under the overlay, so the menu previews other styles over it. With
 // jl_style its style over either (D221), so a stored style change finds nothing here.
 // A welcome session here ends, with no step, once the pin just resolved takes the playlist on screen off Main's style (I2,
@@ -502,7 +503,7 @@
 }
 
 // I2 (display-profiles design A.4 case b, A.5): the welcome sheet's look is Main's, so a welcome session on this panel ends
-// once _kindPin, just resolved, takes the panel off Main's style (Core/KindStyle.h's welcomeLookEnds): with no step, its
+// once _kindPin, just resolved, takes the panel off Main's style (core/simplaylist/KindStyle.h's welcomeLookEnds): with no step, its
 // column widths released, and no switch pin kept from it. Done's keep and Skip's revert then find no session here, and
 // the caller applies the playlist's own settings: the adopt inside an open, the fold after a settings or browsing
 // change. Whether it ended one.
@@ -518,7 +519,7 @@
 // See SimPlaylistController+Styles.h. A switch between playlists that pin the same style (two Main playlists, a classic
 // launch's every switch) reads nothing more than the kinds key and costs nothing more. Otherwise -handleSettingsChanged:'s
 // fold for the incoming playlist, preview overlay included, so a menu session shows its option there too and its revert
-// steps to that playlist's own style; and only its display style is taken (Core/KindStyle.h's adoptedSettings), with the
+// steps to that playlist's own style; and only its display style is taken (core/simplaylist/KindStyle.h's adoptedSettings), with the
 // look's keys too when the welcome session ended here.
 - (void)adoptStyleForOpen:(const std::optional<simplaylist::PlaylistRef> &)ref {
     simplaylist::refreshPlaylistKinds();
@@ -1112,7 +1113,7 @@
 
     // No tracks (empty space with nothing selected, or no active playlist on screen): in Rows and Grid, which have no
     // column header to right-click, the Display Style menu on its own, whatever the panel shows (p6-design D180). List
-    // shows nothing here, as before (Core/DisplayStyleOptions.h, rightClickMenu).
+    // shows nothing here, as before (core/simplaylist/DisplayStyleOptions.h, rightClickMenu).
     switch (simplaylist::rightClickMenu(_settings.displayStyle, active, handles.get_count())) {
         case simplaylist::RightClickMenu::None:
             return;

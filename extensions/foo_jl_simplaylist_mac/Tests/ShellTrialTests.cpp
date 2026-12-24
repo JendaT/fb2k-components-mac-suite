@@ -10,7 +10,7 @@
 //  after this page's own switch or restore (main_restart() false, RecordNotRemoved), a button only where the mode allows
 //  its action, no placeholder left in any text, the way back by hand with the profile's paths ending in deleting state.txt
 //  (deleting UI-Layout.txt rather than copying over it when there was none before the switch, P9-L), the (?) text (its
-//  paths escaped for Core/HelpMarkup.h's markup, so any path shows as it is, P11-1) and the confirmations, and
+//  paths escaped for core/simplaylist/HelpMarkup.h's markup, so any path shows as it is, P11-1) and the confirmations, and
 //  InShellEdited with no UI-Layout.txt (N7), whose note and Back confirmation keep nothing. The install's restart
 //  question (P17, D440): where it offers the switch, for every mode, with JL Shell resolving, waiting for that restart,
 //  or reinstalled after foobar2000 did not load it, and its text with the way back by hand. Pure C++, compiled

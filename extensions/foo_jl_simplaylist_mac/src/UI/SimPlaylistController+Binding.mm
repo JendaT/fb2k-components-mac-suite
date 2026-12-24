@@ -16,9 +16,10 @@
 #include "../fb2k_sdk.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/PlaylistViewportSession.h"
-#include "../Core/RoleBandText.h"
+#include "simplaylist/RoleBandText.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/RolePanelPlan.h"
+#include "simplaylist/RolePanelPlan.h"
+#include "../Core/CoreNames.h"
 #include "../Core/ShutdownGate.h"
 #include "../Integration/PanelTargets.h"
 #include "../Integration/PlayRouterService.h"
@@ -65,7 +66,7 @@ static const int64_t kBandNoteSeconds = 3;
     return current ? _host->indexOf(*current) : SIZE_MAX;
 }
 
-// What the role panel shows and does now (Core/RolePanelPlan.h), each fact read only when the ones before ask for it: in
+// What the role panel shows and does now (core/simplaylist/RolePanelPlan.h), each fact read only when the ones before ask for it: in
 // mode 0 nothing but the router's cached mode is read (D226, 3.12). With its playlist found, W17's two reads of the
 // playlist on screen: its count, and for Now Playing where the playing item is.
 - (simplaylist::RolePanelPlan)rolePanelPlan {
@@ -130,7 +131,7 @@ static const int64_t kBandNoteSeconds = 3;
 }
 
 // [Turn On...] opens Preferences' Behavior page, where the switch is (D226, S47), only while Browsing is offered: with
-// it hidden (D250) the mode-0 band has no button (Core/RoleBandText.h); [Create] asks the router for the role's
+// it hidden (D250) the mode-0 band has no button (core/simplaylist/RoleBandText.h); [Create] asks the router for the role's
 // playlist as the user's own request (ensure, UserAsked), which makes one whether or not one was recorded before;
 // [Save] copies the playlist into a new one (W17).
 - (void)setRoleBandButton:(const std::string &)title forState:(simplaylist::RoleBandState)state {
@@ -162,7 +163,7 @@ static const int64_t kBandNoteSeconds = 3;
 }
 
 // [Save] (W17, D224): the playlist on screen into a new playlist at the end, named after the label the band shows, or
-// "Browser copy" or "Now Playing copy" with none (Core/RoleBandText.h, roleSaveName); untagged and never activated (the
+// "Browser copy" or "Now Playing copy" with none (core/simplaylist/RoleBandText.h, roleSaveName); untagged and never activated (the
 // router's save). Then "Saved as ..." for 3 s. Nothing in mode 0, or once the band no longer offers it.
 - (void)saveRolePlaylist {
     if (!_roleTarget || !_band || simplaylist::hostIsShuttingDown()) return;
@@ -230,7 +231,7 @@ static const int64_t kBandNoteSeconds = 3;
 }
 
 // The panel's open is a need for its playlist only in mode 1, with none found and no owner ever recorded (D211,
-// Core/RolePanelPlan.h). Two role panels of one role ask in turn: the second finds what the first made.
+// core/simplaylist/RolePanelPlan.h). Two role panels of one role ask in turn: the second finds what the first made.
 - (void)ensureRolePlaylistForPanelOpen {
     if (!_roleTarget || simplaylist::hostIsShuttingDown()) return;
     _roleTarget->invalidate();

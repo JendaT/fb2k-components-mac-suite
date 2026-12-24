@@ -4,7 +4,7 @@
 //
 //  Go to the album, artist, year, genre or BPM, the controller's side (unified-search design S43, K6, S48): whether the
 //  view's texts may link, what each leads to, and the jl_search element that goes there. The rules are
-//  Core/BrowserLinks.h's, the elements SimPlaylistMenuSearch.h's registry, the view's side SimPlaylistView+Links.h. The
+//  core/simplaylist/BrowserLinks.h's, the elements SimPlaylistMenuSearch.h's registry, the view's side SimPlaylistView+Links.h. The
 //  track menu's Go to items (SimPlaylistContextMenu.mm) go the same way.
 //
 //  With Browsing off nothing is read but the cached mode. Whether an element can be reached is never kept: it is read at
@@ -16,7 +16,8 @@
 #import "SimPlaylistController.h"
 #import "SimPlaylistTrackMenu.h"
 #include "../fb2k_sdk.h"
-#include "../Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../Core/CoreNames.h"
 #include "../Core/PlaylistChangeFlush.h"
 
 #include <optional>
@@ -53,7 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSArray<SimPlaylistSourceItem *> *)sourceItemsForTrack:(const metadb_handle_ptr &)track;
 // What such an item names into the Browser. Beeps when no element can be reached.
 - (void)goToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track;
-// The track's album, artist, year, genre (value) or BPM into the Browser, through the element Core/BrowserLinks.h picks.
+// The track's album, artist, year, genre (value) or BPM into the Browser, through the element core/simplaylist/BrowserLinks.h picks.
 // Beeps when there is none or the track has no such key, or not that genre any more.
 - (void)goTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track;
 

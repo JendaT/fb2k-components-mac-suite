@@ -15,7 +15,8 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/DetectionCore.h"
-#include "../src/Core/GroupPadding.h"
+#include "simplaylist/GroupPadding.h"
+#include "../src/Core/CoreNames.h"
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "../src/Core/PlaylistSelectionModel.h"
 #import "TestHarness.h"

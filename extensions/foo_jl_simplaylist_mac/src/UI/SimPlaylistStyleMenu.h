@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The Display Style menu (p6-design 2.7, D180): a "Display Style" submenu for the track and column header menus, and a
-//  menu of its own with the same items for empty space in Rows and Grid. Three sections from Core/DisplayStyleOptions.h,
+//  menu of its own with the same items for empty space in Rows and Grid. Three sections from core/simplaylist/DisplayStyleOptions.h,
 //  each a disabled title item with its style's options indented under it; one check mark, on the option the host's
 //  settings show. Choosing an option tells the host once, with its index in kDisplayStyleChoices; the host stores it and
 //  tells every panel.
@@ -42,7 +42,8 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

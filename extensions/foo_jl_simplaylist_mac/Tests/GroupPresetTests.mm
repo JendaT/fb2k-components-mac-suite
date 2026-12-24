@@ -13,7 +13,8 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupPreset.h"
-#include "../src/Core/PrefsText.h"
+#include "simplaylist/PrefsText.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 // See the note in ColumnDefinitionTests.mm: an opaque nil keeps -Wnonnull

@@ -12,7 +12,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/TextIndex.h"
+#include "simplaylist/TextIndex.h"
+#include "../Core/CoreNames.h"
 
 #include <atomic>
 #include <memory>

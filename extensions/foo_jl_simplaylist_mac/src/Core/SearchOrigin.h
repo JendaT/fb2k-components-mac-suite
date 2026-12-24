@@ -12,13 +12,15 @@
 
 #include "../../../../shared/JLPlayRouterCore.h"
 #include "../../../../shared/jl_playlist_kinds.h"
-#include "SearchSession.h"
-#include "SourceRelations.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/SourceRelations.h"
+#include "CoreNames.h"
 
 #include <string>
 #include <string_view>
 #include <utility>
 
+JL_COMPONENT_BEGIN(simplaylist)
 namespace SearchSession {
 
 // The jl.playlist.kinds mark of a playlist saved from a list with this entity (S50, R12): TIDAL's radio alone has one. Empty
@@ -56,3 +58,4 @@ inline jl_router::Origin searchOrigin(std::string componentFile, std::string lab
 }
 
 }  // namespace SearchSession
+JL_COMPONENT_END

@@ -18,7 +18,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/StatusLineModel.h"
+#include "simplaylist/StatusLineModel.h"
+#include "../Core/CoreNames.h"
 
 #include <vector>
 
@@ -50,7 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<SimPlaylistStatusPopoverDelegate> delegate;
 
-// The rows for these items (Core/StatusLineModel.h's itemText, timeLine and itemRows), reloaded in place: the table
+// The rows for these items (core/simplaylist/StatusLineModel.h's itemText, timeLine and itemRows), reloaded in place: the table
 // keeps its scroll offset. Sizes the popover to them.
 - (void)setItems:(const std::vector<simplaylist::status::Item> &)items;
 @property (nonatomic, readonly) NSArray<SimPlaylistStatusRow *> *rows;

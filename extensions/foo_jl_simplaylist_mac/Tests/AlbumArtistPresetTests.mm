@@ -5,7 +5,7 @@
 //  The built-in preset "Album artist - album / cover" (D356, P11-2; Core/GroupPreset.h, ConfigHelper.h's default
 //  presets). As defined: header [%album artist% - ][%album%], the group pattern
 //  [%album%]|$if2($meta(album artist),$directory_path(%path%)) (D359, D368) on and in effect, sorting, group column and
-//  disc subgroup as "Artist - album / cover". Neither pattern holds a field Core/PatternWarnings.h notes or a typo it
+//  disc subgroup as "Artist - album / cover". Neither pattern holds a field core/simplaylist/PatternWarnings.h notes or a typo it
 //  flags, so Preferences shows no note or warning under them.
 //
 //  What it groups, through detection (Core/DetectionCore.h) on the texts a small model of title formatting gives for
@@ -37,7 +37,8 @@
 #import "../src/Core/DetectionCore.h"
 #import "../src/Core/GroupPreset.h"
 #import "TestHarness.h"
-#include "../src/Core/PatternWarnings.h"
+#include "simplaylist/PatternWarnings.h"
+#include "../src/Core/CoreNames.h"
 #include "FakeTrackSource.h"
 
 #include <cstring>

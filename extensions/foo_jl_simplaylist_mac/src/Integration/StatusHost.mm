@@ -15,9 +15,10 @@
 #import "../UI/SimPlaylistStatusPill.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/StatusLineModel.h"
+#include "simplaylist/StatusLineModel.h"
+#include "../Core/CoreNames.h"
 #include "SDKGuard.h"
 #include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE

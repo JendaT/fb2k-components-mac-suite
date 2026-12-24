@@ -30,8 +30,9 @@
 #include <string>
 #include <vector>
 #import "../fb2k_sdk.h"
-#include "ArtRequestQueue.h"
-#include "ArtSize.h"
+#include "simplaylist/ArtRequestQueue.h"
+#include "simplaylist/ArtSize.h"
+#include "CoreNames.h"
 
 // A panel's wish: a key and the track to load it for.
 using ArtWant = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>::Want;

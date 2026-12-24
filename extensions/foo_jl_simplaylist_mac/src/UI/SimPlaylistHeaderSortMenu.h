@@ -2,7 +2,7 @@
 //  SimPlaylistHeaderSortMenu.h
 //  foo_simplaylist_mac
 //
-//  The column header menu's sort block (p9-design P9-7, N4) as menu items: Core/ColumnSort.h's headerSortItems, in its
+//  The column header menu's sort block (p9-design P9-7, N4) as menu items: core/simplaylist/ColumnSort.h's headerSortItems, in its
 //  order, each enabled and checked as it says. "Sort Ascending by “Name”" and "Sort Descending by “Name”" send sortAction
 //  with the item's tag 0 or 1 (descending); "Undo Sort", only while the panel's mark is live and its sort made an undo
 //  point, sends undoAction and shows ⌘Z, the host's undo it stands for. The menu's own items (Stretch, the column list)
@@ -14,7 +14,8 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/ColumnSort.h"
+#include "simplaylist/ColumnSort.h"
+#include "../Core/CoreNames.h"
 
 #include <vector>
 

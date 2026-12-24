@@ -8,7 +8,7 @@
 //  and one reorder (PlaylistCommands -sortPanelPlaylistByPattern:descending:completion:), so Cmd+Z, the host's undo,
 //  undoes it, and so does the menu's Undo Sort while the mark is live.
 //
-//  On a click or an item: the column's sort pattern (Core/ColumnSort.h's columnSortPattern, a provider column's facts read
+//  On a click or an item: the column's sort pattern (core/simplaylist/ColumnSort.h's columnSortPattern, a provider column's facts read
 //  then); none, a lock that refuses or fewer than two tracks is NSBeep() and nothing more. Otherwise the panel's view is made
 //  first responder, so Cmd+Z reaches this panel's playlist; what the callbacks noted is flushed first; the direction is the
 //  menu's, or nextSortDirection's for a click; and the commands sort. Sorted: the flush of the reorder, then the mark, its
@@ -22,7 +22,7 @@
 //  and redo, Cmd+Z and Undo Sort among them, end it one of two ways (D303): a bound panel on a playlist that isn't active
 //  hears a clear and an add from the bound callback, a delta that moved tracks; a panel on the active playlist hears only
 //  two switches, and its session opens the list again for the change no flush brought: on their handler, or, for the
-//  panel's own armed Cmd+Z or Undo Sort, right after the undo (P9-8 below). The rules are Core/ColumnSort.h's
+//  panel's own armed Cmd+Z or Undo Sort, right after the undo (P9-8 below). The rules are core/simplaylist/ColumnSort.h's
 //  SortMarkKeeper.
 //
 //  P9-8 (P9-D15, N4, N15): the sort's reorder is the session's own reorder (PlaylistViewportSession::expectOwnReorder), armed
@@ -40,8 +40,9 @@
 #pragma once
 
 #import "SimPlaylistController.h"
-#include "../Core/ColumnSort.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/ColumnSort.h"
+#include "simplaylist/PlaylistRef.h"
+#include "../Core/CoreNames.h"
 
 #include <optional>
 #include <vector>
@@ -62,7 +63,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistController (HeaderSort)
 
-// The column menu's sort block for this column (Core/ColumnSort.h's headerSortItems).
+// The column menu's sort block for this column (core/simplaylist/ColumnSort.h's headerSortItems).
 - (std::vector<simplaylist::HeaderSortItem>)headerSortItemsForColumn:(ColumnDefinition *)column;
 // A click (descending nil) or a sort item (@NO, @YES), as above.
 - (void)headerSortColumn:(ColumnDefinition *)column descending:(nullable NSNumber *)descending;

@@ -2,7 +2,7 @@
 //  RolePanelPlanTests.cpp
 //  foo_simplaylist_mac
 //
-//  A role panel's binding (p7-design W14, D211, D226, K4, K17): Core/RolePanelPlan.h's table, what the panel's band says
+//  A role panel's binding (p7-design W14, D211, D226, K4, K17): core/simplaylist/RolePanelPlan.h's table, what the panel's band says
 //  and whether it asks the router for its playlist, for each mode and what was found; above all that mode 0 gives the
 //  BrowsingOff placeholder ("Browsing is off" with [Turn On...] since U2-2; 2.0, with Browsing hidden, said "Browsing isn't
 //  available yet" with no button, D250) and never an ensure; W17's "Playing from" for a Now Playing panel whose playlist plays,
@@ -11,7 +11,8 @@
 //  Scripts/build.sh.
 //
 
-#include "../src/Core/RolePanelPlan.h"
+#include "simplaylist/RolePanelPlan.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Integration/PanelTargets.h"
 #include "TestHarness.h"
 

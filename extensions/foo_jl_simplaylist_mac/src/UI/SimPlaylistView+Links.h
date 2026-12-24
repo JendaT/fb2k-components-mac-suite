@@ -4,7 +4,7 @@
 //
 //  The Artist, Album, Date, Genre and BPM links in a playlist panel (unified-search design S43, K6, S48): the view's link
 //  state, a class extension whose ivar the main @implementation constructs, and the entry points SimPlaylistView.mm's and
-//  the Rows file's one-line calls use, implemented in SimPlaylistView+Links.mm. The rules are Core/BrowserLinks.h's.
+//  the Rows file's one-line calls use, implemented in SimPlaylistView+Links.mm. The rules are core/simplaylist/BrowserLinks.h's.
 //
 //  - With linksOffered off, the default, nothing here runs but a test of a flag or of an empty link: no tracking area, no
 //    hover, no cursor, no monitor, and every draw is as before.
@@ -21,7 +21,8 @@
 #pragma once
 
 #import "SimPlaylistView.h"
-#include "../Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../Core/CoreNames.h"
 
 #include <cstdint>
 #include <string>
@@ -93,7 +94,7 @@ struct LinkState {
 
 @interface SimPlaylistView (Links)
 
-// The hovered link's place in a track's row or at a group's header, to underline; -1 for none (Core/BrowserLinks.h: a
+// The hovered link's place in a track's row or at a group's header, to underline; -1 for none (core/simplaylist/BrowserLinks.h: a
 // column's number, kArtistLinePlace, kHeaderPlace).
 - (int)links_hoveredPlaceAtIndex:(NSInteger)playlistIndex;
 
@@ -135,7 +136,7 @@ struct LinkState {
 
 // The wait's end, at a time of the events' clock: the timer's, with now.
 - (void)firePendingLinkAt:(NSTimeInterval)now;
-// A press, a key or a modifier during the wait, wherever in the app it went: cancels it when Core/BrowserLinks.h says so.
+// A press, a key or a modifier during the wait, wherever in the app it went: cancels it when core/simplaylist/BrowserLinks.h says so.
 - (void)pendingLinkSawEvent:(NSEvent *)event;
 
 // What the wait's end reads: whether a mouse button is down, and whether a press or a key waits in the queue, which it

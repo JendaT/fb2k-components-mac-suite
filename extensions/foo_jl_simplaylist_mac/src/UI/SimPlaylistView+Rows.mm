@@ -17,7 +17,7 @@
 //    ungrouped playlist has no cell, and its text starts at x 8.
 //  - Text: the data source's rowsTextForIndex: (title, artist, a string for each of rowsColumns), cached in rowsTextCache;
 //    never the column values.
-//  - Columns: Core/RowsBand.h says where each goes, where the title and artist end and what a narrow panel leaves out, for
+//  - Columns: core/simplaylist/RowsBand.h says where each goes, where the title and artist end and what a narrow panel leaves out, for
 //    the draw, the links' hit test and the probe alike.
 //  - A cover's arrival redraws the cell column (ArtColumnMarks.h's functions, the column rowsArtSide + 2 x
 //    kArtColumnGap wide), and a draw that stays inside it paints the rows' backgrounds, the headers and the covers, and
@@ -36,14 +36,15 @@
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistViewDrawing.h"
 #import "IconGlyphs.h"
-#include "../Core/ArtColumnMarks.h"
-#include "../Core/ArtSize.h"
+#include "simplaylist/ArtColumnMarks.h"
+#include "simplaylist/ArtSize.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/DecorationStore.h"
-#include "../Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistLayoutModel.h"
-#include "../Core/RowsBand.h"
+#include "simplaylist/RowsBand.h"
+#include "../Core/CoreNames.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif

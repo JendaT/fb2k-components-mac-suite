@@ -9,12 +9,15 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../Core/GroupLayout.h"
-#include "../Core/PlaylistHost.h"
+#include "simplaylist/PlaylistHost.h"
+#include "../Core/CoreNames.h"
 
 namespace simplaylist {
 struct PlaylistChanges;
-struct PreviewLook;
 }
+JL_COMPONENT_BEGIN(simplaylist)
+struct PreviewLook;
+JL_COMPONENT_END
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -95,10 +98,10 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // The welcome sheet's live preview (D310), from Integration/WelcomeCoordinator.mm, on main; implemented in
-// SimPlaylistController+Styles.mm, which holds the preview session. Show: the sheet's look (Core/StylePreview.h's
+// SimPlaylistController+Styles.mm, which holds the preview session. Show: the sheet's look (core/simplaylist/StylePreview.h's
 // PreviewLook) over the stored settings, through the Display Style menu's preview session, with nothing written. A panel
 // previewing already shows it; a visible one with no jl_style and no menu's session begins its session first; any other
-// does nothing (Core/WelcomeSheetPolicy.h's welcomePreviewStep). End: the sheet's session ends, kept (Done, after its
+// does nothing (core/simplaylist/WelcomeSheetPolicy.h's welcomePreviewStep). End: the sheet's session ends, kept (Done, after its
 // writes: the settings as now stored, at the pin) or reverted (the stored settings at the pin); nothing for a panel with no
 // such session.
 @interface SimPlaylistController (WelcomePreview)
@@ -152,7 +155,7 @@ NS_ASSUME_NONNULL_BEGIN
 // column. scroll_x, scroll_top, scroll_w, scroll_h: the scroll view's rect in the root, in points from its top left.
 // W2's: current (NSString), the playlist on screen as its GUID's text, upper case with no braces, empty for none; opens,
 // the session's opens so far; bind_text (NSString), jl_bind's value as the host passed it, empty with none. W7's: band
-// (NSString), the band's state as Core/RoleBandText.h names it, "-" for a panel with no band; band_h, its height, and
+// (NSString), the band's state as core/simplaylist/RoleBandText.h names it, "-" for a panel with no band; band_h, its height, and
 // header_h, the column header's where it shows, each 0 for none. P9-1's: band_button, whether the band shows its button
 // (NO for a panel with no band).
 - (NSDictionary<NSString *, id> *)probePanelSummary;
@@ -173,7 +176,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)probeStylePreviewActive;
 // The welcome trial (Z6, D310): what the panel draws, from the settings it last applied, a preview's included. style: the
 // view's display style; size: the size the sheet's size pop-up names for that style, the tile size in Grid, else the row
-// size as drawn (Core/WelcomeSheetPolicy.h's welcomeRowSize); welcome: 1 while the welcome sheet's preview session is
+// size as drawn (core/simplaylist/WelcomeSheetPolicy.h's welcomeRowSize); welcome: 1 while the welcome sheet's preview session is
 // under way on it, 2 while a menu's is, 0 with none.
 - (NSDictionary<NSString *, NSNumber *> *)probeAppliedLook;
 // The panels trial's menu_preview: the track menu popped on the right-click path, at the middle of that track's row as a
@@ -187,7 +190,7 @@ NS_ASSUME_NONNULL_BEGIN
 // The router trial's Q step (W15): the queue column's map for the playlist on screen, row to 1-based queue position, as
 // the columns controller builds it now (SimPlaylistColumnsController's probeQueueMap).
 - (NSDictionary<NSNumber *, NSNumber *> *)probeQueueMap;
-// The roles shots (W17): the band as it says the state Core/RoleBandText.h names state (its probe name, "browser" say) with
+// The roles shots (W17): the band as it says the state core/simplaylist/RoleBandText.h names state (its probe name, "browser" say) with
 // text as that state's text (a label, a name), with the state's button by its title, [Save] on the states that have it, as
 // -refreshBand would show them (a click on it does nothing); the state is what the "# panel" line's band= then says. nil for state reads the band again
 // (-refreshBand), as the shot's end does. NO, with nothing changed, for a panel with no band or a name no state has. And
@@ -201,7 +204,7 @@ NS_ASSUME_NONNULL_BEGIN
 // a playlist (the "# panel" line's band= names the state alone).
 - (BOOL)probeBandShows:(NSString *)text;
 // The kinds trial (display-profiles design A.9): the kind pin the panel last resolved, by NSNumber unless noted. kind
-// (NSString): main, linked or search (Core/KindStyle.h's kindName); from (NSString): none, layout or kind; pinned: the
+// (NSString): main, linked or search (core/simplaylist/KindStyle.h's kindName); from (NSString): none, layout or kind; pinned: the
 // style it pins, -1 for none; style: the display style of the settings the panel applied; view_style: its view's.
 - (NSDictionary<NSString *, id> *)probeKindPin;
 // The status trial (p9s-design section 6, S6): the panel's status pill and what it sits over, by NSNumber unless noted.

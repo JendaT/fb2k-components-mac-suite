@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The jl_search layout element (unified-search design 2.1, U2-1): a second ui_element_mac in SimPlaylist's binary,
-//  answering only to "jl_search" (Core/SearchElementPolicy.h), never to SimPlaylist's own names. Its name, "Search", is
+//  answering only to "jl_search" (core/simplaylist/SearchElementPolicy.h), never to SimPlaylist's own names. Its name, "Search", is
 //  user-visible: the shell titles a page tab with it (S17). Its GUID is final from U2-1, as the shell keys its
 //  one-of-each rule on it.
 //
@@ -12,7 +12,8 @@
 //
 
 #include "../fb2k_sdk.h"
-#include "../Core/SearchElementPolicy.h"
+#include "simplaylist/SearchElementPolicy.h"
+#include "../Core/CoreNames.h"
 #import "../UI/JLSearchController.h"
 
 namespace {

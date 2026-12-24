@@ -5,8 +5,9 @@
 
 #import "GroupLayout.h"
 
-#include "DisplayStyle.h"
-#include "GroupPadding.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/GroupPadding.h"
+#include "CoreNames.h"
 #include "OpenPathTimers.h"
 
 #include <algorithm>

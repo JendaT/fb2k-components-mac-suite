@@ -6,7 +6,8 @@
 //
 
 #include "SearchFold.h"
-#include "TagValues.h"
+#include "simplaylist/TagValues.h"
+#include "CoreNames.h"
 
 #include <CoreFoundation/CoreFoundation.h>
 

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The jl_fileinfo layout element (display-profiles design B.1): a third ui_element_mac in SimPlaylist's binary, answering
-//  only to "jl_fileinfo" (Core/FileInfoModel.h, fileInfoElementMatches), never to SimPlaylist's or jl_search's names. Its
+//  only to "jl_fileinfo" (core/simplaylist/FileInfoModel.h, fileInfoElementMatches), never to SimPlaylist's or jl_search's names. Its
 //  name, "File Info", is user-visible: the shell titles a page tab with it (B.6). Its GUID is final from B1, as the shell
 //  keys its one-of-each rule on it.
 //
@@ -12,7 +12,8 @@
 //
 
 #include "../fb2k_sdk.h"
-#include "../Core/FileInfoModel.h"
+#include "simplaylist/FileInfoModel.h"
+#include "../Core/CoreNames.h"
 #import "../UI/JLFileInfoController.h"
 
 namespace {

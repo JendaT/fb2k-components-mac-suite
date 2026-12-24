@@ -6,7 +6,7 @@
 //  capsule at a playlist panel's bottom right. It floats over the list as a sibling of the scroll view in the panel's
 //  root, so nothing moves. A click opens its popover (SimPlaylistStatusPopover.h), which lists that component's
 //  operations. The host (Integration/StatusHost.mm, S5) makes it at the first line a provider shows for a panel (D3),
-//  tells it what to show, and hears what the user and AppKit do to it through its delegate; Core/StatusLineModel.h
+//  tells it what to show, and hears what the user and AppKit do to it through its delegate; core/simplaylist/StatusLineModel.h
 //  decides all of that. With no provider there is no pill, and the panel draws as before.
 //
 //  SDK-free, as the view is: Scripts/check_sdk_free.sh compiles it alone. Tested window-less by
@@ -17,7 +17,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/StatusLineModel.h"
+#include "simplaylist/StatusLineModel.h"
+#include "../Core/CoreNames.h"
 
 #include <vector>
 

@@ -18,14 +18,15 @@
 //  colour, ownBlur puts the shared glass container behind everything, neither leaves the host's backdrop showing (JL
 //  Shell's card). The root has no intrinsic size, hugs at 1 and lays out by frames, so nothing inside sizes the element.
 //
-//  No foobar2000 SDK: AppKit and Core/FileInfoModel.h only (Scripts/check_sdk_free.sh). Tested by
+//  No foobar2000 SDK: AppKit and core/simplaylist/FileInfoModel.h only (Scripts/check_sdk_free.sh). Tested by
 //  Tests/JLFileInfoViewTests.mm.
 //
 
 #import <Cocoa/Cocoa.h>
 
 #ifdef __cplusplus
-#include "../Core/FileInfoModel.h"
+#include "simplaylist/FileInfoModel.h"
+#include "../Core/CoreNames.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN

@@ -3,13 +3,13 @@
 //  foo_simplaylist_mac
 //
 //  SimPlaylist's host for search sources (unified-search design 5.5, U1-3): the jl_source_provider services of
-//  shared/jl_source_api.h, searched as the jl_search element types, with Core/SearchSession.h deciding when, and what
+//  shared/jl_source_api.h, searched as the jl_search element types, with core/simplaylist/SearchSession.h deciding when, and what
 //  each source's line says.
 //
 //  - Discovery: the providers are enumerated on main when the first session opens (components can't appear later), and
 //    kept by GUID, in SearchSession::sourceBefore's order.
 //  - Local split (U3-1 P6, H7; search_split_local, a test setting, off by default): read when a session opens. On, Local
-//    is two sources, Library then Elsewhere (Core/LocalScope.h), each searched and resolved in its scope through
+//    is two sources, Library then Elsewhere (core/simplaylist/LocalScope.h), each searched and resolved in its scope through
 //    LocalSearch.h's localSearch and localResolve; off, one, the service's own calls. The element opens a new session
 //    when the value changes.
 //  - Guarding: every provider call is in a catch (...), which here catches an Objective-C exception too. One that
@@ -19,14 +19,14 @@
 //    stay here beside them, until the source's next text, and a stale row has none.
 //  - Enter: the marked source's resolve of a query ref for the text, every handle it gives shown through
 //    PlayRouterService::showFound (no cap since W18b, D455). The next keystroke cancels it.
-//  - Row verbs (U3-1 P4, Core/SearchRowVerbs.h): a track row's rows played (playFound), shown or queued (queueFound) by
+//  - Row verbs (U3-1 P4, core/simplaylist/SearchRowVerbs.h): a track row's rows played (playFound), shown or queued (queueFound) by
 //    their handles, or through resolve() as track refs when a row has none; a container row's tracks through resolve()
 //    of {kind, id}, shown with the row's title as the label, or queued. One resolve at a time, Enter's or a verb's: the
 //    next of either, or a keystroke that changes the text, cancels the running one.
 //  - Drags (U3-1 P5): a usable track row's, or playable mix row's (S47), location, subsong, id and kind, its provider's
 //    GUID, and its handle's file stats (dragTrack), for the element's drag item. A container, a stale row or Show all has
 //    none.
-//  - The last Show (S43): its key (Core/SearchElementPolicy.h's ShowKey) and its hold (Core/ShowHold.h). While the Browser
+//  - The last Show (S43): its key (core/simplaylist/SearchElementPolicy.h's ShowKey) and its hold (core/simplaylist/ShowHold.h). While the Browser
 //    holds it, Return, Show all or a row's Show with the same key writes nothing (Held). A session that replaces this one
 //    takes the hold over and not the key, which names this session's searches.
 //  - A settle (S43, K2): Instant's Show while typing, of the marked source when it is Local's, by Return's key and hold.
@@ -42,7 +42,7 @@
 //    (sourceOfTrack). Its answer is resolved as a container row is; the corpus, the second resolve and Held are Local's
 //    alone, so a repeat asks the source and writes again. A link's whose resolve ends offline or timed out becomes Local's
 //    navigation (S51); a failure once it isn't wanted any more is silent. The origin names the track, never the provider's id
-//    (Core/SourceRelations.h).
+//    (core/simplaylist/SourceRelations.h).
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -52,11 +52,12 @@
 
 #pragma once
 
-#include "../Core/SearchElementPolicy.h"
-#include "../Core/SearchRowVerbs.h"
-#include "../Core/SearchSession.h"
-#include "../Core/SourceRelations.h"
-#include "../Core/TagValues.h"
+#include "simplaylist/SearchElementPolicy.h"
+#include "simplaylist/SearchRowVerbs.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/SourceRelations.h"
+#include "simplaylist/TagValues.h"
+#include "../Core/CoreNames.h"
 #include "../Core/VolumeLocality.h"
 
 #include <cstddef>
@@ -165,7 +166,7 @@ public:
     InstantHits markedHits() const;
     // Whether the marked source can search now; not while its line says why it can't (Local's library still loading).
     bool markedReady() const;
-    // A verb on a result item (U3-1 P4): what it would do now (Core/SearchRowVerbs.h), Browsing's mode, the item's
+    // A verb on a result item (U3-1 P4): what it would do now (core/simplaylist/SearchRowVerbs.h), Browsing's mode, the item's
     // usability and the provider's natural context read; Prompt and None are the element's to show.
     SearchRowVerbs::Plan verbPlan(const SearchSession::LayoutItem &item, SearchRowVerbs::Verb verb);
     // Does it. done as returnPressed's: once, on main, always a hop later, unless the next keystroke that changes the
@@ -193,7 +194,7 @@ public:
     bool moveMark(int delta);
     // The Enter target set directly (U3-1): chosen, a click on a source's line or header; not, focus on one of its rows.
     void markSource(size_t source, bool chosen = true);
-    // The mark as it stands, and one put back (S49, Core/SourceWalk.h).
+    // The mark as it stands, and one put back (S49, core/simplaylist/SourceWalk.h).
     SearchSession::Mark mark() const;
     void putBackMark(SearchSession::Mark mark);
     // A line's button: the provider's open_settings.

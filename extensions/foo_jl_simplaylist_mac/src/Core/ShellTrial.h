@@ -14,7 +14,8 @@
 
 #pragma once
 
-#include "ShellElements.h"
+#include "simplaylist/ShellElements.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>

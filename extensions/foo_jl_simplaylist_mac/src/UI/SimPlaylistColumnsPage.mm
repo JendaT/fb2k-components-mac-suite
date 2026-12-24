@@ -7,8 +7,9 @@
 
 #import "SimPlaylistColumnsPage.h"
 #import "../Core/ColumnMigration.h"
-#include "../Core/PrefsText.h"
-#include "../Core/RowsBand.h"
+#include "simplaylist/PrefsText.h"
+#include "simplaylist/RowsBand.h"
+#include "../Core/CoreNames.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "SimPlaylistPrefsPage.h"
 

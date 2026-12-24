@@ -9,7 +9,7 @@
 //  playlists and W16's Show in Browser go through the verbs below, as do W17's echo and the band's [Save].
 //
 //  D250 (p9-design P9-1) hid Browsing in 2.0: browsingModeRead answered a probe's value or 0. Since U2-2 it is offered
-//  (Core/BrowsingOffered.h): the switch is read from the store, and Preferences' "Browsing and Search" card and jl_search's
+//  (core/simplaylist/BrowsingOffered.h): the switch is read from the store, and Preferences' "Browsing and Search" card and jl_search's
 //  prompt write it through storeBrowsingMode. With it at 0 every verb below does nothing.
 //
 //  In a probe build the router's start hook is a recorder, "# router_start playlist=<role|other> item=", so the sandbox
@@ -20,9 +20,10 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
-#include "../Core/PlaylistEditHost.h"
-#include "../Core/RolePanelPlan.h"
-#include "../Core/ShowHold.h"
+#include "simplaylist/PlaylistEditHost.h"
+#include "simplaylist/RolePanelPlan.h"
+#include "simplaylist/ShowHold.h"
+#include "../Core/CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -46,7 +47,7 @@ void stopPlayRouter();
 bool browsingOn();
 
 // Whether the router has applied the mode at least once: its start hop has run (D230). Until then a role panel doesn't
-// know the mode and waits (Core/RolePanelPlan.h). Any thread; set on main.
+// know the mode and waits (core/simplaylist/RolePanelPlan.h). Any thread; set on main.
 bool routerApplied();
 
 // The mode may have changed (K4): the router applies it one hop later. The configStore notify calls this; in a probe
@@ -61,7 +62,7 @@ void browsingChanged();
 bool storeBrowsingMode(int64_t mode);
 
 // The switch as the router reads it (P9-D2, N11): in a probe build the probe's value for jl_router::kModeKey when it has one
-// (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then Core/BrowsingPrefs.h's
+// (its pin, or a value its overlay holds, spl_probe::configOverlayReadInt); then core/simplaylist/BrowsingPrefs.h's
 // effectiveBrowsingMode, with offered kBrowsingOffered, or in a probe build also the plan's browsing_offered
 // (spl_probe::browsingOfferedByPlan), and the stored value read through simplaylist_config's shared read only while
 // offered. Since U2-2 Browsing is offered, so a normal build reads the store. The router's readInt hook answers this for kModeKey, and
@@ -74,7 +75,7 @@ jl_router::Role roleOfIndex(size_t playlist);
 // p's origin when it has one that reads back; none in mode 0, with nothing read. Main.
 std::optional<jl_router::Origin> originOfIndex(size_t playlist);
 
-// roleOfIndex as the Core's PlaylistRole (Core/PlaylistEditHost.h), for SdkPlaylistHost and the queue column. Main.
+// roleOfIndex as the Core's PlaylistRole (core/simplaylist/PlaylistEditHost.h), for SdkPlaylistHost and the queue column. Main.
 PlaylistRole playlistRoleOfIndex(size_t playlist);
 
 // W15's verbs, for SdkPlaylistHost (p7-design 3.8). Each does nothing in mode 0, and nothing after on_quit (K8: the mode
@@ -116,17 +117,17 @@ struct FoundShow {
 // router refuses. Main.
 // set: the tracks' set (trackSetOf), hashed off main by whoever resolved them; null, they are hashed here, unless there are
 // too many for main (kInlineSetTracks), and the hold then ends at the first set change. hold gets what the Show left in the
-// Browser (S43, Core/ShowHold.h), the generation read in this same call; none when the Browser's count isn't the tracks'.
+// Browser (S43, core/simplaylist/ShowHold.h), the generation read in this same call; none when the Browser's count isn't the tracks'.
 // Left as it was when nothing was shown.
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
                std::optional<ShowHold> &hold);
 
-// The tracks' count and order-free hash (Core/ShowHold.h), by the router's trackKey. Any thread.
+// The tracks' count and order-free hash (core/simplaylist/ShowHold.h), by the router's trackKey. Any thread.
 TrackSet trackSetOf(metadb_handle_list_cref tracks);
 // What showFound hashes on main at most: 10,000 tracks take about 1.4 ms (estimated from D545's order hash).
 inline constexpr size_t kInlineSetTracks = 10000;
 
-// Whether the Browser still holds that Show (Core/ShowHold.h's holdsShow, which takes the mark it was answered for): two
+// Whether the Browser still holds that Show (core/simplaylist/ShowHold.h's holdsShow, which takes the mark it was answered for): two
 // property reads' worth, and after a set change that left the count equal a hash over the Browser, once. False in mode 0
 // with nothing read. Main.
 bool browserHoldsShow(ShowHold &hold);
@@ -175,7 +176,7 @@ bool roleOwnerRecorded(PanelRole role);
 // was written with (K18, jl_router::holdsList: its count, then, only when that matches, its order hash over every track);
 // empty with no origin, one that records no list, or another list held. Empty in mode 0, with nothing read. Main. The rule
 // is Core/RoleReads.h's heldLabel, from W17, with tests. From W18b the order hash is skipped while the playlist is known to
-// hold that list (Core/RoleListMemo.h): SimPlaylist's router has just written it, or a hash found it held, and no item
+// hold that list (core/simplaylist/RoleListMemo.h): SimPlaylist's router has just written it, or a hash found it held, and no item
 // event has marked the playlist since. Another component's router's Show isn't heard, so its first check hashes.
 std::string heldOriginLabel(size_t playlist);
 

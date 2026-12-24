@@ -7,7 +7,8 @@
 
 #include "PlaylistFind.h"
 
-#include "LocalQuery.h"
+#include "simplaylist/LocalQuery.h"
+#include "CoreNames.h"
 #include "SearchFold.h"
 
 #include <algorithm>

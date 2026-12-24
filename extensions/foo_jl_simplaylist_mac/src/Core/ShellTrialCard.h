@@ -5,7 +5,7 @@
 //  What Preferences' Try JL Shell card says and offers (p9-design P9-10, P9-D20, corrections N7, N8, N17): its switch
 //  row for each mode of the trial (ShellTrial.h), the note this page's own last action leaves, the (?) text, the way back
 //  by hand with the profile folder's paths, and the texts of the confirmations and refusals. The words are
-//  Core/PrefsText.h's; this fills in their placeholders and picks them.
+//  core/simplaylist/PrefsText.h's; this fills in their placeholders and picks them.
 //
 //  The row, by mode:
 //    Ready, OwnLayout   "JL Shell <version> is installed. Switching saves your current layout first." [Switch], only when
@@ -35,8 +35,9 @@
 
 #pragma once
 
-#include "HelpMarkup.h"
-#include "PrefsText.h"
+#include "simplaylist/HelpMarkup.h"
+#include "simplaylist/PrefsText.h"
+#include "CoreNames.h"
 #include "ShellTrial.h"
 #include "ShellTrialFiles.h"
 
@@ -153,7 +154,7 @@ inline bool shellWayBackCopies(const ShellCardInputs &in) {
     return in.layoutPresent;
 }
 
-// The (?) text, in Core/HelpMarkup.h's markup: what the card does, then the way back by hand (savedExisted:
+// The (?) text, in core/simplaylist/HelpMarkup.h's markup: what the card does, then the way back by hand (savedExisted:
 // shellWayBackCopies), escaped (P11-1), so the profile folder's paths show as they are whatever they hold.
 inline std::string shellTrialHelpText(const std::string &profile, bool savedExisted) {
     return std::string(prefs_text::kTryShellHelp) + "\n\n" +

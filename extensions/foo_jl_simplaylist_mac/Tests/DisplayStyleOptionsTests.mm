@@ -20,7 +20,8 @@
 // TEST_FRAMEWORKS: AppKit
 
 #import "../../../shared/UIStyles.h"
-#include "../src/Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <optional>
@@ -92,7 +93,7 @@ Store afterWrite(Store store, const DisplayStyleKeyWrite &write) {
         case DisplayStyleKey::LinkedDisplayStyle:
         case DisplayStyleKey::SearchDisplayStyle:
         case DisplayStyleKey::RadioDisplayStyle:
-            break;  // a kind's style (Core/KindStyle.h): no key of these settings, and no choice here writes one
+            break;  // a kind's style (core/simplaylist/KindStyle.h): no key of these settings, and no choice here writes one
     }
     return store;
 }

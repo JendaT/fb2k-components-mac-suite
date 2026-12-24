@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  In-place tag editing, the controller's side (S47): whether a text the user clicked can be edited, what its tag holds,
-//  and the save. The rules are Core/TagEditRules.h's, the write Integration/TagWriter.h's, the view's side
+//  and the save. The rules are core/simplaylist/TagEditRules.h's, the write Integration/TagWriter.h's, the view's side
 //  SimPlaylistView+Edit.h. docs/TAG_EDITING.md has the whole path. Main thread.
 //
 

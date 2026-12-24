@@ -330,7 +330,7 @@
 #                  report and prefs-shell-<case>-light.png and -dark.png (they show the profile's path), then back as it
 #                  opened; then (P10-2) the header pattern field focused and SimPlaylist's window widened to 3 and 4 columns
 #                  and back to 2, each step with its layout report, prefs-cols3-light.png and prefs-cols4-light.png (they
-#                  show the clone's playlist names), then the field let go. Then, through the probe's config overlay, it sets every control of Core/PrefsControls.h to
+#                  show the clone's playlist names), then the field let go. Then, through the probe's config overlay, it sets every control of core/simplaylist/PrefsControls.h to
 #                  another value and back by its own action (all but sort_library_selection, which sorts the library
 #                  selection playlist), ticks and unticks "Use different pattern for the group" (P9-6), and sets Header
 #                  display to Inline and back. The verdict is probe_report.py --prefs-verdict: the launch settled before
@@ -4317,7 +4317,7 @@ STYLES_STEPS=(
 )
 # The most a width step may change the scroll view by, either way, in points (the probe's kStylesWidthMaxPt).
 readonly STYLES_WIDTH_MAX=4000
-# The last of kDisplayStyleChoices' indices (Core/DisplayStyleOptions.h: nine choices), for a preview step.
+# The last of kDisplayStyleChoices' indices (core/simplaylist/DisplayStyleOptions.h: nine choices), for a preview step.
 readonly STYLES_CHOICE_MAX=8
 
 # Whether a step is a preview step: preview=<n>[,<n>...], then maybe commit=<n>, and nothing else.

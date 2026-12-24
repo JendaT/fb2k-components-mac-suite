@@ -34,7 +34,8 @@
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistWelcomeSheet.h"
-#include "../src/Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <string>

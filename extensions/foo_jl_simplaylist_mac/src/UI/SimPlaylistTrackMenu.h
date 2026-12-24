@@ -26,7 +26,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../Core/CoreNames.h"
 #import "../Core/PlaylistCommands.h"
 
 NS_ASSUME_NONNULL_BEGIN

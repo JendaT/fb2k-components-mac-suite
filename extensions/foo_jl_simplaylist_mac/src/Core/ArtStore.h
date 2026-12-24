@@ -20,7 +20,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "ArtNegatives.h"
+#include "simplaylist/ArtNegatives.h"
+#include "CoreNames.h"
 #include "ShutdownGate.h"
 
 #include <cstdint>

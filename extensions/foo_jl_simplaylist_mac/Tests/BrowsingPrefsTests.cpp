@@ -2,8 +2,8 @@
 //  BrowsingPrefsTests.cpp
 //  foo_simplaylist_mac
 //
-//  Browsing's switch as SimPlaylist reads it (Core/BrowsingPrefs.h, D250, p9-design P9-1, P9-D2): with Browsing not
-//  offered (Core/BrowsingOffered.h, checked false here, so flipping it is a conscious test edit) the router reads a probe's
+//  Browsing's switch as SimPlaylist reads it (core/simplaylist/BrowsingPrefs.h, D250, p9-design P9-1, P9-D2): with Browsing not
+//  offered (core/simplaylist/BrowsingOffered.h, checked false here, so flipping it is a conscious test edit) the router reads a probe's
 //  value when there is one and 0 otherwise, and the stored value is never read; offered, the stored value. The switch's
 //  key is jl.browsing.enabled (N16). Then what Preferences' Browsing box did (p7-design W14, 3.12, D210), kept for when
 //  Browsing comes back: the checkbox reflects the key as the router reads it (checked at 1 only, absent reading as 0), a
@@ -12,8 +12,9 @@
 //  run by Scripts/build.sh.
 //
 
-#include "../src/Core/BrowsingPrefs.h"
-#include "../src/Core/FileInfoModel.h"
+#include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/FileInfoModel.h"
+#include "../src/Core/CoreNames.h"
 #include "../../../shared/JLPlayRouterCore.h"
 #include "TestHarness.h"
 

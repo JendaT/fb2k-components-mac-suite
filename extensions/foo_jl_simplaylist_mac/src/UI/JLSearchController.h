@@ -11,7 +11,7 @@
 //    character typed, and the strip shows the lines the host words. In Preview, the default search mode, it only reads.
 //  - Instant (S43, K2; search_mode 1): the Browser fills as the user types. It applies while Browsing is on, a Browser
 //    panel is visible, the marked source is Local's and its exact track total is at most 15,000
-//    (Core/SearchElementPolicy.h's instantApplies); otherwise the element is as in Preview, and over that ceiling the
+//    (core/simplaylist/SearchElementPolicy.h's instantApplies); otherwise the element is as in Preview, and over that ceiling the
 //    marked line ends in "↵ to show" and the results come once the typing pauses. While the focus is in the result rows
 //    it waits, as a row selected marks its source. While it applies the results never cover the Browser. A settle comes 300 ms after
 //    the last edit, from 2 characters: the marked source's tracks shown by Return's key and hold (a held key writes
@@ -40,7 +40,7 @@
 //    written. Nothing found beeps.
 //  - Esc clears the text; on an empty field it focuses the embedded Browser.
 //  - The results (U3-1 P3, JLSearchResultsView): while the field holds text whose results weren't dismissed, the focus
-//    is in the field or the rows and there is something to show (Core/SearchElementPolicy.h's resultsShown; never while
+//    is in the field or the rows and there is something to show (core/simplaylist/SearchElementPolicy.h's resultsShown; never while
 //    Instant fills the Browser), they
 //    cover the embedded Browser: its root at alpha 0 (never hidden, so the status pill and S21 see it as before, D8)
 //    and out of the accessibility tree, the results above it with its frame. With jl_browser=none they show under the
@@ -50,7 +50,7 @@
 //  - Down in the field: into the first usable row while the results show (none yet: the field keeps focus), else the
 //    embedded Browser. In the rows, Up on the first and Esc go back to the field, text kept; selecting a row marks its
 //    source, as does a click on a source's line in the strip or its header in the results.
-//  - The rows' verbs (U3-1 P4, Core/SearchRowVerbs.h, through the session's verbPlan and rowVerb): Return, Shift+Return
+//  - The rows' verbs (U3-1 P4, core/simplaylist/SearchRowVerbs.h, through the session's verbPlan and rowVerb): Return, Shift+Return
 //    and a double-click on a track play its section's loaded rows from it into Now Playing, Option+Return shows them in
 //    the Browser, Q queues the track; on an album or artist Return and Option+Return show its tracks in the Browser, Q
 //    queues them; Show all is Return in the field for its source. A Show ends as Return's does (focus to the Browser at
@@ -80,7 +80,8 @@
 #import <Cocoa/Cocoa.h>
 
 #if SIMPLAYLIST_PROBE
-#include "../Core/SearchSession.h"
+#include "simplaylist/SearchSession.h"
+#include "../Core/CoreNames.h"
 
 #include <string>
 #include <vector>

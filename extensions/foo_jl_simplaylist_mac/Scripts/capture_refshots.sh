@@ -359,7 +359,7 @@ elif shot_set == "styles":
 elif shot_set == "roles":
     # The roles set (W17): the band's states and the echo. One panel bound to the cached playlist by jl_bind=guid, so it
     # has a band and shows that playlist whichever is active (the trial switches nothing for it). The band's state and
-    # text are set by the probe (band: its probe name, Core/RoleBandText.h, and the text that state says), as the panel
+    # text are set by the probe (band: its probe name, core/simplaylist/RoleBandText.h, and the text that state says), as the panel
     # would set them, since the sandbox makes no role playlist and plays nothing: the list under every band is the cached
     # playlist's, not what that state would show. Without band, the panel's own: the playlist's name. The echo row is a
     # fake index, as the playing row's is, offset 8 as the playing shots'. Every style key in each, as the styles set's.

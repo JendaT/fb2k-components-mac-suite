@@ -5,7 +5,7 @@
 //  The playing-playlist guard: points continuation back to the playlist the
 //  current track plays from when something else, a library viewer, redirects
 //  the playing playlist. One for the host, however many panels exist, including
-//  none. The decision is Core/PlayingGuardDecision.h. See
+//  none. The decision is core/simplaylist/PlayingGuardDecision.h. See
 //  docs/playing-playlist-guard.md. Moved from PlaylistCallbacks.mm (B5b).
 //
 

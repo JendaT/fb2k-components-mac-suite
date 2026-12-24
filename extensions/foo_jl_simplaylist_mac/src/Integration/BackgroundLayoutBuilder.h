@@ -28,7 +28,8 @@
 
 #pragma once
 
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "../Core/CoreNames.h"
 
 #include <cstddef>
 #include <optional>

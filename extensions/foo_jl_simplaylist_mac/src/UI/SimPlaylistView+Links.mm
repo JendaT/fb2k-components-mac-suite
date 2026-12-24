@@ -27,8 +27,9 @@
 #import "SimPlaylistView+Styles.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/PlaylistLayoutModel.h"
-#include "../Core/TagEditRules.h"
-#include "../Core/TagValues.h"
+#include "simplaylist/TagEditRules.h"
+#include "simplaylist/TagValues.h"
+#include "../Core/CoreNames.h"
 
 #include <algorithm>
 #include <cmath>

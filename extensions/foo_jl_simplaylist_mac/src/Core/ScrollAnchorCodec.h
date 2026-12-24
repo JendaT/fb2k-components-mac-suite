@@ -15,8 +15,9 @@
 
 #pragma once
 
-#include "PlaylistRef.h"
-#include "ScrollAnchor.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/ScrollAnchor.h"
+#include "CoreNames.h"
 
 #include <optional>
 #include <string>

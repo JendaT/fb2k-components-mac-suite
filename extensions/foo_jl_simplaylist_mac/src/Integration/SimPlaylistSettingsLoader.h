@@ -7,16 +7,19 @@
 
 #pragma once
 
-#include "../Core/DisplayStyle.h"
-#include "../Core/SearchElementPolicy.h"
-#include "../Core/SimPlaylistSettings.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/SearchElementPolicy.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "../Core/CoreNames.h"
 
 #include <cstdint>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
+struct DisplayStyleKeyWrite;  // core/simplaylist/DisplayStyleOptions.h
+enum class PlaylistKind;      // core/simplaylist/KindStyle.h
+JL_COMPONENT_END
 
-struct DisplayStyleKeyWrite;  // Core/DisplayStyleOptions.h
-enum class PlaylistKind;      // Core/KindStyle.h
+namespace simplaylist {
 
 SimPlaylistSettings loadSettings();
 
@@ -28,12 +31,12 @@ double loadGroupColumnWidth();
 // comes back with the art instead of staying at the widest the drag reached.
 void saveAlbumArtSize(long size, double baseColumnWidth);
 
-// Stores a display style key write (Core/DisplayStyleOptions.h) under the config key loadSettings() reads it from, or for
+// Stores a display style key write (core/simplaylist/DisplayStyleOptions.h) under the config key loadSettings() reads it from, or for
 // a kind's style the key its panels read (linked_display_style, search_display_style). The Display Style menu's choices,
 // Preferences' Display Style box and the search strip's icons all store through here. The caller posts SettingsChanged.
 void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write);
 
-// A kind's style key as panels read it (Core/KindStyle.h's acceptedKindStyle): -1 "Same as Playlists", or 0-2; a missing
+// A kind's style key as panels read it (core/simplaylist/KindStyle.h's acceptedKindStyle): -1 "Same as Playlists", or 0-2; a missing
 // or unknown value is the kind's default. Linked for anything but Search. For Preferences' pop-ups and the search strip's
 // icons, which read when they show or refresh; panels read through Integration/PlaylistKindsService.h, which counts.
 int64_t loadKindStyle(PlaylistKind kind);

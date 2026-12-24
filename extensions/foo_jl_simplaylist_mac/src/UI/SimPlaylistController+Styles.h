@@ -7,7 +7,7 @@
 //  to the track and column header menus, are SimPlaylistController.mm's: the context menu's and the columns controller's
 //  host protocols are adopted there, and clang requires a protocol's methods in the class that adopts it.
 //
-//  The preview (Core/StylePreview.h) goes through the controller's own settings path, applySettings:classes:anchor:, with
+//  The preview (core/simplaylist/StylePreview.h) goes through the controller's own settings path, applySettings:classes:anchor:, with
 //  the anchor its pin gives and no config write or notification, so no other panel moves. While it shows an option, a
 //  SettingsChanged load keeps that option over the stored settings (-handleSettingsChanged:). The switch pin of D190 is
 //  the settings path's own, in -applySettings:classes:. The state they share is the class extension below, so both files
@@ -16,7 +16,7 @@
 //
 //  The welcome sheet previews through the same session (D310, SimPlaylistController.h's welcomePreviewShow: and
 //  welcomePreviewEndKeeping:): begun as the column header menu's rule pins it, with the sheet as its owner, so the menu's
-//  calls leave it alone (Core/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted. The panels
+//  calls leave it alone (core/simplaylist/StylePreview.h), and ended by the sheet, kept after Done's writes or reverted. The panels
 //  stay in use while the sheet is up, so before a step its pin is read again once the pin's tracks have moved on screen
 //  since the last one (a scroll, a resize, a playlist switch, a regroup that moved them; a reload that moved nothing keeps
 //  it: StylePreview::pinHolds, D313), and the columns' widths and List's sideways scroll are held again where the user, or
@@ -29,15 +29,18 @@
 
 #import "SimPlaylistController.h"
 #import "SimPlaylistStyleMenu.h"
-#include "../Core/KindStyle.h"
-#include "../Core/StylePreview.h"
+#include "simplaylist/KindStyle.h"
+#include "simplaylist/StylePreview.h"
+#include "../Core/CoreNames.h"
 
 #include <optional>
 
 namespace simplaylist {
 struct PlaylistChanges;
-struct PlaylistRef;
 }  // namespace simplaylist
+JL_COMPONENT_BEGIN(simplaylist)
+struct PlaylistRef;
+JL_COMPONENT_END
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -89,7 +92,7 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // The Display Style menu's items, the panel's one SimPlaylistStyleMenu.
 - (SimPlaylistStyleMenu *)displayStyleMenu;
 // The settings as stored, as this panel shows them (display-profiles design A.3, C1): loadSettings() with the style the
-// panel's jl_style pins, else the one the kind of the playlist on screen pins (Core/KindStyle.h), resolved again into
+// panel's jl_style pins, else the one the kind of the playlist on screen pins (core/simplaylist/KindStyle.h), resolved again into
 // _kindPin. Every site that stands for "the stored settings" takes these: -handleSettingsChanged:'s fold, the menu's check
 // mark, commit, preview and revert, the welcome sheet's look and keep. So a step back from a preview on a linked panel
 // goes to the linked style, not Main's. On such a panel the menu's choices store the kind's style (A.5,
@@ -103,7 +106,7 @@ typedef NS_ENUM(NSInteger, SimPlaylistStylePinFrom) {
 // later. Nothing is posted from inside the open.
 - (void)adoptStyleForOpen:(const std::optional<simplaylist::PlaylistRef> &)ref;
 // I2: a welcome session here ends, with no step, when _kindPin, just resolved, takes the panel off Main's style
-// (Core/KindStyle.h's welcomeLookEnds). The adopt calls it for a switch, -handleSettingsChanged:'s fold for a change of
+// (core/simplaylist/KindStyle.h's welcomeLookEnds). The adopt calls it for a switch, -handleSettingsChanged:'s fold for a change of
 // the shown playlist's own kind (Browsing turned on with the Browser shown, a mark, a kind style chosen). Whether it ended
 // one.
 - (BOOL)endWelcomeLookIfPinnedAway;

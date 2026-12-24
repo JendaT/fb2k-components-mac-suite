@@ -51,7 +51,7 @@ typedef NS_ENUM(NSInteger, JLSearchResultRowState) {
     JLSearchResultRowBlank,
 };
 
-// What a key or double-click on a usable item asks for; the element acts on them (Core/SearchRowVerbs.h, U3-1 P4).
+// What a key or double-click on a usable item asks for; the element acts on them (core/simplaylist/SearchRowVerbs.h, U3-1 P4).
 typedef NS_ENUM(NSInteger, JLSearchResultVerb) {
     JLSearchResultVerbReturn = 0,  // Return, Enter, Shift+Return, a double-click
     JLSearchResultVerbShow,        // Option+Return

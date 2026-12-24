@@ -35,9 +35,10 @@
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/Core/ArtWash.h"
-#include "../src/Core/ArtColumnMarks.h"
+#include "simplaylist/ArtColumnMarks.h"
 #include "../src/Core/ArtPalette.h"
-#include "../src/Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../src/Core/CoreNames.h"
 #import "../../../shared/UIStyles.h"
 
 #include <algorithm>

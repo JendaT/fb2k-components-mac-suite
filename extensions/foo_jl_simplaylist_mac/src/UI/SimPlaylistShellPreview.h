@@ -2,7 +2,7 @@
 //  SimPlaylistShellPreview.h
 //  foo_simplaylist_mac
 //
-//  The drawing of JL Shell's default layout on Preferences' Try JL Shell card (P16): Core/ShellPreviewLayout.h's layout
+//  The drawing of JL Shell's default layout on Preferences' Try JL Shell card (P16): core/simplaylist/ShellPreviewLayout.h's layout
 //  drawn in vectors with system colours, so it follows light and dark mode and is sharp at any size. The window (the
 //  shell's Glass canvas, its outline, the three buttons), the panels filled and outlined with the shell's corner radius,
 //  the bar, and their decoration: playlist names with one highlighted, playlist rows with the playing one in the accent
@@ -27,7 +27,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/ShellPreviewLayout.h"
+#include "simplaylist/ShellPreviewLayout.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

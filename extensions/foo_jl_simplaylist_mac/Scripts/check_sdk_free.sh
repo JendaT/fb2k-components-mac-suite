@@ -6,19 +6,19 @@
 # the status pill and its popover (p9s-design S4), Try JL Shell's drawing (P16), Try JL Shell's install confirmation
 # (P17), the File Info element's view (display-profiles design B.5) and the controllers' headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
-# src/Core/WelcomeSheetPolicy.h (Z3), the status pill's rules, src/Core/StatusLineModel.h (p9s-design S3), the
+# core/simplaylist/WelcomeSheetPolicy.h (Z3), the status pill's rules, core/simplaylist/StatusLineModel.h (p9s-design S3), the
 # search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
 # shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
-# src/Core/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), Local's corpus rule,
-# src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, src/Core/LocalGroups.h (U3-1),
-# Local's split into Library and Elsewhere, src/Core/LocalScope.h (U3-1 P6),
-# the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, src/Core/ShowHold.h (S43),
-# the tag links' rules, src/Core/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
-# the search field's walk through the sources, src/Core/SourceWalk.h (S49),
-# in-place tag editing's rules, src/Core/TagEditRules.h (S47),
-# how a date, a genre and a BPM are read, src/Core/TagValues.h, and Local's table of them, src/Core/TrackFacets.h (S48),
-# where a Rows row's columns go, src/Core/RowsBand.h (S44, K3),
-# and the File Info model, src/Core/FileInfoModel.cpp (B.4), compile
+# core/simplaylist/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), Local's corpus rule,
+# src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, core/simplaylist/LocalGroups.h (U3-1),
+# Local's split into Library and Elsewhere, core/simplaylist/LocalScope.h (U3-1 P6),
+# the result rows' verbs, core/simplaylist/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, core/simplaylist/ShowHold.h (S43),
+# the tag links' rules, core/simplaylist/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
+# the search field's walk through the sources, core/simplaylist/SourceWalk.h (S49),
+# in-place tag editing's rules, core/simplaylist/TagEditRules.h (S47),
+# how a date, a genre and a BPM are read, core/simplaylist/TagValues.h, and Local's table of them, core/simplaylist/TrackFacets.h (S48),
+# where a Rows row's columns go, core/simplaylist/RowsBand.h (S44, K3),
+# and the File Info model, core/simplaylist/FileInfoModel.cpp (B.4), compile
 # as plain C++: no SDK, no Foundation, no Objective-C; and the shared drag contract, shared/jl_pasteboard.h (W9), compiles with Foundation
 # and AppKit alone.
 #
@@ -57,29 +57,29 @@ if [ $# -gt 0 ]; then
 fi
 
 # Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
-# Core/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
+# core/simplaylist/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
 # SimPlaylistViewDrawing.h; SimPlaylistView+Grid.mm is the Grid style's category, SimPlaylistView+Links.mm the Artist and
 # Album links' (K6), and SimPlaylistView+Edit.mm in-place tag editing's (S47), with SimPlaylistTagEdit.h.
 # SimPlaylistStyleMenu.mm covers
-# SimPlaylistStyleMenu.h and Core/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
+# SimPlaylistStyleMenu.h and core/simplaylist/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
 # SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h.
-# SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, Core/WelcomeSheetPolicy.h.
+# SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, core/simplaylist/WelcomeSheetPolicy.h.
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
-# SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and Core/PrefsText.h, PrefsRules.h and, through
+# SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and core/simplaylist/PrefsText.h, PrefsRules.h and, through
 # BrowsingPrefs.h, the button title it takes from there, and Core/ShellTrialCard.h with ShellTrial.h and ShellTrialFiles.h,
 # the Try JL Shell card's rows (P9-10). SimPlaylistColumnsPage.mm, the Columns and Custom Columns pages (K3), covers its
 # header and Core/ColumnMigration.h. SimPlaylistShellPreview.mm, the card's drawing of JL Shell's layout (P16), covers
-# its header and Core/ShellPreviewLayout.h. SimPlaylistShellSetConfirmView.mm, the install confirmation's table (P17),
+# its header and core/simplaylist/ShellPreviewLayout.h. SimPlaylistShellSetConfirmView.mm, the install confirmation's table (P17),
 # covers its header and Core/ShellDependencyRules.h with the shared jl_dependency core it includes.
 # SimPlaylistHeaderSortMenu.mm, the header menu's sort items
-# (p9-design P9-7), covers its header and Core/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them.
+# (p9-design P9-7), covers its header and core/simplaylist/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them.
 # SimPlaylistStatusPill.mm and SimPlaylistStatusPopover.mm, the status pill and its popover (p9s-design S4), cover their
-# headers and, as Objective-C++, Core/StatusLineModel.h. The
+# headers and, as Objective-C++, core/simplaylist/StatusLineModel.h. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
-# CONTROLLER_PRIVATE_HEADER (what the probe category reads, Core/RoleBandText.h and Core/ColumnSort.h through it),
+# CONTROLLER_PRIVATE_HEADER (what the probe category reads, core/simplaylist/RoleBandText.h and core/simplaylist/ColumnSort.h through it),
 # CONTROLLER_STYLES_HEADER (the display style glue's category), CONTROLLER_BINDING_HEADER (the binding glue's, W7),
 # CONTROLLER_HEADERSORT_HEADER (the header sort's, P9-7) and CONTROLLER_STATUS_HEADER (the status line's, p9s-design S5,
-# with the pill's header and Core/StatusLineModel.h): one line each, written below as the control is.
+# with the pill's header and core/simplaylist/StatusLineModel.h): one line each, written below as the control is.
 # shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
 # SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
 # The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, and its result sections
@@ -88,7 +88,7 @@ fi
 # Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; Core/PlaylistFind.cpp, its matcher and
 # model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
 # The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the view is; its model,
-# Core/FileInfoModel.cpp, as plain C++; its controller's .mm is the SDK side, so JLFileInfoController.h is checked alone,
+# core/simplaylist/FileInfoModel.cpp, as plain C++; its controller's .mm is the SDK side, so JLFileInfoController.h is checked alone,
 # through FILEINFO_CONTROLLER_HEADER.
 CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
 CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
@@ -186,7 +186,7 @@ CXX_FILES=(
     "$SEARCH_NAVIGATION"
     "$ROWS_BAND"
     src/Core/PlaylistFind.cpp
-    src/Core/FileInfoModel.cpp
+    ../../core/simplaylist/FileInfoModel.cpp
 )
 CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall -I ../../core -I ../../shared/mac)
 
@@ -206,26 +206,26 @@ printf '#import "../../src/UI/JLFileInfoController.h"\n' > "$PROJECT_DIR/$FILEIN
 printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
 printf '#import "../../src/UI/SimPlaylistController+Status.h"\n' > "$PROJECT_DIR/$CONTROLLER_STATUS_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
-printf '#include "../../src/Core/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
-printf '#include "../../src/Core/StatusLineModel.h"\n' > "$PROJECT_DIR/$STATUS_MODEL"
+printf '#include "simplaylist/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
+printf '#include "simplaylist/StatusLineModel.h"\n' > "$PROJECT_DIR/$STATUS_MODEL"
 printf '#include "../../../../shared/jl_source_contract.h"\n' > "$PROJECT_DIR/$SOURCE_CONTRACT"
 printf '#include "../../../../shared/jl_playlist_kinds.h"\n' > "$PROJECT_DIR/$PLAYLIST_KINDS"
-printf '#include "../../src/Core/LocalQuery.h"\n' > "$PROJECT_DIR/$LOCAL_QUERY"
-printf '#include "../../src/Core/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
-printf '#include "../../src/Core/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"
-printf '#include "../../src/Core/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
-printf '#include "../../src/Core/SourceWalk.h"\n' > "$PROJECT_DIR/$SOURCE_WALK"
+printf '#include "simplaylist/LocalQuery.h"\n' > "$PROJECT_DIR/$LOCAL_QUERY"
+printf '#include "simplaylist/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
+printf '#include "simplaylist/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"
+printf '#include "simplaylist/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
+printf '#include "simplaylist/SourceWalk.h"\n' > "$PROJECT_DIR/$SOURCE_WALK"
 printf '#include "../../src/Core/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
-printf '#include "../../src/Core/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS"
-printf '#include "../../src/Core/LocalScope.h"\n' > "$PROJECT_DIR/$LOCAL_SCOPE"
-printf '#include "../../src/Core/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS"
-printf '#include "../../src/Core/ShowHold.h"\n' > "$PROJECT_DIR/$SHOW_HOLD"
-printf '#include "../../src/Core/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
-printf '#include "../../src/Core/TagEditRules.h"\n' > "$PROJECT_DIR/$TAG_EDIT_RULES"
-printf '#include "../../src/Core/TagValues.h"\n' > "$PROJECT_DIR/$TAG_VALUES"
-printf '#include "../../src/Core/TrackFacets.h"\n' > "$PROJECT_DIR/$TRACK_FACETS"
+printf '#include "simplaylist/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS"
+printf '#include "simplaylist/LocalScope.h"\n' > "$PROJECT_DIR/$LOCAL_SCOPE"
+printf '#include "simplaylist/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS"
+printf '#include "simplaylist/ShowHold.h"\n' > "$PROJECT_DIR/$SHOW_HOLD"
+printf '#include "simplaylist/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
+printf '#include "simplaylist/TagEditRules.h"\n' > "$PROJECT_DIR/$TAG_EDIT_RULES"
+printf '#include "simplaylist/TagValues.h"\n' > "$PROJECT_DIR/$TAG_VALUES"
+printf '#include "simplaylist/TrackFacets.h"\n' > "$PROJECT_DIR/$TRACK_FACETS"
 printf '#include "../../src/Core/SearchNavigation.h"\n' > "$PROJECT_DIR/$SEARCH_NAVIGATION"
-printf '#include "../../src/Core/RowsBand.h"\n' > "$PROJECT_DIR/$ROWS_BAND"
+printf '#include "simplaylist/RowsBand.h"\n' > "$PROJECT_DIR/$ROWS_BAND"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"
 printf '#include <Foundation/Foundation.h>\n' > "$FOUNDATION_CONTROL"

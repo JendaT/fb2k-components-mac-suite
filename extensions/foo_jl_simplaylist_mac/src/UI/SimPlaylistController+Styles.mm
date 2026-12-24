@@ -9,13 +9,14 @@
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistView.h"
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "../Core/PlaylistDelta.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "../Core/WelcomeSheetPolicy.h"
+#include "simplaylist/WelcomeSheetPolicy.h"
+#include "../Core/CoreNames.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 
 #include <vector>
@@ -88,7 +89,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
 // keeps the sheet's look over it until the sheet ends.
 // On a panel showing a linked playlist or the search view (display-profiles design A.5) the style goes to that kind's key
 // and the option to its global key, so Main's display_style and the other kind stay; "Same as Playlists" stores -1 in the
-// kind's key alone, and the panel goes back to display_style (Core/KindStyle.h's panelChoiceKeyWrites).
+// kind's key alone, and the panel goes back to display_style (core/simplaylist/KindStyle.h's panelChoiceKeyWrites).
 - (void)styleMenuCommitChoice:(NSInteger)choice {
     if (choice < 0 || choice > (NSInteger)simplaylist::kStyleChoiceSameAsPlaylists) return;
     const simplaylist::SimPlaylistSettings stored = [self panelStoredSettings];
@@ -153,7 +154,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
 
 #pragma mark - The welcome sheet's preview (D310)
 
-// The panel as the welcome sheet's preview reads it (Core/WelcomeSheetPolicy.h): previewing for it already, or for a menu,
+// The panel as the welcome sheet's preview reads it (core/simplaylist/WelcomeSheetPolicy.h): previewing for it already, or for a menu,
 // pinned by jl_style or its playlist's kind, and in view as the coordinator's check reads a panel (welcomePanelVisible).
 - (simplaylist::WelcomePreviewPanel)welcomePreviewPanel {
     NSView *root = self.isViewLoaded ? self.view : nil;

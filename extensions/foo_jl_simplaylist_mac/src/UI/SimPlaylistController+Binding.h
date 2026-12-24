@@ -4,7 +4,7 @@
 //
 //  The controller's binding glue (p7-design 3.1, 3.9), in SimPlaylistController+Binding.mm: from W7 the band of a panel
 //  that shows a playlist by jl_bind=guid (UI/SimPlaylistRoleBand.h, D224), and from W14 a role panel's (jl_bind=role:browser,
-//  role:nowplaying): its band's states (Core/RolePanelPlan.h), its target's invalidation, the router's "browsing changed"
+//  role:nowplaying): its band's states (core/simplaylist/RolePanelPlan.h), its target's invalidation, the router's "browsing changed"
 //  event (K4), the ensure one hop after its open (K17), and its band's buttons. From W17 Now Playing's "Playing from" and
 //  the band's [Save] with its "Saved as ..." note (D224). The band itself, made in -loadView where
 //  Core/PanelHostParams.h's showsBand holds, and the state the probe reads, are SimPlaylistController+Private.h's ivars.
@@ -16,14 +16,15 @@
 
 #import "SimPlaylistController.h"
 #include "../Core/PlaylistChangeFlush.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface SimPlaylistController (Binding)
 
-// The band says what the panel shows now (Core/RoleBandText.h). A guid panel's: the playlist on screen by its name, one
-// playlist_get_name, or "Playlist not found" when there's none or it's gone (D205). A role panel's: Core/RolePanelPlan.h's
+// The band says what the panel shows now (core/simplaylist/RoleBandText.h). A guid panel's: the playlist on screen by its name, one
+// playlist_get_name, or "Playlist not found" when there's none or it's gone (D205). A role panel's: core/simplaylist/RolePanelPlan.h's
 // state, with the label of the list its playlist holds (one origin read, and K18's count and order check), and the
 // state's button. Nothing for a panel with no band. From the panel side's showing(), which every open reaches, an empty
 // playlist's and a gone one's included, from a rename, and for a role panel from the events below. Main thread.
@@ -38,7 +39,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)roleBindWillLoad;
 
 // From -loadView, after the first open: a role panel asks for its playlist one hop later (ensure, PanelOpen, where D211
-// allows: Core/RolePanelPlan.h), never from inside the open (K17). Nothing for any other panel.
+// allows: core/simplaylist/RolePanelPlan.h), never from inside the open (K17). Nothing for any other panel.
 - (void)roleBindDidLoad;
 
 // A playlist was created, removed or moved (-handlePlaylistSetChanged): a role panel's target asks the router again at

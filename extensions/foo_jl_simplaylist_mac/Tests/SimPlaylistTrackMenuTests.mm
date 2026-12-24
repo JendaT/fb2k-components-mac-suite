@@ -11,7 +11,7 @@
 //  Playing Now after the host's commands. With Browsing on (W16, K14) the same menu under Show in Browser and a
 //  separator, the item showing Option+Return, and in the Browser's own panel neither Show in Browser nor Remove (S43,
 //  K1); each item's action reaches the source. The Go to items (K6): first, with their separator, above Show in Browser;
-//  each left out with no title; their titles are Core/BrowserLinks.h's for the fake's clicked track, a cut one included.
+//  each left out with no title; their titles are core/simplaylist/BrowserLinks.h's for the fake's clicked track, a cut one included.
 //  The Go to submenu (S48): its items, their order and separator, what each hands its action; none for a track with nothing.
 //  The radio of the track's own source (S50): last of the Go to items, for one track alone, disabled as the source says.
 //  Run by Scripts/build.sh.
@@ -21,7 +21,8 @@
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistTrackMenu.h"
-#include "../src/Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <string>

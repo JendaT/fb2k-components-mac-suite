@@ -87,34 +87,35 @@
 #import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
-#include "../Core/BrowserLinks.h"
-#include "../Core/BrowsingPrefs.h"
-#include "../Core/ColumnSort.h"
+#include "simplaylist/BrowserLinks.h"
+#include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/DisplayStyle.h"
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/DisplayStyleOptions.h"
 #include "../Core/KindMarks.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/KindStyle.h"
 #include "../Core/CorpusDedup.h"
-#include "../Core/LocalGroups.h"
-#include "../Core/LocalQuery.h"
-#include "../Core/LocalScope.h"
+#include "simplaylist/LocalGroups.h"
+#include "simplaylist/LocalQuery.h"
+#include "simplaylist/LocalScope.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/ProbeMainTime.h"
 #include "../Core/SearchFold.h"
-#include "../Core/SearchSession.h"
-#include "../Core/TagEditRules.h"
-#include "../Core/TagValues.h"
-#include "../Core/TextIndex.h"
-#include "../Core/TrackFacets.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/TagEditRules.h"
+#include "simplaylist/TagValues.h"
+#include "simplaylist/TextIndex.h"
+#include "simplaylist/TrackFacets.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
-#include "../Core/PlaylistRef.h"
-#include "../Core/RoleBandText.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/RoleBandText.h"
 #include "../Core/TitleFormatHelper.h"
-#include "../Core/WelcomeSheetPolicy.h"
+#include "simplaylist/WelcomeSheetPolicy.h"
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "../Core/CoreNames.h"
 #include "DragNativePath.h"
 #include "FileInfoReader.h"
 #include "../Core/VolumeLocality.h"
@@ -12929,7 +12930,7 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      prefs-cols4-light.png (they show the clone's playlist names: they stay in the out folder); back at 2 every view
 //      where it was. The field's text is never changed, so letting it go saves nothing.
 //   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page and a new Behavior
-//      page: each row of Core/PrefsControls.h found by its id on its own page, set to another value and its action
+//      page: each row of core/simplaylist/PrefsControls.h found by its id on its own page, set to another value and its action
 //      sent, the keys its handler wrote in that call recorded against the row's (OpenPathProbeCore.h's
 //      prefsDriveExpectedKeys); then set back the same way and its keys taken out of the overlay.
 //      sort_library_selection isn't driven: it sorts the library selection playlist.
@@ -21111,7 +21112,7 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
 //            first; once Local's last search has ended, the strip's Local count against the reference's hits, and its
 //            album and artist counts and their "+" against the reference's hits grouped by Local's script
-//            (Core/LocalGroups.h, U3-1 P2). Before the picks, the window pick (kFlowWindowPick, pick=-1 window=1): one
+//            (core/simplaylist/LocalGroups.h, U3-1 P2). Before the picks, the window pick (kFlowWindowPick, pick=-1 window=1): one
 //            letter, a text past Local's grouping window, for the album and artist check alone
 //   typing   what the typing wrote: the playlist count, the Browser's list, its undo and redo, the active playlist
 //   prompt   mode 0 only: Return on the last pick's text shows Browsing's prompt (U2-2, design 3.2) with [Turn On Browsing]
@@ -21665,7 +21666,7 @@ void flowRefHits(FlowRunPtr run, const std::string &typed, long pick, void (^the
 }
 
 // The reference's answer for a typed key (U3-1 P2): its hits, and their albums and artists as Local groups them, over
-// every hit (Core/LocalGroups.h's keys, Local's script). None where the reference can't say.
+// every hit (core/simplaylist/LocalGroups.h's keys, Local's script). None where the reference can't say.
 struct FlowRefCounts {
     std::optional<size_t> hits;
     std::optional<size_t> albums;
@@ -21752,7 +21753,7 @@ FlowUnion flowRefUnion(FlowRunPtr run, const char *kind) {
     }
     // Local's rule, Core/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
     // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle. The tracks
-    // kept before the library's end are the reference's Library (Core/LocalScope.h, U3-1 P6).
+    // kept before the library's end are the reference's Library (core/simplaylist/LocalScope.h, U3-1 P6).
     simplaylist::CorpusDedup dedup;
     auto refLibrary = std::make_shared<std::unordered_set<const metadb_handle *>>();
     {
@@ -22490,7 +22491,7 @@ void flowUndo(FlowRunPtr run) {
     });
 }
 
-// --- U3-1 P4's row verbs (design 3.3, Core/SearchRowVerbs.h) ---
+// --- U3-1 P4's row verbs (design 3.3, core/simplaylist/SearchRowVerbs.h) ---
 //
 // verbs     mode 1, after Cmd+Z's step: one "# search_flow_verb" line a verb, each on one of Local's rows in the results
 //           as the element shows them: the row selected and its key sent to the rows view's keyDown:, as a key press
@@ -23011,7 +23012,7 @@ void flowRowDrag(FlowRunPtr run) {
     });
 }
 
-// --- S43's Back to the results (docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/ShowHold.h, Core/SearchElementPolicy.h) ---
+// --- S43's Back to the results (docs/OPEN_PATH_PROBE.md, "Search flow trial"; core/simplaylist/ShowHold.h, core/simplaylist/SearchElementPolicy.h) ---
 //
 // browser_back  mode 1, after the row drag: one "# search_flow_back" line a case (kFlowBacks), then the step. Each case
 //               makes its own Show, the last Show's text typed again and Return (row: Option+Return on Local's first track
@@ -23798,7 +23799,7 @@ void flowQuit() {
 
 // --- U3-1 P6: the split launch (plan "split_local": 1, search_split_local pinned 1) ---
 //
-// Local as two sources, Library and Elsewhere (Core/LocalScope.h). Each pick typed as launch 1's, then its two lines
+// Local as two sources, Library and Elsewhere (core/simplaylist/LocalScope.h). Each pick typed as launch 1's, then its two lines
 // against the reference's hits split by Local's rule (the tracks kept before the library's end are Library's,
 // flowRef), the mark on Library, no Local line, and the results under two headers. After the picks, the pick with the
 // most Library hits is typed again for each source in turn and its Show all pressed: the Browser holds that source's
@@ -24203,7 +24204,7 @@ void flowSplitMenu(FlowRunPtr run) {
     });
 }
 
-// --- S43's Instant (K2; docs/OPEN_PATH_PROBE.md, "Search flow trial"; Core/SearchElementPolicy.h) ---
+// --- S43's Instant (K2; docs/OPEN_PATH_PROBE.md, "Search flow trial"; core/simplaylist/SearchElementPolicy.h) ---
 //
 // The Instant launch's steps (kFlowInstants), mode 1 with search_mode pinned 1. The texts (flowInstantPicks) come from the
 // picks' first 2 to kFlowInstantPrefix characters and kFlowInstantTexts, counted on the reference: fill and other, near the
@@ -27851,7 +27852,7 @@ void kindsCleanup(KindsRun &run) {
     }
 }
 
-// K5's choice: "Medium Tiles", Grid's middle option (Core/DisplayStyleOptions.h's kDisplayStyleChoices).
+// K5's choice: "Medium Tiles", Grid's middle option (core/simplaylist/DisplayStyleOptions.h's kDisplayStyleChoices).
 constexpr long kKindsMediumTiles = 7;
 
 // What the overlay holds for the key after a K5 choice: "" when it holds the value, else why not, which ends the trial (the

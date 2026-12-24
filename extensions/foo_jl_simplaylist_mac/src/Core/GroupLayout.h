@@ -12,7 +12,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>

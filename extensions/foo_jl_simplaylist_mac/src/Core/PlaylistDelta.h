@@ -14,7 +14,8 @@
 
 #include "DetectionCore.h"
 #include "GroupLayout.h"
-#include "PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <optional>

@@ -8,14 +8,15 @@
 #include "PlayRouterService.h"
 
 #include "../../../../shared/JLPlayRouter.h"
-#include "../Core/BrowsingOffered.h"
-#include "../Core/BrowsingPrefs.h"
+#include "simplaylist/BrowsingOffered.h"
+#include "simplaylist/BrowsingPrefs.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/RoleListMemo.h"
+#include "simplaylist/RoleListMemo.h"
 #include "../Core/RoleReads.h"
 #include "../Core/SearchOrigin.h"
-#include "../Core/SearchSession.h"
+#include "simplaylist/SearchSession.h"
+#include "../Core/CoreNames.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #include "LayoutCache.h"
@@ -54,7 +55,7 @@ const char *roleWord(jl_router::Role role) {
 
 jl_router::Instance &instance();
 
-// W18b: the role playlists' lists known held, by the band's label check (Core/RoleListMemo.h). Main only.
+// W18b: the role playlists' lists known held, by the band's label check (core/simplaylist/RoleListMemo.h). Main only.
 simplaylist::RoleListMemo g_heldLists;
 // S50: the same for a radio, but as of the playlist's set mark (LayoutCache.h's playlistSetMark), which a sort leaves as it
 // is, so a radio that was only sorted is still known (Core/RoleReads.h's heldRadio). Main only.

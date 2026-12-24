@@ -21,19 +21,20 @@
 #endif
 #import "../../../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
-#include "../Core/BrowsingPrefs.h"
+#include "simplaylist/BrowsingPrefs.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/KindStyle.h"
-#include "../Core/LocalQuery.h"
-#include "../Core/LocalScope.h"
+#include "simplaylist/KindStyle.h"
+#include "simplaylist/LocalQuery.h"
+#include "simplaylist/LocalScope.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
-#include "../Core/SearchElementPolicy.h"
+#include "simplaylist/SearchElementPolicy.h"
 #include "../Core/SearchHostParams.h"
-#include "../Core/SearchRowVerbs.h"
-#include "../Core/SearchSession.h"
-#include "../Core/SourceWalk.h"
+#include "simplaylist/SearchRowVerbs.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/SourceWalk.h"
+#include "../Core/CoreNames.h"
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
@@ -454,7 +455,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 // The lit icon: the style the Browser's panels show it in, the search view's or, while it holds one, a radio's (S50), Main's
-// while that is "Same as Playlists" (Core/KindStyle.h's kindShownStyle). Reads the two keys; writes nothing.
+// while that is "Same as Playlists" (core/simplaylist/KindStyle.h's kindShownStyle). Reads the two keys; writes nothing.
 - (void)refreshStyleIcons {
     if (!self.isViewLoaded || !_strip.styleIconsShown) return;
     _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::browserKind()),
@@ -876,7 +877,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self leaveBrowserToUser];
 }
 
-// Down or Up in the field (S49, Core/SourceWalk.h): the mark to the source after or before, or Down on to the tracks. In
+// Down or Up in the field (S49, core/simplaylist/SourceWalk.h): the mark to the source after or before, or Down on to the tracks. In
 // Instant the source stepped to settles after the pause, as with Right and Left. NO: the key is AppKit's.
 - (BOOL)stepBy:(NSInteger)delta key:(SourceKey)key {
     switch (_walk.key((int)delta, key, [self visibleSources], _session.get())) {
@@ -1203,7 +1204,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 - (void)showBrowsingPrompt {
-    // Design 3.2 (U2-2): Core/BrowsingPrefs.h's words. The first button stores the mode as Preferences' checkbox does.
+    // Design 3.2 (U2-2): core/simplaylist/BrowsingPrefs.h's words. The first button stores the mode as Preferences' checkbox does.
     _notice = [JLSearchStripLine promptWithText:@(simplaylist::kSearchBrowsingPrompt)
                                          action:@(simplaylist::kTurnOnBrowsingTitle)
                                             tag:kTurnOnTag
@@ -1330,7 +1331,7 @@ uint64_t g_probeRefreshNs = 0;
     });
 }
 
-// A verb on a usable result item (design 3.3, U3-1 P4): Core/SearchRowVerbs.h's plan through the session. Nothing to do
+// A verb on a usable result item (design 3.3, U3-1 P4): core/simplaylist/SearchRowVerbs.h's plan through the session. Nothing to do
 // beeps; Browsing off shows its prompt, the verb kept for [Turn On Browsing]; Show all is Return in the field for its
 // source; the rest the session does.
 - (void)resultVerb:(SearchRowVerbs::Verb)verb index:(NSInteger)index {

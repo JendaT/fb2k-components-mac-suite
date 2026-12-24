@@ -9,14 +9,15 @@
 //  braces stays Unknown, as the host keeps the braces (p7-design K1 outcomes). Then what jl_host does: panelBackground's
 //  table and the optional finish. And what jl_chrome does: showsHeader and headerAccent. The band
 //  (W7): showsBand for a guid bind unless jl_chrome=none, and bindLayoutLine, which parses back to its playlist; from W14
-//  for a role bind too, and Preferences' role lines (Core/BrowsingPrefs.h) parse back to their roles. jl_style (W8, D221):
+//  for a role bind too, and Preferences' role lines (core/simplaylist/BrowsingPrefs.h) parse back to their roles. jl_style (W8, D221):
 //  list, rows and grid in any case give the panel's style; anything else gives none, and describe's line stays as it was.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/BrowsingPrefs.h"
+#include "simplaylist/BrowsingPrefs.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Core/PanelHostParams.h"
 #import "TestHarness.h"
 

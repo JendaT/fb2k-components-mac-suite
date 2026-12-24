@@ -61,9 +61,10 @@
 #include "../src/Core/GroupBuilder.h"
 #include "../src/Core/GroupLayout.h"
 #import "../src/Core/PlaylistLayoutModel.h"
-#include "../src/Core/PlaylistActionPlan.h"
-#include "../src/Core/PlaylistEditHost.h"
-#include "../src/Core/PlaylistHost.h"
+#include "simplaylist/PlaylistActionPlan.h"
+#include "simplaylist/PlaylistEditHost.h"
+#include "simplaylist/PlaylistHost.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Core/PlaylistViewportSession.h"
 
 #include <algorithm>

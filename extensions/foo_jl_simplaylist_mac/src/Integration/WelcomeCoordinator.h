@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  When the welcome sheet shows, on which window, and what its answer writes (p8-design 4.1, 4.3, Z5, with L2 and L8;
-//  p9-design P9-2). The rules are Core/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads
+//  p9-design P9-2). The rules are core/simplaylist/WelcomeSheetPolicy.h's; the sheet is UI/SimPlaylistWelcomeSheet.h. This side reads
 //  the stored values, attaches the sheet, writes, posts and notes. It asks only about the look: no Browsing switch is read
 //  or written here, and nothing calls the play router (D250).
 //
@@ -24,7 +24,7 @@
 //  nothing written, and it may show again this session. Quitting with it up ends it as Closed, nothing written. Neither
 //  this nor the sheet makes a playlist_manager call.
 //
-//  The live preview (D310): each change of the sheet's controls gives a look (Core/WelcomeSheetPolicy.h's
+//  The live preview (D310): each change of the sheet's controls gives a look (core/simplaylist/WelcomeSheetPolicy.h's
 //  welcomePreviewLook: what Done would write for them against the snapshot), and when it differs from the last, every panel
 //  is given it (SimPlaylistController's welcomePreviewShow:): the panels that follow the global style and are in view begin
 //  the Display Style menu's preview session and show it over the stored settings, at their pin, with nothing written; a
@@ -43,7 +43,7 @@
 //  front instead. The page's completion runs at the sheet's end, after its writes, except at the quit.
 //
 //  Main thread. Uses the SDK (config, console), so it has no unit tests: the rules are tested in
-//  Tests/WelcomeSheetPolicyTests.mm and the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
+//  core/simplaylist/tests/WelcomeSheetPolicyTests.cpp and the sheet in Tests/SimPlaylistWelcomeSheetTests.mm.
 //
 //  In a probe build the probe pins welcome_seen to 1 unless the plan unpins it (docs/OPEN_PATH_PROBE.md, "Welcome sheet"),
 //  so no run sees the sheet by chance, and these notes are kept for the probe's next flush, which writes them with the

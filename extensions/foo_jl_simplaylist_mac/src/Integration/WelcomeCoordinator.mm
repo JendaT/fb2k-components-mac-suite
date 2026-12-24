@@ -11,10 +11,11 @@
 #import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "../Core/WelcomeSheetPolicy.h"
+#include "simplaylist/WelcomeSheetPolicy.h"
+#include "../Core/CoreNames.h"
 #import "PlaylistCallbacks.h"
 #include "SDKGuard.h"
 #include "SimPlaylistSettingsLoader.h"
@@ -516,7 +517,7 @@ void show(SimPlaylistView *view, size_t chosen, size_t panelCount, int64_t welco
     if (!attach(parent, stored, welcomeSeen, false, shownFields)) finishForGood();
 }
 
-// Whether the sheet shows now (Core/WelcomeSheetPolicy.h's welcomeStep), from the panels remembered and their windows.
+// Whether the sheet shows now (core/simplaylist/WelcomeSheetPolicy.h's welcomeStep), from the panels remembered and their windows.
 void check() {
     if (g_phase != Phase::Waiting) return;
     Coordinator &c = coordinator();

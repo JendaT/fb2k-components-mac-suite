@@ -18,7 +18,7 @@
 //  S46: Right with the caret at the text's end, and Left there, go to the element first, which moves its mark between the
 //  sources; one it doesn't take moves the caret as ever. A right-click beside the field offers Preferences.
 //
-//  S49: Down, Up and Tab go to the element first, each with how it was pressed (Core/SourceWalk.h); one it doesn't take is
+//  S49: Down, Up and Tab go to the element first, each with how it was pressed (core/simplaylist/SourceWalk.h); one it doesn't take is
 //  AppKit's.
 //
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
@@ -26,7 +26,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/SourceWalk.h"
+#include "simplaylist/SourceWalk.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

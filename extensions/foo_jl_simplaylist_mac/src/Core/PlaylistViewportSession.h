@@ -35,9 +35,10 @@
 #include "GroupLayout.h"
 #include "PlaylistChangeFlush.h"
 #include "PlaylistDelta.h"
-#include "PlaylistHost.h"
-#include "PlaylistRef.h"
-#include "PlaylistTarget.h"
+#include "simplaylist/PlaylistHost.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/PlaylistTarget.h"
+#include "CoreNames.h"
 #include "ScrollAnchorCodec.h"
 
 #include <cmath>

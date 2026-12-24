@@ -5,9 +5,10 @@
 
 #import "SimPlaylistSettingsLoader.h"
 #import "../Core/ConfigHelper.h"
-#include "../Core/DisplayStyle.h"
-#include "../Core/DisplayStyleOptions.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "simplaylist/KindStyle.h"
+#include "../Core/CoreNames.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../Core/SimPlaylistNotifications.h"

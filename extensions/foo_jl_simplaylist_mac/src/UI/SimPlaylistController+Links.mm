@@ -12,7 +12,8 @@
 #import "SimPlaylistView.h"
 #include "../Core/PlaylistViewportSession.h"
 #include "../Core/SearchFold.h"
-#include "../Core/TagValues.h"
+#include "simplaylist/TagValues.h"
+#include "../Core/CoreNames.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SdkPlaylistHost.h"
@@ -264,7 +265,7 @@ std::string titleOf(const metadb_handle_ptr &track) {
     [self navigate:std::move(go) fromTrack:track];
 }
 
-// Through the element Core/BrowserLinks.h picks. A beep with none, for a track that is gone and with nowhere to go.
+// Through the element core/simplaylist/BrowserLinks.h picks. A beep with none, for a track that is gone and with nowhere to go.
 - (void)navigate:(BrowserLinks::Navigation)go fromTrack:(const metadb_handle_ptr &)track {
     go.fromBrowserPanel = self->_playlistView.showsBrowser;
     id<SimPlaylistSearchFieldOwner> element =

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The column header menu's sort block as menu items (UI/SimPlaylistHeaderSortMenu.h, p9-design P9-7, N4), window-less:
-//  for each state Core/ColumnSort.h's headerSortItems gives, the items in order with their titles, enabled as it says,
+//  for each state core/simplaylist/ColumnSort.h's headerSortItems gives, the items in order with their titles, enabled as it says,
 //  the check mark on the mark's direction only in its column's menu, Undo Sort only with a live mark whose sort made an
 //  undo point, showing Cmd+Z; every item targets what it was given, the sort items with the sort action and tag 0
 //  ascending or 1 descending, Undo Sort with the undo action; and sending an item's action, as the menu does when it's

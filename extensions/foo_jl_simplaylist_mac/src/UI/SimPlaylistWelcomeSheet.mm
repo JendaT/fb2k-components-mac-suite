@@ -7,7 +7,8 @@
 
 #import "SimPlaylistWelcomeSheet.h"
 
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../Core/CoreNames.h"
 
 #include <algorithm>
 #include <cmath>

@@ -26,7 +26,8 @@
 
 #import <AppKit/AppKit.h>
 #import "../src/Core/ColumnMigration.h"
-#include "../src/Core/PrefsText.h"
+#include "simplaylist/PrefsText.h"
+#include "../src/Core/CoreNames.h"
 #import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/UI/SimPlaylistColumnsPage.h"
 #import "../src/UI/SimPlaylistPrefsPage.h"

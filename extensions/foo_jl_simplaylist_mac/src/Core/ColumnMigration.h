@@ -25,7 +25,8 @@
 #pragma once
 
 #import "ColumnDefinition.h"
-#include "ConfigRead.h"
+#include "simplaylist/ConfigRead.h"
+#include "CoreNames.h"
 
 #include <functional>
 #include <string>

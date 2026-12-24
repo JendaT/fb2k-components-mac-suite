@@ -12,7 +12,8 @@
 #pragma once
 
 #include "GroupLayout.h"
-#include "PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <algorithm>
 #include <atomic>

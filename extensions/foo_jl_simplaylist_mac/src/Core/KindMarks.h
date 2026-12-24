@@ -10,8 +10,9 @@
 #pragma once
 
 #include "../../../../shared/jl_playlist_kinds.h"
-#include "KindStyle.h"
-#include "PlaylistRef.h"
+#include "simplaylist/KindStyle.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <optional>

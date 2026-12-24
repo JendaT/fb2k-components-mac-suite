@@ -6,7 +6,7 @@
 //  a navigation does next once its tracks are resolved (nextStep), where the track it came from is among them (placeOf),
 //  whether the Browser holds the same one already (holdsTarget), and whether one another source didn't answer goes on to
 //  Local (goesOnToLocal). Integration/SourceHost.mm reads the facts and does the steps; the links and clicks that start
-//  one are Core/BrowserLinks.h's.
+//  one are core/simplaylist/BrowserLinks.h's.
 //
 //  Header-only, no SDK: CoreFoundation through TrackPathKey.h. Tested by Tests/SearchNavigationTests.mm; compiled as
 //  plain C++ by Scripts/check_sdk_free.sh.
@@ -14,9 +14,10 @@
 
 #pragma once
 
-#include "SearchElementPolicy.h"
-#include "SearchSession.h"
-#include "ShowHold.h"
+#include "simplaylist/SearchElementPolicy.h"
+#include "simplaylist/SearchSession.h"
+#include "simplaylist/ShowHold.h"
+#include "CoreNames.h"
 #include "TrackPathKey.h"
 
 #include <cstddef>

@@ -14,9 +14,10 @@
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/jl_source_api.h"
-#include "../Core/LocalScope.h"
-#include "../Core/ShowHold.h"
-#include "../Core/TagValues.h"
+#include "simplaylist/LocalScope.h"
+#include "simplaylist/ShowHold.h"
+#include "simplaylist/TagValues.h"
+#include "../Core/CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -39,7 +40,7 @@ std::string ownSearchText(const metadb_handle_ptr &track);
 // Local's provider GUID as text, "{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}": the host's section order puts it first.
 const char *localSourceGuidText();
 
-// Local's search() and resolve() in a scope (Core/LocalScope.h): what the service's own do with All. A search keeps the
+// Local's search() and resolve() in a scope (core/simplaylist/LocalScope.h): what the service's own do with All. A search keeps the
 // scope's hits, in their order, its total, albums and artists theirs; the other scope's search of the same text reuses
 // the index's hits (the search queue's last). A resolve of a query ref shows the scope's hits, of an album or artist ref
 // the container's tracks in the scope; track refs are taken as they are. Main.
@@ -61,7 +62,7 @@ jl_source_task::ptr localResolveRebuilt(const jl_entity_ref *refs, size_t count,
 jl_source_task::ptr localResolveTag(const TagValues::Ref &tag, jl_resolve_notify::ptr notify, LocalScope scope,
                                     bool rebuilt);
 
-// Inside an on_resolved of Local's, the set of the tracks it delivers (Core/ShowHold.h, S43), hashed on the search queue
+// Inside an on_resolved of Local's, the set of the tracks it delivers (core/simplaylist/ShowHold.h, S43), hashed on the search queue
 // with the resolve; null for track refs alone, which no queue resolves, and outside one. Main.
 const TrackSet *localResolvedSet();
 // Inside the same, the id of the corpus the resolve read; 0 for track refs alone, and outside one. Main.

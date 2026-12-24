@@ -6,10 +6,10 @@
 //  Waveform Seekbar's preferences lay theirs out, with UI/SimPlaylistPrefsCards' helpers. SimPlaylist's page shows two,
 //  three or four columns as the pane's width allows (P10-2, D339), 660, 978 or 1296 pt wide; the pages under it, Behavior,
 //  Columns and Custom Columns, stay 660. SimPlaylist's page holds what the list looks like, Behavior what it does (S47).
-//  Each setting is a heading above its control. The words are Core/PrefsText.h's.
+//  Each setting is a heading above its control. The words are core/simplaylist/PrefsText.h's.
 //
 //  +buildInto:target: lays out SimPlaylist's page and returns its controls; the SDK controller
-//  (UI/SimPlaylistPreferences.mm) keeps loading, saving and the handlers. Every control of Core/PrefsControls.h carries
+//  (UI/SimPlaylistPreferences.mm) keeps loading, saving and the handlers. Every control of core/simplaylist/PrefsControls.h carries
 //  its row's id as its identifier, so the unit tests and the probe's prefs trial find it by that id; the pattern fields,
 //  the buttons and the Layout Lines pop-up carry ids of their own (SimPlaylistPrefs...Id below). +buildBehaviorInto:target:
 //  lays out the Behavior page with the same controls class, holding only that page's controls; its SDK controller is
@@ -22,7 +22,7 @@
 //  is correct Album Artist tags.
 //
 //  Under each pattern field: its line, the preview or a typo warning (the library sort field's own note in place of a
-//  preview), and under the line a note row (P11-2, D356): an info symbol and a field's note (Core/PatternWarnings.h's
+//  preview), and under the line a note row (P11-2, D356): an info symbol and a field's note (core/simplaylist/PatternWarnings.h's
 //  kPatternNotes, a trade-off), or under a typo warning a small button that replaces the typo, or nothing.
 //  -showNote:replaceTitle:inRow: sets it. A row that shows nothing takes no height; one that shows a note or the button
 //  takes what it needs, and the views of its card under it, its card's box, the cards under that in its column and Try
@@ -88,14 +88,15 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../Core/CoreNames.h"
 #include "../Core/ShellTrialCard.h"
 
 @class SimPlaylistShellPreviewButton;
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Identifiers of the controls that aren't rows of Core/PrefsControls.h (whose ids are their keys).
+// Identifiers of the controls that aren't rows of core/simplaylist/PrefsControls.h (whose ids are their keys).
 extern NSString *const SimPlaylistPrefsPresetId;                 // the preset pop-up
 extern NSString *const SimPlaylistPrefsHeaderPatternId;          // the group header pattern field
 extern NSString *const SimPlaylistPrefsGroupPatternCheckboxId;   // "Use different pattern for the group"
@@ -239,7 +240,7 @@ typedef struct {
 @end
 
 // SimPlaylist's page or the Behavior page, as laid out: every control, the cards and (?) buttons, and the page's height.
-// The other page's controls are nil: Core/PrefsControls.h's page says which page a row is on.
+// The other page's controls are nil: core/simplaylist/PrefsControls.h's page says which page a row is on.
 @interface SimPlaylistPrefsControls : NSObject
 
 @property (nonatomic, readonly) NSView *page;
@@ -362,7 +363,7 @@ typedef struct {
 // Dim Group header spacing when the selected List header has no adjustable height.
 - (void)showSpacingForHeaderStyle:(int64_t)headerDisplayStyle;
 
-// The Display Style card's settings for the styles in use (Core/DisplayStyleOptions.h, display-profiles design M1): Rows'
+// The Display Style card's settings for the styles in use (core/simplaylist/DisplayStyleOptions.h, display-profiles design M1): Rows'
 // and Grid's pop-ups enabled only while their own style is one of them, and List's own settings (Header display and
 // spacing) only while List is, each heading dimmed with its pop-up. The card's other settings, the kind pop-ups among
 // them, are read in every style and stay enabled. Moves and hides nothing.
@@ -370,7 +371,7 @@ typedef struct {
 // The same for one style and no other in use.
 - (void)enableSettingsForDisplayStyle:(long)displayStyle;
 // The same for the styles the four pop-ups select: the Style pop-up's, and each kind pop-up's, Main's for "Same as
-// Playlists" (Core/KindStyle.h's kindStylesInUse). The controller calls it as it loads and on a change of any of them.
+// Playlists" (core/simplaylist/KindStyle.h's kindStylesInUse). The controller calls it as it loads and on a change of any of them.
 - (void)enableSettingsForSelectedStyles;
 
 // A note row (P11-2): the button titled title when it isn't empty, otherwise the note when it isn't, otherwise nothing.

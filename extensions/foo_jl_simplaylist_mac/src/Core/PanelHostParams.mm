@@ -6,7 +6,8 @@
 #import <Foundation/Foundation.h>
 
 #include "PanelHostParams.h"
-#include "PlaylistRef.h"
+#include "simplaylist/PlaylistRef.h"
+#include "CoreNames.h"
 
 #include <cstring>
 

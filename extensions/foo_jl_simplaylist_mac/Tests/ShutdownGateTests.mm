@@ -8,7 +8,8 @@
 //  Foundation's behaviour and nothing this code controls. Run by Scripts/build.sh.
 //
 
-#include "../src/Core/ArtRequestQueue.h"
+#include "simplaylist/ArtRequestQueue.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Core/ShutdownGate.h"
 #include "TestHarness.h"
 

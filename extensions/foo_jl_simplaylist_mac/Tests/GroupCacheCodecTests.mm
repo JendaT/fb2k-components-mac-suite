@@ -10,9 +10,10 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupCacheCodec.h"
-#include "../src/Core/GroupPadding.h"
+#include "simplaylist/GroupPadding.h"
 #import "../src/Core/PlaylistLayoutModel.h"
-#import "../src/Core/SimPlaylistSettings.h"
+#import "simplaylist/SimPlaylistSettings.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <random>

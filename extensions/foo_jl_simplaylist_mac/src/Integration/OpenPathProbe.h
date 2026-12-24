@@ -83,7 +83,7 @@ bool browsingOfferedByPlan();
 bool ownWindowByPlan();
 
 // S6 (p9s-design section 6): the plan's "status_fault": "nocoalesce", the status trial's negative control. The status line
-// host then reads every change at once (Core/StatusLineModel.h's Coalescer at interval 0), so the storm's reads must break
+// host then reads every change at once (core/simplaylist/StatusLineModel.h's Coalescer at interval 0), so the storm's reads must break
 // the verdict's bound. Read when the host enumerates its providers, after on_init; false without the field, and in every
 // launch that isn't armed. Main thread.
 bool statusNocoalesce();

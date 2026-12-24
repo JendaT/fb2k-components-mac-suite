@@ -14,7 +14,7 @@
 //  object comes back on a second click (isShown isn't checked: with no window the popover can't show). The popover
 //  (P11-1): a selectable, non-editable TextKit 1 text view with no delegate (links open in the browser) and its own
 //  layout manager (code as rounded chips), 340 wide at 14 pt insets, as tall as its text, the popover 368 wide;
-//  VoiceOver reads its text. +attributedHelpText: formats Core/HelpMarkup.h's markup: 12 pt labelColor text, 11 pt
+//  VoiceOver reads its text. +attributedHelpText: formats core/simplaylist/HelpMarkup.h's markup: 12 pt labelColor text, 11 pt
 //  monospaced code on quaternaryLabelColor, a bolder heading with a gap before it, items with a tab and wrapped lines at
 //  18 pt (measured in the popover), a link's NSURL, a gap for an empty line, its string plainText's, an escaped text as
 //  it is. Only NSApplication is started, as ViewFixtures.h's startAppKitWithNoWindow does. Run by Scripts/build.sh.
@@ -24,7 +24,8 @@
 
 #import <AppKit/AppKit.h>
 #import "../src/UI/SimPlaylistPrefsCards.h"
-#include "../src/Core/HelpMarkup.h"
+#include "simplaylist/HelpMarkup.h"
+#include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
 
 #include <cmath>

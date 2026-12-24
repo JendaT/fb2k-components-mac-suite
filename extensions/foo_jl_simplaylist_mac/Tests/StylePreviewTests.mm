@@ -2,7 +2,7 @@
 //  StylePreviewTests.mm
 //  foo_simplaylist_mac
 //
-//  The live style preview's session and the switch pin (Core/StylePreview.h, p6-design Y14, D179, D190).
+//  The live style preview's session and the switch pin (core/simplaylist/StylePreview.h, p6-design Y14, D179, D190).
 //
 //  Tables first: pinnedAnchor into the pin's own style (exact) and into another (re-based for the column header, from the
 //  capture's first track at or below the top); a session that begins, shows A, B and the stored settings with the anchors
@@ -50,10 +50,11 @@
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../../../shared/UIStyles.h"
-#include "../src/Core/DisplayStyle.h"
-#include "../src/Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/DisplayStyleOptions.h"
 #include "../src/Core/PlaylistDelta.h"
-#include "../src/Core/StylePreview.h"
+#include "simplaylist/StylePreview.h"
+#include "../src/Core/CoreNames.h"
 
 #include <cmath>
 #include <map>

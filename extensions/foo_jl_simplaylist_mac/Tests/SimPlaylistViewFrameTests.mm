@@ -46,7 +46,8 @@
 #import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/UI/SimPlaylistHeaderBar.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "../src/Core/CoreNames.h"
 
 #include <string>
 

@@ -9,7 +9,8 @@
 
 #import <objc/runtime.h>
 
-#include "../Core/HelpMarkup.h"
+#include "simplaylist/HelpMarkup.h"
+#include "../Core/CoreNames.h"
 
 #include <algorithm>
 #include <cmath>

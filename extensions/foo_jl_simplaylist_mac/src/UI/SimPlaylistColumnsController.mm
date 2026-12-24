@@ -13,10 +13,11 @@
 #import "../Core/ColumnFitter.h"
 #import "../Core/ColumnMigration.h"
 #import "../Core/ConfigHelper.h"
-#include "../Core/GroupColumnShown.h"
+#include "simplaylist/GroupColumnShown.h"
 #include "../Core/OpenPathTimers.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/StylePreview.h"
+#include "simplaylist/StylePreview.h"
+#include "../Core/CoreNames.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Core/TitleFormatHelper.h"
 #include "../Integration/PlayRouterService.h"
@@ -69,7 +70,7 @@ static BOOL rowsDrawAlike(NSArray<ColumnDefinition *> *a, NSArray<ColumnDefiniti
     // What the last load said: a failed read mustn't let the fallback overwrite the real
     // layout. The next load that reads it says otherwise.
     BOOL _layoutPersistable;
-    // The group column's rules (Core/GroupColumnShown.h): whether the style hides it, and whether a header drag or
+    // The group column's rules (core/simplaylist/GroupColumnShown.h): whether the style hides it, and whether a header drag or
     // a Ctrl+scroll has moved it and hasn't ended, so the view holds a width that isn't stored yet.
     simplaylist::GroupColumnShown _groupColumn;
     // A Display Style preview's hold of List's horizontal scroll (-holdHorizontalOriginForPreview), and in the welcome

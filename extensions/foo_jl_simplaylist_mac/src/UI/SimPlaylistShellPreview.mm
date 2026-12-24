@@ -7,7 +7,8 @@
 
 #import "SimPlaylistShellPreview.h"
 
-#include "../Core/PrefsText.h"
+#include "simplaylist/PrefsText.h"
+#include "../Core/CoreNames.h"
 
 #include <algorithm>
 #include <cmath>

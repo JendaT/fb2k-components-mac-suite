@@ -9,8 +9,9 @@
 
 #import <Foundation/Foundation.h>
 #include "../fb2k_sdk.h"
-#include "../Core/PlaylistActionPlan.h"
-#include "../Core/PlaylistRef.h"
+#include "simplaylist/PlaylistActionPlan.h"
+#include "simplaylist/PlaylistRef.h"
+#include "../Core/CoreNames.h"
 
 namespace simplaylist {
 

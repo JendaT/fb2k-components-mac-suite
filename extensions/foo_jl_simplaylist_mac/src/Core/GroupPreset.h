@@ -10,7 +10,8 @@
 #import <Foundation/Foundation.h>
 
 #ifdef __cplusplus
-#include "ConfigRead.h"
+#include "simplaylist/ConfigRead.h"
+#include "CoreNames.h"
 
 #include <functional>
 #include <string>
@@ -19,7 +20,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // PR #26's group pattern (after PR #26 by Scannou): what ticking "Use different pattern for the group" fills in for a
-// preset that has none (P9-6). The field's placeholder, Core/PrefsText.h's kGroupPatternPlaceholder, is the same text.
+// preset that has none (P9-6). The field's placeholder, core/simplaylist/PrefsText.h's kGroupPatternPlaceholder, is the same text.
 extern NSString *const GroupPresetDefaultGroupingPattern;
 
 // The built-in preset that shows the album artist and keeps an album whose tracks credit different artists in one group
@@ -38,7 +39,7 @@ extern NSString *const GroupPresetAlbumArtistName;  // "Album artist - album / c
 // "|" and its tag or folder. Trade-offs: an album without the tag whose discs sit in folders of their own shows a group
 // per folder; two albums of one title with one album artist, side by side, merge. Unverified: whether foobar2000 on the
 // Mac reads a file's ALBUMARTIST tag as ALBUM ARTIST; a field it kept under the name ALBUMARTIST isn't read here, so
-// such an album groups by folder. Holds no field Core/PatternWarnings.h notes, so Preferences shows no note under it.
+// such an album groups by folder. Holds no field core/simplaylist/PatternWarnings.h notes, so Preferences shows no note under it.
 extern NSString *const GroupPresetAlbumFolderGroupingPattern;
 
 // Display type for group components

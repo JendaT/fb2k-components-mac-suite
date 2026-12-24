@@ -4,11 +4,11 @@
 //
 //  The welcome sheet (p8-design 4.2, 4.4, Z5, with L1's one wording; p9-design P9-2): one optional choice, the look (the
 //  display style, and the row size, or the tile size in Grid), then Skip or Done. Browsing is hidden (D250), so the sheet
-//  has no Double-click choice. Built in code, frame-based, 480 pt wide, from Core/WelcomeSheetPolicy.h's texts and
-//  Core/DisplayStyleOptions.h's titles. It holds the values its controls show, says when the user changes them and how it
+//  has no Double-click choice. Built in code, frame-based, 480 pt wide, from core/simplaylist/WelcomeSheetPolicy.h's texts and
+//  core/simplaylist/DisplayStyleOptions.h's titles. It holds the values its controls show, says when the user changes them and how it
 //  ended; it reads and writes no setting. Integration/WelcomeCoordinator.mm takes the snapshot, preselects from it,
 //  attaches the sheet, previews each change on the panels (D310) and writes what the answer calls for
-//  (Core/WelcomeSheetPolicy.h's welcomeWrites).
+//  (core/simplaylist/WelcomeSheetPolicy.h's welcomeWrites).
 //
 //  Keys (4.4): Return is Done, the default button. Escape and Command-period are Skip: the Skip button's Escape key
 //  equivalent, Command-period among the window's key equivalents, and cancelOperation:. The first responder starts on the
@@ -26,7 +26,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/WelcomeSheetPolicy.h"
+#include "simplaylist/WelcomeSheetPolicy.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -48,7 +49,7 @@ typedef void (^SimPlaylistWelcomeChange)(simplaylist::WelcomeValues values);
 
 @interface SimPlaylistWelcomeSheet : NSWindowController
 
-// The controls preselected with values, as the controls can hold them (Core/WelcomeSheetPolicy.h's welcomePreselection:
+// The controls preselected with values, as the controls can hold them (core/simplaylist/WelcomeSheetPolicy.h's welcomePreselection:
 // a style no item offers shows List, a row size outside 0-2 Normal, and a tile size is clamped to 0-2).
 - (instancetype)initWithValues:(simplaylist::WelcomeValues)values NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithWindow:(nullable NSWindow *)window NS_UNAVAILABLE;

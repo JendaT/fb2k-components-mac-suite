@@ -10,7 +10,7 @@
 //
 //  Uses the SDK (the playing item, the selection holder), so it has no unit tests; the session's side of these
 //  interfaces is tested with fakes in Tests/PlaylistViewportSessionTests.mm, and what the holder is told when
-//  (Core/SelectionHolderPolicy.h) over a fake holder in Tests/SelectionHolderPolicyTests.cpp.
+//  (core/simplaylist/SelectionHolderPolicy.h) over a fake holder in Tests/SelectionHolderPolicyTests.cpp.
 //
 
 #pragma once
@@ -18,7 +18,8 @@
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
 #include "../Core/PlaylistViewportSession.h"
-#include "../Core/SelectionHolderPolicy.h"
+#include "simplaylist/SelectionHolderPolicy.h"
+#include "../Core/CoreNames.h"
 
 #include <memory>
 #include <optional>
@@ -26,8 +27,10 @@
 
 namespace simplaylist {
 class SdkPlaylistHost;
-struct SimPlaylistSettings;
 }  // namespace simplaylist
+JL_COMPONENT_BEGIN(simplaylist)
+struct SimPlaylistSettings;
+JL_COMPONENT_END
 
 @class PlaylistCommands;
 @class SimPlaylistController;
@@ -132,7 +135,7 @@ public:
     // (Integration/PlayRouterService.h's browserEchoAt); -1 everywhere else. With Browsing off nothing is read, and the
     // view's echoIndex stays -1. Wherever updatePlayingIndicator() runs, and on a flush that names another playlist.
     void updateEchoIndicator();
-    // What the selection holder is told at this moment (Core/SelectionHolderPolicy.h, D209, K10), from what this panel
+    // What the selection holder is told at this moment (core/simplaylist/SelectionHolderPolicy.h, D209, K10), from what this panel
     // and the bound panels read now.
     void followSelection(simplaylist::SelectionMoment moment);
 

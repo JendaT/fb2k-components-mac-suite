@@ -2,7 +2,7 @@
 //  FileInfoReader.h
 //  foo_simplaylist_mac
 //
-//  The File Info element's SDK side (display-profiles design B.2, B.3, B.5): a track's facts for Core/FileInfoModel.h,
+//  The File Info element's SDK side (display-profiles design B.2, B.3, B.5): a track's facts for core/simplaylist/FileInfoModel.h,
 //  and the callbacks a panel listens to.
 //
 //  readTrackFacts reads cached info only, never the file (B.3): get_browse_info_merged, which adds browse info to the
@@ -23,7 +23,8 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/FileInfoModel.h"
+#include "simplaylist/FileInfoModel.h"
+#include "../Core/CoreNames.h"
 
 #include <functional>
 #include <memory>

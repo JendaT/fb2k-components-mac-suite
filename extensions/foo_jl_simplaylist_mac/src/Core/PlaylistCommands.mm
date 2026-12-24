@@ -7,11 +7,12 @@
 
 #import "PlaylistCommands.h"
 
-#include "DragSourceCheck.h"
+#include "simplaylist/DragSourceCheck.h"
 #import "ImportURLString.h"
 #include "OpenPathTimers.h"
-#include "PlaylistActionPlan.h"
-#include "ReorderPlanner.h"
+#include "simplaylist/PlaylistActionPlan.h"
+#include "simplaylist/ReorderPlanner.h"
+#include "CoreNames.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -480,7 +481,7 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
     _host->undoBackup(ref);
 
     // What goes and where focus lands, planned from the selected playlist indices
-    // (not row indices) by Core/PlaylistActionPlan (pure, unit-tested). The view
+    // (not row indices) by core/simplaylist/PlaylistActionPlan (pure, unit-tested). The view
     // selection can be stale relative to the playlist: out-of-range entries are
     // not removed, and every count comes from what is in range.
     const size_t itemCount = _host->itemCount(ref);
@@ -742,7 +743,7 @@ static FocusPusher g_lastFocusPusher = simplaylist::kNoFocusPusher;
 }
 
 // Moves the tracks at sources (ascending, all in range) to before at, or to the end: the permutation planned by
-// Core/ReorderPlanner (pure, unit-tested).
+// core/simplaylist/ReorderPlanner (pure, unit-tested).
 - (void)reorderIndices:(const std::vector<size_t> &)sources inPlaylist:(const PlaylistRef &)ref at:(InsertionPoint)at {
     const size_t itemCount = _host->itemCount(ref);
     const size_t destIndex = simplaylist::resolveInsertion(at, itemCount);

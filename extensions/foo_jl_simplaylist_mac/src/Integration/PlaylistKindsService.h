@@ -31,7 +31,8 @@
 #pragma once
 
 #include "../Core/KindMarks.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/KindStyle.h"
+#include "../Core/CoreNames.h"
 
 #include <cstdint>
 #include <optional>

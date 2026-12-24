@@ -9,7 +9,7 @@
 //    when that matches, its order hash over every track (jl_router::holdsList). Empty with no origin, one that records no
 //    list, or another list held (after the Browser's undo or any edit): the band then says plain "Browser" or "Now
 //    Playing", never a label naming a list it no longer holds. From W18b the hash is skipped when the reads already know
-//    the playlist holds that origin's list (knownHeld: Core/RoleListMemo.h, a list SimPlaylist's router has just written,
+//    the playlist holds that origin's list (knownHeld: core/simplaylist/RoleListMemo.h, a list SimPlaylist's router has just written,
 //    or one a hash found held, with no item event since); a hash that finds it held is noted (noteHeld), so the next
 //    check doesn't hash again.
 //  - heldRadio (S50): the entity of the source's radio a playlist holds: its origin's, when that is a radio's and the
@@ -49,7 +49,8 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
-#include "SourceRelations.h"
+#include "simplaylist/SourceRelations.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <optional>

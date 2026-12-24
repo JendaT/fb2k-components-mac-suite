@@ -25,7 +25,8 @@
 #import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/UI/SimPlaylistView+Edit.h"
 #import "../src/UI/SimPlaylistView+ListParts.h"
-#include "../src/Core/DisplayStyle.h"
+#include "simplaylist/DisplayStyle.h"
+#include "../src/Core/CoreNames.h"
 
 #include <cmath>
 #include <string>

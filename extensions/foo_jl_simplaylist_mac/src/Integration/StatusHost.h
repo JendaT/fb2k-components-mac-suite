@@ -4,7 +4,7 @@
 //
 //  The status line host (p9s-design section 3, S5, with corrections C1 to C3 and C7): reads the jl_status_provider
 //  services of shared/jl_status_api.h and shows the first one's line in a status pill (UI/SimPlaylistStatusPill.h) on one
-//  panel, and its operations in the pill's popover. Core/StatusLineModel.h decides what is read, which line shows, when a
+//  panel, and its operations in the pill's popover. core/simplaylist/StatusLineModel.h decides what is read, which line shows, when a
 //  change is read, which panel gets the pill and what each event does; this side calls the providers and the panels.
 //
 //  One host per process, never destroyed (D2):

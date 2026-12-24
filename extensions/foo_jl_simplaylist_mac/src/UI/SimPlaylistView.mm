@@ -15,20 +15,21 @@
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
 #import "IconGlyphs.h"
-#include "../Core/ArtColumnMarks.h"
-#include "../Core/ArtSize.h"
+#include "simplaylist/ArtColumnMarks.h"
+#include "simplaylist/ArtSize.h"
 #import "../Core/ArtWash.h"
 #import "../Core/ColumnDefinition.h"
-#include "../Core/GroupPadding.h"
+#include "simplaylist/GroupPadding.h"
 #import "../Core/GroupLayout.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
 #import "../Core/DecorationStore.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "../Core/SourceWalk.h"
-#include "../Core/WheelRoute.h"
+#include "simplaylist/SourceWalk.h"
+#include "simplaylist/WheelRoute.h"
+#include "../Core/CoreNames.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -779,7 +780,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     return _layout.rowHeight;
 }
 
-// The controller's style switch pin (Core/StylePreview.h, ViewportMark): no reload since it was read.
+// The controller's style switch pin (core/simplaylist/StylePreview.h, ViewportMark): no reload since it was read.
 - (uint64_t)reloadGeneration {
     return _layoutGeneration;
 }

@@ -11,8 +11,9 @@
 
 #include "../fb2k_sdk.h"
 #include "../Core/DetectionCore.h"
-#include "../Core/PlaylistEditHost.h"
-#include "../Core/PlaylistHost.h"
+#include "simplaylist/PlaylistEditHost.h"
+#include "simplaylist/PlaylistHost.h"
+#include "../Core/CoreNames.h"
 
 namespace simplaylist {
 

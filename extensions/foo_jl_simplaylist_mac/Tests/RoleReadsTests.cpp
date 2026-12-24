@@ -5,7 +5,7 @@
 //  Core/RoleReads.h over a fake that logs its reads. The band's stale-label rule (K18, D238): the origin's label only
 //  while the playlist holds the list it was written with, by count and then order hash, and plain otherwise; the order
 //  hash read only at a matching count; nothing but the mode in mode 0. From W18b a list known held reads no order hash, and
-//  one a hash finds held is noted (Core/RoleListMemo.h). The echo's rows (p7-design W17, D225): which
+//  one a hash finds held is noted (core/simplaylist/RoleListMemo.h). The echo's rows (p7-design W17, D225): which
 //  Browser row a panel marks while Now Playing plays, for each way it can't, and what each case reads: Browsing off reads
 //  the mode alone, nothing playing the playing item's place and nothing more, and the handle reads come only once
 //  everything else says yes. Pure C++, compiled standalone; run by Scripts/build.sh.

@@ -46,15 +46,16 @@
 // TEST_DEPS: src/Core/PlaylistActionPlan.cpp
 
 #import <Foundation/Foundation.h>
-#include "../src/Core/ColumnSort.h"
-#include "../src/Core/DisplayStyle.h"
-#include "../src/Core/FinderOpenDetector.h"
+#include "simplaylist/ColumnSort.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/FinderOpenDetector.h"
 #include "../src/Core/GroupCacheStore.h"
 #include "../src/Core/PlaylistChangeFlush.h"
 #include "../src/Core/PlaylistDelta.h"
-#include "../src/Core/PlaylistTarget.h"
+#include "simplaylist/PlaylistTarget.h"
 #include "../src/Core/PlaylistViewportSession.h"
-#include "../src/Core/SimPlaylistSettings.h"
+#include "simplaylist/SimPlaylistSettings.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Integration/PanelTargets.h"
 #include "FakePlaylistHost.h"
 #import "TestHarness.h"

@@ -12,6 +12,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "SimPlaylistDropPayload.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,8 +24,11 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistViewDataSource;
 @protocol SimPlaylistViewDelegate;
 
-namespace simplaylist { struct DisplayLayout; struct SimPlaylistSettings; }
+namespace simplaylist { struct DisplayLayout; }
+JL_COMPONENT_BEGIN(simplaylist)
+struct SimPlaylistSettings;
 namespace BrowserLinks { enum class LinkKind; }
+JL_COMPONENT_END
 
 @interface SimPlaylistView : NSView <NSDraggingSource, NSDraggingDestination, NSViewToolTipOwner>
 
@@ -38,7 +42,7 @@ namespace BrowserLinks { enum class LinkKind; }
 // Column definitions. Setting them sizes the document (-updateDocumentSize), as setting groupColumnWidth or
 // decorationGutterWidth does: each changes its width only.
 @property (nonatomic, strong) NSArray<ColumnDefinition *> *columns;
-// What the Rows style draws right of a row's title and artist, in order (K3; Core/RowsBand.h says where). nil, the default,
+// What the Rows style draws right of a row's title and artist, in order (K3; core/simplaylist/RowsBand.h says where). nil, the default,
 // is the built-in Duration alone; an empty list is no columns. Setting it drops Rows' texts and the link under the mouse,
 // and redraws a view drawing Rows.
 @property (nonatomic, copy, nullable) NSArray<ColumnDefinition *> *rowsColumns;
@@ -67,12 +71,12 @@ namespace BrowserLinks { enum class LinkKind; }
 @property (nonatomic, readonly) CGFloat headerHeight;
 @property (nonatomic, readonly) CGFloat albumArtSize;  // Preferred album art size (actual may be smaller)
 // What this panel's covers are decoded to, in pixels: the device pixels it draws them at, as far as
-// the store has them. See Core/ArtSize.h.
+// the store has them. See core/simplaylist/ArtSize.h.
 @property (nonatomic, readonly) int artPixels;
 // What a cover's arrival has to redraw. Empty if there's no art column in view.
 @property (nonatomic, readonly) NSRect artColumnRectInView;
 // Marks the art column outside what's in view, which draws nothing until it comes back into view, and then the
-// column there and nothing else. See Core/ArtColumnMarks.h. For whatever changes the visible rect, and for an
+// column there and nothing else. See core/simplaylist/ArtColumnMarks.h. For whatever changes the visible rect, and for an
 // answer that can't be in view.
 - (void)markArtColumnOutsideView;
 // SimPlaylistColumnsController is the one writer: it keeps the header bar and the fit in step.
@@ -209,7 +213,7 @@ namespace BrowserLinks { enum class LinkKind; }
 // 64 before the target (kWindowTracksBefore) and out to whole groups at both ends, so it can read more in all.
 @property (nonatomic, readonly) CGFloat windowPointsPerTrack;
 // Moves on with every reload of the layout, as the data source's layoutGeneration does: what the controller's style
-// switch pin (Core/StylePreview.h, ViewportMark) goes by to know no push came between two switches (p6-design D190).
+// switch pin (core/simplaylist/StylePreview.h, ViewportMark) goes by to know no push came between two switches (p6-design D190).
 @property (nonatomic, readonly) uint64_t reloadGeneration;
 // The viewport's position, pixel-exact: the track whose row is at the viewport's top, or else the first below it
 // within 50 rows, and the viewport's top less that track's row top, negative when header, subgroup or padding rows

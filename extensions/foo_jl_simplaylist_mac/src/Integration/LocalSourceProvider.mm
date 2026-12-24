@@ -37,16 +37,16 @@
 //  resolve of an album or artist row (U3-1 P4) goes over the current Build's tracks on the search queue: each formatted
 //  with the script the rows were grouped with, those whose key is the row's id kept, sorted by the same pattern, the
 //  abort checked every kContainerAbortStride tracks. Either resolve's tracks are then hashed there as a set (S43,
-//  Core/ShowHold.h), which the host reads inside on_resolved (localResolvedSet). Every job holds a place in the shutdown gate and its own abort;
+//  core/simplaylist/ShowHold.h), which the host reads inside on_resolved (localResolvedSet). Every job holds a place in the shutdown gate and its own abort;
 //  on_quit aborts them and no sink is called after it.
 //
-//  Scopes (U3-1 P6, H7; Core/LocalScope.h): the dedup marks where the library's tracks end, and the Build keeps how many
+//  Scopes (U3-1 P6, H7; core/simplaylist/LocalScope.h): the dedup marks where the library's tracks end, and the Build keeps how many
 //  it kept (libraryRows), its first rows. A scoped search searches as any other, then keeps its scope's hits: the own
 //  engine's by their rows, the core's through a handle-to-row map the first scoped search on a Build makes on the search
 //  queue and the Build keeps (no cost with the split off). The last hits stay unscoped, so the other scope's search of
 //  the same text reuses them. A container's resolve goes over its scope's rows alone.
 //
-//  Year, genre and BPM (S48; Core/TagValues.h, TrackFacets.h): a table of each track's, made on the search queue the first
+//  Year, genre and BPM (S48; core/simplaylist/TagValues.h, TrackFacets.h): a table of each track's, made on the search queue the first
 //  time a click on one (localResolveTag) or a typed bpm: needs it, and searched without an engine. A rebuild makes it on
 //  the build queue before it takes over, when the current Build has it, so typing never waits for it twice. Tag edits
 //  since are read again before its next use. Any failure on the way drops the table, and the next use makes it anew.
@@ -55,21 +55,22 @@
 #include "LocalSearch.h"
 
 #include "../../../../shared/jl_source_api.h"
-#include "../Core/ConfigDefaults.h"
+#include "simplaylist/ConfigDefaults.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/CorpusDedup.h"
-#include "../Core/LocalGroups.h"
-#include "../Core/LocalQuery.h"
-#include "../Core/LocalScope.h"
-#include "../Core/PlaylistEditHost.h"
+#include "simplaylist/LocalGroups.h"
+#include "simplaylist/LocalQuery.h"
+#include "simplaylist/LocalScope.h"
+#include "simplaylist/PlaylistEditHost.h"
 #if SIMPLAYLIST_PROBE
 #include "../Core/ProbeMainTime.h"
 #endif
 #include "../Core/SearchFold.h"
 #include "../Core/ShutdownGate.h"
-#include "../Core/TextIndex.h"
+#include "simplaylist/TextIndex.h"
 #include "../Core/TitleFormatHelper.h"
-#include "../Core/TrackFacets.h"
+#include "simplaylist/TrackFacets.h"
+#include "../Core/CoreNames.h"
 #include "PlayRouterService.h"
 #include "TagRead.h"
 
@@ -1159,7 +1160,7 @@ void searchOnQueue(Job &job) {
 uint32_t clampedTotal(size_t total) { return total > UINT32_MAX - 1 ? UINT32_MAX - 1 : (uint32_t)total; }
 
 // Hop 2's work, on the search queue: the first kWindow hits' album and artist keys, one script call a hit, grouped
-// (Core/LocalGroups.h); each row read from its group's first hit. A track with no album joins no album, one with no
+// (core/simplaylist/LocalGroups.h); each row read from its group's first hit. A track with no album joins no album, one with no
 // artist no artist. Never throws.
 void groupOnQueue(Job &job) {
     const uint64_t start = nowNs();

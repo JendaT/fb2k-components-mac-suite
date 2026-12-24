@@ -21,7 +21,8 @@
 
 #pragma once
 
-#include "TextIndex.h"
+#include "simplaylist/TextIndex.h"
+#include "CoreNames.h"
 
 #include <cstddef>
 #include <cstdint>

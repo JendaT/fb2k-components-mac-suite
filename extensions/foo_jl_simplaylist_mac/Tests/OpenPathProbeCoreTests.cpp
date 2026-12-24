@@ -6,7 +6,8 @@
 //  shots' config overlay and art rects. Pure C++, compiled standalone; run by Scripts/build.sh.
 //
 
-#include "../src/Core/LocalQuery.h"
+#include "simplaylist/LocalQuery.h"
+#include "../src/Core/CoreNames.h"
 #include "../src/Core/OpenPathProbeCore.h"
 #include "TestHarness.h"
 

@@ -6,7 +6,8 @@
 //
 
 #import "SimPlaylistStyleMenu.h"
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
+#include "../Core/CoreNames.h"
 #include "../Core/OpenPathTimers.h"
 
 NSString *const SimPlaylistStyleMenuLayoutTitle = @"Set by the layout";

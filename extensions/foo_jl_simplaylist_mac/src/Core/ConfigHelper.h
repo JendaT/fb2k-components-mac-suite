@@ -7,8 +7,9 @@
 
 #pragma once
 #include "../fb2k_sdk.h"
-#include "ConfigDefaults.h"
-#include "ConfigRead.h"
+#include "simplaylist/ConfigDefaults.h"
+#include "simplaylist/ConfigRead.h"
+#include "CoreNames.h"
 #include <cstring>
 #include <exception>
 #include <optional>
@@ -29,6 +30,7 @@ bool configOverlayWriteString(const char* key, const char* value);
 }  // namespace spl_probe
 #endif
 
+JL_COMPONENT_BEGIN(simplaylist)
 namespace simplaylist_config {
 
 // Config key prefix
@@ -108,13 +110,13 @@ static const char* const kGroupHeaderSpacing = "group_header_spacing";
 // All List header styles share the original Inline key. 0 = Close, 1/2 = full rows, 3 = Inset.
 static const char* const kInlineAlbumSpacing = "inline_album_spacing";
 
-// Display style (Core/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.
+// Display style (core/simplaylist/DisplayStyle.h): 0 = List, 1 = Rows, 2 = Grid. A style this build can't draw reads as List.
 static const char* const kDisplayStyle = "display_style";
 // Rows' group headers: 1 = light, 0 = none
 static const char* const kRowsGroupHeaders = "rows_group_headers";
 // Grid's tile size: 0 = small, 1 = medium, 2 = large
 static const char* const kGridTileSize = "grid_tile_size";
-// Display style by playlist kind (display-profiles design A.2, Core/KindStyle.h): linked playlists', the search
+// Display style by playlist kind (display-profiles design A.2, core/simplaylist/KindStyle.h): linked playlists', the search
 // view's and a source's radios' (S50).
 // -1 = "Same as Playlists" (display_style), 0 = List, 1 = Rows, 2 = Grid; missing, or any other value, reads as the default
 // (ConfigDefaults.h). Nothing writes a default: only the user's change writes one.
@@ -154,10 +156,10 @@ static const char* const kLibrarySelectionSortPattern = "library_selection_sort_
 static const char* const kSearchEngine = "search_engine";
 
 // The jl_search element's split of Local (U3-1 P6, H7; a test setting): 1 shows Local as two sources, Library and
-// Elsewhere (Core/LocalScope.h); 0 as one. Written by the search strip's right-click menu and Preferences.
+// Elsewhere (core/simplaylist/LocalScope.h); 0 as one. Written by the search strip's right-click menu and Preferences.
 static const char* const kSearchSplitLocal = "search_split_local";
 
-// The jl_search element's mode (unified-search design S43, Core/SearchElementPolicy.h): 1 Instant, the Browser fills while
+// The jl_search element's mode (unified-search design S43, core/simplaylist/SearchElementPolicy.h): 1 Instant, the Browser fills while
 // typing; any other value Preview. Written only when the user changes it, in the same two places.
 static const char* const kSearchMode = "search_mode";
 
@@ -172,7 +174,7 @@ static const char* const kFinderOpenTargetPlaylist = "finder_open_target_playlis
 static const char* const kLastSortPattern = "last_sort_pattern";
 
 // The welcome sheet answered (p8-design P8-3, Z5): the sheet version answered, kWelcomeSheetVersion (1 for 2.0), absent
-// until Skip or Done writes it (Core/WelcomeSheetPolicy.h, Integration/WelcomeCoordinator.mm).
+// until Skip or Done writes it (core/simplaylist/WelcomeSheetPolicy.h, Integration/WelcomeCoordinator.mm).
 static const char* const kWelcomeSeen = "welcome_seen";
 
 // Helper functions
@@ -557,4 +559,5 @@ inline const char* getDefaultColumnsJSON() {
 })JSON";
 }
 
-} // namespace simplaylist_config
+}  // namespace simplaylist_config
+JL_COMPONENT_END

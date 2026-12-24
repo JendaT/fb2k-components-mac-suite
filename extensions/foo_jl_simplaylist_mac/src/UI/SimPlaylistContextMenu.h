@@ -17,7 +17,8 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
-#include "../Core/BrowserLinks.h"
+#include "simplaylist/BrowserLinks.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

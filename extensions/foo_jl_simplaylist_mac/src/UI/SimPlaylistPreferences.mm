@@ -14,16 +14,17 @@
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
 #import "../Core/ColumnDefinition.h"
-#include "../Core/DisplayStyleOptions.h"
+#include "simplaylist/DisplayStyleOptions.h"
 #import "../Core/TitleFormatHelper.h"
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
-#include "../Core/KindStyle.h"
+#include "simplaylist/KindStyle.h"
 #include "../Core/PanelHostParams.h"
-#include "../Core/PatternWarnings.h"
-#include "../Core/PlaylistRef.h"
-#include "../Core/PrefsRules.h"
-#include "../Core/PrefsText.h"
+#include "simplaylist/PatternWarnings.h"
+#include "simplaylist/PlaylistRef.h"
+#include "simplaylist/PrefsRules.h"
+#include "simplaylist/PrefsText.h"
+#include "../Core/CoreNames.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SdkPlaylistHost.h"
@@ -92,7 +93,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, assign) double artDragBaseColumnWidth;  // From before the slider drag, kNoArtDrag between drags
 @end
 
-// The value right of Album Art's Size heading, and the cover cache's size (Core/PrefsText.h).
+// The value right of Album Art's Size heading, and the cover cache's size (core/simplaylist/PrefsText.h).
 static NSString *albumArtSizeText(long long pixels) {
     return [NSString stringWithFormat:@(simplaylist::prefs_text::kAlbumArtSizeFormat), pixels];
 }
@@ -346,7 +347,7 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 // The display style and its options as the panels read them (the loader accepts the style, clamps the options), and each
-// kind's style as accepted (Core/KindStyle.h's acceptedKindStyle; a missing key shows its default). Reads; writes nothing
+// kind's style as accepted (core/simplaylist/KindStyle.h's acceptedKindStyle; a missing key shows its default). Reads; writes nothing
 // (display-profiles design A.5: opening Preferences writes no key).
 - (void)loadDisplayStyleControls {
     const simplaylist::SimPlaylistSettings styleSettings = simplaylist::loadSettings();
@@ -421,7 +422,7 @@ static std::string shellDateText(int64_t seconds) {
 - (void)updateFieldsForPreset:(GroupPreset *)preset {
     _headerPatternField.stringValue = preset.headerPattern ?: @"";
     _subgroupPatternField.stringValue = preset.subgroupPattern ?: @"";
-    // The box shows the option on only with a pattern (Core/PrefsRules.h): a stored flag with no pattern reads as off, as
+    // The box shows the option on only with a pattern (core/simplaylist/PrefsRules.h): a stored flag with no pattern reads as off, as
     // the next save stores it.
     _groupPatternField.stringValue = preset.groupingPattern ?: @"";
     _groupPatternCheckbox.state =
@@ -432,7 +433,7 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 // "Use different pattern for the group" can be ticked only while the header pattern isn't empty, and its field takes input
-// only while the box is ticked too (Core/PrefsRules.h). The field's line shows only while it does: a preview under a pattern
+// only while the box is ticked too (core/simplaylist/PrefsRules.h). The field's line shows only while it does: a preview under a pattern
 // that isn't in use would read as one that is.
 - (void)refreshGroupPatternControls {
     const bool header = _headerPatternField.stringValue.length > 0;
@@ -442,7 +443,7 @@ static std::string shellDateText(int64_t seconds) {
     [self refreshGroupPatternWarning];
 }
 
-// The typo line for a pattern (Core/PatternWarnings.h, p9-design P9-3): known typos only, never "unknown" fields, as
+// The typo line for a pattern (core/simplaylist/PatternWarnings.h, p9-design P9-3): known typos only, never "unknown" fields, as
 // custom tags are valid in foobar2000. nil when there is none.
 + (NSString *)warningForPattern:(NSString *)pattern {
     if (pattern.length == 0) return nil;
@@ -451,7 +452,7 @@ static std::string shellDateText(int64_t seconds) {
     return [NSString stringWithUTF8String:warning.c_str()];
 }
 
-// The note for a pattern holding a field that reads a tag of its own name, such as %albumartist% (Core/PatternWarnings.h,
+// The note for a pattern holding a field that reads a tag of its own name, such as %albumartist% (core/simplaylist/PatternWarnings.h,
 // P9-Q, D356): the trade-off between it and foobar2000's own field. A sort pattern gets only the notes that hold for
 // sorting. nil when there is none.
 + (NSString *)noteForPattern:(NSString *)pattern use:(simplaylist::PatternUse)use {
@@ -925,7 +926,7 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
     [_controls enableSettingsForSelectedStyles];
 }
 
-// The chosen item's one key write (Core/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then
+// The chosen item's one key write (core/simplaylist/DisplayStyleOptions.h), stored as the Display Style menu stores its choices, then
 // SettingsChanged, as Header Display posts, so every panel applies it. A style or an option is a kLayout change: no panel
 // detects again. No preview here: a choice applies at once.
 - (void)storeDisplayStyleItemOf:(NSPopUpButton *)popup control:(simplaylist::DisplayStylePrefsControl)control {

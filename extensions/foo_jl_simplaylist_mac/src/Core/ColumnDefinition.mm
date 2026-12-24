@@ -8,7 +8,8 @@
 // foobar2000 SDK so Tests/ColumnDefinitionTests.mm can link it standalone.
 // Everything config-backed or SDK-backed lives in ColumnDefinitionStore.mm.
 #import "ColumnDefinition.h"
-#include "TagEditRules.h"
+#include "simplaylist/TagEditRules.h"
+#include "CoreNames.h"
 
 NSString *const ColumnIdPrefixBuiltin = @"builtin.";
 NSString *const ColumnIdPrefixSDK = @"sdk.";

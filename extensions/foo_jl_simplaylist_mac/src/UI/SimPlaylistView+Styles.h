@@ -19,8 +19,9 @@
 #pragma once
 
 #import "SimPlaylistView.h"
-#include "../Core/DisplayStyle.h"
-#include "../Core/GridLayout.h"
+#include "simplaylist/DisplayStyle.h"
+#include "simplaylist/GridLayout.h"
+#include "../Core/CoreNames.h"
 
 #include <cstdint>
 #include <memory>
