@@ -22,6 +22,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | – |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | – |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.2 | – |
+| [LAN Remote](#lan-remote) | Phone web remote: playback, playlists and fine dB volume over your local network | 0.1.0 | [📖](docs/remote.md) |
 
 ---
 
@@ -248,6 +249,38 @@ Each effect registers as a separate DSP in foobar2000's chain (Preferences > Pla
 
 ---
 
+### LAN Remote
+
+Control foobar2000 from your phone's browser. The component runs a small web server on your Mac; open its address on any phone, tablet or computer on the same Wi-Fi. No app to install.
+
+| Now Playing | Playlists | Now Playing (Light) | Playlists (Light) |
+|-------------|-----------|---------------------|-------------------|
+| ![LAN Remote Now Playing screen, dark theme](docs/images/remote-now-playing-dark.png) | ![LAN Remote playlist list, dark theme](docs/images/remote-playlists-dark.png) | ![LAN Remote Now Playing screen, light theme](docs/images/remote-now-playing-light.png) | ![LAN Remote playlist list, light theme](docs/images/remote-playlists-light.png) |
+
+**Features:**
+- Now playing (title, artist, album) with a progress bar; tap it to seek
+- Play/pause, stop, previous and next
+- Fine volume control in dB: a slider over an adjustable range, and −/+ buttons with a selectable step (0.1 to 2 dB) that repeat when held
+- Volume ceiling: + never goes above the slider's top, so a quiet setting can't jump loud by accident
+- The playing playlist under the controls: tap a track to play it
+- Playlist browser: all playlists, their tracks, tap to play; the playing one is highlighted
+- Playlist Organizer folders, from its path-encoded playlist names
+- Themes: System, Dark, Light, High contrast, plus Dim and Red for use at night
+- Local network only, off until you turn it on; phones pair with a code in the QR link
+
+**Setup:**
+1. Open Preferences > Tools > LAN Remote, turn on **Enable remote control** and check that it says "Listening on port 8890"
+2. Scan the QR code with your phone, or type the link shown. The link carries the pairing code
+3. Add the page to your home screen so the remote is one tap away, like an app:
+   - **Android (Chrome):** ⋮ menu > **Add to Home screen**
+   - **iPhone / iPad (Safari):** Share button > **Add to Home Screen**
+
+The first time it starts, macOS may ask whether foobar2000 may accept incoming network connections. Click Allow.
+
+> **Tip:** Give your Mac a fixed address on your router (a DHCP reservation). The home screen shortcut stores the address, so it stops working if the Mac's address changes.
+
+---
+
 ## Downloads
 
 | Component | Download | Forum |
@@ -264,6 +297,7 @@ Each effect registers as a separate DSP in foobar2000's chain (Preferences > Pla
 | Queue Manager | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=Queue+Manager) | [Hydrogenaudio](https://hydrogenaudio.org/index.php/topic,129975.new.html) |
 | Last.fm Scrobbler | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=scrobble) | TBD |
 | Effects DSP | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=effects-dsp) | TBD |
+| LAN Remote | [All Releases](https://github.com/JendaT/fb2k-components-mac-suite/releases?q=remote) | TBD |
 
 ## Installation
 
@@ -345,6 +379,7 @@ cd extensions/foo_jl_<name>_mac  # e.g., foo_jl_simplaylist_mac
 - [Spectrogram](docs/spectrogram.md) - Features, configuration, and usage
 - [Level Meter](docs/levelmeter.md) - Features, configuration, and usage
 - [BPM Analyzer](docs/bpm.md) - Commands, sources, and how the analysis works
+- [LAN Remote](docs/remote.md) - Setup, features, security and API
 
 ### Development
 - [Knowledge Base](knowledge_base/) - SDK patterns and best practices

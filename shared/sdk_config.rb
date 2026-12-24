@@ -91,7 +91,8 @@ module Fb2kVersions
     "levelmeter" => "LEVELMETER_VERSION",
     "intake" => "INTAKE_VERSION",
     "shell" => "SHELL_VERSION",
-    "bpm" => "BPM_VERSION"
+    "bpm" => "BPM_VERSION",
+    "remote" => "REMOTE_VERSION"
   }
 
   # Parse version.h and extract versions

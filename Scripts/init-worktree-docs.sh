@@ -28,6 +28,7 @@ DISPLAY_NAMES=(
     [levelmeter]="Level Meter"
     [shell]="JL Shell"
     [bpm]="BPM Analyzer"
+    [remote]="LAN Remote"
 )
 
 # Generate BACKLOG.md for a component

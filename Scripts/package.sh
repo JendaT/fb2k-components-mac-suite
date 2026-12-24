@@ -56,6 +56,8 @@ typeset -A DIR_MAP=(
     ["bpm"]="jl_bpm"
     ["jl_bpm"]="jl_bpm"
     ["intake"]="jl_intake"
+    ["remote"]="jl_remote"
+    ["jl_remote"]="jl_remote"
 )
 
 if [ -z "$1" ]; then
@@ -78,6 +80,7 @@ if [ -z "$1" ]; then
     echo "  playback-controls - Playback Controls"
     echo "  bpm            - BPM Analyzer"
     echo "  intake         - Intake"
+    echo "  remote         - LAN Remote"
     exit 1
 fi
 
@@ -86,7 +89,7 @@ DIR_NAME="${DIR_MAP[$INPUT_NAME]}"
 
 if [ -z "$DIR_NAME" ]; then
     echo "Error: Unknown extension '$INPUT_NAME'"
-    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter, bpm, shell, playback-controls, intake"
+    echo "Valid names: simplaylist, plorg, waveform-seekbar, scrobble, albumart, queue_manager, biography, tidal, spectrum, vectorscope, spectrogram, levelmeter, bpm, shell, playback-controls, intake, remote"
     exit 1
 fi
 

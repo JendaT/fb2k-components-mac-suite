@@ -76,3 +76,7 @@
 // BPM Analyzer
 #define BPM_VERSION "0.1.0"
 #define BPM_VERSION_INT 010
+
+// LAN Remote
+#define REMOTE_VERSION "0.1.0"
+#define REMOTE_VERSION_INT 010
