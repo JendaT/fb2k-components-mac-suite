@@ -68,7 +68,7 @@ Rules:
 
 `core/common/tests/Fakes.h` has `ManualClock`, `ManualExecutor` (`runMain()`, `runLane(name)`, `advance(ms)`), `MemoryFiles` (can fail the nth call and turn unreachable), `FakeHttp`, `FakeProcesses`, `FixedTextMeasurer`.
 
-The CMake Windows build also produces the tests. Wine 11 is on this Mac and has started foobar2000 x64; running our tests under it is untested and is tried in wave 0. If it fails, Windows tests are compile-only until there is a Windows machine.
+The CMake Windows build also produces the tests. They run under Wine 11 on this Mac (tried in wave 0, section 19).
 
 ## 3. core/common
 
@@ -1650,7 +1650,7 @@ Contracts between components (play router, playlist kinds, source, decorator, st
 |---|---:|
 | checkout | 0.1 GB (measured) |
 | Mac component build | 0.25 GB; SimPlaylist 1 GB |
-| `build/core-mac` and `build/core-win` | about 0.3 GB (estimate; measure in wave 0) |
+| `build/core-mac` and `build/core-win` | 1.3 MB and 0.9 MB (measured in wave 0 with the 26 headers and one test program; every Windows test adds under 1 MB of program). They grow with the code, but stay small beside a component build |
 
 - **At most 9 build trees at once: 8 components and SimPlaylist**, about 6.6 GB. The remainder is for the shared SDK libraries, fixtures and builds with sanitizers. If less than 8 GB is free, no new tree is started.
 - **One build at a time**, on the whole machine: component builds, test runs and installs. The rule in `CLAUDE.md` allows one agent that builds; the others report "not built" and the orchestrator builds each in turn. A syntax check of single files needs no turn.
@@ -1780,3 +1780,32 @@ Where this section differs from an earlier one, this section holds.
 10. **Order on Windows:** SimPlaylist first, as the user asked, then the order in section 13. Windows work starts in its own worktree (`dev/windows`) once the Mac components pass on the core.
 11. **App checks** run in the probe sandbox, not in the user's profile. Steps marked "app:" that need the daily profile are listed as open.
 12. **Wave 0** runs steps 3 to 9 and 11 in parallel worktrees after step 1, since the headers in section 3 are fixed. Steps 10 and 12 follow in sequence.
+
+## 19. Results of wave 0, steps 1 and 2
+
+**Wine runs our tests.** `ctest` starts each Windows program through Wine by itself: the toolchain file sets the emulator and the prefix in the toolchain folder. A scratch program with threads, condition variables, atomic waits, exceptions, `strtod`, `printf`, `random_device` and a fixture file passed 13 of 13 checks on Wine's own C runtime and 12 of 13 on Microsoft's static one. The first program after a pause takes about 5 seconds, while Wine's server starts.
+
+**The one difference is real:** `printf("%.0f", 0.5)` gives `0` on the Mac and `1` with Microsoft's static runtime. `num::fixed` must therefore round ties itself, not through the C runtime.
+
+**Core tests link the static runtime** (`/MT`), so that they run Microsoft's code and not Wine's copy of it.
+
+**SDK libraries for Windows:** `cmake/build_sdk_libs.sh` builds them once into `fb2k-sdk-libs` in the toolchain folder (13 MB). `cmake/fb2k_sdk.cmake` uses them from there without a setting, and builds them from source if they are missing.
+
+### Commands, from the worktree's root
+
+```bash
+# Core on the Mac
+cmake -S core -B build/core-mac -G Ninja && cmake --build build/core-mac && ctest --test-dir build/core-mac --output-on-failure
+# Core for Windows, tests under Wine
+cmake -S core -B build/core-win -G Ninja --toolchain "$PWD/cmake/win-x64-clang-cl.cmake" && cmake --build build/core-win && ctest --test-dir build/core-win --output-on-failure
+# A component, from its folder; then its services and exported names, before build/ is deleted
+../../core/tools/build_slot.sh ./Scripts/build.sh --clean --regenerate && ../../shared/scripts/check_services.sh <component>
+```
+
+### Conventions
+
+- A component is on the core once `core/<component>/CMakeLists.txt` exists. It holds one line, `jl_component(<component>)`, with `LIBS jl_sqlite jl_gzip` if needed. Until then the helpers only add search paths, so `services.txt` can lie in the folder beforehand.
+- Sources lie flat in `core/<component>`; the only subfolders are `fb2k`, `third_party` and `tests`. Tests are `tests/*Tests.cpp`, and on the Mac also `*Tests.mm`. The layer check refuses any other folder.
+- Two source files of one component, `core/common` and `shared/mac` included, can't share a name: the generator stops.
+- `core/check_layers.sh` also refuses `from_chars` and `to_chars` outside `common/Numbers.cpp`, and names that are macros on Windows, such as `near` and `far`.
+- `core/<component>/services.txt` was recorded in wave 0 from every component as it was. A step that adds or removes a service on purpose changes it by hand.
