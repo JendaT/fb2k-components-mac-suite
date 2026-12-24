@@ -134,4 +134,8 @@ static BOOL sameScrobble(ScrobbleTrack *a, ScrobbleTrack *b) {
     return [_pendingQueue copy];
 }
 
+- (NSArray<ScrobbleTrack *> *)tracksToPersist {
+    return [_inFlightQueue arrayByAddingObjectsFromArray:_pendingQueue];
+}
+
 @end

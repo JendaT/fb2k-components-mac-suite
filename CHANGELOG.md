@@ -593,6 +593,7 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 - **Preferences title**: Same size as foobar2000's own page titles.
 
 #### Fixed
+- **Lost scrobbles**: Scrobbles made while offline, or being sent when foobar2000 quits or crashes, are kept and sent later instead of discarded.
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
 - **Fast switching**: A late reply no longer overwrites the screen now shown.
 

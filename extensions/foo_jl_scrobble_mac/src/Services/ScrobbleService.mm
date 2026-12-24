@@ -231,9 +231,7 @@
 }
 
 - (void)handleScrobbleError:(NSError*)error tracks:(NSArray<ScrobbleTrack*>*)tracks {
-    LastFmErrorCode code = (LastFmErrorCode)error.code;
-
-    switch (ScrobbleActionForErrorCode(code)) {
+    switch (ScrobbleActionForError(error)) {
         case ScrobbleErrorActionReauth:
             [[LastFmAuth shared] signOut];
             self.state = ScrobbleServiceStateUnauthenticated;
@@ -272,10 +270,13 @@
 - (void)scheduleRetry:(NSTimeInterval)delay {
     self.state = ScrobbleServiceStateSleeping;
 
+    [_retryTimer invalidate];
     __weak typeof(self) weakSelf = self;
     _retryTimer = [NSTimer scheduledTimerWithTimeInterval:delay
                                                   repeats:NO
                                                     block:^(NSTimer* timer) {
+        // Signed out or shut down while waiting: the state has moved on
+        if (!weakSelf || weakSelf.state != ScrobbleServiceStateSleeping) return;
         weakSelf.state = ScrobbleServiceStateIdle;
         [weakSelf processQueue];
     }];
@@ -317,7 +318,7 @@
             FB2K_console_formatter() << "[Scrobble] Now Playing error: "
                 << error.localizedDescription.UTF8String;
             // Check for auth errors
-            if (LastFmErrorRequiresReauth((LastFmErrorCode)error.code)) {
+            if (ScrobbleActionForError(error) == ScrobbleErrorActionReauth) {
                 [[LastFmAuth shared] signOut];
             }
         }

@@ -113,6 +113,18 @@
             return;
         }
 
+        // An HTTP failure without an API error code is a server problem
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]]
+            ? ((NSHTTPURLResponse*)response).statusCode : 200;
+        if (status < 200 || status > 299) {
+            NSError* httpError = LastFmMakeError(LastFmErrorOperationFailed,
+                [NSString stringWithFormat:@"HTTP %ld", (long)status]);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                completion(nil, httpError);
+            });
+            return;
+        }
+
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(json, nil);
         });
@@ -480,7 +492,10 @@
 
         NSInteger accepted = 0;
         NSInteger ignored = 0;
-        [LastFmResponseParser scrobbleResponse:response accepted:&accepted ignored:&ignored];
+        if (![LastFmResponseParser scrobbleResponse:response accepted:&accepted ignored:&ignored]) {
+            completion(0, 0, LastFmMakeError(LastFmErrorOperationFailed, @"Unexpected scrobble response"));
+            return;
+        }
         completion(accepted, ignored, nil);
     }];
 }

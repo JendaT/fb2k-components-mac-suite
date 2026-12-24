@@ -49,6 +49,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly) NSUInteger inFlightCount;
 @property (nonatomic, readonly) NSArray<ScrobbleTrack *> *pendingTracks;
 
+/// In-flight then pending: everything not yet confirmed by the server, so
+/// quitting while a batch is being sent does not lose it
+@property (nonatomic, readonly) NSArray<ScrobbleTrack *> *tracksToPersist;
+
 @end
 
 NS_ASSUME_NONNULL_END

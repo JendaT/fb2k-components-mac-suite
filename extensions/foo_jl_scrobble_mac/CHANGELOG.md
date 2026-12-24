@@ -18,6 +18,7 @@ All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in
 - **Preferences title**: Same size as foobar2000's own page titles.
 
 ### Fixed
+- **Lost scrobbles**: Scrobbles made while offline, or being sent when foobar2000 quits or crashes, are kept and sent later instead of discarded.
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
 - **Fast switching**: A late reply no longer overwrites the screen now shown.
 - **Refresh in Tracks view**: Refresh Now and Chart Period no longer load charts while Recent Tracks is shown.

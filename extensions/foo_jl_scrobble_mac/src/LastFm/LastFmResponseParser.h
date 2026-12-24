@@ -20,8 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
 @interface LastFmResponseParser : NSObject
 
 /// track.scrobble: accepted/ignored counts from scrobbles.@attr
-/// (both 0 when the response shape is unexpected)
-+ (void)scrobbleResponse:(NSDictionary *)response
+/// (both 0 when the response shape is unexpected). Returns NO when the counts
+/// are missing: the reply does not confirm that anything was scrobbled.
++ (BOOL)scrobbleResponse:(NSDictionary *)response
                 accepted:(NSInteger *)accepted
                  ignored:(NSInteger *)ignored;
 

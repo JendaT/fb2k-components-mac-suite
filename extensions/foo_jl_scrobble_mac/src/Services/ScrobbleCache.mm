@@ -72,6 +72,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     });
 
     [self notifyChange];
+    [self debouncedSave];
 }
 
 - (NSArray<ScrobbleTrack*>*)dequeueTracksWithCount:(NSUInteger)count {
@@ -219,7 +220,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     // Snapshot and write without blocking main thread. The write is queued
     // from inside the snapshot block, so writes run in snapshot order.
     dispatch_async(_syncQueue, ^{
-        NSArray* toSave = self.queueModel.pendingTracks;
+        NSArray* toSave = self.queueModel.tracksToPersist;
         NSString* path = [self cacheFilePath];
 
         dispatch_async(self.writeQueue, ^{
@@ -232,7 +233,7 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
     __block NSArray* toSave = nil;
     __block NSString* path = nil;
     dispatch_sync(_syncQueue, ^{
-        toSave = self.queueModel.pendingTracks;
+        toSave = self.queueModel.tracksToPersist;
         path = [self cacheFilePath];
     });
 

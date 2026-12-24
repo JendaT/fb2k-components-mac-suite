@@ -10,19 +10,21 @@
 
 @implementation LastFmResponseParser
 
-+ (void)scrobbleResponse:(NSDictionary *)response
++ (BOOL)scrobbleResponse:(NSDictionary *)response
                 accepted:(NSInteger *)accepted
                  ignored:(NSInteger *)ignored {
     *accepted = 0;
     *ignored = 0;
 
     NSDictionary *scrobbles = response[@"scrobbles"];
-    if (![scrobbles isKindOfClass:[NSDictionary class]]) return;
+    if (![scrobbles isKindOfClass:[NSDictionary class]]) return NO;
     NSDictionary *attr = scrobbles[@"@attr"];
-    if (![attr isKindOfClass:[NSDictionary class]]) return;
+    if (![attr isKindOfClass:[NSDictionary class]]) return NO;
+    if (!attr[@"accepted"]) return NO;
 
     *accepted = [attr[@"accepted"] integerValue];
     *ignored = [attr[@"ignored"] integerValue];
+    return YES;
 }
 
 + (BOOL)nowPlayingConfirmedInResponse:(NSDictionary *)response {

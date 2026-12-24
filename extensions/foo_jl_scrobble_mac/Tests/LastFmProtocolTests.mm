@@ -141,13 +141,17 @@ int main(void) {
     {
         g_context = "scrobbleResponse";
         NSInteger accepted = -1, ignored = -1;
-        [LastFmResponseParser scrobbleResponse:@{
+        BOOL confirmed = [LastFmResponseParser scrobbleResponse:@{
             @"scrobbles": @{@"@attr": @{@"accepted": @"48", @"ignored": @"2"}}
         } accepted:&accepted ignored:&ignored];
+        CHECK(confirmed, "counts confirm the scrobble");
         CHECK(accepted == 48 && ignored == 2, "string counts parsed");
 
-        [LastFmResponseParser scrobbleResponse:@{@"scrobbles": @"nope"}
+        confirmed = [LastFmResponseParser scrobbleResponse:@{@"scrobbles": @"nope"}
                                       accepted:&accepted ignored:&ignored];
+        CHECK(!confirmed, "malformed shape does not confirm");
+        CHECK(![LastFmResponseParser scrobbleResponse:@{} accepted:&accepted ignored:&ignored],
+              "empty reply does not confirm");
         CHECK(accepted == 0 && ignored == 0, "malformed shape yields zeros");
     }
 
@@ -284,6 +288,26 @@ int main(void) {
               "bad params -> drop");
         CHECK(ScrobbleActionForErrorCode(LastFmErrorInvalidMethod) == ScrobbleErrorActionDrop,
               "bad method -> drop");
+    }
+
+    // --- ScrobblePolicy: only Last.fm's own rejections may drop a scrobble ---
+    {
+        g_context = "policy-domain";
+        NSError *offline = [NSError errorWithDomain:NSURLErrorDomain
+                                               code:NSURLErrorNotConnectedToInternet userInfo:nil];
+        NSError *timeout = [NSError errorWithDomain:NSURLErrorDomain
+                                               code:NSURLErrorTimedOut userInfo:nil];
+        NSError *notJSON = [NSError errorWithDomain:NSCocoaErrorDomain code:3840 userInfo:nil];
+        // Same number as LastFmErrorInvalidParameters, different domain
+        NSError *otherSix = [NSError errorWithDomain:NSPOSIXErrorDomain code:6 userInfo:nil];
+        CHECK(ScrobbleActionForError(offline) == ScrobbleErrorActionRetry, "offline -> retry");
+        CHECK(ScrobbleActionForError(timeout) == ScrobbleErrorActionRetry, "timeout -> retry");
+        CHECK(ScrobbleActionForError(notJSON) == ScrobbleErrorActionRetry, "not JSON -> retry");
+        CHECK(ScrobbleActionForError(otherSix) == ScrobbleErrorActionRetry, "foreign code 6 -> retry");
+        CHECK(ScrobbleActionForError(LastFmMakeError(LastFmErrorInvalidParameters, @"x"))
+              == ScrobbleErrorActionDrop, "Last.fm code 6 -> drop");
+        CHECK(ScrobbleActionForError(LastFmMakeError(LastFmErrorInvalidSessionKey, @"x"))
+              == ScrobbleErrorActionReauth, "Last.fm code 9 -> reauth");
     }
 
     // --- ScrobblePolicy: backoff doubles, capped at 5 minutes ---
