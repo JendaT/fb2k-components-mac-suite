@@ -176,3 +176,10 @@ foreach(_dir ${_first})
     add_subdirectory(${_dir})
   endif()
 endforeach()
+
+# The platform's adapters, for their own tests. Not part of core: the layer check doesn't read them.
+if(APPLE)
+  add_subdirectory("${JL_CORE_DIR}/../shared/mac" shared_mac)
+elseif(WIN32)
+  add_subdirectory("${JL_CORE_DIR}/../windows/common" windows_common)
+endif()
