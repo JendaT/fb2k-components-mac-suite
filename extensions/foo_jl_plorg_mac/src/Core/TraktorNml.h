@@ -13,6 +13,9 @@
 
 #pragma once
 
+#include "PlorgCore.h"
+#include "plorg/NmlLocation.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -37,13 +40,6 @@ public:
 private:
     explicit NmlBytes(std::string text) : _text(std::move(text)) {}
     std::string _text;
-};
-
-// Where Traktor says a file is, XML-decoded but otherwise as stored:
-// volume "Disk", dir "/:folder/:sub/:", file "01 Track.flac".
-struct NmlLocation {
-    std::string volume, volumeId, dir, file;
-    std::string key() const { return volume + dir + file; }  // a playlist's PRIMARYKEY
 };
 
 struct NmlNode {

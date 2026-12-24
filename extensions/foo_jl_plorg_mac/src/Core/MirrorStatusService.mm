@@ -14,6 +14,7 @@
 
 #import "MirrorStatusService.h"
 #import "ConfigHelper.h"
+#include "MirrorWalk.h"
 
 #import <DiskArbitration/DiskArbitration.h>
 

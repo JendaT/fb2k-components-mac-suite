@@ -8,6 +8,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/TraktorNml.h"
 #include "../src/Core/TraktorPathMap.h"
 
 #include <cstdio>
@@ -92,6 +93,10 @@ static std::unique_ptr<NmlDocument> collection(const std::vector<NmlLocation> &l
         exit(1);
     }
     return doc;
+}
+
+static std::vector<FolderStat> statsOf(const NmlDocument &doc) {
+    return folderStats(doc.entryCount(), [&](size_t i) { return doc.entryLocation(i); });
 }
 
 int main(void) {
@@ -228,7 +233,7 @@ int main(void) {
         add(1, "boot", "/:Volumes/:");
         add(1, "bad", "nonsense");
         auto doc = collection(all);
-        std::vector<FolderStat> stats = folderStats(*doc);
+        std::vector<FolderStat> stats = statsOf(*doc);
 
         auto count = [&](const char *volume, const char *prefix, const char *top) -> size_t {
             for (const FolderStat &s : stats) {
@@ -263,7 +268,7 @@ int main(void) {
         }
         CHECK(suggestRules(stats, kShare, {"hq", "sets"}, 15).size() == 5, "a lower limit");
         CHECK(suggestRules(stats, kShare, {}).empty() && suggestRules({}, kShare, {"hq"}).empty(), "nothing to go by");
-        CHECK(folderStats(*collection({})).empty(), "an empty collection");
+        CHECK(statsOf(*collection({})).empty(), "an empty collection");
     }
 
     printf("TraktorPathMap tests: %d checks, %d failures\n", g_checks, g_failures);

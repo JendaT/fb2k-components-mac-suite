@@ -91,6 +91,7 @@ VOLUMESYNC_PID=$!
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/MirrorIndexTests.mm" \
     "$PROJECT_DIR/src/Core/MirrorIndex.mm" \
+    "$PROJECT_DIR/src/Core/MirrorWalk.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/mirrorindex_tests" &
 MIRRORINDEX_PID=$!

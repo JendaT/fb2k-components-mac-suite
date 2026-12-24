@@ -589,7 +589,9 @@ std::vector<FolderRule> defaultRules(const NmlDocument &doc, const RuleHints &hi
         rule.newTracks = true;
         rules.push_back(std::move(rule));
     }
-    for (FolderRule &rule : suggestRules(folderStats(doc), hints.shareFolder, hints.shareTopFolders)) {
+    const std::vector<FolderStat> stats =
+        folderStats(doc.entryCount(), [&](size_t i) { return doc.entryLocation(i); });
+    for (FolderRule &rule : suggestRules(stats, hints.shareFolder, hints.shareTopFolders)) {
         if (rule.volume == hints.bootVolume && rule.prefix.empty()) continue;
         rules.push_back(std::move(rule));
     }

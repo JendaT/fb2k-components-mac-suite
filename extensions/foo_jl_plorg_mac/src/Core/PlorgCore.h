@@ -13,3 +13,4 @@ JL_COMPONENT_BEGIN(plorg)
 JL_COMPONENT_END
 
 namespace plorg_link { using namespace jl::plorg; }
+namespace plorg_mirror { using namespace jl::plorg; }

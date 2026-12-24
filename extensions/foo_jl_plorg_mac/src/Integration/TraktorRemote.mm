@@ -12,6 +12,7 @@
 #import "../Core/MirrorStatusService.h"
 #include "../Core/LocalTrackIndex.h"
 #include "../Core/MirrorIndex.h"
+#include "../Core/MirrorWalk.h"
 #include "../Core/TraktorCollectionFile.h"
 #include "../Core/TraktorSync.h"
 

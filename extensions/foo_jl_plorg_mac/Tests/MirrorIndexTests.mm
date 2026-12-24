@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/MirrorIndex.h"
+#include "../src/Core/MirrorWalk.h"
 
 #include <fcntl.h>
 #include <sys/stat.h>

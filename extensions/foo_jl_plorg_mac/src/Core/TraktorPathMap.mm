@@ -7,7 +7,7 @@
 
 #include "TraktorPathMap.h"
 
-#include <CoreFoundation/CoreFoundation.h>
+#include "plorg/Folding.h"
 
 #include <algorithm>
 #include <utility>
@@ -17,50 +17,6 @@ namespace plorg_link {
 namespace {
 
 const char kVolumes[] = "Volumes";
-
-bool isASCII(const std::string &s) {
-    for (char c : s) {
-        if ((unsigned char)c >= 0x80) return false;
-    }
-    return true;
-}
-
-std::string asciiLower(std::string s) {
-    for (char &c : s) {
-        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
-    }
-    return s;
-}
-
-// nullptr when s is not valid UTF-8.
-CFMutableStringRef copyMutable(const std::string &s) {
-    CFStringRef str = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)s.data(), (CFIndex)s.size(),
-                                              kCFStringEncodingUTF8, false);
-    if (!str) return nullptr;
-    CFMutableStringRef m = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, str);
-    CFRelease(str);
-    return m;
-}
-
-std::string takeUTF8(CFMutableStringRef m) {
-    CFRange all = CFRangeMake(0, CFStringGetLength(m));
-    CFIndex size = 0;
-    CFStringGetBytes(m, all, kCFStringEncodingUTF8, 0, false, nullptr, 0, &size);
-    std::string out((size_t)size, '\0');
-    if (size > 0) {
-        CFStringGetBytes(m, all, kCFStringEncodingUTF8, 0, false, (UInt8 *)&out[0], size, &size);
-    }
-    CFRelease(m);
-    return out;
-}
-
-std::string nfc(const std::string &s) {
-    if (isASCII(s)) return s;
-    CFMutableStringRef m = copyMutable(s);
-    if (!m) return s;
-    CFStringNormalize(m, kCFStringNormalizationFormC);
-    return takeUTF8(m);
-}
 
 // The names in a POSIX path. false when it has "." or ".." in it.
 bool splitPath(const std::string &path, std::vector<std::string> &out) {
@@ -154,25 +110,14 @@ std::string withoutTrailingSlash(std::string path) {
 
 } // namespace
 
-std::string foldPath(const std::string &posix) {
-    if (isASCII(posix)) return asciiLower(posix);
-    CFMutableStringRef m = copyMutable(posix);
-    if (!m) return asciiLower(posix);  // not UTF-8: raw bytes
-    // Decompose, fold case, compose: NFD and NFC input meet in one form.
-    CFStringNormalize(m, kCFStringNormalizationFormD);
-    CFStringFold(m, kCFCompareCaseInsensitive, nullptr);
-    CFStringNormalize(m, kCFStringNormalizationFormC);
-    return takeUTF8(m);
-}
-
 TraktorPathMap::TraktorPathMap(std::vector<FolderRule> rules, std::vector<FolderAlias> aliases) {
     for (FolderRule &r : rules) {
         Rule rule;
         std::vector<std::string> folder;
         if (r.folder.empty() || r.folder[0] != '/') continue;
-        if (!splitPath(r.folder, folder) || !splitPath(nfc(r.prefix), rule.prefix)) continue;
+        if (!splitPath(r.folder, folder) || !splitPath(composedPath(r.prefix), rule.prefix)) continue;
         r.folder = withoutTrailingSlash(r.folder);
-        rule.volume = nfc(r.volume);
+        rule.volume = composedPath(r.volume);
         rule.prefixFolded = folded(rule.prefix);
         rule.folderFolded = folded(folder);
         rule.rule = std::move(r);
@@ -190,7 +135,7 @@ TraktorPathMap::TraktorPathMap(std::vector<FolderRule> rules, std::vector<Folder
 }
 
 bool TraktorPathMap::toHub(const NmlLocation &loc, std::string &posix) const {
-    const std::string volume = nfc(loc.volume);
+    const std::string volume = composedPath(loc.volume);
     std::vector<std::string> names, foldedNames;
     const Rule *best = nullptr;
     for (const Rule &r : _rules) {
@@ -225,7 +170,7 @@ bool TraktorPathMap::toTraktor(const std::string &posix,
                                const std::map<std::string, std::string> &volumeNameByUUID, Target &out) const {
     if (posix.empty() || posix[0] != '/' || posix.back() == '/') return false;
     std::vector<std::string> names;
-    if (!splitPath(nfc(hubPath(posix)), names) || names.empty()) return false;
+    if (!splitPath(composedPath(hubPath(posix)), names) || names.empty()) return false;
     const std::vector<std::string> foldedNames = folded(names);
 
     // The rules with the longest folder decide, whether they take new tracks
@@ -248,7 +193,7 @@ bool TraktorPathMap::toTraktor(const std::string &posix,
         if (!r.rule.newTracks || r.folderFolded.size() != longest || !startsWith(foldedNames, r.folderFolded)) continue;
         auto named = r.rule.volumeUUID.empty() ? volumeNameByUUID.end() : volumeNameByUUID.find(r.rule.volumeUUID);
         bool connected = r.rule.volumeUUID.empty() || named != volumeNameByUUID.end();
-        const std::string volume = named != volumeNameByUUID.end() ? nfc(named->second) : r.volume;
+        const std::string volume = named != volumeNameByUUID.end() ? composedPath(named->second) : r.volume;
         if (volume.empty() || (best && (bestConnected || !connected))) continue;
         best = &r;
         bestVolume = volume;
@@ -269,11 +214,11 @@ bool TraktorPathMap::toTraktor(const std::string &posix,
     return true;
 }
 
-std::vector<FolderStat> folderStats(const NmlDocument &doc) {
+std::vector<FolderStat> folderStats(size_t count, const std::function<NmlLocation(size_t)> &location) {
     std::map<std::pair<std::string, std::pair<std::string, std::string>>, size_t> counts;
     std::vector<std::string> names;
-    for (size_t i = 0; i < doc.entryCount(); i++) {
-        NmlLocation loc = doc.entryLocation(i);
+    for (size_t i = 0; i < count; i++) {
+        const NmlLocation loc = location(i);
         if (!splitTraktorDir(loc.dir, names)) continue;
         std::string prefix;
         size_t top = 0;

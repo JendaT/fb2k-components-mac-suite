@@ -3,15 +3,18 @@
 //  foo_plorg_mac
 //
 //  Translates between Traktor's file locations (volume name + "/:" path) and
-//  the POSIX paths foobar2000 uses, by the user's folder rules. Pure: touches
-//  no disk. Foundation/CoreFoundation only (no foobar2000 SDK).
+//  the POSIX paths foobar2000 uses, by the user's folder rules. Touches no
+//  disk.
 //
 
 #pragma once
 
-#include "TraktorNml.h"
+#include "PlorgCore.h"
+#include "plorg/Folding.h"
+#include "plorg/NmlLocation.h"
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -33,9 +36,6 @@ struct FolderRule {
 struct FolderAlias {
     std::string from, to;
 };
-
-// NFC + case fold: two paths with the same result are the same track.
-std::string foldPath(const std::string &posix);
 
 class TraktorPathMap {
 public:
@@ -77,7 +77,8 @@ struct FolderStat {
     std::string topFolder;  // "" = directly in the root
     size_t entries = 0;
 };
-std::vector<FolderStat> folderStats(const NmlDocument &doc);  // most tracks first
+// Most tracks first. location gives that of each of the count tracks.
+std::vector<FolderStat> folderStats(size_t count, const std::function<NmlLocation(size_t)> &location);
 
 // A rule to shareFolder for every volume that holds at least minEntries tracks
 // in folders the share has too. A guess for the user to edit: newTracks stays off.

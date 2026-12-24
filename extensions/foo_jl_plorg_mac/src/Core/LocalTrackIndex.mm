@@ -7,13 +7,18 @@
 
 #include "LocalTrackIndex.h"
 
-#import <Foundation/Foundation.h>
+#include "common/Numbers.h"
+#include "PlorgCore.h"
+#include "plorg/Folding.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace plorg_link {
+
+using namespace jl;
 
 namespace {
 
@@ -23,64 +28,6 @@ const double kLengthTolerance = 2.0;
 // TIDAL gives whole seconds, so a smaller difference than this says nothing
 // about which of two files is the closer one.
 const double kClearlyCloser = 0.5;
-
-bool isASCII(const std::string &s) {
-    for (unsigned char c : s) {
-        if (c >= 0x80) return false;
-    }
-    return true;
-}
-
-bool isSpace(char c) {
-    return c == ' ' || (c >= '\t' && c <= '\r');
-}
-
-// White space collapsed, none at the ends.
-std::string collapsed(const std::string &s) {
-    std::string out;
-    out.reserve(s.size());
-    for (char c : s) {
-        if (!isSpace(c)) out += c;
-        else if (!out.empty() && out.back() != ' ') out += ' ';
-    }
-    if (!out.empty() && out.back() == ' ') out.pop_back();
-    return out;
-}
-
-std::string foldedASCII(const std::string &s) {
-    std::string out = s;
-    for (char &c : out) {
-        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
-        else if (c == '[') c = '(';
-        else if (c == ']') c = ')';
-    }
-    return out;
-}
-
-// Case, diacritics and width folded, typographic quotes and square brackets
-// unified, white space collapsed.
-std::string folded(const std::string &s) {
-    if (isASCII(s)) return collapsed(foldedASCII(s));
-    @autoreleasepool {
-        NSString *string = [[NSString alloc] initWithBytes:s.data() length:s.size()
-                                                  encoding:NSUTF8StringEncoding];
-        if (!string) return collapsed(foldedASCII(s));  // not UTF-8
-        string = [string stringByFoldingWithOptions:NSCaseInsensitiveSearch |
-                                                    NSDiacriticInsensitiveSearch |
-                                                    NSWidthInsensitiveSearch
-                                             locale:nil];
-        static NSDictionary<NSString *, NSString *> *const kQuotes = @{
-            @"\u2018": @"'", @"\u2019": @"'", @"\u201C": @"\"", @"\u201D": @"\"",
-        };
-        for (NSString *quote in kQuotes) {
-            string = [string stringByReplacingOccurrencesOfString:quote withString:kQuotes[quote]];
-        }
-        NSArray<NSString *> *words =
-            [string componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        const char *utf8 = [words componentsJoinedByString:@" "].UTF8String;
-        return utf8 ? collapsed(foldedASCII(utf8)) : collapsed(foldedASCII(s));
-    }
-}
 
 bool isWordByte(char c) {
     return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || (unsigned char)c >= 0x80;
@@ -112,7 +59,7 @@ std::vector<std::string> artistNames(const std::string &artist) {
             names.push_back(name);
         }
     };
-    const std::string whole = folded(artist);
+    const std::string whole = foldTag(artist);
     add(whole);
     size_t start = 0, i = 0;
     while (i < whole.size()) {
@@ -121,11 +68,11 @@ std::vector<std::string> artistNames(const std::string &artist) {
             i++;
             continue;
         }
-        add(collapsed(whole.substr(start, i - start)));
+        add(collapsedSpaces(whole.substr(start, i - start)));
         i += length;
         start = i;
     }
-    add(collapsed(whole.substr(start)));
+    add(collapsedSpaces(whole.substr(start)));
     return names;
 }
 
@@ -142,7 +89,7 @@ std::string withoutTrailingGroup(const std::string &title) {
     if (title.empty() || title.back() != ')') return "";
     size_t open = title.rfind('(');
     if (open == std::string::npos || title.find(')', open) != title.size() - 1) return "";
-    return collapsed(title.substr(0, open));
+    return collapsedSpaces(title.substr(0, open));
 }
 
 // The 12 characters of an ISRC ("us-ab1-23-45678" -> "USAB12345678"), "" when
@@ -162,12 +109,12 @@ std::string normalizedISRC(const std::string &isrc) {
     return out;
 }
 
-long lengthSlot(double seconds) {
-    return (long)std::floor(seconds / kLengthTolerance);
+int64_t lengthSlot(double seconds) {
+    return num::toInt64(std::floor(seconds / kLengthTolerance));
 }
 
 // A length within the tolerance is in the same slot or the one beside it.
-std::string titleKey(const std::string &foldedTitle, long slot) {
+std::string titleKey(const std::string &foldedTitle, int64_t slot) {
     return foldedTitle + '\n' + std::to_string(slot);
 }
 
@@ -177,11 +124,11 @@ void LocalTrackIndex::add(const TrackFacts &track) {
     const uint32_t number = (uint32_t)tracks_.size();
     tracks_.push_back({track.location, artistNames(track.artist), track.seconds});
 
-    const std::string tidalId = collapsed(track.tidalId);
+    const std::string tidalId = collapsedSpaces(track.tidalId);
     if (!tidalId.empty()) byTidalId_[tidalId].push_back(number);
     const std::string isrc = normalizedISRC(track.isrc);
     if (!isrc.empty()) byIsrc_[isrc].push_back(number);
-    const std::string title = folded(track.title);
+    const std::string title = foldTag(track.title);
     if (!title.empty() && track.seconds > 0) {
         byTitle_[titleKey(title, lengthSlot(track.seconds))].push_back(number);
     }
@@ -190,13 +137,14 @@ void LocalTrackIndex::add(const TrackFacts &track) {
 // The candidate closest in length; false when there is none or it is unclear.
 bool LocalTrackIndex::closest(const std::vector<uint32_t> &candidates, double seconds,
                               std::string &location) const {
+    const double kUnknown = std::numeric_limits<double>::infinity();
     const Track *best = nullptr;
-    double bestGap = INFINITY, nextGap = INFINITY;
+    double bestGap = kUnknown, nextGap = kUnknown;
     bool several = false;
     for (uint32_t number : candidates) {
         const Track &track = tracks_[number];
         if (best && track.location == best->location) continue;  // listed twice
-        double gap = seconds > 0 && track.seconds > 0 ? std::fabs(track.seconds - seconds) : INFINITY;
+        double gap = seconds > 0 && track.seconds > 0 ? std::fabs(track.seconds - seconds) : kUnknown;
         if (!best || gap < bestGap) {
             if (best) {
                 several = true;
@@ -221,8 +169,8 @@ std::vector<uint32_t> LocalTrackIndex::sameRecording(const std::string &title,
                                                      double seconds) const {
     std::vector<uint32_t> out;
     if (title.empty() || artists.empty() || seconds <= 0) return out;
-    const long slot = lengthSlot(seconds);
-    for (long s = slot - 1; s <= slot + 1; s++) {
+    const int64_t slot = lengthSlot(seconds);
+    for (int64_t s = slot - 1; s <= slot + 1; s++) {
         auto found = byTitle_.find(titleKey(title, s));
         if (found == byTitle_.end()) continue;
         for (uint32_t number : found->second) {
@@ -235,7 +183,7 @@ std::vector<uint32_t> LocalTrackIndex::sameRecording(const std::string &title,
 }
 
 TrackMatchKind LocalTrackIndex::find(const TrackFacts &facts, std::string &location) const {
-    auto byId = byTidalId_.find(collapsed(facts.tidalId));
+    auto byId = byTidalId_.find(collapsedSpaces(facts.tidalId));
     if (byId != byTidalId_.end()) {
         return closest(byId->second, facts.seconds, location) ? TrackMatchKind::TidalId
                                                               : TrackMatchKind::None;
@@ -247,7 +195,7 @@ TrackMatchKind LocalTrackIndex::find(const TrackFacts &facts, std::string &locat
     }
 
     const std::vector<std::string> artists = artistNames(facts.artist);
-    const std::string title = folded(facts.title);
+    const std::string title = foldTag(facts.title);
     std::vector<uint32_t> candidates = sameRecording(title, artists, facts.seconds);
     if (candidates.empty()) {
         candidates = sameRecording(withoutTrailingGroup(title), artists, facts.seconds);
