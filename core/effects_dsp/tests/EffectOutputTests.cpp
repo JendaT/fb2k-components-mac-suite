@@ -1,22 +1,23 @@
 // The recorded output of all effects, see EffectCases.h.
 #include "EffectCases.h"
+#include "StretchEffect.h"
 #include "common/tests/Check.h"
 #include "effects_dsp/ChorusProcessor.h"
 #include "effects_dsp/EchoProcessor.h"
 #include "effects_dsp/IIRFilterProcessor.h"
 #include "effects_dsp/PhaserProcessor.h"
+#include "effects_dsp/PresetCodec.h"
 #include "effects_dsp/ReverbProcessor.h"
 #include "effects_dsp/TremoloProcessor.h"
 #include "effects_dsp/VibratoProcessor.h"
 #include "effects_dsp/WahWahProcessor.h"
-#include "effects_dsp/PresetCodec.h"
 
 using namespace jl::effects_dsp;
 
 namespace {
 
 const std::map<std::string, cases::Recording>& recordings() {
-    static const auto all = cases::readRecordings(JL_FIXTURES "/effects.txt");
+    static const auto all = cases::readRecordings(std::string(JL_FIXTURES "/") + cases::referenceName());
     return all;
 }
 
@@ -40,7 +41,7 @@ template <class Processor> struct InPlace : Nothing {
 // Bit by bit where the arithmetic is that of the reference; elsewhere within the tolerance, relative to values above 1.
 template <class Tested> void compare(const std::string& effect, double tolerance, bool sameBits = cases::fusesMultiplyAdd()) {
     for (const cases::Case& c : cases::all()) {
-        if (c.effect != effect || !c.stops.empty()) continue;
+        if (c.effect != effect || cases::stops(c)) continue;
         Tested tested(c.preset);
         const cases::Recording now = cases::record(c, tested);
         const cases::Recording& then = recordings().at(c.effect + " " + c.name);
@@ -63,7 +64,7 @@ TEST(everyCaseIsRecorded) {
     std::size_t recorded = 0;
     for (const cases::Case& c : cases::all()) {
         const bool found = recordings().contains(c.effect + " " + c.name);
-        CHECK_EQ(found, c.stops.empty());
+        CHECK_EQ(found, !cases::stops(c));
         recorded += found;
     }
     CHECK_EQ(recordings().size(), recorded);
@@ -90,6 +91,10 @@ TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
 TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
 TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
 TEST(chorus) { compare<InPlace<ChorusProcessor>>("chorus", 1e-6); }
-// The last bit of a delay of 2000 samples is 1e-4 of a sample, and that goes straight into the interpolation.
-TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 2e-4); }
+TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 1e-6); }
 TEST(reverb) { compare<InPlace<ReverbProcessor>>("reverb", 1e-5); }
+
+// The library's code for stereo gives another last bit with each level of optimization, so never bit by bit.
+TEST(pitchShift) { compare<StretchEffect<PitchShiftParams, Stretch::Pitch>>("pitch_shift", 1e-6, false); }
+TEST(tempoShift) { compare<StretchEffect<TempoShiftParams, Stretch::Tempo>>("tempo_shift", 1e-6, false); }
+TEST(rateShift) { compare<StretchEffect<RateShiftParams, Stretch::Rate>>("rate_shift", 1e-6, false); }
