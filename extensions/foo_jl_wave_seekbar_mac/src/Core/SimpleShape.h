@@ -43,8 +43,8 @@ inline Shape shapeFor(const analysis::Columns& cols, int lanes = 2) {
         lane.coreTop.resize(cols.count);
         lane.coreBottom.resize(cols.count);
         for (size_t c = 0; c < cols.count; ++c) {
-            const float top = std::clamp(cols.max[ch][c], 0.0f, 1.0f);
-            const float bottom = std::clamp(cols.min[ch][c], -1.0f, 0.0f);
+            const float top = std::clamp(cols.high[ch][c], 0.0f, 1.0f);
+            const float bottom = std::clamp(cols.low[ch][c], -1.0f, 0.0f);
             const float core = cols.rms[ch][c] * kCoreScale;
             lane.top[c] = top;
             lane.bottom[c] = bottom;
@@ -70,7 +70,7 @@ inline Shape splitShapeFor(const analysis::Columns& cols) {
         float peak[2], core[2];
         for (int half = 0; half < 2; ++half) {
             const int ch = cols.channels == 2 ? half : 0;
-            peak[half] = std::min(1.0f, std::max(cols.max[ch][c], -cols.min[ch][c]));
+            peak[half] = std::min(1.0f, std::max(cols.high[ch][c], -cols.low[ch][c]));
             core[half] = std::min(peak[half], cols.rms[ch][c] * kCoreScale);
         }
         lane.top[c] = peak[0];

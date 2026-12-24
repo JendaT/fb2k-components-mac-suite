@@ -11,6 +11,7 @@
 
 #include "WaveformData.h"
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace waveseek::analysis {
@@ -19,9 +20,9 @@ struct Columns {
     size_t count = 0;
     uint32_t channels = 0;
 
-    // Per channel, linear. Wide views interpolate between blocks; narrow
+    // Per channel, linear: sample minimum and maximum, RMS. Wide views interpolate between blocks; narrow
     // views merge them (min of minima, max of maxima, power mean of RMS).
-    std::vector<float> min[2], max[2], rms[2];
+    std::vector<float> low[2], high[2], rms[2];
 
     // Per channel K-weighted level in dB (10 log10 of mean square), the
     // loudest within the column: short-term (3 s, centred) and momentary

@@ -11,6 +11,7 @@
 
 #include "TestSupport.h"
 #include "../src/Core/MaskPaths.h"
+#include "../src/UI/MaskSink.h"
 
 #include <cmath>
 #include <cstdint>
@@ -42,7 +43,7 @@ Mask render(size_t width, size_t height, Draw draw) {
     CGContextSetGrayFillColor(ctx, 0.0, 1.0);
     CGContextFillRect(ctx, CGRectMake(0, 0, width, height));
     CGContextSetGrayFillColor(ctx, 1.0, 1.0);
-    draw(ctx);
+    draw(MaskSink{ ctx });
     const uint8_t* data = (const uint8_t*)CGBitmapContextGetData(ctx);
     const size_t stride = CGBitmapContextGetBytesPerRow(ctx);
     for (size_t r = 0; r < height; ++r) m.px.insert(m.px.end(), data + r * stride, data + r * stride + width);
@@ -103,10 +104,10 @@ void testHalvesMatchOutline() {
         const std::vector<float> up = jagged(width, 1 + (unsigned)width, 0.0f, 1.0f);
         const std::vector<float> down = jagged(width, 2 + (unsigned)width, 0.0f, 1.0f);
         const double centre = kHeight / 2.0, amplitude = kHeight / 2.0 - 2.0;
-        const Mask m = render(width, kHeight, [&](CGContextRef ctx) {
-            fillInRuns(ctx, width, [&](size_t c0, size_t c1) {
-                addHalfShape(ctx, up, c0, c1, centre, amplitude, 1.0);
-                addHalfShape(ctx, down, c0, c1, centre, amplitude, -1.0);
+        const Mask m = render(width, kHeight, [&](MaskSink sink) {
+            fillInRuns(sink, width, [&](size_t c0, size_t c1) {
+                addHalfShape(sink, up, c0, c1, centre, amplitude, 1.0);
+                addHalfShape(sink, down, c0, c1, centre, amplitude, -1.0);
             });
         });
         CHECK(m.px.size() == width * kHeight, "rendered");
@@ -137,9 +138,9 @@ void testBandsMatchOutline() {
     const std::vector<float> top = jagged(width, 7, 0.05f, 1.0f);
     const std::vector<float> bottom = jagged(width, 8, -1.0f, -0.05f);
     const double centre = kHeight / 2.0, amplitude = kHeight / 2.0 - 1.0;
-    const Mask m = render(width, kHeight, [&](CGContextRef ctx) {
-        fillInRuns(ctx, width, [&](size_t c0, size_t c1) {
-            addBand(ctx, top, bottom, c0, c1, centre, amplitude);
+    const Mask m = render(width, kHeight, [&](MaskSink sink) {
+        fillInRuns(sink, width, [&](size_t c0, size_t c1) {
+            addBand(sink, top, bottom, c0, c1, centre, amplitude);
         });
     });
     CHECK(m.px.size() == width * kHeight, "rendered");
@@ -165,10 +166,10 @@ void testNoSeamsBetweenRuns() {
 
     const size_t width = kFillChunk * 4 + 5;
     const std::vector<float> level(width, 0.637f);
-    const Mask m = render(width, kHeight, [&](CGContextRef ctx) {
-        fillInRuns(ctx, width, [&](size_t c0, size_t c1) {
-            addHalfShape(ctx, level, c0, c1, kHeight / 2.0, kHeight / 2.0 - 2.0, 1.0);
-            addHalfShape(ctx, level, c0, c1, kHeight / 2.0, kHeight / 2.0 - 2.0, -1.0);
+    const Mask m = render(width, kHeight, [&](MaskSink sink) {
+        fillInRuns(sink, width, [&](size_t c0, size_t c1) {
+            addHalfShape(sink, level, c0, c1, kHeight / 2.0, kHeight / 2.0 - 2.0, 1.0);
+            addHalfShape(sink, level, c0, c1, kHeight / 2.0, kHeight / 2.0 - 2.0, -1.0);
         });
     });
     CHECK(m.px.size() == width * kHeight, "rendered");

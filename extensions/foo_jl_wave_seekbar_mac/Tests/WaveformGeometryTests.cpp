@@ -64,16 +64,16 @@ void testMonoDownmix() {
     // Channels in phase: both strategies agree.
     MinMax envInPhase = monoDownmixEnvelope(-0.5, 0.5, -0.5, 0.5);
     MinMax avgInPhase = monoDownmixAverage(-0.5, 0.5, -0.5, 0.5);
-    CHECK_NEAR(envInPhase.max, 0.5, 1e-9, "envelope of matched channels is the channel");
-    CHECK_NEAR(avgInPhase.max, 0.5, 1e-9, "average of matched channels is the channel");
+    CHECK_NEAR(envInPhase.high, 0.5, 1e-9, "envelope of matched channels is the channel");
+    CHECK_NEAR(avgInPhase.high, 0.5, 1e-9, "average of matched channels is the channel");
 
     // Wide stereo: this is where they diverge, which is why both exist.
     MinMax envWide = monoDownmixEnvelope(-0.9, 0.9, -0.1, 0.1);
     MinMax avgWide = monoDownmixAverage(-0.9, 0.9, -0.1, 0.1);
-    CHECK_NEAR(envWide.max, 0.9, 1e-9, "envelope keeps the louder channel");
-    CHECK_NEAR(envWide.min, -0.9, 1e-9, "envelope keeps the deeper trough");
-    CHECK_NEAR(avgWide.max, 0.5, 1e-9, "average splits the difference");
-    CHECK(avgWide.max < envWide.max, "average reads lower than envelope on wide stereo");
+    CHECK_NEAR(envWide.high, 0.9, 1e-9, "envelope keeps the louder channel");
+    CHECK_NEAR(envWide.low, -0.9, 1e-9, "envelope keeps the deeper trough");
+    CHECK_NEAR(avgWide.high, 0.5, 1e-9, "average splits the difference");
+    CHECK(avgWide.high < envWide.high, "average reads lower than envelope on wide stereo");
 }
 
 void testGradientBands() {

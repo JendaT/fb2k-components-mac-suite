@@ -43,7 +43,7 @@ inline Shape shapeFor(const analysis::Columns& cols, float floorDb = kFloorDb) {
         s.peak[ch].resize(cols.count);
         s.body[ch].resize(cols.count);
         for (size_t c = 0; c < cols.count; ++c) {
-            const float peak = std::max(-cols.min[ch][c], cols.max[ch][c]);
+            const float peak = std::max(-cols.low[ch][c], cols.high[ch][c]);
             const float peakDb = peak > 0.0f ? 20.0f * std::log10(peak) : -INFINITY;
             // K-weighting lifts highs by up to 4 dB; the body stays inside the peaks
             const float bodyDb = std::min(cols.momentary[ch][c], peakDb);

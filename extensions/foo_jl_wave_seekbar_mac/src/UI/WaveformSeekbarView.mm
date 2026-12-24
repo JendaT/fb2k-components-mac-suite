@@ -39,6 +39,7 @@
 #include "../Core/CursorFx.h"
 #include "../Core/ShellHostParams.h"
 #include "CursorEffectPainter.h"
+#include "MaskSink.h"
 #include "../Integration/BeatLoop.h"
 #include "../../../../shared/ThemeColor.h"
 #include "../../../../shared/jl_beatgrid_api.h"
@@ -874,12 +875,12 @@ struct BarSegment {
                 }
             }
         } else {
-            masks::fillInRuns(ctx, width, [&](size_t c0, size_t c1) {
+            masks::fillInRuns(MaskSink{ ctx }, width, [&](size_t c0, size_t c1) {
                 for (int l = 0; l < lanes.count; ++l) {
                     for (int half = 0; half < 2; ++half) {
                         const int ch = channelOf(l, half);
                         const std::vector<float>& frac = m == MaskPeakFill ? shape.peak[ch] : shape.body[ch];
-                        masks::addHalfShape(ctx, frac, c0, c1, lanes.center[l], lanes.amplitude, dirs[half]);
+                        masks::addHalfShape(MaskSink{ ctx }, frac, c0, c1, lanes.center[l], lanes.amplitude, dirs[half]);
                     }
                 }
             });
@@ -902,11 +903,11 @@ struct BarSegment {
     for (int m : { (int)MaskSimplePeak, (int)MaskSimpleCore }) {
         CGContextRef ctx = createMaskContext(width, height);
         if (!ctx) return NO;
-        masks::fillInRuns(ctx, width, [&](size_t c0, size_t c1) {
+        masks::fillInRuns(MaskSink{ ctx }, width, [&](size_t c0, size_t c1) {
             for (int l = 0; l < shape.lanes; ++l) {
                 const simple::Lane& lane = shape.lane[l];
-                if (m == MaskSimplePeak) masks::addBand(ctx, lane.top, lane.bottom, c0, c1, lanes.center[l], lanes.amplitude);
-                else masks::addBand(ctx, lane.coreTop, lane.coreBottom, c0, c1, lanes.center[l], lanes.amplitude);
+                if (m == MaskSimplePeak) masks::addBand(MaskSink{ ctx }, lane.top, lane.bottom, c0, c1, lanes.center[l], lanes.amplitude);
+                else masks::addBand(MaskSink{ ctx }, lane.coreTop, lane.coreBottom, c0, c1, lanes.center[l], lanes.amplitude);
             }
         });
         _masks[m] = CGBitmapContextCreateImage(ctx);
@@ -938,12 +939,12 @@ struct BarSegment {
     auto peakOf = [&](const analysis::Columns& c, size_t i, int lane) {
         if (stereo || c.channels == 1) {
             const int ch = stereo ? lane : 0;
-            return std::max(-c.min[ch][i], c.max[ch][i]);
+            return std::max(-c.low[ch][i], c.high[ch][i]);
         }
         if (averageMono) {
-            return std::max(-(c.min[0][i] + c.min[1][i]) * 0.5f, (c.max[0][i] + c.max[1][i]) * 0.5f);
+            return std::max(-(c.low[0][i] + c.low[1][i]) * 0.5f, (c.high[0][i] + c.high[1][i]) * 0.5f);
         }
-        return std::max(std::max(-c.min[0][i], -c.min[1][i]), std::max(c.max[0][i], c.max[1][i]));
+        return std::max(std::max(-c.low[0][i], -c.low[1][i]), std::max(c.high[0][i], c.high[1][i]));
     };
 
     CGContextRef ctx = createMaskContext(width, height);
@@ -1746,11 +1747,11 @@ struct BarSegment {
 - (void)edgesAtX:(CGFloat)x lane:(int)lane amplitude:(CGFloat)amplitude top:(CGFloat *)top bottom:(CGFloat *)bottom {
     *top = *bottom = 0.0;
     const analysis::Columns& r = _readout;
-    const long c = waveseek::maskColumnAt(_maskPlacement, x, [self backingScale], _maskWidth);
+    const int64_t c = waveseek::maskColumnAt(_maskPlacement, x, [self backingScale], _maskWidth);
     if (r.channels == 0 || c < 0 || c >= (long)r.count) return;
     const bool two = r.channels == 2;
-    auto up = [&](int ch) { return std::max(0.0f, r.max[ch][c]); };
-    auto down = [&](int ch) { return std::max(0.0f, -r.min[ch][c]); };
+    auto up = [&](int ch) { return std::max(0.0f, r.high[ch][c]); };
+    auto down = [&](int ch) { return std::max(0.0f, -r.low[ch][c]); };
     float t, b;
     if (_split) {
         t = std::max(up(0), down(0));
@@ -2321,7 +2322,7 @@ struct BarSegment {
 
     // The masks' column under the mouse; none beyond the track's ends
     const analysis::Columns& r = _readout;
-    const long column = waveseek::maskColumnAt(_maskPlacement, mouseX - rect.origin.x, scale, _maskWidth);
+    const int64_t column = waveseek::maskColumnAt(_maskPlacement, mouseX - rect.origin.x, scale, _maskWidth);
     if (column < 0 || column >= (long)r.count) return;
     const size_t c = (size_t)column;
     const double seconds = _zoom.positionAt((mouseX - rect.origin.x) / std::max<CGFloat>(1.0, rect.size.width))

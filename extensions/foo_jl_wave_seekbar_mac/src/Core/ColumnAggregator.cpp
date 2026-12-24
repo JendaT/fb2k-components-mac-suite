@@ -26,16 +26,16 @@ namespace {
         const WaveformData& d;
         uint32_t frames() const { return d.blockFrames; }
         size_t count() const { return d.blockCount(); }
-        float min(uint32_t ch, size_t b) const { return d.blockMin[ch][b]; }
-        float max(uint32_t ch, size_t b) const { return d.blockMax[ch][b]; }
+        float low(uint32_t ch, size_t b) const { return d.blockMin[ch][b]; }
+        float high(uint32_t ch, size_t b) const { return d.blockMax[ch][b]; }
         float rms(uint32_t ch, size_t b) const { return d.blockRms[ch][b]; }
     };
     struct DetailBlocks {
         const WaveformDetail& d;
         uint32_t frames() const { return d.blockFrames; }
         size_t count() const { return d.blockCount(); }
-        float min(uint32_t ch, size_t b) const { return d.minAt(ch, b); }
-        float max(uint32_t ch, size_t b) const { return d.maxAt(ch, b); }
+        float low(uint32_t ch, size_t b) const { return d.minAt(ch, b); }
+        float high(uint32_t ch, size_t b) const { return d.maxAt(ch, b); }
         float rms(uint32_t ch, size_t b) const { return d.rmsAt(ch, b); }
     };
 
@@ -56,8 +56,8 @@ namespace {
             mn = 0.0f; mx = 0.0f;
             double ms = 0.0;
             for (size_t b = b0; b < b1; ++b) {
-                mn = std::min(mn, src.min(ch, b));
-                mx = std::max(mx, src.max(ch, b));
+                mn = std::min(mn, src.low(ch, b));
+                mx = std::max(mx, src.high(ch, b));
                 const double r = src.rms(ch, b);
                 ms += r * r;
             }
@@ -66,8 +66,8 @@ namespace {
             const double t = std::clamp((f0 + f1) * 0.5 / blockFrames - 0.5, 0.0, (double)(blocks - 1));
             const size_t i0 = (size_t)t, i1 = std::min(blocks - 1, i0 + 1);
             const float f = (float)(t - i0);
-            mn = src.min(ch, i0) + (src.min(ch, i1) - src.min(ch, i0)) * f;
-            mx = src.max(ch, i0) + (src.max(ch, i1) - src.max(ch, i0)) * f;
+            mn = src.low(ch, i0) + (src.low(ch, i1) - src.low(ch, i0)) * f;
+            mx = src.high(ch, i0) + (src.high(ch, i1) - src.high(ch, i0)) * f;
             const float r0 = src.rms(ch, i0), r1 = src.rms(ch, i1);
             rms = std::sqrt(r0 * r0 + (r1 * r1 - r0 * r0) * f);
         }
@@ -101,8 +101,8 @@ Columns aggregateColumns(const WaveformData& data, size_t columns, double from, 
     out.count = columns;
     out.channels = chans;
     for (uint32_t ch = 0; ch < chans; ++ch) {
-        out.min[ch].resize(columns);
-        out.max[ch].resize(columns);
+        out.low[ch].resize(columns);
+        out.high[ch].resize(columns);
         out.rms[ch].resize(columns);
         out.level[ch].resize(columns);
         out.momentary[ch].resize(columns);
@@ -144,8 +144,8 @@ Columns aggregateColumns(const WaveformData& data, size_t columns, double from, 
             float mn, mx, rms;
             if (useDetail) envelope(DetailBlocks{ *detail }, ch, f0, f1, wide, last, mn, mx, rms);
             else envelope(Blocks{ data }, ch, f0, f1, wide, last, mn, mx, rms);
-            out.min[ch][c] = mn;
-            out.max[ch][c] = mx;
+            out.low[ch][c] = mn;
+            out.high[ch][c] = mx;
             out.rms[ch][c] = std::min(rms, std::max(-mn, mx));   // RMS never exceeds the peak
             peak = std::max(peak, std::max(-mn, mx));
             sumSq += (double)out.rms[ch][c] * out.rms[ch][c];
@@ -220,8 +220,8 @@ Columns mixdown(const Columns& in) {
     Columns out = in;
     out.channels = 1;
     for (size_t c = 0; c < in.count; ++c) {
-        out.min[0][c] = std::min(in.min[0][c], in.min[1][c]);
-        out.max[0][c] = std::max(in.max[0][c], in.max[1][c]);
+        out.low[0][c] = std::min(in.low[0][c], in.low[1][c]);
+        out.high[0][c] = std::max(in.high[0][c], in.high[1][c]);
         out.rms[0][c] = std::sqrt((in.rms[0][c] * in.rms[0][c] + in.rms[1][c] * in.rms[1][c]) * 0.5f);
         auto powerMean = [](float a, float b) {
             return powerDb((std::pow(10.0, a / 10.0) + std::pow(10.0, b / 10.0)) * 0.5);
@@ -229,7 +229,7 @@ Columns mixdown(const Columns& in) {
         out.level[0][c] = powerMean(in.level[0][c], in.level[1][c]);
         out.momentary[0][c] = powerMean(in.momentary[0][c], in.momentary[1][c]);
     }
-    for (auto* v : { &out.min[1], &out.max[1], &out.rms[1], &out.level[1], &out.momentary[1] }) v->clear();
+    for (auto* v : { &out.low[1], &out.high[1], &out.rms[1], &out.level[1], &out.momentary[1] }) v->clear();
     return out;
 }
 

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 namespace waveseek {
 
@@ -63,8 +64,8 @@ inline double peakAmplitude(double minValue, double maxValue) {
 }
 
 struct MinMax {
-    double min = 0.0;
-    double max = 0.0;
+    double low = 0.0;
+    double high = 0.0;
 };
 
 // Two ways to fold stereo into one trace. They are NOT interchangeable:
@@ -177,16 +178,16 @@ inline StretchDest stretchDest(double rectX, double rectWidth, double maskStart,
 struct MaskPlacement {
     double x = 0.0;          // points
     double width = 0.0;      // points
-    long offsetPx = 0;       // 1:1: device pixels
+    std::int64_t offsetPx = 0;       // 1:1: device pixels
     bool stretched = false;
 };
 
 // The masks' column under `x` (points from the waveform's left edge); outside
 // 0 .. maskWidth - 1 where they don't reach
-inline long maskColumnAt(const MaskPlacement& p, double x, double scale, size_t maskWidth) {
-    if (!p.stretched) return static_cast<long>(std::floor(x * scale)) - p.offsetPx;
+inline std::int64_t maskColumnAt(const MaskPlacement& p, double x, double scale, size_t maskWidth) {
+    if (!p.stretched) return static_cast<std::int64_t>(std::floor(x * scale)) - p.offsetPx;
     if (!(p.width > 0.0)) return -1;
-    return static_cast<long>(std::floor((x - p.x) / p.width * static_cast<double>(maskWidth)));
+    return static_cast<std::int64_t>(std::floor((x - p.x) / p.width * static_cast<double>(maskWidth)));
 }
 
 } // namespace waveseek

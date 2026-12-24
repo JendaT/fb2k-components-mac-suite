@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstdint>
 
 namespace waveseek {
@@ -113,7 +114,7 @@ inline double animationFrequency(bool bpmSync, double trackBpm, double defaultHz
 // Effects share one oscillator: a 0..1 sine at the given rate. Callers scale
 // it into an alpha, a width, or an offset.
 inline double oscillator(double timeSeconds, double frequencyHz, double phase = 0.0) {
-    return 0.5 + 0.5 * std::sin(timeSeconds * frequencyHz * 2.0 * M_PI + phase);
+    return 0.5 + 0.5 * std::sin(timeSeconds * frequencyHz * 2.0 * std::numbers::pi + phase);
 }
 
 // The effects' clock locked to a beat grid: the playback position counted

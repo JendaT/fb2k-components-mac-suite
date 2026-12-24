@@ -147,7 +147,7 @@ void testOscillator() {
 
     // A full period returns to the start.
     CHECK_NEAR(oscillator(1.0, 1.0), oscillator(0.0, 1.0), 1e-9, "one period is cyclic");
-    CHECK_NEAR(oscillator(0.0, 1.0, M_PI / 2.0), 1.0, 1e-9, "phase offset shifts the swing");
+    CHECK_NEAR(oscillator(0.0, 1.0, std::numbers::pi / 2.0), 1.0, 1e-9, "phase offset shifts the swing");
 }
 
 } // namespace

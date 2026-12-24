@@ -10,7 +10,9 @@
 #pragma once
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 
 namespace waveseek::overlay {
@@ -39,16 +41,16 @@ inline std::string formatNumber(double v, int decimals, bool plus = false) {
 inline std::string formatClock(double seconds, bool tenths = false) {
     if (!(seconds > 0.0)) seconds = 0.0;
     const double t = tenths ? std::floor(seconds * 10.0 + 1e-9) / 10.0 : std::floor(seconds);
-    const long whole = (long)t;
-    const long h = whole / 3600, m = (whole / 60) % 60;
+    const long long whole = (long long)t;
+    const long long h = whole / 3600, m = (whole / 60) % 60;
     const double s = t - (double)(whole - whole % 60);
     char buf[32];
     if (h > 0) {
-        if (tenths) std::snprintf(buf, sizeof buf, "%ld:%02ld:%04.1f", h, m, s);
-        else std::snprintf(buf, sizeof buf, "%ld:%02ld:%02ld", h, m, whole % 60);
+        if (tenths) std::snprintf(buf, sizeof buf, "%lld:%02lld:%04.1f", h, m, s);
+        else std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld", h, m, whole % 60);
     } else {
-        if (tenths) std::snprintf(buf, sizeof buf, "%ld:%04.1f", whole / 60, s);
-        else std::snprintf(buf, sizeof buf, "%ld:%02ld", whole / 60, whole % 60);
+        if (tenths) std::snprintf(buf, sizeof buf, "%lld:%04.1f", whole / 60, s);
+        else std::snprintf(buf, sizeof buf, "%lld:%02lld", whole / 60, whole % 60);
     }
     return buf;
 }

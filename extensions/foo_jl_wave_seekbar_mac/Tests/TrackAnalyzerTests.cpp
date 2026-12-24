@@ -219,8 +219,8 @@ void testColumns() {
         const Columns c = aggregateColumns(w, columns);
         CHECK_EQ(c.count, columns, "count");
         const size_t mid = columns / 2;
-        CHECK_NEAR(c.max[0][mid], 0.5, 0.01, "max");
-        CHECK_NEAR(c.min[1][mid], -0.5, 0.01, "min");
+        CHECK_NEAR(c.high[0][mid], 0.5, 0.01, "max");
+        CHECK_NEAR(c.low[1][mid], -0.5, 0.01, "min");
         CHECK_NEAR(c.rms[0][mid], 0.5 / std::sqrt(2.0), 0.005, "rms");
         CHECK_NEAR(c.peakDb[mid], -6.02, 0.1, "peak dBFS");
         CHECK_NEAR(c.crestDb[mid], 3.01, 0.1, "crest of a sine");
@@ -250,13 +250,13 @@ void testMixdown() {
     const Columns stereo = aggregateColumns(analyse(lr, sr), 16);
     const Columns mono = mixdown(stereo);
     CHECK_EQ(mono.channels, 1, "one channel");
-    CHECK_NEAR(mono.max[0][8], 0.5, 0.01, "widest maximum");
-    CHECK_NEAR(mono.min[0][8], -0.5, 0.01, "widest minimum");
+    CHECK_NEAR(mono.high[0][8], 0.5, 0.01, "widest maximum");
+    CHECK_NEAR(mono.low[0][8], -0.5, 0.01, "widest minimum");
     CHECK_NEAR(mono.rms[0][8], stereo.rms[0][8] / std::sqrt(2.0), 0.002, "power mean of RMS");
     CHECK_NEAR(mono.level[0][8], stereo.level[0][8] - 3.01, 0.05, "level 3 dB down");
     CHECK_NEAR(mono.momentary[0][8], stereo.momentary[0][8] - 3.01, 0.05, "momentary 3 dB down");
     CHECK(mono.momentary[1].empty(), "second momentary dropped");
-    CHECK(mono.max[1].empty(), "second channel dropped");
+    CHECK(mono.high[1].empty(), "second channel dropped");
     CHECK_EQ(mixdown(mono).count, mono.count, "mono passes through");
 }
 
@@ -469,7 +469,7 @@ void testColumnEdges() {
             const Columns c = aggregateColumns(w, columns);
             size_t shown = 0, at = 0;
             for (size_t i = 0; i < columns; ++i) {
-                if (c.max[0][i] > 0.75f) { ++shown; at = i; }
+                if (c.high[0][i] > 0.75f) { ++shown; at = i; }
                 filled &= c.rms[0][i] == 0.25f;
             }
             once &= shown == 1;
@@ -499,7 +499,7 @@ void testColumnRange() {
         for (size_t i = 0; ok && i < part.count; ++i) {
             const size_t j = offset + i;
             for (uint32_t ch = 0; ch < part.channels; ++ch) {
-                ok &= same(part.min[ch][i], whole.min[ch][j]) && same(part.max[ch][i], whole.max[ch][j])
+                ok &= same(part.low[ch][i], whole.low[ch][j]) && same(part.high[ch][i], whole.high[ch][j])
                    && same(part.rms[ch][i], whole.rms[ch][j]) && same(part.level[ch][i], whole.level[ch][j])
                    && same(part.momentary[ch][i], whole.momentary[ch][j]);
             }
@@ -865,9 +865,9 @@ void testDetailColumns() {
     size_t coarseLoud = 0, fineLoud = 0, fineSpikes = 0;
     int spikeColumn = -1;
     for (size_t c = 0; c < 100; ++c) {
-        coarseLoud += coarse.max[0][c] > 0.4f;
-        fineLoud += fine.max[0][c] > 0.4f;
-        if (fine.max[0][c] > 0.85f) { ++fineSpikes; spikeColumn = (int)c; }
+        coarseLoud += coarse.high[0][c] > 0.4f;
+        fineLoud += fine.high[0][c] > 0.4f;
+        if (fine.high[0][c] > 0.85f) { ++fineSpikes; spikeColumn = (int)c; }
     }
     CHECK(coarseLoud >= 3, "without detail the spike spreads over several columns");
     CHECK_EQ(fineSpikes, 1u, "with it, one column holds the spike");
@@ -877,7 +877,7 @@ void testDetailColumns() {
     // Columns a block wide or wider: identical with or without the detail
     auto same = [](const Columns& a, const Columns& b) {
         bool eq = a.count == b.count;
-        for (int ch = 0; ch < 2 && eq; ++ch) eq = a.min[ch] == b.min[ch] && a.max[ch] == b.max[ch] && a.rms[ch] == b.rms[ch];
+        for (int ch = 0; ch < 2 && eq; ++ch) eq = a.low[ch] == b.low[ch] && a.high[ch] == b.high[ch] && a.rms[ch] == b.rms[ch];
         return eq;
     };
     CHECK(same(aggregateColumns(data, 400), aggregateColumns(data, 400, 0.0, 1.0, &*detail)), "the whole track");

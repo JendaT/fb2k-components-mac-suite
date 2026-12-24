@@ -131,7 +131,7 @@ public:
         }
         if (loud.empty()) return;   // silence: no bursts
         const size_t k = std::min(loud.size() - 1, loud.size() * 95 / 100);
-        std::nth_element(loud.begin(), loud.begin() + (long)k, loud.end());
+        std::nth_element(loud.begin(), loud.begin() + (std::ptrdiff_t)k, loud.end());
         const float reference = loud[k];
         for (float& v : level) v /= reference;
 
@@ -556,14 +556,14 @@ void layoutFires(double trackStart, double from, double cursor, double spacing, 
         const double x = trackStart + (k + 0.5 + 0.7 * (unit(hash(key, 0xF17Eu)) - 0.5)) * spacing;
         if (x > cursor || x < from - spacing) continue;
         const float level = std::clamp((float)levelAt(x), 0.0f, 1.0f);
-        const float near = (float)std::exp(-(cursor - x) / kNearCursor);
+        const float closeness = (float)std::exp(-(cursor - x) / kNearCursor);
         FirePlace f;
         f.x = x;
         // Sizes jittered by up to 20 %, so neighbours differ in height too
         const float jitter = 0.8f + 0.4f * unit(hash(key, 0x51Eu));
-        f.scale = std::min(1.0f, (0.2f + 0.8f * level) * (0.5f + 0.5f * near) * jitter);
+        f.scale = std::min(1.0f, (0.2f + 0.8f * level) * (0.5f + 0.5f * closeness) * jitter);
         f.width = 0.3f + 0.7f * f.scale;
-        f.heat = std::min(1.0f, 0.55f + 0.2f * level + 0.35f * near);
+        f.heat = std::min(1.0f, 0.55f + 0.2f * level + 0.35f * closeness);
         const uint32_t pick = hash(key, 0xA9Eu);
         f.age = (int)(pick % (uint32_t)FireHistory::kFrames);
         f.mirror = (pick >> 16) & 1;
