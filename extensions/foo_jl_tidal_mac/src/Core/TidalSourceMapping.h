@@ -118,6 +118,8 @@ ts_state sourceState(bool hasSession, TidalRefresh lastRefresh);
 //   offline, since signing in again would not help;
 // - 100 although the refresh works: failed, shown as "TIDAL refused the
 //   sign-in".
+// 207 is failed too, shown in the error's own words: "No radio for this
+// track".
 TidalSourceStatus sourceStatus(NSError *error, bool hasSession, TidalRefresh lastRefresh);
 
 // What to report as a kind's total, given what TIDAL reported (negative when

@@ -204,6 +204,10 @@ static void testStateAndStatus(void) {
         CHECK_EQ(s.message == "the message", row.hasMessage, "code %ld message", (long)row.code);
         CHECK_EQ(s.shown.empty(), row.code != JLTidalErrorNotAuthenticated, "code %ld shown", (long)row.code);
     }
+    TidalSourceStatus noRadio = sourceStatus(JLTidalError(JLTidalErrorNoRadio, @"No radio for this track"),
+                                             true, TidalRefresh::ok);
+    CHECK(noRadio.status == ts_status_failed && noRadio.shown == "No radio for this track",
+          "no radio: failed, in its own words (%s)", noRadio.shown.c_str());
     TidalSourceStatus none = sourceStatus(nil, true, TidalRefresh::ok);
     CHECK_EQ(none.status, ts_status_ok, "nil error: ok");
     CHECK(none.message.empty() && none.shown.empty(), "ok has no message");

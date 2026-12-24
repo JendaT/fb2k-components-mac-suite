@@ -2,7 +2,7 @@
 //  TidalResolveService.h
 //  foo_jl_tidal_mac
 //
-//  Albums, playlists, artists and queries to playable tidal://track/ URLs,
+//  Albums, playlists, artists, track radios and queries to playable tidal://track/ URLs,
 //  in order, without blocking: the resolve() of SimPlaylist's TIDAL source
 //  provider. Foundation-only with injected dependencies, like
 //  JLTidalSearchService; +shared is in TidalSharedServices.mm.
@@ -21,7 +21,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// What to resolve: a kind and TIDAL's id for it (the query text for
-/// ts_kind_query).
+/// ts_kind_query, tidal::radioID for ts_kind_mix).
 @interface JLTidalResolveRef : NSObject
 @property (nonatomic, readonly) tidal::ts_kind kind;
 @property (nonatomic, copy, readonly) NSString *identifier;
@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// tidal://track/<id>, refs in the order given, each container's tracks in
 /// its own order.
 @property (nonatomic, copy, readonly) NSArray<NSString *> *locations;
-/// The tracks fetched for album, playlist, artist and query refs, by
+/// The tracks fetched for album, playlist, artist, radio and query refs, by
 /// location. A track ref's location is not in it: nothing was fetched.
 @property (nonatomic, copy, readonly) NSDictionary<NSString *, JLTidalTrack *> *tracksByLocation;
 /// Refs that gave nothing: a failed fetch, an empty or malformed id, an
@@ -56,12 +56,14 @@ static const NSUInteger kTidalResolveQueryMaxTracks = 300;
 - (instancetype)init NS_UNAVAILABLE;
 
 /// Track refs pass through; albums fetch every page of their tracks,
-/// playlists every page of theirs, artists their top 50 tracks, queries up
-/// to kTidalResolveQueryMaxTracks across search pages. Fetched tracks are
-/// seeded into the metadata cache before delivery.
+/// playlists every page of theirs, artists their top 50 tracks, a track's
+/// radio up to 100 with the track itself first, queries up to
+/// kTidalResolveQueryMaxTracks across search pages. Fetched tracks are seeded
+/// into the metadata cache before delivery.
 ///
 /// - Signed out: JLTidalErrorNotAuthenticated, no request.
 /// - Every ref failed: the first failure's error, with the result.
+/// - A track without a radio: JLTidalErrorNoRadio for that ref.
 /// - Cancel: JLTidalErrorCancelled at once; requests still running are
 ///   cancelled and no further page starts.
 - (JLTidalOperationHandle *)resolveRefs:(NSArray<JLTidalResolveRef *> *)refs

@@ -251,11 +251,19 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/source_mapping_tests"
 
+echo "==> Compiling unit tests (Related)..."
+clang++ "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/RelatedTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/related_tests"
+
 echo "==> Compiling unit tests (SearchService)..."
 clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "${API_CLIENT_SOURCES[@]}" \
     -framework Foundation -framework Security \
@@ -268,6 +276,7 @@ clang++ "${OBJCXX_FLAGS[@]}" -std=c++20 \
     "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/TidalSourceMapping.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
     "$PROJECT_DIR/src/Core/MetadataSeed.mm" \
@@ -301,5 +310,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/search_results_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/source_mapping_tests"
+"$TEST_BUILD_DIR/related_tests"
 "$TEST_BUILD_DIR/search_service_tests"
 "$TEST_BUILD_DIR/source_engine_tests"

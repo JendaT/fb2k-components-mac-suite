@@ -123,6 +123,13 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 - (void)getTrackMetadataForTrackID:(NSString *)trackID
                         completion:(JLTidalDataCompletion)completion;
 
+/// Tracks like this one, in TIDAL's order, the track itself first. One page:
+/// TIDAL has 100 at most. TrackNotFound when the track has no radio. nil for
+/// an empty track ID (completion ran).
+- (nullable JLTidalRequestHandle *)getTrackRadioForTrackID:(NSString *)trackID
+                                                     limit:(NSInteger)limit
+                                                completion:(JLTidalTracksCompletion)completion;
+
 #pragma mark - Search API
 
 // Each returns the request's cancel handle, or nil for an empty query, whose

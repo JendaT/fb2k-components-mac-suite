@@ -32,6 +32,7 @@ typedef NS_ENUM(NSInteger, JLTidalErrorCode) {
     JLTidalErrorTrackNotFound = 204,
     JLTidalErrorSubscriptionRequired = 205,
     JLTidalErrorAccessDenied = 206,       // 403 that is NOT a subscription problem
+    JLTidalErrorNoRadio = 207,            // the track has no radio
 
     // Stream errors (3xx)
     JLTidalErrorStreamNotAvailable = 300,

@@ -280,6 +280,13 @@ static StubReply *resolveResponder(NSURLRequest *r, NSInteger i) {
     if ([path isEqualToString:@"/v1/artists/9/toptracks"]) {
         return [StubReply status:200 json:@{@"items": trackItems(900, 2)}];
     }
+    if ([path isEqualToString:@"/v1/tracks/31/radio"]) {
+        // The seed first, then ids in no order.
+        return [StubReply status:200 json:@{@"items": @[@{@"id": @31}, @{@"id": @905}, @{@"id": @12}, @{@"id": @77}],
+                                            @"limit": @100, @"offset": @0, @"totalNumberOfItems": @4}];
+    }
+    if ([path isEqualToString:@"/v1/tracks/32/radio"]) return [StubReply status:404 json:nil];
+    if ([path isEqualToString:@"/v1/tracks/33/radio"]) return [StubReply status:200 json:@{@"items": @[]}];
     if ([path isEqualToString:@"/v1/search"]) {
         // 50 a page, for ever: the 300-track cap ends it.
         return [StubReply status:200 json:@{@"tracks": searchBlock(trackItems(10000 + offset, 50), 100000)}];
@@ -397,6 +404,50 @@ static void testResolveQuery(void) {
     CHECK(slotsBack(), "query: slots back");
 }
 
+static void testResolveRadio(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return resolveResponder(r, i); }];
+    SeedLog *seeds = [SeedLog new];
+    JLTidalResolveService *service = makeResolve(makeStubbedAPI(), seeds);
+    Outcome *o = [Outcome new];
+    runResolve(service, @[ref(tidal::ts_kind_mix, @"radio:track:31")], o);
+    CHECK(waitUntil(5, ^BOOL { return o.calls > 0; }), "radio: answered");
+    JLTidalResolveResult *r = o.value;
+    NSArray *expected = @[@"tidal://track/31", @"tidal://track/905", @"tidal://track/12", @"tidal://track/77"];
+    CHECK(o.error == nil && [r.locations isEqualToArray:expected], "radio: TIDAL's order, the seed first");
+    CHECK_EQ(r.tracksByLocation.count, 4u, "radio: the fetched tracks by location");
+    CHECK_EQ(seeds.trackIDs.count, 4u, "radio: seeded");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "radio: one request");
+    CHECK_STREQ(queryValue([StubURLProtocol requests].firstObject, @"limit"), @"100", "radio: 100 asked for");
+
+    for (NSString *identifier in @[@"radio:track:32", @"radio:track:33"]) {
+        Outcome *none = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_mix, identifier)], none);
+        CHECK(waitUntil(5, ^BOOL { return none.calls > 0; }), "no radio: answered");
+        CHECK_EQ(none.error.code, JLTidalErrorNoRadio, "no radio: 207 (%ld)", (long)none.error.code);
+        CHECK_STREQ(none.error.localizedDescription, @"No radio for this track", "no radio: message");
+    }
+
+    const NSUInteger before = [StubURLProtocol requests].count;
+    for (NSString *identifier in @[@"m", @"31", @"radio:track:", @"radio:track:3x", @"radio:artist:31"]) {
+        Outcome *bad = [Outcome new];
+        runResolve(service, @[ref(tidal::ts_kind_mix, identifier)], bad);
+        CHECK(waitUntil(2, ^BOOL { return bad.calls > 0; }), "other mix: answered");
+        CHECK_EQ(bad.error.code, JLTidalErrorUnsupportedURLType, "other mix: refused '%s'", identifier.UTF8String);
+    }
+    CHECK_EQ([StubURLProtocol requests].count, before, "other mix: no request");
+
+    // In flight.
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
+    Outcome *c = [Outcome new];
+    JLTidalOperationHandle *op = runResolve(service, @[ref(tidal::ts_kind_mix, @"radio:track:31")], c);
+    CHECK(waitUntil(5, ^BOOL { return [StubURLProtocol requests].count == 1; }), "radio cancel: request sent");
+    [op cancel];
+    CHECK(waitUntil(1, ^BOOL { return c.calls > 0; }), "radio cancel: answered at once");
+    CHECK_EQ(c.error.code, JLTidalErrorCancelled, "radio cancel: 901");
+    CHECK(waitUntil(2, ^BOOL { return [StubURLProtocol stoppedCount] == 1; }), "radio cancel: request aborted");
+    CHECK(slotsBack(), "radio: slots back");
+}
+
 static void testResolveCancel(void) {
     // Album page 1 answers, page 2 hangs.
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
@@ -458,6 +509,7 @@ int main(void) {
         testResolveInOrder();
         testResolveFailures();
         testResolveQuery();
+        testResolveRadio();
         testResolveCancel();
         testNothingDeliveredWhileQuitting();
         CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "no slot left taken at the end");

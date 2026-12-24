@@ -725,6 +725,35 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     [self requestWithURL:url method:@"GET" body:nil completion:completion];
 }
 
+- (JLTidalRequestHandle *)getTrackRadioForTrackID:(NSString *)trackID
+                                            limit:(NSInteger)limit
+                                       completion:(JLTidalTracksCompletion)completion {
+    if (!trackID.length) {
+        completion(@[], nil);
+        return nil;
+    }
+
+    NSString *urlStr = [NSString stringWithFormat:@"%@%@?limit=%ld",
+                        kTidalAPIBaseURL,
+                        [NSString stringWithFormat:kTidalTrackRadioEndpoint, trackID],
+                        (long)limit];
+
+    NSURL *url = [NSURL URLWithString:urlStr];
+
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+        if (error) {
+            completion(nil, error);
+            return;
+        }
+
+        NSArray<JLTidalTrack *> *tracks =
+            [JLTidalResponseParser tracksFromItems:json[@"items"]];
+        tidal::logDebug([[NSString stringWithFormat:@"Radio of track %@ has %lu tracks",
+                          trackID, (unsigned long)tracks.count] UTF8String]);
+        completion(tracks, nil);
+    }];
+}
+
 #pragma mark - Search API
 
 - (JLTidalRequestHandle *)searchTracksWithQuery:(NSString *)query

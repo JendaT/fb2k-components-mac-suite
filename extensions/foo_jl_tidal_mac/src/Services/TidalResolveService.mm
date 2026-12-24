@@ -8,10 +8,13 @@
 #import "../Core/TidalErrors.h"
 #include "../Core/TidalLog.h"
 #include "../Core/TidalQuit.h"
+#import "../Core/TidalRelated.h"
 #include "../Core/URLUtils.h"
 
 // Artist refs resolve to this many top tracks, as the browser's artist view.
 static const NSInteger kArtistTopTracks = 50;
+// All TIDAL has for a track's radio.
+static const NSInteger kRadioTracks = 100;
 // Search page size for query refs, as the browser's search.
 static const NSInteger kQueryPageSize = 50;
 
@@ -47,16 +50,6 @@ typedef void (^JLTidalRefDone)(NSArray<JLTidalTrack *> * _Nullable tracks, NSErr
 }
 
 @end
-
-// TIDAL track ids are ASCII digits.
-static BOOL isTrackID(NSString *identifier) {
-    if (identifier.length == 0) return NO;
-    for (NSUInteger i = 0; i < identifier.length; ++i) {
-        unichar c = [identifier characterAtIndex:i];
-        if (c < '0' || c > '9') return NO;
-    }
-    return YES;
-}
 
 static NSString *trackLocation(NSString *trackID) {
     return [NSString stringWithUTF8String:tidal::makeTrackURL(std::string(trackID.UTF8String ?: "")).c_str()];
@@ -170,7 +163,7 @@ static NSString *trackLocation(NSString *trackID) {
     }
     switch (ref.kind) {
         case tidal::ts_kind_track:
-            if (isTrackID(identifier)) {
+            if (tidal::isNumericID(identifier)) {
                 done(@[], nil);
             } else {
                 done(nil, JLTidalError(JLTidalErrorInvalidURL, @"Not a TIDAL track id"));
@@ -187,6 +180,9 @@ static NSString *trackLocation(NSString *trackID) {
                                                               limit:kArtistTopTracks
                                                          completion:done]];
             return;
+        case tidal::ts_kind_mix:
+            [self fetchRadio:identifier operation:operation done:done];
+            return;
         case tidal::ts_kind_query:
             [self fetchQuery:identifier offset:0 accumulated:[NSMutableArray array]
                    operation:operation done:done];
@@ -195,6 +191,29 @@ static NSString *trackLocation(NSString *trackID) {
             done(nil, JLTidalError(JLTidalErrorUnsupportedURLType, @"TIDAL cannot resolve this kind"));
             return;
     }
+}
+
+// A track's radio, the only mix there is. TIDAL answers 404 for a track that has
+// none; an empty list means the same.
+- (void)fetchRadio:(NSString *)identifier
+         operation:(JLTidalOperationHandle *)operation
+              done:(JLTidalRefDone)done {
+    NSString *trackID = tidal::trackIDOfRadioID(identifier);
+    if (!trackID) {
+        done(nil, JLTidalError(JLTidalErrorUnsupportedURLType, @"TIDAL cannot resolve this mix"));
+        return;
+    }
+    [operation addChild:[_api getTrackRadioForTrackID:trackID
+                                                limit:kRadioTracks
+                                           completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+        const BOOL notFound = [error.domain isEqualToString:JLTidalErrorDomain] &&
+                              error.code == JLTidalErrorTrackNotFound;
+        if (notFound || (!error && tracks.count == 0)) {
+            done(nil, JLTidalError(JLTidalErrorNoRadio, @"No radio for this track"));
+            return;
+        }
+        done(tracks, error);
+    }]];
 }
 
 // Search pages until a short page or kTidalResolveQueryMaxTracks. A cancel
