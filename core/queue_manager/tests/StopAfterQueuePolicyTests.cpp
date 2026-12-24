@@ -144,6 +144,13 @@ int main() {
         check(none(p.onNewTrack(kB, true)) && p.isArmed(), "unknown identity: new track ignored");
         check(none(p.onQueueItemsAdded(kB, true)), "unknown identity: refill cannot verify, flag untouched");
     }
+    // 0 is also "nothing playing", which must not match an unknown track
+    {
+        StopAfterQueuePolicy p;
+        p.onQueueAdvancedToEmpty(true, 0);
+        check(none(p.onQueueItemsAdded(0, true)), "unknown identity, nothing playing: refill leaves the flag");
+        check(!p.isArmed(), "unknown identity, nothing playing: disarmed");
+    }
 
     if (g_failures > 0) {
         printf("StopAfterQueuePolicyTests: %d of %d checks FAILED\n", g_failures, g_checks);
