@@ -268,6 +268,7 @@ clang++ "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
     "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
+    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
     "$PROJECT_DIR/src/Core/TidalRelated.mm" \
     "$PROJECT_DIR/src/Core/URLUtils.mm" \
     "${API_CLIENT_SOURCES[@]}" \

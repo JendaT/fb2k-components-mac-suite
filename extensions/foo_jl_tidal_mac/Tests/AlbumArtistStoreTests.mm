@@ -9,6 +9,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Services/TidalAlbumArtistStore.h"
+#import "../src/Core/TidalModels.h"
 #include "../src/Core/TidalQuit.h"
 #import "StubURLProtocol.h"
 #include "TestHarness.h"
@@ -114,6 +115,20 @@ static void testNoArtistAndFailures(void) {
     CHECK_STREQ((NSString *)after.value, @"R8", "after failures: the next album is asked");
 }
 
+static void testNoteAlbums(void) {
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return albumReply(r); }];
+    JLTidalAlbumArtistStore *store = makeStore();
+    JLTidalAlbum *named = [[JLTidalAlbum alloc] initWithDictionary:@{@"id": @5, @"artist": @{@"name": @"N"}}];
+    JLTidalAlbum *bare = [[JLTidalAlbum alloc] initWithDictionary:@{@"id": @5}];
+    [store noteAlbums:@[bare]];
+    CHECK(![store hasAnswerForAlbumID:@"5"], "note: no artist is no answer");
+    [store noteAlbums:@[named, bare]];
+    CHECK_STREQ([store cachedArtistForAlbumID:@"5"], @"N", "note: kept over an empty one");
+    Outcome *o = [Outcome new];
+    lookUp(store, @"5", o);
+    CHECK(o.calls == 1 && [StubURLProtocol requests].count == 0, "note: a lookup needs no request");
+}
+
 // Last: the flag is process-wide and stays set.
 static void testQuit(void) {
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
@@ -134,6 +149,7 @@ int main(void) {
         testOnePerAlbum();
         testOneAtATime();
         testNoArtistAndFailures();
+        testNoteAlbums();
         testQuit();
         CHECK(waitUntil(2, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 0; }), "no slot left taken at the end");
     }

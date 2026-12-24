@@ -76,7 +76,8 @@ static JLTidalTrackSeeder sharedTrackSeeder(void) {
     dispatch_once(&once, ^{
         service = [[JLTidalResolveService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
                                                 sessionCheck:sharedSessionCheck()
-                                                 trackSeeder:sharedTrackSeeder()];
+                                                 trackSeeder:sharedTrackSeeder()
+                                                albumArtists:[JLTidalAlbumArtistStore shared]];
     });
     return service;
 }

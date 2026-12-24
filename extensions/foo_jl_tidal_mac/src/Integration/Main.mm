@@ -19,6 +19,7 @@
 #include "TidalPrefsGuid.h"
 #include "TidalSourceProvider.h"
 #include "../API/TidalAPI.h"
+#include "../Services/TidalAlbumArtistStore.h"
 #include "../Services/TidalAuthService.h"
 #include "../Services/TidalStreamResolver.h"
 #import "../UI/TidalPreferencesController.h"
@@ -83,6 +84,11 @@ public:
             }
         });
         refreshDebugLoggingCache();
+
+        // Album artists, from every album record TIDAL sends.
+        [JLTidalAPI shared].albumNoter = ^(NSArray<JLTidalAlbum *> *albums) {
+            [[JLTidalAlbumArtistStore shared] noteAlbums:albums];
+        };
 
         // Load stored session from Keychain
         [[JLTidalAuthService shared] loadStoredSession];

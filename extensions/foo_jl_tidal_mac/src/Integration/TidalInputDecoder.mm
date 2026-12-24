@@ -181,8 +181,8 @@ static void applyTrackMeta(file_info& p_info, JLTidalTrack* track, bool logField
     if (track.album) {
         p_info.meta_set("ALBUM", [track.album UTF8String]);
     }
-    // A track's own record names no album artist; the album's does, once it has
-    // been read (waitForAlbumArtist).
+    // A track's own record names no album artist; the album's does, once TIDAL
+    // has sent it (TidalAlbumArtistStore.h).
     NSString *albumArtist = track.albumArtist.length > 0
         ? track.albumArtist
         : [[JLTidalAlbumArtistStore shared] cachedArtistForAlbumID:track.albumID];

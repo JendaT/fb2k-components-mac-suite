@@ -4,6 +4,7 @@
 //
 
 #import "TidalResolveService.h"
+#import "TidalAlbumArtistStore.h"
 #import "../API/TidalAPI.h"
 #import "../Core/TidalErrors.h"
 #include "../Core/TidalLog.h"
@@ -59,15 +60,18 @@ static NSString *trackLocation(NSString *trackID) {
     JLTidalAPI *_api;
     JLTidalSessionCheck _hasSession;
     JLTidalTrackSeeder _seed;
+    JLTidalAlbumArtistStore *_albumArtists;
 }
 
 - (instancetype)initWithAPI:(JLTidalAPI *)api
                sessionCheck:(JLTidalSessionCheck)sessionCheck
-                trackSeeder:(JLTidalTrackSeeder)trackSeeder {
+                trackSeeder:(JLTidalTrackSeeder)trackSeeder
+               albumArtists:(JLTidalAlbumArtistStore *)albumArtists {
     if ((self = [super init])) {
         _api = api;
         _hasSession = [sessionCheck copy];
         _seed = [trackSeeder copy];
+        _albumArtists = albumArtists;
     }
     return self;
 }
@@ -175,7 +179,7 @@ static NSString *trackLocation(NSString *trackID) {
             }
             return;
         case tidal::ts_kind_album:
-            [operation addChild:[_api getAlbumTracksForAlbumID:identifier completion:done]];
+            [self fetchAlbum:identifier operation:operation done:done];
             return;
         case tidal::ts_kind_playlist:
             [operation addChild:[_api getAllPlaylistTracksForPlaylistID:identifier completion:done]];
@@ -196,6 +200,40 @@ static NSString *trackLocation(NSString *trackID) {
             done(nil, JLTidalError(JLTidalErrorUnsupportedURLType, @"TIDAL cannot resolve this kind"));
             return;
     }
+}
+
+// The album's tracks and, for their ALBUM ARTIST, its record when the artist
+// isn't known. The client notes the record before its completion runs, so the
+// artist is there when the tracks are delivered.
+- (void)fetchAlbum:(NSString *)albumID
+         operation:(JLTidalOperationHandle *)operation
+              done:(JLTidalRefDone)done {
+    if (!_albumArtists || [_albumArtists hasAnswerForAlbumID:albumID]) {
+        [operation addChild:[_api getAlbumTracksForAlbumID:albumID completion:done]];
+        return;
+    }
+    // Written once each, read when both have answered.
+    __block NSArray<JLTidalTrack *> *albumTracks = nil;
+    __block NSError *tracksError = nil;
+    dispatch_group_t both = dispatch_group_create();
+    dispatch_group_enter(both);
+    [operation addChild:[_api getAlbumTracksForAlbumID:albumID
+                                            completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
+        albumTracks = tracks;
+        tracksError = error;
+        dispatch_group_leave(both);
+    }]];
+    dispatch_group_enter(both);
+    [operation addChild:[_api getAlbumForAlbumID:albumID completion:^(JLTidalAlbum *album, NSError *error) {
+        if (error) {
+            tidal::logDebug([[NSString stringWithFormat:@"Album %@ artist not fetched: %@",
+                              albumID, error.localizedDescription] UTF8String]);
+        }
+        dispatch_group_leave(both);
+    }]];
+    dispatch_group_notify(both, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        done(albumTracks, tracksError);
+    });
 }
 
 // The album or artist of a track: the track's own record names it, then it

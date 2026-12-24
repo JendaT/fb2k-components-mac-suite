@@ -54,6 +54,9 @@ typedef void (^JLTidalBoolCompletion)(BOOL success, NSError * _Nullable error);
 typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Nullable error);
 typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
 
+/// Told of album records an answer carried.
+typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
+
 @interface JLTidalAPI : NSObject
 
 /// Shared API client instance
@@ -73,13 +76,18 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 /// valid to a local clock check.
 @property (atomic, copy, nullable) void (^tokenRefreshHandler)(BOOL force, void (^completion)(BOOL success));
 
+/// Installed once, at startup. Called with every album record TIDAL sends (a
+/// search's, favourites, an artist's, a single album), on any thread and before
+/// that request's own completion.
+@property (atomic, copy, nullable) JLTidalAlbumNoter albumNoter;
+
 /// A client for SimPlaylist's search source (TidalSourceProvider's search and
 /// resolve). Its requests take a gate of 2 slots of their own and never one of
 /// the 4 every other request shares (browser, lookups, album store, sync,
 /// decoder), so a search never waits behind those. Everything else is this
-/// client's: session, token refresh, URL session (this client's
+/// client's: session, token refresh, album noter, URL session (this client's
 /// -cancelAllRequests ends its requests too), rate limiter, retry ladder. Set
-/// the session and refresh handler here, never on the client returned. Each
+/// the session and the handlers here, never on the client returned. Each
 /// call returns a new client; they all share the one source gate.
 - (JLTidalAPI *)sourceClient;
 
@@ -166,9 +174,10 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 
 /// One album (GET /v1/albums/<id>): artist, title, release date. A track's
 /// own album object carries no artist; this does ("Various Artists" for a
-/// compilation). Fails with InvalidResponse when the answer has no id.
-- (void)getAlbumForAlbumID:(NSString *)albumID
-                completion:(JLTidalAlbumCompletion)completion;
+/// compilation). Fails with InvalidResponse when the answer has no id. nil for
+/// an unusable album ID (completion ran).
+- (nullable JLTidalRequestHandle *)getAlbumForAlbumID:(NSString *)albumID
+                                           completion:(JLTidalAlbumCompletion)completion;
 
 /// Get tracks for an album (ordered by track number)
 /// One page of an album's tracks. nil for an empty album ID (completion ran).

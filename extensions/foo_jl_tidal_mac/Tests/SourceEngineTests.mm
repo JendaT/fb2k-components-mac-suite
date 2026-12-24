@@ -181,7 +181,8 @@ static SourceEngine makeEngine(JLTidalAPI *api, JLTidalTrackSeeder seeder = nil)
     JLTidalAPI *source = [api sourceClient];
     SourceEngineDeps deps;
     deps.search = [[JLTidalSearchService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
-    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
+    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed
+                                                 albumArtists:nil];
     deps.hasSession = [] { return g_signedIn.load(); };
     deps.lastRefresh = [] { return g_refresh.load(); };
     deps.rateLimitDelay = [] { return g_rateLimitDelay; };

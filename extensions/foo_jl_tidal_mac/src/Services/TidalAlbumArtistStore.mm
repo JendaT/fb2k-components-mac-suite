@@ -39,6 +39,18 @@ static const NSUInteger kMaxAlbumArtists = 2000;
     return artist.length > 0 ? artist : nil;
 }
 
+- (BOOL)hasAnswerForAlbumID:(NSString *)albumID {
+    return albumID.length > 0 && [_artists objectForKey:albumID] != nil;
+}
+
+- (void)noteAlbums:(NSArray<JLTidalAlbum *> *)albums {
+    @synchronized (self) {
+        for (JLTidalAlbum *album in albums) {
+            if (album.artist.length > 0) [_artists setObject:album.artist forKey:album.albumID];
+        }
+    }
+}
+
 - (void)lookUpArtistForAlbumID:(NSString *)albumID completion:(JLTidalAlbumArtistCompletion)completion {
     if (albumID.length == 0) {
         completion(nil);
@@ -88,11 +100,12 @@ static const NSUInteger kMaxAlbumArtists = 2000;
     }];
 }
 
-// `artist` is remembered unless nil.
+// `artist` is remembered unless nil; "" doesn't replace an artist noted
+// meanwhile.
 - (void)endAlbumID:(NSString *)albumID artist:(NSString *)artist {
     NSArray<JLTidalAlbumArtistCompletion> *waiting = nil;
     @synchronized (self) {
-        if (artist) [_artists setObject:artist forKey:albumID];
+        if (artist.length > 0 || (artist && ![_artists objectForKey:albumID])) [_artists setObject:artist forKey:albumID];
         waiting = _waiting[albumID];
         [_waiting removeObjectForKey:albumID];
         _asking = NO;

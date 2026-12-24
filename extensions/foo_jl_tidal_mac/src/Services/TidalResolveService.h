@@ -18,6 +18,8 @@
 #import "TidalSearchService.h"
 #import "../Core/TidalSourceMapping.h"
 
+@class JLTidalAlbumArtistStore;
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// What to resolve: a kind and TIDAL's id for it (the query text for
@@ -50,9 +52,13 @@ static const NSUInteger kTidalResolveQueryMaxTracks = 300;
 
 @interface JLTidalResolveService : NSObject
 
+/// `albumArtists` says which album artists are known and must be told of the
+/// records `api` fetches (its albumNoter). Without one no album record is
+/// asked for.
 - (instancetype)initWithAPI:(JLTidalAPI *)api
                sessionCheck:(JLTidalSessionCheck)sessionCheck
-                trackSeeder:(nullable JLTidalTrackSeeder)trackSeeder NS_DESIGNATED_INITIALIZER;
+                trackSeeder:(nullable JLTidalTrackSeeder)trackSeeder
+               albumArtists:(nullable JLTidalAlbumArtistStore *)albumArtists NS_DESIGNATED_INITIALIZER;
 
 - (instancetype)init NS_UNAVAILABLE;
 
@@ -60,7 +66,9 @@ static const NSUInteger kTidalResolveQueryMaxTracks = 300;
 /// playlists every page of theirs, artists their top 50 tracks, a track's
 /// radio up to 100 with the track itself first, queries up to
 /// kTidalResolveQueryMaxTracks across search pages. The album or artist of a
-/// track is looked up first. Fetched tracks are seeded into the metadata cache
+/// track is looked up first. An album whose artist isn't known has its record
+/// fetched next to its tracks, and is done when both have answered; a record
+/// that fails changes nothing else. Fetched tracks are seeded into the metadata cache
 /// before delivery.
 ///
 /// - Signed out: JLTidalErrorNotAuthenticated, no request.

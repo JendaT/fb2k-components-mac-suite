@@ -3,8 +3,16 @@
 //  foo_jl_tidal_mac
 //
 //  Album artists by album id. A track's own album object names none; the album
-//  record (GET /v1/albums/<id>) does, "Various Artists" for a compilation. One
-//  request per album, one at a time, however many tracks are waiting.
+//  record does, "Various Artists" for a compilation.
+//
+//  Every album record TIDAL sends for something else is noted here (the API
+//  client's albumNoter). The record is asked for (GET /v1/albums/<id>) in two
+//  cases only: by JLTidalResolveService, next to the tracks of an album whose
+//  artist isn't known; and by -lookUpArtistForAlbumID:, on Reload Info, one
+//  request per album and one at a time however many tracks are waiting. Radio,
+//  artist, playlist and query resolves, first info reads and playback ask for
+//  none.
+//
 //  Foundation-only with an injected client, like JLTidalSearchService; +shared
 //  is in TidalSharedServices.mm.
 //
@@ -16,6 +24,7 @@
 #import <Foundation/Foundation.h>
 
 @class JLTidalAPI;
+@class JLTidalAlbum;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -29,6 +38,13 @@ typedef void (^JLTidalAlbumArtistCompletion)(NSString * _Nullable artist);
 
 /// The album's artist if it is known now. Never waits and never asks TIDAL.
 - (nullable NSString *)cachedArtistForAlbumID:(nullable NSString *)albumID;
+
+/// Whether an artist, or that there is none, is known now.
+- (BOOL)hasAnswerForAlbumID:(NSString *)albumID;
+
+/// Remembers the artists of these albums. One without an artist is skipped and
+/// overwrites nothing.
+- (void)noteAlbums:(NSArray<JLTidalAlbum *> *)albums;
 
 /// Asks TIDAL unless the answer is known; tracks of one album share the
 /// request. "No artist" and "no such album" are remembered like an artist, any

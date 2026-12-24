@@ -837,27 +837,34 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             completion(nil, error);
             return;
         }
-        completion([JLTidalSearchResults resultsFromResponse:json kinds:kinds], nil);
+        JLTidalSearchResults *results = [JLTidalSearchResults resultsFromResponse:json kinds:kinds];
+        [self noteAlbums:results.albums];
+        completion(results, nil);
     }];
 }
 
 #pragma mark - Album API
 
-- (void)getAlbumForAlbumID:(NSString *)albumID
-                completion:(JLTidalAlbumCompletion)completion {
+- (void)noteAlbums:(NSArray<JLTidalAlbum *> *)albums {
+    JLTidalAlbumNoter noter = self.albumNoter;
+    if (noter && albums.count > 0) noter(albums);
+}
+
+- (JLTidalRequestHandle *)getAlbumForAlbumID:(NSString *)albumID
+                                  completion:(JLTidalAlbumCompletion)completion {
     if (!albumID.length) {
         completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"No album ID"));
-        return;
+        return nil;
     }
 
     NSString *urlStr = [NSString stringWithFormat:@"%@/v1/albums/%@", kTidalAPIBaseURL, albumID];
     NSURL *url = [NSURL URLWithString:urlStr];
     if (!url) {
         completion(nil, JLTidalError(JLTidalErrorInvalidURL, @"Invalid album ID"));
-        return;
+        return nil;
     }
 
-    [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
+    return [self requestWithURL:url method:@"GET" body:nil completion:^(NSDictionary *json, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
@@ -867,6 +874,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"Album response has no id"));
             return;
         }
+        [self noteAlbums:@[album]];
         completion(album, nil);
     }];
 }
@@ -988,6 +996,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             NSArray<JLTidalAlbum *> *albums = error
                 ? @[]
                 : [JLTidalResponseParser albumsFromItems:json[@"items"]];
+            [self noteAlbums:albums];
             dispatch_async(mergeQueue, ^{
                 // Only the unfiltered listing failing is worth reporting: the
                 // filtered ones are extras, and older accounts may not have them.
@@ -1085,6 +1094,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
 
         NSArray<JLTidalAlbum *> *albums =
             [JLTidalResponseParser albumsFromWrappedItems:json[@"items"]];
+        [self noteAlbums:albums];
         tidal::logDebug([[NSString stringWithFormat:@"Got %lu favorite albums",
                           (unsigned long)albums.count] UTF8String]);
         completion(albums, nil);
@@ -1963,6 +1973,10 @@ static JLTidalRequestGate *sourceRequestGate(void) {
 
 - (void (^)(BOOL, void (^)(BOOL)))tokenRefreshHandler {
     return _owner.tokenRefreshHandler;
+}
+
+- (JLTidalAlbumNoter)albumNoter {
+    return _owner.albumNoter;
 }
 
 @end
