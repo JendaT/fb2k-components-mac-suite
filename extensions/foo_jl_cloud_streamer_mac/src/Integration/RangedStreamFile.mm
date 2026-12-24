@@ -7,6 +7,7 @@
 
 #include "RangedStreamFile.h"
 #include "../Services/RangeFetch.h"
+#include <vector>
 
 namespace cloud_streamer {
 
@@ -32,8 +33,29 @@ void RangedStreamFile::open(const std::string& link, const char* contentType, Li
 t_size RangedStreamFile::read(void* p_buffer, t_size p_bytes, abort_callback& p_abort) {
     size_t got = 0;
     check(m_reader->read(m_position, p_buffer, p_bytes, got, [&p_abort] { return p_abort.is_aborting(); }));
+    if (m_skipEnd > 0) {
+        const auto head = webMVoidHead(m_skipEnd - m_index.firstCluster);
+        for (size_t i = 0; i < head.size(); ++i) {
+            const uint64_t at = m_index.firstCluster + i;
+            if (at >= m_position && at - m_position < got) ((uint8_t*)p_buffer)[at - m_position] = head[i];
+        }
+    }
     m_position += got;
     return got;
+}
+
+void RangedStreamFile::loadIndex(abort_callback& p_abort) {
+    std::vector<uint8_t> start(RangeReader::kChunkSize);  // open() has loaded it
+    size_t got = 0;
+    check(m_reader->read(0, start.data(), start.size(), got, [&p_abort] { return p_abort.is_aborting(); }));
+    m_index = parseWebMIndex(start.data(), got);
+}
+
+double RangedStreamFile::skipTo(double seconds) {
+    const WebMIndex::Cue cluster = m_index.clusterFor(seconds);
+    const bool worthIt = cluster.offset >= m_index.firstCluster + kWebMVoidHead && cluster.offset < m_reader->size();
+    m_skipEnd = worthIt ? cluster.offset : 0;
+    return worthIt ? opusPacketStart(cluster.seconds) : 0.0;
 }
 
 void RangedStreamFile::write(const void*, t_size, abort_callback&) { throw exception_io_denied(); }

@@ -43,6 +43,13 @@ public:
     ResolveResult resolveBypassCache(const std::string& internalURL,
                                      std::atomic<bool>* abortFlag = nullptr);
 
+    // Blocks like the two above, for callers that are told to stop through a
+    // function (an abort_callback). It runs on its own thread, so an abort is
+    // answered at once; yt-dlp is then stopped behind it.
+    ResolveResult resolveAbortable(const std::string& internalURL,
+                                   bool bypassCache,
+                                   const std::function<bool()>& aborting);
+
     // Prefetch stream URL and metadata in background
     // Does not block, results are cached for later use
     // onResolved: on the main thread, only when this call looked it up and it worked

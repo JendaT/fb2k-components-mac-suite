@@ -200,7 +200,7 @@ YtDlpResult YtDlpWrapper::extractMetadata(
     args.push_back("--no-warnings");
     if (URLUtils::getService(webURL) == CloudService::YouTube) {
         args.push_back("-f");
-        args.push_back(FormatStrings::kYouTubeAAC);
+        args.push_back(FormatStrings::kYouTubeAudio);
     }
     args.push_back(webURL);
 

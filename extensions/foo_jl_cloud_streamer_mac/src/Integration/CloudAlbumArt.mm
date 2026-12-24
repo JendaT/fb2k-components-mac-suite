@@ -43,10 +43,8 @@ void CloudAlbumArtInstance::loadMetadata(abort_callback& p_abort) {
                    "), resolving via yt-dlp...").c_str());
 
     // Need to resolve to get metadata
-    std::atomic<bool> abortFlag(false);
-
-    // Monitor abort callback in a simple way
-    auto result = StreamResolver::shared().resolve(m_internalURL, &abortFlag);
+    auto result = StreamResolver::shared().resolveAbortable(m_internalURL, false,
+                                                            [&p_abort] { return p_abort.is_aborting(); });
 
     if (p_abort.is_aborting()) {
         throw exception_aborted();

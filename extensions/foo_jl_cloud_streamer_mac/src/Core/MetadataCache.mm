@@ -22,6 +22,9 @@ static NSString* const kDurationKey = @"duration";
 static NSString* const kThumbnailURLKey = @"thumbnailURL";
 static NSString* const kTagsKey = @"tags";
 static NSString* const kUploadDateKey = @"uploadDate";
+static NSString* const kChaptersKey = @"chapters";
+static NSString* const kStartTimeKey = @"start";
+static NSString* const kEndTimeKey = @"end";
 
 MetadataCache& MetadataCache::shared() {
     static MetadataCache instance;
@@ -218,6 +221,20 @@ NSDictionary* MetadataCache::trackInfoToDict(const TrackInfo& info) {
     }
     dict[kTagsKey] = tagsArray;
 
+    // Chapters: a track played from the cached stream link has them only from here
+    if (!info.chapters.empty()) {
+        NSMutableArray<NSDictionary*>* chapters = [[NSMutableArray alloc] init];
+        for (const auto& chapter : info.chapters) {
+            [chapters addObject:@{
+                kTitleKey: [NSString stringWithUTF8String:chapter.title.c_str()] ?: @"",
+                kArtistKey: [NSString stringWithUTF8String:chapter.artist.c_str()] ?: @"",
+                kStartTimeKey: @(chapter.startTime),
+                kEndTimeKey: @(chapter.endTime)
+            }];
+        }
+        dict[kChaptersKey] = chapters;
+    }
+
     // Last access timestamp
     dict[kLastAccessKey] = @([[NSDate date] timeIntervalSince1970]);
 
@@ -265,6 +282,15 @@ TrackInfo MetadataCache::dictToTrackInfo(NSDictionary* dict) {
         for (NSString* tag in tags) {
             info.tags.push_back(std::string([tag UTF8String]));
         }
+    }
+
+    for (NSDictionary* saved in dict[kChaptersKey]) {
+        Chapter chapter;
+        chapter.title = [saved[kTitleKey] UTF8String] ?: "";
+        chapter.artist = [saved[kArtistKey] UTF8String] ?: "";
+        chapter.startTime = [saved[kStartTimeKey] doubleValue];
+        chapter.endTime = [saved[kEndTimeKey] doubleValue];
+        info.chapters.push_back(std::move(chapter));
     }
 
     return info;

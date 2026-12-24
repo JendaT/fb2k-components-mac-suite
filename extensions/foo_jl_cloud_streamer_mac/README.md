@@ -56,7 +56,7 @@ https://www.youtube.com/watch?v=...   (also music.youtube.com, youtu.be, /shorts
 | Mixcloud   | AAC       | 64 kbps | Service maximum |
 | SoundCloud | AAC       | 160 kbps | Without subscription |
 | SoundCloud | MP3       | 128 kbps | Fallback |
-| YouTube    | AAC       | 128 kbps | Best stereo AAC on offer |
+| YouTube    | Opus      | ~130 kbps | AAC (128 kbps) when a video has no Opus |
 
 ## Configuration
 
