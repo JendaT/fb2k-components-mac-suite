@@ -12,9 +12,11 @@
 #include <chrono>
 #include <vector>
 #include "cloud_streamer/URLUtils.h"
+#include "common/Numbers.h"
 #include "CoreNamespace.h"
 
 namespace cloud_streamer {
+namespace num = jl::num;
 
 // Represents a chapter/track within a mix
 struct Chapter {
@@ -59,14 +61,14 @@ struct TrackInfo {
     double streamAvailableAt = 0.0; // Unix time the stream URL works from, 0 = already (YouTube)
 
     // Check if stream URL is still valid
-    bool isStreamURLValid() const {
+    bool isStreamURLValid(std::chrono::system_clock::time_point now) const {
         if (streamURL.empty()) return false;
-        return std::chrono::system_clock::now() < streamURLExpiry;
+        return now < streamURLExpiry;
     }
 
     // Clear expired stream URL
-    void clearStreamURLIfExpired() {
-        if (!isStreamURLValid()) {
+    void clearStreamURLIfExpired(std::chrono::system_clock::time_point now) {
+        if (!isStreamURLValid(now)) {
             streamURL.clear();
         }
     }
@@ -135,10 +137,10 @@ struct TrackInfo {
             }
 
             // Convert seconds to MM:SS:FF (frames = 1/75th of a second)
-            int totalSeconds = static_cast<int>(chapter.startTime);
+            int totalSeconds = wholeNumber(chapter.startTime);
             int minutes = totalSeconds / 60;
             int seconds = totalSeconds % 60;
-            int frames = static_cast<int>((chapter.startTime - totalSeconds) * 75);
+            int frames = wholeNumber((chapter.startTime - totalSeconds) * 75);
 
             cue += std::string("    INDEX 01 ") +
                    (minutes < 10 ? "0" : "") + std::to_string(minutes) + ":" +
@@ -152,6 +154,9 @@ struct TrackInfo {
     }
 
 private:
+    // Cut off, the nearest int when out of range.
+    static int wholeNumber(double value) { return num::clampToInt32(num::toInt64(value)); }
+
     static std::string escapeQuotes(const std::string& s) {
         std::string result;
         for (char c : s) {
