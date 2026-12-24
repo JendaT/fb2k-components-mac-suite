@@ -90,5 +90,6 @@ TEST(iir_filter) { compare<InPlace<IIRFilterProcessor>>("iir_filter", 1e-6); }
 TEST(wahwah) { compare<InPlace<WahWahProcessor>>("wahwah", 1e-6); }
 TEST(phaser) { compare<InPlace<PhaserProcessor>>("phaser", 1e-5); }
 TEST(chorus) { compare<InPlace<ChorusProcessor>>("chorus", 1e-6); }
-TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 1e-6); }
+// The last bit of a delay of 2000 samples is 1e-4 of a sample, and that goes straight into the interpolation.
+TEST(vibrato) { compare<InPlace<VibratoProcessor>>("vibrato", 2e-4); }
 TEST(reverb) { compare<InPlace<ReverbProcessor>>("reverb", 1e-5); }
