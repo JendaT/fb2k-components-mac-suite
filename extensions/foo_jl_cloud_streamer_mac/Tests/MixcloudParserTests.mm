@@ -203,6 +203,25 @@ int main(void) {
         CHECK(MixcloudParser::buildSearchQuery("bad \xff", 50).empty(), "not UTF-8 -> empty");
     }
 
+    // --- A number that is missing or no number is 0 ---
+    {
+        g_context = "missing-numbers";
+        auto tracks = MixcloudParser::parseSearchResponse(toData(R"({"data": {"viewer": {"search": {"searchQuery":
+            {"cloudcasts": {"edges": [
+                {"node": {"name": "A", "slug": "a", "owner": {"username": "u"}}},
+                {"node": {"name": "B", "slug": "b", "owner": {"username": "u"}, "audioLength": "60"}}
+            ]}}}}}})"));
+        CHECK(tracks.has_value() && tracks->size() == 2, "both kept");
+        for (const auto& track : *tracks) CHECK(track.duration == 0.0, "duration");
+        auto list = MixcloudParser::parseTracklistResponse(toData(R"({"data": {"cloudcastLookup": {"sections": [
+            {"songName": "A"}, {"songName": "B", "startSeconds": null}]}}})"));
+        CHECK(list.sections.size() == 2, "both kept");
+        for (const auto& section : list.sections) CHECK(section.startSeconds == 0.0, "start");
+        MixcloudTrackInfo bare;
+        MixcloudSection bareSection;
+        CHECK(bare.duration == 0.0 && bareSection.startSeconds == 0.0, "defaults");
+    }
+
     // --- Defects, kept as they are ---
     {
         g_context = "defects";

@@ -22,7 +22,7 @@ struct MixcloudTrackInfo {
     std::string username;
     std::string displayName;
     std::string thumbnailURL;
-    double duration;  // seconds
+    double duration = 0.0;  // seconds
 
     // Computed properties
     std::string webURL() const {
@@ -36,7 +36,7 @@ struct MixcloudTrackInfo {
 
 // Tracklist section (individual track in a mix)
 struct MixcloudSection {
-    double startSeconds;
+    double startSeconds = 0.0;
     std::string songName;
     std::string artistName;
 };
