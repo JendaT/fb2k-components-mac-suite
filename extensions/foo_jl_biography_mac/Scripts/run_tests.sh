@@ -85,6 +85,13 @@ clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/cache_keys_tests"
 
+echo "==> Compiling unit tests (BiographyEmptyMessage)..."
+clang++ -x objective-c++ -std=c++17 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/BiographyEmptyMessageTests.mm" \
+    "$PROJECT_DIR/src/Core/BiographyEmptyMessage.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/empty_message_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/lastfm_parsing_tests"
 "$TEST_BUILD_DIR/name_matcher_tests"
@@ -95,3 +102,4 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/musicbrainz_parsing_tests"
 "$TEST_BUILD_DIR/wikipedia_parsing_tests"
 "$TEST_BUILD_DIR/cache_keys_tests"
+"$TEST_BUILD_DIR/empty_message_tests"
