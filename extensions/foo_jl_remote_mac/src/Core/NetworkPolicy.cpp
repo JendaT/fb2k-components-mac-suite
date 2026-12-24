@@ -5,7 +5,7 @@
 
 #include "NetworkPolicy.h"
 
-#include <arpa/inet.h>
+#include "common/Url.h"
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -57,11 +57,9 @@ bool isPlainHostName(const std::string& s) {
 
 bool isLocalNetworkAddress(const std::string& ipIn) {
     std::string ip = ipIn.substr(0, ipIn.find('%'));
-    uint8_t v4[4];
-    if (inet_pton(AF_INET, ip.c_str(), v4) == 1) return isLocalIPv4(v4);
-    uint8_t v6[16];
-    if (inet_pton(AF_INET6, ip.c_str(), v6) == 1) return isLocalIPv6(v6);
-    return false;
+    const auto address = jl::url::parseIp(ip);
+    if (!address) return false;
+    return address->v6 ? isLocalIPv6(address->bytes) : isLocalIPv4(address->bytes);
 }
 
 bool isAllowedHost(const std::string& hostHeader) {
@@ -84,8 +82,7 @@ bool isAllowedHost(const std::string& hostHeader) {
         host = host.substr(0, colon);
     }
 
-    uint8_t v4[4];
-    if (inet_pton(AF_INET, host.c_str(), v4) == 1) return isLocalIPv4(v4);
+    if (const auto address = jl::url::parseIp(host); address && !address->v6) return isLocalIPv4(address->bytes);
 
     if (!isPlainHostName(host)) return false;
     if (host == "localhost") return true;

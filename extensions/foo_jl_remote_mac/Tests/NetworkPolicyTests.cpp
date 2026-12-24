@@ -1,6 +1,5 @@
 //
 //  NetworkPolicyTests.cpp
-//  foo_jl_remote_mac
 //
 
 #include "common/tests/Check.h"
@@ -56,4 +55,17 @@ TEST(hosts) {
     CHECK(!isAllowedHost("a b.local"));  // space in name
     CHECK(!isAllowedHost("caf\xC3\xA9.local"));  // letters of other scripts
     CHECK(!isAllowedHost("caf\xE9.local"));  // Latin-1 letter
+}
+
+// A zero byte ended the text for inet_pton, so that anything could follow an address.
+TEST(zeroByte) {
+    const auto z = [](const char* before, const char* after) { return before + std::string(1, '\0') + after; };
+    CHECK(!isLocalNetworkAddress(z("10.0.0.1", "")));
+    CHECK(!isLocalNetworkAddress(z("10.0.0.1", "x")));
+    CHECK(!isLocalNetworkAddress(z("::1", "x")));
+    CHECK(!isAllowedHost(z("10.0.0.1", "")));
+    CHECK(!isAllowedHost(z("10.0.0.1", ".example.com:8890")));
+    CHECK(!isAllowedHost("[" + z("::1", "x") + "]:8890"));
+    CHECK(!isAllowedHost(z("localhost", "x")));
+    CHECK(isLocalNetworkAddress(z("fe80::1%en0", "x")));  // a scope is ignored, whatever it holds
 }
