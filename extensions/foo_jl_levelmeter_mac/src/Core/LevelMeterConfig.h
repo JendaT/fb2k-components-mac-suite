@@ -62,7 +62,9 @@ constexpr int kMaxPeakFallTenths     = 600;
 constexpr int kDefaultPeakHoldMs     = 1500;
 constexpr int kMaxPeakHoldMs         = 5000;
 constexpr bool kDefaultHoldForever   = false;
-constexpr int kDefaultOverSamples    = 1;    // clip light after this many full-scale samples in a row
+// Clip light after this many full-scale samples in a row. 3 is a real clip;
+// mastered music often touches full scale for one sample at a time.
+constexpr int kDefaultOverSamples    = 3;
 static const int kOverSampleChoices[] = { 1, 2, 3, 4, 5, 8, 10 };
 constexpr int kDefaultTargetLufs     = -14;
 static const int kTargetChoices[]    = { -9, -11, -14, -16, -18, -23, -24 };
@@ -192,7 +194,7 @@ inline int getTextSize() {
     return kDefaultTextSize;
 }
 
-// One of kOverSampleChoices; anything else stored reads as 1.
+// One of kOverSampleChoices; anything else stored reads as the default.
 inline int getOverSamples() {
     const int64_t v = getConfigInt(kKeyOverSamples, kDefaultOverSamples);
     for (int n : kOverSampleChoices) if (n == v) return n;
