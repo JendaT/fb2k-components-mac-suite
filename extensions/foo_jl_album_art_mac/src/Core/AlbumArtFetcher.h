@@ -25,8 +25,9 @@ using jl::album_art::TrackSource;
 // Callback manager for album art controllers. Every callback arrives on main.
 // It keeps the playing track, and tells the panels on main that the track to
 // show may have changed; each panel then reads its track with trackFor. No hop
-// to main captures a track handle.
-class AlbumArtCallbackManager {
+// to main captures a track handle. Hidden, as its exported names would have
+// core's types in them.
+class JL_HIDDEN AlbumArtCallbackManager {
 public:
     static AlbumArtCallbackManager& instance();
 
@@ -91,7 +92,7 @@ AlbumArtFetchTicket albumArtFetchTicket(const metadb_handle_ptr& track);
 
 // Sends abort() to each ticket from a global queue. abort() runs other code's
 // on_abort notifications synchronously, so it never runs on main.
-void albumArtSendAborts(std::vector<AlbumArtFetchTicket> tickets);
+JL_HIDDEN void albumArtSendAborts(std::vector<AlbumArtFetchTicket> tickets);
 
 // on_quit: aborts every fetch still running or queued.
 void albumArtAbortFetchesForQuit();
