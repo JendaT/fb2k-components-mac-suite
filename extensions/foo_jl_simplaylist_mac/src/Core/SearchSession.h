@@ -244,6 +244,13 @@ struct TrackTotal {
     std::optional<uint64_t> exact;  // none while pending, or when the search ended without an exact total
 };
 
+// The mark as it stands (mark(), putBackMark()): S49's walk through the sources puts it back.
+struct Mark {
+    size_t source = 0;
+    bool chosen = false;
+    std::string text;  // the text it was chosen for
+};
+
 struct Line {
     bool visible = false;
     std::string text;    // the marked source's ends in " ↵", or in " · ↵ to show"
@@ -538,6 +545,12 @@ public:
         m_mark = source;
         m_markChosen = chosen;
         m_markText = m_text;
+    }
+    Mark mark() const { return Mark{m_mark, m_markChosen, m_markText}; }
+    void putBackMark(Mark mark) {
+        m_mark = mark.source;
+        m_markChosen = mark.chosen;
+        m_markText = std::move(mark.text);
     }
     // Up (-1) or down (+1) to the next visible source, chosen; stays at the ends. Whether it moved.
     bool moveMark(int delta) {

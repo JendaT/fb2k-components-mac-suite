@@ -21505,11 +21505,20 @@ NSEvent *flowKeyEvent(NSView *view, unichar character, unsigned short keyCode) {
                              keyCode:keyCode];
 }
 
-// Down in the field, through its editor, as the key reaches it.
+// Down in the field, through its editor, as the key reaches it. To the tracks only with one source or no text (S49), as in
+// the launches that call it: the sandbox has no provider but Local, unsplit there.
 bool flowDown(const FlowRun &run) {
     NSText *editor = run.element.searchBar.field.currentEditor;
     if (![editor isKindOfClass:[NSTextView class]]) return false;
     [(NSTextView *)editor doCommandBySelector:@selector(moveDown:)];
+    return true;
+}
+
+// Tab, the same way: from S49 the key that goes to the tracks however many sources there are.
+bool flowTab(const FlowRun &run) {
+    NSText *editor = run.element.searchBar.field.currentEditor;
+    if (![editor isKindOfClass:[NSTextView class]]) return false;
+    [(NSTextView *)editor doCommandBySelector:@selector(insertTab:)];
     return true;
 }
 
@@ -22112,7 +22121,7 @@ void flowFocusKeys(FlowRunPtr run) {
         const bool coverKept = element.resultsCover;
         [results.rowsView keyDown:flowKeyEvent(results.rowsView, NSUpArrowFunctionKey, 126)];
         const bool upField = element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];
-        flowDown(*run);
+        flowTab(*run);
         const bool downAgain = window.firstResponder == results.rowsView;
         [results.rowsView keyDown:flowKeyEvent(results.rowsView, 0x1b, 53)];
         const bool escField = downAgain && element.searchBar.hasFocus && [element.searchBar.text isEqualToString:text];

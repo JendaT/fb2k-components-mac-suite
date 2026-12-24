@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S48 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S49 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S48)
+## Corrections after 2.0.0 (S15-S49)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -983,6 +983,27 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **`entity` (amends 5.5):** `kind` is also year, genre or bpm, with the key as its id.
 - **Memory (amends S30's "about 100 bytes per track"):** the table is about 8 bytes per track and each genre's name once; the
   handle-to-row map a tag edit needs is a few MB at 100,000 tracks, which the own engine has already [inference].
+
+**S49 (2026-12-24, the user's request): the source lines by keyboard (`Core/SourceWalk.h`).**
+- **Why:** Down in the field went past the source lines to the tracks. Only Right and Left at the text's end reached them.
+- **Down in the field (amends 3.3 and S46):** with several visible sources and text, it marks the next source, whether or not
+  the results cover the Browser. On the last one it goes to the tracks. With one source, or no text, it goes there at once, as
+  before.
+- **The tracks:** while the results cover, the marked source's first usable row, which marks its source as any focused row does
+  (S46). With no usable row yet, or no embedded Browser to go to, the focus and the mark stay. Uncovered, the Browser as it is, and the mark from before the first
+  Down is back, chosen or not as it was, so walking through doesn't leave the last source chosen.
+- **What ends a walk:** Return, Right or Left at the text's end, Tab, a click on a source, another text, and the focus leaving
+  the field. The mark stays where it is and S46's rules apply.
+- **Up:** the source before; at the first source, and with one source, AppKit's.
+- **Tab:** the tracks of the marked source, at once. AppKit's Tab when the focus wouldn't move: no usable row yet, no embedded
+  Browser, or one with no tracks, where no key would lead back. While a settle is awaited Tab is taken and the focus follows it.
+  Shift+Tab is AppKit's.
+- **Up in the element's own Browser,** List and Rows, with the focus on the first track: the field, its text kept.
+- **Fresh, plain keys only:** a held key's repeats and a key with a modifier never step or cross between the field and the
+  tracks, with one source too. While an input method composes, Down, Up and Tab are its own.
+- **Instant:** a step settles as Right and Left do. A source left before its settle came was passed over: nothing is written for
+  it. One whose settle came stays in the Browser when the walk goes on there, and the mark put back writes nothing.
+- **VoiceOver** says the newly marked line after Down, Up, Right and Left in the field.
 
 ## Decisions this design rests on
 

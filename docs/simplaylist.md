@@ -293,7 +293,9 @@ Track counts and tracks come first; albums and artists follow a moment later. Gr
 
 In the field:
 - **Return** - Show every match in the Browser, from the source marked ↵
-- **Down** - Move into the results while they show, to the first row of the source marked ↵; otherwise go to the Browser
+- **Down** - With several sources, mark the next one; on the last, or with one source, move into the results while they show, to that source's first row, otherwise go to the Browser. The source marked before the first Down is marked again, unless you landed on a result row, which marks its own source. Holding the key doesn't move on
+- **Up** - Back to the source before
+- **Tab** - Straight to the tracks of the source marked ↵
 - **Esc** - Clear the text; when it is already empty, go to the Browser
 
 In the results:
@@ -306,6 +308,9 @@ In the results:
 - **Cmd+F** - Back to the field, text selected
 - On **Show all (N)**, Return or a double-click shows every match, as Return in the field does
 
+In the Browser under the field, List and Rows, with Browsing on:
+- **Up** - On the first track, back to the field
+
 In the Browser, after a result was shown there:
 - **Delete (Backspace)** - Back to the results, on the row you showed or in the field. An edit of the text since then brings up the results for the text as it is now. It works as long as the Browser holds the tracks shown: sorting or reordering them is fine, adding or removing some ends it
 - **Forward Delete** - Nothing
@@ -313,7 +318,7 @@ In the Browser, after a result was shown there:
 - With Browsing on, no tracks leave the Browser by these keys, the track menu or a drag: a drag between the Browser and another playlist copies
 
 **Which source Return shows.** With more than one source, ↵ and stronger text mark it. Every new search starts at the first source; one you choose stays while you type on or delete from the end.
-- **In the field** - Right, with the cursor at the end of the text, marks the next source; Left goes back
+- **In the field** - Right, with the cursor at the end of the text, marks the next source; Left goes back. Down and Up do the same wherever the cursor is
 - **In the results** - Right and Left jump to the next or previous source's first row; the mark follows the row you are on
 - **In the Browser, List and Rows** - After Return showed a source's results, Right and Left show the other source's. In Grid the arrows move between tiles; use Backspace, then the field
 - **Mouse** - Click a source's line: its results show if another source's were showing, otherwise it is marked and Return shows it

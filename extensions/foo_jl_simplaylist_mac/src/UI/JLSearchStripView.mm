@@ -284,6 +284,25 @@ constexpr NSInteger kStyleIconCount = (NSInteger)(sizeof(kStyleIcons) / sizeof(k
     return texts;
 }
 
+- (NSString *)litLineSpoken {
+    for (JLSearchStripLine *line in _lines) {
+        if (!line.lit) continue;
+        NSString *sign = @" \u21B5";
+        NSString *text = [line.text hasSuffix:sign] ? [line.text substringToIndex:line.text.length - sign.length] : line.text;
+        return [text stringByReplacingOccurrencesOfString:@"\u21B5" withString:@"Return"];  // "· ↵ to show"
+    }
+    return nil;
+}
+
+- (void)announceLitLine {
+    NSString *words = [self litLineSpoken];
+    if (!words || !self.window) return;
+    NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification, @{
+        NSAccessibilityAnnouncementKey: words,
+        NSAccessibilityPriorityKey: @(NSAccessibilityPriorityHigh),
+    });
+}
+
 - (NSButton *)buttonTitled:(NSString *)title {
     for (NSArray<NSButton *> *list in @[_buttons, _secondButtons]) {
         for (NSButton *button in list) {

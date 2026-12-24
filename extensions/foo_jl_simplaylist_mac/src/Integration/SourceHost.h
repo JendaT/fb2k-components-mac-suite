@@ -165,6 +165,9 @@ public:
     bool moveMark(int delta);
     // The Enter target set directly (U3-1): chosen, a click on a source's line or header; not, focus on one of its rows.
     void markSource(size_t source, bool chosen = true);
+    // The mark as it stands, and one put back (S49, Core/SourceWalk.h).
+    SearchSession::Mark mark() const;
+    void putBackMark(SearchSession::Mark mark);
     // A line's button: the provider's open_settings.
     void openSettings(size_t source);
 

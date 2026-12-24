@@ -27,6 +27,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "../Core/SimPlaylistSettings.h"
 #import "../Core/SimPlaylistNotifications.h"
+#include "../Core/SourceWalk.h"
 #include "../Core/WheelRoute.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -2654,6 +2655,7 @@ static BOOL isDeleteKey(unichar key) {
 
     switch (key) {
         case NSUpArrowFunctionKey:
+            if ([self upGoesToField:event]) break;
             [self moveFocusBy:-1 extendSelection:hasShift];
             break;
 
@@ -2747,6 +2749,16 @@ static BOOL isDeleteKey(unichar key) {
             }
             break;
     }
+}
+
+// S49: Up on the first track, where the delegate has a search field above the list.
+- (BOOL)upGoesToField:(NSEvent *)event {
+    SourceKey key;
+    key.held = event.isARepeat;
+    key.modified = (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                           NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
+    return _displayStyle != simplaylist::kDisplayStyleGrid && upGoesToField(key, (long)_selection.focusIndex) &&
+           [_delegate respondsToSelector:@selector(playlistViewMovesUpToField:)] && [_delegate playlistViewMovesUpToField:self];
 }
 
 - (NSInteger)visibleRowCount {

@@ -68,6 +68,19 @@ using namespace fixtures;
 }
 @end
 
+// A delegate with a search field above the list (S49).
+@interface FieldDelegate : FakeViewDelegate
+@property (nonatomic) NSInteger asks;
+@property (nonatomic) BOOL takes;
+@end
+
+@implementation FieldDelegate
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view {
+    _asks++;
+    return _takes;
+}
+@end
+
 namespace {
 
 const unsigned short kKeyCodeSpace = 49;
@@ -214,6 +227,48 @@ void testRowsArrowAndPageKeys() {
     CHECK_EQ([keys.host.view rowForPlaylistIndex:keys.host.view.focusIndex], 1 + 300 / 22,
              "List's PageDown moves 300 / 22 rows: 13");
     CHECK_EQ(keys.host.view.focusIndex, 12, "to track 12");
+}
+
+// S49: a fresh plain Up on the first track asks the delegate, in List and Rows; taken, the focus and selection stay.
+void testUpToField() {
+    const auto upWith = [](NSEventModifierFlags modifiers, BOOL repeat) {
+        const unichar up = NSUpArrowFunctionKey;
+        NSString *characters = [NSString stringWithCharacters:&up length:1];
+        return keyDown(characters, characters, NSEventModifierFlagFunction | modifiers, repeat, kKeyCodeUp);
+    };
+    for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
+                       (long)simplaylist::kDisplayStyleGrid}) {
+        g_context = "Up on the first track, style " + std::to_string(style);
+        simplaylist::SimPlaylistSettings s = settings();
+        s.displayStyle = style;
+        HostedView host = hostedView(NSMakeSize(400, 300), simplaylist::styledViewSettings(s));
+        [host.view applyDisplayLayout:groupedLayout(40, 8)];
+        FieldDelegate *delegate = [[FieldDelegate alloc] init];
+        host.view.delegate = delegate;
+        delegate.takes = YES;
+        host.view.focusIndex = 0;
+        [host.view keyDown:upWith(0, NO)];
+        if (style == simplaylist::kDisplayStyleGrid) {
+            CHECK_EQ(delegate.asks, 0, "Grid never asks");
+            continue;
+        }
+        CHECK_EQ(delegate.asks, 1, "asked once");
+        CHECK_EQ(delegate.selectionChanges, 0, "taken: nothing selected");
+        [host.view keyDown:upWith(0, YES)];
+        for (NSEventModifierFlags modifier : {NSEventModifierFlagShift, NSEventModifierFlagCommand, NSEventModifierFlagOption,
+                                              NSEventModifierFlagControl}) {
+            [host.view keyDown:upWith(modifier, NO)];
+        }
+        CHECK_EQ(delegate.asks, 1, "a held or modified Up doesn't ask");
+        host.view.focusIndex = 1;
+        [host.view keyDown:upWith(0, NO)];
+        CHECK_EQ(delegate.asks, 1, "nor one on the second track");
+        CHECK_EQ(host.view.focusIndex, 0, "which moves to the first");
+        delegate.takes = NO;
+        [host.view keyDown:upWith(0, NO)];
+        CHECK_EQ(delegate.asks, 2, "asked there");
+        CHECK_EQ(host.view.focusIndex, 0, "not taken: the focus stays on the first track");
+    }
 }
 
 // -becomeFirstResponder, called as a window calls it in -makeFirstResponder: (with no window, by hand): it accepts and
@@ -428,6 +483,7 @@ int main() {
         testSpaceWithNoDelegate();
         testKeyEquivalentsWithNoWindow();
         testRowsArrowAndPageKeys();
+        testUpToField();
         testBecomeFirstResponder();
         testOptionReturn();
         testDeleteKeys();

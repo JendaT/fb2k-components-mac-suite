@@ -10,7 +10,7 @@
 //  line, its text included, hands its tag over once, and one on a notice, a prompt or a button doesn't. S43 (U3-1 P6): a
 //  right-click anywhere in the strip, on a line or off every one, gives the menu of menuItems, each item with its title,
 //  tooltip, tag and check mark, the separators between; choosing one hands its tag to onMenuItem once; outside the strip, or
-//  with no items, no menu. Run by Scripts/build.sh.
+//  with no items, no menu. S49: the lit line in words. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchStripView.mm
 // TEST_FRAMEWORKS: AppKit
@@ -238,6 +238,20 @@ void testMenu() {
     CHECK([strip menuAtPoint:NSMakePoint(30, 4 + 10)] != nil, "with no lines too");
 }
 
+// S49: what VoiceOver hears of the lit line.
+void testSpoken() {
+    g_context = "the lit line in words";
+    JLSearchStripView *strip = [[JLSearchStripView alloc] initWithFrame:NSMakeRect(0, 0, 420, 60)];
+    JLSearchStripLine *local = [JLSearchStripLine lineWithText:@"Local: 3 tracks" action:nil tag:0];
+    JLSearchStripLine *other = [JLSearchStripLine lineWithText:@"TIDAL: 2 tracks \u21B5" action:nil tag:1];
+    strip.lines = @[local, other];
+    CHECK([strip litLineSpoken] == nil, "none lit");
+    other.lit = YES;
+    CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks"], "the lit one, without its sign");
+    other.text = @"TIDAL: 2 tracks \u00B7 \u21B5 to show";
+    CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks \u00B7 Return to show"], "the sign as a word");
+}
+
 }  // namespace
 
 int main() {
@@ -247,6 +261,7 @@ int main() {
         testPromptFirst();
         testLineClick();
         testMenu();
+        testSpoken();
     }
     TEST_MAIN_END();
 }

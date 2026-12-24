@@ -6271,3 +6271,17 @@ Unit tests only. The link, the menu and the two search prefixes haven't run in f
   slip from one genre to the next would have opened the tag's field with clicks set to edit.
 - **foobar2000 joins a tag's values with a comma and a space,** and a genre can have a comma in it. So the parts come from the
   track's values, matched one after another in the drawn text; a text that isn't exactly those has no link.
+
+## 2026-12-24: The source lines by keyboard (S49)
+
+Design S49, rules in `Core/SourceWalk.h`. Unit tests only: the element's part in `JLSearchController.mm` has no test of its own,
+and neither the keys nor VoiceOver were tried in foobar2000.
+
+- **Putting the mark back can start a fill.** In Instant every change of the marked source asks for a settle. After a source whose
+  own settle has come, the Browser takes the focus first and the mark put back counts as settled. After one only passed over, the
+  mark goes back first, so its pending settle is cancelled and the first source's runs, if it hadn't.
+- **A row's focus marks its source,** so a walk that ends in the result rows can't also keep the old mark. The row wins (S46).
+- **A field editor's command doesn't say how the key was pressed.** Ctrl+N is `moveDown:` too. `JLSearchBar` reads repeats and
+  modifiers from `NSApp.currentEvent`; an arrow's own Function and NumericPad flags aren't modifiers.
+- **The search_flow trial's five Downs:** its sandbox has Local alone, one source, where Down goes to the tracks as before. Four
+  stay Down, the empty field's among them; the one before Esc is now Tab. No expected result changes.

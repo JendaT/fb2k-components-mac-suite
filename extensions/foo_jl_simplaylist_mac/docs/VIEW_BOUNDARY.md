@@ -61,7 +61,7 @@ decorations. In the app it's the panel's `SimPlaylistRowProvider`, which the con
 
 ## The delegate
 
-`SimPlaylistViewDelegate`, 26 methods `@required` (S47) and two `@optional`. Every index is a playlist
+`SimPlaylistViewDelegate`, 26 methods `@required` (S47) and three `@optional`. Every index is a playlist
 index. With no delegate the view still selects, focuses and scrolls, starts no drag, and passes Space and the key
 equivalents it would take to super. In the app it's the controller, which sets it in `-loadView`.
 
@@ -86,6 +86,7 @@ equivalents it would take to super. In the app it's the controller, which sets i
 | `playlistView:tagEdit:isAtPlaylistIndex:` | With a field open, after the playlist may have changed (`-tracksMayHaveChanged`); NO closes it unsaved | `-tagEdit:isAtIndex:`, by the track's handle |
 | `playlistView:saveTagEdit:text:` | Return, or the user has left the field; NO, the text is refused, and Return leaves the field open | `-saveTagEdit:text:`, which writes by the track, never by an index |
 | `playlistViewDidBecomeFirstResponder:` | Once each time `-becomeFirstResponder` accepts, before the window holds the view as its first responder; never for a resign (phase 7, W6) | The panel side's `followSelection`: Selection Properties follows the first responder (`Core/SelectionHolderPolicy.h`, D209, K10) |
+| `playlistViewMovesUpToField:` (`@optional`) | A fresh Up with no modifier and the focus on the first track, in List and Rows (S49); NO, Up as ever | `toField`, which only a `jl_search` element's own Browser has |
 | `playlistViewDidFirstDraw:` (`@optional`) | Once in the view's life, at the end of its first `-drawRect:`, an empty list's included; nothing drawn differs (P9-S, S5) | The status category's draw order, and, when the status host wants it, one hop to `simplaylistStatusPanelDrew`: the process's first draw, which enumerates the providers, and every panel once there are any (C7) |
 
 What the protocols leave out, on purpose (design section 1, correction 6):

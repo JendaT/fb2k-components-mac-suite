@@ -33,6 +33,7 @@
 #include "../Core/SearchHostParams.h"
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
+#include "../Core/SourceWalk.h"
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
@@ -230,6 +231,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ShowOrigin _shownFrom;         // the Show the session's hold is for
     BOOL _showKeepsFocus;          // the Show awaited came from a Browser panel's arrow, which keeps the focus (S46)
     BOOL _markFromBrowser;         // the mark was last moved by such an arrow, so the next goes on from it
+    SourceWalk _walk;              // Down through the sources in the field (S49)
     DeleteRepeats _deleteRepeats;  // the held Backspace's repeats after a Back
     id _repeatMonitor;             // the key monitor that swallows them, while they may come
     // The search mode (S43, K2).
@@ -347,6 +349,10 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _browser.switchSource = ^BOOL(NSInteger delta) {
         return [weakSelf showSourceFrom:delta keepingFocus:NO];
     };
+    _browser.toField = ^{
+        JLSearchController *strongSelf = weakSelf;
+        if (strongSelf) [strongSelf->_bar focusKeepingText];
+    };
     _bar.onTextChanged = ^(NSString *text) {
         [weakSelf textChanged:text];
     };
@@ -356,8 +362,11 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _bar.onEscapeWhenEmpty = ^{
         [weakSelf focusBrowserAtFirstItem:NO];
     };
-    _bar.onDown = ^{
-        [weakSelf downFromField];
+    _bar.onStep = ^BOOL(NSInteger delta, SourceKey key) {
+        return [weakSelf stepBy:delta key:key];
+    };
+    _bar.onTab = ^BOOL {
+        return [weakSelf tabFromField];
     };
     _bar.onSourceKey = ^BOOL(NSInteger delta) {
         return [weakSelf moveMarkBy:delta];
@@ -501,6 +510,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // Back still works, to the field (S43). A settle is cancelled with the old session, and the text gets another: the new
 // session's sources are others, whatever their numbers.
 - (void)reopenSession {
+    _walk.end();
     [self cancelSettle];
     _instant = InstantConditions();
     _instantSource.reset();
@@ -593,6 +603,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         JLSearchController *strongSelf = weakSelf;
         if (!strongSelf) return;
         strongSelf->_coverQueued = NO;
+        if (!strongSelf->_bar.hasFocus) strongSelf->_walk.end();
         const BOOL instant = strongSelf->_mode == SearchMode::Instant;
         if (instant) {
             // The focus in a panel showing the Browser is the user's doing while there is a settle or one is owed (S43): the
@@ -853,30 +864,80 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self leaveBrowserToUser];
 }
 
-// Down in the field: into the first usable row while the results show; with none yet, the field keeps focus. While the
-// Browser fills as the user types, the Browser at its first row, once a settle pending or running has landed: a pending
-// one runs now (S43). Otherwise, and while the marked source isn't ready, so no settle can land, the embedded Browser as
-// before U3 (S34).
-- (void)downFromField {
+// Down or Up in the field (S49, Core/SourceWalk.h): the mark to the source after or before, or Down on to the tracks. In
+// Instant the source stepped to settles after the pause, as with Right and Left. NO: the key is AppKit's.
+- (BOOL)stepBy:(NSInteger)delta key:(SourceKey)key {
+    switch (_walk.key((int)delta, key, [self visibleSources], _session.get())) {
+        case SourceMove::AppKit: return NO;
+        case SourceMove::Nothing: return YES;
+        case SourceMove::Stepped: [self markStepped]; return YES;
+        case SourceMove::Tracks: [self downToTracks]; return YES;
+    }
+    return NO;
+}
+
+// Tab in the field: straight to the marked source's tracks, the walk over and its mark kept.
+- (BOOL)tabFromField {
+    _walk.end();
+    return [self tracksFromField:YES];
+}
+
+// Down past the last source. Where the results show, its first row, which marks its source as any row does (S46); with
+// none usable yet the field keeps the focus and the walk goes on. Otherwise the Browser as it is, and the mark from before
+// the walk is back with nothing written for it. In Instant, a source whose settle hasn't come was only passed over: the
+// mark goes back first, and the Browser is that one's.
+- (void)downToTracks {
+    if (!_walk.walking()) {
+        [self tracksFromField:NO];
+        return;
+    }
+    _typing = NO;
+    [self followInstant:NO];
+    [self applyCover];
+    const BOOL applies = instantApplies(_instant);
+    if (_covered) {
+        if ([self focusFirstRow]) {
+            _walk.end();
+            return;
+        }
+        if (!applies) return;
+    }
+    if (!_browser) return;  // nowhere to go: the mark stays
+    const BOOL settled = _settle.phase() == InstantSettle::Phase::None && !_settleOwed && _settledEdits == _edits &&
+                         (!applies || _settledSource == _session->markedSource());
+    const BOOL shown = _mode != SearchMode::Instant || settled;
+    if (shown) [self tracksFromField:NO];
+    _walk.putBack(*_session);
+    if (shown && _mode == SearchMode::Instant) [self noteSettled];
+    [self markMoved];
+    if (!shown) [self tracksFromField:NO];
+}
+
+- (BOOL)focusFirstRow {
+    if (![_results selectFirstUsableOfSource:(NSInteger)_session->markedSource().value_or(0)]) return NO;
+    return [self.view.window makeFirstResponder:_results.rowsView];
+}
+
+// From the field to the tracks: into the first usable row while the results show; with none yet, the field keeps focus.
+// While the Browser fills as the user types, the Browser at its first row, once a settle pending or running has landed: a
+// pending one runs now (S43). Otherwise, and while the marked source isn't ready, so no settle can land, the embedded Browser as
+// before U3 (S34). Whether the focus moved, or moves once a settle has landed. Tab doesn't go to a Browser with no tracks,
+// where no key would lead back (S49).
+- (BOOL)tracksFromField:(BOOL)tab {
     _typing = NO;  // results that wait for a pause come now
     [self followInstant:NO];
     [self applyCover];
     if (_covered) {
-        if ([_results selectFirstUsableOfSource:(NSInteger)_session->markedSource().value_or(0)]) {
-            [self.view.window makeFirstResponder:_results.rowsView];
-            return;
-        }
-        if (!instantApplies(_instant)) return;
+        if ([self focusFirstRow]) return YES;
+        if (!instantApplies(_instant)) return NO;
     }
-    if (!instantApplies(_instant) || !_session->markedReady()) {
-        [self focusBrowserAtFirstItem:NO];
-        return;
-    }
-    if (_settle.down()) {
+    const BOOL fills = instantApplies(_instant) && _session->markedReady();
+    if (fills && _settle.down()) {
         [self followInstant:NO];
-        return;
+        return YES;
     }
-    [self focusBrowserAtFirstItem:![self browserHasFocusItem]];
+    if (tab && ![self browserHasTracks]) return NO;
+    return [self focusBrowserAtFirstItem:fills && ![self browserHasFocusItem]];
 }
 
 #pragma mark - Go to the album or artist (S43, K6)
@@ -1026,19 +1087,33 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // Right and Left in the field at the text's end (S46): the mark to the next source or the one before; NO at the ends.
 - (BOOL)moveMarkBy:(NSInteger)delta {
+    _walk.end();
     if (!_session || !_session->moveMark((int)delta)) return NO;
+    [self markStepped];
+    return YES;
+}
+
+// The mark moved by a key in the field.
+- (void)markStepped {
     [self markMoved];
     if (_mode == SearchMode::Instant) [self applyCover];
-    return YES;
+    [_strip announceLitLine];
+}
+
+// How many sources have a line for the text; 0 with none.
+- (size_t)visibleSources {
+    size_t visible = 0;
+    for (size_t source = 0; _session && source < _session->sourceCount(); source++) {
+        visible += _session->line(source).visible ? 1 : 0;
+    }
+    return visible;
 }
 
 // Whether the Browser shows what a source's Return, Show all or settle put there for the text as it is, uncovered, and
 // there is another source to show instead (S46).
 - (BOOL)canShowOtherSource {
     if (_covered || !_shownFrom.source || _shownFrom.edits != _edits || ![self canGoBackFromBrowser]) return NO;
-    size_t visible = 0;
-    for (size_t source = 0; source < _session->sourceCount(); source++) visible += _session->line(source).visible ? 1 : 0;
-    return visible > 1;
+    return [self visibleSources] > 1;
 }
 
 // Left and Right in a panel showing the Browser (S46): the source before or after, shown as Return shows it. At the ends the
@@ -1068,6 +1143,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 // source fills the Browser at its settle, which uncovers it; a row's not while the focus is in the rows (instantApplies).
 - (void)markSource:(NSInteger)source chosen:(BOOL)chosen {
     if (source < 0 || !_session) return;
+    _walk.end();
     _session->markSource((size_t)source, chosen);
     [self markMoved];
 }
@@ -1092,6 +1168,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 - (void)textChanged:(NSString *)text {
+    _walk.end();
     [self setNotice:nil action:nil tag:kNoticeTag];
     _pending.reset();
     _edits++;
@@ -1167,6 +1244,7 @@ uint64_t g_probeRefreshNs = 0;
 }
 
 - (void)returnPressed {
+    _walk.end();
     NSString *trimmed = [_bar.text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if (trimmed.length == 0) return;  // an empty Return writes nothing
     if (!simplaylist::browsingOn()) {
@@ -1491,12 +1569,16 @@ uint64_t g_probeRefreshNs = 0;
     return browser && playlist_manager::get()->playlist_get_focus_item(*browser) != SIZE_MAX;
 }
 
-// The embedded Browser takes focus; after a Show, at its first item.
-- (void)focusBrowserAtFirstItem:(BOOL)first {
-    if (!_browser) return;
+- (BOOL)browserHasTracks {
+    const std::optional<size_t> browser = simplaylist::findRole(simplaylist::PanelRole::Browser);
+    return browser && playlist_manager::get()->playlist_get_item_count(*browser) > 0;
+}
+
+// The embedded Browser takes focus; after a Show, at its first item. Whether it did.
+- (BOOL)focusBrowserAtFirstItem:(BOOL)first {
+    if (!_browser) return NO;
     if (first) [self putBrowserFocusItemFirst];
-    NSWindow *window = self.view.window;
-    if (window) [window makeFirstResponder:_browser.playlistView];
+    return [self.view.window makeFirstResponder:_browser.playlistView];
 }
 
 - (void)putBrowserFocusItemFirst {

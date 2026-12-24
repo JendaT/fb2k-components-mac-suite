@@ -85,6 +85,10 @@ NS_ASSUME_NONNULL_BEGIN
 // The lines' texts as shown, one per line, for the probe.
 - (NSArray<NSString *> *)shownTexts;
 
+// The lit line in words, without its Return sign; nil with none lit. announceLitLine has VoiceOver say it (S49).
+- (nullable NSString *)litLineSpoken;
+- (void)announceLitLine;
+
 // The line a point in the strip's coordinates falls on, by the strip's layout: its index, or -1 for none.
 - (NSInteger)lineIndexAtPoint:(NSPoint)point;
 

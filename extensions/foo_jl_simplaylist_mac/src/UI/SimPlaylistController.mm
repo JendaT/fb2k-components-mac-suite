@@ -1137,6 +1137,17 @@
     return taken;
 }
 
+// Up on the first track in List or Rows (S49): the field, in a jl_search's own Browser only. NO anywhere else.
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view {
+    if (!self.toField) return NO;
+    __block BOOL taken = NO;
+    simplaylist::runGuarded("Field key", ^{
+        taken = [self->_commands showsBrowser];
+        if (taken) self.toField();
+    });
+    return taken;
+}
+
 // A Move from another playlist copies into the Browser (S43, K1): what the drag's cursor says, as the commands do it.
 - (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
     return [self showsBrowserPlaylist];

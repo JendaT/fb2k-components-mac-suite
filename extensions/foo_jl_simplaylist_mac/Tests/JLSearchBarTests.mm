@@ -6,7 +6,7 @@
 //  its field editor driven as an input method drives it. Marked text: composing, told by onComposingChanged a hop later, no
 //  text reported; a commit through onTextChanged alone, a composition abandoned through onComposingChanged alone; typing
 //  and a moved caret call no onComposingChanged. The character count: composed characters, the spaces around the text left
-//  out. Run by Scripts/build.sh.
+//  out. S46, S49: Right and Left, and Down, Up and Tab, go to the element. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/JLSearchBar.mm
 // TEST_FRAMEWORKS: AppKit
@@ -146,6 +146,74 @@ void testSourceKeys() {
     CHECK(asked == 3, "with a selection: not asked");
 }
 
+// Makes the key NSApp's current event, as it is while the field editor handles it.
+void press(unichar character, NSEventModifierFlags modifiers, BOOL repeat) {
+    NSString *characters = [NSString stringWithCharacters:&character length:1];
+    [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown
+                                      location:NSZeroPoint
+                                 modifierFlags:modifiers
+                                     timestamp:0
+                                  windowNumber:0
+                                       context:nil
+                                    characters:characters
+                   charactersIgnoringModifiers:characters
+                                     isARepeat:repeat
+                                       keyCode:125]
+             atStart:YES];
+    [NSApp nextEventMatchingMask:NSEventMaskKeyDown untilDate:nil inMode:NSDefaultRunLoopMode dequeue:YES];
+}
+
+// S49: Down, Up and Tab, with how they were pressed; not taken, they are AppKit's.
+void testStepKeys() {
+    g_context = "Down, Up and Tab";
+    const Bar made = makeBar();
+    if (!made.editor) return;
+    __block int steps = 0;
+    __block int tabs = 0;
+    __block NSInteger last = 0;
+    __block SourceKey how;
+    __block BOOL takes = YES;
+    made.bar.onStep = ^BOOL(NSInteger delta, SourceKey key) {
+        steps++;
+        last = delta;
+        how = key;
+        return takes;
+    };
+    made.bar.onTab = ^BOOL {
+        tabs++;
+        return takes;
+    };
+    id<NSControlTextEditingDelegate> delegate = (id<NSControlTextEditingDelegate>)made.bar;
+    const auto taken = [&](SEL command) {
+        return (bool)[delegate control:made.bar.field textView:made.editor doCommandBySelector:command];
+    };
+    [made.editor insertText:@"abc" replacementRange:kAtCaret];
+    made.editor.selectedRange = NSMakeRange(1, 0);
+    press(NSDownArrowFunctionKey, NSEventModifierFlagFunction | NSEventModifierFlagNumericPad, NO);
+    CHECK(NSApp.currentEvent.type == NSEventTypeKeyDown, "the key is the current event");
+    CHECK(taken(@selector(moveDown:)) && steps == 1 && last == 1, "Down, wherever the caret is");
+    CHECK(!how.held && !how.modified && !how.composing, "fresh, an arrow's own flags no modifier");
+    CHECK(taken(@selector(moveUp:)) && steps == 2 && last == -1, "Up");
+    CHECK(taken(@selector(insertTab:)) && tabs == 1, "Tab");
+    CHECK(!taken(@selector(insertBacktab:)) && tabs == 1 && steps == 2, "Shift+Tab is AppKit's");
+    takes = NO;
+    CHECK(!taken(@selector(moveDown:)) && !taken(@selector(moveUp:)) && !taken(@selector(insertTab:)), "not taken: AppKit's");
+    takes = YES;
+
+    press(NSDownArrowFunctionKey, 0, YES);
+    taken(@selector(moveDown:));
+    CHECK(how.held && !how.modified, "a repeat is told");
+    CHECK(!taken(@selector(insertTab:)) && tabs == 2, "a held Tab isn't asked about");
+    press('n', NSEventModifierFlagControl, NO);
+    taken(@selector(moveDown:));
+    CHECK(!how.held && how.modified, "so is a modifier");
+    press(NSDownArrowFunctionKey, 0, NO);
+    mark(made, @"k");
+    taken(@selector(moveDown:));
+    CHECK(how.composing, "and an input method composing");
+    CHECK(!taken(@selector(insertTab:)) && tabs == 2, "whose Tab isn't asked about");
+}
+
 void testCharacters() {
     g_context = "hasComposedCharacters";
     JLSearchBar *bar = [[JLSearchBar alloc] initWithFrame:NSMakeRect(0, 0, 300, 32)];
@@ -170,6 +238,7 @@ int main() {
         [NSApplication sharedApplication];
         testComposing();
         testSourceKeys();
+        testStepKeys();
         testCharacters();
     }
     TEST_MAIN_END();

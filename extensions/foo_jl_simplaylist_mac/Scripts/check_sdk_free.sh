@@ -14,6 +14,7 @@
 # Local's split into Library and Elsewhere, src/Core/LocalScope.h (U3-1 P6),
 # the result rows' verbs, src/Core/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, src/Core/ShowHold.h (S43),
 # the tag links' rules, src/Core/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
+# the search field's walk through the sources, src/Core/SourceWalk.h (S49),
 # in-place tag editing's rules, src/Core/TagEditRules.h (S47),
 # how a date, a genre and a BPM are read, src/Core/TagValues.h, and Local's table of them, src/Core/TrackFacets.h (S48),
 # where a Rows row's columns go, src/Core/RowsBand.h (S44, K3),
@@ -104,6 +105,7 @@ LOCAL_QUERY=build/tests/check_sdk_free_local_query.cpp
 TEXT_INDEX=build/tests/check_sdk_free_text_index.cpp
 SEARCH_SESSION=build/tests/check_sdk_free_search_session.cpp
 SEARCH_ELEMENT=build/tests/check_sdk_free_search_element.cpp
+SOURCE_WALK=build/tests/check_sdk_free_source_walk.cpp
 CORPUS_DEDUP=build/tests/check_sdk_free_corpus_dedup.cpp
 LOCAL_GROUPS=build/tests/check_sdk_free_local_groups.cpp
 LOCAL_SCOPE=build/tests/check_sdk_free_local_scope.cpp
@@ -171,6 +173,7 @@ CXX_FILES=(
     "$TEXT_INDEX"
     "$SEARCH_SESSION"
     "$SEARCH_ELEMENT"
+    "$SOURCE_WALK"
     "$CORPUS_DEDUP"
     "$LOCAL_GROUPS"
     "$LOCAL_SCOPE"
@@ -211,6 +214,7 @@ printf '#include "../../src/Core/LocalQuery.h"\n' > "$PROJECT_DIR/$LOCAL_QUERY"
 printf '#include "../../src/Core/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
 printf '#include "../../src/Core/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"
 printf '#include "../../src/Core/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
+printf '#include "../../src/Core/SourceWalk.h"\n' > "$PROJECT_DIR/$SOURCE_WALK"
 printf '#include "../../src/Core/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
 printf '#include "../../src/Core/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS"
 printf '#include "../../src/Core/LocalScope.h"\n' > "$PROJECT_DIR/$LOCAL_SCOPE"

@@ -40,6 +40,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^backToResults)(void);
 // The jl_search element's embedded Browser: Left (-1) or Right (+1) there shows its other source (S46). YES: taken.
 @property (nonatomic, copy, nullable) BOOL (^switchSource)(NSInteger delta);
+// The same Browser: Up there with the focus on the first track goes to the element's field (S49). nil in any other panel.
+@property (nonatomic, copy, nullable) void (^toField)(void);
 // Whether this panel shows the router's Browser playlist now, by whatever binding, with Browsing on. Main thread.
 - (BOOL)showsBrowserPlaylist;
 

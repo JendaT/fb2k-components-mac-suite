@@ -427,6 +427,9 @@ namespace BrowserLinks { enum class LinkKind; }
 @optional
 // Left (-1) or Right (+1) with no modifier, in List and Rows (S46). YES: taken; NO: the key goes up as ever.
 - (BOOL)playlistView:(SimPlaylistView *)view showsSourceBy:(NSInteger)delta;
+// A fresh Up with no modifier and the focus on the first track, in List and Rows (S49). YES: taken, the focus went to the
+// search field; NO: Up as ever.
+- (BOOL)playlistViewMovesUpToField:(SimPlaylistView *)view;
 // The view's first draw has ended: once in its life, at the end of the first -drawRect:, an empty list's included, after
 // everything it draws. The status line host (p9s-design S5) waits for it before it asks a provider anything. Optional: a
 // delegate without it is never asked.

@@ -11,6 +11,18 @@ namespace {
 constexpr CGFloat kBarHeight = 32;
 constexpr CGFloat kSideInset = 8;
 
+// How the key behind a field editor's command was pressed.
+SourceKey keyIn(NSTextView *editor) {
+    SourceKey key;
+    key.composing = editor.hasMarkedText;
+    NSEvent *event = NSApp.currentEvent;
+    if (event.type != NSEventTypeKeyDown) return key;
+    key.held = event.isARepeat;
+    key.modified = (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                           NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
+    return key;
+}
+
 }  // namespace
 
 // The field, telling the bar when it becomes first responder: AppKit's editing notifications come only once the text
@@ -232,9 +244,11 @@ constexpr CGFloat kSideInset = 8;
         if (event.type == NSEventTypeKeyDown && event.isARepeat) return NO;
         return self.onSourceKey && self.onSourceKey(commandSelector == @selector(moveRight:) ? 1 : -1);
     }
-    if (commandSelector == @selector(moveDown:)) {
-        if (self.onDown) self.onDown();
-        return YES;
+    if (commandSelector == @selector(moveDown:) || commandSelector == @selector(moveUp:)) {
+        return self.onStep && self.onStep(commandSelector == @selector(moveDown:) ? 1 : -1, keyIn(textView));
+    }
+    if (commandSelector == @selector(insertTab:)) {
+        return self.onTab && tabGoesToTracks(keyIn(textView)) && self.onTab();
     }
     return NO;
 }

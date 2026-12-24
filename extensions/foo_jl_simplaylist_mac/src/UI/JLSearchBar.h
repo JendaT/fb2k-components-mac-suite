@@ -4,7 +4,7 @@
 //
 //  The jl_search element's field (unified-search design 2.3, 3.3; U2-1): an NSSearchField in a bar of fixed height.
 //  It reports the text on every change, and the field's own keys: Return, Esc on an empty field (Esc with text clears
-//  it, reported as a change), and Down. Typing goes through the field editor as anywhere in AppKit, so the probe's
+//  it, reported as a change), Down, Up and Tab. Typing goes through the field editor as anywhere in AppKit, so the probe's
 //  search_flow trial types with the field editor's insertText: and presses Return with insertNewline:.
 //
 //  U3-1: it reports focus coming and going (the field made first responder, its editing begun or ended), for the
@@ -18,10 +18,15 @@
 //  S46: Right with the caret at the text's end, and Left there, go to the element first, which moves its mark between the
 //  sources; one it doesn't take moves the caret as ever. A right-click beside the field offers Preferences.
 //
+//  S49: Down, Up and Tab go to the element first, each with how it was pressed (Core/SourceWalk.h); one it doesn't take is
+//  AppKit's.
+//
 //  SDK-free: checked by Scripts/check_sdk_free.sh. Main thread only.
 //
 
 #import <Cocoa/Cocoa.h>
+
+#include "../Core/SourceWalk.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -39,7 +44,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, nullable) void (^onTextChanged)(NSString *text);
 @property (nonatomic, copy, nullable) void (^onReturn)(void);
 @property (nonatomic, copy, nullable) void (^onEscapeWhenEmpty)(void);
-@property (nonatomic, copy, nullable) void (^onDown)(void);
+// Down (+1) or Up (-1). YES: taken.
+@property (nonatomic, copy, nullable) BOOL (^onStep)(NSInteger delta, SourceKey key);
+// Tab, when it may go to the tracks (tabGoesToTracks). YES: taken; NO: AppKit's Tab.
+@property (nonatomic, copy, nullable) BOOL (^onTab)(void);
 // Right (+1) or Left (-1) with the caret at the end and nothing selected or composing, not a held key's repeat. YES: taken, the caret stays.
 @property (nonatomic, copy, nullable) BOOL (^onSourceKey)(NSInteger delta);
 // The right-click menu's "SimPlaylist Preferences…" (UI/PreferencesMenu.h); no such item with none.

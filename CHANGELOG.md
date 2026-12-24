@@ -65,6 +65,7 @@ Unified search, first cut; untested in the app.
 - **Back to the results**: Backspace in the Browser brings the search results back, with the focus on the row or field the Show came from.
 - **Return again**: Showing a search result the Browser already holds only moves focus there; the Browser isn't rewritten and no undo step is added.
 - **Fill the Browser as you type**: Optional search mode, from the search strip's right-click menu or Preferences; matches go to the Browser 0.3 s after the last key, up to 15,000 tracks. Preview while typing stays the default.
+- **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
 - **Switch sources by keyboard**: Right and Left at the end of the search text, in the results and in the Browser go between the search's sources.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
 - **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.

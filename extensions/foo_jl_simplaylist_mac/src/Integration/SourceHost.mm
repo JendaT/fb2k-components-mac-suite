@@ -1266,6 +1266,10 @@ bool HostSession::moveMark(int delta) { return m_impl->session.moveMark(delta); 
 
 void HostSession::markSource(size_t source, bool chosen) { m_impl->session.markSource(source, chosen); }
 
+SearchSession::Mark HostSession::mark() const { return m_impl->session.mark(); }
+
+void HostSession::putBackMark(SearchSession::Mark mark) { m_impl->session.putBackMark(std::move(mark)); }
+
 void HostSession::openSettings(size_t source) {
     Impl &impl = *m_impl;
     if (source >= impl.providerOf.size() || registry().quitting) return;
