@@ -7,6 +7,8 @@
 
 #include "plorg/LinkPolicy.h"
 
+#include "common/Codec.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -106,20 +108,16 @@ bool nothingPending(const LinkRecord &link, const StringList &hubNatives) {
 }
 
 std::string listsFingerprint(const StringList &hubNatives, const StringList &remoteNatives) {
-    uint64_t h = 14695981039346656037ULL;  // FNV-1a
-    auto add = [&](unsigned char c) {
-        h ^= c;
-        h *= 1099511628211ULL;
-    };
+    Fnv1a64 hash;
     for (const StringList *list : {&hubNatives, &remoteNatives}) {
         for (const std::string &s : *list) {
-            for (char c : s) add((unsigned char)c);
-            add('\0');
+            hash.add(ByteView(reinterpret_cast<const uint8_t *>(s.data()), s.size()));
+            hash.add(uint8_t{0});
         }
-        add(1);
+        hash.add(uint8_t{1});
     }
     char text[24];
-    snprintf(text, sizeof(text), "%016llx", (unsigned long long)h);
+    snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash.state));
     return text;
 }
 

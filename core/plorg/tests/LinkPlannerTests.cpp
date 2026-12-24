@@ -1013,7 +1013,10 @@ private:
         } else if (what < 95) {
             sync(LinkMode::Merge, rnd_.chance(60));
         } else {
-            sync(rnd_.chance(50) ? LinkMode::TakeHub : LinkMode::TakeRemote, rnd_.chance(60));
+            // One after the other: compilers differ in which argument they work out first.
+            const LinkMode mode = rnd_.chance(50) ? LinkMode::TakeHub : LinkMode::TakeRemote;
+            const bool remoteToo = rnd_.chance(60);
+            sync(mode, remoteToo);
         }
     }
 

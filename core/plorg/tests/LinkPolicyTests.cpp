@@ -313,6 +313,33 @@ static void testRows(void) {
     CHECK(text == "h+y r-z r~ r?x ", "got " + text);
 }
 
+// plorg_links.json keeps the fingerprint of skipped lists, so it must stay the same.
+static void testFingerprint(void) {
+    g_context = "fingerprint";
+    const std::vector<List> lists = {
+        {},
+        {"file:///music/One.flac"},
+        {"file:///music/One.flac", "file:///music/T\xC5\x99i.flac"},
+        {"Disk/:hq/:1.flac", ""},
+        {"a\x01", "b"},
+    };
+    static const char *const kRecorded[] = {
+        "082f2307b4e88e77", "8e7301b869553400", "a5a537b38b15766a", "ffc5da5d192f1916", "ee6a50efecbee9bf",
+        "dac6af1131583cd4", "e74367777539e085", "d6f32ce8a4205153", "c21491f34747f65d", "899fca984da1c242",
+        "a6886e9de6f7ec4e", "cbec2af68d6c73a7", "e7dd725540230e99", "4d4f5514de65b6eb", "a3cfe5760b9f4444",
+        "14cadf6f75c7cb4c", "ef7091c0ebce6b7d", "1f20a76ee376181b", "660635bb03b98965", "3b6d7f8509af51aa",
+        "7710ea388daf0771", "caf5801614cb8002", "e13673cc0730bb40", "ce2332ff495977ec", "6fac473261eaf859",
+    };
+    size_t i = 0;
+    for (const List &hub : lists) {
+        for (const List &remote : lists) {
+            const std::string got = listsFingerprint(hub, remote), want = kRecorded[i];
+            CHECK(got == want, "lists " + std::to_string(i) + ": got " + got + ", expected " + want);
+            i++;
+        }
+    }
+}
+
 // --- A link through a rough life --------------------------------------------------
 
 class Random {
@@ -557,6 +584,7 @@ int main(int argc, char **argv) {
     testLostWrite();
     testLooksMoved();
     testRows();
+    testFingerprint();
     testLife(seed, argc > 2 ? atoi(argv[2]) : 3000);
     printf("LinkPolicy tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures > 0 ? 1 : 0;
