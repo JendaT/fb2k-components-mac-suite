@@ -2,41 +2,40 @@
 //  BrowserState.h
 //  foo_jl_tidal_mac
 //
-//  Browser panel state enums. Foundation-only so the pure decision logic
-//  (BrowserLogic) and its tests can use them without importing the
-//  Cocoa view controller.
+//  The enums of tidal/BrowserState.h for Objective-C
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+#include "tidal/BrowserState.h"
 
 /// Top-level panel mode
 typedef NS_ENUM(NSInteger, JLTidalPanelMode) {
-    JLTidalPanelModeSearch = 0,
-    JLTidalPanelModeLibrary = 1,
+    JLTidalPanelModeSearch = (NSInteger)jl::tidal::PanelMode::Search,
+    JLTidalPanelModeLibrary = (NSInteger)jl::tidal::PanelMode::Library,
 };
 
 /// Search type for the browser
 typedef NS_ENUM(NSInteger, JLTidalSearchType) {
-    JLTidalSearchTypeTracks = 0,
-    JLTidalSearchTypeAlbums = 1,
-    JLTidalSearchTypeArtists = 2,
+    JLTidalSearchTypeTracks = (NSInteger)jl::tidal::SearchType::Tracks,
+    JLTidalSearchTypeAlbums = (NSInteger)jl::tidal::SearchType::Albums,
+    JLTidalSearchTypeArtists = (NSInteger)jl::tidal::SearchType::Artists,
 };
 
 /// Library section
 typedef NS_ENUM(NSInteger, JLTidalLibrarySection) {
-    JLTidalLibrarySectionFavTracks = 0,
-    JLTidalLibrarySectionFavAlbums = 1,
-    JLTidalLibrarySectionPlaylists = 2,
+    JLTidalLibrarySectionFavTracks = (NSInteger)jl::tidal::LibrarySection::FavTracks,
+    JLTidalLibrarySectionFavAlbums = (NSInteger)jl::tidal::LibrarySection::FavAlbums,
+    JLTidalLibrarySectionPlaylists = (NSInteger)jl::tidal::LibrarySection::Playlists,
 };
 
 /// Browse mode - what the table is currently showing
 typedef NS_ENUM(NSInteger, JLTidalBrowseMode) {
-    JLTidalBrowseModeSearchResults,    // Top-level search results
-    JLTidalBrowseModeAlbumTracks,      // Tracks within an album
-    JLTidalBrowseModeArtistTopTracks,  // Top tracks for an artist
-    JLTidalBrowseModeArtistAlbums,     // Albums by an artist
-    JLTidalBrowseModeLibraryList,      // Library section list (favs, playlists)
-    JLTidalBrowseModePlaylistTracks,   // Tracks within a playlist
+    JLTidalBrowseModeSearchResults = (NSInteger)jl::tidal::BrowseMode::SearchResults,    // Top-level search results
+    JLTidalBrowseModeAlbumTracks = (NSInteger)jl::tidal::BrowseMode::AlbumTracks,      // Tracks within an album
+    JLTidalBrowseModeArtistTopTracks = (NSInteger)jl::tidal::BrowseMode::ArtistTopTracks,  // Top tracks for an artist
+    JLTidalBrowseModeArtistAlbums = (NSInteger)jl::tidal::BrowseMode::ArtistAlbums,     // Albums by an artist
+    JLTidalBrowseModeLibraryList = (NSInteger)jl::tidal::BrowseMode::LibraryList,      // Library section list (favs, playlists)
+    JLTidalBrowseModePlaylistTracks = (NSInteger)jl::tidal::BrowseMode::PlaylistTracks,   // Tracks within a playlist
 };

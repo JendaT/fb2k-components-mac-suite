@@ -10,6 +10,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include <atomic>
 #include <string>
 
 JL_COMPONENT_BEGIN(tidal)
@@ -19,15 +20,15 @@ enum class LogLevel { Debug, Info, Error };
 // Backend receives the fully "[Tidal] "-prefixed message.
 using LogBackend = void (*)(LogLevel level, const char* message);
 
-// Pass nullptr to restore the no-op backend.
+// Pass nullptr to restore the no-op backend. Any thread may log meanwhile.
 void setLogBackend(LogBackend backend);
 
 // Cached debug-logging flag (avoids a configStore lookup on every logDebug).
 // TidalConfig::refreshDebugLoggingCache() syncs it from the stored pref.
-bool& debugLoggingCacheRef();
+std::atomic<bool>& debugLoggingCacheRef();
 
 inline bool isDebugLoggingCached() {
-    return debugLoggingCacheRef();
+    return debugLoggingCacheRef().load(std::memory_order_relaxed);
 }
 
 void logMessage(LogLevel level, const char* message);

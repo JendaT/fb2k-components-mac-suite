@@ -10,7 +10,7 @@ namespace {
 
 void noopBackend(LogLevel, const char*) {}
 
-LogBackend g_backend = noopBackend;
+std::atomic<LogBackend> g_backend{noopBackend};
 
 } // anonymous namespace
 
@@ -18,11 +18,11 @@ void setLogBackend(LogBackend backend) {
     g_backend = backend ? backend : noopBackend;
 }
 
-bool& debugLoggingCacheRef() {
+std::atomic<bool>& debugLoggingCacheRef() {
 #ifdef DEBUG
-    static bool s_cached = true;
+    static std::atomic<bool> s_cached{true};
 #else
-    static bool s_cached = false;
+    static std::atomic<bool> s_cached{false};
 #endif
     return s_cached;
 }
@@ -30,7 +30,7 @@ bool& debugLoggingCacheRef() {
 void logMessage(LogLevel level, const char* message) {
     std::string msg = "[Tidal] ";
     msg += message;
-    g_backend(level, msg.c_str());
+    g_backend.load()(level, msg.c_str());
 }
 
 JL_COMPONENT_END

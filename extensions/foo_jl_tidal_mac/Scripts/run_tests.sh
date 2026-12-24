@@ -278,6 +278,13 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -framework Foundation -framework Security \
     -o "$TEST_BUILD_DIR/source_engine_tests"
 
+echo "==> Compiling unit tests (Bridge)..."
+core_cxx "${OBJCXX_FLAGS[@]}" \
+    "$PROJECT_DIR/Tests/BridgeTests.mm" \
+    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/bridge_tests"
+
 # Compares with the results recorded in core/tidal/tests/fixtures.
 echo "==> Compiling unit tests (RecordedBehaviour)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
@@ -302,6 +309,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
+"$TEST_BUILD_DIR/bridge_tests"
 "$TEST_BUILD_DIR/manifest_parser_tests"
 "$TEST_BUILD_DIR/stream_resolution_policy_tests"
 "$TEST_BUILD_DIR/http_response_policy_tests"
