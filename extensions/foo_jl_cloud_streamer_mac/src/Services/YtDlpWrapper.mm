@@ -198,6 +198,10 @@ YtDlpResult YtDlpWrapper::extractMetadata(
     args.push_back("--no-playlist");
     args.push_back("--no-download");
     args.push_back("--no-warnings");
+    if (URLUtils::getService(webURL) == CloudService::YouTube) {
+        args.push_back("-f");
+        args.push_back(FormatStrings::kYouTubeAAC);
+    }
     args.push_back(webURL);
 
     YtDlpResult result = execute(args, YtDlpOperation::ExtractMetadata, abortFlag, timeoutSeconds);
@@ -286,6 +290,7 @@ YtDlpResult YtDlpWrapper::execute(
 }
 
 YtDlpSearchResult YtDlpWrapper::search(
+    CloudService service,
     const std::string& query,
     int maxResults,
     std::atomic<bool>* abortFlag,
@@ -302,8 +307,9 @@ YtDlpSearchResult YtDlpWrapper::search(
     // Clamp maxResults to 1-50 range
     maxResults = std::max(1, std::min(50, maxResults));
 
-    // Build search query: scsearch<N>:<query>
-    std::string searchQuery = "scsearch" + std::to_string(maxResults) + ":" + query;
+    // Build search query: scsearch<N>:<query> or ytsearch<N>:<query>
+    const char* prefix = service == CloudService::YouTube ? "ytsearch" : "scsearch";
+    std::string searchQuery = prefix + std::to_string(maxResults) + ":" + query;
 
     std::vector<std::string> args;
     args.push_back("--flat-playlist");  // Don't extract full info for each entry

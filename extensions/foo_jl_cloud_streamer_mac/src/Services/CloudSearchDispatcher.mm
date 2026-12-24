@@ -16,7 +16,7 @@ NSString* const CloudSearchRawErrorKey = @"CloudSearchRawError";
 NSString* const CloudSearchNetworkDownKey = @"CloudSearchNetworkDown";
 
 static const NSInteger kClientCount = 2;
-static const NSInteger kServiceCount = 2;
+static const NSInteger kServiceCount = 3;
 
 static CloudSearchErrorCode errorCodeForRaw(JLCloudError raw) {
     switch (raw) {
@@ -83,27 +83,28 @@ static NSError* cancelledError(void) {
 #pragma mark - CloudSearchDispatcher
 
 @implementation CloudSearchDispatcher {
-    CloudSearchBackend _soundCloud;
-    CloudSearchBackend _mixcloud;
+    CloudSearchBackend _backends[kServiceCount];  // by CloudServiceType
     dispatch_queue_t _queues[kClientCount][kServiceCount];
     cloud_streamer::JobRegistry _registry;
 }
 
 - (instancetype)initWithSoundCloudBackend:(CloudSearchBackend)soundCloud
-                          mixcloudBackend:(CloudSearchBackend)mixcloud {
+                          mixcloudBackend:(CloudSearchBackend)mixcloud
+                           youTubeBackend:(CloudSearchBackend)youTube {
     self = [super init];
     if (self) {
-        _soundCloud = [soundCloud copy];
-        _mixcloud = [mixcloud copy];
+        _backends[CloudServiceTypeSoundCloud] = [soundCloud copy];
+        _backends[CloudServiceTypeMixcloud] = [mixcloud copy];
+        _backends[CloudServiceTypeYouTube] = [youTube copy];
     }
     return self;
 }
 
 - (dispatch_queue_t)queueForClient:(NSInteger)client service:(NSInteger)service {
     if (!_queues[client][service]) {
+        NSString* names[kServiceCount] = {@"soundcloud", @"mixcloud", @"youtube"};
         NSString* label = [NSString stringWithFormat:@"com.jendalen.cloudsearch.%@.%@",
-                           client == CloudSearchClientProvider ? @"provider" : @"browser",
-                           service == CloudServiceTypeMixcloud ? @"mixcloud" : @"soundcloud"];
+                           client == CloudSearchClientProvider ? @"provider" : @"browser", names[service]];
         _queues[client][service] = dispatch_queue_create(label.UTF8String, DISPATCH_QUEUE_SERIAL);
     }
     return _queues[client][service];
@@ -118,7 +119,7 @@ static NSError* cancelledError(void) {
     SearchJobPtr state = _registry.start();
     if (!state) return nil;
 
-    if (service != CloudServiceTypeMixcloud) service = CloudServiceTypeSoundCloud;
+    if (service < 0 || service >= kServiceCount) service = CloudServiceTypeSoundCloud;
     if (client != CloudSearchClientProvider) client = CloudSearchClientBrowser;
 
     NSString* searchQuery = [query copy] ?: @"";
@@ -138,7 +139,7 @@ static NSError* cancelledError(void) {
         return job;
     }
 
-    CloudSearchBackend backend = (service == CloudServiceTypeMixcloud) ? _mixcloud : _soundCloud;
+    CloudSearchBackend backend = _backends[service];
     dispatch_async([self queueForClient:client service:service], ^{
         @autoreleasepool {
             CloudSearchBackendResult result;

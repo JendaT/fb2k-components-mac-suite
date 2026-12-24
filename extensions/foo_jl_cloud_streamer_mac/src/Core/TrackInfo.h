@@ -26,7 +26,7 @@ struct Chapter {
 // Represents metadata for a cloud track
 struct TrackInfo {
     // Identification
-    std::string internalURL;        // mixcloud://user/track or soundcloud://user/track
+    std::string internalURL;        // mixcloud://user/track, soundcloud://user/track or youtube://id
     std::string webURL;             // Original web URL
     CloudService service = CloudService::Unknown;
 
@@ -55,6 +55,7 @@ struct TrackInfo {
     // Stream URL (resolved, cached)
     std::string streamURL;
     std::chrono::system_clock::time_point streamURLExpiry;
+    double streamAvailableAt = 0.0; // Unix time the stream URL works from, 0 = already (YouTube)
 
     // Check if stream URL is still valid
     bool isStreamURLValid() const {
@@ -173,6 +174,12 @@ namespace FormatStrings {
     constexpr const char* kSoundCloudHLS_AAC = "hls_aac_160k";
     constexpr const char* kSoundCloudHTTP_MP3 = "http_mp3_1_0";
 
+    // YouTube: stereo AAC in MP4, which foobar2000 decodes. Plain https only:
+    // the rest are manifests, and a live stream has nothing else.
+    constexpr const char* kYouTubeAAC =
+        "bestaudio[ext=m4a][acodec^=mp4a.40.2][audio_channels<=?2][protocol=https]"
+        "/bestaudio[ext=m4a][acodec^=mp4a][audio_channels<=?2][protocol=https]";
+
     // Get yt-dlp format string for service/preference
     inline const char* getFormatString(CloudService service, int formatPref) {
         switch (service) {
@@ -180,6 +187,8 @@ namespace FormatStrings {
                 return (formatPref == 1) ? kMixcloudHLS : kMixcloudHTTP;
             case CloudService::SoundCloud:
                 return (formatPref == 1) ? kSoundCloudHTTP_MP3 : kSoundCloudHLS_AAC;
+            case CloudService::YouTube:
+                return kYouTubeAAC;
             default:
                 return "best";
         }

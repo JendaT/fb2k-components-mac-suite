@@ -35,18 +35,18 @@ namespace {
 JL_COMPONENT_ABOUT(
     "Cloud Streamer",
     CLOUD_STREAMER_VERSION,
-    "Stream Mixcloud and SoundCloud content directly in your playlist.\n"
+    "Stream Mixcloud, SoundCloud and YouTube content directly in your playlist.\n"
     "Requires yt-dlp (a Homebrew install is detected automatically).\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
     "Features:\n"
-    "- Plays Mixcloud and SoundCloud track and mix links\n"
-    "- Search panel for SoundCloud and Mixcloud\n"
+    "- Plays Mixcloud, SoundCloud and YouTube links\n"
+    "- Search panel for SoundCloud, Mixcloud and YouTube\n"
     "- Mixcloud and SoundCloud in SimPlaylist's search\n"
     "- Add results by double-click, Enter or drag to a playlist\n"
     "- Title, artist, date, genre and duration tags\n"
     "- Cover art from track thumbnails\n"
-    "- Mixcloud tracklists stored as a CUE sheet\n"
+    "- Mixcloud tracklists and YouTube chapters stored as a CUE sheet\n"
     "- Cached stream URLs, metadata and thumbnails"
 );
 

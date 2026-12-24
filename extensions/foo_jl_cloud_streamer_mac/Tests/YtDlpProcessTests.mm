@@ -72,6 +72,24 @@ static YtDlpProcessResult abortedRun(const std::string& script, double after, do
 int main(void) {
     @autoreleasepool {
 
+    // --- PATH: the package managers' folders are there, after the system's ---
+    {
+        g_context = "path";
+        const char* before = getenv("PATH");
+        const std::string kept = before ? before : "";
+        for (const char* path : {"/usr/bin:/bin", ""}) {
+            setenv("PATH", path, 1);
+            const std::string got = ":" + sh("printf %s \"$PATH\"").output + ":";
+            const size_t brew = got.find(":/opt/homebrew/bin:");
+            CHECK(brew != std::string::npos, "Homebrew's folder, where deno is");
+            CHECK(got.find(":/usr/local/bin:") != std::string::npos, "Intel Homebrew's");
+            CHECK(got.find(":/usr/bin:") < brew, "after the system's");
+        }
+        setenv("PATH", "/opt/homebrew/bin:/usr/bin:/bin", 1);
+        CHECK(sh("printf %s \"$PATH\"").output.find("/opt/homebrew/bin", 1) == std::string::npos, "not twice");
+        setenv("PATH", kept.c_str(), 1);
+    }
+
     // --- A process that ends at once is never missed, and never costs a wait ---
     {
         g_context = "quick-exits";

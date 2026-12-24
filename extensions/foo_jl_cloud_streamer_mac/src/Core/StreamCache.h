@@ -14,6 +14,7 @@ struct StreamCacheEntry {
     std::string streamURL;
     std::chrono::steady_clock::time_point expiresAt;
     CloudService service;
+    double availableAt = 0.0;  // Unix time, see TrackInfo::streamAvailableAt
 
     bool isExpired() const {
         return std::chrono::steady_clock::now() >= expiresAt;
@@ -44,16 +45,19 @@ public:
     // Returns nullopt if not cached or expired
     std::optional<StreamCacheEntry> get(const std::string& internalURL);
 
-    // Store stream URL with automatic TTL based on service
+    // Store stream URL with automatic TTL based on service; a YouTube link
+    // brings its own expiry
     void set(const std::string& internalURL,
              const std::string& streamURL,
-             CloudService service);
+             CloudService service,
+             double availableAt = 0.0);
 
     // Store with custom TTL (seconds)
     void setWithTTL(const std::string& internalURL,
                     const std::string& streamURL,
                     CloudService service,
-                    int ttlSeconds);
+                    int ttlSeconds,
+                    double availableAt = 0.0);
 
     // Remove specific entry
     void remove(const std::string& internalURL);

@@ -118,7 +118,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
         _transparentBackground = NO;
         // Restore selected service from defaults
         NSInteger savedService = [[NSUserDefaults standardUserDefaults] integerForKey:kSelectedServiceKey];
-        _selectedService = (CloudServiceType)savedService;
+        BOOL known = savedService >= CloudServiceTypeSoundCloud && savedService <= CloudServiceTypeYouTube;
+        _selectedService = known ? (CloudServiceType)savedService : CloudServiceTypeSoundCloud;
     }
     return self;
 }
@@ -165,9 +166,14 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
     // Service selector (segmented control)
     _serviceSelector = [[NSSegmentedControl alloc] initWithFrame:NSZeroRect];
     _serviceSelector.translatesAutoresizingMaskIntoConstraints = NO;
-    _serviceSelector.segmentCount = 2;
+    _serviceSelector.segmentCount = 3;
     [_serviceSelector setLabel:@"SoundCloud" forSegment:0];
     [_serviceSelector setLabel:@"Mixcloud" forSegment:1];
+    [_serviceSelector setLabel:@"YouTube" forSegment:2];
+    // The third segment must not make the narrowest column wider.
+    [_serviceSelector setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [_serviceSelector setContentCompressionResistancePriority:1
+                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
     _serviceSelector.segmentStyle = NSSegmentStyleTexturedRounded;
     _serviceSelector.selectedSegment = (NSInteger)_selectedService;
     _serviceSelector.target = self;
@@ -368,11 +374,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 }
 
 - (void)updateSearchPlaceholder {
-    if (_selectedService == CloudServiceTypeMixcloud) {
-        _searchField.placeholderString = @"Search Mixcloud...";
-    } else {
-        _searchField.placeholderString = @"Search SoundCloud...";
-    }
+    _searchField.placeholderString =
+        [NSString stringWithFormat:@"Search %@...", [_serviceSelector labelForSegment:_selectedService]];
 }
 
 - (void)serviceChanged:(id)sender {
@@ -732,7 +735,7 @@ public:
     // Pre-cache metadata so CloudInfoReader finds it immediately on drop
     [self cacheMetadataForTrack:track];
 
-    // Use internal URL (soundcloud://, mixcloud://) for drag-drop so foobar2000
+    // Use internal URL (soundcloud://, mixcloud://, youtube://) for drag-drop so foobar2000
     // routes it to our input decoder. Fall back to web URL if internal not set.
     NSString* urlString = track.internalURL.length > 0 ? track.internalURL : track.webURL;
     FB2K_console_formatter() << "[CloudBrowser] urlString: " << [urlString UTF8String];

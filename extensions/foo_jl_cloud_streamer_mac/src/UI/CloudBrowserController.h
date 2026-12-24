@@ -2,7 +2,7 @@
 //  CloudBrowserController.h
 //  foo_jl_cloud_streamer_mac
 //
-//  UI controller for Cloud Browser panel - supports SoundCloud and Mixcloud
+//  UI controller for Cloud Browser panel - supports SoundCloud, Mixcloud and YouTube
 //
 
 #import <Cocoa/Cocoa.h>
@@ -29,7 +29,7 @@ typedef NS_ENUM(NSInteger, CloudBrowserState) {
 // Current search results
 @property (nonatomic, readonly) NSArray<CloudTrack*>* searchResults;
 
-// Selected cloud service for search (SoundCloud or Mixcloud)
+// Selected cloud service for search (SoundCloud, Mixcloud or YouTube)
 @property (nonatomic) CloudServiceType selectedService;
 
 // Transparent background mode (for visual effect views)

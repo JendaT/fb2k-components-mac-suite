@@ -61,6 +61,21 @@ std::string textOf(NSData* data) {
     return utf8 ? std::string(utf8) : std::string();
 }
 
+// yt-dlp looks for its JavaScript runtime (deno), which YouTube needs, in PATH,
+// and an app opened from Finder has no package manager's folder there. Added at
+// the end, so they never hide a system tool.
+NSDictionary<NSString*, NSString*>* environmentFor(NSString* toolPath) {
+    NSMutableDictionary<NSString*, NSString*>* environment = [NSProcessInfo.processInfo.environment mutableCopy];
+    NSString* path = environment[@"PATH"].length > 0 ? environment[@"PATH"] : @"/usr/bin:/bin:/usr/sbin:/sbin";
+    NSMutableOrderedSet<NSString*>* folders =
+        [NSMutableOrderedSet orderedSetWithArray:[path componentsSeparatedByString:@":"]];
+    [folders addObjectsFromArray:@[
+        toolPath.stringByDeletingLastPathComponent, @"/opt/homebrew/bin", @"/usr/local/bin", @"/opt/local/bin"
+    ]];
+    environment[@"PATH"] = [folders.array componentsJoinedByString:@":"];
+    return environment;
+}
+
 bool waitFor(dispatch_semaphore_t semaphore, double seconds) {
     int64_t nanoseconds = (int64_t)(std::max(0.0, seconds) * NSEC_PER_SEC);
     return dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, nanoseconds)) == 0;
@@ -90,6 +105,7 @@ YtDlpProcessResult runYtDlpProcess(const std::string& path,
         NSTask* task = [[NSTask alloc] init];
         task.executableURL = [NSURL fileURLWithPath:nsPath];
         task.arguments = nsArguments;
+        task.environment = environmentFor(nsPath);
 
         NSPipe* outputPipe = [NSPipe pipe];
         NSPipe* errorPipe = [NSPipe pipe];

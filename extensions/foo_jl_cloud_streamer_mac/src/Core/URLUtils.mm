@@ -9,8 +9,29 @@
 #include "URLUtils.h"
 #include <algorithm>
 #include <sstream>
+#include <vector>
 
 namespace cloud_streamer {
+
+namespace {
+
+constexpr const char* kYouTubeShortHost = "youtu.be";
+
+bool isYouTubeHost(const std::string& host) {
+    static const char* const hosts[] = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                                        kYouTubeShortHost, "youtube-nocookie.com", "www.youtube-nocookie.com"};
+    return std::any_of(std::begin(hosts), std::end(hosts), [&](const char* known) { return host == known; });
+}
+
+// Eleven of A-Z a-z 0-9 - _. Nothing else gets into a location or to yt-dlp.
+bool isYouTubeVideoId(const std::string& id) {
+    if (id == "videoseries" || id == "live_stream") return false;  // embed pages of that length
+    return id.size() == 11 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+    });
+}
+
+} // anonymous namespace
 
 ParsedCloudURL URLUtils::parseURL(const std::string& url) {
     ParsedCloudURL result;
@@ -74,6 +95,13 @@ ParsedCloudURL URLUtils::parseURL(const std::string& url) {
         return parsed;
     }
 
+    if (url.find(kYouTubeScheme) == 0) {
+        ParsedCloudURL parsed = parseYouTubeURL(kYouTubeShortHost, url.substr(strlen(kYouTubeScheme)), "");
+        parsed.originalURL = url;
+        parsed.internalURL = url;
+        return parsed;
+    }
+
     // Try to parse as web URL
     std::string host = extractHost(url);
     std::string path = extractPath(url);
@@ -94,6 +122,15 @@ ParsedCloudURL URLUtils::parseURL(const std::string& url) {
         parsed.originalURL = url;
         if (parsed.type == JLCloudURLType::Track) {
             parsed.internalURL = std::string(kSoundCloudScheme) + parsed.username + "/" + parsed.slug;
+        }
+        return parsed;
+    }
+
+    if (isYouTubeHost(host)) {
+        ParsedCloudURL parsed = parseYouTubeURL(host, path, extractQueryValue(url, "v"));
+        parsed.originalURL = url;
+        if (parsed.type == JLCloudURLType::Track) {
+            parsed.internalURL = kYouTubeScheme + parsed.slug;
         }
         return parsed;
     }
@@ -244,14 +281,48 @@ ParsedCloudURL URLUtils::parseSoundCloudURL(const std::string& path) {
     return result;
 }
 
+ParsedCloudURL URLUtils::parseYouTubeURL(const std::string& host, const std::string& path,
+                                         const std::string& videoParameter) {
+    ParsedCloudURL result;
+    result.service = CloudService::YouTube;
+
+    std::vector<std::string> parts;
+    std::stringstream ss(path);
+    std::string part;
+    while (std::getline(ss, part, '/')) {
+        if (!part.empty()) parts.push_back(part);
+    }
+    if (parts.empty()) return result;
+
+    const std::string& first = parts[0];
+    std::string id;
+    if (host == kYouTubeShortHost) {
+        if (parts.size() == 1) id = first;
+    } else if (first == "watch") {
+        id = videoParameter;  // a video opened from a playlist is that video
+    } else if (first == "shorts" || first == "live" || first == "embed" || first == "v") {
+        if (parts.size() >= 2) id = parts[1];
+    } else if (first == "playlist") {
+        result.type = JLCloudURLType::Playlist;
+    } else if (first[0] == '@' || first == "channel" || first == "c" || first == "user") {
+        result.type = JLCloudURLType::Profile;
+    }
+
+    if (isYouTubeVideoId(id)) {
+        result.type = JLCloudURLType::Track;
+        result.slug = id;
+    }
+    return result;
+}
+
 bool URLUtils::isInternalScheme(const std::string& url) {
-    return url.find(kMixcloudScheme) == 0 || url.find(kSoundCloudScheme) == 0;
+    return url.find(kMixcloudScheme) == 0 || url.find(kSoundCloudScheme) == 0 || url.find(kYouTubeScheme) == 0;
 }
 
 bool URLUtils::isCloudWebURL(const std::string& url) {
     std::string host = extractHost(url);
     return host == kMixcloudHost || host == kMixcloudWWWHost ||
-           host == kSoundCloudHost || host == kSoundCloudWWWHost;
+           host == kSoundCloudHost || host == kSoundCloudWWWHost || isYouTubeHost(host);
 }
 
 std::string URLUtils::webURLToInternalScheme(const std::string& webURL) {
@@ -273,6 +344,10 @@ std::string URLUtils::internalSchemeToWebURL(const std::string& internalURL) {
         return "https://soundcloud.com/" + parsed.username + "/" + parsed.slug;
     }
 
+    if (parsed.service == CloudService::YouTube && parsed.type == JLCloudURLType::Track) {
+        return "https://www.youtube.com/watch?v=" + parsed.slug;
+    }
+
     return "";
 }
 
@@ -283,6 +358,9 @@ CloudService URLUtils::getService(const std::string& url) {
     if (url.find(kSoundCloudScheme) == 0) {
         return CloudService::SoundCloud;
     }
+    if (url.find(kYouTubeScheme) == 0) {
+        return CloudService::YouTube;
+    }
 
     std::string host = extractHost(url);
     if (host == kMixcloudHost || host == kMixcloudWWWHost) {
@@ -290,6 +368,9 @@ CloudService URLUtils::getService(const std::string& url) {
     }
     if (host == kSoundCloudHost || host == kSoundCloudWWWHost) {
         return CloudService::SoundCloud;
+    }
+    if (isYouTubeHost(host)) {
+        return CloudService::YouTube;
     }
 
     return CloudService::Unknown;
@@ -303,6 +384,7 @@ const char* URLUtils::serviceName(CloudService service) {
     switch (service) {
         case CloudService::Mixcloud: return "Mixcloud";
         case CloudService::SoundCloud: return "SoundCloud";
+        case CloudService::YouTube: return "YouTube";
         default: return "Unknown";
     }
 }
@@ -324,6 +406,17 @@ std::string URLUtils::extractPath(const std::string& url) {
         NSURL* nsurl = [NSURL URLWithString:urlString];
         if (nsurl && nsurl.path) {
             return std::string([nsurl.path UTF8String]);
+        }
+    }
+    return "";
+}
+
+std::string URLUtils::extractQueryValue(const std::string& url, const char* name) {
+    @autoreleasepool {
+        NSString* urlString = [NSString stringWithUTF8String:url.c_str()];
+        NSURLComponents* components = urlString ? [NSURLComponents componentsWithString:urlString] : nil;
+        for (NSURLQueryItem* item in components.queryItems) {
+            if ([item.name isEqualToString:@(name)]) return item.value.UTF8String ?: "";
         }
     }
     return "";

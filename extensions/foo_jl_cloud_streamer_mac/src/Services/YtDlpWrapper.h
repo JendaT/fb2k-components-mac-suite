@@ -90,10 +90,11 @@ public:
         int timeoutSeconds = kMetadataTimeoutSeconds
     );
 
-    // Search for tracks on SoundCloud
+    // Search for tracks on SoundCloud or YouTube
     // query: search term
     // maxResults: maximum number of results (1-50)
     YtDlpSearchResult search(
+        CloudService service,
         const std::string& query,
         int maxResults = 50,
         std::atomic<bool>* abortFlag = nullptr,

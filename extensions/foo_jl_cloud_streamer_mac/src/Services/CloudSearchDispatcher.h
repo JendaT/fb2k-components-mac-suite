@@ -20,7 +20,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSInteger, CloudServiceType) {
     CloudServiceTypeSoundCloud = 0,
-    CloudServiceTypeMixcloud = 1
+    CloudServiceTypeMixcloud = 1,
+    CloudServiceTypeYouTube = 2  // the Cloud Browser saves the number
 };
 
 // Who asked. Each client gets its own queues, so a browser search never
@@ -81,7 +82,8 @@ typedef CloudSearchBackendResult (^CloudSearchBackend)(NSString* query, int maxR
 @interface CloudSearchDispatcher : NSObject
 
 - (instancetype)initWithSoundCloudBackend:(CloudSearchBackend)soundCloud
-                          mixcloudBackend:(CloudSearchBackend)mixcloud NS_DESIGNATED_INITIALIZER;
+                          mixcloudBackend:(CloudSearchBackend)mixcloud
+                           youTubeBackend:(CloudSearchBackend)youTube NS_DESIGNATED_INITIALIZER;
 
 // Main thread. Returns nil after shutdown: nothing runs and nothing is delivered.
 - (nullable CloudSearchJob*)startSearch:(NSString*)query

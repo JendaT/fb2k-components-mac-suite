@@ -101,6 +101,7 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
         if (cached.has_value()) {
             result.success = true;
             result.streamURL = cached->streamURL;
+            result.availableAt = cached->availableAt;
 
             // Also get metadata from cache
             result.trackInfo = MetadataCache::shared().get(internalURL);
@@ -164,6 +165,10 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
     if (!extractResult.success) {
         result.error = extractResult.error;
         result.errorMessage = extractResult.errorMessage;
+        if (result.error == JLCloudError::FormatNotFound &&
+            URLUtils::getService(internalURL) == CloudService::YouTube) {
+            result.errorMessage = "This YouTube video has no audio that can be played (live streams aren't supported)";
+        }
         return result;
     }
 
@@ -177,6 +182,7 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
     result.success = true;
     result.streamURL = extractResult.streamURL;
     result.trackInfo = extractResult.trackInfo;
+    if (result.trackInfo.has_value()) result.availableAt = result.trackInfo->streamAvailableAt;
 
     // Determine service from URL
     ParsedCloudURL parsed = URLUtils::parseURL(internalURL);
@@ -227,7 +233,7 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
     }
 
     // Cache stream URL
-    StreamCache::shared().set(internalURL, result.streamURL, service);
+    StreamCache::shared().set(internalURL, result.streamURL, service, result.availableAt);
 
     // Cache metadata if available
     if (result.trackInfo.has_value()) {
@@ -267,7 +273,7 @@ void StreamResolver::resolveAsync(const std::string& internalURL,
     });
 }
 
-void StreamResolver::prefetch(const std::string& internalURL) {
+void StreamResolver::prefetch(const std::string& internalURL, std::function<void()> onResolved) {
     if (m_shutdown || internalURL.empty()) return;
 
     // Check if already cached
@@ -288,8 +294,10 @@ void StreamResolver::prefetch(const std::string& internalURL) {
     // Resolve in background with no abort flag
     std::string urlCopy = internalURL;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-        if (!m_shutdown) {
-            resolve(urlCopy, nullptr);
+        if (!m_shutdown && resolve(urlCopy, nullptr).success && onResolved) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!m_shutdown) onResolved();
+            });
         }
     });
 }

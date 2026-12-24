@@ -9,6 +9,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/URLUtils.h"
+#include "../src/Core/YouTubeLink.h"
 
 #include <string>
 
@@ -90,6 +91,62 @@ int main(void) {
         CHECK(p.type == JLCloudURLType::Profile, "single path segment -> Profile");
         CHECK(!URLUtils::isPlayableType(p.type), "profile not playable");
         CHECK(URLUtils::isPlayableType(JLCloudURLType::Track), "track playable");
+    }
+
+    // --- YouTube: every kind of video link becomes youtube://<id> ---
+    {
+        g_context = "youtube-video";
+        for (const char* url : {
+                 "https://www.youtube.com/watch?v=-bC_dE3fGh4", "https://youtube.com/watch?v=-bC_dE3fGh4&t=90s",
+                 "http://m.youtube.com/watch?feature=share&v=-bC_dE3fGh4",
+                 "https://music.youtube.com/watch?v=-bC_dE3fGh4&list=RDAMVM123",
+                 "https://www.youtube.com/watch?v=-bC_dE3fGh4&list=PL123&index=4",
+                 "https://youtu.be/-bC_dE3fGh4?si=abc", "https://www.youtube.com/shorts/-bC_dE3fGh4",
+                 "https://www.youtube.com/live/-bC_dE3fGh4?feature=share",
+                 "https://www.youtube-nocookie.com/embed/-bC_dE3fGh4", "youtube://-bC_dE3fGh4"}) {
+            ParsedCloudURL p = URLUtils::parseURL(url);
+            CHECK(p.service == CloudService::YouTube && p.type == JLCloudURLType::Track, url);
+            CHECK(p.internalURL == "youtube://-bC_dE3fGh4", url);
+        }
+        CHECK(URLUtils::isInternalScheme("youtube://-bC_dE3fGh4"), "internal scheme");
+        CHECK(URLUtils::isCloudWebURL("https://youtu.be/-bC_dE3fGh4"), "web URL");
+        CHECK(URLUtils::getService("youtube://-bC_dE3fGh4") == CloudService::YouTube, "service from the scheme");
+        CHECK(URLUtils::getService("https://music.youtube.com/x") == CloudService::YouTube, "service from the host");
+        CHECK(URLUtils::internalSchemeToWebURL("youtube://-bC_dE3fGh4") ==
+                  "https://www.youtube.com/watch?v=-bC_dE3fGh4", "internal -> web, id unchanged");
+        CHECK(std::string(URLUtils::serviceName(CloudService::YouTube)) == "YouTube", "name");
+    }
+
+    // --- YouTube: nothing else is a video ---
+    {
+        g_context = "youtube-other";
+        CHECK(URLUtils::parseURL("https://www.youtube.com/playlist?list=PL123").type == JLCloudURLType::Playlist,
+              "playlist");
+        CHECK(URLUtils::parseURL("https://www.youtube.com/@someone").type == JLCloudURLType::Profile, "handle");
+        CHECK(URLUtils::parseURL("https://www.youtube.com/channel/UC123").type == JLCloudURLType::Profile, "channel");
+        for (const char* url : {"https://www.youtube.com/", "https://www.youtube.com/watch",
+                                "https://www.youtube.com/watch?v=short", "https://www.youtube.com/watch?v=abc%20def%22hi",
+                                "https://www.youtube.com/embed/videoseries?list=PL1",
+                                "https://www.youtube.com/embed/live_stream?channel=UC1",
+                                "https://youtu.be/-bC_dE3fGh4/more", "https://www.youtube.com/results?search_query=x",
+                                "youtube://", "youtube://-bC_dE3fGh4&x=1", "https://notyoutube.com/watch?v=-bC_dE3fGh4"}) {
+            CHECK(!URLUtils::isPlayableType(URLUtils::parseURL(url).type), url);
+            CHECK(URLUtils::internalSchemeToWebURL(url).empty(), url);
+        }
+    }
+
+    // --- YouTube: a link's own expiry ---
+    {
+        g_context = "youtube-link";
+        const std::string link = "https://rr1.googlevideo.com/videoplayback?expire=1000000&ei=x&clen=5";
+        CHECK(youTubeLinkTTL(link, 1000000 - 21600) == 21300, "until five minutes before the end");
+        CHECK(youTubeLinkTTL(link, 1000000 - 100) == 0, "nearly over");
+        CHECK(youTubeLinkTTL(link, 2000000) == 0, "over");
+        CHECK(youTubeLinkTTL("https://x/videoplayback?a=1&expire=1000000", 1000000 - 1000) == 700, "anywhere in it");
+        CHECK(youTubeLinkTTL("https://x/videoplayback?noexpire=5", 0) == 3600, "an hour when it doesn't say");
+        CHECK(youTubeLinkWait(1005.0, 1000.0) == 5.0, "waits until the link works");
+        CHECK(youTubeLinkWait(1000.0, 1005.0) == 0.0 && youTubeLinkWait(0.0, 1000.0) == 0.0, "no wait when it does");
+        CHECK(youTubeLinkWait(9000.0, 1000.0) == 30.0, "a wrong clock can't hold playback for long");
     }
 
     printf("\n%s: %d checks, %d failures\n",

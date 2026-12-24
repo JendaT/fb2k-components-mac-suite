@@ -2,7 +2,7 @@
 //  CloudSearchService.h
 //  foo_jl_cloud_streamer_mac
 //
-//  Async search service for SoundCloud and Mixcloud track search
+//  Async search service for SoundCloud, Mixcloud and YouTube track search
 //
 
 #import <Foundation/Foundation.h>
@@ -15,8 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Singleton access
 + (instancetype)shared;
 
-// Main thread. SoundCloud searches run yt-dlp, Mixcloud searches the GraphQL
-// API. The caller owns the job: cancel it before starting its next one.
+// Main thread. SoundCloud and YouTube searches run yt-dlp, Mixcloud searches
+// the GraphQL API. The caller owns the job: cancel it before starting its next one.
 // Returns nil after shutdown.
 - (nullable CloudSearchJob*)startSearch:(NSString*)query
                                 service:(CloudServiceType)service

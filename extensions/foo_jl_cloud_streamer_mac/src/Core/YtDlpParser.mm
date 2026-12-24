@@ -12,6 +12,17 @@
 
 namespace cloud_streamer {
 
+// yt-dlp writes null for what it doesn't know: "" and 0 here.
+static std::string textIn(NSDictionary* dict, NSString* key) {
+    NSString* value = dict[key];
+    return [value isKindOfClass:[NSString class]] ? std::string([value UTF8String] ?: "") : std::string();
+}
+
+static double numberIn(NSDictionary* dict, NSString* key) {
+    NSNumber* value = dict[key];
+    return [value isKindOfClass:[NSNumber class]] ? [value doubleValue] : 0.0;
+}
+
 std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
                                                         const std::string& originalURL) {
     @autoreleasepool {
@@ -28,41 +39,22 @@ std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
 
         TrackInfo info;
         info.internalURL = originalURL;
+        info.service = URLUtils::getService(originalURL);
 
         // Parse common fields
-        if (NSString* title = dict[@"title"]) {
-            info.title = [title UTF8String] ?: "";
-        }
-        if (NSString* uploader = dict[@"uploader"]) {
-            info.uploader = [uploader UTF8String] ?: "";
-        }
-        if (NSString* artist = dict[@"artist"]) {
-            info.artist = [artist UTF8String] ?: "";
-        }
-        if (NSString* album = dict[@"album"]) {
-            info.album = [album UTF8String] ?: "";
-        }
-        if (NSString* description = dict[@"description"]) {
-            info.description = [description UTF8String] ?: "";
-        }
-
-        // Duration
-        if (NSNumber* duration = dict[@"duration"]) {
-            info.duration = [duration doubleValue];
-        }
-
-        // Thumbnail
-        if (NSString* thumbnail = dict[@"thumbnail"]) {
-            info.thumbnailURL = [thumbnail UTF8String] ?: "";
-        }
-
-        // Upload date
-        if (NSString* uploadDate = dict[@"upload_date"]) {
-            info.uploadDate = [uploadDate UTF8String] ?: "";
-        }
+        info.title = textIn(dict, @"title");
+        info.uploader = textIn(dict, @"uploader");
+        info.artist = textIn(dict, @"artist");
+        info.album = textIn(dict, @"album");
+        info.description = textIn(dict, @"description");
+        info.duration = numberIn(dict, @"duration");
+        info.thumbnailURL = textIn(dict, @"thumbnail");
+        info.uploadDate = textIn(dict, @"upload_date");
+        info.webURL = textIn(dict, @"webpage_url");
 
         // Tags
-        if (NSArray* tags = dict[@"tags"]) {
+        NSArray* tags = dict[@"tags"];
+        if ([tags isKindOfClass:[NSArray class]]) {
             for (NSString* tag in tags) {
                 if ([tag isKindOfClass:[NSString class]]) {
                     info.tags.push_back([tag UTF8String] ?: "");
@@ -70,9 +62,15 @@ std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
             }
         }
 
-        // Web URL
-        if (NSString* webpageUrl = dict[@"webpage_url"]) {
-            info.webURL = [webpageUrl UTF8String] ?: "";
+        // A song on YouTube says when it came out, which beats its upload date.
+        if (info.service == CloudService::YouTube) {
+            const std::string released = textIn(dict, @"release_date");
+            const int year = (int)numberIn(dict, @"release_year");
+            if (!released.empty()) {
+                info.uploadDate = released;
+            } else if (year > 0) {
+                info.uploadDate = std::to_string(year);
+            }
         }
 
         // Parse chapters/tracklist
@@ -83,22 +81,11 @@ std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
 
                 Chapter chapter;
 
-                if (NSString* title = chapterDict[@"title"]) {
-                    chapter.title = [title UTF8String] ?: "";
-                }
-
-                if (NSNumber* startTime = chapterDict[@"start_time"]) {
-                    chapter.startTime = [startTime doubleValue];
-                }
-
-                if (NSNumber* endTime = chapterDict[@"end_time"]) {
-                    chapter.endTime = [endTime doubleValue];
-                }
-
+                chapter.title = textIn(chapterDict, @"title");
+                chapter.startTime = numberIn(chapterDict, @"start_time");
+                chapter.endTime = numberIn(chapterDict, @"end_time");
                 // Some extractors put artist in a separate field
-                if (NSString* artist = chapterDict[@"artist"]) {
-                    chapter.artist = [artist UTF8String] ?: "";
-                }
+                chapter.artist = textIn(chapterDict, @"artist");
 
                 if (!chapter.title.empty()) {
                     info.chapters.push_back(chapter);
@@ -108,8 +95,10 @@ std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
 
         // Extract stream URL from formats array
         // Prefer HTTP format (direct download) over HLS/DASH
+        // Not for YouTube: its first formats are images. There yt-dlp was given
+        // a format, and the top-level "url" is the one it chose.
         NSArray* formats = dict[@"formats"];
-        if ([formats isKindOfClass:[NSArray class]] && formats.count > 0) {
+        if (info.service != CloudService::YouTube && [formats isKindOfClass:[NSArray class]] && formats.count > 0) {
             // Look for HTTP format first (format_id == "http")
             for (NSDictionary* format in formats) {
                 if ([format isKindOfClass:[NSDictionary class]]) {
@@ -147,8 +136,7 @@ std::optional<TrackInfo> YtDlpParser::parseMetadataJSON(const std::string& json,
             }
         }
 
-        // Determine service
-        info.service = URLUtils::getService(originalURL);
+        info.streamAvailableAt = numberIn(dict, @"available_at");
 
         // If artist is empty, use uploader
         if (info.artist.empty() && !info.uploader.empty()) {
@@ -274,10 +262,20 @@ std::vector<YtDlpTrackInfo> YtDlpParser::parseSearchJSON(const std::string& json
     return entries;
 }
 
-JLCloudError YtDlpParser::parseErrorOutput(const std::string& errorOutput) {
-    if (errorOutput.empty()) {
+// A video's id is random text and may hold any of the words looked for below.
+static std::string withoutYouTubeId(std::string text) {
+    const std::string tag = "[youtube] ";
+    const size_t tagAt = text.find(tag);
+    const size_t colon = tagAt == std::string::npos ? tagAt : text.find(": ", tagAt);
+    if (colon != std::string::npos) text.erase(tagAt + tag.size(), colon - tagAt - tag.size());
+    return text;
+}
+
+JLCloudError YtDlpParser::parseErrorOutput(const std::string& rawOutput) {
+    if (rawOutput.empty()) {
         return JLCloudError::None;
     }
+    const std::string errorOutput = withoutYouTubeId(rawOutput);
 
     // The status line first: yt-dlp repeats the search text in its error, and
     // that text may hold any of the words below.
@@ -300,6 +298,9 @@ JLCloudError YtDlpParser::parseErrorOutput(const std::string& errorOutput) {
 
     if (errorOutput.find("This video is not available") != std::string::npos ||
         errorOutput.find("Video unavailable") != std::string::npos ||
+        errorOutput.find("video is unavailable") != std::string::npos ||
+        errorOutput.find("Private video") != std::string::npos ||
+        errorOutput.find("has been removed") != std::string::npos ||
         errorOutput.find("not available") != std::string::npos) {
         return JLCloudError::TrackUnavailable;
     }
@@ -316,6 +317,7 @@ JLCloudError YtDlpParser::parseErrorOutput(const std::string& errorOutput) {
 
     if (errorOutput.find("login") != std::string::npos ||
         errorOutput.find("sign in") != std::string::npos ||
+        errorOutput.find("Sign in") != std::string::npos ||
         errorOutput.find("authentication") != std::string::npos) {
         return JLCloudError::AuthRequired;
     }

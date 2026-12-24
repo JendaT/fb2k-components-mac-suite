@@ -2,7 +2,7 @@
 //  CloudSearchService.mm
 //  foo_jl_cloud_streamer_mac
 //
-//  Async search service for SoundCloud and Mixcloud track search
+//  Async search service for SoundCloud, Mixcloud and YouTube track search
 //
 
 #import "CloudSearchService.h"
@@ -14,10 +14,10 @@ static NSString* toNSString(const std::string& s) {
     return [NSString stringWithUTF8String:s.c_str()] ?: @"";
 }
 
-static CloudSearchBackendResult searchSoundCloud(NSString* query, int maxResults,
-                                                 int timeoutSeconds, std::atomic<bool>* abort) {
+static CloudSearchBackendResult searchWithYtDlp(cloud_streamer::CloudService service, NSString* query,
+                                                int maxResults, int timeoutSeconds, std::atomic<bool>* abort) {
     cloud_streamer::YtDlpSearchResult result = cloud_streamer::YtDlpWrapper::shared().search(
-        std::string(query.UTF8String), maxResults, abort, timeoutSeconds);
+        service, std::string(query.UTF8String), maxResults, abort, timeoutSeconds);
 
     CloudSearchBackendResult out;
     if (!result.success) {
@@ -90,11 +90,17 @@ static CloudSearchBackendResult searchMixcloud(NSString* query, int maxResults,
         _dispatcher = [[CloudSearchDispatcher alloc]
             initWithSoundCloudBackend:^CloudSearchBackendResult(NSString* query, int maxResults,
                                                                 int timeoutSeconds, std::atomic<bool>* abort) {
-                return searchSoundCloud(query, maxResults, timeoutSeconds, abort);
+                return searchWithYtDlp(cloud_streamer::CloudService::SoundCloud, query, maxResults, timeoutSeconds,
+                                       abort);
             }
                       mixcloudBackend:^CloudSearchBackendResult(NSString* query, int maxResults,
                                                                 int timeoutSeconds, std::atomic<bool>* abort) {
                 return searchMixcloud(query, maxResults, timeoutSeconds, abort);
+            }
+                       youTubeBackend:^CloudSearchBackendResult(NSString* query, int maxResults,
+                                                                int timeoutSeconds, std::atomic<bool>* abort) {
+                return searchWithYtDlp(cloud_streamer::CloudService::YouTube, query, maxResults, timeoutSeconds,
+                                       abort);
             }];
     }
     return self;

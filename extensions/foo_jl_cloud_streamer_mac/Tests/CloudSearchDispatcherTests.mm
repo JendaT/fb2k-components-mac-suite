@@ -157,7 +157,8 @@ int main(void) {
         auto sc = std::make_shared<FakeControl>();
         auto mc = std::make_shared<FakeControl>();
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(mc)];
+                                                                            mixcloudBackend:makeBackend(mc)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* first = [Recorder new];
         Recorder* second = [Recorder new];
 
@@ -188,13 +189,40 @@ int main(void) {
         CHECK(!first.offMain && !second.offMain, "delivered on main");
     }
 
+    // --- Each service has its own backend and queue; an unknown one is SoundCloud ---
+    {
+        g_context = "services";
+        std::shared_ptr<FakeControl> controls[3];
+        for (auto& control : controls) {
+            control = std::make_shared<FakeControl>();
+            control->immediate = true;
+        }
+        CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(controls[0])
+                                                                            mixcloudBackend:makeBackend(controls[1])
+                                                                             youTubeBackend:makeBackend(controls[2])];
+        for (int service = 0; service < 3; service++) {
+            Recorder* r = [Recorder new];
+            CloudSearchJob* job = start(d, @"q", (CloudServiceType)service, CloudSearchClientBrowser, r);
+            CHECK(job.service == service, "the job names its service");
+            CHECK(spinUntil([&] { return r.calls == 1; }, 2), "completes");
+            for (int other = 0; other < 3; other++) {
+                CHECK(controls[other]->entered.load() == (other <= service ? 1 : 0), "only its own backend ran");
+            }
+        }
+        Recorder* r = [Recorder new];
+        CloudSearchJob* odd = start(d, @"q", (CloudServiceType)7, CloudSearchClientBrowser, r);
+        CHECK(odd.service == CloudServiceTypeSoundCloud, "a number from a newer version is SoundCloud");
+        CHECK(spinUntil([&] { return r.calls == 1; }, 2), "and completes");
+    }
+
     // --- A cancel after the backend returned still reports cancelled ---
     {
         g_context = "cancel-after-return";
         auto sc = std::make_shared<FakeControl>();
         sc->immediate = true;
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(sc)];
+                                                                            mixcloudBackend:makeBackend(sc)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* rec = [Recorder new];
         CloudSearchJob* job = start(d, @"q", CloudServiceTypeSoundCloud, CloudSearchClientBrowser, rec);
         // Main is not spun, so the delivery hop can't run before the cancel.
@@ -214,7 +242,8 @@ int main(void) {
         sc->waitForPeers = 2;
         auto mc = std::make_shared<FakeControl>();
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(mc)];
+                                                                            mixcloudBackend:makeBackend(mc)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* browser = [Recorder new];
         Recorder* provider = [Recorder new];
         start(d, @"b", CloudServiceTypeSoundCloud, CloudSearchClientBrowser, browser);
@@ -230,7 +259,8 @@ int main(void) {
         auto both = std::make_shared<FakeControl>();
         both->waitForPeers = 2;
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(both)
-                                                                            mixcloudBackend:makeBackend(both)];
+                                                                            mixcloudBackend:makeBackend(both)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* sc = [Recorder new];
         Recorder* mc = [Recorder new];
         start(d, @"s", CloudServiceTypeSoundCloud, CloudSearchClientBrowser, sc);
@@ -245,7 +275,8 @@ int main(void) {
         g_context = "same-queue-serial";
         auto sc = std::make_shared<FakeControl>();
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(sc)];
+                                                                            mixcloudBackend:makeBackend(sc)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* one = [Recorder new];
         Recorder* two = [Recorder new];
         start(d, @"1", CloudServiceTypeSoundCloud, CloudSearchClientBrowser, one);
@@ -263,7 +294,8 @@ int main(void) {
         auto sc = std::make_shared<FakeControl>();
         sc->immediate = true;
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(sc)];
+                                                                            mixcloudBackend:makeBackend(sc)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* rec = [Recorder new];
         Recorder* empty = [Recorder new];
         start(d, @"q", CloudServiceTypeSoundCloud, CloudSearchClientBrowser, rec);
@@ -287,7 +319,8 @@ int main(void) {
         mc2->failWith = JLCloudError::NetworkError;
         mc2->failNetworkDown = true;
         CloudSearchDispatcher* d1 = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(mc2)
-                                                                             mixcloudBackend:makeBackend(mc)];
+                                                                             mixcloudBackend:makeBackend(mc)
+                                                                              youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* limited = [Recorder new];
         Recorder* offline = [Recorder new];
         start(d1, @"q", CloudServiceTypeMixcloud, CloudSearchClientBrowser, limited);
@@ -308,7 +341,8 @@ int main(void) {
         auto fast = std::make_shared<FakeControl>();
         fast->immediate = true;
         CloudSearchDispatcher* d = [[CloudSearchDispatcher alloc] initWithSoundCloudBackend:makeBackend(sc)
-                                                                            mixcloudBackend:makeBackend(fast)];
+                                                                            mixcloudBackend:makeBackend(fast)
+                                                                             youTubeBackend:makeBackend(std::make_shared<FakeControl>())];
         Recorder* running = [Recorder new];
         Recorder* finished = [Recorder new];
         Recorder* late = [Recorder new];

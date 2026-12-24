@@ -5,13 +5,28 @@
 
 namespace cloud_streamer {
 
+// Main thread. Reads the info of an added link again, now that it is in the cache.
+static void rereadInfo(const std::string& internalURL) {
+    try {
+        metadb_handle_list items;
+        items.add_item(metadb::get()->handle_create(make_playable_location(internalURL.c_str(), 0)));
+        metadb_io_v2::get()->load_info_async(
+            items, metadb_io::load_info_force, core_api::get_main_window(),
+            metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_no_errors |
+                metadb_io_v2::op_flag_silent,
+            nullptr);
+    } catch (...) {
+        console::error("[Cloud Streamer] Could not read the info of an added link");
+    }
+}
+
 bool CloudLinkResolver::is_our_path(const char* p_path, const char* p_extension) {
     if (!p_path || !*p_path) return false;
 
     std::string path(p_path);
     ParsedCloudURL parsed = URLUtils::parseURL(path);
 
-    // Only accept track URLs from Mixcloud or SoundCloud
+    // Only accept track URLs from the supported services
     if (parsed.service == CloudService::Unknown) {
         return false;
     }
@@ -65,8 +80,11 @@ void CloudLinkResolver::resolve(service_ptr_t<file> p_filehint,
     p_out = internalURL.c_str();
     logDebug("CloudLinkResolver: resolved " + path + " -> " + internalURL);
 
-    // Trigger prefetch in background
-    StreamResolver::shared().prefetch(internalURL);
+    // Trigger prefetch in background. A YouTube address holds no title, so the
+    // playlist shows the video's id until the prefetch brings one.
+    std::function<void()> onResolved;
+    if (parsed.service == CloudService::YouTube) onResolved = [internalURL] { rereadInfo(internalURL); };
+    StreamResolver::shared().prefetch(internalURL, onResolved);
 }
 
 // Service registration

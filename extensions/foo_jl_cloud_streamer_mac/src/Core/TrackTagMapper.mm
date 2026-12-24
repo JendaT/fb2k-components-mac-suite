@@ -42,12 +42,15 @@ std::vector<FileInfoField> TrackTagMapper::map(const TrackInfo& info) {
         out.push_back({Op::Length, "", "", info.duration});
     }
 
-    for (const auto& tag : info.tags) {
-        out.push_back({Op::MetaAdd, "GENRE", tag, 0.0});
+    // YouTube's tags are search keywords, not genres.
+    if (info.service != CloudService::YouTube) {
+        for (const auto& tag : info.tags) {
+            out.push_back({Op::MetaAdd, "GENRE", tag, 0.0});
+        }
     }
 
-    out.push_back({Op::InfoSet, "CLOUD_SERVICE",
-                   info.service == CloudService::Mixcloud ? "Mixcloud" : "SoundCloud", 0.0});
+    const CloudService service = info.service == CloudService::Unknown ? CloudService::SoundCloud : info.service;
+    out.push_back({Op::InfoSet, "CLOUD_SERVICE", URLUtils::serviceName(service), 0.0});
     if (!info.webURL.empty()) {
         out.push_back({Op::InfoSet, "URL", info.webURL, 0.0});
     }
@@ -67,6 +70,11 @@ TrackInfo TrackTagMapper::synthesizeFromURL(const std::string& internalURL) {
 
     ParsedCloudURL parsed = URLUtils::parseURL(internalURL);
     info.service = parsed.service;
+
+    if (parsed.service == CloudService::YouTube) {
+        info.title = parsed.slug;  // an id: nothing in it to make readable
+        return info;
+    }
 
     // Title from slug (dashes/underscores -> spaces).
     if (!parsed.slug.empty()) {

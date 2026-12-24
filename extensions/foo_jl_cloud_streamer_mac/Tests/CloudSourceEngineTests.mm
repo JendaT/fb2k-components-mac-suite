@@ -240,7 +240,8 @@ struct World {
     explicit World(CloudService s) : service(s) {
         dispatcher = [[CloudSearchDispatcher alloc]
             initWithSoundCloudBackend:backendBlock(&backend, CloudService::SoundCloud)
-                      mixcloudBackend:backendBlock(&backend, CloudService::Mixcloud)];
+                      mixcloudBackend:backendBlock(&backend, CloudService::Mixcloud)
+                       youTubeBackend:backendBlock(&backend, CloudService::YouTube)];
         CloudSourceHooks hooks;
         hooks.start = [this](NSString* query, int maxResults, int timeout, CloudSearchCompletion completion) {
             return [dispatcher startSearch:query

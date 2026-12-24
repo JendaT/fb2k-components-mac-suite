@@ -809,12 +809,16 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 #### Added
 - **Search sources**: SimPlaylist's search can search Mixcloud while you type and SoundCloud on Return; Return shows up to 50 results in the Browser.
+- **YouTube**: Plays video, YouTube Music, Shorts and youtu.be links as audio (AAC, 128 kbps) with title, artist, cover and chapters.
+- **YouTube search**: Third service in the Cloud Browser panel.
 
 #### Fixed
 - **Search**: A new search stops the SoundCloud search still running instead of waiting for it.
 - **Several Cloud Browser panels**: Two Cloud Browser panels no longer cancel each other's search.
 - **Mixcloud search text**: Searches with a space, "&" or a quote now find what was typed.
 - **yt-dlp**: Safe when a search, playback and the preferences page use it at once; a running yt-dlp stops when foobar2000 quits.
+- **yt-dlp and Homebrew**: yt-dlp finds deno and other Homebrew tools when foobar2000 is opened from Finder.
+- **Missing metadata**: A field yt-dlp leaves empty (null) no longer crashes the component.
 
 ### [0.1.0] - 2025-12-30
 
