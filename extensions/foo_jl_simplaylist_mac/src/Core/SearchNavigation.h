@@ -2,7 +2,7 @@
 //  SearchNavigation.h
 //  foo_simplaylist_mac
 //
-//  Go to the album, artist, year, genre or BPM (unified-search design S43, K6, S48), the host's half: what a navigation
+//  Go to the album, artist, year, genre or BPM, or a radio (unified-search design S43, K6, S48, S50), the host's half: what a navigation
 //  does next once its tracks are resolved (nextStep), where the track it came from is among them (placeOf), and whether
 //  the Browser holds the same one already (holdsTarget). Integration/SourceHost.mm reads the facts and does the steps;
 //  the links and clicks that start one are Core/BrowserLinks.h's.
@@ -43,6 +43,7 @@ struct Facts {
     bool browserVisible = false;  // a Browser panel the user can see
     bool pageAsked = false;       // the shell was asked for the page, a turn ago
     bool held = false;            // holdsTarget
+    bool provider = false;        // another source's than Local (S50): no corpus to be stale, and a repeat asks and writes again
 };
 
 // A track just added to a playlist may be missing from an old corpus, so a result without the source track is asked for
@@ -50,10 +51,10 @@ struct Facts {
 // were.
 inline Step nextStep(const Facts &now) {
     if (!now.wanted) return Step::Drop;
-    if ((now.tracks == 0 || !now.hasSource) && now.corpusStale && !now.resolvedAgain) return Step::ResolveAgain;
+    if (!now.provider && (now.tracks == 0 || !now.hasSource) && now.corpusStale && !now.resolvedAgain) return Step::ResolveAgain;
     if (now.tracks == 0) return Step::Nothing;
     if (!now.browserVisible) return now.pageAsked ? Step::NoPanel : Step::AskForPage;
-    return now.held ? Step::Focus : Step::Show;
+    return now.held && !now.provider ? Step::Focus : Step::Show;
 }
 
 // Where the track is among count tracks: isTrack(i), the same handle, else by its path's NFC form and subsong, since a

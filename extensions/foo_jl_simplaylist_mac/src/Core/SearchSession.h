@@ -258,6 +258,19 @@ struct Line {
     bool marked = false;
 };
 
+// Why a source can't be asked now: the provider's own words, or its state's; empty for a ready one.
+inline std::string notReadyText(const std::string &name, SourceState state, const std::string &reason) {
+    if (state != SourceState::Ready && !reason.empty()) return reason;
+    switch (state) {
+        case SourceState::Ready: break;
+        case SourceState::SignedOut: return name + " is signed out";
+        case SourceState::Offline: return name + " is offline";
+        case SourceState::NeedsSetup: return name + " needs setting up";
+        case SourceState::Loading: return name + " is loading…";
+    }
+    return {};
+}
+
 class Session {
 public:
     explicit Session(std::vector<Source> sources) : m_sources(std::move(sources)), m_slots(m_sources.size()) {
@@ -866,12 +879,9 @@ private:
                 out.text = reason.empty() ? "Sign in to search " + name : reason;
                 out.action = "Sign In…";
                 break;
-            case SourceState::Offline: out.text = reason.empty() ? name + " is offline" : reason; break;
-            case SourceState::NeedsSetup:
-                out.text = reason.empty() ? name + " needs setting up" : reason;
-                out.action = "Set Up…";
-                break;
-            case SourceState::Loading: out.text = reason.empty() ? name + " is loading…" : reason; break;
+            case SourceState::NeedsSetup: out.action = "Set Up…"; [[fallthrough]];
+            case SourceState::Offline:
+            case SourceState::Loading: out.text = notReadyText(name, state, reason); break;
         }
     }
 

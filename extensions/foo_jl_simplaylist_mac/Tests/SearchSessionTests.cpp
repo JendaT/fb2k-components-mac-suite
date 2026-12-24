@@ -502,6 +502,10 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL is loading…", "loading with no reason");
     states.setState(0, kTidal, SourceState::NeedsSetup);
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
+    using SearchSession::notReadyText;
+    CHECK_STR(notReadyText("TIDAL", SourceState::Ready, "left over"), "", "ready: nothing to say");
+    CHECK_STR(notReadyText("TIDAL", SourceState::SignedOut, ""), "TIDAL is signed out", "a radio's, signed out (S50)");
+    CHECK_STR(notReadyText("TIDAL", SourceState::SignedOut, "Sign in first"), "Sign in first", "the provider's words first");
 
     // S47: a source with no settings to open says the same with no button.
     for (bool settings : {true, false}) {

@@ -25,6 +25,8 @@
 
 namespace simplaylist::search::probe_fake {
 
+const char *const kRelatedId = "fake-related-id-";
+
 namespace {
 
 struct Slot {
@@ -33,6 +35,11 @@ struct Slot {
     Stats stats;
     metadb_handle_list tracks;
     std::map<uint32_t, metadb_handle_list> albums;  // by the album row's number
+    struct Related {
+        metadb_handle_list tracks;
+        std::string message;  // resolve() fails with it
+    };
+    std::map<uint32_t, Related> related;  // by jl_relation
 };
 
 bool g_registered = false;
@@ -191,6 +198,7 @@ struct Resolve {
     jl_resolve_notify::ptr notify;
     jl_source_status status = jl_source_failed;
     metadb_handle_list tracks;
+    std::string message;
     bool cancelled = false;
 };
 
@@ -233,24 +241,57 @@ bool resolveRef(size_t slot, const jl_entity_ref &ref, metadb_handle_list &out) 
     return false;
 }
 
+std::string relatedId(jl_relation relation) { return kRelatedId + std::to_string((uint32_t)relation); }
+
+// A ref of related()'s: whether it was one, its tracks or its message then in resolve.
+bool resolveRelated(size_t slot, const jl_entity_ref &ref, Resolve &resolve) {
+    Slot &state = slots()[slot];
+    for (const auto &related : state.related) {
+        if (!ref.id || relatedId((jl_relation)related.first) != ref.id) continue;
+        state.stats.relatedRefs++;
+        resolve.tracks = related.second.tracks;
+        resolve.message = related.second.message;
+        resolve.status = resolve.message.empty() ? jl_source_ok : jl_source_failed;
+        return true;
+    }
+    return false;
+}
+
+bool relatedTo(size_t slot, const char *location, uint32_t subsong, jl_relation relation, jl_entity_kind &kind,
+               pfc::string_base &id) {
+    Slot &state = slots()[slot];
+    state.stats.relatedAsks++;
+    if (!location || state.related.count((uint32_t)relation) == 0) return false;
+    for (size_t i = 0; i < state.tracks.get_count(); i++) {
+        if (state.tracks[i]->get_subsong_index() != subsong || strcmp(state.tracks[i]->get_path(), location) != 0) continue;
+        kind = relation == jl_relation_album ? jl_kind_album : relation == jl_relation_artist ? jl_kind_artist : jl_kind_mix;
+        id = relatedId(relation).c_str();
+        state.stats.relatedYes++;
+        return true;
+    }
+    return false;
+}
+
 jl_source_task::ptr startResolve(size_t slot, const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) {
     slots()[slot].stats.resolves++;
     auto resolve = std::make_shared<Resolve>();
     resolve->notify = notify;
-    bool found = slots()[slot].identity.resolve && count > 0;
-    for (size_t i = 0; i < count && found; i++) found = resolveRef(slot, refs[i], resolve->tracks);
-    if (found) {
-        resolve->status = jl_source_ok;
-    } else {
-        resolve->tracks.remove_all();
+    if (count != 1 || !resolveRelated(slot, refs[0], *resolve)) {
+        bool found = slots()[slot].identity.resolve && count > 0;
+        for (size_t i = 0; i < count && found; i++) found = resolveRef(slot, refs[i], resolve->tracks);
+        if (found) {
+            resolve->status = jl_source_ok;
+        } else {
+            resolve->tracks.remove_all();
+            resolve->message = "Fake can't resolve";
+        }
     }
     afterMs(0, ^{
         if (g_quitting) return;
         if (resolve->cancelled) {
             resolve->notify->on_resolved(jl_source_cancelled, metadb_handle_list(), "");
         } else {
-            resolve->notify->on_resolved(resolve->status, resolve->tracks,
-                                         resolve->status == jl_source_ok ? "" : "Fake can't resolve");
+            resolve->notify->on_resolved(resolve->status, resolve->tracks, resolve->message.c_str());
         }
         resolve->notify.release();
     });
@@ -288,7 +329,7 @@ jl_source_task::ptr startSearch(size_t slot, jl_search_sink::ptr sink) {
 }
 
 template <size_t S>
-class FakeSource : public jl_source_provider {
+class FakeSource : public jl_source_provider_v2 {
 public:
     GUID get_guid() override { return kGuids[S]; }
     void get_name(pfc::string_base &out) override { out = kNames[S]; }
@@ -314,6 +355,10 @@ public:
     // Without jl_cap_resolve the host never asks. Answered all the same, a hop later, failed.
     jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) override {
         return startResolve(S, refs, count, notify);
+    }
+    bool related(const char *location, uint32_t subsong, jl_relation relation, jl_entity_kind &kind,
+                 pfc::string_base &id) override {
+        return relatedTo(S, location, subsong, relation, kind, id);
     }
 };
 
@@ -378,6 +423,15 @@ std::string albumId(size_t slot, uint32_t album) {
     return "fake-" + std::to_string(slot) + "-album-" + std::to_string(album);
 }
 
+void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message) {
+    if (slot >= kSlots) return;
+    slots()[slot].related[(uint32_t)relation] = {metadb_handle_list(tracks), message};
+}
+
+void clearRelated(size_t slot) {
+    if (slot < kSlots) slots()[slot].related.clear();
+}
+
 Stats stats(size_t slot) { return slot < kSlots ? slots()[slot].stats : Stats{}; }
 
 void resetStats() {
@@ -395,6 +449,7 @@ void quit() {
         Slot &slot = slots()[i];
         slot.tracks.remove_all();
         slot.albums.clear();
+        slot.related.clear();
     }
 }
 

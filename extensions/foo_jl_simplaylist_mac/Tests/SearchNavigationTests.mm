@@ -71,8 +71,20 @@ void testNextStep() {
     none.browserVisible = false;
     CHECK(nextStep(none) == Step::Nothing, "nothing found never asks for a page");
 
+    g_context = "another provider";
+    for (Facts now : {lacks, none}) {
+        now.provider = true;
+        now.corpusStale = true;
+        CHECK(nextStep(now) == (now.tracks == 0 ? Step::Nothing : Step::Show), "never Local's second resolve");
+    }
+    Facts repeated = held;
+    repeated.provider = true;
+    CHECK(nextStep(repeated) == Step::Show, "a repeat is written again");
+    repeated.browserVisible = false;
+    CHECK(nextStep(repeated) == Step::AskForPage, "the page first, as Local's");
+
     g_context = "dropped";
-    for (Facts now : {found(), held, lacks, none, hidden, staleButWhole}) {
+    for (Facts now : {found(), held, lacks, none, hidden, staleButWhole, repeated}) {
         now.wanted = false;
         CHECK(nextStep(now) == Step::Drop, "whatever was found");
     }

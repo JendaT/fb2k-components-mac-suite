@@ -25,6 +25,7 @@
 #pragma once
 
 #include "LocalGroups.h"
+#include "SourceRelations.h"
 #include "TagValues.h"
 
 #include <cstddef>
@@ -248,6 +249,10 @@ struct Navigation {
     std::optional<TagValues::Ref> tag;  // a year, genre or BPM (S48): what Local finds it by, with target's key
     std::string location;
     uint32_t subsong = 0;
+    // Another source's than Local (S50): its provider's GUID text, and what of that track's; kind, tag and target's key are
+    // then not read.
+    std::string provider;
+    SourceRelations::Relation relation = SourceRelations::Relation::Radio;
     bool fromBrowserPanel = false;  // the panel shows the Browser: it keeps the focus, and is the one on screen
 };
 

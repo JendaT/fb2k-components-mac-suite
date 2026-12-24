@@ -220,6 +220,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     JLSearchResultsView *_results;
     SimPlaylistController *_browser;
     std::shared_ptr<HostSession> _session;  // opened at the first character typed
+    BOOL _noticeOfNavigation;               // _notice is another source's word on a navigation (S50): the next one clears it
     JLSearchStripLine *_notice;             // what the last Return came to, or the prompt; cleared by the next change
     std::optional<PendingAction> _pending;  // what a [Turn On Browsing] replays; none when nothing waits
     uint64_t _showToken;                    // the Return whose outcome is awaited; any change moves it on
@@ -958,6 +959,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)navigateTo:(const BrowserLinks::Navigation &)navigation {
     _browserInput++;
     [self cancelSettle];
+    if (_noticeOfNavigation) [self setNotice:nil action:nil tag:kNoticeTag];
     [self noteSettled];
     const uint64_t input = _browserInput;
     const bool fromBrowser = navigation.fromBrowserPanel;
@@ -975,6 +977,8 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ask.label = navigation.target.label;
     ask.location = navigation.location;
     ask.subsong = navigation.subsong;
+    ask.provider = navigation.provider;
+    ask.relation = navigation.relation;
     __weak JLSearchController *weakSelf = self;
     ask.wanted = [weakSelf, input] {
         JLSearchController *strongSelf = weakSelf;
@@ -985,8 +989,9 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         NSWindow *window = [weakSelf searchFieldOwnerView].window;
         if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
     };
-    [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place) {
-        [weakSelf navigationEnded:outcome place:place token:token];
+    [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place,
+                                                                std::string message) {
+        [weakSelf navigationEnded:outcome place:place message:message token:token];
     });
     [self armSpinner:token];
     [self refreshStrip];
@@ -1016,8 +1021,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // A navigation's outcome. The Browser's focus and selection go to the track it came from, or the first; the focus on
 // screen to the embedded Browser, but a clicked panel that shows the Browser keeps it. Back goes to the field. Nothing
-// found, no panel to show it in and a failure beep; one the user's own input dropped is silent.
-- (void)navigationEnded:(ShowOutcome)outcome place:(std::optional<size_t>)place token:(uint64_t)token {
+// found, no panel to show it in and a failure beep; one the user's own input dropped is silent. message, another source's
+// (S50), is the strip's notice.
+- (void)navigationEnded:(ShowOutcome)outcome
+                  place:(std::optional<size_t>)place
+                message:(const std::string &)message
+                  token:(uint64_t)token {
     if (token != _showToken) return;
     const BOOL fromBrowser = _navigatingFromBrowser;
     _showToken++;
@@ -1031,6 +1040,10 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     } else if (outcome != ShowOutcome::Nothing) {
         if (outcome == ShowOutcome::NoPanel) _pageUnanswered = YES;
         NSBeep();
+    }
+    if (!message.empty()) {
+        [self setNotice:stringOf(message) action:nil tag:kNoticeTag];
+        _noticeOfNavigation = YES;
     }
     [self refresh];
 }
@@ -1157,6 +1170,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 - (void)setNotice:(NSString *)text action:(NSString *)action tag:(NSInteger)tag {
+    _noticeOfNavigation = NO;
     _notice = text.length > 0 ? [JLSearchStripLine lineWithText:text action:action tag:tag] : nil;
 }
 

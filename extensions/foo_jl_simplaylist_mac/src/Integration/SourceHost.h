@@ -37,6 +37,11 @@
 //    when the corpus was out of date and the track isn't in the result, the shell asked for the element's page when no
 //    Browser panel is on screen, no write when the Browser holds the same tracks already. It is the session's one resolve,
 //    so the next keystroke, Return or verb cancels it.
+//  - A navigation to another source (S50): what a provider says is related to one of its own tracks, its radio, album or
+//    artist (shared/jl_source_api_v2.h). The provider is asked for that interface once, at the first track asked about
+//    (sourceOfTrack). Its answer is resolved as a container row is; the corpus, the second resolve and Held are Local's
+//    alone, so a repeat asks the source and writes again. The origin names the track, never the provider's id
+//    (Core/SourceRelations.h).
 //  - Deadlines: SearchSession's for searches; a resolve's is its provider's resolve_deadline_ms (default 60 s).
 //  - When the last session closes, Local's corpus goes (LocalSearch.h). At quit every task is cancelled and no sink
 //    does anything from then on.
@@ -49,6 +54,7 @@
 #include "../Core/SearchElementPolicy.h"
 #include "../Core/SearchRowVerbs.h"
 #include "../Core/SearchSession.h"
+#include "../Core/SourceRelations.h"
 #include "../Core/TagValues.h"
 #include "../Core/VolumeLocality.h"
 
@@ -103,10 +109,27 @@ struct HostNavigation {
     std::string label;  // its name, the origin's label
     std::string location;  // the track it comes from
     uint32_t subsong = 0;
+    std::string provider;  // another source's than Local (S50): its GUID text; kind, key and tag are then not read
+    SourceRelations::Relation relation = SourceRelations::Relation::Radio;  // and what of the track's
     std::function<bool()> wanted;          // false once the user acted so that it is to be dropped, in silence
     std::function<bool()> browserVisible;  // whether the user can see a Browser panel
     std::function<void()> askForPage;      // ask the shell to show the element's page
 };
+
+// The source a track is from (S50): a provider that answers related() for it, and what it answered.
+struct TrackSource {
+    std::string provider;  // its GUID text
+    std::string name;
+    SearchSession::SourceState state = SearchSession::SourceState::Ready;
+    std::vector<SourceRelations::Relation> has;  // of the asked ones, in their order
+
+    bool answers(SourceRelations::Relation relation) const;
+    bool ready() const { return state == SearchSession::SourceState::Ready; }
+};
+// The first provider with an answer to one of asked, each asked once; nothing for a track of none, a library file. The
+// first call lists the providers. No I/O. Main, for a menu or a click, never for a row drawn or hovered over.
+std::optional<TrackSource> sourceOfTrack(const std::string &location, uint32_t subsong,
+                                         const std::vector<SourceRelations::Relation> &asked);
 
 class HostSession {
 public:
@@ -152,8 +175,10 @@ public:
     // quit comes first: Shown, or Held when the Browser holds the same tracks of the same album or artist already, with the
     // place in the Browser of the track it came from, none when it isn't there; NoPanel; Failed for no tracks, a source that
     // isn't ready or a resolve that failed; Refused; Nothing when wanted said no. Its Show's origin has the label, and the
-    // field's text as its query. The field's text, the mark and the results are as they were.
-    void navigate(HostNavigation navigation, std::function<void(ShowOutcome, std::optional<size_t>)> done);
+    // field's text as its query. The field's text, the mark and the results are as they were. The text is another source's
+    // (S50): why it failed, or what it left out; empty for Local.
+    void navigate(HostNavigation navigation,
+                  std::function<void(ShowOutcome, std::optional<size_t>, std::string)> done);
     // A running navigation dropped, its done never called; a Return's, a verb's or a settle's goes on.
     void cancelNavigation();
     // Whether the Browser still holds this session's last Show, or the one it took over (S43; PlayRouterService.h's
