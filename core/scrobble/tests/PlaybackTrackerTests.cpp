@@ -186,6 +186,31 @@ TEST(switch_finalizes) {
     CHECK_EQ(d.timestamp, kStart);  // finalized with PREVIOUS track's start time
 }
 
+// One tracker serves every track: each earns its own now-playing and scrobble
+TEST(second_track_scrobbles) {
+    PlaybackTracker t;
+    t.beginTrack(true, 100.0, true, kStart);
+    CHECK(play(t, 0, 60).sendNowPlaying);
+    CHECK(t.beginTrack(true, 100.0, true, kStart + 61).scrobble);
+    CHECK(!t.scrobbled());
+    CHECK_EQ(t.accumulatedTime(), 0.0);
+
+    CHECK(play(t, 0, 60).sendNowPlaying);
+    PlaybackDecision d = t.onStop(false);
+    CHECK(d.scrobble);
+    CHECK_EQ(d.timestamp, kStart + 61);
+}
+
+// A step of exactly 2s is a jump, anything shorter is listening
+TEST(two_second_step) {
+    PlaybackTracker t;
+    t.beginTrack(true, 200.0, true, kStart);
+    t.onTime(2.0);
+    CHECK_EQ(t.accumulatedTime(), 0.0);
+    t.onTime(3.75);
+    CHECK_EQ(t.accumulatedTime(), 1.75);
+}
+
 // Seek handling: jumps do not count as listening
 TEST(seek) {
     PlaybackTracker t;

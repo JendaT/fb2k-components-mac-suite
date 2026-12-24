@@ -22,6 +22,9 @@ TEST(albumSize) {
     }
     // 674pt: 5 per row -> (674 - 24) / 5 = 130 exactly
     CHECK_NEAR(albumSizeForWidth(674.0), 130.0, 1e-6);  // 5-across hits the 130 target
+    // 5 or 6 across about equally far from 130: a target 1pt off would choose the other one
+    CHECK_NEAR(albumSizeForWidth(738.5), (738.5 - 30) / 6, 1e-6);
+    CHECK_NEAR(albumSizeForWidth(733.0), (733.0 - 24) / 5, 1e-6);
     // Narrow width: everything clamps to min
     CHECK_NEAR(albumSizeForWidth(100.0), kMinAlbumSize, 1e-6);  // narrow clamps to min
 }

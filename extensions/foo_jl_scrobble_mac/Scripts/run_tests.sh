@@ -45,10 +45,17 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/lastfm_protocol_tests"
 
+echo "==> Compiling unit tests (Core bridge)..."
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/CoreBridgeTests.mm" \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/core_bridge_tests"
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_parsing_tests"
 "$TEST_BUILD_DIR/queue_streak_tests"
 "$TEST_BUILD_DIR/lastfm_protocol_tests"
+"$TEST_BUILD_DIR/core_bridge_tests"
 
 core_tests_build
 core_tests_run

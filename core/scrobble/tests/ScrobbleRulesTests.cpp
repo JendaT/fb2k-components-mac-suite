@@ -5,6 +5,7 @@
 //  Unit tests for ScrobbleRules (Last.fm eligibility predicates).
 //
 
+#include "scrobble/LastFmConstants.h"
 #include "scrobble/ScrobbleRules.h"
 
 #include "common/tests/Check.h"
@@ -60,4 +61,9 @@ TEST(isValidTimestamp) {
     CHECK(!isValidTimestamp(kLastFmEpoch - 1, now));  // before Last.fm epoch rejected
     CHECK(!isValidTimestamp(0, now));  // zero timestamp rejected
     CHECK(!isValidTimestamp(-1, now));  // negative timestamp rejected
+}
+
+// Last.fm takes at most 50 scrobbles in one request
+TEST(batch_limit) {
+    CHECK_EQ(jl::scrobble::LastFm::kMaxScrobblesPerBatch, 50);
 }
