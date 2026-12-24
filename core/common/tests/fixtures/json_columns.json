@@ -1,0 +1,38 @@
+{
+  "columns" : [
+    {
+      "_x" : 0,
+      "a2" : 2,
+      "A3" : 3,
+      "a10" : 1,
+      "alignment" : "left",
+      "id" : "8D1F0C5A-2B0E-4A57-9E43-6B8B4B6D1A10",
+      "name" : "Artist \/ Title",
+      "pattern" : "%artist% - [%title%]\n$if(%rating%,\"\\\",)",
+      "visible" : true,
+      "width" : 152.30000000000001
+    },
+    {
+      "id" : "skladba",
+      "name" : "Příliš žluťoučký",
+      "unknown" : null,
+      "visible" : false,
+      "width" : 80
+    }
+  ],
+  "futureSetting" : {
+    "nested" : [
+      1,
+      2.5,
+      null,
+      true,
+      [
+
+      ],
+      {
+
+      }
+    ]
+  },
+  "schema" : 1
+}
