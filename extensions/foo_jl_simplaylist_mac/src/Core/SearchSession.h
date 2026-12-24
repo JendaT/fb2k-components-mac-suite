@@ -35,6 +35,8 @@
 #pragma once
 
 #include "../../../../shared/JLPlayRouterCore.h"
+#include "../../../../shared/jl_playlist_kinds.h"
+#include "SourceRelations.h"
 
 #include <algorithm>
 #include <array>
@@ -257,6 +259,19 @@ struct Line {
     std::string action;  // a button after the text: "Sign In…", "Set Up…"; empty for none, and without hasSettings
     bool marked = false;
 };
+
+// Why a source can't be asked now: the provider's own words, or its state's; empty for a ready one.
+inline std::string notReadyText(const std::string &name, SourceState state, const std::string &reason) {
+    if (state != SourceState::Ready && !reason.empty()) return reason;
+    switch (state) {
+        case SourceState::Ready: break;
+        case SourceState::SignedOut: return name + " is signed out";
+        case SourceState::Offline: return name + " is offline";
+        case SourceState::NeedsSetup: return name + " needs setting up";
+        case SourceState::Loading: return name + " is loading…";
+    }
+    return {};
+}
 
 class Session {
 public:
@@ -866,12 +881,9 @@ private:
                 out.text = reason.empty() ? "Sign in to search " + name : reason;
                 out.action = "Sign In…";
                 break;
-            case SourceState::Offline: out.text = reason.empty() ? name + " is offline" : reason; break;
-            case SourceState::NeedsSetup:
-                out.text = reason.empty() ? name + " needs setting up" : reason;
-                out.action = "Set Up…";
-                break;
-            case SourceState::Loading: out.text = reason.empty() ? name + " is loading…" : reason; break;
+            case SourceState::NeedsSetup: out.action = "Set Up…"; [[fallthrough]];
+            case SourceState::Offline:
+            case SourceState::Loading: out.text = notReadyText(name, state, reason); break;
         }
     }
 
@@ -941,6 +953,13 @@ inline constexpr std::array<std::string_view, 3> kKnownSources = {
     "{79169E64-91CB-4CA8-8AEC-A5D4A4F38650}",
     "{8F6D815D-A9BD-4225-B86E-B36497FB8DB6}",
 };
+
+// The jl.playlist.kinds mark of a playlist saved from a list with this entity (S50, R12): TIDAL's radio alone has one. Empty
+// for anything else: a kind says whose the list is by a word of the contract's, and a provider's display name isn't one.
+inline std::string_view savedRadioKind(std::string_view entity) {
+    if (!SourceRelations::isRadioEntity(entity)) return {};
+    return SourceRelations::entityParts(entity).guid == kKnownSources[0] ? jl_kinds::kKindRadioTidal : std::string_view();
+}
 
 // Whether source a is listed before source b, each by its GUID text and name: Local (localGuid) first, then the known
 // ones in their order, then the others by name, letter case aside. A strict weak order; equal names stay as they came

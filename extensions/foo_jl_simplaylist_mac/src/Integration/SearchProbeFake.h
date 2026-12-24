@@ -7,6 +7,7 @@
 //  host (SourceHost.h) through what a provider may do: pages at set times, an error, signed out, a hang, a throw, a
 //  flood past the limit, and a racy provider whose queued page still goes out after cancel. From U3-2 they can also stand
 //  for a remote service: albums, Single, Enter-only, a debounce, rows with real sandbox tracks behind them and resolve().
+//  Each is a jl_source_provider_v2 (S50): the radio, album and artist of its rows' tracks, once a trial gave them.
 //
 //  In the chain only in an armed probe launch with SPL_PROBE_FAKE_SOURCE set to a spec (probe_sandbox.sh launch
 //  --fake-source <spec>), registered at dlopen by the probe's constructor, so a classic launch lists none. The spec sets
@@ -23,7 +24,7 @@
 
 #if SIMPLAYLIST_PROBE
 
-#include "../../../../shared/jl_source_api.h"
+#include "../../../../shared/jl_source_api_v2.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -77,6 +78,9 @@ struct Stats {
     uint64_t trackRefs = 0;
     uint64_t albumRefs = 0;
     uint64_t queryRefs = 0;
+    uint64_t relatedAsks = 0;       // related() calls, and those answered yes
+    uint64_t relatedYes = 0;
+    uint64_t relatedRefs = 0;       // resolve()'s of an id related() gave
 };
 
 // SPL_PROBE_FAKE_SOURCE with a spec, and an armed probe: the three enter the chain. From the probe's constructor, at
@@ -97,6 +101,15 @@ void setTracks(size_t slot, metadb_handle_list_cref tracks);
 // What a slot's album row n resolves to, and the id that row has.
 void setAlbumTracks(size_t slot, uint32_t album, metadb_handle_list_cref tracks);
 std::string albumId(size_t slot, uint32_t album);
+
+// What stands in that relation to every track of the slot (setTracks): related() says yes from then on, and resolve()
+// gives these, delayMs after it was asked. With a message resolve() fails with it and status instead. clearRelated: no to
+// every relation again.
+void setRelated(size_t slot, jl_relation relation, metadb_handle_list_cref tracks, const char *message = "",
+                jl_source_status status = jl_source_failed, int64_t delayMs = 0);
+void clearRelated(size_t slot);
+// In every id related() gives, and in nothing else: an origin that has it broke jl_source_api_v2.h's rule.
+extern const char *const kRelatedId;
 
 Stats stats(size_t slot);
 void resetStats();

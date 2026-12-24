@@ -9722,9 +9722,10 @@ SS_ENTER = "Enter-only waits for Return"
 SS_SINGLE = "A Single source plays one track"
 SS_ALBUM = "A fake's album shows its tracks"
 SS_LIST = "A fake's track row plays its section"
+SS_SOURCE = "A source's own radio, album and artist"
 SS_SECTIONS = "Sections while streaming: each pass's CPU and waits < 16 ms and wall < 33 ms (S41)"
 SS_ALL = [SS_RAN, SS_PAGES, SS_FRAMES, SS_CANCEL, SS_ONCE, SS_ERROR, SS_PARTIAL, SS_ENTER, SS_SINGLE, SS_ALBUM, SS_LIST,
-          SS_SECTIONS]
+          SS_SOURCE, SS_SECTIONS]
 
 
 def ss_case(*changes):
@@ -9898,6 +9899,31 @@ for what, fields, words in (
     change = ss_step("stream_cancel", *fields)
     check("search stream: %s" % what, ss_evidence(SS_CANCEL, change), words)
     check_true("search stream: %s fails" % what, SS_CANCEL in ss_case(change))
+
+# A source's own radio, album and artist (S50, S51).
+for what, step, field, value, words in (
+        ("the provider's id in the origin", "source_radio", "id_absent", "0", "source_radio: id_absent 0, not 1"),
+        ("the radio in the search view's style", "source_radio", "kinds_ok", "0", "source_radio: kinds_ok 0, not 1"),
+        ("the style left after an undo", "source_radio", "undo_kind", "radio", "source_radio: undo_kind radio, not search"),
+        ("a radio item grey while signed in", "source_menu", "enabled", "0", "source_menu: enabled 0, not 1"),
+        ("a sorted radio in the search view's style", "source_sorted", "sort_kind", "search",
+         "source_sorted: sort_kind search, not radio"),
+        ("a radio with a track removed still one", "source_sorted", "less_kind", "radio",
+         "source_sorted: less_kind radio, not search"),
+        ("a late radio over a newer Show", "source_late", "kept", "0", "source_late: kept 0, not 1"),
+        ("a failure with no word", "source_failed", "line_ok", "0", "source_failed: line_ok 0, not 1"),
+        ("a failure that wrote the Browser", "source_failed", "kept", "0", "source_failed: kept 0, not 1"),
+        ("an album link to another list", "source_album", "list_ok", "0", "source_album: list_ok 0, not 1"),
+        ("a link to an offline source that stopped there", "source_offline", "to_local", "0",
+         "source_offline: to_local 0, not 1"),
+        ("a saved radio with no mark", "source_save", "marked", "0", "source_save: marked 0, not 1"),
+        ("a link to a source signed out", "source_signed_out", "to_local", "0", "source_signed_out: to_local 0, not 1"),
+        ("the probe's own no", "source_artist", "ok", "0", "source_artist: the probe's word is not ok")):
+    change = pf_field("search_stream_source", field, value, "step=%s " % step)
+    check("search stream: %s" % what, ss_evidence(SS_SOURCE, change), words)
+    check("search stream: %s fails" % what, ss_case(change), "fail: " + SS_SOURCE)
+check("search stream: a source step missing", ss_evidence(SS_SOURCE, edit_file("events-1.tsv", lambda lines: [
+    l for l in lines if "step=source_artist " not in l])), "no source_artist step")
 
 # Each search ends once.
 for what, step, fields, words in (
@@ -10201,6 +10227,8 @@ KD_K11 = "K11: launched with Browsing on and the Browser active, each panel's fi
 KD_K9 = ("K9: the classic panel switched away from the Browser and back is in List, then Rows, the jl_style=list one in "
          "List, the embedded Browser in Rows; one derive in each switching panel's open")
 KD_K10 = "K10: Browsing off showed the Browser in Main's style, on again in the search view's (I7)"
+KD_K12 = ("K12: a radio in the active Browser was undone and redone with its kind and style in the panel that follows it "
+          "(S50, D303)")
 KD_IDLE = "The quit's count saw Browsing on and owner reads"
 
 
@@ -10231,7 +10259,7 @@ check("kinds: the main launch's checks", [what for what, _, _ in report.kinds_ch
       [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K1, KD_K23, KD_D177, KD_BACK, KD_K4, KD_K6, KD_K5, KD_K7, KD_K8])
 check("kinds: the search launch's checks", [what for what, _, _ in report.kinds_checks(
     report.verdict_launch(os.path.join(FIXTURES, KD_SEARCH)))],
-      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K11, KD_K9, KD_K10, KD_IDLE])
+      [KD_RAN, KD_STYLES, KD_INSIDE, KD_WRITES, KD_K11, KD_K9, KD_K10, KD_K12, KD_IDLE])
 check("kinds: K1 with a style key read", kd_verdict([kd_step("k1", "style_reads", "1")]), kd_fails(KD_K1))
 check("kinds: K2 through an adopt", kd_verdict([kd_step("k2", "adopts", "1")]), kd_fails(KD_K23))
 check("kinds: K2's anchor moved", kd_verdict([kd_step("k2", "anchor_y_after", "430.00")]), kd_fails(KD_D177))
@@ -10328,6 +10356,11 @@ check("kinds: K9's embedded Browser in List",
       kd_verdict(search_changes=[kd_step("k10_off", "browser_style", "list")]), kd_fails(KD_K9, variant="search"))
 check("kinds: K10 off kept the search view's style",
       kd_verdict(search_changes=[kd_step("k10_off", "style", "rows")]), kd_fails(KD_STYLES, KD_K10, variant="search"))
+check("kinds: K12's undo left the radio's style",
+      kd_verdict(search_changes=[kd_step("k12_undo", "style", "grid"), kd_step("k12_undo", "kind", "radio")]),
+      kd_fails(KD_STYLES, KD_K12, variant="search"))
+check("kinds: K12's redo left the kind", kd_verdict(search_changes=[kd_step("k12_redo", "kind", "search")]),
+      kd_fails(KD_K12, variant="search"))
 check("kinds: two launches of the same variant", kd_verdict(search_changes=[
     edit_file("events-1.tsv", lambda lines: [l.replace("variant=search", "variant=main") for l in lines])]),
       "fail: %s: no kinds trial of the search variant" % KD_SEARCH)

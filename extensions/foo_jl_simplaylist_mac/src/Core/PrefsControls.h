@@ -5,12 +5,12 @@
 //  Every pop-up, checkbox and slider that stores one setting on SimPlaylist's Preferences page or the Behavior page
 //  under it (p9-design P9-3, P9-D7; N14 adds album_art_size, P13 S1 album_colors, U2-2 search_engine, A2b
 //  linked_display_style and search_display_style, S43 search_mode and search_split_local; S47 link_click, and splits
-//  off the Behavior page): the control's id, which the page sets as its identifier so the probe can find it, the key it
+//  off the Behavior page; S50 radio_display_style): the control's id, which the page sets as its identifier so the probe can find it, the key it
 //  writes (without ConfigHelper.h's "foo_simplaylist_mac." prefix), the key's default from ConfigDefaults.h, what the
 //  page's handler tells the panels after the write, and which of the two pages it is on. The handlers keep their own
 //  logic; this table names the controls for the pages, the tests and the probe.
 //
-//  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers, grid_tile_size and the two
+//  - Settings: posts SimPlaylistSettingsChangedNotification. display_style, rows_group_headers, grid_tile_size and the three
 //    kind styles are stored through the loader's storeDisplayStyleKeyWrite, as the Display Style menu stores them.
 //  - Redraw: posts SimPlaylistRedrawNeededNotification.
 //  - None: writes the key and nothing else; it's read where it's used.
@@ -98,6 +98,8 @@ inline constexpr PrefsControl kPrefsControls[] = {
     {"linked_display_style", "linked_display_style", simplaylist_config::kDefaultLinkedDisplayStyle,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings, PrefsControl::Page::Main},
     {"search_display_style", "search_display_style", simplaylist_config::kDefaultSearchDisplayStyle,
+     PrefsControl::Kind::Popup, PrefsControl::Notify::Settings, PrefsControl::Page::Main},
+    {"radio_display_style", "radio_display_style", simplaylist_config::kDefaultRadioDisplayStyle,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings, PrefsControl::Page::Main},
     {"rows_group_headers", "rows_group_headers", simplaylist_config::kDefaultRowsGroupHeaders,
      PrefsControl::Kind::Popup, PrefsControl::Notify::Settings, PrefsControl::Page::Main},

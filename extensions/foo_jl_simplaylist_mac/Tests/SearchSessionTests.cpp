@@ -502,6 +502,10 @@ void testLines() {
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL is loading…", "loading with no reason");
     states.setState(0, kTidal, SourceState::NeedsSetup);
     CHECK_STR(states.line(kTidal, 0).text, "TIDAL needs setting up", "needs setup with no reason");
+    using SearchSession::notReadyText;
+    CHECK_STR(notReadyText("TIDAL", SourceState::Ready, "left over"), "", "ready: nothing to say");
+    CHECK_STR(notReadyText("TIDAL", SourceState::SignedOut, ""), "TIDAL is signed out", "a radio's, signed out (S50)");
+    CHECK_STR(notReadyText("TIDAL", SourceState::SignedOut, "Sign in first"), "Sign in first", "the provider's words first");
 
     // S47: a source with no settings to open says the same with no button.
     for (bool settings : {true, false}) {
@@ -1100,6 +1104,15 @@ void testOrigin() {
 
 }  // namespace
 
+void testSavedRadioKind() {
+    g_context = "savedRadioKind";
+    const std::string tidal(kKnownSources[0]);
+    CHECK(savedRadioKind(tidal + "/radio/tidal://track/1") == "radio:tidal", "TIDAL's radio");
+    CHECK(savedRadioKind(tidal + "/album/tidal://track/1").empty(), "its album is none");
+    CHECK(savedRadioKind(tidal).empty() && savedRadioKind("").empty(), "nor a search, nor nothing");
+    CHECK(savedRadioKind(std::string(kKnownSources[1]) + "/radio/x").empty(), "another source's has no mark");
+}
+
 int main() {
     testDeadlines();
     testSchedule();
@@ -1129,6 +1142,7 @@ int main() {
     testSyntaxDebounce();
     testLocalOnly();
     testSourceOrder();
+    testSavedRadioKind();
     testOrigin();
     TEST_MAIN_END();
 }

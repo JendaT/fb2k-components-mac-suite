@@ -7,6 +7,7 @@
 
 #import "SimPlaylistController+HeaderSort.h"
 #import "SimPlaylistController+Private.h"
+#import "SimPlaylistController+Styles.h"
 #include "../fb2k_sdk.h"
 #import "SimPlaylistColumnsController.h"
 #import "SimPlaylistHeaderBar.h"
@@ -186,7 +187,7 @@ struct OwnReorderScope {
     [commands undoPanelPlaylist];
     SimPlaylistCallbackManager::instance().flushPendingNow();
     if (self->_session->ownReorderExpected() && !simplaylist::hostIsShuttingDown() && self->_session->openIfDifferent()) {
-        [self headerSortNoteOpened];
+        [self noteOpened];
     }
 }
 

@@ -2877,13 +2877,13 @@ welcome sheet answered) unless the plan gives it ("Welcome sheet"). From P13 S1 
 pins to 0 (off) unless the plan gives it, so a daily profile with album colors on can't wash the shots, and a plan that pins it
 1 runs with them on. From A2a it also takes `linked_display_style` and `search_display_style`, which the probe pins to their
 defaults (1 and -1) unless the plan gives them, and the marks key `jl.playlist.kinds` is pinned to "" in every run ("Kinds
-trial"). From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
+trial"). From S50 it also takes `radio_display_style`, pinned to its default, 1, the same way. From U3-1 P6 it also takes `search_split_local`, which the probe pins to 0 (Local as one source) unless the plan
 gives it ("Search host trial", "Search flow trial"), and from S43 `search_mode`, pinned to 0 (Preview) the same way ("Search
 flow trial"). A JSON `null` for any of these keys unpins it, so that key reads the real store. From P9-1 the switch is `jl.browsing.enabled` (N16), and an unpinned one reads 0 unless the
 overlay holds it: the build doesn't offer Browsing, so the store isn't read (`--browsing-hidden`). The probe logs
 `# pin_settings from=plan|default display_style= rows_group_headers=
 grid_tile_size= jl.browsing.enabled= display_size= welcome_seen= album_colors= search_engine= linked_display_style=
-search_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
+search_display_style= radio_display_style= search_split_local= search_mode=` at the plan's start, in every armed launch, each a number, or
 `real` for a key the plan unpinned, and `# pin_error reason=not_a_dictionary|unknown_key|not_a_whole_number
 key=` for what it refused, which keeps its default; `probe_report.py` lists each under Flags, whatever the launch's trials.
 `measure_open_path.sh --style` writes it, into every plan of the run ("Display style" under Timing), and `--router`,
@@ -5576,6 +5576,23 @@ The last three (P4) send Return to the rows view once their searches have ended,
 handle, so each goes through the fake's `resolve()`. The recorder takes the start: nothing plays. A step with no such row
 says `why=no_row`.
 
+**The source steps (S50, S51)** come last and type nothing. Fake A answers `related()` for its own tracks:
+
+| Step | What | Its fields |
+|---|---|---|
+| `source_radio` | The element goes to the radio of Fake A's track 2: its 6 tracks, the entity `{Fake A's GUID}/radio/<location>` with no trace of the id `related()` gave, the seed focused, the panel and the strip's icon in the Radio style. Cmd+Z brings the list before and the search view's style, Cmd+Shift+Z the radio's | `came= undo= redo= kinds_ok=`, what was shown (`count= want= list_ok= entity_ok= label_ok= id_absent= focus_ok= resolves= related_refs=`), and `kind= style= lit= want_style=`, again with `undo_` and `redo_` |
+| `source_menu` | The same radio from the Browser panel's track menu: "Fake A Track Radio", and each of Local's album and artist items with Fake A's under it (`pairs`). The source is asked and the Browser written again | `titled= enabled= pairs= sent= came= kinds_ok=`, then as above |
+| `source_sorted` | That radio reversed, as by a sort: still the Radio kind, with no label; Cmd+Z: its own order, Radio. A track removed: the search view; Cmd+Z: Radio. A track added, and Cmd+Z: the same | `done= list_ok= kind= style= lit= want_style=`, each with `sort_`, `unsort_`, `less_`, `unless_`, `more_` and `unmore_` |
+| `source_late` | A radio whose `resolve()` takes 1.5 s, another Show written in the Browser meanwhile: that one stays | `began= waiting= ended= newer= kept= related_refs=` |
+| `source_failed` | "No radio for this track" in the strip, the Browser as it was | `began= ended= line_ok= kept= resolves=` |
+| `source_album`, `source_artist` | A link's click in the Browser panel, as the view ends its wait: Fake A's | `came= kinds_ok= asks=`, then as above |
+| `source_offline` | An artist link of Fake A's whose `resolve()` ends offline: Local's artist, with no word of Fake A's in the strip | `came= to_local= silent= related_refs=` |
+| `source_save` | Save as Playlist on a radio of Fake A's, unmarked, and on one with TIDAL's GUID, reversed first, marked `radio:tidal` and of the Radio kind. The mark stays in the overlay; both playlists are removed | `unmarked= sorted= marked= kinds_ok= removed=` |
+| `source_signed_out` | Fake A signed out: its radio item grey, no album or artist item of its, an artist link to Local | `grey= local_only= came= to_local= resolves=` |
+
+Each has one line, `# search_stream_source`: `step= ok= playing= guard_stops=` and its fields. A row with no tag for a link says
+`why=no_row`.
+
 `stream_keep` and `stream_collapse` are typed once more when the first try settled, its slots by the rule, and only its two
 events came in the other order or under 300 ms apart. Every line of a step names its try (`try=1`, `try=2`), a step line for
 each: the last one's says how the step went, and the frames, the contract record and the passes of both are judged.
@@ -5698,7 +5715,10 @@ Browser, the embedded Browser on none), `k9_away` (a scratch playlist D of 200 t
 an adopt applied), `k9_back` (the Browser active again: Search, Rows, an adopt applied); at both, every draw after the
 switch in the target's style and an open with one derive in it in each of the two panels that follow the active playlist,
 every other derive a landing's; `k10_off` and `k10_on` (Browsing pinned off and on through `browsingChanged`: Main's
-List, then Rows through case (a)), `cleanup`.
+List, then Rows through case (a)); `k12_radio` (a source's radio put into the active Browser as a Show does, the Radio
+kind's style pinned to Grid: Radio, Grid), `k12_undo`, `k12_redo` and `k12_end` (the host's undo, redo and undo, which reach the
+panel as two switches and no item event, D303: Search in Rows, Radio in Grid, Search in Rows; the embedded Browser, which
+shows no playlist here, isn't judged in these four), `cleanup`.
 
 Lines:
 

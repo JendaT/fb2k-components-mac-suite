@@ -737,7 +737,13 @@
     SPL_MARK(h_switch);
     // An open here ends a header sort's mark: another playlist, or this one again for a change no flush brought, which is
     // how the host's undo and redo of the active playlist reach the panel (D303).
-    if (_session->openIfDifferent()) [self headerSortNoteOpened];
+    if (_session->openIfDifferent()) [self noteOpened];
+}
+
+// See SimPlaylistController+Styles.h.
+- (void)noteOpened {
+    [self headerSortNoteOpened];
+    [self refreshBrowserKind];
 }
 
 // A playlist was created, removed, or the tab order was rearranged. Runs on the main queue after
@@ -751,7 +757,7 @@
 - (void)handlePlaylistSetChanged {
     // A role panel's playlist may have come or gone: its target asks the router again (W14).
     [self roleTargetInvalidate];
-    if (_session->openIfDifferent()) [self headerSortNoteOpened];
+    if (_session->openIfDifferent()) [self noteOpened];
 }
 
 // Resolve the playlist a user action should act on: the panel's playlist (the active one, or a bound panel's target),
@@ -811,6 +817,8 @@
     }
     _session->applyChanges(*changes, changedTracks);
     if (removed) [CATransaction commit];
+    // The Browser's style goes with what it holds now (S50), in this turn, so its new rows are never drawn in the old one.
+    [self refreshKindForChanges:*changes];
     // A header sort's mark ends with an add, a remove, a reorder or a replace of its playlist (P9-D14, N14).
     [self headerSortNoteChanges:*changes];
     // So does a clicked link's wait (K6).
@@ -821,6 +829,31 @@
     [self refreshEchoForChanges:*changes];
     // An open find bar searches the edited playlist again, a moment later (H4).
     [self findNoteChanges:*changes];
+}
+
+- (void)refreshKindForChanges:(const simplaylist::PlaylistChanges &)changes {
+    const std::optional<simplaylist::PlaylistRef> &current = _session->current();
+    if (!current) return;
+    for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
+        if (delta.ref != *current) continue;
+        [self refreshBrowserKind];
+        return;
+    }
+}
+
+// The Browser came to hold a source's radio, or holds none any more (S50, R9): another kind, so its style, as after a
+// setting's change. A panel on another playlist, and with Browsing off every panel, asks nothing.
+- (void)refreshBrowserKind {
+    if (_kindPin.kind != simplaylist::PlaylistKind::Search && _kindPin.kind != simplaylist::PlaylistKind::Radio) return;
+    if (!_session->current() || !simplaylist::browsingOn()) return;
+    // A saved radio's own edits get here too, and find the kind its mark gives it again.
+    if (!simplaylist::browserKindTurns(_kindPin.kind, simplaylist::browserHoldsRadio())) return;
+    const simplaylist::KindPin pin = [self kindPinFor:[self kindShown]];
+    if (pin.style != _kindPin.style) {
+        [self applyStoredSettingsFold];
+    } else {
+        _kindPin = pin;
+    }
 }
 
 // After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
@@ -1265,6 +1298,14 @@
 
 - (NSArray<SimPlaylistGoToTag *> *)contextMenuGoToTagsForTrack:(const metadb_handle_ptr &)track {
     return [self goToTagsForTrack:track];
+}
+
+- (NSArray<SimPlaylistSourceItem *> *)contextMenuSourceItemsForTrack:(const metadb_handle_ptr &)track {
+    return [self sourceItemsForTrack:track];
+}
+
+- (void)contextMenuGoToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track {
+    [self goToSource:item fromTrack:track];
 }
 
 - (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {

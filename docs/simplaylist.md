@@ -217,6 +217,7 @@ Columns have their own pages beside it: **Columns**, for List's and Rows' column
 | Setting | Description | Default |
 |---------|-------------|---------|
 | Display Style | List, Rows (with or without group headers) or Grid (small, medium or large tiles) | List; Rows with group headers; Grid medium tiles |
+| Linked playlists, Search view, Radios | The display style of playlists linked to Traktor or TIDAL, of the Browser, and of a TIDAL track's radio there or saved | Rows; Same as Playlists; Rows |
 | Row Size | Height of the track rows (Compact/Normal/Large) | Normal |
 | Album Art Size | Size of album artwork in pixels, 40 to 300 | 64 |
 | Header Display | Header style (Above/Aligned/Inline/Under art) | Above tracks |
@@ -334,8 +335,11 @@ Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched y
 - **Headings** - In a panel that shows the Browser: the album, or the artist when the group holds several albums of one artist. In other playlists a click on a heading selects its group, as before. A group of more than 200 tracks has no link
 - **Grid** - No links; use the track menu
 - **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked, then **Go to** with its year, BPM and genres
+- **TIDAL tracks** - The album and artist links go to TIDAL while you are signed in there, and to your library and playlists otherwise. The track menu keeps both: **Go to Album "X" on TIDAL** comes under **Go to Album "X"**. Dates, genres and BPM always go to your library and playlists
 
 A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
+
+**Track radio.** Right-click a single TIDAL track and choose **TIDAL Track Radio** for similar tracks in the Browser, named "Radio:" and the track's title. The item is grey while TIDAL is signed out. If a track has no radio, the line under the search field says so and the Browser stays as it was. Radios show in Rows unless you choose another style with the icons by the search field, the Display Style menu or **Radios** in Preferences' Display Style card. **Save as Playlist** in the Browser's title bar keeps the radio as a playlist, in the same style. Sorting a radio in the Browser keeps it a radio until foobar2000 restarts; once you add or remove tracks, it counts as an ordinary search view again.
 
 **Drag.** A track row drags into a playlist or to Finder like a one-track playlist drag, always as a copy. Album and artist rows don't drag. Dropping into Playlist Organizer is untested.
 
@@ -347,7 +351,7 @@ Filling needs Browsing on, a visible Browser panel and a local source marked ↵
 
 **Split Local Results (Test).** Right-click the lines under the search field and choose **Split Local Results (Test)** to show Local as two sources: **Library**, the Media Library's tracks, and **Only in Playlists**, tracks your playlists hold that aren't in the library. Each has its own count, results and Return. It is off by default. A library file reached through another path, such as a link, a `/Volumes` path or another letter case, counts as Only in Playlists. A file name stored in two Unicode forms is still one track. The same switch is in the **Browsing and Search** card of Preferences' Behavior page.
 
-Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000. The date, genre and BPM links and searches are untested in the app.
+Drags, filling as you type, the split, going back to the results and the album and artist links have been tested only in a separate test copy of foobar2000. The date, genre and BPM links and searches, track radio and the TIDAL album and artist links are untested in the app.
 
 ## Try JL Shell (Experimental)
 

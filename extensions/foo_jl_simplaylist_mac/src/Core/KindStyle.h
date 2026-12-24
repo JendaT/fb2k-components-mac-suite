@@ -10,9 +10,11 @@
 //    Linked   a playlist jl.playlist.kinds marks linked:*         linked_display_style, default 1 (Rows)
 //    Search   a role:browser panel, and, while Browsing is on,    search_display_style, default -1 ("Same as Playlists")
 //             the Browser playlist in any panel
-//  The router's role wins over a linked mark: the Browser is Search, Now Playing is Main.
+//    Radio    the two above while the Browser holds a source's    radio_display_style, default 1 (Rows)
+//             radio (S50), and a playlist marked radio:*
+//  The router's role wins over a mark: the Browser is Search or Radio, Now Playing is Main. Linked wins over Radio.
 //
-//  The two kind keys hold -1 ("Same as Playlists": display_style), or 0, 1, 2 (List, Rows, Grid). A missing key, or any
+//  The three kind keys hold -1 ("Same as Playlists": display_style), or 0, 1, 2 (List, Rows, Grid). A missing key, or any
 //  other value, reads as the kind's default. Nothing here reads or writes the store: the caller hands in what it read,
 //  through callables called only when the answer needs them, so a Main playlist with Browsing off reads no owner key and
 //  no kind key (A.8).
@@ -20,8 +22,8 @@
 //  The kind's style is a second pin of jl_style's shape (DisplayStyle.h's withLayoutStyle): the controller's
 //  -panelStoredSettings folds it into every load, so a preview or a revert steps to the kind's style, not Main's (C1).
 //
-//  Editing (A2b, A.5): the Display Style menu on a linked or search view panel stores the style in that kind's key and
-//  offers "Same as Playlists" (panelChoiceKeyWrites with a kind); Preferences' two pop-ups (kindPopup*); the option
+//  Editing (A2b, A.5): the Display Style menu on a linked, search view or radio panel stores the style in that kind's key
+//  and offers "Same as Playlists" (panelChoiceKeyWrites with a kind); Preferences' three pop-ups (kindPopup*); the option
 //  pop-ups enabled over the styles in use (kindStylesInUse, M1); the search strip's icons (searchStripKeyWrite, H6).
 //
 //  Header-only, no SDK and no Foundation. Tested by Tests/KindStyleTests.cpp.
@@ -40,17 +42,19 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace simplaylist {
 
-enum class PlaylistKind { Main, Linked, Search };
+enum class PlaylistKind { Main, Linked, Search, Radio };
 
-// For the probe's lines: main, linked, search.
+// For the probe's lines: main, linked, search, radio.
 constexpr const char *kindName(PlaylistKind kind) {
     switch (kind) {
         case PlaylistKind::Linked: return "linked";
         case PlaylistKind::Search: return "search";
+        case PlaylistKind::Radio: return "radio";
         case PlaylistKind::Main: break;
     }
     return "main";
@@ -77,19 +81,28 @@ inline std::optional<DisplayStyle> kindStylePin(int64_t accepted) {
 // The kind of what a panel shows (A.2, I7). The callables are called in this order and only as far as the answer needs:
 //   browsingOn()       bool: Browsing is on (the router's cache once it has applied, else the mode as it will read it)
 //   browserOwner()     std::optional<PlaylistRef>: jl.browsing.owner.browser; only while Browsing is on
-//   isLinked(ref)      bool: the marks name ref linked:*
-//   nowPlayingOwner()  std::optional<PlaylistRef>: jl.browsing.owner.nowplaying; only for a linked playlist, Browsing on
-// A role:browser panel is Search whatever it shows, and a role:nowplaying panel Main, with no read. With no playlist, Main.
-template <class BrowsingOn, class BrowserOwner, class IsLinked, class NowPlayingOwner>
+//   browserRadio()     bool: the Browser holds a source's radio (S50); only for the Browser, Browsing on
+//   markedKind(ref)    PlaylistKind: what the marks name ref, Linked or Radio, else Main
+//   nowPlayingOwner()  std::optional<PlaylistRef>: jl.browsing.owner.nowplaying; only for a marked playlist, Browsing on
+// A role:browser panel is Search, or Radio, whatever it shows, and a role:nowplaying panel Main, with no read. With no
+// playlist, Main.
+template <class BrowsingOn, class BrowserOwner, class BrowserRadio, class MarkedKind, class NowPlayingOwner>
 PlaylistKind panelKind(KindRoleBind role, const std::optional<PlaylistRef> &shown, BrowsingOn &&browsingOn,
-                       BrowserOwner &&browserOwner, IsLinked &&isLinked, NowPlayingOwner &&nowPlayingOwner) {
-    if (role == KindRoleBind::Browser) return PlaylistKind::Search;
+                       BrowserOwner &&browserOwner, BrowserRadio &&browserRadio, MarkedKind &&markedKind,
+                       NowPlayingOwner &&nowPlayingOwner) {
+    if (role == KindRoleBind::Browser) return browsingOn() && browserRadio() ? PlaylistKind::Radio : PlaylistKind::Search;
     if (role == KindRoleBind::NowPlaying || !shown) return PlaylistKind::Main;
     const bool on = browsingOn();
-    if (on && browserOwner() == shown) return PlaylistKind::Search;
-    if (!isLinked(*shown)) return PlaylistKind::Main;
-    if (on && nowPlayingOwner() == shown) return PlaylistKind::Main;
-    return PlaylistKind::Linked;
+    if (on && browserOwner() == shown) return browserRadio() ? PlaylistKind::Radio : PlaylistKind::Search;
+    const PlaylistKind marked = markedKind(*shown);
+    if (marked == PlaylistKind::Main || (on && nowPlayingOwner() == shown)) return PlaylistKind::Main;
+    return marked;
+}
+
+// Whether a panel's kind has to be resolved again after a change to what the Browser holds (S50): the Browser's panels
+// alone, and only when it came to hold a radio, or holds none any more.
+constexpr bool browserKindTurns(PlaylistKind shown, bool radio) {
+    return (shown == PlaylistKind::Search && radio) || (shown == PlaylistKind::Radio && !radio);
 }
 
 // Where a panel's style pin comes from: none (display_style), the layout's jl_style, or the kind's key.
@@ -114,8 +127,8 @@ struct KindPin {
 };
 
 // A.3's order: the layout's jl_style; else the kind's style, unless the kind is Main or its key says "Same as Playlists";
-// else none. readKindStyle(kind) gives the kind key's accepted value (acceptedKindStyle) and is called only for Linked or
-// Search with no jl_style, so a Main playlist reads no kind key.
+// else none. readKindStyle(kind) gives the kind key's accepted value (acceptedKindStyle) and is called only for Linked,
+// Search or Radio with no jl_style, so a Main playlist reads no kind key.
 template <class ReadKindStyle>
 KindPin resolveKindPin(std::optional<DisplayStyle> layout, PlaylistKind kind, ReadKindStyle &&readKindStyle) {
     KindPin pin;
@@ -152,13 +165,15 @@ constexpr bool welcomeLookEnds(const KindPin &pin, bool welcomePreviewing) {
     return welcomePreviewing && pinnedAwayFromMain(pin);
 }
 
-// --- Editing (A2b, A.5): the Display Style menu, Preferences' two pop-ups, the search strip's icons ---
+// --- Editing (A2b, A.5): the Display Style menu, Preferences' three pop-ups, the search strip's icons ---
 
-// A kind's name in the menu's first line and as Preferences' heading: "Linked playlists", "Search view"; none for Main.
+// A kind's name in the menu's first line and as Preferences' heading: "Linked playlists", "Search view", "Radios"; none for
+// Main.
 constexpr const char *kindTitle(PlaylistKind kind) {
     switch (kind) {
         case PlaylistKind::Linked: return "Linked playlists";
         case PlaylistKind::Search: return "Search view";
+        case PlaylistKind::Radio: return "Radios";
         case PlaylistKind::Main: break;
     }
     return nullptr;
@@ -172,12 +187,13 @@ constexpr std::optional<DisplayStyleKey> kindStyleKey(PlaylistKind kind) {
     switch (kind) {
         case PlaylistKind::Linked: return DisplayStyleKey::LinkedDisplayStyle;
         case PlaylistKind::Search: return DisplayStyleKey::SearchDisplayStyle;
+        case PlaylistKind::Radio: return DisplayStyleKey::RadioDisplayStyle;
         case PlaylistKind::Main: break;
     }
     return std::nullopt;
 }
 
-// Whose style the panel's Display Style menu sets (A.5): the kind's own on a linked or search view panel, unless the
+// Whose style the panel's Display Style menu sets (A.5): the kind's own on a linked, search view or radio panel, unless the
 // layout fixes the style (jl_style keeps today's menu). The menu's disabled first line names it, and it offers "Same as
 // Playlists" above the sections. Main: display_style, as before.
 constexpr bool menuSetsKindStyle(const KindPin &pin) {
@@ -191,8 +207,8 @@ constexpr bool menuFollowsPlaylists(const KindPin &pin) {
 
 // What a menu choice stores from a panel (A.5), choice an index in kDisplayStyleChoices or kStyleChoiceSameAsPlaylists:
 // - with jl_style, DisplayStyleOptions.h's rule: that style's option alone, another style's nothing;
-// - on a linked or search view panel, the style to that kind's key and the option to its global key, as before, so the
-//   other kind and Main keep their styles and every panel shows the option; "Same as Playlists" -1 to the kind's key
+// - on a linked, search view or radio panel, the style to that kind's key and the option to its global key, as before, so the
+//   other kinds and Main keep their styles and every panel shows the option; "Same as Playlists" -1 to the kind's key
 //   alone;
 // - on Main, both of choiceKeyWrites, as before.
 // "Same as Playlists" stores nothing on Main or with jl_style, whose menus don't offer it; nor does an index past it.
@@ -209,7 +225,7 @@ inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(long choice, std::
     return writes;
 }
 
-// Preferences' two pop-ups (A.5): "Same as Playlists", then the Style pop-up's three styles with its titles. Item i
+// Preferences' three pop-ups (A.5, S50): "Same as Playlists", then the Style pop-up's three styles with its titles. Item i
 // stores i - 1: -1, 0, 1, 2.
 inline constexpr std::size_t kKindPopupItemCount = 1 + kDisplayStylePrefsStyleCount;
 
@@ -250,66 +266,94 @@ constexpr long kindShownStyle(int64_t accepted, long mainStyle) {
     return accepted == kKindStyleSameAsPlaylists ? mainStyle : (long)accepted;
 }
 
-// The styles panels can show (M1), for the option pop-ups' enabled state: Main's, the linked playlists' and the search
-// view's, each kind at "Same as Playlists" as Main's. The values are acceptedKindStyle's.
-constexpr StylesInUse kindStylesInUse(long mainStyle, int64_t linkedAccepted, int64_t searchAccepted) {
+// The styles panels can show (M1), for the option pop-ups' enabled state: Main's, the linked playlists', the search
+// view's and the radios', each kind at "Same as Playlists" as Main's. The values are acceptedKindStyle's.
+constexpr StylesInUse kindStylesInUse(long mainStyle, int64_t linkedAccepted, int64_t searchAccepted, int64_t radioAccepted) {
     StylesInUse styles = StylesInUse::only(mainStyle);
     styles.add(kindShownStyle(linkedAccepted, mainStyle));
     styles.add(kindShownStyle(searchAccepted, mainStyle));
+    styles.add(kindShownStyle(radioAccepted, mainStyle));
     return styles;
 }
 
-// The search strip's icons (H6, A.5): List, Rows, Grid, the one lit being the search view's style
-// (kindShownStyle(searchAccepted, mainStyle)). A click on another stores that style in search_display_style; a click on
-// the lit one stores nothing, as it would change nothing on screen, and so leaves "Same as Playlists" as it is.
-constexpr std::optional<DisplayStyleKeyWrite> searchStripKeyWrite(long clicked, int64_t searchAccepted, long mainStyle) {
+// The search strip's icons (H6, A.5): List, Rows, Grid, the one lit being the style of what the Browser
+// shows (kindShownStyle(accepted, mainStyle)): kind is Search, or Radio while it holds one (S50), accepted that kind's. A
+// click on another stores that style in the kind's key; a click on the lit one stores nothing, as it would change nothing
+// on screen, and so leaves "Same as Playlists" as it is.
+constexpr std::optional<DisplayStyleKeyWrite> searchStripKeyWrite(PlaylistKind kind, long clicked, int64_t accepted,
+                                                                  long mainStyle) {
     if (clicked < kDisplayStyleList || clicked > kDisplayStyleGrid) return std::nullopt;
-    if (clicked == kindShownStyle(searchAccepted, mainStyle)) return std::nullopt;
-    return DisplayStyleKeyWrite{DisplayStyleKey::SearchDisplayStyle, clicked};
+    const std::optional<DisplayStyleKey> key = kindStyleKey(kind);
+    if (!key || clicked == kindShownStyle(accepted, mainStyle)) return std::nullopt;
+    return DisplayStyleKeyWrite{*key, clicked};
 }
 
-// The playlists the kinds key marks linked:* (A.6's reader rules): every mark whose family is "linked", whatever its
-// detail; other families ignored. jl_kinds::parse has dropped malformed lines, comments and duplicates already.
-inline std::unordered_set<PlaylistRef, PlaylistRefHash> linkedPlaylists(std::string_view text) {
+// The playlists the kinds key marks, by family (A.6's reader rules): linked:* and radio:* (S50), whatever the detail;
+// other families ignored. jl_kinds::parse has dropped malformed lines, comments and duplicates already.
+struct MarkedPlaylists {
     std::unordered_set<PlaylistRef, PlaylistRefHash> linked;
+    std::unordered_set<PlaylistRef, PlaylistRefHash> radio;
+
+    bool operator==(const MarkedPlaylists &) const = default;
+};
+inline MarkedPlaylists markedPlaylists(std::string_view text) {
+    MarkedPlaylists marked;
     for (const jl_kinds::Mark &mark : jl_kinds::parse(text)) {
-        if (jl_kinds::family(mark.kind) != jl_kinds::kLinkedFamily) continue;
-        if (const std::optional<PlaylistRef> ref = PlaylistRef::parse(mark.guid)) linked.insert(*ref);
+        const std::string family = jl_kinds::family(mark.kind);
+        if (family != jl_kinds::kLinkedFamily && family != jl_kinds::kRadioFamily) continue;
+        const std::optional<PlaylistRef> ref = PlaylistRef::parse(mark.guid);
+        if (ref) (family == jl_kinds::kLinkedFamily ? marked.linked : marked.radio).insert(*ref);
     }
-    return linked;
+    return marked;
 }
 
-// The reader's map (A.6): the key's text as last read and the linked playlists it gives. A text equal to the last is not
-// parsed again; another text is, and says whether the linked set changed, which is when panels have to re-resolve.
+// The key's text once saved is marked kind, of the radio family (S50): SimPlaylist is that family's one writer. Its other
+// radios keep their marks, a playlist's that is gone too, as the host may bring it back (R12); the
+// other families' are kept by replaceFamily.
+inline std::string withRadioMark(std::string_view text, const PlaylistRef &saved, std::string_view kind) {
+    std::vector<jl_kinds::Mark> radios;
+    for (jl_kinds::Mark &mark : jl_kinds::parse(text)) {
+        if (jl_kinds::family(mark.kind) == jl_kinds::kRadioFamily) radios.push_back(std::move(mark));
+    }
+    radios.push_back({saved.toString(), std::string(kind)});
+    return jl_kinds::replaceFamily(text, jl_kinds::kRadioFamily, radios);
+}
+
+// The reader's map (A.6): the key's text as last read and the marked playlists it gives. A text equal to the last is not
+// parsed again; another text is, and says whether a set changed, which is when panels have to re-resolve.
 class KindsMap {
 public:
     enum class Take {
         First,      // the first read: nothing resolved before it, so nothing to tell
         Same,       // the text as last read, not parsed
-        Unchanged,  // another text, the same linked playlists
-        Changed,    // the linked playlists changed
+        Unchanged,  // another text, the same marked playlists
+        Changed,    // the marked playlists changed
     };
 
     Take take(std::string_view text) {
         if (m_read && text == m_text) return Take::Same;
-        std::unordered_set<PlaylistRef, PlaylistRefHash> linked = linkedPlaylists(text);
+        MarkedPlaylists marked = markedPlaylists(text);
         const bool first = !m_read;
-        const bool changed = linked != m_linked;
+        const bool changed = !(marked == m_marked);
         m_read = true;
         m_text.assign(text);
-        m_linked = std::move(linked);
+        m_marked = std::move(marked);
         if (first) return Take::First;
         return changed ? Take::Changed : Take::Unchanged;
     }
 
     bool read() const { return m_read; }
-    bool isLinked(const PlaylistRef &ref) const { return m_linked.count(ref) != 0; }
-    size_t linkedCount() const { return m_linked.size(); }
+    // Linked, Radio, or Main for neither; Linked for both.
+    PlaylistKind kindOf(const PlaylistRef &ref) const {
+        if (m_marked.linked.count(ref) != 0) return PlaylistKind::Linked;
+        return m_marked.radio.count(ref) != 0 ? PlaylistKind::Radio : PlaylistKind::Main;
+    }
+    size_t linkedCount() const { return m_marked.linked.size(); }
 
 private:
     bool m_read = false;
     std::string m_text;
-    std::unordered_set<PlaylistRef, PlaylistRefHash> m_linked;
+    MarkedPlaylists m_marked;
 };
 
 // An open's adopt (A.4 case b): the settings the panel shows now, current, with the incoming playlist's display style

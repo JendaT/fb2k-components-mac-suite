@@ -37,6 +37,7 @@
 #include "../Integration/DragNativePath.h"
 #include "../Integration/DragSourceBuilder.h"
 #include "../Integration/PlayRouterService.h"
+#include "../Integration/PlaylistKindsService.h"
 #include "../Integration/SdkPlaylistHost.h"
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
@@ -220,6 +221,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     JLSearchResultsView *_results;
     SimPlaylistController *_browser;
     std::shared_ptr<HostSession> _session;  // opened at the first character typed
+    BOOL _noticeOfNavigation;               // _notice is another source's word on a navigation (S50): the next one clears it
     JLSearchStripLine *_notice;             // what the last Return came to, or the prompt; cleared by the next change
     std::optional<PendingAction> _pending;  // what a [Turn On Browsing] replays; none when nothing waits
     uint64_t _showToken;                    // the Return whose outcome is awaited; any change moves it on
@@ -280,6 +282,11 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(settingsChanged:)
                                                      name:SimPlaylistSettingsChangedNotification
+                                                   object:nil];
+        // And what the Browser holds: a radio's style is its own (S50).
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(browserKindChanged:)
+                                                     name:SimPlaylistBrowserKindChangedNotification
                                                    object:nil];
     }
     return self;
@@ -446,12 +453,16 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     _results.ownBlur = background.ownBlur;
 }
 
-// The lit icon: the search view's style as its panels show it, Main's while it is "Same as Playlists" (Core/KindStyle.h's
-// kindShownStyle). Reads the two keys; writes nothing.
+// The lit icon: the style the Browser's panels show it in, the search view's or, while it holds one, a radio's (S50), Main's
+// while that is "Same as Playlists" (Core/KindStyle.h's kindShownStyle). Reads the two keys; writes nothing.
 - (void)refreshStyleIcons {
     if (!self.isViewLoaded || !_strip.styleIconsShown) return;
-    _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search),
+    _strip.litStyle = simplaylist::kindShownStyle(simplaylist::loadKindStyle(simplaylist::browserKind()),
                                                   (long)simplaylist::loadDisplayStyle());
+}
+
+- (void)browserKindChanged:(NSNotification *)notification {
+    [self refreshStyleIcons];
 }
 
 - (void)settingsChanged:(NSNotification *)notification {
@@ -534,11 +545,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self refresh];
 }
 
-// A click stores the style in search_display_style, unless it is the one lit (searchStripKeyWrite), and posts
-// SettingsChanged, so every panel showing the search view folds it and the icons light from the stored value.
+// A click stores the style in search_display_style, or radio_display_style while the Browser holds a radio, unless it is the
+// one lit (searchStripKeyWrite), and posts SettingsChanged, so every panel showing that kind folds it and the icons light from the stored value.
 - (void)styleIconClicked:(NSInteger)style {
+    const simplaylist::PlaylistKind kind = simplaylist::browserKind();
     const std::optional<simplaylist::DisplayStyleKeyWrite> write = simplaylist::searchStripKeyWrite(
-        (long)style, simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search), (long)simplaylist::loadDisplayStyle());
+        kind, (long)style, simplaylist::loadKindStyle(kind), (long)simplaylist::loadDisplayStyle());
     if (write) {
         simplaylist::storeDisplayStyleKeyWrite(*write);
         [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
@@ -958,6 +970,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (void)navigateTo:(const BrowserLinks::Navigation &)navigation {
     _browserInput++;
     [self cancelSettle];
+    if (_noticeOfNavigation) [self setNotice:nil action:nil tag:kNoticeTag];
     [self noteSettled];
     const uint64_t input = _browserInput;
     const bool fromBrowser = navigation.fromBrowserPanel;
@@ -975,24 +988,42 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     ask.label = navigation.target.label;
     ask.location = navigation.location;
     ask.subsong = navigation.subsong;
+    ask.provider = navigation.provider;
+    ask.relation = navigation.relation;
     __weak JLSearchController *weakSelf = self;
-    ask.wanted = [weakSelf, input] {
+    const auto noInput = [weakSelf, input] {
         JLSearchController *strongSelf = weakSelf;
         return strongSelf && strongSelf->_browserInput == input;
     };
-    ask.browserVisible = [fromBrowser] { return fromBrowser || SimPlaylistVisibleBrowserPanelExists(); };
-    ask.askForPage = [weakSelf] {
-        NSWindow *window = [weakSelf searchFieldOwnerView].window;
-        if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
-    };
-    [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place) {
-        [weakSelf navigationEnded:outcome place:place token:token];
+    if (navigation.provider.empty()) {
+        ask.wanted = noInput;
+        ask.browserVisible = [fromBrowser] { return fromBrowser || SimPlaylistVisibleBrowserPanelExists(); };
+    } else {
+        // Another source may take seconds (S50): by then something else may have been shown in the Browser, by any panel or
+        // component, and the clicked panel may be gone or show another playlist.
+        ask.wanted = [noInput, before = simplaylist::browserContent()] {
+            return noInput() && simplaylist::browserContent() == before;
+        };
+        ask.browserVisible = [fromBrowser] {
+            return fromBrowser ? SimPlaylistBrowserOnScreen() : SimPlaylistVisibleBrowserPanelExists();
+        };
+    }
+    ask.askForPage = [weakSelf] { [weakSelf askForPage]; };
+    [self session].navigate(std::move(ask), [weakSelf, token](ShowOutcome outcome, std::optional<size_t> place,
+                                                                std::string message) {
+        [weakSelf navigationEnded:outcome place:place message:message token:token];
     });
     [self armSpinner:token];
     [self refreshStrip];
 #if SIMPLAYLIST_PROBE
     if (self.probeNavigationRuns) self.probeNavigationRuns();
 #endif
+}
+
+// Ask the shell to show this element's page.
+- (void)askForPage {
+    NSWindow *window = [self searchFieldOwnerView].window;
+    if (window) [[NSNotificationCenter defaultCenter] postNotificationName:@(kJLSearchPageRequest) object:window];
 }
 
 // Dropped in silence: the user went on to something else.
@@ -1016,8 +1047,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 
 // A navigation's outcome. The Browser's focus and selection go to the track it came from, or the first; the focus on
 // screen to the embedded Browser, but a clicked panel that shows the Browser keeps it. Back goes to the field. Nothing
-// found, no panel to show it in and a failure beep; one the user's own input dropped is silent.
-- (void)navigationEnded:(ShowOutcome)outcome place:(std::optional<size_t>)place token:(uint64_t)token {
+// found, no panel to show it in and a failure beep; one the user's own input dropped is silent. message, another source's
+// (S50), is the strip's notice; after a failure the page that has it is asked for when it isn't on screen.
+- (void)navigationEnded:(ShowOutcome)outcome
+                  place:(std::optional<size_t>)place
+                message:(const std::string &)message
+                  token:(uint64_t)token {
     if (token != _showToken) return;
     const BOOL fromBrowser = _navigatingFromBrowser;
     _showToken++;
@@ -1031,6 +1066,12 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     } else if (outcome != ShowOutcome::Nothing) {
         if (outcome == ShowOutcome::NoPanel) _pageUnanswered = YES;
         NSBeep();
+    }
+    if (!message.empty()) {
+        [self setNotice:stringOf(message) action:nil tag:kNoticeTag];
+        _noticeOfNavigation = YES;
+        NSView *view = [self searchFieldOwnerView];
+        if (outcome == ShowOutcome::Failed && !simplaylist::searchFieldOwnerShowsIn(view, view.window)) [self askForPage];
     }
     [self refresh];
 }
@@ -1157,6 +1198,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 }
 
 - (void)setNotice:(NSString *)text action:(NSString *)action tag:(NSInteger)tag {
+    _noticeOfNavigation = NO;
     _notice = text.length > 0 ? [JLSearchStripLine lineWithText:text action:action tag:tag] : nil;
 }
 
@@ -1470,6 +1512,7 @@ uint64_t g_probeRefreshNs = 0;
 // Return, or the row verb on the item at the same place with the same row id (U3-1 P4). A hop later, so every observer of
 // the same event has run first: the embedded Browser's makes its playlist (D211).
 - (void)browsingModeApplied:(NSNotification *)notification {
+    [self refreshStyleIcons];  // off, the Browser holds no radio
     if (_mode == SearchMode::Instant) [self refresh];
     if (!_pending || !simplaylist::browsingOn()) return;
     auto pending = std::make_shared<PendingAction>(std::move(*_pending));

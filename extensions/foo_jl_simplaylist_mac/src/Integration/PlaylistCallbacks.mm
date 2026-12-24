@@ -425,14 +425,17 @@ public:
 
     void on_items_added(t_size p_playlist, t_size p_start, metadb_handle_list_cref p_data, const bit_array& p_selection) override {
         simplaylist::markPlaylistItems(p_playlist);
+        simplaylist::noteBrowserContent();
     }
 
     void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {
         simplaylist::markLayoutDirty(p_playlist);
+        simplaylist::noteBrowserContent();
     }
 
     void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         simplaylist::markPlaylistItems(p_playlist);
+        simplaylist::noteBrowserContent();
     }
 
     void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {
@@ -441,10 +444,12 @@ public:
 
     void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {
         simplaylist::markPlaylistItems(p_playlist);
+        simplaylist::noteBrowserContent();
     }
 
     void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {
         SimPlaylistCallbackManager::instance().onPlaylistSetChanged();
+        simplaylist::noteBrowserContent();
     }
 
     void on_playlists_reorder(const t_size* p_order, t_size p_count) override {
@@ -453,6 +458,7 @@ public:
 
     void on_playlists_removed(const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {
         SimPlaylistCallbackManager::instance().onPlaylistSetChanged();
+        simplaylist::noteBrowserContent();
     }
 };
 

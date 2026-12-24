@@ -6285,3 +6285,26 @@ and neither the keys nor VoiceOver were tried in foobar2000.
   modifiers from `NSApp.currentEvent`; an arrow's own Function and NumericPad flags aren't modifiers.
 - **The search_flow trial's five Downs:** its sandbox has Local alone, one source, where Down goes to the tracks as before. Four
   stay Down, the empty field's among them; the one before Esc is now Tab. No expected result changes.
+
+## 2026-12-24: Track radio, and a source's own album and artist links (S50, S51)
+
+Design S50 and S51. Rules in `Core/SourceRelations.h`, `Core/KindStyle.h`, `Core/RoleReads.h` and `Core/BrowserLinks.h`. In the
+sandbox the search_stream trial's `source_radio`, `source_menu`, `source_failed` and `source_save` passed on 01272f48; its other
+source steps and the kinds trial's `k12` haven't run since they were written or fixed.
+
+- **A radio is told by its origin, not by a flag.** The origin's entity says radio and its hash says the playlist still holds that
+  list, so undo, redo and another component's Show each give the right style with nothing to keep in step.
+- **A sorted radio is one by memory.** Its hash no longer matches, so `Core/RoleReads.h`'s `heldRadio` remembers the generation and the
+  set mark at which it did (`Core/RoleListMemo.h`): a reorder moves no set mark. The host's undo and redo do, as a clear and an add, so
+  a redone sort, or an undo back to an earlier sort, is the search view, as is a sorted radio after a restart.
+- **The host's undo of the active playlist brings a panel no delta** (D303), and an open of the same playlist adopts no style. So every
+  caller whose `openIfDifferent` returned true asks the Browser's kind again (`-noteOpened`).
+- **A source answers seconds later.** Input in the Browser drops a navigation, but a Show from another panel or component is none, so
+  one to a source also compares the Browser's generation and set mark with those at its start (`browserContent`).
+- **The style has to change in the flush.** A hop after it, the new rows had been drawn once in the old style. So a panel on the
+  Browser asks as its flush ends (`refreshBrowserKind`). The strip has no flush of its own and gets a notification a hop later.
+- **Before the router's start hop its `origin()` answers nothing.** `browserHoldsRadio` reads the owner key and the property itself, so a
+  radio still in the Browser is in its own style from the first frame of a launch.
+- **A provider's id may hold for one session or one call.** The entity therefore names the seed track by its location, cut to 1024
+  bytes: an origin over 4096 bytes is not written at all.
+- **Links aren't asked about while drawing.** Which source a click goes to is known only at the click, so the underline looks the same for both.

@@ -131,6 +131,7 @@ enum class DisplayStyleKey {
     // A kind's own style (display-profiles design A.2): -1 "Same as Playlists", or 0-2. Core/KindStyle.h writes them.
     LinkedDisplayStyle,  // linked_display_style
     SearchDisplayStyle,  // search_display_style
+    RadioDisplayStyle,   // radio_display_style (S50)
 };
 
 struct DisplayStyleKeyWrite {

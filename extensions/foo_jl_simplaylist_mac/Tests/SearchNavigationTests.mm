@@ -71,10 +71,36 @@ void testNextStep() {
     none.browserVisible = false;
     CHECK(nextStep(none) == Step::Nothing, "nothing found never asks for a page");
 
+    g_context = "another provider";
+    for (Facts now : {lacks, none}) {
+        now.provider = true;
+        now.corpusStale = true;
+        CHECK(nextStep(now) == (now.tracks == 0 ? Step::Nothing : Step::Show), "never Local's second resolve");
+    }
+    Facts repeated = held;
+    repeated.provider = true;
+    CHECK(nextStep(repeated) == Step::Show, "a repeat is written again");
+    repeated.browserVisible = false;
+    CHECK(nextStep(repeated) == Step::AskForPage, "the page first, as Local's");
+
     g_context = "dropped";
-    for (Facts now : {found(), held, lacks, none, hidden, staleButWhole}) {
+    for (Facts now : {found(), held, lacks, none, hidden, staleButWhole, repeated}) {
         now.wanted = false;
         CHECK(nextStep(now) == Step::Drop, "whatever was found");
+    }
+}
+
+void testGoesOnToLocal() {
+    g_context = "goesOnToLocal";
+    using SearchNavigation::goesOnToLocal;
+    using SearchSession::Status;
+    for (const Status out : {Status::Offline, Status::Timeout}) {
+        CHECK(goesOnToLocal(out, "key"), "a link whose source is out of reach");
+        CHECK(!goesOnToLocal(out, ""), "never a radio, nor an item that names the source");
+    }
+    for (const Status answer : {Status::Ok, Status::Cancelled, Status::Failed, Status::QueryError, Status::SignedOut,
+                                Status::RateLimited}) {
+        CHECK(!goesOnToLocal(answer, "key"), "any other end is the source's");
     }
 }
 
@@ -183,6 +209,7 @@ void testWholeNavigation() {
 
 int main() {
     testNextStep();
+    testGoesOnToLocal();
     testPlaceOf();
     testHoldsTarget();
     testWholeNavigation();

@@ -141,6 +141,18 @@ struct ReloadOperation {
     return [_host contextMenuGoToTagsForTrack:_clickedTrack] ?: @[];
 }
 
+// S50: what its own source has for it.
+- (NSArray<SimPlaylistSourceItem *> *)trackMenuSourceItems {
+    return [_host contextMenuSourceItemsForTrack:_clickedTrack] ?: @[];
+}
+
+- (void)goToSourceClicked:(NSMenuItem *)sender {
+    SimPlaylistSourceItem *item = sender.representedObject;
+    simplaylist::runGuarded("Go to source", ^{
+        [self->_host contextMenuGoToSource:item fromTrack:self->_clickedTrack];
+    });
+}
+
 - (void)goToTagClicked:(NSMenuItem *)sender {
     SimPlaylistGoToTag *tag = sender.representedObject;
     simplaylist::runGuarded("Go to tag", ^{

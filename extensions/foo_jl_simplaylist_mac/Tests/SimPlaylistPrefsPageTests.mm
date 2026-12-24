@@ -116,6 +116,7 @@ RECORD(clearArtCache)
 RECORD(displayStyleChanged)
 RECORD(linkedDisplayStyleChanged)
 RECORD(searchDisplayStyleChanged)
+RECORD(radioDisplayStyleChanged)
 RECORD(rowsGroupHeadersChanged)
 RECORD(gridTileSizeChanged)
 RECORD(glassBackgroundChanged)
@@ -569,7 +570,7 @@ void checkMainPage() {
         NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
         NSTextField *panel = findLabel(page, ns(prefs_text::kPanelSubsection));
         NSView *order[] = {
-            c.displayStylePopup, c.linkedStylePopup, c.searchStylePopup,                 // the styles (A2b)
+            c.displayStylePopup, c.linkedStylePopup, c.searchStylePopup, c.radioStylePopup,  // the styles (A2b, S50)
             c.rowsGroupHeadersPopup, c.gridTileSizePopup,                                // the options
             groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
             c.showGroupDurationCheckbox,                                                 // List's group headers
@@ -594,9 +595,10 @@ void checkMainPage() {
               "the three hints shown");
         // The kinds' pop-ups (display-profiles design A.5): headed by the kind's name, Same as Playlists then the styles.
         CHECK(findLabel(page, ns(prefs_text::kLinkedStyleHeading)) != nil &&
-                  findLabel(page, ns(prefs_text::kSearchStyleHeading)) != nil,
+                  findLabel(page, ns(prefs_text::kSearchStyleHeading)) != nil &&
+                  findLabel(page, ns(prefs_text::kRadioStyleHeading)) != nil,
               "the kinds' headings");
-        for (NSPopUpButton *kind : {c.linkedStylePopup, c.searchStylePopup}) {
+        for (NSPopUpButton *kind : {c.linkedStylePopup, c.searchStylePopup, c.radioStylePopup}) {
             NSMutableArray<NSString *> *want = [NSMutableArray arrayWithObject:@"Same as Playlists"];
             [want addObjectsFromArray:c.displayStylePopup.itemTitles];
             CHECK(kind.numberOfItems == 4 && [kind.itemTitles isEqualToArray:want],
@@ -762,6 +764,7 @@ void checkMainPage() {
             const char *what;
         };
         NSControl *always[] = {c.displayStylePopup,       c.linkedStylePopup,          c.searchStylePopup,
+                               c.radioStylePopup,
                                c.showGroupDurationCheckbox, c.headerSizePopup,       c.headerAccentPopup,
                                c.glassBackgroundCheckbox, c.albumColorsCheckbox,       c.welcomeSheetButton};
         for (long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows,
@@ -800,27 +803,29 @@ void checkMainPage() {
 
     g_context = "the styles in use (display-profiles design M1)";
     {
-        // An option is enabled while any panel can show its style: Main's, the linked playlists' or the search view's, a
-        // kind at Same as Playlists showing Main's. The pop-ups select the styles; -enableSettingsForSelectedStyles reads
+        // An option is enabled while any panel can show its style: Main's, the linked playlists', the search view's or the
+        // radios', a kind at Same as Playlists showing Main's. The pop-ups select the styles; -enableSettingsForSelectedStyles reads
         // them.
         struct Case {
-            NSInteger main, linked, search;  // the three pop-ups' items: Style's 0-2, the kinds' 0 (Same as) to 3
+            NSInteger main, linked, search, radio;  // the four pop-ups' items: Style's 0-2, the kinds' 0 (Same as) to 3
             bool list, rows, grid;
             const char *what;
         };
         const Case cases[] = {
-            {0, 2, 0, true, true, false, "List, linked Rows, search Same as: List's and Rows' enabled"},
-            {0, 0, 0, true, false, false, "List and both Same as: List's alone"},
-            {1, 0, 3, false, true, true, "Rows, linked Same as, search Grid: Rows' and Grid's"},
-            {2, 1, 0, true, false, true, "Grid, linked List, search Same as: List's and Grid's"},
-            {1, 2, 2, false, true, false, "Rows everywhere: Rows' alone"},
+            {0, 2, 0, 0, true, true, false, "List, linked Rows, the others Same as: List's and Rows' enabled"},
+            {0, 0, 0, 0, true, false, false, "List and all Same as: List's alone"},
+            {1, 0, 3, 0, false, true, true, "Rows, linked Same as, search Grid: Rows' and Grid's"},
+            {2, 1, 0, 0, true, false, true, "Grid, linked List, search Same as: List's and Grid's"},
+            {0, 0, 0, 2, true, true, false, "List, radios Rows: List's and Rows'"},
+            {1, 2, 2, 2, false, true, false, "Rows everywhere: Rows' alone"},
         };
         const NSInteger was[] = {c.displayStylePopup.indexOfSelectedItem, c.linkedStylePopup.indexOfSelectedItem,
-                                 c.searchStylePopup.indexOfSelectedItem};
+                                 c.searchStylePopup.indexOfSelectedItem, c.radioStylePopup.indexOfSelectedItem};
         for (const Case &k : cases) {
             [c.displayStylePopup selectItemAtIndex:k.main];
             [c.linkedStylePopup selectItemAtIndex:k.linked];
             [c.searchStylePopup selectItemAtIndex:k.search];
+            [c.radioStylePopup selectItemAtIndex:k.radio];
             [c enableSettingsForSelectedStyles];
             const bool got = (bool)c.headerStylePopup.enabled == k.list && (bool)c.rowsGroupHeadersPopup.enabled == k.rows &&
                              (bool)c.gridTileSizePopup.enabled == k.grid &&
@@ -832,6 +837,7 @@ void checkMainPage() {
         [c.displayStylePopup selectItemAtIndex:was[0]];
         [c.linkedStylePopup selectItemAtIndex:was[1]];
         [c.searchStylePopup selectItemAtIndex:was[2]];
+        [c.radioStylePopup selectItemAtIndex:was[3]];
         [c enableSettingsForDisplayStyle:simplaylist::kDisplayStyleList];
     }
 

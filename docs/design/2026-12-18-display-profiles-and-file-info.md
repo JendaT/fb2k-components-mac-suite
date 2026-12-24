@@ -86,6 +86,12 @@
 | Linked | a playlist that `jl.playlist.kinds` marks `linked:*` | new key `foo_simplaylist_mac.linked_display_style` | Rows (1) |
 | Search view | a panel bound `role:browser`, and, while Browsing is on, the Browser playlist in any panel | new key `foo_simplaylist_mac.search_display_style` (H6's name) | "Same as Playlists" |
 
+*Addition 2026-12-24 (unified-search S50):* a fourth kind, **Radio**: the two cases of Search view while the Browser holds a
+source's radio (its origin's entity is one, and it still holds that origin's tracks, sorted or not), and a playlist marked `radio:*`. Its key is
+`radio_display_style`, default Rows (1), with a pop-up of its own in Preferences. Linked wins over Radio, and Now Playing stays
+Main. With Browsing off only the marks count and nothing more is read. A `role:browser` panel then reads the mode, the owner
+key and the origin, where it read nothing.
+
 **Values of the two new keys:**
 - -1 means "Same as Playlists": the kind follows `display_style`.
 - 0, 1 and 2 mean List, Rows and Grid (`src/Core/DisplayStyle.h:31-33`).

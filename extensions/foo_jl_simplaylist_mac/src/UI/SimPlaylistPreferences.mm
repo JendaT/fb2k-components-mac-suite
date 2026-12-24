@@ -82,6 +82,7 @@ static const double kNoArtDrag = -1;
 @property (nonatomic, strong) NSPopUpButton *displayStylePopup;
 @property (nonatomic, strong) NSPopUpButton *linkedStylePopup;       // linked_display_style (A2b)
 @property (nonatomic, strong) NSPopUpButton *searchStylePopup;       // search_display_style (A2b)
+@property (nonatomic, strong) NSPopUpButton *radioStylePopup;        // radio_display_style (S50)
 @property (nonatomic, strong) NSPopUpButton *rowsGroupHeadersPopup;  // enabled while Rows is in use only
 @property (nonatomic, strong) NSPopUpButton *gridTileSizePopup;  // enabled while Grid is in use only
 @property (nonatomic, strong) NSPopUpButton *layoutLinePlaylistPopup;  // every playlist, its GUID as each item's object
@@ -187,6 +188,7 @@ static std::string shellDateText(int64_t seconds) {
     _displayStylePopup = c.displayStylePopup;
     _linkedStylePopup = c.linkedStylePopup;
     _searchStylePopup = c.searchStylePopup;
+    _radioStylePopup = c.radioStylePopup;
     _rowsGroupHeadersPopup = c.rowsGroupHeadersPopup;
     _gridTileSizePopup = c.gridTileSizePopup;
     _glassBackgroundCheckbox = c.glassBackgroundCheckbox;
@@ -354,6 +356,8 @@ static std::string shellDateText(int64_t seconds) {
                       simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Linked)));
     selectClampedItem(_searchStylePopup,
                       simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Search)));
+    selectClampedItem(_radioStylePopup,
+                      simplaylist::kindPopupItemOf(simplaylist::loadKindStyle(simplaylist::PlaylistKind::Radio)));
     selectClampedItem(_rowsGroupHeadersPopup,
                       simplaylist::prefsSelectedItem(simplaylist::DisplayStylePrefsControl::RowsGroupHeaders, styleSettings));
     selectClampedItem(_gridTileSizePopup,
@@ -954,6 +958,10 @@ static const NSTimeInterval kPreviewDebounceSeconds = 0.4;
 
 - (void)searchDisplayStyleChanged:(id)sender {
     [self storeKindStyleItemOf:_searchStylePopup kind:simplaylist::PlaylistKind::Search];
+}
+
+- (void)radioDisplayStyleChanged:(id)sender {
+    [self storeKindStyleItemOf:_radioStylePopup kind:simplaylist::PlaylistKind::Radio];
 }
 
 - (void)rowsGroupHeadersChanged:(id)sender {

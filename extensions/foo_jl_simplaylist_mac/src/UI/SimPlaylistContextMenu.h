@@ -24,6 +24,7 @@ NS_ASSUME_NONNULL_BEGIN
 @class DecorationCoordinator;
 @class PlaylistCommands;
 @class SimPlaylistGoToTag;
+@class SimPlaylistSourceItem;
 
 @protocol SimPlaylistContextMenuHost <NSObject>
 - (void)contextMenuRemoveSelection;
@@ -31,6 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)contextMenuGoToTitleOfKind:(BrowserLinks::LinkKind)kind forTrack:(const metadb_handle_ptr &)track;
 // The Go to submenu's items (S48), empty for none.
 - (NSArray<SimPlaylistGoToTag *> *)contextMenuGoToTagsForTrack:(const metadb_handle_ptr &)track;
+// The items of the track's own source (S50), empty for none, and their action.
+- (NSArray<SimPlaylistSourceItem *> *)contextMenuSourceItemsForTrack:(const metadb_handle_ptr &)track;
+- (void)contextMenuGoToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track;
 // value: which genre, "" for the other kinds.
 - (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track;
 // Show in Browser (W16): the view's selection at the click into the router's Browser, through the commands. The menu

@@ -32,6 +32,8 @@ const char *configKeyFor(DisplayStyleKey key) {
             return simplaylist_config::kLinkedDisplayStyle;
         case DisplayStyleKey::SearchDisplayStyle:
             return simplaylist_config::kSearchDisplayStyle;
+        case DisplayStyleKey::RadioDisplayStyle:
+            return simplaylist_config::kRadioDisplayStyle;
     }
     return simplaylist_config::kDisplayStyle;
 }
@@ -43,14 +45,18 @@ void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
 }
 
 int64_t loadKindStyle(PlaylistKind kind) {
-    if (kind == PlaylistKind::Search) {
-        return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kSearchDisplayStyle,
-                                                                  simplaylist_config::kDefaultSearchDisplayStyle),
-                                 simplaylist_config::kDefaultSearchDisplayStyle);
+    const auto read = [](const char *key, int64_t fallback) {
+        return acceptedKindStyle(simplaylist_config::getConfigInt(key, fallback), fallback);
+    };
+    switch (kind) {
+        case PlaylistKind::Search:
+            return read(simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle);
+        case PlaylistKind::Radio:
+            return read(simplaylist_config::kRadioDisplayStyle, simplaylist_config::kDefaultRadioDisplayStyle);
+        case PlaylistKind::Linked:
+        case PlaylistKind::Main: break;
     }
-    return acceptedKindStyle(simplaylist_config::getConfigInt(simplaylist_config::kLinkedDisplayStyle,
-                                                              simplaylist_config::kDefaultLinkedDisplayStyle),
-                             simplaylist_config::kDefaultLinkedDisplayStyle);
+    return read(simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle);
 }
 
 DisplayStyle loadDisplayStyle() {

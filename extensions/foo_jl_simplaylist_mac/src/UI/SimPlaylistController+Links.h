@@ -48,6 +48,11 @@ NS_ASSUME_NONNULL_BEGIN
 // The Go to submenu's (S48): the track's year, its BPM and each of its genres in their order, one that comes again left out.
 // Empty where links aren't live or with no track.
 - (NSArray<SimPlaylistGoToTag *> *)goToTagsForTrack:(const metadb_handle_ptr &)track;
+// The track menu's items of the track's own source: its album and its artist there while the source is ready (S51), and its
+// radio, disabled while the source is signed out (S50). Empty where links aren't live, with no track, and for a library file. Asks the providers, so for a menu or a click alone.
+- (NSArray<SimPlaylistSourceItem *> *)sourceItemsForTrack:(const metadb_handle_ptr &)track;
+// What such an item names into the Browser. Beeps when no element can be reached.
+- (void)goToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track;
 // The track's album, artist, year, genre (value) or BPM into the Browser, through the element Core/BrowserLinks.h picks.
 // Beeps when there is none or the track has no such key, or not that genre any more.
 - (void)goTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track;

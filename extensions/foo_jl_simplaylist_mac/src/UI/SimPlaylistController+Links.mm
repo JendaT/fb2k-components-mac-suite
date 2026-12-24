@@ -16,13 +16,16 @@
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SdkPlaylistHost.h"
+#include "../Integration/SourceHost.h"
 #include "../Integration/TagRead.h"
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 using BrowserLinks::LinkKind;
+using SourceRelations::Relation;
 using simplaylist::PlaylistRef;
 
 namespace {
@@ -51,6 +54,18 @@ BrowserLinks::LinkTarget targetOf(LinkKind kind, const std::string &value, const
     const std::vector<std::string> genres = TagValues::genresOf(texts.genres);
     const bool has = std::any_of(genres.begin(), genres.end(), [&](const std::string &genre) { return tagKey(genre) == key; });
     return has ? BrowserLinks::genreTarget(value, key) : BrowserLinks::LinkTarget{};
+}
+
+// The track's title as the list has it: the file's name for one with no title.
+std::string titleOf(const metadb_handle_ptr &track) {
+    static const titleformat_object::ptr script = [] {
+        titleformat_object::ptr compiled;
+        titleformat_compiler::get()->compile_safe(compiled, "%title%");
+        return compiled;
+    }();
+    pfc::string8 text;
+    if (track.is_empty() || script.is_empty() || !track->format_title(nullptr, text, script, nullptr)) return {};
+    return text.c_str();
 }
 
 }  // namespace
@@ -145,7 +160,22 @@ BrowserLinks::LinkTarget targetOf(LinkKind kind, const std::string &value, const
     const uint64_t list = self->_linkListSerial;
     SimPlaylistCallbackManager::instance().flushPendingNow();
     if (self->_linkListSerial != list) return;
-    [self goTo:kind value:value fromTrack:[self linkTrackAt:index]];
+    const metadb_handle_ptr track = [self linkTrackAt:index];
+    if ([self goToOwnSource:kind fromTrack:track]) return;
+    [self goTo:kind value:value fromTrack:track];
+}
+
+// S51: an album or artist link of a source's own track goes to that source while it is ready. NO for anything else, a
+// library file first, which Local then has. The click alone asks: a link is drawn and pointed at the same either way. A
+// source that turns out to be out of reach leaves it to Local too, so Local's key goes along.
+- (BOOL)goToOwnSource:(LinkKind)kind fromTrack:(const metadb_handle_ptr &)track {
+    const std::optional<Relation> relation = BrowserLinks::linkRelation(kind);
+    if (!relation || track.is_empty()) return NO;
+    const std::optional<simplaylist::search::TrackSource> source =
+        simplaylist::search::sourceOfTrack(track->get_path(), track->get_subsong_index(), {*relation});
+    if (!source || !source->ready()) return NO;
+    [self goToProvider:source->provider relation:*relation fromTrack:track orLocal:YES];
+    return YES;
 }
 
 - (nullable NSString *)goToTitleOfKind:(LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
@@ -176,15 +206,70 @@ BrowserLinks::LinkTarget targetOf(LinkKind kind, const std::string &value, const
     return tags;
 }
 
+- (NSArray<SimPlaylistSourceItem *> *)sourceItemsForTrack:(const metadb_handle_ptr &)track {
+    if (track.is_empty() || ![self linksLive]) return @[];
+    const std::optional<simplaylist::search::TrackSource> source =
+        simplaylist::search::sourceOfTrack(track->get_path(), track->get_subsong_index(),
+                                           {Relation::Album, Relation::Artist, Relation::Radio});
+    if (!source) return @[];
+    NSMutableArray<SimPlaylistSourceItem *> *items = [NSMutableArray array];
+    const auto add = [&](Relation relation, const std::string &text, BOOL enabled) {
+        NSString *title = [NSString stringWithUTF8String:text.c_str()];
+        if (title.length == 0 || !source->answers(relation)) return;
+        [items addObject:[[SimPlaylistSourceItem alloc] initWithTitle:title
+                                                             provider:@(source->provider.c_str())
+                                                             relation:relation
+                                                              enabled:enabled]];
+    };
+    if (source->ready()) {
+        const LocalGroups::Fields fields = fieldsOf(track);
+        for (const LinkKind kind : {LinkKind::Album, LinkKind::Artist}) {
+            const std::string label = BrowserLinks::linkTarget(kind, fields).label;
+            add(*BrowserLinks::linkRelation(kind), BrowserLinks::sourceGoToTitle(kind, label, source->name), YES);
+        }
+    }
+    add(Relation::Radio, SourceRelations::radioTitle(source->name),
+        source->state != SearchSession::SourceState::SignedOut);
+    return items;
+}
+
+- (void)goToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track {
+    [self goToProvider:item.provider.UTF8String ?: "" relation:item.relation fromTrack:track orLocal:NO];
+}
+
+// The Browser's label is the album's or artist's, as Local's link has it, or the radio's. orLocal: the album or artist is
+// Local's to show when the provider can't be reached; the menu's items name the provider, so theirs isn't.
+- (void)goToProvider:(std::string)provider
+            relation:(Relation)relation
+           fromTrack:(const metadb_handle_ptr &)track
+             orLocal:(BOOL)orLocal {
+    BrowserLinks::Navigation go;
+    go.provider = std::move(provider);
+    go.relation = relation;
+    if (relation == Relation::Radio) {
+        go.target.label = SourceRelations::radioLabel(titleOf(track));
+    } else {
+        go.kind = relation == Relation::Album ? LinkKind::Album : LinkKind::Artist;
+        go.target = BrowserLinks::linkTarget(go.kind, fieldsOf(track));
+        if (!orLocal) go.target.key.clear();
+    }
+    [self navigate:std::move(go) fromTrack:track];
+}
+
 - (void)goTo:(LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
     BrowserLinks::Navigation go;
     go.kind = kind;
     go.target = targetOf(kind, value.UTF8String ?: "", track);
     if (const auto tag = BrowserLinks::tagKind(kind)) go.tag = TagValues::Ref{*tag, go.target.key};
+    [self navigate:std::move(go) fromTrack:track];
+}
+
+// Through the element Core/BrowserLinks.h picks. A beep with none, for a track that is gone and with nowhere to go.
+- (void)navigate:(BrowserLinks::Navigation)go fromTrack:(const metadb_handle_ptr &)track {
     go.fromBrowserPanel = self->_playlistView.showsBrowser;
     id<SimPlaylistSearchFieldOwner> element =
         simplaylist::navigationOwner(self.view, go.fromBrowserPanel, [self browserPanelVisible]);
-    if (!element || go.target.key.empty()) {
+    if (!element || track.is_empty() || (go.provider.empty() && go.target.key.empty())) {
         NSBeep();
         return;
     }

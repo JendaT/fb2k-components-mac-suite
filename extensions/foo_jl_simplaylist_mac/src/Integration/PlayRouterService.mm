@@ -18,6 +18,8 @@
 #import "../Core/SimPlaylistNotifications.h"
 #include "ComponentInfo.h"
 #include "LayoutCache.h"
+#include "PlaylistKindsService.h"
+#include "SdkPlaylistHost.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -53,6 +55,9 @@ jl_router::Instance &instance();
 
 // W18b: the role playlists' lists known held, by the band's label check (Core/RoleListMemo.h). Main only.
 simplaylist::RoleListMemo g_heldLists;
+// S50: the same for a radio, but as of the playlist's set mark (LayoutCache.h's playlistSetMark), which a sort leaves as it
+// is, so a radio that was only sorted is still known (Core/RoleReads.h's heldRadio). Main only.
+simplaylist::RoleListMemo g_radios;
 
 std::optional<simplaylist::PlaylistRef> playlistRefAt(size_t playlist) {
     playlist_manager_v5::ptr manager;
@@ -65,6 +70,13 @@ simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
     return simplaylist::RoleList{origin.gen, origin.count, origin.order};
 }
 
+// A playlist's origin from the property itself, whatever the mode.
+std::optional<jl_router::Origin> originProperty(size_t playlist) {
+    pfc::array_t<uint8_t> bytes;
+    if (!playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) return std::nullopt;
+    return jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
+}
+
 // W18b: the router has just written playlist's origin (routerMark's PropertySet). The router writes an origin only right
 // after its own add of that list, in show and in fork's copy (Tests/JLPlayRouterTests.cpp holds the order: undo point,
 // clear, add, origin), and the add's item events are marked by then (markLayoutDirty, in the host's callback). So the
@@ -75,14 +87,15 @@ simplaylist::RoleList roleListOf(const jl_router::Origin &origin) {
 void noteOriginWritten(size_t playlist) {
     const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
     if (!ref) return;
-    pfc::array_t<uint8_t> bytes;
-    std::optional<jl_router::Origin> origin;
-    if (playlist_manager_v2::get()->playlist_get_property(playlist, jl_router::kOriginProperty, bytes)) {
-        origin = jl_router::decodeOrigin(bytes.get_ptr(), bytes.get_size());
-    }
+    const std::optional<jl_router::Origin> origin = originProperty(playlist);
     const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
-    if (!origin || !origin->hasList || !marks ||
-        origin->count != (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist)) {
+    const bool held = origin && origin->hasList &&
+                      origin->count == (uint64_t)playlist_manager::get()->playlist_get_item_count(playlist);
+    // A radio's too, so one sorted before anything asked is still known.
+    if (held && SourceRelations::isRadioEntity(origin->entity)) {
+        g_radios.note(*ref, roleListOf(*origin), simplaylist::playlistSetMark(*ref));
+    }
+    if (!held || !marks) {
         g_heldLists.forget(*ref);
         return;
     }
@@ -236,6 +249,17 @@ struct SdkRoleReads {
         const std::optional<uint64_t> marks = simplaylist::layoutMarkSequenceIfStore();
         if (ref && marks) g_heldLists.note(*ref, roleListOf(origin), *marks);
     }
+    bool knownRadio(size_t playlist, const jl_router::Origin &origin) {
+        const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist);
+        return ref && g_radios.holds(*ref, roleListOf(origin), [](const simplaylist::PlaylistRef &at, uint64_t mark) {
+                   return simplaylist::playlistSetMark(at) != mark;
+               });
+    }
+    void noteRadio(size_t playlist, const jl_router::Origin &origin) {
+        if (const std::optional<simplaylist::PlaylistRef> ref = playlistRefAt(playlist)) {
+            g_radios.note(*ref, roleListOf(origin), simplaylist::playlistSetMark(*ref));
+        }
+    }
     // One handle each; a metadb handle is one object per location, so equal pointers are the same track.
     bool sameTrack(size_t a, size_t b, size_t item) {
         auto manager = playlist_manager::get();
@@ -243,6 +267,11 @@ struct SdkRoleReads {
         return manager->playlist_get_item_handle(first, a, item) && manager->playlist_get_item_handle(second, b, item) &&
                first == second;
     }
+};
+
+// browserHoldsRadio's: the origin with or without the router.
+struct RadioReads : SdkRoleReads {
+    std::optional<jl_router::Origin> origin(size_t playlist) { return originProperty(playlist); }
 };
 
 }  // namespace
@@ -422,6 +451,11 @@ bool browserHoldsShow(ShowHold &hold) {
     return holdsShow(hold, reads);
 }
 
+BrowserContent browserContent() {
+    SdkHoldReads reads;
+    return reads.browser ? BrowserContent{reads.generation(), reads.setMark()} : BrowserContent{};
+}
+
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
                std::optional<ShowHold> &hold) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
@@ -495,6 +529,17 @@ std::string heldOriginLabel(size_t playlist) {
     return heldLabel(reads, playlist);
 }
 
+bool browserHoldsRadio() {
+#if SIMPLAYLIST_PROBE
+    notePlaylistKindsOwnerRead();
+#endif
+    const std::optional<GUID> owner = simplaylist_config::getSharedConfigGuid(jl_router::kOwnerBrowserKey);
+    const size_t playlist = owner ? SdkPlaylistHost().indexOf(PlaylistRef::fromGuid(*owner)) : SIZE_MAX;
+    if (playlist == SIZE_MAX) return false;
+    RadioReads reads;
+    return !heldRadio(reads, playlist).empty();
+}
+
 std::optional<size_t> browserEchoAt(size_t playlist) {
     SdkRoleReads reads;
     return browserEcho(reads, playlist);
@@ -504,7 +549,13 @@ std::optional<size_t> saveRolePlaylistAt(size_t playlist, const std::string &nam
     if (!browsingOn() || name.empty()) return std::nullopt;
     auto &router = instance().router();
     if (router.roleOf(playlist) == jl_router::Role::None) return std::nullopt;
-    return router.save(playlist, name);
+    // Now Playing's too: a play from the Browser takes its origin along.
+    SdkRoleReads reads;
+    const std::string_view kind = SearchSession::savedRadioKind(heldRadio(reads, playlist));
+    const std::optional<size_t> saved = router.save(playlist, name);
+    const std::optional<PlaylistRef> ref = saved && !kind.empty() ? playlistRefAt(*saved) : std::nullopt;
+    if (ref) markSavedRadio(*ref, kind);
+    return saved;
 }
 
 #if SIMPLAYLIST_PROBE

@@ -13,6 +13,7 @@
 //  K1); each item's action reaches the source. The Go to items (K6): first, with their separator, above Show in Browser;
 //  each left out with no title; their titles are Core/BrowserLinks.h's for the fake's clicked track, a cut one included.
 //  The Go to submenu (S48): its items, their order and separator, what each hands its action; none for a track with nothing.
+//  The radio of the track's own source (S50): last of the Go to items, for one track alone, disabled as the source says.
 //  Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistTrackMenu.mm
@@ -34,6 +35,7 @@
 @property (nonatomic, copy) NSString *album;
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic, copy) NSArray<SimPlaylistGoToTag *> *tags;
+@property (nonatomic, copy) NSArray<SimPlaylistSourceItem *> *sources;
 @property (nonatomic) BOOL showsShowInBrowser;
 @property (nonatomic) BOOL showsRemove;
 @property (nonatomic, copy) NSArray<NSString *> *progress;
@@ -83,6 +85,16 @@
 - (NSArray<SimPlaylistGoToTag *> *)trackMenuGoToTags {
     _reads.push_back("tags");
     return _linksLive && _clickedIndex >= 0 && _tags ? _tags : @[];
+}
+
+- (NSArray<SimPlaylistSourceItem *> *)trackMenuSourceItems {
+    _reads.push_back("sources");
+    return _linksLive && _clickedIndex >= 0 && _sources ? _sources : @[];
+}
+
+- (void)goToSourceClicked:(NSMenuItem *)sender {
+    SimPlaylistSourceItem *item = sender.representedObject;
+    _clicks.push_back(std::string(SourceRelations::relationKind(item.relation)) + ":" + item.provider.UTF8String);
 }
 
 - (void)goToTagClicked:(NSMenuItem *)sender {
@@ -258,7 +270,7 @@ void testMode0Snapshot() {
     NSMenu *menu = build(source, 1);
     CHECK_STR(titlesOf(menu), k7e6fc44Menu, "titles, separators and order as 7e6fc44's");
     CHECK(!menu.autoenablesItems, "no autoenabling");
-    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus",
+    CHECK_STR(joined(source->_reads), "album artist sources tags show remove progress sort style host focus",
               "read in 7e6fc44's order, each once (the Browsing reads first, new), Focus Playing Now after the host's commands");
     NSMenuItem *reload = itemTitled(menu, @"Reload Info");
     NSMenuItem *remove = itemTitled(menu, @"Remove");
@@ -327,7 +339,7 @@ void testMode1() {
         "Reload Info | Remove | - | Sort Selection | Display Style | - | Host A | - | Host B | Decorator C | - | "
         "Focus Playing Now";
     CHECK_STR(titlesOf(menu), "Show in Browser | - | " + selectionMenu, "Show in Browser and a separator, then the rest");
-    CHECK_STR(joined(source->_reads), "album artist tags show remove progress sort style host focus", "read in the same order");
+    CHECK_STR(joined(source->_reads), "album artist sources tags show remove progress sort style host focus", "read in the same order");
     NSMenuItem *show = [menu itemAtIndex:0];
     CHECK(show.target == source && show.action == @selector(showInBrowserClicked:), "it reaches the source's Show action");
     CHECK(show.enabled, "enabled");
@@ -454,6 +466,64 @@ void testActions() {
     CHECK_STR(joined(source->_clicks), "show reload remove focus sort 3", "in order, Reverse with its tag");
 }
 
+SimPlaylistSourceItem *sourceItem(SourceRelations::Relation relation, NSString *title, BOOL enabled) {
+    return [[SimPlaylistSourceItem alloc] initWithTitle:title provider:@"{GUID}" relation:relation enabled:enabled];
+}
+
+// The track's own source's radio (S50), album and artist (S51).
+void testSourceItems() {
+    using SourceRelations::Relation;
+    const auto menuFor = [](BOOL enabled) {
+        FakeTrackMenuSource *source = [[FakeTrackMenuSource alloc] init];
+        source.linksLive = YES;
+        source.clickedIndex = 3;
+        source.album = @"First Light";
+        source.artist = @"The Examples";
+        source.tags = @[tagOf(BrowserLinks::LinkKind::Year, "2001", @"")];
+        source.sources = @[sourceItem(Relation::Radio, @"TIDAL Track Radio", enabled)];
+        return source;
+    };
+    const std::string first = "Go to Album \"First Light\" | Go to Artist \"The Examples\" | Go to | ";
+    g_context = "the source's radio";
+    FakeTrackMenuSource *source = menuFor(YES);
+    NSMenu *menu = build(source, 1);
+    CHECK_STR(titlesOf(menu), first + "TIDAL Track Radio | - | " + k7e6fc44Menu, "after the Go to items, before their separator");
+    NSMenuItem *radio = itemTitled(menu, @"TIDAL Track Radio");
+    CHECK(radio.enabled, "enabled");
+    CHECK([NSApp sendAction:radio.action to:radio.target from:radio], "sent");
+    CHECK_STR(joined(source->_clicks), "radio:{GUID}", "with its provider and what it is");
+
+    g_context = "a source signed out";
+    CHECK(!itemTitled(build(menuFor(NO), 1), @"TIDAL Track Radio").enabled, "there, disabled");
+
+    g_context = "a selection of two";
+    CHECK(itemTitled(build(menuFor(YES), 2), @"TIDAL Track Radio") == nil, "a radio is one track's");
+
+    g_context = "the source's album and artist";
+    FakeTrackMenuSource *linked = menuFor(YES);
+    linked.sources = @[sourceItem(Relation::Album, @"Go to Album \"First Light\" on TIDAL", YES),
+                       sourceItem(Relation::Artist, @"Go to Artist \"The Examples\" on TIDAL", YES),
+                       sourceItem(Relation::Radio, @"TIDAL Track Radio", YES)];
+    const std::string both = "Go to Album \"First Light\" | Go to Album \"First Light\" on TIDAL | "
+                             "Go to Artist \"The Examples\" | Go to Artist \"The Examples\" on TIDAL | Go to | ";
+    NSMenu *four = build(linked, 1);
+    CHECK_STR(titlesOf(four), both + "TIDAL Track Radio | - | " + k7e6fc44Menu, "each under Local's, the radio last");
+    for (NSString *title in @[@"Go to Album \"First Light\"", @"Go to Album \"First Light\" on TIDAL",
+                              @"Go to Artist \"The Examples\" on TIDAL"]) {
+        NSMenuItem *item = itemTitled(four, title);
+        CHECK([NSApp sendAction:item.action to:item.target from:item], "sent");
+    }
+    CHECK_STR(joined(linked->_clicks), "album album:{GUID} artist:{GUID}", "Local's item stays Local's");
+    CHECK(itemTitled(build(linked, 2), @"Go to Album \"First Light\" on TIDAL") != nil, "there for a selection, as Local's");
+
+    g_context = "a radio alone";
+    FakeTrackMenuSource *alone = menuFor(YES);
+    alone.album = @"";
+    alone.artist = @"";
+    alone.tags = @[];
+    CHECK_STR(titlesOf(build(alone, 1)), std::string("TIDAL Track Radio | - | ") + k7e6fc44Menu, "with its separator");
+}
+
 }  // namespace
 
 int main() {
@@ -464,6 +534,7 @@ int main() {
         testMode1();
         testGoToItems();
         testGoToTags();
+        testSourceItems();
         testActions();
     }
     TEST_MAIN_END();

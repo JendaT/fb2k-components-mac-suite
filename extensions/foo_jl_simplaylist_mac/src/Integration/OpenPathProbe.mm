@@ -63,6 +63,7 @@
 #import "../UI/JLFileInfoController.h"
 #import "../UI/JLSearchStripView.h"
 #import "../UI/PreferencesMenu.h"
+#import "../UI/SimPlaylistController+Links.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
@@ -26080,6 +26081,7 @@ struct StreamRun {
     size_t local = SIZE_MAX;            // the session's sources
     size_t fakes[fake::kSlots] = {SIZE_MAX, SIZE_MAX, SIZE_MAX};
     size_t at = 0;                      // the step
+    size_t sourceAt = 0;                // then the source step (S50)
     size_t pick = 0;                    // the next text's pick
     std::vector<std::string> keys;      // the step's text, key by key (never logged)
     uint64_t lastKeyNs = 0;
@@ -26751,10 +26753,476 @@ void (*const kStreamSteps[])(FlowRunPtr) = {streamPages50, streamPages200, strea
                                             streamSingle,  streamAlbum,    streamList};
 constexpr size_t kStreamStepCount = sizeof(kStreamSteps) / sizeof(kStreamSteps[0]);
 
+// --- A source's own radio, album and artist (S50, S51) ---
+//
+// Nothing is typed: the Browser goes to what Fake A says of its own tracks, by the element's navigation, the Browser panel's
+// track menu and a link's click. A step's line is "# search_stream_source", apart from the typed steps' lines.
+
+constexpr size_t kSourceRadioTracks = 6;  // Fake A's radio: its first tracks, the seed among them
+constexpr NSInteger kSourceSeed = 2;
+const char *const kSourceNoRadio = "No radio for this track";  // the provider's words, as TIDAL's
+const char *const kSourceOffline = "Fake A is offline";
+
+void streamSourceLine(FlowRunPtr run, const char *step, bool ok, const std::string &fields) {
+    const bool playing = routerPlaying();
+    const bool good = ok && !playing && g_guardStops == 0;
+    note("search_stream_source", "index=%lu step=%s ok=%d playing=%d guard_stops=%u %s", (unsigned long)run->index, step,
+         good ? 1 : 0, playing ? 1 : 0, g_guardStops, fields.c_str());
+    run->steps++;
+    if (good) run->passed++;
+    run->streamRun->sourceAt++;
+    flowAfter(run, kBetweenTrialsMs, ^{
+        flowStreamNext(run);
+    });
+}
+
+// Fake A's tracks from first on.
+metadb_handle_list streamSourceTracks(const FlowRun &run, size_t first, size_t count) {
+    metadb_handle_list tracks;
+    for (size_t i = first; i < first + count && i < run.streamRun->tracks[0].get_count(); i++) {
+        tracks.add_item(run.streamRun->tracks[0][i]);
+    }
+    return tracks;
+}
+
+struct StreamSourceAt {
+    RouterList list;
+    uint64_t gen = 0;
+};
+StreamSourceAt streamSourceNow() {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    return {routerList(browser), origin ? origin->gen : 0};
+}
+
+// Till the Browser has a newer Show than at's, then a quiet moment for its flush and the strip's hop.
+void streamSourceAwait(FlowRunPtr run, StreamSourceAt at, void (^then)(bool came)) {
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return ![run->element probeNavigating] && streamSourceNow().gen != at.gen;
+    }, ^(bool came) {
+        flowAfter(run, kFlowQuietMs, ^{
+            then(came);
+        });
+    });
+}
+
+// The Browser panel's kind and style, and the strip's lit icon: both the kind's own style.
+std::string streamSourceKind(const FlowRun &run, simplaylist::PlaylistKind kind, const char *prefix, bool *ok) {
+    NSDictionary *pin = [flowBrowserPanel(run) probeKindPin];
+    const long style = simplaylist::kindShownStyle(simplaylist::loadKindStyle(kind), (long)simplaylist::loadDisplayStyle());
+    const std::string shown = [pin[@"kind"] description].UTF8String ?: "-";
+    const long viewStyle = pin[@"view_style"] ? [pin[@"view_style"] longValue] : -1;
+    const long lit = (long)run.element.strip.litStyle;
+    *ok = shown == simplaylist::kindName(kind) && viewStyle == style && lit == style;
+    return formatted("%skind=%s %sstyle=%ld %slit=%ld %swant_style=%ld", prefix, shown.c_str(), prefix, viewStyle, prefix, lit,
+                     prefix, style);
+}
+
+// What a Show of Fake A's gave: its list, the entity naming the seed and never the id related() gave, the label, the seed
+// focused, one resolve() of a related id.
+std::string streamSourceShown(const FlowRun &run, SourceRelations::Relation relation, const metadb_handle_ptr &seed,
+                              const std::string &label, const metadb_handle_list &want, bool *ok) {
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    const std::optional<jl_router::Origin> origin = routerOrigin(browser);
+    const RouterList list = routerList(browser);
+    const std::string entity = streamEntity(0) + "/" + std::string(SourceRelations::relationKind(relation)) + "/" +
+                               SourceRelations::relationSeed(seed->get_path());
+    const bool listOk = sameList(list, routerListOf(want));
+    const bool entityOk = origin && origin->entity == entity;
+    const bool labelOk = origin && origin->label == label;
+    const bool idAbsent = origin && (origin->source + "\n" + origin->label + "\n" + origin->query + "\n" + origin->entity)
+                                            .find(fake::kRelatedId) == std::string::npos;
+    metadb_handle_ptr focused;
+    const bool focus = browser != SIZE_MAX && playlist_manager::get()->playlist_get_focus_item_handle(focused, browser);
+    const t_size seedAt = want.find_item(seed);
+    const bool focusOk = focus && flowTrackId(focused) == flowTrackId(seedAt == SIZE_MAX ? want[0] : seed);
+    const fake::Stats asked = fake::stats(0);
+    const bool refsOk = asked.resolves == 1 && asked.relatedRefs == 1;
+    *ok = listOk && entityOk && labelOk && idAbsent && focusOk && refsOk;
+    return formatted("count=%zu want=%zu list_ok=%d entity_ok=%d label_ok=%d id_absent=%d focus_ok=%d resolves=%llu "
+                     "related_refs=%llu",
+                     list.count, (size_t)want.get_count(), listOk ? 1 : 0, entityOk ? 1 : 0, labelOk ? 1 : 0, idAbsent ? 1 : 0,
+                     focusOk ? 1 : 0, (unsigned long long)asked.resolves, (unsigned long long)asked.relatedRefs);
+}
+
+bool streamSourceGo(const FlowRun &run, const metadb_handle_ptr &seed, const std::string &label) {
+    BrowserLinks::Navigation go;
+    go.provider = streamEntity(0);
+    go.relation = SourceRelations::Relation::Radio;
+    go.target.label = label;
+    go.location = seed->get_path();
+    go.subsong = seed->get_subsong_index();
+    go.fromBrowserPanel = true;
+    [(id<SimPlaylistSearchFieldOwner>)run.element navigateTo:go];
+    return [run.element probeNavigating];
+}
+
+// The radio in the Browser, its own style and lit icon; Cmd+Z gives the search view's back with the list before, Cmd+Shift+Z
+// the radio's.
+void streamSourceRadio(FlowRunPtr run) {
+    const metadb_handle_list want = streamSourceTracks(*run, 0, kSourceRadioTracks);
+    const metadb_handle_ptr seed = want[kSourceSeed];
+    const std::string label = SourceRelations::radioLabel("Seed");
+    fake::setRelated(0, jl_relation_radio, want);
+    fake::resetStats();
+    const StreamSourceAt at = streamSourceNow();
+    streamSourceGo(*run, seed, label);
+    streamSourceAwait(run, at, ^(bool came) {
+        bool shownOk = false, kindOk = false;
+        const std::string shown = streamSourceShown(*run, SourceRelations::Relation::Radio, seed, label, want, &shownOk);
+        const std::string kind = streamSourceKind(*run, simplaylist::PlaylistKind::Radio, "", &kindOk);
+        SimPlaylistController *panel = flowBrowserPanel(*run);
+        const RouterList after = streamSourceNow().list;
+        const bool keyUndo = routerUndoKey(*run->router, panel.playlistView, false);
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool undo = keyUndo && sameList(streamSourceNow().list, at.list);
+            bool backOk = false;
+            const std::string back = streamSourceKind(*run, simplaylist::PlaylistKind::Search, "undo_", &backOk);
+            const bool keyRedo = routerUndoKey(*run->router, panel.playlistView, true);
+            flowAfter(run, kFlowQuietMs, ^{
+                const bool redo = keyRedo && sameList(streamSourceNow().list, after);
+                bool againOk = false;
+                const std::string again = streamSourceKind(*run, simplaylist::PlaylistKind::Radio, "redo_", &againOk);
+                routerRestoreResponder(*run->router);
+                streamSourceLine(run, "source_radio", came && shownOk && kindOk && undo && backOk && redo && againOk,
+                                 formatted("came=%d undo=%d redo=%d kinds_ok=%d ", came ? 1 : 0, undo ? 1 : 0, redo ? 1 : 0,
+                                           kindOk && backOk && againOk ? 1 : 0) +
+                                     shown + " " + kind + " " + back + " " + again);
+            });
+        });
+    });
+}
+
+NSMenuItem *streamSourceItem(NSMenu *menu, SourceRelations::Relation relation) {
+    for (NSMenuItem *item in menu.itemArray) {
+        if (item.action != @selector(goToSourceClicked:)) continue;
+        if (((SimPlaylistSourceItem *)item.representedObject).relation == relation) return item;
+    }
+    return nil;
+}
+
+// How many of Local's Go to Album and Go to Artist have the source's right under them; -1 when one hasn't.
+int streamSourcePairs(NSMenu *menu) {
+    int pairs = 0;
+    NSArray<NSMenuItem *> *items = menu.itemArray;
+    for (NSUInteger i = 0; i < items.count; i++) {
+        if (items[i].action != @selector(goToAlbumClicked:) && items[i].action != @selector(goToArtistClicked:)) continue;
+        NSString *want = [items[i].title stringByAppendingFormat:@" on %s", fake::name(0)];
+        if (i + 1 >= items.count || ![items[i + 1].title isEqualToString:want]) return -1;
+        pairs++;
+    }
+    return pairs;
+}
+
+// The same radio again from the Browser panel's track menu: the source is asked again and the Browser written again.
+void streamSourceMenu(FlowRunPtr run) {
+    const metadb_handle_list want = streamSourceTracks(*run, 0, kSourceRadioTracks);
+    const metadb_handle_ptr seed = want[1];
+    fake::setRelated(0, jl_relation_album, streamSourceTracks(*run, 6, 3));
+    fake::setRelated(0, jl_relation_artist, streamSourceTracks(*run, 0, 9));
+    fake::resetStats();
+    NSMenu *menu = [flowBrowserPanel(*run) probeTrackMenuAt:1];
+    NSMenuItem *radio = streamSourceItem(menu, SourceRelations::Relation::Radio);
+    const bool titled = [radio.title isEqualToString:[NSString stringWithFormat:@"%s Track Radio", fake::name(0)]];
+    const bool enabled = radio.enabled;
+    const int pairs = streamSourcePairs(menu);
+    pfc::string8 title;
+    titleformat_object::ptr script;
+    titleformat_compiler::get()->compile_safe(script, "%title%");
+    seed->format_title(nullptr, title, script, nullptr);
+    const std::string label = SourceRelations::radioLabel(title.c_str());
+    const StreamSourceAt at = streamSourceNow();
+    const bool sent = radio && [NSApp sendAction:radio.action to:radio.target from:radio];
+    streamSourceAwait(run, at, ^(bool came) {
+        (void)menu;  // its items' target reads what the menu was built for
+        bool shownOk = false, kindOk = false;
+        const std::string shown = streamSourceShown(*run, SourceRelations::Relation::Radio, seed, label, want, &shownOk);
+        const std::string kind = streamSourceKind(*run, simplaylist::PlaylistKind::Radio, "", &kindOk);
+        streamSourceLine(run, "source_menu", titled && enabled && pairs > 0 && sent && came && shownOk && kindOk,
+                         formatted("titled=%d enabled=%d pairs=%d sent=%d came=%d kinds_ok=%d ", titled ? 1 : 0, enabled ? 1 : 0,
+                                   pairs, sent ? 1 : 0, came ? 1 : 0, kindOk ? 1 : 0) + shown + " " + kind);
+    });
+}
+
+// An edit of the Browser that holds the radio, and the kind it has to leave.
+struct StreamSourceEdit {
+    const char *prefix;
+    simplaylist::PlaylistKind kind;
+    bool original;  // the list is the radio's own, in its order, after it
+    std::function<bool(size_t browser)> act;
+};
+
+void streamSourceEdits(FlowRunPtr run, std::shared_ptr<const std::vector<StreamSourceEdit>> edits, size_t at, RouterList radio,
+                       bool ok, std::string fields) {
+    if (at == edits->size()) {
+        routerRestoreResponder(*run->router);
+        streamSourceLine(run, "source_sorted", ok, fields);
+        return;
+    }
+    const bool acted = (*edits)[at].act(rolePlaylist(jl_router::Role::Browser));
+    flowAfter(run, kFlowQuietMs, ^{
+        const StreamSourceEdit &edit = (*edits)[at];
+        const bool list = sameList(streamSourceNow().list, radio) == edit.original;
+        bool kindOk = false;
+        const std::string kind = streamSourceKind(*run, edit.kind, edit.prefix, &kindOk);
+        streamSourceEdits(run, edits, at + 1, radio, ok && acted && list && kindOk,
+                          fields + formatted("%sdone=%d %slist_ok=%d ", edit.prefix, acted ? 1 : 0, edit.prefix, list ? 1 : 0) +
+                              kind + " ");
+    });
+}
+
+// The radio in the Browser reversed, as a sort does: still a radio, its label gone as any sorted list's. Cmd+Z gives its own
+// order back, a radio still. A track removed ends it and Cmd+Z brings it back, and so with one added.
+void streamSourceSorted(FlowRunPtr run) {
+    using simplaylist::PlaylistKind;
+    const auto undo = [run](size_t) { return routerUndoKey(*run->router, flowBrowserPanel(*run).playlistView, false); };
+    const auto edits = std::make_shared<std::vector<StreamSourceEdit>>(std::vector<StreamSourceEdit>{
+        {"sort_", PlaylistKind::Radio, false, [](size_t browser) {
+             auto manager = playlist_manager::get();
+             std::vector<t_size> order(manager->playlist_get_item_count(browser));
+             for (size_t i = 0; i < order.size(); i++) order[i] = order.size() - 1 - i;
+             manager->playlist_undo_backup(browser);
+             return manager->playlist_reorder_items(browser, order.data(), order.size()) &&
+                    simplaylist::heldOriginLabel(browser).empty();
+         }},
+        {"unsort_", PlaylistKind::Radio, true, undo},
+        {"less_", PlaylistKind::Search, false, [](size_t browser) {
+             auto manager = playlist_manager::get();
+             manager->playlist_undo_backup(browser);
+             return manager->playlist_remove_items(browser, pfc::bit_array_one(0));
+         }},
+        {"unless_", PlaylistKind::Radio, true, undo},
+        {"more_", PlaylistKind::Search, false, [run](size_t browser) {
+             auto manager = playlist_manager::get();
+             manager->playlist_undo_backup(browser);
+             return manager->playlist_add_items(browser, streamSourceTracks(*run, kSourceRadioTracks, 1), pfc::bit_array_false());
+         }},
+        {"unmore_", PlaylistKind::Radio, true, undo},
+    });
+    streamSourceEdits(run, edits, 0, streamSourceNow().list, true, "");
+}
+
+constexpr int64_t kSourceSlowMs = 1500;
+constexpr int64_t kSourceNewerMs = 200;
+
+// A radio that takes a while, and meanwhile another Show in the Browser: that one stays, and the late one says nothing.
+void streamSourceLate(FlowRunPtr run) {
+    fake::setRelated(0, jl_relation_radio, streamSourceTracks(*run, 0, kSourceRadioTracks), "", jl_source_ok, kSourceSlowMs);
+    fake::resetStats();
+    const StreamSourceAt before = streamSourceNow();
+    const bool began = streamSourceGo(*run, run->streamRun->tracks[0][0], SourceRelations::radioLabel("Late"));
+    flowAfter(run, kSourceNewerMs, ^{
+        const bool waiting = [run->element probeNavigating];
+        const metadb_handle_list newer = streamSourceTracks(*run, 4, 5);
+        simplaylist::routerProbeInstance().router().show(newer, routerShowOrigin("Newer"));
+        const StreamSourceAt at = streamSourceNow();
+        flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+            return ![run->element probeNavigating];
+        }, ^(bool ended) {
+            flowAfter(run, kFlowQuietMs, ^{
+                const StreamSourceAt now = streamSourceNow();
+                const bool shown = at.gen != before.gen && sameList(at.list, routerListOf(newer));
+                const bool kept = now.gen == at.gen && sameList(now.list, at.list);
+                const fake::Stats asked = fake::stats(0);
+                streamSourceLine(run, "source_late", began && waiting && ended && shown && kept && asked.relatedRefs == 1,
+                                 formatted("began=%d waiting=%d ended=%d newer=%d kept=%d related_refs=%llu", began ? 1 : 0,
+                                           waiting ? 1 : 0, ended ? 1 : 0, shown ? 1 : 0, kept ? 1 : 0,
+                                           (unsigned long long)asked.relatedRefs));
+            });
+        });
+    });
+}
+
+// No radio: the provider's words in the strip, the Browser as it was.
+void streamSourceFailed(FlowRunPtr run) {
+    fake::setRelated(0, jl_relation_radio, metadb_handle_list(), kSourceNoRadio);
+    fake::resetStats();
+    const StreamSourceAt at = streamSourceNow();
+    const bool began = streamSourceGo(*run, run->streamRun->tracks[0][0], SourceRelations::radioLabel("Seed"));
+    flowWait(run, nowNs(), kFlowShowWaitNs, ^bool {
+        return ![run->element probeNavigating];
+    }, ^(bool ended) {
+        flowAfter(run, kFlowQuietMs, ^{
+            const bool line = streamStripHas(*run, kSourceNoRadio);
+            const StreamSourceAt now = streamSourceNow();
+            const bool kept = now.gen == at.gen && sameList(now.list, at.list);
+            streamSourceLine(run, "source_failed", began && ended && line && kept,
+                             formatted("began=%d ended=%d line_ok=%d kept=%d resolves=%llu", began ? 1 : 0, ended ? 1 : 0,
+                                       line ? 1 : 0, kept ? 1 : 0, (unsigned long long)fake::stats(0).resolves));
+        });
+    });
+}
+
+// Whether the Browser holds an artist of Local's.
+bool streamSourceLocalArtist() {
+    const std::optional<jl_router::Origin> origin = routerOrigin(rolePlaylist(jl_router::Role::Browser));
+    const std::string local = std::string(simplaylist::search::localSourceGuidText()) + "/artist/";
+    return origin && origin->entity.compare(0, local.size(), local) == 0;
+}
+
+// The first row of the Browser whose track has a name of that kind, as Local's link reads it; -1 for none.
+NSInteger streamSourceRow(BrowserLinks::LinkKind kind, metadb_handle_ptr &track, std::string &label) {
+    metadb_handle_list items;
+    const size_t browser = rolePlaylist(jl_router::Role::Browser);
+    if (browser == SIZE_MAX) return -1;
+    // The stream launch builds no reference, so run.groupScript isn't set.
+    const titleformat_object::ptr script = simplaylist::TitleFormatHelper::compileWithFallback(LocalGroups::kScript, nullptr);
+    playlist_manager::get()->playlist_get_all_items(browser, items);
+    for (size_t i = 0; i < items.get_count(); i++) {
+        pfc::string8 text;
+        if (!items[i]->format_title(nullptr, text, script, nullptr)) continue;
+        label = BrowserLinks::linkTarget(kind, LocalGroups::split(text.c_str())).label;
+        if (label.empty()) continue;
+        track = items[i];
+        return (NSInteger)i;
+    }
+    return -1;
+}
+
+// A click on the link in the Browser panel, as the view ends its wait: Fake A's album, or its artist.
+void streamSourceLink(FlowRunPtr run, const char *step, BrowserLinks::LinkKind kind, metadb_handle_list want) {
+    metadb_handle_ptr seed;
+    std::string label;
+    const NSInteger row = streamSourceRow(kind, seed, label);
+    if (row < 0) {
+        streamSourceLine(run, step, false, "why=no_row");
+        return;
+    }
+    fake::resetStats();
+    const StreamSourceAt at = streamSourceNow();
+    [flowBrowserPanel(*run) goToLink:kind value:@"" atIndex:row];
+    const uint64_t asks = fake::stats(0).relatedAsks;
+    streamSourceAwait(run, at, ^(bool came) {
+        bool shownOk = false, kindOk = false;
+        const std::string shown = streamSourceShown(*run, *BrowserLinks::linkRelation(kind), seed, label, want, &shownOk);
+        const std::string shownKind = streamSourceKind(*run, simplaylist::PlaylistKind::Search, "", &kindOk);
+        streamSourceLine(run, step, came && shownOk && kindOk,
+                         formatted("came=%d kinds_ok=%d asks=%llu ", came ? 1 : 0, kindOk ? 1 : 0, (unsigned long long)asks) +
+                             shown + " " + shownKind);
+    });
+}
+
+void streamSourceAlbum(FlowRunPtr run) {
+    streamSourceLink(run, "source_album", BrowserLinks::LinkKind::Album, streamSourceTracks(*run, 6, 3));
+}
+
+void streamSourceArtist(FlowRunPtr run) {
+    streamSourceLink(run, "source_artist", BrowserLinks::LinkKind::Artist, streamSourceTracks(*run, 0, 9));
+}
+
+// An artist link of Fake A's whose resolve ends offline: on to Local's artist, with no word of Fake A's.
+void streamSourceOffline(FlowRunPtr run) {
+    metadb_handle_ptr seed;
+    std::string label;
+    const NSInteger row = streamSourceRow(BrowserLinks::LinkKind::Artist, seed, label);
+    if (row < 0) {
+        streamSourceLine(run, "source_offline", false, "why=no_row");
+        return;
+    }
+    fake::setRelated(0, jl_relation_artist, metadb_handle_list(), kSourceOffline, jl_source_offline);
+    fake::resetStats();
+    const StreamSourceAt at = streamSourceNow();
+    [flowBrowserPanel(*run) goToLink:BrowserLinks::LinkKind::Artist value:@"" atIndex:row];
+    streamSourceAwait(run, at, ^(bool came) {
+        const bool toLocal = streamSourceLocalArtist();
+        const bool silent = !streamStripHas(*run, kSourceOffline);
+        const uint64_t refs = fake::stats(0).relatedRefs;
+        streamSourceLine(run, "source_offline", came && toLocal && silent && refs == 1,
+                         formatted("came=%d to_local=%d silent=%d related_refs=%llu", came ? 1 : 0, toLocal ? 1 : 0,
+                                   silent ? 1 : 0, (unsigned long long)refs));
+    });
+}
+
+// Saved from a radio of Fake A's, then from one of TIDAL's, by its GUID in the origin, once it was reversed as by a sort: only
+// the second is marked, and is of the Radio kind in any panel. The mark goes into the overlay, and both playlists go again.
+void streamSourceSave(FlowRunPtr run) {
+    const metadb_handle_list tracks = streamSourceTracks(*run, 0, kSourceRadioTracks);
+    const auto show = [&](const std::string &guid) {
+        jl_router::Origin origin = routerShowOrigin("Radio: Seed");
+        origin.entity = guid + "/radio/probe";
+        simplaylist::routerProbeInstance().router().show(tracks, origin);
+        return rolePlaylist(jl_router::Role::Browser);
+    };
+    const auto refOf = [](std::optional<size_t> playlist) -> std::optional<simplaylist::PlaylistRef> {
+        if (!playlist) return std::nullopt;
+        return simplaylist::PlaylistRef::fromGuid(playlist_manager_v5::get()->playlist_get_guid(*playlist));
+    };
+    const auto marks = [] { return simplaylist_config::getSharedConfigString(jl_kinds::kKindsKey, ""); };
+    configOverlay().setOn(true);
+    const auto plain = refOf(simplaylist::saveRolePlaylistAt(show(streamEntity(0)), "probe radio"));
+    const bool unmarked = plain && marks().empty();
+    const size_t browser = show(std::string(SearchSession::kKnownSources[0]));
+    std::vector<t_size> order(browser == SIZE_MAX ? 0 : playlist_manager::get()->playlist_get_item_count(browser));
+    for (size_t i = 0; i < order.size(); i++) order[i] = order.size() - 1 - i;
+    const bool sorted = browser != SIZE_MAX &&
+                        playlist_manager::get()->playlist_reorder_items(browser, order.data(), order.size());
+    const auto saved = refOf(simplaylist::saveRolePlaylistAt(browser, "probe radio 2"));
+    const bool marked = saved && marks() == simplaylist::withRadioMark("", *saved, jl_kinds::kKindRadioTidal);
+    flowAfter(run, kFlowQuietMs, ^{
+        const auto kindOf = [](const std::optional<simplaylist::PlaylistRef> &ref) {
+            return simplaylist::resolvePanelKindPin(simplaylist::KindRoleBind::None, ref, std::nullopt).kind;
+        };
+        const bool kinds = plain && saved && kindOf(plain) == simplaylist::PlaylistKind::Main &&
+                           kindOf(saved) == simplaylist::PlaylistKind::Radio;
+        configOverlay().remove(jl_kinds::kKindsKey);
+        configOverlay().setOn(false);
+        simplaylist::playlistKindsChanged();
+        unsigned removed = 0;
+        for (const auto &ref : {plain, saved}) {
+            const size_t at = ref ? playlistIndexOfGuidText(ref->toString()) : SIZE_MAX;
+            if (at != SIZE_MAX && playlist_manager::get()->remove_playlist(at)) removed++;
+        }
+        streamSourceLine(run, "source_save", unmarked && sorted && marked && kinds && removed == 2,
+                         formatted("unmarked=%d sorted=%d marked=%d kinds_ok=%d removed=%u", unmarked ? 1 : 0, sorted ? 1 : 0,
+                                   marked ? 1 : 0, kinds ? 1 : 0, removed));
+    });
+}
+
+// Signed out: the radio item there and grey, no album or artist of the source's, and an artist link goes to Local.
+void streamSourceSignedOut(FlowRunPtr run) {
+    metadb_handle_ptr seed;
+    std::string label;
+    const NSInteger row = streamSourceRow(BrowserLinks::LinkKind::Artist, seed, label);
+    if (row < 0) {
+        streamSourceLine(run, "source_signed_out", false, "why=no_row");
+        return;
+    }
+    fake::Script out = hostQuiet();
+    out.mode = fake::Mode::SignedOut;
+    fake::setScript(0, out);
+    fake::resetStats();
+    NSMenu *menu = [flowBrowserPanel(*run) probeTrackMenuAt:row];
+    NSMenuItem *radio = streamSourceItem(menu, SourceRelations::Relation::Radio);
+    const bool grey = radio && !radio.enabled;
+    const bool localOnly = !streamSourceItem(menu, SourceRelations::Relation::Album) &&
+                           !streamSourceItem(menu, SourceRelations::Relation::Artist);
+    const StreamSourceAt at = streamSourceNow();
+    [flowBrowserPanel(*run) goToLink:BrowserLinks::LinkKind::Artist value:@"" atIndex:row];
+    streamSourceAwait(run, at, ^(bool came) {
+        const bool toLocal = streamSourceLocalArtist();
+        const uint64_t resolves = fake::stats(0).resolves;
+        fake::setScript(0, hostQuiet());
+        fake::clearRelated(0);
+        streamSourceLine(run, "source_signed_out", grey && localOnly && came && toLocal && resolves == 0,
+                         formatted("grey=%d local_only=%d came=%d to_local=%d resolves=%llu", grey ? 1 : 0, localOnly ? 1 : 0,
+                                   came ? 1 : 0, toLocal ? 1 : 0, (unsigned long long)resolves));
+    });
+}
+
+void (*const kStreamSourceSteps[])(FlowRunPtr) = {streamSourceRadio,  streamSourceMenu,   streamSourceSorted,
+                                                  streamSourceLate,   streamSourceFailed, streamSourceAlbum,
+                                                  streamSourceArtist, streamSourceOffline, streamSourceSave,
+                                                  streamSourceSignedOut};
+constexpr size_t kStreamSourceStepCount = sizeof(kStreamSourceSteps) / sizeof(kStreamSourceSteps[0]);
+
 void flowStreamNext(FlowRunPtr run) {
     flowGuard(run, ^{
         if (run->streamRun->at < kStreamStepCount) {
             kStreamSteps[run->streamRun->at](run);
+            return;
+        }
+        if (run->streamRun->sourceAt < kStreamSourceStepCount) {
+            kStreamSourceSteps[run->streamRun->sourceAt](run);
             return;
         }
         for (const auto &[lines, cost] : run->streamRun->costs.costs()) {
@@ -27044,6 +27512,11 @@ void runSearchFlowTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 //             the switch in the target's style and one derive in each switching panel's open; the jl_style=list panel
 //             List; the embedded Browser Rows by its role
 //   k10_off   Browsing pinned off (browsingChanged): the classic panel Main, List; k10_on: on again, Rows (A.4 case a)
+//   k12_radio a source's radio put into the Browser as a Show does (its undo point, the tracks, the origin), the Radio kind's
+//             style pinned to Grid to tell it from the search view's: Radio, Grid
+//   k12_undo  the host's undo on the active Browser, two switches and no item event (D303): Search, Rows; k12_redo: Radio,
+//             Grid; k12_end: undone again and the pin back: Search, Rows. The embedded Browser shows no playlist, so it isn't
+//             asked again and its style isn't judged here
 //   cleanup   D removed
 // A step's settle: at least kFirstSettledPollMs, then no draw for kSettledQuietNs with no detection, edit work or art
 // out, else kTrialTimeoutNs. A step counts the opens (the session's rebuild scope, on main) and the derives inside them:
@@ -27536,7 +28009,48 @@ std::vector<KindsStep> kindsMainSteps() {
     return steps;
 }
 
+constexpr size_t kKindsRadioTracks = 40;
+
+// The router doesn't have this trial's Browser (K15), so its Show is done by hand.
+std::string kindsShowRadio(const KindsRun &run) {
+    auto manager = playlist_manager::get();
+    const size_t browser = playlistIndexOfGuidText(g_kindsBrowserGuid);
+    const size_t f10k = playlistIndexOfGuidText(run.f10k);
+    if (browser == SIZE_MAX || f10k == SIZE_MAX) return "no_playlist";
+    metadb_handle_list tracks;
+    for (size_t i = 0; i < kKindsRadioTracks; i++) {
+        metadb_handle_ptr handle;
+        if (!manager->playlist_get_item_handle(handle, f10k, i)) return "no_track";
+        tracks.add_item(handle);
+    }
+    const RouterList list = routerListOf(tracks);
+    jl_router::Origin origin = routerShowOrigin("Radio: Seed");
+    origin.entity = std::string(SearchSession::kKnownSources[0]) + "/radio/probe";
+    origin.gen = 1;
+    origin.hasList = true;
+    origin.count = list.count;
+    origin.order = list.routerOrder;
+    const std::optional<std::string> encoded = jl_router::encodeOrigin(origin);
+    if (!encoded) return "no_origin";
+    manager->playlist_undo_backup(browser);
+    manager->playlist_clear(browser);
+    manager->playlist_add_items(browser, tracks, pfc::bit_array_false());
+    pfc::array_t<uint8_t> bytes;
+    bytes.set_size(encoded->size());
+    for (size_t i = 0; i < encoded->size(); i++) bytes[i] = (uint8_t)(*encoded)[i];
+    playlist_manager_v2::get()->playlist_set_property(browser, jl_router::kOriginProperty, bytes);
+    return "";
+}
+
+std::string kindsBrowserUndo(bool redo) {
+    const size_t browser = playlistIndexOfGuidText(g_kindsBrowserGuid);
+    if (browser == SIZE_MAX) return "no_playlist";
+    auto manager = playlist_manager::get();
+    return (redo ? manager->playlist_redo_restore(browser) : manager->playlist_undo_restore(browser)) ? "" : "no_undo";
+}
+
 std::vector<KindsStep> kindsSearchSteps() {
+    using simplaylist::kDisplayStyleGrid;
     using simplaylist::kDisplayStyleList;
     using simplaylist::kDisplayStyleRows;
     std::vector<KindsStep> steps = {
@@ -27558,6 +28072,17 @@ std::vector<KindsStep> kindsSearchSteps() {
              configOverlay().pinInt(jl_router::kModeKey, 1);
              simplaylist::browsingChanged();
              return std::string();
+         }},
+        {"k12_radio", kDisplayStyleGrid, kDisplayStyleList, false, [](KindsRun &run) {
+             configOverlay().pinInt(simplaylist_config::kRadioDisplayStyle, simplaylist::kDisplayStyleGrid);
+             return kindsShowRadio(run);
+         }},
+        {"k12_undo", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) { return kindsBrowserUndo(false); }},
+        {"k12_redo", kDisplayStyleGrid, kDisplayStyleList, false, [](KindsRun &) { return kindsBrowserUndo(true); }},
+        {"k12_end", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
+             const std::string why = kindsBrowserUndo(false);
+             configOverlay().pinInt(simplaylist_config::kRadioDisplayStyle, simplaylist_config::kDefaultRadioDisplayStyle);
+             return why;
          }},
         {"cleanup", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {
              kindsCleanup(run);
@@ -30383,6 +30908,7 @@ void runNextTrial() {
 // A2a (display-profiles design A.9, I4): linked_display_style and search_display_style too, their defaults (1, Rows; -1,
 // "Same as Playlists") unless the plan pins them, so the daily profile's kind styles never reach a trial. The marks key,
 // jl.playlist.kinds, is a string: startPlan pins it to "" beside these.
+// S50: radio_display_style too, its default (1, Rows), as the other two kinds'.
 // U3-1 P6: search_split_local too, 0 (Local as one source) unless the plan pins it.
 // S43 (K2): search_mode too, 0 (Preview) unless the plan pins it, so a daily profile in Instant can't fill the Browser in
 // the Preview launches.
@@ -30400,6 +30926,7 @@ void pinStyleSettings(id field) {
         {simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine},
         {simplaylist_config::kLinkedDisplayStyle, simplaylist_config::kDefaultLinkedDisplayStyle},
         {simplaylist_config::kSearchDisplayStyle, simplaylist_config::kDefaultSearchDisplayStyle},
+        {simplaylist_config::kRadioDisplayStyle, simplaylist_config::kDefaultRadioDisplayStyle},
         {simplaylist_config::kSearchSplitLocal, simplaylist_config::kDefaultSearchSplitLocal},
         {simplaylist_config::kSearchMode, simplaylist_config::kDefaultSearchMode},
     };

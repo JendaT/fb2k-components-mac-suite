@@ -35,6 +35,7 @@ struct FakeReads {
     size_t browserCount = 10;
     uint64_t browserOrder = 0;  // the list the Browser holds; FakeReads() makes it the one its origin records
     bool known = false;         // W18b: whether the memo knows the Browser holds its origin's list
+    bool radio = false;         // S50: whether it held its origin's radio and no track came or went since
     bool same = true;
     std::vector<std::string> log;
 
@@ -83,6 +84,11 @@ struct FakeReads {
         return known;
     }
     void noteHeld(size_t playlist, const jl_router::Origin &) { log.push_back("note:" + std::to_string(playlist)); }
+    bool knownRadio(size_t playlist, const jl_router::Origin &) {
+        log.push_back("radio:" + std::to_string(playlist));
+        return radio;
+    }
+    void noteRadio(size_t playlist, const jl_router::Origin &) { log.push_back("noteradio:" + std::to_string(playlist)); }
     bool sameTrack(size_t a, size_t b, size_t item) {
         log.push_back("same:" + std::to_string(a) + "," + std::to_string(b) + "," + std::to_string(item));
         return same;
@@ -166,6 +172,46 @@ int main() {
     {
         FakeReads reads;
         CHECK(heldLabel(reads, 5).empty(), "Now Playing, emptied since its origin was written: none");
+    }
+
+    g_context = "the Browser's radio (S50)";
+    {
+        FakeReads reads;
+        CHECK(heldRadio(reads, 2).empty(), "a list that is no radio");
+        CHECK_LOG(reads, "origin:2", "told by its origin alone");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        CHECK(heldRadio(reads, 2) == "{GUID}/radio/source://track/1", "a radio, held: its entity");
+        CHECK_LOG(reads, "origin:2 radio:2 count:2 known:2 order:2 note:2 noteradio:2",
+                  "the entity, then as the label's check, and the radio noted");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        reads.browserCount = 11;
+        CHECK(heldRadio(reads, 2).empty(), "a radio with a track more is none");
+        CHECK_LOG(reads, "origin:2 radio:2 count:2", "with no order hash, and nothing noted");
+        reads.browserCount = reads.browserOrigin->count;
+        reads.browserOrder = 0x4321;
+        CHECK(heldRadio(reads, 2).empty(), "nor another list of as many, an undo's, or a sorted one not known, a restart's");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin->entity = "{GUID}/radio/source://track/1";
+        reads.browserOrder = 0x4321;
+        reads.radio = true;
+        CHECK(heldRadio(reads, 2) == "{GUID}/radio/source://track/1", "a known one, sorted since: one still");
+        CHECK_LOG(reads, "origin:2 radio:2", "with no count and no hash");
+        CHECK(heldLabel(reads, 2).empty(), "its label goes with the order, as any list's");
+        reads.browserOrigin->entity = "{GUID}";
+        CHECK(heldRadio(reads, 2).empty(), "a known one is asked about only for a radio's entity");
+    }
+    {
+        FakeReads reads;
+        reads.browserOrigin = std::nullopt;
+        CHECK(heldRadio(reads, 2).empty(), "no origin");
     }
 
     g_context = "the echo";
